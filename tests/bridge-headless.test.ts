@@ -56,6 +56,15 @@ describe("a session before any tab links", () => {
     expect(words(await c.callTool({ name: "get_state", arguments: {} }))).toContain("This session moved to the NuoCAD tab");
   });
 
+  it("says in the live 3D view that the bridge's own design is kept in no file, once it holds a change", async () => {
+    const { url } = await bridge();
+    const c = await agent(url);
+    const scene = async () => structured(await c.callTool({ name: "design_scene", arguments: {} }));
+    expect(await scene()).toMatchObject({ where: "headless", unsaved: false });
+    expect((await c.callTool(sketch("headless work"))).isError).toBeFalsy();
+    expect(await scene()).toMatchObject({ where: "headless", revision: 1, unsaved: true });
+  });
+
   it("stays headless once it changed the design there, and says so when a tab links", async () => {
     const { url, token } = await bridge();
     const c = await agent(url);

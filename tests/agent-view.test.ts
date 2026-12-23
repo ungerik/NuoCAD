@@ -284,6 +284,27 @@ describe("pointing in the tab", () => {
     }
   });
 
+  it("says that the open design has changes its file does not hold, by its revision or a change outside the history", async () => {
+    setUp();
+    const doc = useStore.getState().doc;
+    const at = (revision: number) => useStore.setState({ snapshot: { ...snapshot, state: { ...snapshot.state, revision } } as never });
+    const e = tabViewEndpoint();
+    const unsaved = async () => (await e.scene!(null)).unsaved;
+    try {
+      at(3);
+      useStore.setState({ doc: { ...doc, savedRevision: 3, changed: false } });
+      expect(await unsaved()).toBe(false);
+      at(4);
+      expect(await unsaved()).toBe(true);
+      useStore.setState({ doc: { ...doc, savedRevision: 4, changed: false } });
+      expect(await unsaved()).toBe(false);
+      useStore.setState({ doc: { ...doc, savedRevision: 4, changed: true } });
+      expect(await unsaved()).toBe(true);
+    } finally {
+      useStore.setState({ doc });
+    }
+  });
+
   it("says that a replay shows the scene, whose revision is an earlier one", async () => {
     setUp();
     useStore.setState({ snapshot: { ...snapshot, state: { ...snapshot.state, revision: 2 } } as never });

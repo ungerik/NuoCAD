@@ -3,7 +3,8 @@
 # a fresh project that has only Node (no bun, no TypeScript 7), and there
 #   1. opens tests/sessions/plate.nuocad through `nuocad` under Node and checks the plate's volume, builds a box
 #      through the agent tools of `nuocad/mcp`, and measures the plate and takes a labelled screenshot of it through
-#      the `nuocad-mcp` command with a client of the MCP SDK (an optional peer, installed with the others);
+#      the `nuocad-mcp` command with a client of the MCP SDK (an optional peer, installed with the others), which also
+#      reads the live 3D view's page;
 #   2. type-checks a host's code against the shipped declarations (moduleResolution bundler and nodenext);
 #   3. bundles a host page with Vite: `nuocad/ui`, its stylesheet, and a worker serving `nuocad/worker` with the
 #      .wasm files of the peer packages, and checks both .wasm files were emitted.
@@ -144,6 +145,9 @@ const shot = await client.callTool({ name: "screenshot", arguments: { view: "iso
 const image = shot.content.find((c) => c.type === "image");
 const labelled = shot.structuredContent?.labelled ?? [];
 if (shot.isError || shot.structuredContent?.renderer !== "software" || !image || !labelled.some((l) => l.body === "Body1")) throw new Error(`screenshot: ${JSON.stringify(shot).slice(0, 400)}`);
+// The live 3D view's page (agent views V11), built into the package: three.js is inside, so it is large.
+const page = (await client.readResource({ uri: "ui://nuocad/viewer.html" })).contents[0]?.text ?? "";
+if (page.length < 200000 || !page.includes("live 3D view")) throw new Error(`the live 3D view's page: ${page.slice(0, 200)}`);
 console.log(`nuocad-mcp: ${tools.length} tools, the plate ${volume.toFixed(3)} mm³, a ${shot.structuredContent.width} × ${shot.structuredContent.height} picture labelling ${labelled.map((l) => l.label).join(", ")}`);
 await client.close();
 EOF

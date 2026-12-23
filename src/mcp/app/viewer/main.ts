@@ -78,8 +78,8 @@ class ViewerApp {
   private view: View3D | null = null;
   private host: Host | null = null;
   private key: string | null = null;
-  /** Whether nothing was drawn yet: the camera frames the first scene that holds something. */
-  private first = true;
+  /** The last scene that held something, which the camera was framed on; null until there is one. */
+  private framed: ScenePayload | null = null;
   private picks: Picked[] = [];
   /** The wait for the next poll; null while one runs. */
   private polling: ReturnType<typeof setTimeout> | null = null;
@@ -247,10 +247,11 @@ class ViewerApp {
       const before = this.scene;
       this.key = a.key;
       this.scene = a.scene;
-      // Another design in this one's place may lie anywhere: it is framed anew.
-      this.view.load(a.scene, this.first || (before !== null && !sameDesign(before, a.scene)));
-      if (this.first) this.frameInput();
-      if (a.scene.bounds) this.first = false;
+      // Another design in this one's place may lie anywhere: it is framed anew, also when it was empty at first.
+      const framed = this.framed;
+      this.view.load(a.scene, framed === null || (a.scene.bounds !== null && !sameDesign(framed, a.scene)));
+      if (framed === null) this.frameInput();
+      if (a.scene.bounds) this.framed = a.scene;
       // The picks follow their refs into the new design; one that names nothing there goes, and the model is told.
       const picks = before ? this.picks.flatMap((p) => repick(p, before, a.scene!) ?? []) : this.picks;
       if (JSON.stringify(picks) !== JSON.stringify(this.picks)) this.select(picks);

@@ -5,6 +5,8 @@
 // view.highlight lights in a runtime with no tab, resolved as the app's marks resolve it.
 
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { APP_MIME, appOnly, modelTools, uiMeta } from "../src/mcp/apps.js";
@@ -169,6 +171,52 @@ describe("the live 3D view's tools", () => {
     expect(again.key).toBe(a.key);
     expect(again.scene).toBeNull();
     expect(code(await call(SCENE_TOOL, { since: 3 }))).toBe("BadParams");
+  });
+
+  it("design_scene gives each body and face its own look, and a new look moves the key", async () => {
+    const { call, ctx } = served();
+    const a = (await call(SCENE_TOOL, {})).structured as SceneAnswer;
+    const assign = async (params: Record<string, unknown>) => {
+      await ctx.state(); // the revision the change is decided on
+      const r = await ctx.execute("appearance.assign", params, ctx.meta("a look"));
+      expect(r.ok ? null : r.error).toBeNull();
+    };
+    await assign({ bodies: ["Pin"], color: [255, 0, 0], opacity: 0.5 });
+    await assign({ faces: [[20, 15, 12]], color: [0, 0, 255] }); // the plate's top
+    const b = (await call(SCENE_TOOL, { since: a.key })).structured as SceneAnswer;
+    const [plate, pin] = ["Plate", "Pin"].map((name) => b.scene!.bodies.find((x) => x.name === name)!);
+    expect(pin).toMatchObject({ color: "#ff0000", opacity: 0.5 });
+    expect(pin).not.toHaveProperty("faceLooks");
+    expect(plate).toMatchObject({ color: a.scene!.bodies.find((x) => x.name === "Plate")!.color, opacity: 1 });
+    expect(plate!.faceLooks).toEqual([[plate!.faces.findIndex((f) => f.ref?.role === "top"), "#0000ff", 1]]);
+  });
+
+  it("design_scene lists a component placed twice at both places, and a ref names it once", async () => {
+    const ops = new CadRuntime(kernel, solver);
+    ops.handle({ kind: "new" });
+    const ctx = toolContext(ops);
+    const run = async (id: string, params: Record<string, unknown>) => {
+      await ctx.state(); // the revision the change is decided on
+      const r = await ctx.execute(id, params, ctx.meta(id));
+      if (!r.ok) throw new Error(`${id}: ${r.error.what}`);
+    };
+    await run("component.create", { name: "Motor" });
+    await run("sketch.create", { plane: "XY" });
+    await run("sketch.rectangle.two_point", { p0: [0, 0], p1: [20, 20] });
+    await run("sketch.finish", {});
+    await run("solid.extrude", { distance: 10, name: "Housing" });
+    await run("component.activate", { component: "root" });
+    await run("occurrence.copy", { component: "Motor", translate: [0, 50, 0] });
+    const r = await ctx.request({ kind: "snapshot" });
+    if (r.kind !== "snapshot") throw new Error(r.kind);
+    const s = sceneOfSnapshot(r.snapshot), scene = sceneAnswer(s, null, null, "headless").scene!;
+    expect(scene.bodies.map((b) => [b.maker === scene.bodies[0]!.maker, b.placement])).toEqual([[true, undefined], [true, 1]]);
+    // Each place has a mesh where it stands.
+    const lowest = scene.bodies.map((b) => Math.min(...Array.from(float32Of(scene.meshes[b.meshId]!.positions)).filter((_, i) => i % 3 === 1)));
+    expect(lowest).toEqual([0, 50]);
+    const top = scene.bodies[0]!.faces.find((f) => f.ref?.role === "top")!.ref;
+    expect(resolveInScene(top, scene)).toHaveLength(1);
+    expect(resolveInScene(top, scene)).toEqual(resolveRef(top, s));
   });
 
   it("design_scene's key moves when the design changes", async () => {
@@ -506,6 +554,14 @@ describe("the SDK server and nuocad-mcp's auto front", () => {
     await c.close();
   });
 
+  it("is built on the first read when the server runs from the sources under bun, with no Vite build", () => {
+    const from = JSON.stringify(path.join(import.meta.dirname, "../src/mcp/app/resource.ts"));
+    const html = execFileSync("bun", ["-e", `const { viewerResource } = await import(${from}); process.stdout.write(await viewerResource().read({}, {}));`], { encoding: "utf8", maxBuffer: 64 << 20 });
+    expect(html).toContain("NuoCAD · live 3D view");
+    expect(html.length).toBeGreaterThan(200_000);
+    expect(html).not.toMatch(/<script[^>]+src=/);
+  }, 60_000);
+
   it("the auto front lists its upstream's tools with their _meta, the scene tool too", async () => {
     const { ctx, tools } = served();
     const annotations = new Map(tools.map((t) => [t.name, t.annotations]));
@@ -538,6 +594,11 @@ describe("the bridge's relay", () => {
     expect(r.isError).toBe(true);
     expect((structured(r)["error"] as { code: string }).code).toBe("Unavailable");
     expect(text(r)).toContain("no NuoCAD tab");
+    // What the view says it is not live for.
+    const scene = await c.callTool({ name: SCENE_TOOL, arguments: {} });
+    expect(scene.isError).toBe(true);
+    expect((structured(scene)["error"] as { code: string }).code).toBe("Unavailable");
+    expect(text(scene)).toContain("no NuoCAD tab");
   });
 
   it("relays the view's scene calls to a linked tab", async () => {

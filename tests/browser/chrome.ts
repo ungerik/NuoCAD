@@ -27,8 +27,11 @@ export function findChrome(): string | null {
 export interface Page {
   /** Evaluates `expression` in the page, awaiting a promise, and answers its value (JSON); throws what the page threw. */
   evaluate<T = unknown>(expression: string, timeoutMs?: number): Promise<T>;
-  /** Clicks at a point of the window (CSS pixels) with a real mouse event, which reaches a sandboxed frame too. */
-  click(x: number, y: number): Promise<void>;
+  /** Clicks at a point of the window (CSS pixels) with a real mouse event, which reaches a sandboxed frame too; `held`:
+   *  with that key down. */
+  click(x: number, y: number, held?: "alt" | "shift"): Promise<void>;
+  /** Presses and lets go a key, by its name ("Escape"), where the focus is. */
+  press(key: string): Promise<void>;
   /** Drags with the left button from one point of the window to another. */
   drag(from: readonly [number, number], to: readonly [number, number]): Promise<void>;
   /** The window as a PNG, base64. */
@@ -134,8 +137,12 @@ export async function launchChrome(exe: string): Promise<Chrome> {
           if (r.exceptionDetails) throw new Error(`the page threw: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
           return r.result.value as T;
         },
-        async click(x, y) {
-          for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+        async click(x, y, held) {
+          const modifiers = held === undefined ? 0 : { alt: 1, shift: 8 }[held];
+          for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x, y, modifiers, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+        },
+        async press(key) {
+          for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key, code: key });
         },
         async drag(from, to) {
           const at = (type: string, [x, y]: readonly [number, number], held: boolean) => page.send("Input.dispatchMouseEvent", { type, x, y, ...(held ? { button: "left", buttons: 1, clickCount: 1 } : {}) });

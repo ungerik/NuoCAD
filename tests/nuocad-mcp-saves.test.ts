@@ -11,7 +11,7 @@ import { main } from "../src/mcp/cli.js";
 import { FILE_INSTRUCTIONS } from "../src/mcp/files.js";
 import type { ServerOptions } from "../src/mcp/server.js";
 import { callTool } from "../src/mcp/tool.js";
-import { SCENE_TOOL, SHOW_TOOL } from "../src/mcp/view.js";
+import { SCENE_TOOL, SHOW_TOOL, VIEWER_URI } from "../src/mcp/view.js";
 
 const serve = vi.hoisted(() => ({ options: null as unknown }));
 vi.mock("../src/mcp/server.js", async (original) => ({ ...(await original<object>()), serveStdio: async (o: unknown) => void (serve.options = o) }));
@@ -31,6 +31,8 @@ async function started(...args: string[]) {
   const revision = async () => ((await call("get_state", {})).structured as { revision: number }).revision;
   return {
     instructions: o.instructions!,
+    tools: o.tools!.map((t) => t.name),
+    resources: (o.resources ?? []).map((r) => r.uri),
     change: async () => call("execute", { id: "construct.plane.offset", params: { base: "XY", offset: 40 }, intent: "a plane", expected_revision: await revision() }),
     save: (params: Record<string, unknown>) => call("file", { id: "file.save", params }),
     open: (file: string) => call("file", { id: "doc.open", params: { path: file } }),
@@ -70,6 +72,19 @@ describe("nuocad-mcp's unsaved changes", () => {
     expect((await started("--headless")).instructions).toContain(FILE_INSTRUCTIONS);
     expect((await started("--tools", "read,execute,show_design")).instructions).not.toContain(FILE_INSTRUCTIONS);
     expect((await started("--commands", "sketch.*,solid.*")).instructions).not.toContain(FILE_INSTRUCTIONS);
+  });
+});
+
+describe("nuocad-mcp --tools", () => {
+  it("serves the live 3D view's own tool and page with show_design, and neither without it", async () => {
+    // The user names show_design; the page it opens calls design_scene, which no help text lists.
+    const shown = await started("--tools", "read,execute,show_design");
+    expect(shown.tools).toEqual(expect.arrayContaining(["read", "execute", SHOW_TOOL, SCENE_TOOL]));
+    expect(shown.tools).toHaveLength(4);
+    expect(shown.resources).toContain(VIEWER_URI);
+    const without = await started("--tools", "read,screenshot");
+    expect([...without.tools].sort()).toEqual(["read", "screenshot"]);
+    expect(without.resources).not.toContain(VIEWER_URI);
   });
 });
 

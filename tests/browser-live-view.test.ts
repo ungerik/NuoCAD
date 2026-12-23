@@ -33,23 +33,34 @@ const WIDTH = 900, HEIGHT = 460;
 /** What an MCP host allows an app that asks for no domain (the extension's default policy). */
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'";
 
-/** The client: frames the view, answers its requests, and keeps what it sent (`window.seen`, `window.context`). One that
- *  refuses (`refuse`) what the user picks lets the test read the frame, to see what the view says of it. */
-const hostPage = (html: string, input: Record<string, unknown>, refuse: boolean) => /*html*/ `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#fff">
-<iframe id="app" sandbox="allow-scripts${refuse ? " allow-same-origin" : ""}" style="border:0;width:${WIDTH}px;height:${HEIGHT}px;display:block"></iframe>
+interface Client {
+  /** It refuses what the user picks; the test may read its frame, as with `readable`. */
+  readonly refuse?: boolean;
+  /** The frame has the page's origin, so the test sees what the view says in it. A real client's has not. */
+  readonly readable?: boolean;
+  /** Whether it takes context for the model at all. */
+  readonly takesContext?: boolean;
+}
+
+/** The client: frames the view, answers its requests, and keeps what it sent (`window.seen`, `window.context`), with the
+ *  view's own answers in `window.answers`. While `window.failing` is above 0 the server refuses a scene call. */
+const hostPage = (html: string, input: Record<string, unknown>, { refuse = false, readable = refuse, takesContext = true }: Client) => /*html*/ `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#fff">
+<iframe id="app" sandbox="allow-scripts${readable ? " allow-same-origin" : ""}" style="border:0;width:${WIDTH}px;height:${HEIGHT}px;display:block"></iframe>
 <script>
 const frame = document.getElementById("app");
-window.seen = []; window.context = null; window.keys = []; window.modes = [];
+window.seen = []; window.context = null; window.keys = []; window.modes = []; window.answers = []; window.failing = 0;
 const post = (m) => frame.contentWindow.postMessage({ jsonrpc: "2.0", ...m }, "*");
 addEventListener("message", async (e) => {
   if (e.source !== frame.contentWindow) return;
   const m = e.data;
-  if (!m || m.jsonrpc !== "2.0" || !m.method) return;
+  if (!m || m.jsonrpc !== "2.0") return;
+  if (!m.method) return void window.answers.push(m);
   window.seen.push(m.method);
   if (m.method === "ui/initialize") return post({ id: m.id, result: { protocolVersion: m.params.protocolVersion, hostInfo: { name: "test", version: "0" },
-    hostCapabilities: { serverTools: {}, updateModelContext: { text: {}, structuredContent: {} } }, hostContext: { theme: "light", displayMode: "inline", availableDisplayModes: ["inline", "fullscreen"] } } });
+    hostCapabilities: { serverTools: {}${takesContext ? ", updateModelContext: { text: {}, structuredContent: {} }" : ""} }, hostContext: { theme: "light", displayMode: "inline", availableDisplayModes: ["inline", "fullscreen"] } } });
   if (m.method === "ui/notifications/initialized") return post({ method: "ui/notifications/tool-input", params: { arguments: ${JSON.stringify(input)} } });
   if (m.method === "tools/call") {
+    if (window.failing > 0) return void (window.failing--, post({ id: m.id, result: { isError: true, content: [{ type: "text", text: "no NuoCAD tab is linked" }] } }));
     const result = await (await fetch("/call", { method: "POST", body: JSON.stringify(m.params) })).json();
     window.keys.push([m.params.arguments.since ?? null, result.structuredContent.key, result.structuredContent.scene !== null]);
     return post({ id: m.id, result });
@@ -150,9 +161,9 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
   });
 
   /** The view of a new plate, opened as show_design with `input` opens it, once it drew the first scene. */
-  async function open(input: Record<string, unknown> | ((s: Snapshot) => Record<string, unknown>), { design = plate(), refuse = false }: { design?: Design; refuse?: boolean } = {}) {
+  async function open(input: Record<string, unknown> | ((s: Snapshot) => Record<string, unknown>), { design = plate(), ...client }: { design?: Design } & Client = {}) {
     const html = (await viewerHtml()).replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="${POLICY}">`);
-    const page = hostPage(html, typeof input === "function" ? input(await design.snapshot()) : input, refuse);
+    const page = hostPage(html, typeof input === "function" ? input(await design.snapshot()) : input, client);
     const server = http.createServer((req, res) => {
       if (req.url !== "/call") return void res.setHeader("content-type", "text/html").end(req.url === "/" ? page : "");
       let body = "";
@@ -178,7 +189,9 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
       const n = (await polls()).length;
       await expect.poll(async () => (await polls()).length, { timeout: 10_000 }).toBeGreaterThan(n + 1);
     };
-    return { ...design, design, page: p, polls, drawn };
+    /** `expression` with the view's own window and document, which the client made readable (its policy forbids eval). */
+    const inView = <T>(expression: string) => p.evaluate<T>(`((window, document) => (${expression}))(document.getElementById("app").contentWindow, document.getElementById("app").contentDocument)`);
+    return { ...design, design, page: p, polls, drawn, inView };
   }
 
   /** The view's page by itself with `design` in it, as wide as the frame, turned to the standard view `view`. */
@@ -245,6 +258,33 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     await callTool(v.tools, "view", { id: "view.highlight", params: { clear: true } }, v.ctx);
     await v.drawn();
     expect(await purple(v.page, "cleared")).toBeLessThan(0.0005);
+  });
+
+  it("shows the agent's note beside what it lit, and keeps both and the user's pick when the client changes its theme", async () => {
+    const design = plate();
+    await run(design, ...box("Slab", [60, 0], [100, 30], 12));
+    const v = await open({ view: "top" }, { design, readable: true });
+    await v.drawn();
+    const note = () => v.inView<{ text: string; shown: boolean; x: number; y: number }>(`(() => { const n = document.querySelector("#note"), r = n.getBoundingClientRect(); return { text: n.textContent, shown: getComputedStyle(n).display !== "none", x: r.left, y: r.top }; })()`);
+    expect((await note()).shown).toBe(false);
+    await callTool(v.tools, "view", { id: "view.highlight", params: { refs: [{ body: "Slab" }], note: "this one" } }, v.ctx);
+    await expect.poll(async () => (await note()).shown, { timeout: 5000 }).toBe(true);
+    const at = await note();
+    expect(at.text).toBe("this one");
+    // The slab lies right of the middle of the view, the plate left of it.
+    expect(at.x).toBeGreaterThan(WIDTH / 2);
+    expect(Math.abs(at.y - HEIGHT / 2)).toBeLessThan(60);
+    await v.page.click(WIDTH / 2 - 120, HEIGHT / 2);
+    await expect.poll(async () => (await picked(v.page))?.items).toMatchObject([{ body: "Plate" }]);
+    const lit = await purple(v.page, "lit, light theme");
+    expect(lit).toBeGreaterThan(0.01);
+    await v.page.evaluate(`post({ method: "ui/notifications/host-context-changed", params: { theme: "dark" } })`);
+    await expect.poll(() => v.inView("document.documentElement.dataset.theme")).toBe("dark");
+    await v.drawn();
+    expect(await purple(v.page, "lit, dark theme")).toBeGreaterThan(lit * 0.7);
+    expect((await picked(v.page))!.count).toBe(1);
+    await callTool(v.tools, "view", { id: "view.highlight", params: { clear: true } }, v.ctx);
+    await expect.poll(async () => (await note()).shown, { timeout: 5000 }).toBe(false);
   });
 
   it("keeps what the agent lit alight while its body changes, by the ref it was lit by", async () => {
@@ -341,11 +381,36 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     await expect.poll(async () => (await picked(v.page))?.items).toMatchObject([{ kind: "face", body: "Far" }]);
   });
 
+  it("frames the first body of a design begun anew, and leaves the camera where it was when an undone one comes back", async () => {
+    const v = await open({ view: "top" }, { readable: true });
+    await v.drawn();
+    const scenes = async () => (await v.polls()).filter(([, , scene]) => scene).length;
+    const redrawn = async (change: () => Promise<unknown>) => {
+      const n = await scenes();
+      await change();
+      await expect.poll(scenes, { timeout: 5000 }).toBeGreaterThan(n);
+      await v.drawn();
+    };
+    const facing = () => v.inView<string>(`document.querySelector("select").value`);
+    const mutate = async (op: "undo" | "redo") => {
+      await v.ctx.state(); // the revision the change is decided on
+      expect((await v.ctx.mutate({ op }, v.ctx.meta(op))).ok).toBe(true);
+    };
+    await redrawn(() => mutate("undo"));
+    await redrawn(() => mutate("redo"));
+    expect(await facing()).toBe("top");
+    // New Design, seen empty before anything is built in it.
+    await redrawn(() => v.ctx.request({ kind: "new" }));
+    await redrawn(() => run(v, ...box("Far", [1000, 1000], [1400, 1300], 12)));
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(async () => (await picked(v.page))?.items, { timeout: 3000 }).toMatchObject([{ kind: "face", body: "Far" }]);
+  });
+
   it("lights a sketch a feature used up, which it does not draw otherwise", async () => {
     const v = await open({ view: "iso" });
     await v.drawn();
     expect(await purple(v.page, "used sketch dark")).toBeLessThan(0.0005);
-    await callTool(v.tools, "view", { id: "view.highlight", params: { refs: [{ sketch: (await v.snapshot()).sketches[0]!.stepId }], note: "the outline" } }, v.ctx);
+    await callTool(v.tools, "view", { id: "view.highlight", params: { refs: [{ sketch: (await v.snapshot()).sketches[0]!.stepId }] } }, v.ctx);
     await v.drawn();
     expect(await purple(v.page, "used sketch lit")).toBeGreaterThan(0.002);
   });
@@ -356,6 +421,48 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     await v.page.evaluate(`document.getElementById("app").style.height = "300px"`);
     const bottom = () => v.page.evaluate<number>(`document.getElementById("app").contentDocument.querySelector("#status").getBoundingClientRect().bottom`);
     await expect.poll(bottom).toBeLessThanOrEqual(300);
+  });
+
+  it("says that it is not live while the server refuses it, comes back by itself, and asks nothing while it is hidden", async () => {
+    const v = await open({}, { readable: true });
+    await v.drawn();
+    const live = () => v.inView<string>(`document.querySelector("#live").textContent`);
+    await v.page.evaluate("window.failing = 1");
+    await expect.poll(live, { timeout: 5000 }).toBe("Not live: no NuoCAD tab is linked");
+    await expect.poll(live, { timeout: 8000 }).toMatch(/^Live · revision/);
+    const calls = () => v.page.evaluate<number>(`window.seen.filter((m) => m === "tools/call").length`);
+    const visible = (state: string) => v.inView(`(Object.defineProperty(document, "visibilityState", { value: ${JSON.stringify(state)}, configurable: true }), document.dispatchEvent(new Event("visibilitychange")))`);
+    await visible("hidden");
+    await new Promise((r) => setTimeout(r, 300)); // a call already under way
+    const hidden = await calls();
+    await new Promise((r) => setTimeout(r, 2500));
+    expect(await calls()).toBe(hidden);
+    await visible("visible");
+    await expect.poll(calls, { timeout: 5000 }).toBeGreaterThan(hidden);
+  });
+
+  it("answers its client's requests, listens to no other window, and stops asking once it is torn down", async () => {
+    const v = await open({}, { readable: true });
+    await v.drawn();
+    const answer = (id: number) => v.page.evaluate(`window.answers.find((a) => a.id === ${id}) ?? null`);
+    await v.page.evaluate(`post({ id: 901, method: "ping" }); post({ id: 902, method: "x/unknown" })`);
+    await expect.poll(() => answer(902)).toMatchObject({ error: { code: -32601 } });
+    expect(await answer(901)).toMatchObject({ result: {} });
+    // Another frame of the page speaks to the view as its client would.
+    const full = () => v.inView<boolean>(`document.querySelector("#app").classList.contains("full")`);
+    await v.page.evaluate(`(() => { const f = document.createElement("iframe"); document.body.append(f); f.contentWindow.eval('parent.document.getElementById("app").contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { displayMode: "fullscreen" } }, "*")'); })()`);
+    await v.drawn();
+    expect(await full()).toBe(false);
+    await v.page.evaluate(`post({ method: "ui/notifications/host-context-changed", params: { displayMode: "fullscreen" } })`);
+    await expect.poll(full).toBe(true);
+
+    await v.page.evaluate(`post({ id: 903, method: "ui/resource-teardown" })`);
+    await expect.poll(() => answer(903)).toMatchObject({ result: {} });
+    await new Promise((r) => setTimeout(r, 300)); // a call already under way
+    const calls = () => v.page.evaluate<number>(`window.seen.filter((m) => m === "tools/call").length`);
+    const ended = await calls();
+    await new Promise((r) => setTimeout(r, 2500));
+    expect(await calls()).toBe(ended);
   });
 
   it("asks less often once nothing happened for a minute, and at once when the user is back", async () => {
@@ -411,6 +518,35 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     await v.page.click(WIDTH / 2, HEIGHT - 40);
     await expect.poll(told).toBe(2);
     expect(await v.page.evaluate("window.context")).toEqual({});
+  });
+
+  it("adds a pick with ⇧ and takes it out again, picks the whole body with ⌥, and clears with Esc", async () => {
+    const design = plate();
+    await run(design, ...box("Slab", [60, 0], [100, 30], 12));
+    const v = await open({ view: "top" }, { design });
+    await v.drawn();
+    const bodies = async () => (await picked(v.page))?.items.map((i) => [i.kind, i.body]);
+    // The plate left of the middle of the view, the slab right of it.
+    const left = [WIDTH / 2 - 120, HEIGHT / 2] as const, right = [WIDTH / 2 + 120, HEIGHT / 2] as const;
+    await v.page.click(...left);
+    await expect.poll(bodies).toEqual([["face", "Plate"]]);
+    await v.page.click(...right, "shift");
+    await expect.poll(bodies).toEqual([["face", "Plate"], ["face", "Slab"]]);
+    await v.page.click(...left, "shift");
+    await expect.poll(bodies).toEqual([["face", "Slab"]]);
+    await v.page.click(...left, "alt");
+    await expect.poll(bodies).toEqual([["body", "Plate"]]);
+    expect((await v.page.evaluate<ModelContext>("window.context")).content[0]!.text).toMatch(/\nBodies:\n- Plate$/);
+    await v.page.press("Escape");
+    await expect.poll(() => v.page.evaluate("window.context")).toEqual({});
+  });
+
+  it("says that a client which takes no picks cannot pass them on, and sends it none", async () => {
+    const v = await open({ view: "top" }, { readable: true, takesContext: false });
+    await v.drawn();
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(() => v.inView(`document.querySelector("#sel span")?.textContent`)).toMatch(/^Plate · .* · this client cannot pass it on$/);
+    expect(await v.page.evaluate<string[]>("window.seen")).not.toContain("ui/update-model-context");
   });
 
   it("picks the face the user sees when it frames a corner behind the body", async () => {

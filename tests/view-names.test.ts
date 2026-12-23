@@ -111,6 +111,19 @@ describe("a face an older reference names", () => {
     expect(await d.face(top)).toEqual(["Pin", 65, 15, 30]);
   });
 
+  it("is found on the last body when the one that took its own in was taken in too", async () => {
+    const d = await plate();
+    const post = await d.box([60, 10], [70, 20], { distance: 30, name: "Post" });
+    const top = { step: post, role: "top" };
+    // The pin takes the post in, and the plate the pin.
+    await d.box([80, 10], [90, 20], { distance: 20, name: "Pin" });
+    await d.run("solid.combine", { target: "Pin", tools: ["Post"], operation: "join" });
+    expect(await d.face(top)).toEqual(["Pin", 65, 15, 30]);
+    await d.run("solid.combine", { target: "Plate", tools: ["Pin"], operation: "join" });
+    expect((await d.snap()).bodies.map((b) => b.name)).toEqual(["Plate"]);
+    expect(await d.face(top)).toEqual(["Plate", 65, 15, 30]);
+  });
+
   it("stays on its own body: not on a copy, and not on another body with a face of the same name", async () => {
     const d = await plate();
     const other = await d.box([60, 0], [80, 20], { distance: 12, name: "Other" });
