@@ -505,9 +505,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   only for a path that runs partly along the direction.
 - **Done 2026-12-23: `twist` on `solid.sweep`** (`src/kernel/twist.ts`), with the dialog's Twist field. **Left:**
   - A twist along a path with corners is refused (but for `orientation: "parallel"`); upstream mitres the twisted walls at
-    the corner. It needs each wall carried on to the mitre plane and cut there.
-    A circle about the path, which no twist changes, is swept round corners, but refused too when it is drawn part-way
-    along the path past a corner: `atPathStart` carries it back before the circle is recognised.
+    the corner. It needs each wall carried on to the mitre plane and cut there. A round profile about the path, which no
+    twist changes, is refused there as well.
   - With a direction as `orientation`, a twisted sweep follows upstream (the section stays square to the path), and the
     untwisted one OCCT's binormal mode (above). Along a path that runs partly along the direction, putting on even a tiny
     twist therefore changes the shape: a section swept along one Bézier curve measured 1677 mm³ without and 2100 with it.
@@ -518,9 +517,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     half a degree. The check costs about a third of the boolean's time and lets a result pass that is off by less than
     0.1% of a body. One such pair in several hundred random ones (two 10 mm squares over 10 mm, twisted 224 and
     -112 deg) kept OCCT's boolean busy for more than eight minutes; nothing can stop it.
-  - A round profile about a path with sharp corners that runs into itself is swept into a solid that counts the crossing
-    twice, with a twist as without: `solid.sweep` looks for a crossing only where a twist turns the profile, or the path
-    is smooth. `twistCrosses` would do it for every sweep if it could carry a section round a mitre.
+  - A sweep without a twist whose path runs into itself makes a solid that counts the crossing twice. With a twist it is
+    refused (`twistCrosses`), which would do for every sweep if it could carry a section round a mitre.
+  - A path that starts in the profile's plane and comes back through it at the profile: the twisted sweep takes the
+    profile for the section at the start, beside the path, as upstream's `at_path_start` does; the untwisted one takes it
+    where the path meets it.
   - `measure` of a plain sweep round a single circle takes about 9 s (not the twisted one's); not looked into.
 - **Open from the pre-landing review (2026-12-20):** the volume of a body is integrated at a fixed order when any face is
   a rational B-spline (the pipe's walls, where adaptive integration takes about 10 s a face), so a body that also has

@@ -233,9 +233,11 @@ describe("solid.sweep with a twist", () => {
     const lean = sketch(ops, "Lean", XZ_UP, line(ops, [[0, 0], [5, 20], [0, 40]]));
     must(ops.solid.sweep({ sketch: "Q", path_sketch: "Lean", path: lean, orientation: "parallel", twist: 30, name: "Lean" }, meta(ops, "a leaning bar")));
     expect(topology(ops, "Lean").faces).toHaveLength(10);
-    // Round a circle about the path a twist changes nothing, so its corner is swept as without one.
+    // A round profile about the path too, though a twist changes nothing of it: only a twisted sweep looks for a crossing.
     sketch(ops, "Round", "XY", circle(ops, 5));
-    must(ops.solid.sweep({ sketch: "Round", path_sketch: "Elbow", path: elbow, twist: 90, name: "Round" }, meta(ops, "a round elbow")));
+    const round = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Round", path_sketch: "Elbow", path: elbow, ...params } as never, meta(ops, "a round elbow"));
+    no(ops, () => round({ twist: 90 }), "a twist along a path with corners is not ported yet");
+    must(round({ name: "Round" }));
     near(volume(ops, "Round"), 25 * Math.PI * 70);
     const [bend] = sketch(ops, "Tight", XZ_UP, () => ops.sketch.arcCenterPoint({ center: [6, 0], start: [6, 6], end: [0, 0] } as never, meta(ops, "a tight bend"))) as [string];
     no(ops, () => ops.solid.sweep({ sketch: "Q", path_sketch: "Tight", path: [bend], twist: 90 }, meta(ops, "too tight")), "crosses itself");
@@ -278,6 +280,11 @@ describe("solid.sweep with a twist", () => {
     const thin = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Thin", path_sketch: "Wire", path: [wire], ...params } as never, meta(ops, "a thin bar"));
     must(thin({ twist: 90, name: "ThinBar" }));
     no(ops, () => thin({ twist: -90, operation: "cut", targets: ["ThinBar"] }), "one of the bodies a little larger");
+    // Half as thick no triangles show anything of it: that the bars do not meet is not believed.
+    sketch(ops, "Thinner", "XY", square(ops, 0.05));
+    const thinner = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Thinner", path_sketch: "Wire", path: [wire], ...params } as never, meta(ops, "a thinner bar"));
+    must(thinner({ twist: 90, name: "Thinner" }));
+    for (const operation of ["cut", "intersect"]) no(ops, () => thinner({ twist: -90, operation, targets: ["Thinner"] }), "one of the bodies a little larger");
   });
 
   it("refuses a boolean that loses the sliver between two nearly equal bars, and lets a tool take a whole bar", () => {
@@ -320,6 +327,13 @@ describe("solid.sweep with a twist", () => {
     expect(plain).toEqual(["end", "start"]);
     must(ops.amend(bar.feature, { twist: 30 }, meta(ops, "twisted")));
     expect(roles(ops, "Bar").filter((r) => !r.startsWith("side:"))).toEqual(plain);
+    // The flat walls the two share are two each with a twist, and stay with their profiles however far it goes.
+    const edges = () => topology(ops, "Bar").edges.map((e) => e.role).sort(), walls = edges();
+    expect(roles(ops, "Bar").filter((r) => r.includes("#2"))).toHaveLength(2);
+    for (const twist of [90, 180, 270]) {
+      must(ops.amend(bar.feature, { twist }, meta(ops, "further")));
+      expect(edges(), `${twist} deg`).toEqual(walls);
+    }
   });
 
   it("keeps the walls two profiles have on one curve apart, however far they turn", () => {

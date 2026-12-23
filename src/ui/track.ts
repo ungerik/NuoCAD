@@ -9,6 +9,7 @@
 
 import { MODEL_RANGE_MM } from "../sketch/model";
 import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
+import { MAX_EXPRESSION_BYTES } from "../ops/parameters";
 import { CHAMFER_TYPES } from "./dialogs/calls";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
@@ -410,7 +411,7 @@ function dialogShapeOk(d: unknown): boolean {
       return (d["sketch"] === null || str(d["sketch"])) && list(d["profiles"]) && (d["defaults"] === undefined || list(d["defaults"])) && (d["all"] === undefined || d["all"] === true)
         && pathPicksOk(d["path"]) && (d["pickPath"] === undefined || typeof d["pickPath"] === "boolean")
         && (d["orientation"] === "perpendicular" || d["orientation"] === "parallel" || d["orientation"] === "direction") && (d["direction"] === undefined || v3(d["direction"]))
-        && (d["twist"] === undefined || (str(d["twist"]) && (d["twist"] as string).length <= 200))
+        && (d["twist"] === undefined || (str(d["twist"]) && (d["twist"] as string).length <= MAX_EXPRESSION_BYTES))
         && operationOk(d) && (d["editing"] === undefined || str(d["editing"]));
     case "extrude":
       return str(d["distance"]) && str(d["direction"]) && typeof d["reverse"] === "boolean" && list(d["profiles"])

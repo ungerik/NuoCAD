@@ -6963,7 +6963,11 @@ function keepNames(kernel: GeometryKernel, twisted: readonly RoledBody[], plain:
     // The profiles sweep only with the twist: there are no names to keep.
     if (!(e instanceof KernelFailure)) throw e;
   }
-  return twisted.map((p, k) => ({ ...p, faceRoles: p.faceRoles.map((r) => names.get(tag(k, r)) ?? r) }));
+  // A face the untwisted join has none for (touching profiles' flat walls are one there) gets a number of its own, by its
+  // profile's place: the join would number it by where it lies.
+  const used = new Set(names.values());
+  const own = (role: string) => { let name = role; for (let n = 2; used.has(name); n++) name = `${role}#${n}`; used.add(name); return name; };
+  return twisted.map((p, k) => ({ ...p, faceRoles: p.faceRoles.map((r) => names.get(tag(k, r)) ?? own(r)) }));
 }
 
 function piecesWarning(name: string, pieces: number): string {

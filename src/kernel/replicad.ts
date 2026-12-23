@@ -492,8 +492,8 @@ function plausibleBoolean(kind: "fuse" | "cut" | "common", args: readonly Shape3
 /** The triangles compared (lostMaterial) lie off the bodies by at most CHECK_DEFLECTION of the smallest body's size. After
  *  that they are as fine as CHECK_TRIANGLES of them allow, down to CHECK_FINEST_MM, where the kernel's own edges are no
  *  truer. A body thinner than that shows (CHECK_ROUGHEST by its volume by area, a quarter of a square bar's width
- *  whatever its length) gets up to CHECK_MOST times as many; one a hundredth as wide as another goes unchecked, where
- *  only minutes of meshing would show it. */
+ *  whatever its length) gets up to CHECK_MOST times as many; of one a hundredth as wide as another only minutes of
+ *  meshing would show more than whether the bodies met at all. */
 const CHECK_DEFLECTION = 1e-3, CHECK_TRIANGLES = 12_000, CHECK_FINEST_MM = 2e-4, CHECK_ROUGHEST = 0.1, CHECK_MOST = 5;
 
 /** The most of the bodies a right result can seem to have wrong, and the same by how far the triangles are off, as a share
@@ -520,6 +520,7 @@ function lostMaterial(kind: "fuse" | "cut" | "common", args: readonly Shape3D[],
       op.delete(), still.delete();
     }
   };
+  const volume = (xs: readonly Shape3D[]) => xs.reduce((sum, x) => sum + (solidCount(x.wrapped) ? volumeProperties(x).volume : 0), 0);
   const bodies = [...args, ...tools], coarse = CHECK_DEFLECTION * Math.min(...bodies.map(size));
   let seen = bodies.map((s) => triangles(s, coarse));
   const thin = Math.min(...seen.map(thickness));
@@ -527,6 +528,12 @@ function lostMaterial(kind: "fuse" | "cut" | "common", args: readonly Shape3D[],
   // A curved wall takes as many more triangles as they are finer.
   const affordable = Math.max(CHECK_FINEST_MM, (coarse * seen.reduce((n, m) => n + m.corners.length / 3, 0)) / CHECK_TRIANGLES);
   const finest = Math.min(coarse, affordable, Math.max(CHECK_ROUGHEST * thin, affordable / CHECK_MOST));
+  // Stretches as long as the thinnest body is wide are left out: nothing can be seen of it. Then a result that says the
+  // bodies do not meet is not believed; one that takes something away or keeps something is.
+  if (10 * finest > 4 * thin) {
+    const [a, t, v] = [volume(args), volume(tools), volume([made])], untouched = kind === "cut" ? a : kind === "common" ? 0 : a + t;
+    if (Math.abs(v - untouched) <= 1e-6 * Math.min(a, t)) return true;
+  }
   // Now and then the mesh of a helical wall has a fault at one tolerance, and none a little to its side (2 of 48 threads,
   // 1 to 3% of the body): only what every one of them shows is wrong. Coarser is quicker, but must still see the thinnest
   // body: stretches up to ten times the tolerance are left out.
@@ -2311,10 +2318,10 @@ export class ReplicadKernel implements GeometryKernel {
     if (typeof frame === "string") return refuse(frame);
     const reach = sectionReach(loops, frame, start);
     if ((reach * Math.abs(twist) * Math.PI) / 180 < LEAST_TWIST_MM) return null;
-    // Every loop a circle about the path: the twist changes nothing, on a path with corners neither.
+    // Every loop a circle about the path: the twist changes nothing.
     const round = loops.every((l) => turnsOntoItself(pieces, frame, l));
     const motion = twistMotion(pieces, round && typeof orientation === "object" ? "perpendicular" : orientation, twist, reach);
-    if (typeof motion === "string") return round ? "round" : refuse(motion);
+    if (typeof motion === "string") return refuse(motion);
     const crosses = twistCrosses(motion, frame, section.outer);
     if (crosses) return refuse(crosses);
     if (round) return "round";
@@ -3478,10 +3485,11 @@ function splinePoints(e: ReplicadEdge): Vec3[] {
     try {
       // A periodic spline's edge can run past its last knot.
       const knots = Array.from({ length: s.NbKnots() }, (_, i) => s.Knot(i + 1)), period = knots[knots.length - 1]! - knots[0]!;
-      const stops = [first, ...[-period, 0, period].flatMap((d) => knots.map((k) => k + d)).filter((k) => k > first && k < last).sort((a, b) => a - b), last];
+      const least = 1e-9 * (last - first), inner = [-period, 0, period].flatMap((d) => knots.map((k) => k + d)).filter((k) => k > first + least && k < last - least).sort((a, b) => a - b);
+      const stops = [first, ...inner.filter((k, i) => i === 0 || k - inner[i - 1]! > least), last];
       const n = 4 * s.Degree(), points: Vec3[] = [];
       const add1 = (u: number) => { const p = adaptor.Value(u); points.push([p.X(), p.Y(), p.Z()]); p.delete(); };
-      for (let i = 0; i + 1 < stops.length; i++) for (let k = 0; k < n; k++) if (stops[i + 1]! > stops[i]!) add1(stops[i]! + ((stops[i + 1]! - stops[i]!) * k) / n);
+      for (let i = 0; i + 1 < stops.length; i++) for (let k = 0; k < n; k++) add1(stops[i]! + ((stops[i + 1]! - stops[i]!) * k) / n);
       add1(last);
       const from = tuple(e.pointAt(0)), on = tuple(e.pointAt(0.01));
       return dot(sub(on, from), sub(points[1]!, points[0]!)) < 0 ? points.reverse() : points;
