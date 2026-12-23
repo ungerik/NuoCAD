@@ -718,7 +718,8 @@ describe("Paste New of moved work (PN4): outside changes frozen where they happe
     const pasted = must(ops.component.pasteNew({ component: "Part", translate: [30, 0, 0] }, meta(ops, "a copy")));
     expect(pasted.frozen_bodies).toEqual([]);
     expect(landed(ops, n).filter((e) => e[0] === "solid.remove")).toEqual([["solid.remove", "a copy (solid.remove)", pasted.component]]);
-    expect(stepIn(ops, "solid.remove", pasted.component!).params).toEqual({ bodies: ["Drop"] });
+    // Drop keeps its name while it is removed (no new body may take it), so the copy's gets another.
+    expect(stepIn(ops, "solid.remove", pasted.component!).params).toEqual({ bodies: ["Drop (2)"] });
     expect(bodies(ops)).toEqual([...before, ["Keep (2)", "Part (copy)", 1000]]);
     expect(bodies(reopen(ops))).toEqual(bodies(ops));
     must(ops.edit.undo(meta(ops, "no copy")));

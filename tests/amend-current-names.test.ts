@@ -192,6 +192,23 @@ describe("an amend that gives a body name another body has taken", () => {
     expectClose(bodies(ops)["D"]!.volume_mm3, 1500 - 5 * 4, 1e-9);
   });
 
+  it("Paste New gives no body of the copy the name of one a step used up, so the name still means one body", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = run(ops, "component.create", { name: "Part" }).component!;
+    cube(ops, "A", 0), cube(ops, "B", 5);
+    const step = must(ops.solid.combine({ target: "A", tools: ["B"], operation: "cut" }, meta(ops, "the notch"))).feature;
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "component.paste_new", { component: part });
+    const copied = ops.foldedSteps().filter((s) => s.command === "solid.combine").find((s) => s.stepId !== step)!;
+    expect(copied.bodyNames).toEqual({ target: "A (2)", tools: ["B (2)"] });
+    // Both tools can stand beside their targets again.
+    must(ops.amend(copied.stepId, { keep_tools: true }, meta(ops, "the copy keeps its tool")));
+    must(ops.amend(step, { tools: ["B"], keep_tools: true }, meta(ops, "so does the first"), { current_names: true }));
+    for (const o of [ops, reopened(ops)]) {
+      expect(Object.fromEntries(Object.entries(bodies(o)).map(([n, m]) => [n, Math.round(m.volume_mm3!)]))).toEqual({ A: CUBE / 2, B: CUBE, "A (2)": CUBE / 2, "B (2)": CUBE });
+    }
+  });
+
   it("a requirement takes the body that has the name of one deleted with its component", () => {
     const ops = new PilotCadOps(kernel, solver);
     cube(ops, "D", 60);

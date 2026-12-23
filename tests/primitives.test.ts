@@ -425,7 +425,8 @@ describe("a basic solid carried on", () => {
       const entries = made.entries().map((r) => {
         if (!("command" in r.entry) || r.entry.command !== "solid.cylinder") return r.entry;
         const { targets: _, ...rest } = r.entry.params as Record<string, unknown>;
-        return { ...r.entry, params: { ...rest, ...(names ? { targets: names } : {}) }, decided: { targets } };
+        const { decided: _d, ...entry } = r.entry;
+        return { ...entry, params: { ...rest, ...(names ? { targets: names } : {}) }, ...(targets === undefined ? {} : { decided: { targets } }) };
       });
       return PilotCadOps.fromEntries(kernel, solver, entries as Parameters<typeof PilotCadOps.fromEntries>[2]);
     };
@@ -433,8 +434,9 @@ describe("a basic solid carried on", () => {
     expectClose(volumes(cutWith([a], ["A"])), [1000 - PI * 10, 1000], 1e-6);
     // One body under two names is no damage: an edit may name it by its old and its new one.
     expectClose(volumes(cutWith([a, a], ["A", "C"])), [1000 - PI * 10, 1000], 1e-6);
-    // More than it names, fewer, none that is a step, no list, and one where it names none, which means every body.
-    for (const ops of [cutWith([a, b], ["A"]), cutWith([b, a], ["A"]), cutWith([], ["A"]), cutWith([null], ["A"]), cutWith(a, ["A"]), cutWith([a])]) {
+    // More than it names, fewer, none that is a step, no list, no record at all (the name alone may mean another body after
+    // a rename), and one where it names none, which means every body.
+    for (const ops of [cutWith([a, b], ["A"]), cutWith([b, a], ["A"]), cutWith([], ["A"]), cutWith([null], ["A"]), cutWith(a, ["A"]), cutWith(undefined, ["A"]), cutWith([a])]) {
       expectClose(volumes(ops), [1000, 1000], 1e-6);
       expect(JSON.stringify(ops.getState().steps)).toMatch(/are not those it names \((A|none)\): the file is damaged/);
       must(ops.amend(cut!, { targets: ["A"] }, meta(ops, "the target again")));

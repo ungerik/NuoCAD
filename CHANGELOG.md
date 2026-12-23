@@ -46,6 +46,9 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   longer than a design file may hold, and Paste New could give a copy a name too long for it, or a cut that names one body
   twice. Every change is now held to what a file can hold before it lands: the rename is refused with the reason, and the
   copies get names that fit.
+- **Fixed, Paste New gave a copy the name of a used-up body:** a body that a combine used up or a step removed keeps its
+  name, but the copy of it got the same one. Bringing the original back then left two bodies of one name. The copy is
+  now called `B (2)`, as beside any other body.
 - **BenchCAD:** the battery holder and the table are built a second time from basic solids and measure the same against
   BenchCAD's files, before and after their edits.
 - **A demo**, Basic solids: a drawer knob.

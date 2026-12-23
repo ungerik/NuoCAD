@@ -3838,9 +3838,9 @@ export class PilotCadOps implements CadOps {
       // face whose role sorts first takes the first distance, in the copy as in the original.
       const minted = landing.map(() => this.mintStep()).sort();
       [...landing].sort((a, b) => (a.stepId < b.stepId ? -1 : 1)).forEach((s, k) => fresh.set(s.stepId, minted[k]!));
-      // Body names: each body made in the copy (including consumed intermediates whose name is now taken elsewhere) gets
-      // a name no body has.
-      const taken = new Set(this.state.bodies.keys());
+      // Body names: each body made in the copy (including consumed intermediates) gets a name no body has, nor one a step
+      // used up: it still goes by its name, and stands again when that step keeps its tools.
+      const taken = this.namesHeld();
       const renamed = new Map<string, string>();
       const allocBodyName = (name: string) => {
         if (renamed.has(name)) return;

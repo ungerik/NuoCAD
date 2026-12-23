@@ -7638,10 +7638,10 @@ function boundsOf(pieces: readonly PathPiece[]): { min: Vec2; max: Vec2 } {
 
 /** Whether a file was damaged so that `step` records other target bodies than it names: a step for each name (one twice is
  *  a body named by its old and its new name, which an edit may do). A step on a sketch may record the sketch's face's body
- *  and name none; a basic solid has no sketch. */
+ *  and name none, and an older one may record nothing; a basic solid has no sketch and always records what it names. */
 export function targetsDamaged(step: Pick<FoldedStep, "command" | "params" | "decided">): boolean {
   const made = step.decided?.["targets"], names = step.params["targets"];
-  if (made === undefined) return false;
+  if (made === undefined) return isPrimitive(step.command) && Array.isArray(names) && names.length > 0;
   if (!Array.isArray(made) || made.some((m) => typeof m !== "string")) return true;
   return Array.isArray(names) && names.length ? made.length !== names.length : isPrimitive(step.command);
 }
