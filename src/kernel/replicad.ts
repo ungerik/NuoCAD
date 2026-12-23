@@ -3434,8 +3434,11 @@ type ReplicadFace = Shape3D["faces"][number];
 interface OcSurface {
   BRepAdaptor_Surface: new (face: unknown, restriction: boolean) => {
     Cylinder(): { Position(): { Location(): OcXYZ; Direction(): OcXYZ; XDirection(): OcXYZ; delete(): void }; Radius(): number; delete(): void };
+    FirstUParameter(): number;
+    LastUParameter(): number;
     FirstVParameter(): number;
     LastVParameter(): number;
+    Value(u: number, v: number): OcXYZ;
     delete(): void;
   };
 }
@@ -3489,6 +3492,29 @@ function descriptorOf(f: ReplicadFace): FaceDescriptor {
   }
 }
 
+/** Points of the surface `f` is cut from, at places that hang on the surface alone (its own range, not the face's): two
+ *  faces on one surface have the same, and a surface that only touches another has others. */
+function surfaceMarks(f: ReplicadFace): Vec3[] {
+  const o = getOC() as unknown as OcSurface;
+  const adaptor = new o.BRepAdaptor_Surface(f.wrapped, false);
+  try {
+    // A direction without an end (a cone's or an extruded curve's length) is read from its own zero, in mm.
+    const at = (t: number, first: number, last: number) => (Math.abs(first) < 1e50 && Math.abs(last) < 1e50 ? first + (last - first) * t : t * 10);
+    const u = (t: number) => at(t, adaptor.FirstUParameter(), adaptor.LastUParameter());
+    const v = (t: number) => at(t, adaptor.FirstVParameter(), adaptor.LastVParameter());
+    return ([[0.1, 0.3], [0.45, 0.8], [0.7, 0.15], [0.9, 0.6]] as const).map(([s, t]) => {
+      const p = adaptor.Value(u(s), v(t));
+      try {
+        return [p.X(), p.Y(), p.Z()];
+      } finally {
+        p.delete();
+      }
+    });
+  } finally {
+    adaptor.delete();
+  }
+}
+
 /** A face's surface (FaceSurface): a plane by its centre and outward normal, a cylinder by its axis, radius and side, the
  *  reach of the face along the axis (the face's own v range: a cylinder's v runs along its axis from its location) and
  *  round it (upstream emboss.rs wall_angles: the angles of the face's ends about the angle of its middle), and whether it
@@ -3496,7 +3522,7 @@ function descriptorOf(f: ReplicadFace): FaceDescriptor {
 function surfaceOf(f: ReplicadFace): FaceSurface {
   const type = f.geomType;
   if (type === "PLANE") return { kind: "plane", origin: tuple(f.center), normal: unit(tuple(f.normalAt())) };
-  if (type !== "CYLINDRE") return { kind: "other", type };
+  if (type !== "CYLINDRE") return { kind: "other", type, marks: surfaceMarks(f) };
   const o = getOC() as unknown as OcSurface;
   const adaptor = new o.BRepAdaptor_Surface(f.wrapped, true);
   try {

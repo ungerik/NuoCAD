@@ -7718,7 +7718,7 @@ function sameFace(f: { readonly center: Vec3; readonly normal: Vec3 }, g: { read
 }
 
 /** Whether two faces that meet can be parts of one: on one plane or one cylinder, facing the same way or, of a surface
- *  body, which can be turned over, `eitherWay` (a surface of another kind is told by its kind only). */
+ *  body, which can be turned over, `eitherWay` (a surface of another kind by its marks: FaceSurface). */
 function sameSurface(f: FaceSurface | undefined, g: FaceSurface | undefined, eitherWay: boolean): boolean {
   if (!f || !g) return false;
   if (f.kind === "plane" && g.kind === "plane") return (eitherWay ? Math.abs(dot(f.normal, g.normal)) : dot(f.normal, g.normal)) > 1 - 1e-9;
@@ -7727,7 +7727,7 @@ function sameSurface(f: FaceSurface | undefined, g: FaceSurface | undefined, eit
     const offAxis = dist3(between, scale(g.axis, dot(between, g.axis)));
     return (eitherWay || f.convex === g.convex) && Math.abs(f.radius - g.radius) <= 1e-6 && Math.abs(dot(f.axis, g.axis)) > 1 - 1e-9 && offAxis <= 1e-6;
   }
-  return f.kind === "other" && g.kind === "other" && f.type === g.type;
+  return f.kind === "other" && g.kind === "other" && f.type === g.type && f.marks.every((p, i) => dist3(p, g.marks[i]!) <= 1e-6);
 }
 
 /** Whether runStep answers `step` before it reads a value (Replayer.runStep's early returns): its component did not

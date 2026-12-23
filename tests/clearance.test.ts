@@ -296,6 +296,25 @@ describe("inspect.gap", () => {
     expect(lost()).toContain("no longer on Cube");
   });
 
+  // The small ball touches the large one from inside at one point: nothing of the large ball's face is left.
+  it("does not take a ball that touches the ball named for a piece of it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+    const ball = run("solid.sphere", { radius: 10, name: "Ball" }).feature;
+    run("solid.box", { length: 1, width: 1, height: 1, corner: [12, -0.5, -0.5], name: "Probe" });
+    const from = () => gap(ops, { a: "Ball", b: "Probe", a_faces: [{ step: ball, role: "side" }] });
+    expectClose(from().gap_mm!, 2);
+    // A piece of the ball is still the ball's face.
+    run("solid.box", { length: 6, width: 30, height: 30, corner: [-20, -15, -15], operation: "cut", targets: ["Ball"] });
+    expectClose(from().gap_mm!, 2);
+    run("solid.box", { length: 6, width: 30, height: 30, corner: [-14, -15, -15], operation: "cut", targets: ["Ball"] });
+    expectClose(from().gap_mm!, 2);
+    must(ops.undo(meta(ops, "whole again")));
+    must(ops.undo(meta(ops, "whole again")));
+    run("solid.sphere", { radius: 4, center: [-6, 0, 0], operation: "intersect", targets: ["Ball"] });
+    expect(from().lost?.error).toContain("no longer on Ball");
+  });
+
   // A join makes the plate's top larger to both sides: its centre stays, and it is still the face named.
   it("still measures from a face a join made larger", () => {
     const ops = new PilotCadOps(kernel, solver);

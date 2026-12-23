@@ -834,9 +834,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     place, as a selection does not say which of them was clicked. A click with the dialog open does.
   - **A cylinder's axis typed as expressions** is replaced by numbers when a face is picked, also when it already points
     that way: the dialog has no parameter values to compare with.
-  - **A preview takes one parameter defined twice, or a reserved name** (`len = 10` as Length and Width, `pi = 10`): OK then
-    refuses the call and says why, and the design stays as it is. The preview loop in `expressed` (`src/ops/cadops.ts`)
-    should refuse both itself.
+  - **A preview takes a parameter with a reserved name** (`pi = 10`): OK then refuses the call and says why, and the design
+    stays as it is. The preview loop in `expressed` (`src/ops/cadops.ts`) should refuse it itself.
   - **A file edited by hand so that a cut records another body's step** opens without a warning and cuts that body. A number
     of bodies that does not match, or a record that is no list of steps, is refused (`targetsDamaged`,
     `src/ops/replay.ts`).
@@ -846,12 +845,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **A join that uses up a body of a component placed more than once** takes the body out of every placement without a
   word, as upstream: a box that joins a plate to the first of two pins removes both. Every command that joins does so
   (an extrude, a revolve, a pipe and the rest: `applyTool`, `src/ops/replay.ts`). `solid.combine` refuses it, here and
-  upstream. **For the owner:** refuse it in all of them, or only warn; both differ from upstream.
-- **Two older faults that basic solids share with an extrude and a revolve** (found in review, 2026-12-23; both on `main`
+  upstream. To be refused in all of them (owner, 2026-12-23), in a pull request of its own.
+- **Three older faults that basic solids share with an extrude and a revolve** (found in review, 2026-12-23; all on `main`
   before, P2):
   - **Names numbered by position can swap when a body moves or changes size:** two faces, edges or corners of one name
-    straight above one another (a ball slotted through its middle, the poles of a revolved ball, the two halves of a
-    cylinder's wall cut across, extruded or basic) are numbered by X, then Y, then Z, and X and Y differ by rounding alone.
+    straight above one another or round one centre (a ball slotted through its middle, the poles of a revolved ball, the two
+    halves of a cylinder's wall cut across, extruded or basic, the ring and the disc beside a round groove) are numbered by
+    X, then Y, then Z, and X and Y differ by rounding alone.
     A step that refers to one of them (an extrude up to a pole, a modelled thread on the upper half) then goes to the
     other: a cylinder of 20 mm made 23 mm high has its thread at the other end. A whole
     `solid.sphere` is right. A tolerant order would swap the names in designs saved before, so it needs a version in the
@@ -860,6 +860,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     mirrors, so a step added there later puts it after the cut in the replay. A cut that names it fails; one that cuts
     every body passes it over without a word (`bodyStepsBefore`, which cannot simply list `component.mirror.body`: a cut in
     the source would wait for itself, `src/ops/replay.ts`).
+  - **A gap named on a face that a slot cut into unequal pieces** is measured from the piece where the face's centre was, so
+    it can come out too large and a requirement can pass. It should be measured from every piece, or the face be reported as
+    gone, as one cut through its centre is (`faceIndexOn`, `src/ops/replay.ts`).
 - **Differences to know:** a size that defines a parameter (`h = 20`) places the box by the parameter, where upstream
   places it by the value and the box leaves the face when `h` changes (owner, 2026-12-23);
   a radius and a diameter together, or a corner and a centre, are refused, where upstream takes
