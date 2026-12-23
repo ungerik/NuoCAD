@@ -22,7 +22,8 @@ A sweep's profile can turn about the path on the way: twisted bars, drill flutes
   body. The kernel needs about 45 ms for each and cannot be stopped.
 - **Fixed: a join, cut or intersect with a twisted or helical body is checked against its operands.** Two bars twisted
   about one axis in opposite hands, or a bar and the same bar twisted by a fraction of a degree, gave an empty intersection
-  or an uncut body without any error. Such a result is now refused if it is off by more than about 0.1% of a body. For a
+  or an uncut body without any error. Such a result is now refused if it is off by more than about 0.1% of a body (a few percent
+  for one a thousand times as long as it is thick). For a
   knurl, make one of the two bodies about 1% larger or move it a little sideways: then the result is right. The check adds
   about a third to the time of such a step, a screw thread's too.
 - **Straight and round edges at the ends of twisted sweeps and coils can be projected into a sketch.** They were splines to

@@ -66,6 +66,29 @@ export function thickness({ points: q, corners }: Triangles): number {
   return area > 0 ? Math.abs(volume) / area : 0;
 }
 
+/** `count` points spread evenly over a solid's walls, each a little way under one, at most `deep`. */
+export function pointsUnder({ points: q, corners }: Triangles, count: number, deep: number): Vec3[] {
+  const at = (i: number): Vec3 => [q[3 * i]!, q[3 * i + 1]!, q[3 * i + 2]!];
+  const sums = [0];
+  let volume = 0;
+  for (let t = 0; t + 2 < corners.length; t += 3) {
+    const a = at(corners[t]!), n = cross(sub(at(corners[t + 1]!), a), sub(at(corners[t + 2]!), a));
+    volume += dot(a, n), sums.push(sums[sums.length - 1]! + Math.sqrt(dot(n, n)));
+  }
+  const total = sums[sums.length - 1]!;
+  if (!(total > 0)) return [];
+  let t = 0;
+  return Array.from({ length: count }, (_, i): Vec3 => {
+    const goal = ((i + 0.5) / count) * total;
+    while (t + 2 < sums.length && sums[t + 1]! < goal) t++;
+    const a = at(corners[3 * t]!), ab = sub(at(corners[3 * t + 1]!), a), ac = sub(at(corners[3 * t + 2]!), a), n = unit(cross(ab, ac));
+    // Even sequences, folded into the triangle; the depth by a third one.
+    const [u, v, w] = [0.8191725133961645, 0.6710436067037893, 0.5497004779019703].map((k) => (0.5 + i * k) % 1) as [number, number, number];
+    const [x, y] = u + v > 1 ? [1 - u, 1 - v] : [u, v], down = (volume < 0 ? 1 : -1) * deep * (0.05 + 0.95 * w);
+    return [0, 1, 2].map((k) => a[k]! + x * ab[k]! + y * ac[k]! + down * n[k]!) as unknown as Vec3;
+  });
+}
+
 /** Lines spread evenly over what the bodies cover of the box, so that a long thin one that lies across it, or a ring, is
  *  met by as many as a stout one. */
 function linesOver(bodies: readonly Triangles[], { a: [a0, a1], b: [b0, b1] }: Box, u: Vec3, v: Vec3): (readonly [number, number])[] {

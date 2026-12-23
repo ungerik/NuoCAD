@@ -67,8 +67,8 @@ interface State {
 interface PieceMotion {
   readonly spans: number;
   readonly states: readonly State[];
-  /** The frame along the piece without the twist, at its middle: where an untwisted wall's middle is. */
-  readonly middle: { readonly p: Vec3; readonly e: readonly [Vec3, Vec3, Vec3] };
+  /** The path's point and the frame without the twist, at places spread over the piece: where an untwisted wall lies. */
+  readonly plain: readonly { readonly p: Vec3; readonly e: readonly [Vec3, Vec3, Vec3] }[];
 }
 
 /** A twisted sweep's motion along its whole path. */
@@ -84,8 +84,8 @@ export interface TwistWall {
   readonly curve: SectionCurve;
   readonly poles: readonly (readonly Vec3[])[];
   readonly motion: { readonly knots: readonly number[]; readonly mults: readonly number[]; readonly degree: number };
-  /** The middle of the same wall in a sweep without the twist: the walls of one curve are told apart by it. */
-  readonly middle: Vec3;
+  /** The centroid of the same wall in a sweep without the twist, near enough: the walls of one curve are told apart by it. */
+  readonly center: Vec3;
 }
 
 /** One loop of the section carried along the path. */
@@ -208,7 +208,8 @@ export function twistMotion(pieces: readonly SpacePiece[], orientation: SweepOri
     let made: PieceMotion & { r: Vec3 } | null = null;
     for (let spans = Math.max(MIN_SPANS, Math.ceil((turn / TAU) * SPANS_PER_TURN - 1e-9)); spans <= MAX_SPANS; spans *= 2) {
       const n = spans * STATIONS, states: State[] = [];
-      let at = r, s = run, middle: PieceMotion["middle"] | null = null;
+      const plain: PieceMotion["plain"][number][] = [], every = Math.max(1, Math.floor(n / 32));
+      let at = r, s = run;
       for (let i = 0; i <= n; i++) {
         const w = i / n, c = curveJets(piece, w);
         if (i > 0) {
@@ -232,9 +233,9 @@ export function twistMotion(pieces: readonly SpacePiece[], orientation: SweepOri
         const dd = (e: Vec3, de: Vec3, other: Vec3, dother: Vec3, sign: number): Vec3 =>
           add(add(add(scale(t[0], -(dot(de, t[1]) + dot(e, t[2]))), t[1], -dot(e, t[1])), other, sign * w2), dother, sign * w1);
         states.push({ p: [c.p, c.d1, c.d2], e: [t, [e1, d1, dd(e1, d1, e2, d2, 1)], [e2, d2, dd(e2, d2, e1, d1, -1)]] });
-        if (i === n / 2) middle = { p: c.p, e: [t[0], axis, b] };
+        if (i % every === 0 || i === n) plain.push({ p: c.p, e: [t[0], axis, b] });
       }
-      made = { spans, states, middle: middle!, r: at };
+      made = { spans, states, plain, r: at };
       if (motionError(made, reach) <= MOTION_MM) break;
       made = null;
     }
@@ -321,7 +322,7 @@ export function twistedLoop(m: TwistMotion, frame: Frame, loop: ProfileLoop): Tw
       curve,
       poles: curve.poles.map((q) => { const c = place(q); return p.map((v, j) => add(v, combine(e[0][j]!, e[1][j]!, e[2][j]!, c))); }),
       motion: { knots, mults, degree: 5 },
-      middle: add(piece.middle.p, combine(piece.middle.e[0], piece.middle.e[1], piece.middle.e[2], place(middleOf(curve)))),
+      center: plainCenter(piece, along(curve).map(place)),
     }));
   });
   const states = m.pieces.flatMap((x) => x.states), last = states[states.length - 1]!;
@@ -340,12 +341,28 @@ export function twistedLoop(m: TwistMotion, frame: Frame, loop: ProfileLoop): Tw
   return { walls, at: (p, where) => carry(where === "start" ? states[0]! : last, place(p)), volume: Math.abs(area) * volume };
 }
 
-/** A point of a section curve at the middle of its parameter. */
-function middleOf(c: SectionCurve): Vec2 {
-  const spans = c.knots.length - 1, span = Math.floor(spans / 2), t = spans % 2 === 0 ? 0 : 0.5, at = Math.min(span, spans - 1) * c.degree;
-  let q = c.poles.slice(at, at + c.degree + 1).map((p, j) => { const w = c.weights?.[at + j] ?? 1; return [p[0] * w, p[1] * w, w]; });
-  while (q.length > 1) q = q.slice(0, -1).map((a, j) => a.map((v, k) => v * (1 - t) + q[j + 1]![k]! * t));
-  return [q[0]![0]! / q[0]![2]!, q[0]![1]! / q[0]![2]!];
+/** Points along a section curve, its ends among them. */
+function along(c: SectionCurve): Vec2[] {
+  const spans = c.knots.length - 1, n = Math.max(1, Math.ceil(16 / spans)), out: Vec2[] = [];
+  for (let i = 0; i <= spans * n; i++) {
+    const span = Math.min(spans - 1, Math.floor(i / n)), t = i / n - span;
+    let q = c.poles.slice(span * c.degree, (span + 1) * c.degree + 1).map((p, j) => { const w = c.weights?.[span * c.degree + j] ?? 1; return [p[0] * w, p[1] * w, w]; });
+    while (q.length > 1) q = q.slice(0, -1).map((a, j) => a.map((v, k) => v * (1 - t) + q[j + 1]![k]! * t));
+    out.push([q[0]![0]! / q[0]![2]!, q[0]![1]! / q[0]![2]!]);
+  }
+  return out;
+}
+
+/** The centroid of the wall `points` leave along a piece without the twist, summed over small quadrangles. */
+function plainCenter(piece: PieceMotion, points: readonly Vec3[]): Vec3 {
+  const rows = piece.plain.map((s) => points.map((c) => add(s.p, combine(...s.e, c))));
+  let sum: Vec3 = [0, 0, 0], area = 0;
+  for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j + 1 < points.length; j++) {
+    const a = rows[i]![j]!, b = rows[i]![j + 1]!, c = rows[i + 1]![j + 1]!, d = rows[i + 1]![j]!;
+    const part = len3(cross(sub(c, a), sub(d, b)));
+    sum = add(sum, add(add(a, b), add(c, d)), part / 4), area += part;
+  }
+  return area > 0 ? scale(sum, 1 / area) : rows[0]![0]!;
 }
 
 /** The section's normal in the motion's start frame, on the side the path leaves to. */
@@ -441,13 +458,23 @@ export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): 
     return made;
   };
   const inside = (a: number, b: number): Slice[] => {
-    // Eight a piece of the path, however many there are: one left out could hold a whole bend.
     const n = Math.max(4, Math.ceil((b - a) * 8));
     return Array.from({ length: n + 1 }, (_, i) => slice(i === n ? b : a + ((b - a) * i) / n));
   };
+  /** The sections at every station of the motion between `a` and `b`: it was made fine enough to follow the path there, so
+   *  a bend that lies between the few of `inside` shows at these. */
+  const stations = (a: number, b: number): Slice[] => {
+    const out: Slice[] = [];
+    for (let k = Math.floor(a); k < b; k++) {
+      const n = m.pieces[k >= total ? k - total : k]!.spans * STATIONS;
+      for (let i = Math.max(0, Math.ceil((a - k) * n)), last = Math.min(n, Math.floor((b - k) * n)); i <= last; i++) out.push(slice(k + i / n));
+    }
+    return out;
+  };
   /** Whether every section from `a` to `b` lies ahead of those before it. */
-  const ahead = (a: number, b: number): boolean => {
-    const all = inside(a, b), mid = slice((a + b) / 2).normal;
+  const ahead = (a: number, b: number): boolean => inOrder(inside(a, b), a, b) && inOrder(stations(a, b), a, b);
+  const inOrder = (all: readonly Slice[], a: number, b: number): boolean => {
+    const mid = slice((a + b) / 2).normal;
     const tilt = all.reduce((most, s) => Math.max(most, Math.acos(Math.min(1, dot(s.normal, mid)))), 0);
     if (!(tilt < Math.PI / 3)) return false;
     // A little more than the tilt seen, for the sections between those looked at.
@@ -461,7 +488,7 @@ export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): 
     const key = `${a},${b}`, seen = spreads.get(key);
     if (seen !== undefined) return seen;
     const mid = slice((a + b) / 2).round;
-    const most = 1.1 * inside(a, b).reduce((far, s) => s.round.reduce((f, q, i) => Math.max(f, len3(sub(q, mid[i]!))), far), 0);
+    const most = 1.1 * [...inside(a, b), ...stations(a, b)].reduce((far, s) => s.round.reduce((f, q, i) => Math.max(f, len3(sub(q, mid[i]!))), far), 0);
     spreads.set(key, most);
     return most;
   };

@@ -32765,7 +32765,7 @@
         "face / face_body (a body face as the profile)",
         "path_body / path_edges (a path of body edges)",
         "scale (an end scale)",
-        "a twist along a path with corners (unless orientation is parallel, or every profile is a circle about the path): round the corner with a tangent arc; one along a closed path that does not bring the profile back onto itself; one so tight that the sweep crosses itself; more than 800 walls times turns, or 400 with holes, of several profiles, or joined to, cut from or intersected with a body (OCCT's boolean cannot be stopped once it runs)",
+        "a twist along a path with corners (unless orientation is parallel), of a circle about the path too: round the corner with a tangent arc; one along a closed path that does not bring the profile back onto itself; one so tight that the sweep crosses itself; more than 800 walls times turns, or 400 with holes, of several profiles, or joined to, cut from or intersected with a body (OCCT's boolean cannot be stopped once it runs)",
         "rails / rail_fit (guide rails)",
         "whole_curves (face merging along one spline: NuoCAD keeps a wall per profile piece)",
         "keep_removed",

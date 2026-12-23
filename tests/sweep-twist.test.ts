@@ -280,12 +280,31 @@ describe("solid.sweep with a twist", () => {
     const thin = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Thin", path_sketch: "Wire", path: [wire], ...params } as never, meta(ops, "a thin bar"));
     must(thin({ twist: 90, name: "ThinBar" }));
     no(ops, () => thin({ twist: -90, operation: "cut", targets: ["ThinBar"] }), "one of the bodies a little larger");
-    // Half as thick no triangles show anything of it: that the bars do not meet is not believed.
+    // Half as thick no triangles show anything of it, and points in the bars are asked instead.
     sketch(ops, "Thinner", "XY", square(ops, 0.05));
     const thinner = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Thinner", path_sketch: "Wire", path: [wire], ...params } as never, meta(ops, "a thinner bar"));
     must(thinner({ twist: 90, name: "Thinner" }));
     for (const operation of ["cut", "intersect"]) no(ops, () => thinner({ twist: -90, operation, targets: ["Thinner"] }), "one of the bodies a little larger");
   });
+
+  it("tells what the kernel lost of a wire a metre long from wires that do not meet", () => {
+    const ops = fresh();
+    const [up] = sketch(ops, "Metre", XZ_UP, line(ops, [[0, 0], [0, 1000]])) as [string];
+    const wire = (profile: string, params: Record<string, unknown>) => ops.solid.sweep({ sketch: profile, path_sketch: "Metre", path: [up], ...params } as never, meta(ops, "a wire"));
+    // Of half a turn each way the kernel answers nothing for the cut, and the first wire alone for the join.
+    sketch(ops, "Square", "XY", square(ops, 0.1));
+    must(wire("Square", { twist: 180, name: "Wire" }));
+    for (const operation of ["cut", "join"]) no(ops, () => wire("Square", { twist: -180, operation, targets: ["Wire"] }), "one of the bodies a little larger");
+    // Two strands 1 mm apart, and a rod on a plate: the join is all of both.
+    sketch(ops, "Two", "XY", circle(ops, 0.5, -1), circle(ops, 0.5, 1));
+    must(wire("Two", { twist: 90, name: "Strands" }));
+    near(volume(ops, "Strands"), 500 * Math.PI);
+    sketch(ops, "Ground", "XY", square(ops, 100));
+    must(ops.solid.extrude({ distance: 5, direction: "negative", name: "Plate" } as never, meta(ops, "a plate")));
+    sketch(ops, "One", "XY", circle(ops, 0.5, 1));
+    must(wire("One", { twist: 720, operation: "join", targets: ["Plate"] }));
+    near(volume(ops, "Plate"), 200_000 + 250 * Math.PI);
+  }, 60_000);
 
   it("refuses a boolean that loses the sliver between two nearly equal bars, and lets a tool take a whole bar", () => {
     const { ops, up, sweep } = setup();
@@ -406,6 +425,26 @@ describe("twistMotion's paths in the kernel", () => {
   const frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] } as const;
   const corners: [number, number][] = [[-2, -2], [2, -2], [2, 2], [-2, 2]];
   const outer = { segments: corners.map((from, i) => ({ kind: "line" as const, from, to: corners[(i + 1) % 4]!, curveId: `c${i}` })) };
+
+  it("refuses a path with a small loop between two far ends", () => {
+    // It comes back to its own point at 0.5625 ± 0.035 of its parameter.
+    const points: Vec3[] = [[0, 0, 0], [-1620, 0, 50561], [-1800, 0, 11122], [-540, 0, 41683]];
+    const ends = corners.map(([x, y]): [number, number] => [x / 4, y / 4]), small = { segments: ends.map((from, i) => ({ kind: "line" as const, from, to: ends[(i + 1) % 4]!, curveId: `c${i}` })) };
+    expect(() => kernel.sweepPath({ frame, outer: small, holes: [] }, { pieces: [{ kind: "bezier", points, curveId: "b" }] }, "perpendicular", 15)).toThrow(/crosses itself/);
+  });
+
+  it("gives each wall its name by where the plain sweep's lies, also where a tube's bend goes on in a short straight end", () => {
+    const x: Vec3 = [1, 0, 0], y: Vec3 = [0, 0, 1], center: Vec3 = [-20, 0, 0], a = (240 * Math.PI) / 180;
+    const end: Vec3 = [-20 + 20 * Math.cos(a), 0, 20 * Math.sin(a)], on: Vec3 = [end[0] - Math.sin(a), 0, end[2] + Math.cos(a)];
+    const pieces: SpacePiece[] = [{ kind: "arc", center, x, y, radius: 20, start: 0, end: 240, curveId: "bend" }, { kind: "line", from: end, to: on, curveId: "short" }];
+    const round = { segments: [{ kind: "circle" as const, center: [1, 0] as [number, number], r: 17, curveId: "c" }] };
+    const [plain, twisted] = [0, 0.01].map((twist) => kernel.sweepPath({ frame, outer: round, holes: [] }, { pieces }, "perpendicular", twist).topology.faces);
+    expect(plain!.map((f) => f.role).sort()).toEqual(["end", "side:c", "side:c#2", "start"]);
+    for (const f of plain!) {
+      const same = twisted!.find((g) => g.role === f.role)!;
+      expect(Math.hypot(...f.center.map((v, k) => v - same.center[k]!)), f.role).toBeLessThan(0.1);
+    }
+  });
 
   it("a square along a Bézier curve in space, twisted a quarter turn: 16 × its length (smlib_sweeps.rs)", () => {
     const points: Vec3[] = [[0, 0, 0], [0, 0, 20], [20, 10, 30], [30, 30, 30]];

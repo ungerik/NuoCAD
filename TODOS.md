@@ -515,7 +515,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     solid without an error, at every fuzzy value tried. It is found (`src/kernel/booleanCheck.ts`) and refused; one body
     about 1% larger, or 0.05 mm to the side, works. The same goes for a bar and the same bar twisted by less than about
     half a degree. The check costs about a third of the boolean's time and lets a result pass that is off by less than
-    0.1% of a body. One such pair in several hundred random ones (two 10 mm squares over 10 mm, twisted 224 and
+    0.1% of a body. Of a body some thousand times as long as thick, whose triangles would be too many, it tries 120 points
+    in each body instead: that takes a few seconds and finds a loss of a few hundredths of the body. One such pair in several hundred random ones (two 10 mm squares over 10 mm, twisted 224 and
     -112 deg) kept OCCT's boolean busy for more than eight minutes; nothing can stop it.
   - A sweep without a twist whose path runs into itself makes a solid that counts the crossing twice. With a twist it is
     refused (`twistCrosses`), which would do for every sweep if it could carry a section round a mitre.

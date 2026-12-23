@@ -41,7 +41,7 @@ import {
 import { applyPoint, determinant, IDENTITY_MAT, MAX_PLACEMENT_DEPTH } from "../geom/placement.js";
 import { homogeneous, homogeneousAt } from "./bezier.js";
 import { screwCheck, screwFrame, screwPoint, screwWalls, sectionCurves, sectionPolygon, toScrew, type SectionCurve } from "./helix.js";
-import { booleanMismatch, thickness, type Triangles } from "./booleanCheck.js";
+import { booleanMismatch, pointsUnder, thickness, type Triangles } from "./booleanCheck.js";
 import { atPathStart, MAX_TWIST_DEG, sectionReach, turnsOntoItself, twistCrosses, twistedLoop, twistMotion, type TwistMotion } from "./twist.js";
 import { pieceEnd, pieceLength, pieceNumbers, pieceStart, pieceTangent } from "./spacePath.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
@@ -492,8 +492,8 @@ function plausibleBoolean(kind: "fuse" | "cut" | "common", args: readonly Shape3
 /** The triangles compared (lostMaterial) lie off the bodies by at most CHECK_DEFLECTION of the smallest body's size. After
  *  that they are as fine as CHECK_TRIANGLES of them allow, down to CHECK_FINEST_MM, where the kernel's own edges are no
  *  truer. A body thinner than that shows (CHECK_ROUGHEST by its volume by area, a quarter of a square bar's width
- *  whatever its length) gets up to CHECK_MOST times as many; of one a hundredth as wide as another only minutes of
- *  meshing would show more than whether the bodies met at all. */
+ *  whatever its length) gets up to CHECK_MOST times as many; one that would take still more is
+ *  looked at by points instead (pointsAstray). */
 const CHECK_DEFLECTION = 1e-3, CHECK_TRIANGLES = 12_000, CHECK_FINEST_MM = 2e-4, CHECK_ROUGHEST = 0.1, CHECK_MOST = 5;
 
 /** The most of the bodies a right result can seem to have wrong, and the same by how far the triangles are off, as a share
@@ -520,7 +520,6 @@ function lostMaterial(kind: "fuse" | "cut" | "common", args: readonly Shape3D[],
       op.delete(), still.delete();
     }
   };
-  const volume = (xs: readonly Shape3D[]) => xs.reduce((sum, x) => sum + (solidCount(x.wrapped) ? volumeProperties(x).volume : 0), 0);
   const bodies = [...args, ...tools], coarse = CHECK_DEFLECTION * Math.min(...bodies.map(size));
   let seen = bodies.map((s) => triangles(s, coarse));
   const thin = Math.min(...seen.map(thickness));
@@ -528,12 +527,8 @@ function lostMaterial(kind: "fuse" | "cut" | "common", args: readonly Shape3D[],
   // A curved wall takes as many more triangles as they are finer.
   const affordable = Math.max(CHECK_FINEST_MM, (coarse * seen.reduce((n, m) => n + m.corners.length / 3, 0)) / CHECK_TRIANGLES);
   const finest = Math.min(coarse, affordable, Math.max(CHECK_ROUGHEST * thin, affordable / CHECK_MOST));
-  // Stretches as long as the thinnest body is wide are left out: nothing can be seen of it. Then a result that says the
-  // bodies do not meet is not believed; one that takes something away or keeps something is.
-  if (10 * finest > 4 * thin) {
-    const [a, t, v] = [volume(args), volume(tools), volume([made])], untouched = kind === "cut" ? a : kind === "common" ? 0 : a + t;
-    if (Math.abs(v - untouched) <= 1e-6 * Math.min(a, t)) return true;
-  }
+  // Stretches up to ten times the tolerance are left out, so of a body thinner than that nothing would be seen.
+  if (finest > CHECK_ROUGHEST * thin) return pointsAstray(kind, args, tools, made, seen, thin);
   // Now and then the mesh of a helical wall has a fault at one tolerance, and none a little to its side (2 of 48 threads,
   // 1 to 3% of the body): only what every one of them shows is wrong. Coarser is quicker, but must still see the thinnest
   // body: stretches up to ten times the tolerance are left out.
@@ -543,6 +538,58 @@ function lostMaterial(kind: "fuse" | "cut" | "common", args: readonly Shape3D[],
     const wrong = booleanMismatch(kind, seen.slice(0, args.length), seen.slice(args.length), triangles(made, tolerance), 10 * tolerance);
     return wrong > Math.min(MOST_MISMATCH, (MISMATCH_BY_DEFLECTION * tolerance) / thin);
   });
+}
+
+/** Points tried in each body, and the most of those in it that may be on the wrong side of the result. */
+const CHECK_POINTS = 120, MOST_ASTRAY = 0.02;
+/** How near a wall OCCT takes a point for one on it (0.001 mm), and a little more. */
+const ON_WALL_MM = 2e-3;
+
+/** Whether a boolean of bodies too thin for their length to compare triangles (lostMaterial) has points on the wrong side:
+ *  points just under the walls of every body, up to `thin` deep, each asked of the solids themselves. `seen` are the
+ *  bodies' triangles, which only say where to try. */
+function pointsAstray(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D, seen: readonly Triangles[], thin: number): boolean {
+  const solids = (x: Shape3D) => explore(x.wrapped as unknown as Occ, "TopAbs_SOLID");
+  const own = [...args, ...tools].map(solids), result = solids(made);
+  const targets = own.slice(0, args.length).flat(), others = own.slice(args.length).flat();
+  // A point this near a wall counts as outside on either side of it.
+  const unclear = (p: Vec3) => [...targets, ...others, ...result].some((x) => { const far = pointDistance(x, p); return far > 0 && far <= ON_WALL_MM; });
+  try {
+    return seen.some((m, k) => {
+      const ofTarget = k < args.length;
+      let inBody = 0, astray = 0;
+      for (const p of pointsUnder(m, CHECK_POINTS, thin)) {
+        if (!insideAny(own[k]!, p)) continue;
+        inBody++;
+        const stays = kind === "fuse" || (kind === "cut" ? ofTarget && !insideAny(others, p) : insideAny(ofTarget ? others : targets, p));
+        if (stays !== insideAny(result, p) && !unclear(p)) astray++;
+      }
+      // Hardly a point in the body: nothing is known, so the result is not taken for right.
+      return inBody < CHECK_POINTS / 4 || astray > MOST_ASTRAY * inBody;
+    });
+  } finally {
+    freeAll(own.flat()), freeAll(result);
+  }
+}
+
+/** Whether a point lies inside one of some solids, by OCCT's own search on their exact faces. */
+function insideAny(solids: readonly Occ[], p: Vec3): boolean {
+  if (!solids.length) return false;
+  const o = occ(), pnt = new o.gp_Pnt(p[0], p[1], p[2]), mk = new o.BRepBuilderAPI_MakeVertex(pnt), v = mk.Vertex();
+  try {
+    return solids.some((s) => {
+      // The search takes long over a helical wall, and the boxes tell most apart.
+      if (boxesApart(v, s, 0)) return false;
+      const d = new o.BRepExtrema_DistShapeShape(v, s);
+      try {
+        return Boolean((d as unknown as { InnerSolution(): boolean }).InnerSolution());
+      } finally {
+        d.delete();
+      }
+    });
+  } finally {
+    v.delete(), mk.delete(), pnt.delete();
+  }
 }
 
 /** The surfaces OCCT's fixed-order integration measures exactly. */
@@ -2337,7 +2384,7 @@ export class ReplicadKernel implements GeometryKernel {
     const wallRole = section.wallRole ?? ((id: string) => `side:${id}`);
     const loops = [section.outer, ...section.holes].map((loop) => {
       const made = twistedLoop(motion, frame, loop);
-      return { loop, walls: typeof made === "string" ? [] : made.walls.map((w) => ({ base: wallRole(w.curve.curveId), middle: w.middle, role: "" })) };
+      return { loop, walls: typeof made === "string" ? [] : made.walls.map((w) => ({ base: wallRole(w.curve.curveId), center: w.center, role: "" })) };
     });
     const all = loops.flatMap((l) => l.walls), groups = new Map<string, typeof all>();
     for (const w of all) groups.set(w.base, [...(groups.get(w.base) ?? []), w]);
@@ -2353,17 +2400,11 @@ export class ReplicadKernel implements GeometryKernel {
       }
       for (const [base, group] of groups) {
         const faces = (plain?.faces ?? []).filter((f) => f.role === base || (f.role.startsWith(`${base}#`) && /^\d+$/.test(f.role.slice(base.length + 1))));
-        const used = new Set<string>();
         if (faces.length === group.length) {
-          for (const w of group) {
-            const f = faces.reduce((a, b) => (dist(b.center, w.middle) < dist(a.center, w.middle) ? b : a));
-            w.role = f.role;
-            used.add(f.role);
-          }
-        }
-        if (used.size !== group.length) {
-          [...group].sort((a, b) => a.middle[0] - b.middle[0] || a.middle[1] - b.middle[1] || a.middle[2] - b.middle[2]).forEach((w, i) => { w.role = i === 0 ? base : `${base}#${i + 1}`; });
-        }
+          // Each its own face, the nearest pairs first: the walls are the plain sweep's, but for what the sums are off by.
+          const pairs = group.flatMap((w) => faces.map((f) => ({ w, f, far: dist(f.center, w.center) }))).sort((a, b) => a.far - b.far), used = new Set<string>();
+          for (const { w, f } of pairs) if (w.role === "" && !used.has(f.role)) used.add(w.role = f.role);
+        } else [...group].sort((a, b) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2]).forEach((w, i) => { w.role = i === 0 ? base : `${base}#${i + 1}`; });
       }
     } else for (const w of all) w.role = w.base;
     return new Map(loops.map((l) => [l.loop, l.walls.map((w) => w.role)]));
