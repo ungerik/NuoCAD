@@ -78,6 +78,7 @@ export function kernelReads(k: typeof kernel): Pick<
   | "distance"
   | "faceSurfaces"
   | "faceDescriptors"
+  | "sharedArea"
   | "facesAt"
   | "faceSlab"
   | "wrap"
@@ -128,6 +129,7 @@ export function kernelReads(k: typeof kernel): Pick<
     distance: k.distance.bind(k),
     faceSurfaces: k.faceSurfaces.bind(k),
     faceDescriptors: k.faceDescriptors.bind(k),
+    sharedArea: k.sharedArea.bind(k),
     facesAt: k.facesAt.bind(k),
     faceSlab: k.faceSlab.bind(k),
     wrap: k.wrap.bind(k),

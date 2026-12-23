@@ -35,6 +35,18 @@ const CUTS: Record<string, (ops: PilotCadOps) => string> = {
 };
 
 describe("an amend that gives a body name another body has taken", () => {
+  // The mark a name gets when its body is gone (" (missing)") is also a name a body can have.
+  it("keeps the tool of a combine whose own name ends in (missing)", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    cube(ops, "A", 0);
+    const tool = cube(ops, "B", 5), other = cube(ops, "C", 40);
+    const step = run(ops, "solid.combine", { operation: "join", target: "A", tools: ["B"] }).feature;
+    must(ops.amend(tool, { name: "B (missing)" }, meta(ops, "the tool's new name")));
+    must(ops.amend(other, { name: "B" }, meta(ops, "C is B")));
+    must(ops.amend(step, { target: "B" }, meta(ops, "another target"), { current_names: true }));
+    expect(names(ops, step)).toEqual({ target: "B", tools: ["B (missing)"] });
+  });
+
   it.each(Object.keys(CUTS))("%s: keeps the body it recorded and says so, and takes the other with current_names", (id) => {
     const { ops, step } = swapped(CUTS[id]!);
     expectClose(bodies(ops)["C"]!.volume_mm3, CUBE - HOLE, 1e-9);

@@ -6302,29 +6302,18 @@ export class Replayer {
     return { index: pieces.find((k) => at.includes(k)) ?? pieces[0]!, pieces };
   }
 
-  /** The faces of `now` that are what is left of face `was` of `built`, the same body as an earlier step made it; none when
-   *  nothing is, or when the kernel can't tell all of them for certain. The centre alone does not tell a face: a ring's lies
-   *  on the disc level with it, and a cut in the ring moves its centre away. */
+  /** The faces of `now` that are what is left of face `was` of `built`, the same body as an earlier step made it: those on
+   *  its surface that have a part of it, also one a join merged with the face beside it. The centre does not tell a face: a
+   *  ring's lies on the disc level with it. A KernelFailure when the kernel can't tell. */
   private piecesOf(now: Body, built: Body, was: number): readonly number[] {
     if (now === built) return [was];
-    const faces = this.topologyOf(now).faces, before = this.topologyOf(built).faces;
-    // Untouched: a face of the same centre, normal and area that meets it.
-    const same = faces.filter((f) => sameFace(f, before[was]!)).map((f) => f.index);
-    if (same.length) {
-      const area = this.reads.faceDescriptors(built)[was]!.area, areas = this.reads.faceDescriptors(now);
-      const whole = same.filter((k) => Math.abs(areas[k]!.area - area) <= 1e-6 * area && this.facesTouch(now, k, built, was));
-      if (whole.length === 1) return whole;
-    }
-    const surfaces = this.reads.faceSurfaces(now), old = this.reads.faceSurfaces(built), eitherWay = this.isSurface(now);
-    const pieces: number[] = [];
-    for (const { index: k } of faces) {
-      if (!sameSurface(surfaces[k], old[was], eitherWay)) continue;
-      if (this.shareInside(now, k, built, was)) pieces.push(k);
-      // On the same surface and meeting it, without a point known on both: the face beside it from before, or a piece the
-      // kernel finds no point on (a thin one), which leaves the others not all there is.
-      else if (this.facesTouch(now, k, built, was) && !before.some((f) => f.index !== was && sameSurface(old[f.index], old[was], eitherWay) && this.shareInside(now, k, built, f.index))) return [];
-    }
-    return pieces;
+    const surfaces = this.reads.faceSurfaces(now), old = this.reads.faceSurfaces(built)[was], eitherWay = this.isSurface(now);
+    return surfaces.flatMap((s, k) => (sameSurface(s, old, eitherWay) && (this.shareInside(now, k, built, was) || (this.distanceBetween(now, built, [k], [was]).distance <= 1e-6 && this.sharedArea(now, k, built, was) > 1e-9)) ? [k] : []));
+  }
+
+  /** The area two faces share, cached per pair of bodies (GeometryKernel.sharedArea). */
+  private sharedArea(a: Body, i: number, b: Body, j: number): number {
+    return this.pairRead(a, b, `shared\u0000${i}\u0000${j}`, () => this.kernel.sharedArea(a, i, b, j));
   }
 
   /** Whether a point inside face `i` of `a` lies on face `j` of `b`, or the other way round: a cut leaves a piece of a
@@ -6336,16 +6325,6 @@ export class Replayer {
       return p !== null && this.reads.facesAt(body, p).includes(k) && this.reads.facesAt(other, p).includes(l);
     };
     return on(a, i, b, j) || on(b, j, a, i);
-  }
-
-  /** Whether face `i` of `a` and face `j` of `b` meet anywhere: no when the kernel can't tell. */
-  private facesTouch(a: Body, i: number, b: Body, j: number): boolean {
-    try {
-      return this.distanceBetween(a, b, [i], [j]).distance <= 1e-6;
-    } catch (e) {
-      if (e instanceof KernelFailure) return false;
-      throw e;
-    }
   }
 
   /** The faces of `body` at the point `at` (a pick: appearance.assign's face points). */

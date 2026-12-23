@@ -122,6 +122,26 @@ describe("the basic solids", () => {
     }
   });
 
+  it("read a parameter defined again with its own unit, in the preview as in the call", () => {
+    const ops = fresh();
+    must(ops.parameters.add({ name: "turn", expression: "2", unit: "deg" }, meta(ops, "an angle")));
+    const params = { length: "turn = 2", width: 5, height: 5 };
+    const said = refused(ops.execute("solid.box", params, meta(ops, "a length that is an angle")), "BadParams").what;
+    expect(refused(ops.preview((m) => ops.execute("solid.box", params, m)), "BadParams").what).toBe(said);
+  });
+
+  it("refuse a place that is no point before anything defined in it lands", () => {
+    const ops = fresh();
+    const corner = Array.from({ length: 200 }, (_, i) => `v${i} = ${i}`);
+    for (const [id, params] of [["solid.box", { length: 1, width: 1, height: 1, corner }], ["solid.move", { bodies: ["Box"], translate: corner }]] as const) {
+      // Each definition replays the design, also when the call is refused and takes them back.
+      const defines = vi.spyOn(ops as unknown as { changeParameters(): unknown }, "changeParameters");
+      expect(ops.execute(id, params, meta(ops, id)).ok).toBe(false);
+      expect(defines).not.toHaveBeenCalled();
+      defines.mockRestore();
+    }
+  });
+
   it("stand at the origin along Z when no place is given; a centred box lies about its centre", () => {
     const ops = fresh();
     run(ops, "solid.box", { length: 10, width: 20, height: 30 });

@@ -3140,6 +3140,9 @@ export class PilotCadOps implements CadOps {
     const again = typed.find((d, i) => typed.findIndex((x) => x.name === d.name) < i);
     if (again) return fail(badParams(who, at(again.pointer), `one definition of \`${again.name}\` per call`, `${again.name} = ${again.expression}`));
     const defs = this.draft ? [] : typed;
+    // The design's own parameter where it has this very definition: it is read by its name, with its unit.
+    const had = (d: (typeof typed)[number]) => findParam((this.draft?.state ?? this.state).parameters, d.name)?.expression.trim() === d.expression.trim();
+    const read = this.draft ? typed.filter(had) : typed;
     // A preview adds no parameter: a value that reads a name the call defines looks up what the definition comes to, in the
     // unit the parameter would take. Definitions land in their order, so one reads those before it (`len = 10`,
     // `wide = len / 2`).
@@ -3155,8 +3158,7 @@ export class PilotCadOps implements CadOps {
       return previewed.size ? (name) => previewed.get(name) ?? design(name) : design;
     };
     for (const d of this.draft ? typed : []) {
-      // The design's own parameter where it has this very definition, with its unit, as the call reads it.
-      if (findParam(this.draft!.state.parameters, d.name)?.expression.trim() === d.expression.trim()) continue;
+      if (had(d)) continue;
       const r = evaluate(d.expression, lookupNow()), text = `${d.name} = ${d.expression}`;
       if (!r.ok) return fail(badParams(who, at(d.pointer), `a number or an expression that evaluates (\`${text}\`: ${r.error})`, text));
       const takes = kindOf(r.value) === "unitless" && (d.kind === "angle" || d.kind === "length") ? valueOfKind(d.kind, r.value.value) : r.value;
@@ -3168,7 +3170,7 @@ export class PilotCadOps implements CadOps {
     }
     const go = (m: Meta): Result<OpResult> => {
       const named =
-        defs.length ? replaceAt(p, defs.map((d) => ({ pointer: d.pointer, value: d.name })))
+        read.length ? replaceAt(p, read.map((d) => ({ pointer: d.pointer, value: d.name })))
         : p;
       const lookup = lookupNow();
       const texts: { pointer: string; text: string; value: number }[] = [];
@@ -3201,7 +3203,7 @@ export class PilotCadOps implements CadOps {
       for (const d of defs) {
         // A parameter that already has this expression is only read (the plan's "How parameters live in the log"): the
         // same definition typed into a second box adds nothing.
-        if (findParam((this.draft?.state ?? this.state).parameters, d.name)?.expression.trim() === d.expression.trim()) continue;
+        if (had(d)) continue;
         const r = this.changeParameters("parameters.add", defining(d), next(`define ${d.name}`));
         if (!r.ok) return undefinable(d, r.error.context["reason"] ?? r.error.what);
         defined.push(d.name);
@@ -5325,7 +5327,7 @@ export class PilotCadOps implements CadOps {
     // The step's other bodies are recorded under their current names too: a new tool A beside the target recorded as A,
     // which is called C now, would read as its own tool from then on.
     const now = this.withNamesNow(step).params;
-    const others = BODY_KEYS.filter((k) => !(k in params) && JSON.stringify(now[k]) !== JSON.stringify(step.params[k]) && !textsIn(now[k]).some((n) => n.endsWith(GONE) && !this.state.bodies.has(n)));
+    const others = BODY_KEYS.filter((k) => !(k in params) && JSON.stringify(now[k]) !== JSON.stringify(step.params[k]) && !textsIn(now[k]).some((n) => n.endsWith(GONE) && this.bodyMaker(n) === undefined));
     try {
       return run({ ...params, ...Object.fromEntries(others.map((k) => [k, Array.isArray(now[k]) ? [...new Set(now[k])] : now[k]])) });
     } finally {

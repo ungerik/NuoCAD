@@ -983,6 +983,30 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  sharedArea(a: Body, i: number, b: Body, j: number): number {
+    refuseIfTrapped("sharedArea");
+    const summary = `face ${i} of one body and face ${j} of another`;
+    const o = getOC() as unknown as OcBoolean;
+    try {
+      return readAndFree(brep(a, "sharedArea").faces, (ours) => readAndFree(brep(b, "sharedArea").faces, (theirs) => {
+        const f = ours[i], g = theirs[j];
+        if (!f || !g) throw new KernelFailure("sharedArea", "no such face", summary);
+        const builder = new o.BRepAlgoAPI_Common(), args = new o.NCollection_List_TopoDS_Shape(), tools = new o.NCollection_List_TopoDS_Shape();
+        return readAndFree<{ delete(): void }, number>([args, tools, builder as unknown as { delete(): void }], () => {
+          args.Append(f.wrapped), tools.Append(g.wrapped);
+          builder.SetArguments(args), builder.SetTools(tools);
+          builder.SetRunParallel(false);
+          builder.Build();
+          if (builder.HasErrors()) throw new Error("the kernel could not intersect the faces");
+          return readAndFree([cast(builder.Shape() as never) as unknown as Shape3D], ([shared]) => readAndFree(shared!.faces, (faces) => faces.reduce((sum, x) => sum + measureArea(x as never), 0)));
+        });
+      }));
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("sharedArea", e, summary);
+    }
+  }
+
   extrudeSheet(chains: readonly SegmentChain[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
     refuseIfTrapped("extrudeSheet");
     const segments = chains.flat();
@@ -3575,29 +3599,14 @@ function wallBoundary(f: ReplicadFace): { rectangular: boolean; holes: Vec3[][] 
   // outerWire and innerWires delete the face they are asked of: each is asked of its own copy.
   const outer = (f.clone() as ReplicadFace).outerWire();
   const inner = (f.clone() as ReplicadFace).innerWires();
-  try {
-    const edges = outer.edges;
-    let rectangular: boolean;
-    try {
-      const types = edges.map((e) => e.geomType);
-      const circles = types.filter((t) => t === "CIRCLE").length, lines = types.filter((t) => t === "LINE").length;
-      rectangular = circles === 2 && (lines === 2 || lines === 1) && circles + lines === types.length;
-    } finally {
-      free(...edges);
-    }
+  return readAndFree([outer, ...inner], () => {
+    const types = readAndFree(outer.edges, (edges) => edges.map((e) => e.geomType));
+    const circles = types.filter((t) => t === "CIRCLE").length, lines = types.filter((t) => t === "LINE").length;
+    const rectangular = circles === 2 && (lines === 2 || lines === 1) && circles + lines === types.length;
     // Each hole as points along its edges: 16 along each, both ends included.
-    const holes = inner.map((w) => {
-      const es = w.edges;
-      try {
-        return es.flatMap((e) => Array.from({ length: 17 }, (_, i) => tuple(e.pointAt(i / 16))));
-      } finally {
-        free(...es);
-      }
-    });
+    const holes = inner.map((w) => readAndFree(w.edges, (es) => es.flatMap((e) => Array.from({ length: 17 }, (_, i) => tuple(e.pointAt(i / 16))))));
     return { rectangular, holes };
-  } finally {
-    free(outer, ...inner);
-  }
+  });
 }
 
 /** The numbers a segment is given by, for the finite-and-in-range checks. */

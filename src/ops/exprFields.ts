@@ -70,7 +70,8 @@ export function exprFields(command: string, params: Readonly<Record<string, unkn
       const kind = typeof k === "function" ? k(params) : k;
       if (kind === null) continue;
       if (typeof v === "string") out.push({ pointer: `/${token(key)}`, text: v, kind });
-      else if (Array.isArray(v)) v.forEach((x, i) => typeof x === "string" && out.push({ pointer: `/${token(key)}/${i}`, text: x, kind }));
+      // A point or a direction has three: a longer list is refused for its shape, before anything it defines lands.
+      else if (Array.isArray(v)) v.length <= 3 && v.forEach((x, i) => typeof x === "string" && out.push({ pointer: `/${token(key)}/${i}`, text: x, kind }));
       else if (v !== null && typeof v === "object") for (const [i, x] of Object.entries(v)) if (typeof x === "string" && /^[xyz]$/.test(i)) out.push({ pointer: `/${token(key)}/${i}`, text: x, kind });
     }
     return out;

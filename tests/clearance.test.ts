@@ -292,6 +292,37 @@ describe("inspect.gap", () => {
     expectClose(from(), [1, 1]);
   });
 
+  // A join makes the disc larger and a groove then takes from it what the join added: the ring outside the groove has the
+  // disc's centre and its very area, but the disc inside the groove is left of it as well.
+  it("does not take a ring of the same centre and area for the whole of the face named", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+    const puck = run("solid.cylinder", { radius: 12, height: 5, name: "Puck" }).feature;
+    run("solid.box", { length: 1, width: 1, height: 1, corner: [-0.5, -0.5, 6], name: "Probe" });
+    const from = () => gap(ops, { a: "Puck", b: "Probe", a_faces: [{ step: puck, role: "top" }] }).gap_mm!;
+    expectClose(from(), 1);
+    run("solid.cylinder", { radius: 13, height: 5, operation: "join", targets: ["Puck"] });
+    run("solid.torus", { major: 4, minor: 1, center: [0, 0, 5], operation: "cut", targets: ["Puck"] });
+    expectClose(from(), 1);
+  });
+
+  // Filling the slot merges the top's two pieces: the face from x = 6 on is the old left piece's end and all of the right
+  // one, and the point the kernel gives inside it is on the right one.
+  it("measures from the part of the face named that a join merged with the face beside it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+    run("solid.box", { length: 30, width: 10, height: 10, corner: [0, 0, 0], name: "Plate" });
+    run("solid.box", { length: 1, width: 1, height: 1, corner: [7.5, 4.5, 11], name: "Probe" });
+    const step = run("solid.box", { length: 2, width: 20, height: 4, corner: [10, -5, 8], operation: "cut", targets: ["Plate"] }).feature;
+    const role = ops.displayBodies().find((b) => b.name === "Plate")!.topology!.faces.find((f) => f.normal[2] > 0.99 && f.center[2] > 9.9 && f.center[0] < 10)!.role;
+    const from = () => gap(ops, { a: "Plate", b: "Probe", a_faces: [{ step, role }] }).gap_mm!;
+    expectClose(from(), 1);
+    run("solid.box", { length: 2, width: 10, height: 2, corner: [10, 0, 8], operation: "join", targets: ["Plate"] });
+    expectClose(from(), 1);
+    run("solid.box", { length: 2, width: 20, height: 4, corner: [4, -5, 8], operation: "cut", targets: ["Plate"] });
+    expectClose(from(), 1);
+  });
+
   // A round over the rim goes all the way round; a cut through it can move the place the kernel starts it at.
   it.each(["solid.fillet", "solid.chamfer"] as const)("keeps what a cut left of a rim's %s, wherever the cut is", (command) => {
     for (const corner of [[6, -2, -5], [-12, -2, -5]]) {

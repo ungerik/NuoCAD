@@ -85,6 +85,20 @@ describe("builds OCCT gets silently wrong", () => {
   });
 });
 
+describe("the area two faces share", () => {
+  const face = (b: { body: Body; topology: { faces: readonly { index: number; role: string }[] } }, role: string) => [b.body, b.topology.faces.find((f) => f.role === role)!.index] as const;
+  it("is what they have in common on a plane and on a cylinder, and none where they only meet", () => {
+    const at = (x: number, y = 0, z = 0): Frame => ({ ...XY, origin: [x, y, z] });
+    const block = (x: number, w: number) => kernel.primitive({ kind: "box", size: [w, 10, 10] }, at(x));
+    const plate = block(0, 10);
+    expect(kernel.sharedArea(...face(plate, "+z"), ...face(block(6, 30), "+z"))).toBeCloseTo(40, 6);
+    expect(kernel.sharedArea(...face(plate, "+z"), ...face(block(10, 5), "+z"))).toBe(0);
+    const pin = (z: number, height: number) => kernel.primitive({ kind: "cylinder", radius: 3, height }, at(0, 0, z));
+    expect(kernel.sharedArea(...face(pin(0, 10), "side"), ...face(pin(7, 10), "side"))).toBeCloseTo(2 * Math.PI * 3 * 3, 6);
+    expect(kernel.sharedArea(...face(pin(0, 10), "side"), ...face(pin(10, 10), "side"))).toBe(0);
+  });
+});
+
 describe("a WebAssembly trap", () => {
   // Value: protects=after a WASM trap (not an OCCT exception) in a build, a measurement or a topology read, every later
   // kernel call is a KernelFailure telling the caller to restart, so a corrupt heap never produces geometry or numbers;
