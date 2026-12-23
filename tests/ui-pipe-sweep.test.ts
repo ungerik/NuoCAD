@@ -116,10 +116,41 @@ describe("the Sweep dialog", () => {
     expect(dialog("sweep").profiles).toHaveLength(1);
     useStore.getState().patchDialog({ orientation: "perpendicular", operation: "new" });
     const amend = sweepCall(dialog("sweep")) as Extract<OpCall, { op: "amend" }>;
-    expect(amend.params).toEqual({ orientation: null, operation: null, targets: null, sketch: circle, path_sketch: route, path: [wire], profiles: null });
+    expect(amend.params).toEqual({ orientation: null, twist: null, operation: null, targets: null, sketch: circle, path_sketch: route, path: [wire], profiles: null });
     await mutated(amend, "turn with the path");
     expect(rel(volume("Body1"), Math.PI * 100 * 40)).toBeLessThan(1e-6);
     expect(dialogFields(dialog("sweep"))).toEqual([["Profiles", "1"], ["Path", wire], ["Orientation", "Turn with Path"]]);
+  });
+
+  // The Twist field (upstream's Advanced section): sent as typed degrees or an expression, left out while empty or 0,
+  // refused past four turns, shown again by Edit Sweep, and taken off the step when emptied there.
+  it("sends Twist, shows it again, and takes it off when emptied", async () => {
+    const { route, wire, circle } = await rodParts();
+    await start("solid.sweep");
+    const s = useStore.getState();
+    const region = s.snapshot!.sketches.find((k) => k.stepId === circle)!.profiles[0]!.pick;
+    s.patchDialog({ sketch: circle, profiles: [region], defaults: [region], path: [{ sketch: route, curve: wire }] });
+    const sent = (twist: string) => {
+      s.patchDialog({ twist });
+      const call = sweepCall(dialog("sweep"));
+      return typeof call === "string" ? call : (call as Extract<OpCall, { op: "execute" }>).params;
+    };
+    const plain = { sketch: circle, path_sketch: route, path: [wire] };
+    for (const none of ["", " ", "0", "0 deg"]) expect(sent(none)).toEqual(plain);
+    expect(sent("45")).toEqual({ ...plain, twist: 45 });
+    expect(sent("turn * 2")).toEqual({ ...plain, twist: "turn * 2" });
+    expect(sent("1441 deg")).toMatch(/within four turns/);
+    sent("90 deg");
+    const r = await mutated(sweepCall(dialog("sweep")) as OpCall, "a twisted rod");
+    expect(dialogFields(dialog("sweep"))).toContainEqual(["Twist", "90 deg"]);
+    s.openDialog(null);
+    await editFeature(r.feature);
+    expect(dialog("sweep").twist).toBe("90 deg");
+    useStore.getState().patchDialog({ twist: "" });
+    const amend = sweepCall(dialog("sweep")) as Extract<OpCall, { op: "amend" }>;
+    expect(amend.params).toMatchObject({ twist: null });
+    await mutated(amend, "no twist");
+    expect(dialogOf({ op: "execute", id: "solid.sweep", params: { ...plain, twist: 30 } })).toMatchObject({ twist: "30 deg" });
   });
 
   // Value: protects=Sweep starts on Join once the active component has a body (upstream dialogs.rs:1809) and sends Cut
@@ -232,7 +263,7 @@ describe("Edit Pipe and Edit Sweep on what a step holds", () => {
     expect(dialogFields(dialog("sweep"))).toEqual([["Profiles", "All profiles"], ["Path", wire], ["Orientation", "Follow Direction"], ["Operation", "Intersect"], ["Targets", "Post"]]);
     const amend = sweepCall(dialog("sweep")) as Extract<OpCall, { op: "amend" }>;
     expect(amend).toMatchObject({ op: "amend", stepId: sweep.feature });
-    expect(amend.params).toEqual({ orientation: [1, 0, 0], operation: "intersect", targets: ["Post"], sketch: circle, path_sketch: route, path: [wire], profiles: "all" });
+    expect(amend.params).toEqual({ orientation: [1, 0, 0], twist: null, operation: "intersect", targets: ["Post"], sketch: circle, path_sketch: route, path: [wire], profiles: "all" });
   });
 });
 

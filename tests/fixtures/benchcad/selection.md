@@ -11,7 +11,7 @@ it. After a merge conflict in this file, keep both sides' notes and run the scri
 - **waiting for** a command the ledger has as `not_started` (the script's `GAPS`).
 - **too large**: its two STEP files are over 200 kB together (500 kB for a part with a screw thread).
 
-Counts: 492 candidate, 156 too large, 51 dropped, 22 kept (core), 18 waiting for a command, 9 kept (optional).
+Counts: 492 candidate, 162 too large, 51 dropped, 22 kept (core), 12 waiting for a command, 9 kept (optional).
 
 ## ball_knob
 
@@ -1161,12 +1161,12 @@ Counts: 492 candidate, 156 too large, 51 dropped, 22 kept (core), 18 waiting for
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `twisted_drill_circle_radius_f130` | T1 dim | waiting for twist on solid.sweep |  |
-| `user_twisted_drill_radius_minus3pct` | T3 dim | waiting for twist on solid.sweep |  |
-| `user_twisted_drill_radius_minus3pct_rev` | T3 dim | waiting for twist on solid.sweep |  |
-| `user_twisted_drill_radius_minus3pct_compute` | T1 dim | waiting for twist on solid.sweep |  |
-| `t2med_twisted_drill` | T3 dim | waiting for twist on solid.sweep |  |
-| `t5hard_twisted_drill_U_a` | T5 rebuild | waiting for twist on solid.sweep |  |
+| `twisted_drill_circle_radius_f130` | T1 dim | too large (336 kB) | NuoCAD builds and edits it (2026-12-23); waits for the owner's word on its size (`TODOS.md`). |
+| `user_twisted_drill_radius_minus3pct` | T3 dim | too large (269 kB) |  |
+| `user_twisted_drill_radius_minus3pct_rev` | T3 dim | too large (269 kB) |  |
+| `user_twisted_drill_radius_minus3pct_compute` | T1 dim | too large (272 kB) |  |
+| `t2med_twisted_drill` | T3 dim | too large (258 kB) | NuoCAD builds and edits it (2026-12-23); waits for the owner's word on its size (`TODOS.md`). |
+| `t5hard_twisted_drill_U_a` | T5 rebuild | too large (289 kB) |  |
 
 ## u_bolt
 

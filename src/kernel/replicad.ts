@@ -40,7 +40,9 @@ import {
 } from "replicad";
 import { applyPoint, determinant, IDENTITY_MAT, MAX_PLACEMENT_DEPTH } from "../geom/placement.js";
 import { homogeneous, homogeneousAt } from "./bezier.js";
-import { screwCheck, screwFrame, screwPoint, screwWalls, sectionCurves, sectionPolygon, toScrew, type ScrewWall } from "./helix.js";
+import { screwCheck, screwFrame, screwPoint, screwWalls, sectionCurves, sectionPolygon, toScrew, type SectionCurve } from "./helix.js";
+import { booleanMismatch, type Triangles } from "./booleanCheck.js";
+import { atPathStart, MAX_TWIST_DEG, sectionReach, turnsOntoItself, twistCrosses, twistedLoop, twistMotion, type TwistMotion } from "./twist.js";
 import { pieceEnd, pieceLength, pieceNumbers, pieceStart, pieceTangent } from "./spacePath.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
 import { isMeshBody, meshBody, refuseMesh } from "./meshbody.js";
@@ -485,6 +487,34 @@ function plausibleBoolean(kind: "fuse" | "cut" | "common", args: readonly Shape3
   const v = solidCount(made.wrapped) === 0 ? 0 : volume(made), off = 1e-5 * (sum(a) + sum(t));
   const [least, most] = kind === "fuse" ? [Math.max(...a, ...t), sum(a) + sum(t)] : kind === "cut" ? [sum(a) - sum(t), sum(a)] : [0, Math.min(sum(a), sum(t))];
   return v >= least - off && v <= most + off;
+}
+
+/** How far the triangles mismatchOf compares lie off the bodies, as a share of the smaller body's size. */
+const CHECK_DEFLECTION = 1e-3;
+
+/** The most of the bodies a right result can seem to have wrong (mismatchOf). Measured 2026-12-23 over 270 booleans of
+ *  twisted prisms, their overlaps known from their slices: at most 0.0015 for the right ones, at least 0.03 for the wrong. */
+const MOST_MISMATCH = 0.01;
+const LOST_AT_HELIX = "the kernel lost part of a body at the helical or twisted faces; make one of the bodies a little larger or smaller, or move it a little sideways";
+
+/** How much of the bodies a boolean of helical ones has wrong (booleanMismatch), by the triangles of throwaway copies:
+ *  triangles left on the bodies themselves would show in their boxes and pictures. */
+function mismatchOf(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D): number {
+  const size = (s: Shape3D) => { const [min, max] = s.boundingBox.bounds; return Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]); };
+  const o = getOC() as unknown as OcTransform, tolerance = CHECK_DEFLECTION * Math.min(...[...args, ...tools].map(size));
+  const triangles = (s: Shape3D): Triangles => {
+    if (solidCount(s.wrapped) === 0) return { points: [], corners: [] };
+    const still = new o.gp_Trsf(), op = new o.BRepBuilderAPI_Transform(s.wrapped, still, true, false);
+    const copy = cast(op.Shape() as never) as unknown as Shape3D;
+    try {
+      const m = copy.mesh({ tolerance, angularTolerance: 0.3 });
+      return { points: m.vertices, corners: m.triangles };
+    } finally {
+      free(copy);
+      op.delete(), still.delete();
+    }
+  };
+  return booleanMismatch(kind, args.map(triangles), tools.map(triangles), triangles(made), 10 * tolerance);
 }
 
 /** The surfaces OCCT's fixed-order integration measures exactly. */
@@ -2171,7 +2201,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation): { body: Body; topology: Topology } {
+  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist = 0): { body: Body; topology: Topology } {
     refuseIfTrapped("sweep");
     const pieces = path.pieces, frame = section.frame;
     const loops = [section.outer, ...section.holes];
@@ -2202,17 +2232,22 @@ export class ReplicadKernel implements GeometryKernel {
     const closed = dist(pieceEnd(pieces[pieces.length - 1]!), start) < EPS;
     const world = (p: Vec2): [number, number, number] => add(add(frame.origin, frame.xDir, p[0]), frame.yDir, p[1]) as [number, number, number];
     const wallRole = section.wallRole ?? ((id: string) => `side:${id}`);
+    const turn = this.twistOf(section, pieces, orientation, twist, summary);
     const swept: RoledBody[] = [];
     try {
       // Mitred, and where OCCT's mitre crosses itself (a corner into an arc, as a drag that broke a tangency leaves)
       // carried round the corner as transformed, as surface.sweep is (mitredOrTransformed).
-      for (const loop of loops) swept.push(mitredOrTransformed((transition) => this.sweepLoop(loop, world, n, pieces, closed, orientation, frame, wallRole, summary, transition)));
+      for (const loop of loops) swept.push(turn && !turnsOntoItself(pieces, turn.frame, loop) ? this.twistLoop(loop, turn, summary) : mitredOrTransformed((transition) => this.sweepLoop(loop, world, n, pieces, closed, orientation, frame, wallRole, summary, transition)));
       let made: RoledBody = swept[0]!;
       if (swept.length > 1) {
         const cut = this.boolean("cut", swept[0]!, swept.slice(1));
         if (!cut.body || cut.pieces !== 1) {
           freeAfterFailure(cut.body ? (cut.body as ReplicadBody).shape : null);
           throw new KernelFailure("sweep", "the section's holes do not leave one solid: a hole reaches the outline", summary);
+        }
+        if (turn && !holesCutOut(swept.map((s) => (s.body as ReplicadBody).shape), (cut.body as ReplicadBody).shape)) {
+          freeAfterFailure((cut.body as ReplicadBody).shape);
+          throw new KernelFailure("sweep", "the kernel could not cut the section's holes from the twisted sweep; change the twist or a hole a little", summary);
         }
         made = { body: cut.body, faceRoles: cut.topology.faces.map((f) => f.role) };
         free(...swept.map((s) => (s.body as ReplicadBody).shape));
@@ -2239,6 +2274,77 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  /** A sweep's twist, checked: the motion of the section along the path, the section's frame at the path's start, and the
+   *  role of each wall. Null without a twist (or one no point of the section would show). */
+  private twistOf(section: SweepSection, pieces: readonly SpacePiece[], orientation: SweepOrientation, twist: number, summary: string): SweepTwist | null {
+    if (twist === 0) return null;
+    if (!(Math.abs(twist) <= MAX_TWIST_DEG)) throw new KernelFailure("sweep", `the sweep twist must be within four turns (${MAX_TWIST_DEG} deg)`, `${twist} deg`);
+    const refuse = (error: string): never => { throw new KernelFailure("sweep", error, `${summary}, twisted ${twist} deg`); };
+    const loops = [section.outer, ...section.holes], start = pieceStart(pieces[0]!);
+    const middle = outlineMiddle(section.outer);
+    const frame = atPathStart(pieces, orientation, section.frame, add(add(section.frame.origin, section.frame.xDir, middle[0]), section.frame.yDir, middle[1]));
+    if (typeof frame === "string") return refuse(frame);
+    const reach = sectionReach(loops, frame, start);
+    if ((reach * Math.abs(twist) * Math.PI) / 180 < LEAST_TWIST_MM) return null;
+    // Every loop a circle about the path: the twist changes nothing, on a path with corners neither.
+    if (loops.every((l) => turnsOntoItself(pieces, frame, l))) return null;
+    const motion = twistMotion(pieces, orientation, twist, reach);
+    if (typeof motion === "string") return refuse(motion);
+    const crosses = twistCrosses(motion, frame, section.outer);
+    if (crosses) return refuse(crosses);
+    return { motion, frame, roles: this.twistRoles(section, pieces, orientation, motion, frame) };
+  }
+
+  /** The role of each wall of a twisted sweep, by loop, then piece of the path, then section curve: the one the same wall
+   *  has without the twist, so that a twist put on, changed or taken off renames no face. A curve that sweeps one wall
+   *  gives it its own; several (a path of several pieces, a spline) are numbered in the order of where they lie. */
+  private twistRoles(section: SweepSection, pieces: readonly SpacePiece[], orientation: SweepOrientation, motion: TwistMotion, frame: Frame): Map<ProfileLoop, string[]> {
+    const wallRole = section.wallRole ?? ((id: string) => `side:${id}`);
+    const loops = [section.outer, ...section.holes].map((loop) => {
+      const made = twistedLoop(motion, frame, loop);
+      return { loop, walls: typeof made === "string" ? [] : made.walls.map((w) => ({ base: wallRole(w.curve.curveId), middle: w.middle, role: "" })) };
+    });
+    const all = loops.flatMap((l) => l.walls), groups = new Map<string, typeof all>();
+    for (const w of all) groups.set(w.base, [...(groups.get(w.base) ?? []), w]);
+    if ([...groups.values()].some((g) => g.length > 1)) {
+      // The plain sweep numbers its walls by its faces' centres, down to rounding where they tie: asked, not guessed.
+      let plain: Topology | null = null;
+      try {
+        const made = this.sweepPath(section, { pieces }, orientation);
+        plain = made.topology;
+        free((made.body as ReplicadBody).shape);
+      } catch (e) {
+        if (!(e instanceof KernelFailure)) throw e;
+      }
+      for (const [base, group] of groups) {
+        const faces = (plain?.faces ?? []).filter((f) => f.role === base || (f.role.startsWith(`${base}#`) && /^\d+$/.test(f.role.slice(base.length + 1))));
+        const used = new Set<string>();
+        if (faces.length === group.length) {
+          for (const w of group) {
+            const f = faces.reduce((a, b) => (dist(b.center, w.middle) < dist(a.center, w.middle) ? b : a));
+            w.role = f.role;
+            used.add(f.role);
+          }
+        }
+        if (used.size !== group.length) {
+          [...group].sort((a, b) => a.middle[0] - b.middle[0] || a.middle[1] - b.middle[1] || a.middle[2] - b.middle[2]).forEach((w, i) => { w.role = i === 0 ? base : `${base}#${i + 1}`; });
+        }
+      }
+    } else for (const w of all) w.role = w.base;
+    return new Map(loops.map((l) => [l.loop, l.walls.map((w) => w.role)]));
+  }
+
+  /** One loop of a twisted sweep's section as a solid (sweepPath), its faces' roles in face order. */
+  private twistLoop(loop: ProfileLoop, turn: SweepTwist, summary: string): RoledBody {
+    const made = twistedLoop(turn.motion, turn.frame, loop), names = turn.roles.get(loop)!;
+    if (typeof made === "string") throw new KernelFailure("sweep", made, summary);
+    const { shape, roles } = sewnSolid("sweep", summary, { volume: made.volume, within: TWIST_VOLUME * made.volume, measure: (s) => volumeProperties(s).volume }, (o, keep, addFace) => {
+      made.walls.forEach((w, i) => addFace(motionFace(o, "sweep", { role: names[i]!, poles: w.poles, curve: w.curve, motion: w.motion }, keep), names[i]!));
+      if (!turn.motion.closed) for (const role of ["start", "end"] as const) addFace(movedCap(o, "sweep", loop, (p) => made.at(p, role), turn.frame.normal, role, summary, keep), role);
+    });
+    return { body: { __brand: "Body", shape } as ReplicadBody, faceRoles: roles };
+  }
+
   screwSweep(section: ProfileLoop, frame: Frame, axis: { readonly origin: Vec3; readonly direction: Vec3 }, pitch: number, turns: number): { body: Body; topology: Topology } {
     refuseIfTrapped("coil");
     const summary = `a ${section.segments.length}-piece section, pitch ${pitch} mm, ${turns} turns`;
@@ -2254,62 +2360,17 @@ export class ReplicadKernel implements GeometryKernel {
     const curves = sectionCurves(section);
     const checked = screwCheck(f, sectionPolygon(curves), place, frame.normal, pitch, turns);
     if ("error" in checked) throw new KernelFailure("coil", checked.error, summary);
-    const o = getOC() as unknown as Omit<OcWrap, "BRepBuilderAPI_Sewing"> & OcScrew;
-    const temp: { delete?: () => void }[] = [];
-    const keep = <T extends { delete?: () => void }>(x: T): T => (temp.push(x), x);
-    let shape: Shape3D | null = null;
-    try {
-      const sew = keep(new o.BRepBuilderAPI_Sewing(SCREW_SEW_MM, true, true, true, false));
-      const named: { face: unknown; role: string }[] = [];
-      const add1 = (face: unknown, role: string) => {
-        sew.Add(face);
-        named.push({ face, role });
-      };
-      for (const wall of screwWalls(f, curves, place, pitch, turns)) add1(screwFace(o, wall, keep), wall.role);
+    const { shape, roles } = sewnSolid("coil", summary, { volume: checked.volume, within: 0.01 * checked.volume, measure: (s) => measureShapeVolumeProperties(s).volume }, (o, keep, add1) => {
+      for (const w of screwWalls(f, curves, place, pitch, turns)) add1(motionFace(o, "coil", { role: w.role, poles: w.poles, curve: w.curve, motion: w.motion }, keep), w.role);
       for (const [role, t] of [["start", 0], ["end", turns * 2 * Math.PI]] as const) {
-        const at = (p: Vec2): [number, number, number] => [...screwPoint(f, toScrew(f, place(p)), pitch, t)] as [number, number, number];
-        const first = section.segments[0]!;
-        let wire: ReturnType<typeof assembleWire>;
-        if (first.kind === "circle") {
-          // Its seam where the wall's is: at the section's x direction.
-          const c = at(first.center), px = at([first.center[0] + first.r, first.center[1]]), py = at([first.center[0], first.center[1] + first.r]);
-          wire = assembleWire([spaceEdge({ kind: "arc", center: c, x: unit(sub(px, c)), y: unit(sub(py, c)), radius: first.r, start: 0, end: 360, curveId: first.curveId })]);
-        } else wire = loopWire(section, at, frame.normal);
-        try {
-          const maker = keep(new o.BRepBuilderAPI_MakeFace(wire.wrapped, true));
-          if (!maker.IsDone()) throw new KernelFailure("coil", `the kernel could not close the ${role} of the sweep`, summary);
-          add1(keep(maker.Face() as { delete?: () => void }), role);
-        } finally {
-          free(wire);
-        }
+        add1(movedCap(o, "coil", section, (p) => screwPoint(f, toScrew(f, place(p)), pitch, t), frame.normal, role, summary, keep), role);
       }
-      const progress = keep(new o.Message_ProgressRange());
-      sew.Perform(progress);
-      const sewn = keep(sew.SewedShape() as { delete?: () => void });
-      const shells: unknown[] = [];
-      const it = keep(new o.TopExp_Explorer(sewn, o.TopAbs_ShapeEnum.TopAbs_SHELL, o.TopAbs_ShapeEnum.TopAbs_SHAPE));
-      for (; it.More(); it.Next()) shells.push(keep(it.Current() as { delete?: () => void }));
-      if (shells.length !== 1 || sew.NbFreeEdges() > 0) throw new KernelFailure("coil", "the walls of the sweep do not close into one solid", summary);
-      const maker = keep(new o.BRepBuilderAPI_MakeSolid(o.TopoDS.Shell(shells[0])));
-      const solid = maker.Solid();
-      o.BRepLib.OrientClosedSolid(solid);
-      shape = cast(solid as never) as unknown as Shape3D;
-      const volume = measureShapeVolumeProperties(shape).volume;
-      if (!validShape(shape) || !(Math.abs(volume - checked.volume) <= 0.01 * checked.volume)) throw new KernelFailure("coil", "the kernel's sweep is not the solid the section turns", summary);
-      const now = named.map(({ face, role }) => ({ face: keep(sew.ModifiedSubShape(face) as OcShape), role }));
-      const faces = shape.faces;
-      try {
-        const raw = faces.map((g, index) => ({ index, role: now.find((n) => n.face.IsSame(g.wrapped))?.role ?? `face:${index}`, center: tuple(g.center), normal: tuple(g.normalAt()) }));
-        return { body: { __brand: "Body", shape } as ReplicadBody, topology: namedTopology(shape, raw) };
-      } finally {
-        free(...faces);
-      }
+    });
+    try {
+      return { body: { __brand: "Body", shape } as ReplicadBody, topology: roledTopology(shape, roles) };
     } catch (e) {
       freeAfterFailure(shape);
-      if (e instanceof KernelFailure) throw e;
       throw explain("coil", e, summary);
-    } finally {
-      freeAfterFailure(...temp.reverse());
     }
   }
 
@@ -3921,6 +3982,31 @@ export const MAX_SCREW_TURNS = 200;
  *  section 50 mm off the axis. */
 const SCREW_SEW_MM = 1e-5;
 
+/** The least a twist moves a point of the section for it to count (mm): the kernel's own tolerance. */
+const LEAST_TWIST_MM = 1e-7;
+/** How far a twisted sweep's volume may be from its section's area carried along the path, as a share of it. */
+const TWIST_VOLUME = 1e-5;
+
+/** A sweep's twist as the kernel builds it (twistOf). */
+interface SweepTwist {
+  readonly motion: TwistMotion;
+  readonly frame: Frame;
+  /** The roles of each loop's walls, in the order twistedLoop lists them. */
+  readonly roles: ReadonlyMap<ProfileLoop, readonly string[]>;
+}
+
+/** The middle of a loop's outline: the mean of points along it. */
+function outlineMiddle(loop: ProfileLoop): Vec2 {
+  const at = loop.segments.flatMap((s) => segmentSamples(s));
+  return [at.reduce((m, p) => m + p[0], 0) / at.length, at.reduce((m, p) => m + p[1], 0) / at.length];
+}
+
+/** Whether a sweep with its holes cut out has the volume that leaves, `whole` first of `parts` and the holes after it. */
+function holesCutOut(parts: readonly Shape3D[], made: Shape3D): boolean {
+  const [whole, ...holes] = parts.map((s) => volumeProperties(s).volume) as [number, ...number[]];
+  return Math.abs(volumeProperties(made).volume - (whole - holes.reduce((a, b) => a + b, 0))) <= TWIST_VOLUME * whole;
+}
+
 /** The OCCT classes a helical sweep builds with, beside the sewing's. */
 interface OcScrew {
   NCollection_Array2_gp_Pnt: new (r0: number, r1: number, c0: number, c1: number) => { SetValue(r: number, c: number, v: unknown): void; delete(): void };
@@ -3936,11 +4022,23 @@ interface OcScrew {
   Message_ProgressRange: new () => { delete?: () => void };
 }
 
-/** A wall of a helical sweep as an OCCT face over its whole B-spline surface. */
-function screwFace(o: OcScrew, wall: ScrewWall, keep: <T extends { delete?: () => void }>(x: T) => T): unknown {
+/** What a wall is made of: a section curve carried by a motion, as its control net `poles[i][j]` by section pole and
+ *  motion pole. */
+interface MotionWall {
+  readonly role: string;
+  readonly poles: readonly (readonly Vec3[])[];
+  readonly curve: SectionCurve;
+  readonly motion: { readonly knots: readonly number[]; readonly mults: readonly number[]; readonly degree: number };
+}
+
+/** Holds an OCCT object until the shape it goes into is done. */
+type Keep = <T extends { delete?: () => void }>(x: T) => T;
+
+/** A wall of a helical or twisted sweep as an OCCT face over its whole B-spline surface. */
+function motionFace(o: OcScrew, op: "coil" | "sweep", wall: MotionWall, keep: Keep): unknown {
   const { poles, curve, motion } = wall;
   const list = (a: { SetValue(i: number, v: number): void; delete(): void }, xs: readonly number[]) => (xs.forEach((x, i) => a.SetValue(i + 1, x)), keep(a));
-  const rows = poles.length, cols = motion.cos.length;
+  const rows = poles.length, cols = poles[0]!.length;
   const net = keep(new o.NCollection_Array2_gp_Pnt(1, rows, 1, cols));
   poles.forEach((row, i) =>
     row.forEach((q, j) => {
@@ -3958,8 +4056,78 @@ function screwFace(o: OcScrew, wall: ScrewWall, keep: <T extends { delete?: () =
     surface = new o.Geom_BSplineSurface(net, weights, uk, vk, um, vm, curve.degree, motion.degree, false, false);
   } else surface = new o.Geom_BSplineSurface(net, uk, vk, um, vm, curve.degree, motion.degree, false, false);
   const maker = keep(new o.BRepBuilderAPI_MakeFace(keep(surface), 1e-7));
-  if (!maker.IsDone()) throw new KernelFailure("coil", `the kernel could not make the wall ${wall.role}`, `${rows} × ${cols} poles`);
+  if (!maker.IsDone()) throw new KernelFailure(op, `the kernel could not make the wall ${wall.role}`, `${rows} × ${cols} poles`);
   return keep(maker.Face() as { delete?: () => void });
+}
+
+/** The flat face over a section loop carried to `at`. */
+function movedCap(o: OcScrew, op: "coil" | "sweep", section: ProfileLoop, at: (p: Vec2) => Vec3, normal: Vec3, role: string, summary: string, keep: Keep): unknown {
+  const first = section.segments[0]!;
+  let wire: ReturnType<typeof assembleWire>;
+  if (first.kind === "circle") {
+    // Its seam where the wall's is: at the section's x direction.
+    const c = at(first.center), px = at([first.center[0] + first.r, first.center[1]]), py = at([first.center[0], first.center[1] + first.r]);
+    wire = assembleWire([spaceEdge({ kind: "arc", center: c, x: unit(sub(px, c)), y: unit(sub(py, c)), radius: first.r, start: 0, end: 360, curveId: first.curveId })]);
+  } else wire = loopWire(section, (p) => [...at(p)] as [number, number, number], normal);
+  try {
+    const maker = keep(new o.BRepBuilderAPI_MakeFace(wire.wrapped, true));
+    if (!maker.IsDone()) throw new KernelFailure(op, `the kernel could not close the ${role} of the sweep`, summary);
+    return keep(maker.Face() as { delete?: () => void });
+  } finally {
+    free(wire);
+  }
+}
+
+/** The faces `build` adds, sewn into one solid, and their roles in the solid's face order. A solid that is open, invalid or
+ *  off the volume expected of it is refused: OCCT reports none of these itself. */
+function sewnSolid(op: "coil" | "sweep", summary: string, expected: { volume: number; within: number; measure: (s: Shape3D) => number }, build: (o: OcScrew, keep: Keep, addFace: (face: unknown, role: string) => void) => void): { shape: Shape3D; roles: string[] } {
+  const o = getOC() as unknown as Omit<OcWrap, "BRepBuilderAPI_Sewing"> & OcScrew;
+  const temp: { delete?: () => void }[] = [];
+  const keep: Keep = (x) => (temp.push(x), x);
+  let shape: Shape3D | null = null;
+  try {
+    const sew = keep(new o.BRepBuilderAPI_Sewing(SCREW_SEW_MM, true, true, true, false));
+    const named: { face: unknown; role: string }[] = [];
+    build(o, keep, (face, role) => {
+      sew.Add(face);
+      named.push({ face, role });
+    });
+    const progress = keep(new o.Message_ProgressRange());
+    sew.Perform(progress);
+    const sewn = keep(sew.SewedShape() as { delete?: () => void });
+    const shells: unknown[] = [];
+    const it = keep(new o.TopExp_Explorer(sewn, o.TopAbs_ShapeEnum.TopAbs_SHELL, o.TopAbs_ShapeEnum.TopAbs_SHAPE));
+    for (; it.More(); it.Next()) shells.push(keep(it.Current() as { delete?: () => void }));
+    if (shells.length !== 1 || sew.NbFreeEdges() > 0) throw new KernelFailure(op, "the walls of the sweep do not close into one solid", summary);
+    const maker = keep(new o.BRepBuilderAPI_MakeSolid(o.TopoDS.Shell(shells[0])));
+    const solid = maker.Solid();
+    o.BRepLib.OrientClosedSolid(solid);
+    shape = cast(solid as never) as unknown as Shape3D;
+    if (!validShape(shape) || !(Math.abs(expected.measure(shape) - expected.volume) <= expected.within)) throw new KernelFailure(op, "the kernel's sweep is not the solid the section turns", summary);
+    const now = named.map(({ face, role }) => ({ face: keep(sew.ModifiedSubShape(face) as OcShape), role }));
+    const faces = shape.faces;
+    try {
+      return { shape, roles: faces.map((g, index) => now.find((n) => n.face.IsSame(g.wrapped))?.role ?? `face:${index}`) };
+    } finally {
+      free(...faces);
+    }
+  } catch (e) {
+    freeAfterFailure(shape);
+    if (e instanceof KernelFailure) throw e;
+    throw explain(op, e, summary);
+  } finally {
+    freeAfterFailure(...temp.reverse());
+  }
+}
+
+/** A shape's topology from the roles of its faces, in face order. */
+function roledTopology(shape: Shape3D, roles: readonly string[]): Topology {
+  const faces = shape.faces;
+  try {
+    return namedTopology(shape, faces.map((f, index) => ({ index, role: roles[index] ?? `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()) })));
+  } finally {
+    free(...faces);
+  }
 }
 
 /** The OCCT classes sweep and revolve build with (replicad wraps neither the binormal mode nor the history). */
@@ -4289,7 +4457,8 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     builder.SetTools(t);
     // The WASM module runs one thread.
     builder.SetRunParallel(false);
-    const helical = [...args, ...tools].some((x) => hasScrewWall(x.shape));
+    const [turned, turning] = [args, tools].map((side) => side.some((x) => hasScrewWall(x.shape))) as [boolean, boolean];
+    const helical = turned || turning;
     if (helical) builder.SetFuzzyValue(SCREW_FUZZY_MM);
     builder.Build();
     if (builder.HasErrors()) throw new Error(`the ${kind} did not build (OCCT reported errors)`);
@@ -4301,9 +4470,13 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     // the body would read as open. Removed in place: the faces stay the builder's own, so its history still finds them.
     if (helical) (o as unknown as OcInternals).BRepTools.RemoveInternals(answer, false);
     const shape = cast(answer as never) as unknown as Shape3D;
-    if (helical && !plausibleBoolean(kind, args.map((x) => x.shape), tools.map((x) => x.shape), shape)) {
-      free(shape);
-      throw new KernelFailure("boolean", "the kernel lost part of a body at the helical faces; move the helix or change its size a little", `a ${kind} with a helical body`);
+    if (helical) {
+      const [a, b] = [args, tools].map((side) => side.map((x) => x.shape)) as [Shape3D[], Shape3D[]];
+      // Between two bodies with such walls the volume is not enough: see booleanCheck.ts.
+      if (!plausibleBoolean(kind, a, b, shape) || (turned && turning && mismatchOf(kind, a, b, shape) > MOST_MISMATCH)) {
+        free(shape);
+        throw new KernelFailure("boolean", LOST_AT_HELIX, `a ${kind} with a helical body`);
+      }
     }
     const resultFaces = shape.faces;
     const roles: (string | null)[] = resultFaces.map(() => null);

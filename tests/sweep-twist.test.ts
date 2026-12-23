@@ -1,0 +1,284 @@
+// The twist of solid.sweep (upstream SweepParams.twist, crates/engine/src/cmd/features.rs sweep_options at
+// b01cd9515700fedc2f2bc2051b472dc93859d65e), called through PilotCadOps as an agent would. Oracle values are upstream's
+// tests' (crates/engine/tests/unit/cmd/sweep_options_tests.rs, crates/kernel-solidcore/src/sweep_path.rs and
+// smlib_sweeps.rs), or follow from them: a twist about the path leaves the volume at area × length.
+
+import { describe, expect, it } from "vitest";
+import { booleanMismatch, type Triangles } from "../src/kernel/booleanCheck.js";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import type { Result } from "../src/ops/errors.js";
+import type { Vec3 } from "../src/geom/types.js";
+import type { Body, SpacePiece, Topology } from "../src/kernel/types.js";
+import type { ReplayState } from "../src/ops/replay.js";
+import { expectClose, kernel, meta, must, solver } from "./support.js";
+
+const fresh = () => new PilotCadOps(kernel, solver);
+const measured = (ops: PilotCadOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures;
+const volume = (ops: PilotCadOps, body: string) => measured(ops, body).volume_mm3!;
+const state = (ops: PilotCadOps) => (ops as unknown as { state: ReplayState }).state;
+const built = (ops: PilotCadOps, body: string): Body => state(ops).bodies.get(body)!.body;
+const topology = (ops: PilotCadOps, body: string): Topology => state(ops).steps.find((s) => s.stepId === state(ops).bodies.get(body)!.step)!.topology!;
+/** The surface kinds of a body's faces, by OCCT's names. */
+const kinds = (ops: PilotCadOps, body: string) => (built(ops, body) as unknown as { shape: { faces: { geomType: string }[] } }).shape.faces.map((f) => f.geomType);
+const roles = (ops: PilotCadOps, body: string) => topology(ops, body).faces.map((f) => f.role).sort();
+const near = (actual: number, wanted: number, within = 1e-6) => expect(Math.abs(actual - wanted) / wanted).toBeLessThan(within);
+/** The XZ plane with its y up world Z. */
+const XZ_UP = { origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] };
+
+/** A refusal whose error says `what`, the design left as it was. */
+function no<T>(ops: PilotCadOps, run: () => Result<T>, what: string): void {
+  const before = ops.getState().revision, r = run();
+  expect(r.ok, what).toBe(false);
+  if (!r.ok) {
+    expect(JSON.stringify(r.error)).toContain(what);
+    expect(r.error.sideEffects).toBe("none");
+  }
+  expect(ops.getState().revision).toBe(before);
+}
+
+type Drawn = Result<{ created?: { curves?: string[] } }>;
+/** A finished sketch `name` on `plane` of what `draw` draws; answers the ids of its curves. */
+function sketch(ops: PilotCadOps, name: string, plane: unknown, ...draw: (() => unknown)[]): string[] {
+  must(ops.sketch.create({ plane, name } as never, meta(ops, `the sketch ${name}`)));
+  const ids = draw.flatMap((d) => must(d() as Drawn).created?.curves ?? []);
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  return ids;
+}
+const square = (ops: PilotCadOps, h: number, x = 0) => () => ops.sketch.line({ points: [[x - h, -h], [x + h, -h], [x + h, h], [x - h, h]], closed: true }, meta(ops, "a square"));
+const circle = (ops: PilotCadOps, radius: number, x = 0) => () => ops.sketch.circleCenter({ center: [x, 0], radius }, meta(ops, "a circle"));
+const line = (ops: PilotCadOps, points: [number, number][]) => () => ops.sketch.line({ points }, meta(ops, "a line"));
+
+/** Upstream's setup: the square Q (side 10) on XY and the path P, 40 up the Z axis; `twisted` sweeps Q along P. */
+function setup(ops = fresh()) {
+  const curves = sketch(ops, "Q", "XY", square(ops, 5));
+  const [up] = sketch(ops, "P", XZ_UP, line(ops, [[0, 0], [0, 40]])) as [string];
+  const sweep = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Q", path_sketch: "P", path: [up], ...params } as never, meta(ops, "a sweep"));
+  return { ops, curves, up, sweep };
+}
+
+/** The points of a body's outline at height z, corner after corner (its walls cut by a level plane, each a curve). */
+function outlineAt(ops: PilotCadOps, body: string, z: number): Vec3[] {
+  return kernel.section(built(ops, body), { origin: [0, 0, z], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] })
+    .flatMap((c) => (c.kind === "line" || c.kind === "arc" ? [c.a, c.b] : c.kind === "other" ? [...c.points] : []));
+}
+/** How far a point lies turned about Z from `from`, in degrees. */
+const turned = (p: Vec3, from: readonly [number, number]) => (Math.atan2(p[1] * from[0] - p[0] * from[1], p[0] * from[0] + p[1] * from[1]) * 180) / Math.PI;
+
+describe("solid.sweep with a twist", () => {
+  it("up a straight path: area × length, the faces and names of the plain sweep, and √50 of reach at 45 deg (sweep_options_tests.rs)", () => {
+    const { ops, curves, sweep } = setup();
+    must(sweep({ name: "Plain" }));
+    const r = must(sweep({ twist: "90 deg", name: "Twist" }));
+    near(volume(ops, "Twist"), 4000);
+    expect(roles(ops, "Twist")).toEqual(["end", ...curves.map((c) => `side:${c}`), "start"].sort());
+    expect(roles(ops, "Twist")).toEqual(roles(ops, "Plain"));
+    const top = () => Math.max(...topology(ops, "Twist").vertices!.filter((v) => v.point[2] > 20).map((v) => v.point[0]));
+    expect(top()).toBeCloseTo(5, 6);
+    must(ops.amend(r.feature!, { twist: "45 deg" }, meta(ops, "an eighth of a turn")));
+    expect(top()).toBeCloseTo(Math.sqrt(50), 6);
+    near(volume(ops, "Twist"), 4000);
+  });
+
+  it("turns counter-clockwise seen from above going up, half of it at half the height, and the other way for a negative twist (sweep_path.rs)", () => {
+    const { ops, sweep } = setup();
+    for (const twist of [30, -30]) {
+      const name = `T${twist > 0 ? "up" : "down"}`;
+      must(sweep({ twist, name }));
+      for (const [z, share] of [[40 - 1e-6, 1], [20, 0.5], [10, 0.25]] as const) {
+        // The corner that starts at (5, 5): the point at a corner's radius nearest to where it should be.
+        const corners = outlineAt(ops, name, z).filter((p) => Math.abs(Math.hypot(p[0], p[1]) - Math.sqrt(50)) < 1e-4);
+        expect(corners.length).toBeGreaterThanOrEqual(4);
+        expect(Math.min(...corners.map((p) => Math.abs(turned(p, [5, 5]) - twist * share)))).toBeLessThan(1e-3);
+      }
+    }
+  });
+
+  it("keeps the volume to four turns either way, off the path's axis, with holes, and leaves a bore about the axis a cylinder", () => {
+    const { ops, up } = setup();
+    for (const twist of [1440, -1440]) {
+      must(ops.solid.sweep({ sketch: "Q", path_sketch: "P", path: [up], twist, name: `Four${twist}` }, meta(ops, "four turns")));
+      near(volume(ops, `Four${twist}`), 4000);
+    }
+    sketch(ops, "Off", "XY", circle(ops, 5, 3));
+    must(ops.solid.sweep({ sketch: "Off", path_sketch: "P", path: [up], twist: 720, name: "Screw" }, meta(ops, "a round section off the axis")));
+    near(volume(ops, "Screw"), 1000 * Math.PI);
+    sketch(ops, "Bored", "XY", square(ops, 5), circle(ops, 1.5));
+    must(ops.solid.sweep({ sketch: "Bored", path_sketch: "P", path: [up], twist: 200, name: "Bored" }, meta(ops, "a bored bar")));
+    near(volume(ops, "Bored"), 40 * (100 - 2.25 * Math.PI));
+    expect(kinds(ops, "Bored").filter((k) => k === "CYLINDRE")).toHaveLength(1);
+  });
+
+  it("refuses what is no angle within four turns, with the design unchanged, fresh and by an amend (sweep_options_tests.rs hostile values)", () => {
+    const { ops, sweep } = setup();
+    const r = must(sweep({ twist: 90, name: "Twist" }));
+    for (const twist of ["NaN", 1e300, "1e9 deg", "1441 deg", -1441, "nope", [1, 2], NaN, true, "3 mm"]) {
+      no(ops, () => sweep({ twist }), "twist");
+      no(ops, () => ops.amend(r.feature!, { twist } as never, meta(ops, "a bad twist")), "twist");
+    }
+    near(volume(ops, "Twist"), 4000);
+  });
+
+  it("takes an expression of a parameter and follows it; an amend with null takes the twist off", () => {
+    const { ops, sweep } = setup();
+    must(ops.execute("parameters.add", { name: "turn", expression: "30 deg" }, meta(ops, "a parameter")));
+    const r = must(sweep({ twist: "turn * 2", name: "Twist" }));
+    const reach = () => Math.max(...topology(ops, "Twist").vertices!.filter((v) => v.point[2] > 20).map((v) => v.point[0]));
+    expect(reach()).toBeCloseTo(5 * Math.cos(Math.PI / 3) + 5 * Math.sin(Math.PI / 3), 6);
+    must(ops.execute("parameters.change", { name: "turn", expression: "22.5 deg" }, meta(ops, "less")));
+    expect(reach()).toBeCloseTo(Math.sqrt(50), 6);
+    must(ops.amend(r.feature!, { twist: null } as never, meta(ops, "no twist")));
+    expect(ops.foldedSteps().find((s) => s.stepId === r.feature)!.params).not.toHaveProperty("twist");
+    expect(reach()).toBeCloseTo(5, 9);
+    expect(new Set(kinds(ops, "Twist"))).toEqual(new Set(["PLANE"]));
+  });
+
+  it("keeps the steps on its faces when a twist is put on, changed and taken off", () => {
+    const { ops, sweep } = setup();
+    const r = must(sweep({ name: "Bar" }));
+    sketch(ops, "OnEnd", { face: { step: r.feature!, role: "end" } }, circle(ops, 2));
+    must(ops.solid.extrude({ distance: 6, operation: "join", targets: ["Bar"] } as never, meta(ops, "a pin on the end")));
+    const names = roles(ops, "Bar");
+    for (const twist of [90, 400, -45, null]) {
+      must(ops.amend(r.feature!, { twist } as never, meta(ops, "another twist")));
+      expect(ops.getState().conflicts).toHaveLength(0);
+      expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
+      near(volume(ops, "Bar"), 4000 + 24 * Math.PI);
+      expect(roles(ops, "Bar")).toEqual(names);
+    }
+  });
+
+  it("round a circle the last section must land on the first: 180 closes a square, 45 is refused (smlib_sweeps.rs)", () => {
+    const ops = fresh();
+    sketch(ops, "S", XZ_UP, square(ops, 4, 30));
+    const [ring] = sketch(ops, "R", "XY", circle(ops, 30)) as [string];
+    const sweep = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "S", path_sketch: "R", path: [ring], ...params } as never, meta(ops, "a ring"));
+    for (const twist of [90, 180, 360, -180]) {
+      must(sweep({ twist, name: `Ring${twist}` }));
+      near(volume(ops, `Ring${twist}`), 64 * 2 * Math.PI * 30);
+      expect(topology(ops, `Ring${twist}`).faces).toHaveLength(4);
+    }
+    for (const twist of [45, 60]) no(ops, () => sweep({ twist }), "return to its starting profile");
+  });
+
+  it("along a line, a tangent arc and a line: area × length, the walls named as without the twist, in every orientation", () => {
+    const ops = fresh();
+    sketch(ops, "S", "XY", square(ops, 3));
+    // Up 20, a quarter turn of radius 20 towards +x, and on 20.
+    const path = sketch(ops, "J", XZ_UP, line(ops, [[0, 0], [0, 20]]), () => ops.sketch.arcCenterPoint({ center: [20, 20], start: [20, 40], end: [0, 20] } as never, meta(ops, "a bend")), line(ops, [[20, 40], [40, 40]]));
+    const sweep = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "S", path_sketch: "J", path, ...params } as never, meta(ops, "a bent bar"));
+    must(sweep({ name: "Plain" }));
+    for (const [name, orientation] of [["Across", undefined], ["Held", [0, 1, 0]]] as const) {
+      must(sweep({ name, twist: 270, ...(orientation ? { orientation } : {}) }));
+      near(volume(ops, name), 36 * (40 + 10 * Math.PI));
+      expect(roles(ops, name)).toEqual(roles(ops, "Plain"));
+    }
+    no(ops, () => sweep({ twist: 90, orientation: [0, 0, 1] }), "runs along the orientation direction");
+  });
+
+  it("a profile drawn part-way up is carried back untwisted to the path's start (smlib_sweeps.rs at_path_start)", () => {
+    const { ops, up } = setup();
+    sketch(ops, "Mid", { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, square(ops, 5));
+    must(ops.solid.sweep({ sketch: "Mid", path_sketch: "P", path: [up], twist: 45, name: "Mid" }, meta(ops, "from part-way")));
+    near(volume(ops, "Mid"), 4000);
+    const ends = topology(ops, "Mid").vertices!.map((v) => v.point);
+    expect(Math.max(...ends.filter((p) => p[2] < 1).map((p) => p[0]))).toBeCloseTo(5, 6);
+    expect(Math.max(...ends.filter((p) => p[2] > 39).map((p) => p[0]))).toBeCloseTo(Math.sqrt(50), 6);
+  });
+
+  it("refuses a corner in the path unless the profile is carried parallel, and a sweep that runs into itself", () => {
+    const { ops } = setup();
+    const elbow = sketch(ops, "Elbow", XZ_UP, line(ops, [[0, 0], [0, 40], [30, 40]]));
+    const along = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Q", path_sketch: "Elbow", path: elbow, ...params } as never, meta(ops, "round a corner"));
+    no(ops, () => along({ twist: 90 }), "a twist along a path with corners is not ported yet");
+    must(along({ name: "Plain" }));
+    // Carried parallel no wall is mitred: along two leaning lines the section turns on from the one to the other.
+    const lean = sketch(ops, "Lean", XZ_UP, line(ops, [[0, 0], [5, 20], [0, 40]]));
+    must(ops.solid.sweep({ sketch: "Q", path_sketch: "Lean", path: lean, orientation: "parallel", twist: 30, name: "Lean" }, meta(ops, "a leaning bar")));
+    expect(topology(ops, "Lean").faces).toHaveLength(10);
+    // Round a circle about the path a twist changes nothing, so its corner is swept as without one.
+    sketch(ops, "Round", "XY", circle(ops, 5));
+    must(ops.solid.sweep({ sketch: "Round", path_sketch: "Elbow", path: elbow, twist: 90, name: "Round" }, meta(ops, "a round elbow")));
+    near(volume(ops, "Round"), 25 * Math.PI * 70);
+    const [bend] = sketch(ops, "Tight", XZ_UP, () => ops.sketch.arcCenterPoint({ center: [6, 0], start: [6, 6], end: [0, 0] } as never, meta(ops, "a tight bend"))) as [string];
+    no(ops, () => ops.solid.sweep({ sketch: "Q", path_sketch: "Tight", path: [bend], twist: 90 }, meta(ops, "too tight")), "crosses itself");
+  });
+
+  it("joins, cuts and intersects: the parts add up", () => {
+    const { ops, sweep } = setup();
+    const target = (name: string) => {
+      sketch(ops, `Rod ${name}`, "XY", circle(ops, 6));
+      must(ops.solid.extrude({ distance: 40, operation: "new", name } as never, meta(ops, "a rod")));
+    };
+    for (const operation of ["cut", "intersect", "join"] as const) {
+      target(operation);
+      must(sweep({ twist: 360, operation, targets: [operation] }));
+    }
+    const rod = 36 * 40 * Math.PI, common = volume(ops, "intersect");
+    // The square within the circle at every height: what a circle of 6 keeps of a square of 10.
+    const a = Math.acos(5 / 6), kept = 36 * Math.PI - 4 * 36 * (a - Math.sin(a) * Math.cos(a));
+    near(common, 40 * kept, 1e-5);
+    near(volume(ops, "cut"), rod - common, 1e-5);
+    near(volume(ops, "join"), rod + 4000 - common, 1e-5);
+  });
+
+  it("two twists in opposite hands: refused where the kernel loses their overlap, right with one a little larger", () => {
+    const { ops, up, sweep } = setup();
+    must(sweep({ twist: 90, name: "Right" }));
+    no(ops, () => sweep({ twist: -90, operation: "intersect", targets: ["Right"] }), "one of the bodies a little larger");
+    sketch(ops, "Larger", "XY", square(ops, 5.01));
+    must(ops.solid.sweep({ sketch: "Larger", path_sketch: "P", path: [up], twist: -90, operation: "intersect", targets: ["Right"] }, meta(ops, "a knurl")));
+    // Two equal squares turned φ apart share 200 / (1 + sin φ + cos φ), over the half turn between them 400 ln 2 / π on average.
+    near(volume(ops, "Right"), (40 * 400 * Math.LN2) / Math.PI, 3e-3);
+  });
+
+  it("refuses more walls than the kernel's booleans get through", () => {
+    const { ops, up } = setup();
+    const points = Array.from({ length: 120 }, (_, i): [number, number] => { const a = (i * Math.PI) / 60, r = i % 2 ? 8 : 10; return [r * Math.cos(a), r * Math.sin(a)]; });
+    sketch(ops, "Star", "XY", () => ops.sketch.line({ points, closed: true }, meta(ops, "a star")));
+    const sweep = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Star", path_sketch: "P", path: [up], ...params } as never, meta(ops, "a gear"));
+    must(sweep({ twist: 90, name: "Gear" }));
+    no(ops, () => sweep({ twist: 1440, operation: "cut", targets: ["Gear"] }), "120 walls over 4 turns");
+  });
+});
+
+describe("twistMotion's paths in the kernel", () => {
+  const frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] } as const;
+  const corners: [number, number][] = [[-2, -2], [2, -2], [2, 2], [-2, 2]];
+  const outer = { segments: corners.map((from, i) => ({ kind: "line" as const, from, to: corners[(i + 1) % 4]!, curveId: `c${i}` })) };
+
+  it("a square along a Bézier curve in space, twisted a quarter turn: 16 × its length (smlib_sweeps.rs)", () => {
+    const points: Vec3[] = [[0, 0, 0], [0, 0, 20], [20, 10, 30], [30, 30, 30]];
+    const at = (t: number): Vec3 => [0, 1, 2].map((k) => (1 - t) ** 3 * points[0]![k]! + 3 * t * (1 - t) ** 2 * points[1]![k]! + 3 * t * t * (1 - t) * points[2]![k]! + t ** 3 * points[3]![k]!) as unknown as Vec3;
+    let length = 0;
+    for (let i = 0; i < 20000; i++) { const a = at(i / 20000), b = at((i + 1) / 20000); length += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); }
+    const pieces: SpacePiece[] = [{ kind: "bezier", points, curveId: "b" }];
+    for (const twist of [90, -720]) {
+      const made = kernel.sweepPath({ frame, outer, holes: [] }, { pieces }, "perpendicular", twist);
+      near(kernel.measure(made.body).volume_mm3!, 16 * length, 1e-6);
+      expect(made.topology.faces.map((f) => f.role).sort()).toEqual(["end", "side:c0", "side:c1", "side:c2", "side:c3", "start"]);
+    }
+  });
+});
+
+describe("booleanMismatch", () => {
+  const box = (x: number, w: number): Triangles => {
+    const points = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => [x + (i & 1 ? w : 0), i & 2 ? 10 : 0, i & 4 ? 10 : 0]);
+    const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+    return { points, corners: quads.flatMap(([a, b, c, d]) => [a!, b!, c!, a!, c!, d!]) };
+  };
+  const none: Triangles = { points: [], corners: [] };
+
+  it("is nothing for the right result, and the share that is missing or too much for a wrong one", () => {
+    const a = box(0, 10), b = box(6, 10);
+    expect(booleanMismatch("common", [a], [b], box(6, 4), 0.1)).toBe(0);
+    expect(booleanMismatch("cut", [a], [b], box(0, 6), 0.1)).toBe(0);
+    expect(booleanMismatch("fuse", [a], [b], box(0, 16), 0.1)).toBe(0);
+    expect(booleanMismatch("common", [a], [b], none, 0.1)).toBeCloseTo(0.4, 1);
+    expect(booleanMismatch("cut", [a], [b], a, 0.1)).toBeCloseTo(0.4, 1);
+    expect(booleanMismatch("fuse", [a], [b], a, 0.1)).toBeCloseTo(0.6, 1);
+  });
+
+  it("leaves out a stretch shorter than the triangles are true to", () => {
+    expect(booleanMismatch("common", [box(0, 10)], [box(6, 10)], box(6.01, 3.99), 0.1)).toBe(0);
+  });
+});
