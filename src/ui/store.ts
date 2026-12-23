@@ -14,7 +14,7 @@ import type { ErrorBase, Result } from "../ops/errors";
 import type { Asset } from "../ops/assets";
 import type { SketchInspected } from "../sketch/inspect";
 import { RuntimeClient, type Transport } from "../runtime/client";
-import { followRenames } from "./dialogs/followRenames";
+import { followRenames, type NamedBodies } from "./dialogs/followRenames";
 import type { OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
 import type { History } from "../ops/player";
 import type { TrackEvent } from "./track";
@@ -650,6 +650,8 @@ let queued = 0;
  *  the design it named: Cancel puts it back only while the design's revision (which every landed step, Undo and Redo
  *  included, moves) and the open sketch are those, and nothing newer was selected. Any other closing drops it. */
 let preselection: { readonly gen: number; readonly items: readonly Sel[]; readonly revision: number | undefined; readonly sketch: string | null } | null = null;
+/** Which body each name in the open dialog means (followRenames.ts), as of the snapshot shown. */
+let dialogBodies: NamedBodies = new Map();
 /** A call as it goes to the runtime: a dialog lists a step's bodies under the names they have now, so an edit's names are
  *  read as those. */
 const asShown = (call: OpCall): OpCall => (call.op === "amend" ? { ...call, current_names: true } : call);
@@ -706,9 +708,11 @@ export const useStore = create<AppState>()((set, get) => {
     // ids (lib.rs sketch_closed_in, #7424).
     const wasOpen = get().snapshot?.state.activeSketch ?? null;
     const orphaned = SKETCH_ONLY_DIALOGS.has(get().dialog?.kind ?? "") && (snap.state.activeSketch === null || snap.state.activeSketch !== wasOpen);
+    const followed = followRenames(get().dialog, dialogBodies, get().snapshot, snap);
+    dialogBodies = followed.held;
     set((s) => ({
       snapshot: snap,
-      dialog: followRenames(s.dialog, s.snapshot, snap),
+      dialog: followed.dialog,
       meshes: mergeMeshes(s.meshes, snap),
       tab: sketching ? "SKETCH" : "SOLID",
       tool: sketching ? s.tool : null,
@@ -937,6 +941,7 @@ export const useStore = create<AppState>()((set, get) => {
       if (d && d.kind !== "measure" && get().replay) return get().say(REPLAYING, true);
       previewPending = undefined;
       runPreview(null);
+      dialogBodies = new Map();
       const s = get();
       const gen = s.dialogGen + 1;
       // While a pick dialog is open, its inputs alone show what the command will use (dialogs.rs take_preselection).

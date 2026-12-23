@@ -3147,6 +3147,8 @@ export class PilotCadOps implements CadOps {
       return previewed.size ? (name) => previewed.get(name) ?? design(name) : design;
     };
     for (const d of this.draft ? typed : []) {
+      // The design's own parameter where it has this very definition, with its unit, as the call reads it.
+      if (findParam(this.draft!.state.parameters, d.name)?.expression.trim() === d.expression.trim()) continue;
       const r = evaluate(d.expression, lookupNow()), text = `${d.name} = ${d.expression}`;
       if (!r.ok) return fail(badParams(who, at(d.pointer), `a number or an expression that evaluates (\`${text}\`: ${r.error})`, text));
       const takes = kindOf(r.value) === "unitless" && (d.kind === "angle" || d.kind === "length") ? valueOfKind(d.kind, r.value.value) : r.value;
@@ -5307,7 +5309,7 @@ export class PilotCadOps implements CadOps {
     // The step's other bodies are recorded under their current names too: a new tool A beside the target recorded as A,
     // which is called C now, would read as its own tool from then on.
     const now = this.withNamesNow(step).params;
-    const others = BODY_KEYS.filter((k) => !(k in params) && JSON.stringify(now[k]) !== JSON.stringify(step.params[k]) && !JSON.stringify(now[k]).includes(GONE));
+    const others = BODY_KEYS.filter((k) => !(k in params) && JSON.stringify(now[k]) !== JSON.stringify(step.params[k]) && !textsIn(now[k]).some((n) => n.endsWith(GONE) && !this.state.bodies.has(n)));
     try {
       return run({ ...params, ...Object.fromEntries(others.map((k) => [k, now[k]])) });
     } finally {
@@ -5324,7 +5326,9 @@ export class PilotCadOps implements CadOps {
       for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
       const made = this.folded.steps.find((x) => x.stepId === maker && !this.folded.retracted.has(x.stepId));
       const called = made && typeof made.params["name"] === "string" ? made.params["name"] : String(fallback);
-      return !this.state.consumedBy.has(maker) && this.state.bodies.has(called) ? `${called}${GONE}` : called;
+      let shown = called;
+      while (!this.state.consumedBy.has(maker) && this.state.bodies.has(shown)) shown += GONE;
+      return shown;
     }
     return String(fallback);
   }

@@ -210,7 +210,8 @@ sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow s
 A basic solid (2026-12-23) names its faces as upstream does: a box (`solid.box`) `+x`, `-x`, `+y`, `-y`, `+z` and `-z` by
 the way each looks, a cylinder (`solid.cylinder`) `side`, `bottom` (at its base) and `top`, a sphere (`solid.sphere`) and a
 torus (`solid.torus`) `side`. A round wall's seam is the edge `seam:side`, a torus's second one (round the tube)
-`seam:side#2`; a sphere's poles are no edges. As a join's or a cut's tool its faces are `<makerStep>:<step>:<role>`.
+`seam:side#2`; a sphere's poles are no edges. Each size is at least 0.00001 mm, so its
+faces and edges can be told apart. As a join's or a cut's tool its faces are `<makerStep>:<step>:<role>`.
 A coil (`solid.coil`, 2026-12-22) names its faces `start`, `end` and `side:<piece of the section>` (a sketch's curve ids
 when it winds a sketch's profile), one wall a turn (`#2`, `#3`… from the second turn on; a spline or an ellipse has
 one for each of its Bézier pieces a turn, so with two or more pieces its `#2` is still in the first turn). A modelled thread (`solid.thread` with

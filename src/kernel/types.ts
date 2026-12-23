@@ -9,6 +9,9 @@ export type { Frame, Vec2, Vec3 };
 
 /** Lengths and rectangle sides below this are refused at every layer: OCCT never returns on an extrusion of ~1e-162 mm. */
 export const MIN_LENGTH_MM = 1e-6;
+/** The least size of a basic solid (mm): faces, edges and corners are matched by points within MIN_LENGTH_MM, so those of
+ *  a solid must lie well further apart than that to be told from one another. */
+export const MIN_SOLID_MM = 1e-5;
 
 /** A profile boundary piece in sketch coordinates; `curveId` names the sketch curve it came from. */
 export type ProfileSegment =

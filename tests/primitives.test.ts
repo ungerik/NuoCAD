@@ -54,13 +54,26 @@ describe("the basic solids", () => {
     }
   });
 
-  it("names the edges of a box as thin as the kernel takes", () => {
+  it("names every face, edge and corner of the thinnest solids, and refuses thinner ones", () => {
+    const thin = 1e-5;
     const ops = fresh();
-    run(ops, "solid.box", { length: 1.2e-6, width: 1.2e-6, height: 10, name: "Hair" });
-    const t = topologyOf(ops, "Hair");
-    expect(t.edges).toHaveLength(12);
-    expect(t.edges.filter((e) => !/^[+-][xyz]\|[+-][xyz]$/.test(e.role))).toEqual([]);
-    expect(new Set(t.vertices!.map((v) => v.role)).size).toBe(8);
+    run(ops, "solid.box", { length: thin, width: thin, height: 10, name: "Hair" });
+    run(ops, "solid.box", { length: 10, width: 10, height: thin, corner: [20, 0, 0], name: "Leaf" });
+    run(ops, "solid.cylinder", { diameter: 10, height: thin, base: [50, 0, 0], name: "Disc" });
+    for (const name of ["Hair", "Leaf"]) {
+      const t = topologyOf(ops, name);
+      expect(t.edges.filter((e) => !/^[+-][xyz]\|[+-][xyz]$/.test(e.role))).toEqual([]);
+      expect([t.edges.length, new Set(t.vertices!.map((v) => v.role)).size]).toEqual([12, 8]);
+    }
+    // The app's picks match a face by its middle, so the middles must be told apart.
+    for (const name of ["Hair", "Leaf", "Disc"]) {
+      const middles = topologyOf(ops, name).faces.map((f) => f.center);
+      const apart = middles.flatMap((p, i) => middles.slice(i + 1).map((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])));
+      expect(Math.min(...apart)).toBeGreaterThan(4e-6);
+    }
+    expect(cannot(ops, "solid.box", { length: 10, width: 10, height: 9e-6 })).toContain("from 0.00001 to");
+    expect(cannot(ops, "solid.cylinder", { diameter: 1e-5, height: 10 })).toContain("the diameter");
+    expect(cannot(ops, "solid.torus", { major: 5, minor: 5 - 5e-6 })).toContain("less than major");
   });
 
   it("a preview takes definitions that read one another in their order, as the call does", () => {
@@ -79,6 +92,11 @@ describe("the basic solids", () => {
     const beside = { length: "side = 10", width: "factor side", height: 2, name: "Beside" };
     const product = must(ops.preview((m) => ops.solid.box(beside, m))).bodies.find((b) => b.name === "Beside")!;
     expectClose(kernel.measure(product.body).volume_mm3, 400, 1e-9);
+    // A parameter the design has already, defined the same, keeps its own unit: 2, not 2 mm.
+    must(ops.parameters.add({ name: "q", expression: "2", unit: "" }, meta(ops, "a number")));
+    const again = { length: "q = 2", width: "q * 5 mm", height: 1, name: "Again" };
+    const reread = must(ops.preview((m) => ops.solid.box(again, m))).bodies.find((b) => b.name === "Again")!;
+    expectClose(kernel.measure(reread.body).volume_mm3, 20, 1e-9);
     // One that reads a later definition is refused by both.
     const backwards = { length: "long = broad * 2", width: "broad = 5", height: 4 };
     expect(refused(ops.preview((m) => ops.solid.box(backwards, m)), "BadParams").what).toContain("unknown parameter `broad`");

@@ -8,7 +8,7 @@
 
 import { add, cross, dot, len3, scale, sub } from "../geom/vec3.js";
 import type { Frame, PrimitiveSolid, Vec3 } from "../kernel/types.js";
-import { MIN_LENGTH_MM } from "../kernel/types.js";
+import { MIN_SOLID_MM } from "../kernel/types.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { coilAxis, startOf } from "./coil.js";
 
@@ -123,11 +123,11 @@ export const primitiveAxis = (v: unknown): Vec3 | null => coilAxis(typeof v === 
 
 /** What is wrong with a basic solid's params, by the checks that need no document: [pointer, expected, got]. */
 export function primitiveParamsError(command: PrimitiveCommand, p: Readonly<Record<string, unknown>>): [string, string, unknown] | null {
-  const size = (k: string, what: string, least = MIN_LENGTH_MM): [string, string, unknown] | null =>
+  const size = (k: string, what: string, least = MIN_SOLID_MM): [string, string, unknown] | null =>
     typeof p[k] === "number" && p[k] >= least && p[k] <= MODEL_RANGE_MM ? null : [`/${k}`, `${what}: a length from ${least} to ${MODEL_RANGE_MM} mm, or an expression`, p[k]];
   const round = (): [string, string, unknown] | null =>
     p["radius"] === undefined && p["diameter"] === undefined ? ["/diameter", "the diameter (or the radius): a length in mm, or an expression", undefined]
-    : p["diameter"] !== undefined ? size("diameter", "the diameter", 2 * MIN_LENGTH_MM)
+    : p["diameter"] !== undefined ? size("diameter", "the diameter", 2 * MIN_SOLID_MM)
     : size("radius", "the radius");
   for (const [a, b] of EITHER[command]) if (p[a] !== undefined && p[b] !== undefined) return [`/${b}`, `absent with ${a}: give one of ${a} and ${b}`, p[b]];
   for (const k of POINT_KEYS[command]) if (p[k] !== undefined && !pointOf(p[k])) return [`/${k}`, "a point [x, y, z] in mm, each a number or an expression", p[k]];
@@ -142,7 +142,7 @@ export function primitiveParamsError(command: PrimitiveCommand, p: Readonly<Reco
       return (
         size("major", "the radius of the circle the tube's middle runs on") ??
         size("minor", "the tube's radius") ??
-        ((p["major"] as number) - (p["minor"] as number) >= MIN_LENGTH_MM ? null : ["/minor", `less than major (${p["major"] as number} mm): a tube that reaches the axis crosses itself`, p["minor"]])
+        ((p["major"] as number) - (p["minor"] as number) >= MIN_SOLID_MM ? null : ["/minor", `less than major (${p["major"] as number} mm): a tube that reaches the axis crosses itself`, p["minor"]])
       );
   }
 }
