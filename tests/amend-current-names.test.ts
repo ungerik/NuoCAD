@@ -221,6 +221,29 @@ describe("an amend that gives a body name another body has taken", () => {
     }
   });
 
+  it("gives the copy of a used-up body named by a space a name of its own", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = run(ops, "component.create", { name: "Part" }).component!;
+    cube(ops, "A", 0), cube(ops, " ", 5);
+    const step = must(ops.solid.combine({ target: "A", tools: [" "], operation: "cut" }, meta(ops, "the notch"))).feature;
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "component.paste_new", { component: part });
+    must(ops.amend(step, { keep_tools: true }, meta(ops, "the first keeps its tool")));
+    expect(bodies(ops)["A (2)"]!.volume_mm3).toBeCloseTo(CUBE / 2, 6);
+    expect(ops.getState().steps.filter((s) => s.status === "failed")).toEqual([]);
+  });
+
+  it("mirrors every body of two whose long names differ by a space before and the end cut off", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    run(ops, "component.create", { name: "Part" });
+    const names = ["x".repeat(190), ` ${"x".repeat(190)}yz`, "C"];
+    names.forEach((n, k) => cube(ops, n, 20 * k));
+    run(ops, "component.activate", { component: "root" });
+    must(ops.component.mirror({ components: ["Part:1"], plane: "YZ", as: "opposite_hand" }, meta(ops, "the other hand")));
+    expect(Object.keys(bodies(ops))).toHaveLength(6);
+    expect(ops.getState().steps.filter((s) => s.status === "failed")).toEqual([]);
+  });
+
   it("cuts a long body name short for its mirror image, so that the design holds it", () => {
     const ops = new PilotCadOps(kernel, solver);
     run(ops, "component.create", { name: "Part" });

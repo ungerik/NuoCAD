@@ -206,6 +206,16 @@ describe("the basic solids' dialogs", () => {
     useStore.setState({ selection: [{ kind: "face", body: "Ring", index: wall }] });
     await start("solid.box");
     expect(dialog().on ?? null).toBeNull();
+    // Nor does a strip of a wall so narrow that its mesh is flat.
+    await make("solid.cylinder", { radius: 1000, height: 5, base: [0, 3000, 0], name: "Strip" });
+    await make("solid.box", { length: 100, width: 1, height: 5, corner: [-1050, 2999.5, 0], operation: "intersect", targets: ["Strip"] });
+    const strip = snapshot().bodies.find((b) => b.name === "Strip")!, drawn = useStore.getState().meshes.get(strip.meshId)!;
+    const narrow = strip.faces.findIndex((f) => f.wall);
+    expect(flatNormal(drawn, narrow)).not.toBeNull();
+    expect(facePlane(strip, drawn, narrow)).toBeNull();
+    useStore.setState({ dialog: null, selection: [{ kind: "face", body: "Strip", index: narrow }] });
+    await start("solid.box");
+    expect(dialog().on ?? null).toBeNull();
     // A corner or a curved face clicked fills the place without turning or standing the solid.
     patch(placedOn(dialog(), snapshot(), view, [20, 0, 2], null, "wall"));
     expect((sent() as { params: object }).params).toMatchObject({ corner: [20, 0, 2] });

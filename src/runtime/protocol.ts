@@ -56,6 +56,8 @@ export interface PickRef {
   /** A flat face: its plane as the kernel has it, by a point on it and its outward normal. A mesh's corners and normals are
    *  single precision, too coarse for a solid that must touch the face. */
   readonly flat?: { readonly origin: Vec3; readonly normal: Vec3 };
+  /** A face on a cylinder, a cone, a ball or a torus. A strip of one can be so narrow that its mesh looks flat. */
+  readonly curved?: true;
 }
 
 /** A body as the UI draws it: its mesh by id (meshes are sent once) and what each face and edge picks. */

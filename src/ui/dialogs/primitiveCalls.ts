@@ -164,7 +164,8 @@ export const onMesh = (p: Vec3): Vec3 => p.map((x) => +x.toFixed(6)) as unknown 
 /** The plane of a picked flat face, null for a curved one: the kernel's, and for a face it has none of (a mesh body's, a
  *  flat patch of a free-form surface) the display mesh's. */
 export function facePlane(view: BodyView, mesh: DisplayTessellation, face: number): FacePlane | null {
-  const flat = view.faces[face]?.flat;
+  const { flat, curved } = view.faces[face] ?? {};
+  if (curved) return null;
   if (flat) return { origin: flat.origin, normal: alongAxis(flat.normal) };
   const normal = flatNormal(mesh, face);
   return normal && { origin: mesh.faces[face]!.center, normal };
@@ -225,6 +226,6 @@ export function placedOn(d: Pick<PrimitiveDialogState, "editing">, snap: Pick<Sn
 export function primitiveOnSelection(command: PrimitiveCommand, snap: Pick<Snapshot, "state" | "steps" | "placements" | "bodies">, meshes: ReadonlyMap<string, DisplayTessellation>, face: { readonly body: string; readonly index: number } | undefined): PrimitiveDialogState {
   const d = newPrimitiveDialog(command, { pickPoint: true });
   const places = snap.bodies.filter((b) => b.name === face?.body), view = places.length === 1 ? places[0] : undefined, mesh = view && meshes.get(view.meshId);
-  const at = face && mesh ? faceMiddle(mesh, face.index) : null;
+  const at = face && mesh && !view.faces[face.index]?.curved ? faceMiddle(mesh, face.index) : null;
   return face && view && mesh && at ? { ...d, ...placedOn(d, snap, view, at, facePlane(view, mesh, face.index), view.faces[face.index]?.label ?? view.name) } : d;
 }

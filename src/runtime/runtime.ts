@@ -520,7 +520,7 @@ function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly 
     const face = namedFace(b.topology?.faces, k, (t) => near(t.center, f.center, 1e-6));
     const ref = face ? { step: b.step, index: face.index, role: face.role } : { step: b.step, index: k };
     const s = surfaces[k];
-    const wall = s?.kind === "cylinder" ? { wall: { origin: s.origin, axis: s.axis, radius: s.radius, convex: s.convex, fullTurn: s.fullTurn } } : s?.kind === "plane" ? { flat: { origin: s.origin, normal: s.normal } } : {};
+    const wall = s?.kind === "cylinder" ? { wall: { origin: s.origin, axis: s.axis, radius: s.radius, convex: s.convex, fullTurn: s.fullTurn }, curved: true as const } : s?.kind === "plane" ? { flat: { origin: s.origin, normal: s.normal } } : s?.sizes.length ? { curved: true as const } : {};
     return { ref, label: `${b.name} · face ${k + 1}`, ...wall };
   });
 }

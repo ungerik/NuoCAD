@@ -3861,7 +3861,8 @@ export class PilotCadOps implements CadOps {
       }
       for (const s of landing) {
         if (s.command === "component.create" || s.command === "component.rename" || s.command === "sketch.create" || isPlaneCommand(s.command)) continue;
-        if (typeof s.params["name"] === "string" && s.params["name"].trim() && taken.has(s.params["name"])) allocBodyName(s.params["name"]);
+        // A name of spaces alone is a name too.
+        if (typeof s.params["name"] === "string" && taken.has(s.params["name"])) allocBodyName(s.params["name"]);
       }
       for (const c of freezes) allocBodyName(c.name);
       // The snapshots (upstream freeze_body_snapshot): each body written as a STEP file of its own (the kernel's
@@ -4315,11 +4316,14 @@ export class PilotCadOps implements CadOps {
         last = made;
         for (const [name, b] of this.state.bodies) {
           if (b.component !== occ.component) continue;
-          let mirrored = suffixedName(name, " (mirror)");
+          // As the step reads it: without spaces around it.
+          let mirrored = suffixedName(name, " (mirror)").trim();
           const taken = this.namesHeld();
-          for (let k = 2; taken.has(mirrored); k++) mirrored = suffixedName(name, ` (mirror ${k})`);
+          for (let k = 2; taken.has(mirrored); k++) mirrored = suffixedName(name, ` (mirror ${k})`).trim();
           last = this.appendOp("component.mirror.body", { source: b.maker, axis, name: mirrored }, next(`${meta.intent} (${name})`), this.mintStep(), undefined, comp);
           if (!last.ok) return last;
+          const failed = last.value.evaluation.status === "failed" ? last.value.evaluation.error : undefined;
+          if (failed) return fail(evaluationFailed(last.value.feature, "component.mirror.body", failed.what));
         }
         placements.push({ component: comp, occurrence: comp, name: occurrenceName(this.componentNameOf(comp), this.state.occurrences.get(comp)?.number ?? 1), as });
       }
