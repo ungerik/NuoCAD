@@ -293,6 +293,23 @@ describe("the basic solids' dialogs", () => {
     expect(dialog().targets!.slice(1)).toEqual(["X", "F2"]);
   });
 
+  it("keeps the bodies picked while an agent gives the step another target under the same name", async () => {
+    await connected();
+    const cube = async (name: string, x: number) => (await make("solid.box", { length: 10, width: 10, height: 10, corner: [x, 0, 0], name })).feature;
+    const a = await cube("A", 0), b = await cube("B", 30);
+    const cut = (await make("solid.cylinder", { diameter: 2, height: 60, base: [-5, 5, 5], axis: "X", operation: "cut", targets: ["A"] })).feature;
+    await mutated({ op: "amend", stepId: a, params: { name: "C" } }, "A is C");
+    await mutated({ op: "amend", stepId: b, params: { name: "A" } }, "B is A");
+    await editFeature(cut);
+    expect(dialog().targets).toEqual(["C"]);
+    patch({ targets: ["C", "A"] });
+    // The step's text says "A" before and after: the body it means is another one.
+    await mutated({ op: "amend", stepId: cut, params: { targets: ["A"] }, current_names: true }, "the agent cuts the other");
+    expect(dialog().targets).toEqual(["C", "A"]);
+    await apply();
+    near([body("C").volume_mm3!, body("A").volume_mm3!], [1000 - Math.PI * 10, 1000 - Math.PI * 10]);
+  });
+
   it("edits the size of a solid moved to another component", async () => {
     await connected();
     const part = (await make("component.create", { name: "Part" })).component!;

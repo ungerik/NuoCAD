@@ -143,6 +143,21 @@ describe("an amend that gives a body name another body has taken", () => {
     expect(names(ops, step)).toEqual({ targets: ["A"] });
   });
 
+  it("a requirement takes the body that has the name of one deleted with its component", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    cube(ops, "D", 60);
+    const part = run(ops, "component.create", { name: "Part" }).component!;
+    cube(ops, "A", 0);
+    run(ops, "component.activate", { component: "root" });
+    const step = must(ops.requirement.clearance({ prose: "the cubes keep apart", a: "A", b: "D", min_mm: 5 }, meta(ops, "a gap"))).feature;
+    const met = () => (must(ops.requirement.list({})) as { requirements: { step: string; status: string; a: { body: string | null } | null }[] }).requirements.find((r) => r.step === step)!;
+    run(ops, "component.delete", { component: part });
+    cube(ops, "A", 30);
+    must(ops.amend(step, { a: "A", weaken: { reason: "the part was made again" } }, meta(ops, "the new cube"), { current_names: true }));
+    expect(met().a!.body).toBe("A");
+    expect(met().status).toBe("pass");
+  });
+
   it("takes the body that has the name of one its step makes no more", () => {
     const ops = new PilotCadOps(kernel, solver);
     const b = cube(ops, "B", 30);

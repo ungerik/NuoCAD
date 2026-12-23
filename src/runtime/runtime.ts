@@ -23,6 +23,9 @@ import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTes
 
 /** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */
 const MESH_TOLERANCE = 0.01;
+/** A preview's body is meshed to this share of its size where that is coarser (from 200 mm on): `2 mm` being typed is
+ *  `2 m` on the way, and a sphere that large takes minutes to mesh to 0.01 mm, which nothing can stop. */
+const PREVIEW_TOLERANCE = 1 / 20000;
 
 /** The commands whose step results name the faces and edges of the bodies they build (views: pick references). */
 const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", "solid.pipe", "solid.sweep", "solid.coil", "solid.box", "solid.cylinder", "solid.sphere", "solid.torus", "solid.thread", "file.import_body", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
@@ -44,7 +47,9 @@ export class RuntimeSession {
 
 export class CadRuntime {
   private _ops: PilotCadOps;
-  private readonly meshes = new WeakMap<Body, { id: string; mesh: DisplayTessellation }>();
+  private readonly meshes = new WeakMap<Body, BodyMesh>();
+  /** The coarser meshes of large bodies only a preview showed (PREVIEW_TOLERANCE). */
+  private readonly previewMeshes = new WeakMap<Body, BodyMesh>();
   private readonly placedMeshes = new WeakMap<Body, Map<string, { id: string; mesh: DisplayTessellation }>>();
   /** Each Body's pick references, with the name, step and extrude they were matched for (refsOf). */
   private readonly refs = new WeakMap<Body, { key: string; faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] }>();
@@ -396,15 +401,15 @@ export class CadRuntime {
     const meshes: Record<string, DisplayTessellation> = {};
     const ids = new Set<string>();
     const bodies = display.flatMap((b) => {
-      const own = this.meshOf(b.body);
+      const own = this.meshOf(b.body, !commit);
       const extrude = builtBy.get(b.name);
       const topology = extrude?.bodies?.find((x) => x.name === b.name)?.topology ?? extrude?.topology;
-      const { faces, edges, vertices } = this.refsOf(b, own.mesh, extrude?.stepId, topology, blends.get(b.name) ?? [], commit);
+      const { faces, edges, vertices } = this.refsOf(b, own, extrude?.stepId, topology, blends.get(b.name) ?? [], commit);
       // A component's body once per place it stands in the world (step A1): the mesh and the points a pick reads moved
       // there; what a pick names (the body, its faces and edges) is the same in every place.
       const worlds = (b.component !== undefined ? placements.bodies.get(b.component) : undefined) ?? [IDENTITY_MAT];
       return worlds.map((world, k): BodyView => {
-        const { id, mesh } = isIdentityMat(world) ? own : this.placedMeshOf(b.body, own.mesh, world, worlds.length);
+        const { id, mesh } = isIdentityMat(world) ? own : this.placedMeshOf(b.body, own, world, worlds.length);
         ids.add(id);
         if (!session.held.has(id)) meshes[id] = mesh;
         const placed = isIdentityMat(world)
@@ -422,11 +427,11 @@ export class CadRuntime {
    *  to its extrude's costs tens of ms on every snapshot and preview otherwise). Only a committed snapshot stores them:
    *  a preview matches against the committed extrude's topology, which the step it previews may change, and its commit
    *  reuses the preview's Body. */
-  private refsOf(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined, blends: readonly NamedStep[], commit: boolean): { faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] } {
+  private refsOf(b: DisplayBody, { mesh, tolerance }: BodyMesh, extrudeStep: string | undefined, topology: Topology | undefined, blends: readonly NamedStep[], commit: boolean): { faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] } {
     const key = `${b.name}\n${b.step}\n${extrudeStep ?? ""}`;
     const hit = this.refs.get(b.body);
     if (hit?.key === key) return hit;
-    const refs = { key, faces: faceRefs(b, mesh, this.surfacesOf(b.body)), edges: edgeRefs(b, mesh, extrudeStep, topology, blends), vertices: vertexRefs(b, extrudeStep, topology) };
+    const refs = { key, faces: faceRefs(b, mesh, this.surfacesOf(b.body)), edges: edgeRefs(b, mesh, tolerance, extrudeStep, topology, blends), vertices: vertexRefs(b, extrudeStep, topology) };
     if (commit) this.refs.set(b.body, refs);
     return refs;
   }
@@ -442,10 +447,10 @@ export class CadRuntime {
 
   /** A body's display mesh where a placement puts it, kept per body and placement while the body lives. `live` is how
    *  many places the body stands in now: each of them stays cached, however many there are. */
-  private placedMeshOf(body: Body, mesh: DisplayTessellation, world: Mat34, live: number): { id: string; mesh: DisplayTessellation } {
+  private placedMeshOf(body: Body, own: BodyMesh, world: Mat34, live: number): { id: string; mesh: DisplayTessellation } {
     let byPlace = this.placedMeshes.get(body);
     if (!byPlace) this.placedMeshes.set(body, (byPlace = new Map()));
-    const key = world.join(",");
+    const key = `${own.id}:${world.join(",")}`;
     let m = byPlace.get(key);
     if (m) {
       // Least recently drawn first: the places drawn on every snapshot stay at the end.
@@ -453,24 +458,25 @@ export class CadRuntime {
     } else {
       // A placement moved many times leaves its old meshes behind: keep the latest few past the live ones.
       while (byPlace.size >= live + 16) byPlace.delete(byPlace.keys().next().value!);
-      m = { id: `m${++this.nextMesh}`, mesh: placeTessellation(mesh, world) };
+      m = { id: `m${++this.nextMesh}`, mesh: placeTessellation(own.mesh, world) };
     }
     byPlace.set(key, m);
     return m;
   }
 
-  private meshOf(body: Body): { id: string; mesh: DisplayTessellation } {
-    let m = this.meshes.get(body);
+  private meshOf(body: Body, preview: boolean): BodyMesh {
+    let m = this.meshes.get(body) ?? (preview ? this.previewMeshes.get(body) : undefined);
     if (!m) {
+      const tolerance = preview ? Math.max(MESH_TOLERANCE, this._ops.sizeOf(body) * PREVIEW_TOLERANCE) : MESH_TOLERANCE;
       let mesh: DisplayTessellation;
       try {
-        mesh = this.kernel.tessellate(body, "display", MESH_TOLERANCE);
+        mesh = this.kernel.tessellate(body, "display", tolerance);
       } catch {
         // A body the kernel cannot mesh is drawn as nothing; its step and measures still show it exists.
         mesh = { purpose: "display", positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };
       }
-      m = { id: `m${++this.nextMesh}`, mesh };
-      this.meshes.set(body, m);
+      m = { id: `m${++this.nextMesh}`, mesh, tolerance };
+      (tolerance > MESH_TOLERANCE ? this.previewMeshes : this.meshes).set(body, m);
     }
     return m;
   }
@@ -531,13 +537,13 @@ function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly 
  * a role on a later (filleted) body. After fillets and chamfers (`blends`, in order) an edge is named by the first step
  * that made it under the role it has now, so an edge a blend made is that blend's; any other has no stable reference yet.
  */
-function edgeRefs(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined, blends: readonly NamedStep[]): PickRef[] {
+function edgeRefs(b: DisplayBody, mesh: DisplayTessellation, tolerance: number, extrudeStep: string | undefined, topology: Topology | undefined, blends: readonly NamedStep[]): PickRef[] {
   return mesh.edges.map((e, k) => {
     const label = `${b.name} · edge ${k + 1}`;
     if (!extrudeStep || !topology) return { ref: null, label };
     const own = extrudeStep === b.step ? topology.edges.find((t) => near(t.midpoint, e.midpoint, 1e-6)) : undefined;
-    // A curved edge's mesh is a chord polyline within the display tolerance of it.
-    const lies = (t: { midpoint: Vec3 }) => onPolyline(t.midpoint, mesh.lines, e.start, e.count, 2 * MESH_TOLERANCE);
+    // A curved edge's mesh is a chord polyline within the tolerance it was meshed to.
+    const lies = (t: { midpoint: Vec3 }) => onPolyline(t.midpoint, mesh.lines, e.start, e.count, 2 * tolerance);
     const now = blends.length ? b.topology?.edges.find((t) => near(t.midpoint, e.midpoint, 1e-6)) : undefined;
     if (now) {
       const by = [{ step: extrudeStep, topology }, ...blends].find((s) => s.topology.edges.some((t) => t.role === now.role && lies(t)));
@@ -546,6 +552,13 @@ function edgeRefs(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string
     const found = own ?? topology.edges.find(lies);
     return found ? { ref: { step: extrudeStep, role: found.role }, label } : { ref: null, label };
   });
+}
+
+/** A body's display mesh, the id a client knows it by, and the distance in mm it keeps to the body. */
+interface BodyMesh {
+  readonly id: string;
+  readonly mesh: DisplayTessellation;
+  readonly tolerance: number;
 }
 
 /** A step and what it named on a body. */

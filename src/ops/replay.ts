@@ -4255,6 +4255,8 @@ export class Replayer {
     const names = Array.isArray(p["targets"]) ? (p["targets"] as unknown[]) : undefined;
     if (Array.isArray(decided) || names?.length) {
       const out: ResolvedBody[] = [];
+      // A damaged file: the bodies are read by what the step recorded, and one it does not name would change unseen.
+      if (Array.isArray(decided) && names?.length && decided.length !== names.length) return stepFailed(step, `the step names ${names.length} target bodies and recorded ${decided.length}: the file is damaged; name the targets again`);
       for (const [i, x] of (Array.isArray(decided) ? decided : names!).entries()) {
         const b = Array.isArray(decided) ? this.namedBody(ctx, typeof x === "string" ? x : undefined, names?.[i], step.stepId) : this.namedBody(ctx, undefined, x, step.stepId);
         if ("error" in b) return stepFailed(step, `target ${i + 1}: ${b.error}`);

@@ -48,6 +48,29 @@ describe("CadRuntime", () => {
     expect(again.meshes).toEqual({});
   });
 
+  it("meshes a large body it only previews to its size, and to 0.01 mm once it lands", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const drawn = (call: OpCall) => {
+      const r = rt.handle({ kind: "preview", call });
+      if (r.kind !== "preview" || !r.ok) throw new Error("no preview");
+      const b = r.preview.bodies.at(-1)!;
+      return { b, triangles: r.preview.meshes[b.meshId]!.indices.length / 3 };
+    };
+    const ball = (diameter: string): OpCall => ({ op: "execute", id: "solid.sphere", params: { diameter } });
+    // `2 m` on the way to `2 mm`, and a kilometre: as many triangles as a ball of 100 mm, where 0.01 mm takes millions.
+    for (const d of ["2 m", "1000 m"]) expect(drawn(ball(d)).triangles).toBeLessThan(80_000);
+    const disc: OpCall = { op: "execute", id: "solid.cylinder", params: { diameter: 2000, height: 1, name: "Disc" } };
+    const preview = drawn(disc);
+    const landed = mutate(rt, disc, "the disc");
+    const b = landed.snapshot.bodies[0]!;
+    expect(b.meshId).not.toBe(preview.b.meshId);
+    expect(landed.snapshot.meshes[b.meshId]!.indices.length / 3).toBeGreaterThan(2 * preview.triangles);
+    expect(b.edges.every((e) => e.ref)).toBe(true);
+    // A body of the design keeps its mesh in a preview.
+    const again = rt.handle({ kind: "preview", call: { op: "execute", id: "solid.box", params: { length: 5, width: 5, height: 5, corner: [2000, 0, 0] } } });
+    expect(again.kind === "preview" && again.ok && again.preview.bodies.find((x) => x.name === "Disc")!.meshId).toBe(b.meshId);
+  });
+
   it("names the edges of a moved body by the move, and those of its image by the mirror", () => {
     const rt = new CadRuntime(kernel, solver);
     plate(rt);

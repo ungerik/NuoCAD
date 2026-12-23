@@ -102,6 +102,8 @@ export interface StepParams {
   /** Current body names for a combine's target/tools, an extrude's or a thicken's explicit targets and a thicken's
    *  surface, resolved from their recorded maker steps so Edit Combine / Edit Extrude show and highlight renamed bodies. */
   readonly bodyNames?: { readonly target?: string; readonly tools?: readonly string[]; readonly targets?: readonly string[]; readonly bodies?: readonly string[] };
+  /** The step that made the body each of `bodyNames` means, by that name, where the step recorded it. */
+  readonly bodyMakers?: Readonly<Record<string, string>>;
   /** A thread's axis where its wall lay when the step ran, in its body's own coordinates; `State.threads` has it where
    *  later moves of the body carried it. */
   readonly threaded?: { readonly axis_point: readonly [number, number, number]; readonly axis: readonly [number, number, number] };

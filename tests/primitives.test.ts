@@ -352,6 +352,20 @@ describe("a basic solid carried on", () => {
     }
   });
 
+  it("fails when a damaged file records another number of targets than the step names, rather than cut a body it does not list", () => {
+    const made = fresh();
+    const [a, b] = ["A", "B"].map((name, i) => run(made, "solid.box", { length: 10, width: 10, height: 10, corner: [i * 20, 0, 0], name }).feature);
+    run(made, "solid.cylinder", { diameter: 2, height: 60, base: [-5, 5, 5], axis: "X", operation: "cut", targets: ["A"] });
+    const cutWith = (targets: unknown[]) =>
+      PilotCadOps.fromEntries(kernel, solver, made.entries().map((r) => ("command" in r.entry && r.entry.command === "solid.cylinder" ? { ...r.entry, decided: { targets } } : r.entry)) as Parameters<typeof PilotCadOps.fromEntries>[2]).getState();
+    expectClose(cutWith([a]).bodies.map((x) => x.measures.volume_mm3!), [1000 - PI * 10, 1000], 1e-6);
+    for (const targets of [[a, b], []]) {
+      const state = cutWith(targets);
+      expectClose(state.bodies.map((x) => x.measures.volume_mm3!), [1000, 1000], 1e-6);
+      expect(JSON.stringify(state.steps)).toMatch(/names 1 target bodies and recorded \d: the file is damaged/);
+    }
+  });
+
   it("keeps a box in its place in a frame turned or mirrored to its own", () => {
     const p = { length: 2, width: 3, height: 4, corner: [1, 1, 1] };
     const corners = (q: Record<string, unknown>, turn?: ReturnType<typeof movedPrimitive>["turn"]) => {

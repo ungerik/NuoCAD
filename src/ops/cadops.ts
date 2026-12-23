@@ -5319,15 +5319,17 @@ export class PilotCadOps implements CadOps {
   }
 
   /** The name the body `maker` made has now, or had when a later step took it; `fallback` for a body no step records. A
-   *  body its step makes no more (deleted, failed, a cut now) whose name another body has is shown as gone, so the name
-   *  means that other body. */
+   *  body its step makes no more (deleted, with its component or alone, failed, a cut now) whose name another body has is
+   *  shown as gone, so the name means that other body. */
   private bodyNameNow(maker: unknown, fallback: unknown): string {
     if (typeof maker === "string") {
       for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
       const made = this.folded.steps.find((x) => x.stepId === maker && !this.folded.retracted.has(x.stepId));
       const called = made && typeof made.params["name"] === "string" ? made.params["name"] : String(fallback);
+      const by = this.state.consumedBy.get(maker);
+      const used = by !== undefined && this.folded.steps.find((x) => x.stepId === by)?.command !== "component.delete";
       let shown = called;
-      while (!this.state.consumedBy.has(maker) && this.state.bodies.has(shown)) shown += GONE;
+      while (!used && this.state.bodies.has(shown)) shown += GONE;
       return shown;
     }
     return String(fallback);
@@ -5879,9 +5881,14 @@ export class PilotCadOps implements CadOps {
    *  stored list is rewritten at a cut: sent back in an amend, they change nothing (splitsSeen). `threaded`, where the
    *  wall of a solid.thread lay when it was threaded: a later step may have moved it; `turned`, a box or torus Paste New
    *  brought into a component placed turned: its own axes are not the component's. */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; threaded?: { axis_point: Vec3; axis: Vec3 }; turned?: true }[] {
-    const nameOf = (maker: unknown, fallback: unknown): string => this.bodyNameNow(maker, fallback);
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; bodyMakers?: Record<string, string>; threaded?: { axis_point: Vec3; axis: Vec3 }; turned?: true }[] {
     return this.folded.steps.map((s) => {
+      const makers = new Map<string, string>();
+      const nameOf = (maker: unknown, fallback: unknown): string => {
+        const name = this.bodyNameNow(maker, fallback);
+        if (typeof maker === "string") makers.set(name, maker);
+        return name;
+      };
       const picks = recordedPicks(s, this.folded.resolutions);
       const nested = (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.revolve" || s.command === "solid.sweep" || s.command === "solid.coil") && s.decided?.["profiles"] === NESTED;
       let bodyNames: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } | undefined;
@@ -5925,11 +5932,17 @@ export class PilotCadOps implements CadOps {
       const thread = s.command === "solid.thread" ? res?.threads?.[0] : undefined;
       const comp = this.state.stepComponent.get(s.stepId) ?? s.component;
       const retracted = this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || res?.status === "retracted";
-      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}), ...(isPrimitive(s.command) && turnOf(s.decided) ? { turned: true as const } : {}) };
+      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}), ...(makers.size ? { bodyMakers: Object.fromEntries(makers) } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}), ...(isPrimitive(s.command) && turnOf(s.decided) ? { turned: true as const } : {}) };
     });
   }
 
   /** The bodies as built, for a UI runtime to tessellate (not an agent tool: a Body is opaque). */
+  /** How far a body reaches corner to corner, in mm (measured once: replay has it from the build). */
+  sizeOf(body: Body): number {
+    const { min, max } = this.replayer.measure(body).bbox;
+    return Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+  }
+
   displayBodies(): readonly DisplayBody[] {
     return displayBodiesOf(this.state);
   }

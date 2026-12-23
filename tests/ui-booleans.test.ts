@@ -103,6 +103,16 @@ describe("the Combine dialog", () => {
     expect(names()).toEqual(["Base"]);
   });
 
+  it("keeps its tool while an agent has the combine take another, which gives the first one back", async () => {
+    await twoBoxes();
+    const other = (await mutated({ op: "execute", id: "solid.box", params: { length: 5, width: 5, height: 5, corner: [-2, -2, 0], name: "U" } }, "U")).feature;
+    const cut = (await mutated({ op: "solid.combine", params: { target: "A", tools: ["B"], operation: "cut" } }, "cut")).feature;
+    expect(other).toBeTruthy();
+    await editFeature(cut);
+    await mutated({ op: "amend", stepId: cut, params: { tools: ["U"] } }, "the agent takes U");
+    expect(useStore.getState().dialog).toMatchObject({ target: "A", tools: ["B"] });
+  });
+
   it("follows its target and tools when they are renamed while it is open", async () => {
     const { a, b } = await twoBoxes();
     const c = await mutated({ op: "solid.combine", params: { target: "A", tools: ["B"], operation: "cut", keep_tools: true } }, "cut, keeping B");

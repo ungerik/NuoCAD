@@ -15,21 +15,6 @@ export type NamedBodies = ReadonlyMap<string, string>;
 /** The fields of a dialog that list body names; Combine's `target` is one name, and a pick remembers its body as `body`. */
 const LISTS: readonly string[] = ["targets", "tools", "bodies"];
 
-/** The parameters a step names bodies in, as text: the same before and after when only names moved. */
-const named = (p: Readonly<Record<string, unknown>>): string => JSON.stringify(["targets", "tools", "bodies", "target", "body", "with"].map((k) => p[k] ?? null));
-
-/** The bodies the edited step recorded: each one's name in `was` with the one in `now`. The runtime knows them by the steps
- *  it recorded, also a body the step itself used up, which the design no longer has. */
-function recorded(was: Shown, now: Shown, editing: string | undefined): Map<string, string> {
-  const out = new Map<string, string>();
-  const before = was.steps.find((s) => s.stepId === editing), after = now.steps.find((s) => s.stepId === editing);
-  if (!before?.bodyNames || !after?.bodyNames || named(before.params) !== named(after.params)) return out;
-  const list = (n: NonNullable<typeof before.bodyNames>) => [n.target, ...(n.tools ?? []), ...(n.targets ?? []), ...(n.bodies ?? [])];
-  const then = list(after.bodyNames);
-  list(before.bodyNames).forEach((name, i) => name !== undefined && then[i] !== undefined && out.set(name, then[i]));
-  return out;
-}
-
 /** `d` with each body name in it replaced by `called`'s; `d` itself when none changes. */
 function withNames(d: Dialog, called: (name: string) => string): Dialog {
   const names = (v: unknown): unknown => (typeof v === "string" ? called(v) : each(v, names));
@@ -61,11 +46,11 @@ function each(v: unknown, f: (x: unknown, key?: string) => unknown): unknown {
 export function followRenames(d: Dialog | null, held: NamedBodies, was: Shown | null, now: Shown): { dialog: Dialog | null; held: NamedBodies } {
   const next = new Map<string, string>();
   if (!d || !was) return { dialog: d, held: next };
-  const step = recorded(was, now, (d as { editing?: string }).editing);
-  const before = new Map(was.bodies.map((b) => [b.name, b.maker])), after = new Map(now.bodies.map((b) => [b.name, b.maker])), names = new Map(now.bodies.map((b) => [b.maker, b.name]));
+  // The edited step names the bodies it recorded, also one the step itself used up, which the design no longer has.
+  const editing = (d as { editing?: string }).editing, step = (s: Shown) => Object.entries(s.steps.find((x) => x.stepId === editing)?.bodyMakers ?? {});
+  const before = new Map([...was.bodies.map((b) => [b.name, b.maker] as const), ...step(was)]), after = new Set(now.bodies.map((b) => b.name));
+  const names = new Map([...step(now).map(([name, maker]) => [maker, name] as const), ...now.bodies.map((b) => [b.maker, b.name] as const)]);
   const called = (name: string): string => {
-    const own = step.get(name);
-    if (own !== undefined) return own;
     const maker = held.get(name) ?? before.get(name);
     let to = maker === undefined ? undefined : names.get(maker);
     if (to === undefined) for (to = name; after.has(to) && (maker !== undefined || !before.has(to)); ) to += GONE;
