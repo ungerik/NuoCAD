@@ -17,7 +17,7 @@
 // crates/engine/src/cmd/features.rs (the solid.extrude params doc, extent_param) and crates/engine/src/schema/features.rs
 // (ExtrudeParams) at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same licence): their checks and refusals' wording.
 
-import { nearestId } from "./ids.js";
+import { GONE, nearestId } from "./ids.js";
 import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
 import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, type InsertDrawingCommand } from "./svgops.js";
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
@@ -97,7 +97,7 @@ import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, ty
 import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, isParameterCommand, MAX_EXPRESSION_BYTES, PARAMETER_KEYS, recordedCall, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
 import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, HAND_FIELDS, registryTakesExpressions, renameInStep, renamer, replaceAt, valueAt, type ExprField } from "./exprFields.js";
 import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply } from "./paramops.js";
-import { definition, evaluate, kindOf, references, renameReferences, rustDisplay, type Lookup } from "./expr.js";
+import { definition, evaluate, kindOf, references, valueOfKind, type Lookup, type Value } from "./expr.js";
 import { componentMetadataCall, isVirtual } from "./partprops.js";
 import type { ComponentMetadataResult } from "./commands/component.metadata.js";
 import { CONTACT_PARAMS, isContactCommand, isRequirementCommand, MAX_CONTACTS, REQUIREMENT_KEYS, REQUIREMENT_PARAMS, weakenSchema, type ContactCommand, type RequirementCommand } from "./requirement-params.js";
@@ -938,8 +938,8 @@ export interface AmendOptions {
 
 /** The keys a step names bodies under, whose makers `decided` records under the same key. */
 const BODY_KEYS = ["targets", "tools", "bodies", "target", "body", "with", "tool", "up_to", "a", "b"] as const;
-/** After the name of a body whose step was deleted, where another body has the name now (bodyNameNow). */
-const GONE = " (deleted)";
+/** The commands with an operation that make a body of their own when it is absent, as with "new". */
+const NEW_BY_DEFAULT: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", "solid.revolve", "solid.loft", "surface.thicken", ...PRIMITIVES]);
 
 /** The commands this pilot implements, with the keys each accepts (anything else is BadParams: a dropped key
  *  would change the design silently). */
@@ -3138,27 +3138,25 @@ export class PilotCadOps implements CadOps {
     if (long) return fail(badParams(who, at(long.pointer), `an expression of at most ${MAX_EXPRESSION_BYTES} bytes`, long.text));
     const typed = definitionsIn(id, base ? { ...base, ...p } : p).filter((d) => Object.hasOwn(p, d.pointer.split("/")[1]!));
     const defs = this.draft ? [] : typed;
-    // A preview adds no parameter: a value that reads a name the call defines reads what the definition comes to, in the
+    // A preview adds no parameter: a value that reads a name the call defines looks up what the definition comes to, in the
     // unit the parameter would take. Definitions land in their order, so one reads those before it (`len = 10`,
-    // `wide = len / 2`). The value and not the expression's text, which would grow with every definition it goes through.
-    const shown = new Map<string, string>();
-    const inline = (text: string): string => renameReferences(text, (name) => shown.get(name) ?? null);
-    const previewed = this.draft ? typed.map((d) => {
-      const expression = inline(d.expression), r = evaluate(expression, this.paramLookup());
-      const kind = r.ok ? kindOf(r.value) : null;
-      if (r.ok && !shown.has(d.name)) {
-        const unit = kind === "angle" || (kind === "unitless" && d.kind === "angle") ? " deg" : kind === "length" || (kind === "unitless" && d.kind === "length") ? " mm" : kind === "unitless" ? "" : null;
-        // A value of another kind (an area) fits no field: the definition itself is refused.
-        if (unit !== null) shown.set(d.name, `(${rustDisplay(r.value.value)}${unit})`);
-      }
-      return { pointer: d.pointer, value: `${d.name} = ${expression}` };
-    }) : [];
+    // `wide = len / 2`).
+    const previewed = new Map<string, Value>();
+    const lookupNow = (): Lookup => {
+      const design = this.paramLookup();
+      return previewed.size ? (name) => previewed.get(name) ?? design(name) : design;
+    };
+    for (const d of this.draft ? typed : []) {
+      const r = evaluate(d.expression, lookupNow()), text = `${d.name} = ${d.expression}`;
+      if (!r.ok) return fail(badParams(who, at(d.pointer), `a number or an expression that evaluates (\`${text}\`: ${r.error})`, text));
+      const takes = kindOf(r.value) === "unitless" && (d.kind === "angle" || d.kind === "length") ? valueOfKind(d.kind, r.value.value) : r.value;
+      if (!previewed.has(d.name)) previewed.set(d.name, takes);
+    }
     const go = (m: Meta): Result<OpResult> => {
       const named =
         defs.length ? replaceAt(p, defs.map((d) => ({ pointer: d.pointer, value: d.name })))
-        : previewed.length ? replaceAt(p, [...previewed, ...fields.filter((f) => definition(f.text) === null).map((f) => ({ pointer: f.pointer, value: inline(f.text) }))])
         : p;
-      const lookup = this.paramLookup();
+      const lookup = lookupNow();
       const texts: { pointer: string; text: string; value: number }[] = [];
       for (const f of fieldsOf(named)) {
         const r = evaluateField(f.text, f.kind, lookup);
@@ -3171,7 +3169,8 @@ export class PilotCadOps implements CadOps {
       }
       const numbers = replaceAt(named, texts.map((t) => ({ pointer: t.pointer, value: t.value })));
       const outer = this.exprTexts;
-      this.exprTexts = { command: id, stepId, fields: texts };
+      // A text that reads a definition only previewed names no parameter of the design: the entry holds its number.
+      this.exprTexts = { command: id, stepId, fields: texts.filter((t) => !previewed.size || !references(definition(t.text)?.expression ?? t.text).some((n) => previewed.has(n))) };
       try {
         return run(numbers as P, m);
       } finally {
@@ -5317,14 +5316,15 @@ export class PilotCadOps implements CadOps {
     }
   }
 
-  /** The name the body `maker` made has now, or had when a later step took it; `fallback` for a body no step records. The
-   *  body of a deleted step whose name another body has now is shown as gone, so the name means that other body. */
+  /** The name the body `maker` made has now, or had when a later step took it; `fallback` for a body no step records. A
+   *  body its step makes no more (deleted, failed, a cut now) whose name another body has is shown as gone, so the name
+   *  means that other body. */
   private bodyNameNow(maker: unknown, fallback: unknown): string {
     if (typeof maker === "string") {
       for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
       const made = this.folded.steps.find((x) => x.stepId === maker && !this.folded.retracted.has(x.stepId));
-      if (made && typeof made.params["name"] === "string") return made.params["name"];
-      if (!made && this.state.bodies.has(String(fallback))) return `${String(fallback)}${GONE}`;
+      const called = made && typeof made.params["name"] === "string" ? made.params["name"] : String(fallback);
+      return !this.state.consumedBy.has(maker) && this.state.bodies.has(called) ? `${called}${GONE}` : called;
     }
     return String(fallback);
   }
@@ -8564,8 +8564,9 @@ export class PilotCadOps implements CadOps {
         "operation", "targets", "target", "tools", "bodies", "face", "to", "edges", "axis",
         "sketch", "path_sketch", "sections", "plane", "base", "through", "pivot", "through_all", "through_all2", "refs", "entities",
       ];
+      const held = (p: Record<string, unknown>, k: string): unknown => (k === "operation" && p[k] === "new" && NEW_BY_DEFAULT.has(command) ? null : (p[k] ?? null));
       const touchesMovedScope =
-        scopeKeys.some((k) => !(isPrimitive(command) && (k === "base" || k === "axis")) && k in params && canonical(params[k] ?? null) !== canonical(current[k] ?? null))
+        scopeKeys.some((k) => !(isPrimitive(command) && (k === "base" || k === "axis")) && k in params && canonical(held(params, k)) !== canonical(held(current, k)))
         || (isSketchEdit(command) && (stepRefs(command, params) !== null || (Array.isArray(modelOperands(command, params)) && (modelOperands(command, params) as unknown[]).length > 0)));
       if (touchesMovedScope) {
         return badParams("amend", "/stepId", "an unmoved step (retract the component.move_features that moved this step before changing its boolean operation or references)", stepId);

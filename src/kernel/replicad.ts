@@ -4130,9 +4130,9 @@ function faceEdgePoints(shape: Shape3D): { mid: Vec3; start: Vec3; end: Vec3 }[]
 /** An extrude's corners, each named by the roles of the faces that meet there (sorted, joined with `|`); a name two
  *  corners would share is numbered `#2`, `#3`… in position order, as faces are. `faceEnds` holds, per face, its edges'
  *  ends (faceEdgePoints). */
-function vertexRoles(shape: Shape3D, faceEnds: readonly (readonly Vec3[])[], roleOf: (face: number) => string, extra?: (p: Vec3) => readonly string[]): VertexInfo[] {
+function vertexRoles(shape: Shape3D, faceEnds: readonly (readonly Vec3[])[], roleOf: (face: number) => string, extra?: (p: Vec3) => readonly string[], near = EPS): VertexInfo[] {
   const raw = cornersOf(shape).map((point) => {
-    const owners = [...faceEnds.flatMap((ends, fi) => (ends.some((q) => dist(q, point) < EPS) ? [roleOf(fi)] : [])), ...(extra?.(point) ?? [])].sort();
+    const owners = [...faceEnds.flatMap((ends, fi) => (ends.some((q) => dist(q, point) < near) ? [roleOf(fi)] : [])), ...(extra?.(point) ?? [])].sort();
     return { role: owners.join("|"), point };
   });
   numberDuplicateRoles(raw, (a, b) => a.point[0] - b.point[0] || a.point[1] - b.point[1] || a.point[2] - b.point[2]);
@@ -4166,8 +4166,9 @@ function numberDuplicateRoles<T extends { role: string }>(items: readonly T[], o
  *  after the first in position order (two caps, a wall a fuse split, a face a cut left in two pieces); edges are named
  *  `<roleA>|<roleB>` by the two faces that hold them (roles sorted; `open:<face>` for an open edge of one face, `edge:<k>`
  *  for a seam), sorted by role;
- *  corners by the faces that meet there (vertexRoles). `raw`'s roles are numbered in place. */
-function namedTopology(shape: Shape3D, raw: { index: number; role: string; center: Vec3; normal: Vec3 }[]): Topology {
+ *  corners by the faces that meet there (vertexRoles). `raw`'s roles are numbered in place. `near`: how close two points
+ *  are one, for a shape whose edges may lie closer together than EPS. */
+function namedTopology(shape: Shape3D, raw: { index: number; role: string; center: Vec3; normal: Vec3 }[], near = EPS): Topology {
   numberDuplicateRoles(raw, (a, b) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2]);
   const faces: FaceInfo[] = raw;
   const faceRoles = new Map(faces.map((f) => [f.index, f.role]));
@@ -4188,7 +4189,7 @@ function namedTopology(shape: Shape3D, raw: { index: number; role: string; cente
   };
   const edges: { index: number; role: string; midpoint: Vec3 }[] = edgesRaw.map((midpoint, k) => {
     const owners: string[] = [];
-    faceEdgeMids.forEach((mids, fi) => { if (mids.some((m) => dist(m, midpoint) < EPS)) owners.push(faceRoles.get(fi)!); });
+    faceEdgeMids.forEach((mids, fi) => { if (mids.some((m) => dist(m, midpoint) < near)) owners.push(faceRoles.get(fi)!); });
     owners.sort();
     const role = owners.length === 2 ? `${owners[0]}|${owners[1]}` : owners.length === 1 && isFree(midpoint) ? `open:${owners[0]}` : `edge:${k}`;
     return { index: k, role, midpoint };
@@ -4197,7 +4198,7 @@ function namedTopology(shape: Shape3D, raw: { index: number; role: string; cente
   numberDuplicateRoles(edges, (a, b) => a.midpoint[0] - b.midpoint[0] || a.midpoint[1] - b.midpoint[1] || a.midpoint[2] - b.midpoint[2]);
   const sorted: EdgeInfo[] = edges.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((e, index) => ({ ...e, index }));
   const faceEnds = faceEdges.map((es) => es.flatMap((e) => [e.start, e.end]));
-  return { faces, edges: sorted, vertices: vertexRoles(shape, faceEnds, (fi) => faceRoles.get(fi)!) };
+  return { faces, edges: sorted, vertices: vertexRoles(shape, faceEnds, (fi) => faceRoles.get(fi)!, undefined, near) };
 }
 
 /** The OCCT classes a transform builds with. */
@@ -6732,7 +6733,8 @@ function primitiveTopology(shape: Shape3D, solid: PrimitiveSolid, frame: Frame):
   } finally {
     free(...faces);
   }
-  const t = seamsNamed(shape, namedTopology(shape, raw));
+  // A box may be as thin as MIN_LENGTH_MM, its edges closer than EPS.
+  const t = seamsNamed(shape, namedTopology(shape, raw, solid.kind === "box" ? Math.min(EPS, Math.min(...solid.size) / 4) : EPS));
   if (solid.kind !== "sphere" && solid.kind !== "torus") return t;
   // A torus's seams: the circle about its axis, whose middle lies farthest out, then the one round the tube.
   const out = (e: EdgeInfo) => dist(e.midpoint, frame.origin);

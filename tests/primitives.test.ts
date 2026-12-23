@@ -54,6 +54,15 @@ describe("the basic solids", () => {
     }
   });
 
+  it("names the edges of a box as thin as the kernel takes", () => {
+    const ops = fresh();
+    run(ops, "solid.box", { length: 1.2e-6, width: 1.2e-6, height: 10, name: "Hair" });
+    const t = topologyOf(ops, "Hair");
+    expect(t.edges).toHaveLength(12);
+    expect(t.edges.filter((e) => !/^[+-][xyz]\|[+-][xyz]$/.test(e.role))).toEqual([]);
+    expect(new Set(t.vertices!.map((v) => v.role)).size).toBe(8);
+  });
+
   it("a preview takes definitions that read one another in their order, as the call does", () => {
     const ops = fresh();
     const params = { length: "len = 10", width: "wide = len / 2", height: "wide - 1 mm", name: "Box" };
@@ -65,6 +74,11 @@ describe("the basic solids", () => {
     const chain = { length: "d1 = 10", width: `d2 = ${mean("d1")}`, height: `d3 = ${mean("d2")}`, corner: [`d4 = ${mean("d3")}`, `d5 = ${mean("d4")}`, `d6 = ${mean("d5")} / 3`], name: "Chain" };
     const long = must(ops.preview((m) => ops.solid.box(chain as never, m))).bodies.find((b) => b.name === "Chain")!;
     expectClose(kernel.measure(long.body).bbox.max, [20, 20, 10 + 10 / 3], 1e-9);
+    // A name read without a sign beside another parameter is multiplied, as in the call.
+    must(ops.parameters.add({ name: "factor", expression: "2", unit: "" }, meta(ops, "a factor")));
+    const beside = { length: "side = 10", width: "factor side", height: 2, name: "Beside" };
+    const product = must(ops.preview((m) => ops.solid.box(beside, m))).bodies.find((b) => b.name === "Beside")!;
+    expectClose(kernel.measure(product.body).volume_mm3, 400, 1e-9);
     // One that reads a later definition is refused by both.
     const backwards = { length: "long = broad * 2", width: "broad = 5", height: 4 };
     expect(refused(ops.preview((m) => ops.solid.box(backwards, m)), "BadParams").what).toContain("unknown parameter `broad`");

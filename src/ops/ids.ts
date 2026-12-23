@@ -1,6 +1,10 @@
 // Command ids matched by pattern and by nearness: shared by the op layer, the runtime protocol and the MCP tools layer
 // (src/mcp), which must not load the op layer. No imports.
 
+/** After the name of a body the design no longer has, where another body has the name now (cadops.ts bodyNameNow, and the
+ *  names in an open dialog): it names no body, so a step or a dialog cannot take the other for it. */
+export const GONE = " (missing)";
+
 /** Whether `id` matches one of the patterns: an id, or a prefix ending in `*` (`sketch.*`, `*` for every command). */
 export function matchesCommand(id: string, patterns: readonly string[]): boolean {
   return patterns.some((p) => (p.endsWith("*") ? id.startsWith(p.slice(0, -1)) : id === p));

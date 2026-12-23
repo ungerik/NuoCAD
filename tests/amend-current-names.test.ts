@@ -143,6 +143,19 @@ describe("an amend that gives a body name another body has taken", () => {
     expect(names(ops, step)).toEqual({ targets: ["A"] });
   });
 
+  it("takes the body that has the name of one its step makes no more", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const b = cube(ops, "B", 30);
+    const a = cube(ops, "A", 0);
+    const step = CUTS["solid.box"]!(ops);
+    // A's step cuts B now and makes no body.
+    must(ops.amend(a, { operation: "cut", targets: ["B"], corner: [35, 0, 0] }, meta(ops, "A cuts B")));
+    must(ops.amend(b, { name: "A" }, meta(ops, "B is A")));
+    expect(names(ops, step)).toEqual({ targets: ["A (missing)"] });
+    must(ops.amend(step, { targets: ["A"] }, meta(ops, "the one there is"), { current_names: true }));
+    expectClose(bodies(ops)["A"]!.volume_mm3, (CUBE - HOLE) / 2, 1e-9);
+  });
+
   it("refuses a body made after the step, and leaves the design as it was", () => {
     const { ops, step } = swapped(CUTS["solid.box"]!);
     cube(ops, "Late", 60);

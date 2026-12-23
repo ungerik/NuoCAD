@@ -14,7 +14,8 @@ import type { ErrorBase, Result } from "../ops/errors";
 import type { Asset } from "../ops/assets";
 import type { SketchInspected } from "../sketch/inspect";
 import { RuntimeClient, type Transport } from "../runtime/client";
-import type { BodyView, OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
+import { followRenames } from "./dialogs/followRenames";
+import type { OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
 import type { History } from "../ops/player";
 import type { TrackEvent } from "./track";
 import type { Project } from "../project/container";
@@ -653,24 +654,6 @@ let preselection: { readonly gen: number; readonly items: readonly Sel[]; readon
  *  read as those. */
 const asShown = (call: OpCall): OpCall => (call.op === "amend" ? { ...call, current_names: true } : call);
 
-/** The open dialog with the bodies it names under the names `now` has for them: an agent may rename a body while the
- *  dialog is open, and give its old name to another. */
-function followRenames(d: Dialog | null, was: readonly BodyView[], now: readonly BodyView[]): Dialog | null {
-  if (!d) return d;
-  const makers = new Map(was.map((b) => [b.name, b.maker])), names = new Map(now.map((b) => [b.maker, b.name]));
-  const called = (name: string): string => {
-    const maker = makers.get(name);
-    return (maker !== undefined ? names.get(maker) : undefined) ?? name;
-  };
-  const changed: Record<string, unknown> = {};
-  for (const k of ["target", "targets", "tools", "bodies"]) {
-    const v = (d as unknown as Record<string, unknown>)[k];
-    if (typeof v === "string" && called(v) !== v) changed[k] = called(v);
-    else if (Array.isArray(v) && v.some((n) => typeof n === "string" && called(n) !== n)) changed[k] = v.map((n: unknown) => (typeof n === "string" ? called(n) : n));
-  }
-  return Object.keys(changed).length ? ({ ...d, ...changed } as Dialog) : d;
-}
-
 /** Coalesced previews: one in flight, the latest request waits (no debounce, like ui-egui preview.rs:297-335). */
 let previewInFlight = false;
 let previewPending: OpCall | null | undefined;
@@ -725,7 +708,7 @@ export const useStore = create<AppState>()((set, get) => {
     const orphaned = SKETCH_ONLY_DIALOGS.has(get().dialog?.kind ?? "") && (snap.state.activeSketch === null || snap.state.activeSketch !== wasOpen);
     set((s) => ({
       snapshot: snap,
-      dialog: followRenames(s.dialog, s.snapshot?.bodies ?? [], snap.bodies),
+      dialog: followRenames(s.dialog, s.snapshot, snap),
       meshes: mergeMeshes(s.meshes, snap),
       tab: sketching ? "SKETCH" : "SOLID",
       tool: sketching ? s.tool : null,

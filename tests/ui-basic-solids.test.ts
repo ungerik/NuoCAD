@@ -225,6 +225,12 @@ describe("the basic solids' dialogs", () => {
     patch({ operation: "cut", targets: ["Block"] });
     near((sent() as { params: { base: Vec3 } }).params.base, [10, 10, 90]);
     expect(recorded()).toBe(true);
+    // Renamed while the dialog is open, the part's body is still the one picked.
+    const block = snapshot().steps.find((s) => s.params["name"] === "Block")!.stepId;
+    await mutated({ op: "amend", stepId: block, params: { name: "Plate" } }, "rename");
+    expect(dialog()).toMatchObject({ targets: ["Plate"], on: { body: "Plate" } });
+    near((sent() as { params: { base: Vec3 } }).params.base, [10, 10, 90]);
+    await mutated({ op: "amend", stepId: block, params: { name: "Block" } }, "and back");
     // The second place upright, 200 mm up: picked on its top, the cut goes along the axis the first place has.
     const second = snapshot().state.occurrences!.filter((o) => o.component === part)[1]!.id;
     await make("occurrence.move", { occurrence: second, to_matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 200] });
@@ -251,6 +257,34 @@ describe("the basic solids' dialogs", () => {
     patch({ sizes: { ...dialog().sizes, diameter: "4" } });
     await apply();
     near([body("C").volume_mm3!, body("A").volume_mm3!], [1000 - Math.PI * 4 * 10, 1000]);
+  });
+
+  it("does not take another body for a target deleted while the dialog is open", async () => {
+    await connected();
+    const a = (await make("solid.box", { length: 10, width: 10, height: 10, name: "A" })).feature;
+    const b = (await make("solid.box", { length: 10, width: 10, height: 10, corner: [30, 0, 0], name: "B" })).feature;
+    const d = (await make("solid.box", { length: 10, width: 10, height: 10, corner: [60, 0, 0], name: "D" })).feature;
+    const cut = (await make("solid.cylinder", { diameter: 2, height: 90, base: [-5, 5, 5], axis: "X", operation: "cut", targets: ["A"] })).feature;
+    await editFeature(cut);
+    patch({ targets: ["A", "D"] }); // one the step recorded, one picked now
+    await mutated({ op: "retract", stepId: a }, "A goes");
+    await mutated({ op: "retract", stepId: d }, "D goes");
+    await mutated({ op: "amend", stepId: b, params: { name: "A" } }, "B is A");
+    expect(dialog().targets).toEqual(["A (missing)", "D (missing)"]);
+    await expect(apply()).rejects.toThrow();
+    near([body("A").volume_mm3!], [1000]);
+  });
+
+  it("edits the size of a solid moved to another component", async () => {
+    await connected();
+    const part = (await make("component.create", { name: "Part" })).component!;
+    await make("component.activate", { component: "root" });
+    const box = (await make("solid.box", { length: 10, width: 10, height: 10, name: "Block", operation: "new" })).feature;
+    await make("component.move_features", { features: [box], component: part });
+    await editFeature(box);
+    patch({ sizes: { ...dialog().sizes, length: "20" } });
+    await apply();
+    expect(body("Block").volume_mm3).toBeCloseTo(2000, 6);
   });
 
   it("keeps a box on the face when its height defines a parameter that changes later", async () => {

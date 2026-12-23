@@ -32,6 +32,8 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   them.
 - **Fixed, a preview of definitions that read one another:** `len = 10` in one field and `wide = len / 2` in the next was
   refused by the preview, so a dialog could not be confirmed, though the command took it.
+- **Fixed, an edit in the dialog of a step moved to another component** was refused when the step names its operation,
+  `new`, itself.
 - **BenchCAD:** the battery holder and the table are built a second time from basic solids and measure the same against
   BenchCAD's files, before and after their edits.
 - **A demo**, Basic solids: a drawer knob.
