@@ -485,23 +485,37 @@ function hasScrewWall(shape: Shape3D): boolean {
 const MOST_AGAINST_DEG = 270;
 const WOUND_AGAINST = "two bodies of the same reach twisted about one axis in opposite hands cross at too many edges for the kernel; make one of the two about 1% larger or smaller";
 
-/** How a corner of a section turns about a straight path: the axis, how far the corner is from it, how far it turns (radians
- *  a mm along the axis, right-handed about it), and from where to where along the axis. */
+/** How a wall turns about a straight path: the axis, how far its two corners are from it, how far it turns (radians a mm along
+ *  the axis, right-handed about it), from where to where along the axis there is any of it, and the angle between its corners
+ *  seen from the axis (radians, right-handed about it). */
 interface Winding {
   readonly on: Vec3;
   readonly axis: Vec3;
-  readonly reach: number;
+  readonly reaches: readonly [number, number];
   readonly rate: number;
   readonly from: number;
   readonly to: number;
+  readonly wide: number;
 }
 
-/** The windings of a shape's walls of screwSweep and of a twisted sweep along a straight path, both ends of each wall. */
-function windings(shape: Shape3D): Winding[] {
-  const o = getOC() as unknown as OcWall, faces = shape.faces;
+/** Where a vertex is. */
+function vertexPoint(v: Occ): Vec3 {
+  const o = occ(), vertex = o.TopoDS.Vertex(v), p = o.BRep_Tool.Pnt(vertex);
   try {
-    return faces.filter(screwSurface).flatMap((f): Winding[] => {
-      const wall = new o.BRepAdaptor_Surface(f.wrapped, false);
+    return [Number(p.X()), Number(p.Y()), Number(p.Z())];
+  } finally {
+    p.delete(), vertex.delete();
+  }
+}
+
+/** The windings of a shape's walls of screwSweep and of a twisted sweep along a straight path. */
+function windings(shape: Shape3D): Winding[] {
+  const o = getOC() as unknown as OcWall, faces = shape.faces, walls = faces.filter(screwSurface);
+  const corners = walls.length ? explore(shape.wrapped as unknown as Occ, "TopAbs_VERTEX") : [];
+  try {
+    const ends = corners.map(vertexPoint);
+    return walls.flatMap((f): Winding[] => {
+      const wall = new o.BRepAdaptor_Surface(f.wrapped, false), left = new o.BRepAdaptor_Surface(f.wrapped, true);
       try {
         // Two steps a span: a span turns by 30 degrees at the most.
         const n = 2 * (wall.NbVKnots() - 1), v0 = wall.FirstVParameter(), dv = (wall.LastVParameter() - v0) / n;
@@ -517,45 +531,38 @@ function windings(shape: Shape3D): Winding[] {
         if (dot(axis, sub(a[n]!, a[0]!)) < 0) axis = scale3(axis, -1);
         if (change.some((c) => Math.abs(dot(c, axis)) > 1e-6 * (1 + Math.hypot(...c)))) return [];
         const flat = (p: Vec3) => add(p, axis, -dot(p, axis)), angle = (p: Vec3, q: Vec3) => Math.atan2(dot(cross(p, q), axis), dot(p, q));
-        const turn = chord.slice(1).reduce((sum, c, i) => sum + angle(flat(chord[i]!), flat(c)), 0), step = turn / n;
-        return [a, b].map((at) => {
-          // The point the corner turns about on its first step.
-          const p = flat(at[0]!), q = flat(at[1]!), half = scale3(add(p, q), 0.5);
-          const on = add(half, cross(axis, sub(q, p)), 0.5 / Math.tan(step / 2));
-          return { on, axis, reach: dist(on, p), rate: turn / (dot(at[n]!, axis) - dot(at[0]!, axis)), from: dot(at[0]!, axis), to: dot(at[n]!, axis) };
-        });
+        const turn = chord.slice(1).reduce((sum, c, i) => sum + angle(flat(chord[i]!), flat(c)), 0);
+        // The point the corners turn about, from the first step of one.
+        const p = flat(a[0]!), q = flat(a[1]!), on = add(scale3(add(p, q), 0.5), cross(axis, sub(q, p)), 0.5 / Math.tan(turn / n / 2));
+        const [pa, pb] = [sub(p, on), sub(flat(b[0]!), on)], [low, high] = [dot(a[0]!, axis), dot(a[n]!, axis)];
+        // A cut leaves the wall's surface whole: what is left of it, and no further than the body's own corners reach.
+        const along = (v: number) => low + ((high - low) * (v - v0)) / (n * dv), heights = ends.map((e) => dot(e, axis));
+        const from = Math.max(along(left.FirstVParameter()), Math.min(...heights)), to = Math.min(along(left.LastVParameter()), Math.max(...heights));
+        return [{ on, axis, reaches: [Math.hypot(...pa), Math.hypot(...pb)], rate: turn / (high - low), from, to, wide: angle(pa, pb) }];
       } finally {
-        wall.delete();
+        wall.delete(), left.delete();
       }
     });
   } finally {
-    free(...faces);
+    free(...faces), freeAll(corners);
   }
 }
 
-/** Whether two bodies hold one axis inside them and have corners that turn about it at the same reach, in opposite hands
- *  and further than the kernel's boolean gets through. */
+/** Whether two bodies have walls that go round one axis and turn about it in opposite hands, with corners at the same reach,
+ *  further than the kernel's boolean gets through. */
 function woundAgainst(a: Shape3D, b: Shape3D): boolean {
-  const others = windings(b);
-  if (!others.length) return false;
-  const far = (MOST_AGAINST_DEG * Math.PI) / 180;
-  const pair = windings(a).flatMap((x) => others.map((y) => [x, y] as const)).find(([x, y]) => {
-    const along = dot(x.axis, y.axis);
-    if (Math.abs(along) < 1 - 1e-9 || Math.abs(x.reach - y.reach) > 1e-3 * x.reach || dist(x.on, y.on) > 1e-3 * x.reach) return false;
+  const [xs, ys] = [windings(a), windings(b)];
+  const same = (x: Winding, y: Winding) => Math.abs(dot(x.axis, y.axis)) > 1 - 1e-9 && dist(x.on, y.on) <= 1e-3 * Math.max(...x.reaches);
+  // Round a wire or a flute beside the axis the angles come to nothing.
+  const round = (x: Winding, of: readonly Winding[]) =>
+    Math.abs(of.reduce((sum, w) => sum + (same(x, w) && Math.abs(Math.abs(w.rate / x.rate) - 1) < 1e-6 && w.rate * x.rate > 0 ? w.wide * Math.sign(dot(x.axis, w.axis)) : 0), 0)) > Math.PI;
+  return xs.some((x) => ys.some((y) => {
+    if (!same(x, y) || !x.reaches.some((p) => y.reaches.some((q) => Math.abs(p - q) <= 1e-3 * p))) return false;
     // Seen the other way along the axis a turn keeps its hand.
-    const [from, to] = along > 0 ? [y.from, y.to] : [-y.to, -y.from];
-    return x.rate * y.rate < 0 && (Math.abs(x.rate) + Math.abs(y.rate)) * (Math.min(x.to, to) - Math.max(x.from, from)) > far;
-  });
-  if (!pair) return false;
-  // A coil's wire and a drill's flute turn beside the axis: they are not such bars.
-  return [a, b].every((s) => {
-    const [min, max] = s.boundingBox.bounds, { on, axis } = pair[0], solids = explore(s.wrapped as unknown as Occ, "TopAbs_SOLID");
-    try {
-      return insideAny(solids, add(on, axis, dot([(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2], axis)));
-    } finally {
-      freeAll(solids);
-    }
-  });
+    const [from, to] = dot(x.axis, y.axis) > 0 ? [y.from, y.to] : [-y.to, -y.from], shared = Math.min(x.to, to) - Math.max(x.from, from);
+    if (!(x.rate * y.rate < 0 && (Math.abs(x.rate) + Math.abs(y.rate)) * shared > (MOST_AGAINST_DEG * Math.PI) / 180)) return false;
+    return round(x, xs) && round(y, ys);
+  }));
 }
 
 /** The OCCT surface adaptor windings reads. */
@@ -590,6 +597,15 @@ const LOST_AT_HELIX = "the kernel lost part of a body at the helical or twisted 
 /** Whether a boolean of helical or twisted bodies has more of them wrong than the triangles of throwaway copies can be off
  *  (booleanMismatch): triangles left on the bodies themselves would show in their boxes and pictures. */
 function lostMaterial(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D): boolean {
+  // Solid by solid: beside a large solid of the same body a small one would not be looked at closely.
+  const parts = [args, tools].map((xs) => xs.flatMap((x) => explore(x.wrapped as unknown as Occ, "TopAbs_SOLID").map((s) => cast(s as never) as unknown as Shape3D))) as [Shape3D[], Shape3D[]];
+  try {
+    return lostSolid(kind, parts[0], parts[1], made);
+  } finally {
+    free(...parts.flat());
+  }
+}
+function lostSolid(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D): boolean {
   const size = (s: Shape3D) => { const [min, max] = s.boundingBox.bounds; return Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]); };
   const o = getOC() as unknown as OcTransform;
   const triangles = (s: Shape3D, tolerance: number): Triangles => {
@@ -2469,9 +2485,9 @@ export class ReplicadKernel implements GeometryKernel {
 
   /** The role of each wall of a twisted sweep, by loop, then piece of the path, then section curve: the one the same wall
    *  has without the twist, so that a twist put on, changed or taken off renames no face. A curve that sweeps one wall
-   *  gives it its own; several (a path of several pieces, a spline) are numbered in the order of where they lie. Where the
+   *  gives it its own; several (a path of several pieces, a spline) take the names of the plain sweep's nearest. Where the
    *  plain sweep has one face over several pieces of the path (the flat sides round a bend in their plane), the twisted one
-   *  has a face for each, and only one of them can keep the name. */
+   *  has a face for each, numbered along the path, and only the first can keep the name. */
   private twistRoles(section: SweepSection, pieces: readonly SpacePiece[], orientation: SweepOrientation, motion: TwistMotion, frame: Frame): Map<ProfileLoop, string[]> {
     const wallRole = section.wallRole ?? ((id: string) => `side:${id}`);
     const loops = [section.outer, ...section.holes].map((loop) => {
@@ -2496,7 +2512,7 @@ export class ReplicadKernel implements GeometryKernel {
           // Each its own face, the nearest pairs first: the walls are the plain sweep's, but for what the sums are off by.
           const pairs = group.flatMap((w) => faces.map((f) => ({ w, f, far: dist(f.center, w.center) }))).sort((a, b) => a.far - b.far), used = new Set<string>();
           for (const { w, f } of pairs) if (w.role === "" && !used.has(f.role)) used.add(w.role = f.role);
-        } else [...group].sort((a, b) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2]).forEach((w, i) => { w.role = i === 0 ? base : `${base}#${i + 1}`; });
+        } else group.forEach((w, i) => { w.role = i === 0 ? base : `${base}#${i + 1}`; });
       }
     } else for (const w of all) w.role = w.base;
     return new Map(loops.map((l) => [l.loop, l.walls.map((w) => w.role)]));

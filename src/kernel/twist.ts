@@ -406,15 +406,21 @@ interface Slice {
   readonly round: readonly Vec3[];
 }
 
-/** How far a curve bulges past the chords between every `step`-th of the points along it, at the most: as the square of a
- *  chord's length, from the points either side of each. */
-function bulge(points: readonly Vec2[], step: number): number {
-  let most = 0;
-  for (let i = 1; i + 1 < points.length; i++) {
-    const [a, b, c] = [points[i - 1]!, points[i]!, points[i + 1]!], l = Math.hypot(c[0] - a[0], c[1] - a[1]);
-    if (l > 0) most = Math.max(most, Math.abs((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / l);
-  }
-  return most < 1e-12 ? 0 : 1.1 * most * (step / 2) ** 2;
+/** The hull of a section, in few corners and with no part of the section outside it. */
+function outerHull(loop: ProfileLoop): Vec2[] {
+  const outline = sectionCurves(loop).map((c) => sectionPolygon([c])), all = hull(outline.flat()), n = all.length;
+  const away = (p: Vec2, a: Vec2, b: Vec2) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); return l > 0 ? Math.abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / l : 0; };
+  // Sharp corners stay; of the others as many as make 256, and the hull is widened by what the rest reach past it.
+  const step = Math.max(1, Math.ceil(n / 256)), sharp = (i: number) => {
+    const a = all[(i + n - 1) % n]!, p = all[i]!, b = all[(i + 1) % n]!, x = [p[0] - a[0], p[1] - a[1]] as const, y = [b[0] - p[0], b[1] - p[1]] as const;
+    return Math.atan2(x[0] * y[1] - x[1] * y[0], x[0] * y[0] + x[1] * y[1]) > TAU / 128;
+  };
+  const kept = all.flatMap((_, i) => (i % step === 0 || sharp(i) ? [i] : []));
+  let missed = 0;
+  kept.forEach((from, k) => { const to = kept[k + 1] ?? n; for (let i = from + 1; i < to; i++) missed = Math.max(missed, away(all[i]!, all[from]!, all[to % n]!)); });
+  // A curve bulges past the chord between two points along it a quarter as far as past the chord over both.
+  const bulge = Math.max(0, ...outline.map((c) => c.reduce((most, p, i) => (i > 0 && i + 1 < c.length ? Math.max(most, away(p, c[i - 1]!, c[i + 1]!)) : most), 0))) / 4;
+  return widened(kept.map((i) => all[i]!), missed + (bulge > 1e-12 ? 1.1 * bulge : 0));
 }
 
 /** A hull (counter-clockwise) with every side moved out by `by`. */
@@ -445,10 +451,7 @@ function roundHull(points: readonly Vec2[]): Vec2[] {
  * other when the hulls of their middle sections are further apart than the sections of each move from its middle.
  */
 export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): string | null {
-  // Fewer points along the curves, but always where each starts: the outline's sharp corners reach furthest. The hull is
-  // widened by what a curve bulges past the chords between them, so that no part of the section lies outside it.
-  const outline = sectionCurves(outer).map((c) => sectionPolygon([c])), step = Math.max(1, Math.floor(outline.reduce((n, c) => n + c.length, 0) / 256));
-  const around = widened(hull(outline.flatMap((c) => c.filter((_, i) => i % step === 0))), Math.max(...outline.map((c) => bulge(c, step))));
+  const around = outerHull(outer);
   const [corners, coarse] = [around, roundHull(around)].map((ps) => ps.map((p) => toStart(m, frame, p))) as [Vec3[], Vec3[]];
   const normal = sectionNormal(m, frame);
   for (const s of m.pieces.flatMap((x) => x.states)) {

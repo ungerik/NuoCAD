@@ -323,6 +323,69 @@ describe("solid.sweep with a twist", () => {
     near(volume(ops, "Lower"), 8000);
   }, 60_000);
 
+  it("goes by what is left of two such bars: apart they join, bored or as a socket they are refused as well", () => {
+    const { ops, sweep } = setup();
+    // Two halves of opposite bars, one on the other.
+    const slab = (name: string, z: number, targets: string) => {
+      sketch(ops, name, { origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, square(ops, 20));
+      must(ops.solid.extrude({ distance: 20, operation: "cut", targets: [targets] } as never, meta(ops, "half of it")));
+    };
+    must(sweep({ twist: 180, name: "Low" }));
+    slab("Above", 20, "Low");
+    must(sweep({ twist: -180, name: "High" }));
+    slab("Below", 0, "High");
+    must(ops.solid.combine({ target: "Low", tools: ["High"], operation: "join" } as never, meta(ops, "one bar")));
+    near(volume(ops, "Low"), 4000);
+    // Bored along its axis, and cut out of a rod: the walls that cross are the same.
+    must(sweep({ twist: 224, name: "Bored" }));
+    sketch(ops, "Bore", "XY", circle(ops, 1));
+    must(ops.solid.extrude({ distance: 40, operation: "cut", targets: ["Bored"] } as never, meta(ops, "a bore")));
+    no(ops, () => sweep({ twist: -112, operation: "intersect", targets: ["Bored"] }), "make one of the two about 1% larger or smaller");
+    sketch(ops, "Rod", "XY", circle(ops, 12));
+    must(ops.solid.extrude({ distance: 40, operation: "new", name: "Socket" } as never, meta(ops, "a rod")));
+    must(sweep({ twist: 224, operation: "cut", targets: ["Socket"] }));
+    no(ops, () => sweep({ twist: -112, operation: "cut", targets: ["Socket"] }), "make one of the two about 1% larger or smaller");
+  }, 60_000);
+
+  it("joins two shafts end to end that are threaded in opposite hands", () => {
+    const ops = fresh();
+    const half = (z: number, hand: string, name: string) => {
+      sketch(ops, `Round${name}`, { origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, circle(ops, 5));
+      const r = must(ops.solid.extrude({ distance: 15, operation: "new", name } as never, meta(ops, "a shaft")));
+      must(ops.solid.thread({ face: { step: r.feature!, role: r.faces!.map((f) => f.role).find((x) => /side:/.test(x))! }, designation: "M10", modeled: true, hand } as never, meta(ops, "a thread")));
+    };
+    half(0, "right", "A");
+    half(15, "left", "B");
+    const whole = volume(ops, "A") + volume(ops, "B");
+    must(ops.solid.combine({ target: "A", tools: ["B"], operation: "join" } as never, meta(ops, "a stud")));
+    near(volume(ops, "A"), whole, 1e-5);
+  }, 60_000);
+
+  it("looks at a small solid of a body as closely as at a large one beside it", () => {
+    const { ops, sweep } = setup();
+    for (const [name, twist, x] of [["Right", 90, 400], ["Left", -90, -270]] as const) {
+      must(sweep({ twist, name }));
+      sketch(ops, `Plate${name}`, "XY", square(ops, 250, x));
+      must(ops.solid.extrude({ distance: 40, operation: "join", targets: [name] } as never, meta(ops, "a plate beside it")));
+    }
+    // The plates lie apart. The bars share all but their corners, and the kernel finds nothing.
+    must(ops.solid.combine({ target: "Right", tools: ["Left"], operation: "intersect" } as never, meta(ops, "what they share")));
+    expect(ops.getState().steps.at(-1)).toMatchObject({ status: "failed" });
+  }, 60_000);
+
+  it("keeps the names of walls along two straight pieces of path however far it is twisted", () => {
+    const ops = fresh();
+    sketch(ops, "Bored", "XY", square(ops, 5), circle(ops, 1));
+    const path = sketch(ops, "P", XZ_UP, line(ops, [[0, 0], [0, 20]]), line(ops, [[0, 20], [0, 40]]));
+    const made = must(ops.solid.sweep({ sketch: "Bored", path_sketch: "P", path, twist: 90, name: "Bar" } as never, meta(ops, "a bored bar")));
+    const heights = () => Object.fromEntries(topology(ops, "Bar").faces.map((f) => [f.role, Math.round(f.center[2])]));
+    const first = heights();
+    for (const twist of [360, 540, -200, 1000]) {
+      must(ops.amend(made.feature, { twist }, meta(ops, "further")));
+      expect(heights()).toEqual(first);
+    }
+  }, 60_000);
+
   it("joins the strands of a cable in seconds: the points it checks them by are shared out among them", () => {
     const ops = fresh(), at = (i: number): [number, number] => [2.2 * Math.cos((i * Math.PI) / 6), 2.2 * Math.sin((i * Math.PI) / 6)];
     sketch(ops, "Ring", "XY", ...Array.from({ length: 12 }, (_, i) => () => ops.sketch.circleCenter({ center: at(i), radius: 0.5 }, meta(ops, "a strand"))));
@@ -462,6 +525,16 @@ describe("twistMotion's paths in the kernel", () => {
     const points: Vec3[] = [[0, 0, 0], [-1620, 0, 50561], [-1800, 0, 11122], [-540, 0, 41683]];
     const ends = corners.map(([x, y]): [number, number] => [x / 4, y / 4]), small = { segments: ends.map((from, i) => ({ kind: "line" as const, from, to: ends[(i + 1) % 4]!, curveId: `c${i}` })) };
     expect(() => kernel.sweepPath({ frame, outer: small, holes: [] }, { pieces: [{ kind: "bezier", points, curveId: "b" }] }, "perpendicular", 15)).toThrow(/crosses itself/);
+  });
+
+  it("does not take a profile of many small waves for a wider one", () => {
+    // 240 points in turn 5 and 6 from the middle, carried round bends hardly wider than that.
+    const points = Array.from({ length: 480 }, (_, i): [number, number] => { const a = (i * Math.PI) / 240, r = 5.5 + 0.5 * Math.cos((i * Math.PI) / 2); return [r * Math.cos(a), r * Math.sin(a)]; });
+    const wavy = { segments: points.filter((_, i) => i % 2 === 0).map((from, i) => { const mid = points[2 * i + 1]!, to = points[(2 * i + 2) % 480]!; return { kind: "bezier" as const, pieces: [[from, [2 * mid[0] - (from[0] + to[0]) / 2, 2 * mid[1] - (from[1] + to[1]) / 2], to]] as [number, number][][], from, to, curveId: `w${i}` }; }) };
+    const bend = (radius: number): SpacePiece[] => [{ kind: "arc", center: [radius, 0, 0], x: [-1, 0, 0], y: [0, 0, 1], radius, start: 0, end: 90, curveId: "bend" }];
+    const crosses = (radius: number) => { const m = twistMotion(bend(radius), "perpendicular", 10, 6); return typeof m === "string" ? m : twistCrosses(m, frame, wavy); };
+    expect(crosses(6.3)).toBeNull();
+    expect(crosses(5.9)).toMatch(/crosses itself/);
   });
 
   it("sees that a large disc turns back through itself close to where the path starts", () => {

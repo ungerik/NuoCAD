@@ -518,7 +518,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     0.1% of a body. Of a body some thousand times as long as thick, whose triangles would be too many, it tries up to
     120 points in each body instead (480 in all): that takes some seconds and finds a loss of a few hundredths of the body.
     The same profile twisted in opposite hands by more than 270 deg together is refused before the boolean, which hung
-    for minutes in 5 of 33 such pairs (`woundAgainst`; along a straight path only).
+    for minutes in 5 of 33 such pairs (`woundAgainst`; along a straight path only, by what is left of the walls).
   - Round a closed path the profile has to come back side for side, as upstream's `closing_offset` has it: a square with one
     side drawn in two pieces is refused at a quarter turn.
   - A sweep without a twist whose path runs into itself makes a solid that counts the crossing twice. With a twist it is

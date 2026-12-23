@@ -153,7 +153,8 @@ export function booleanMismatch(kind: "fuse" | "cut" | "common", targets: readon
     const cell = Math.max(a1 - a0, b1 - b0) / 40;
     if (!(cell > 0)) return 1;
     const lines = linesOver(own === null ? all : [all[own]!], { a: [a0, a1], b: [b0, b1], h: [h0, h1] }, u, v);
-    const seen = all.map((m) => crossings(m, u, v, lines, cell)), last = crossings(made, u, v, lines, cell);
+    const beside = (k: number) => { const o = boxes[k]!; return o.a[0] > a1 || o.a[1] < a0 || o.b[0] > b1 || o.b[1] < b0; };
+    const seen = all.map((m, k) => (beside(k) ? lines.map((): number[] => []) : crossings(m, u, v, lines, cell))), last = crossings(made, u, v, lines, cell);
     let wrong = 0, target = 0, tool = 0, body = 0;
     lines.forEach((_, l) => {
       const at = seen.map((s) => s[l]!), z = last[l]!;
