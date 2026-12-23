@@ -4,7 +4,7 @@
 
 import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
-import { builtBodies, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type PlaneView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+import { bodySteps, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type PlaneView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { ROOT_COMPONENT, type Entry } from "../log/document.js";
@@ -15,7 +15,7 @@ import { AssetStore, MESH_ASSET, STEP_ASSET } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
-import { sharedPlaces, type Built, type BuiltBody } from "../view/names.js";
+import { namesBefore, type Built, type BuiltBody } from "../view/names.js";
 import type { StepResult } from "../ops/replay.js";
 import { EDGE_BLENDS } from "../ops/edgeRefs.js";
 import type { Look } from "../ops/appearance.js";
@@ -55,11 +55,12 @@ export class CadRuntime {
   private readonly sessions = new Set<RuntimeSession>();
   /** Counts the documents opened (Open, New), so a replacement at the same revision is still a change. */
   private documents = 0;
-  /** Per step that ever built a body of the open document, what it built (Snapshot.built, without the body it is now): a
-   *  view still knows what a reference of an undone step named (builtOf). */
-  private readonly built = new Map<string, Omit<BuiltBody, "body">>();
-  /** Each step's topology with the places of what shares a name on it, read once (names.ts sharedPlaces). */
-  private readonly places = new WeakMap<Topology, Pick<BuiltBody, "places">>();
+  /** Per step that ever built a body of the open document, what it built (Snapshot.built): a view still knows what a
+   *  reference of an undone step named (builtOf). */
+  private readonly built = new Map<string, readonly BuiltBody[]>();
+  /** Per body a step left, which of its names had another before the step (names.ts namesBefore), read once per `key`: the
+   *  step and what it built the body from. */
+  private readonly wasOf = new WeakMap<Body, { readonly key: string; readonly was?: NonNullable<BuiltBody["was"]> }>();
   private nextMesh = 0;
   private nextOp = 0;
   /** Prefixes the operationIds the UI's mutations get (from the options' randomness, so a recording is reproducible). */
@@ -357,25 +358,25 @@ export class CadRuntime {
 
   /** Snapshot.built of `shown`. */
   private builtOf(shown: PilotCadOps): Built {
-    const { makers, live } = builtBodies(shown);
+    const steps = bodySteps(shown);
     // A replay may show another file's steps: those are not this document's.
     const known = shown === this._ops ? this.built : new Map(this.built);
-    for (const { stepId, topology } of replaySteps(shown)) {
-      const maker = makers.get(stepId);
-      if (maker === undefined || !topology) continue;
-      let shared = this.places.get(topology);
-      if (!shared) {
-        const places = sharedPlaces(topology);
-        this.places.set(topology, (shared = places ? { places } : {}));
-      }
-      known.set(stepId, { ...(maker !== null ? { maker } : {}), ...shared });
+    const isStep = (id: string) => steps.has(id) || known.has(id);
+    const left = (b: { readonly step: string; readonly maker: string }) => steps.get(b.step)?.find((p) => p.maker === b.maker);
+    for (const [step, parts] of steps) {
+      known.set(step, parts.map(({ maker, body, topology, from, moved }): BuiltBody => {
+        if (moved) return { maker, from };
+        // The same Body from the same steps has the same names.
+        const key = JSON.stringify([step, from]);
+        let read = this.wasOf.get(body);
+        if (read?.key !== key) {
+          const was = namesBefore(topology, maker, from.flatMap((b) => left(b) ?? []), isStep);
+          this.wasOf.set(body, (read = { key, ...(was ? { was } : {}) }));
+        }
+        return { maker, from, ...(read.was ? { was: read.was } : {}) };
+      }));
     }
-    const out: Record<string, BuiltBody> = {};
-    for (const [step, b] of known) {
-      const body = b.maker === undefined ? undefined : live.get(b.maker);
-      out[step] = { ...b, ...(body !== undefined ? { body } : {}) };
-    }
-    return out;
+    return Object.fromEntries(known);
   }
 
   /** Runs a mutation with its meta (the runtime mints the operationId the caller did not send). */

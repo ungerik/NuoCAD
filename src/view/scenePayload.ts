@@ -6,7 +6,7 @@
 import { arrayToBase64, type SceneAnswer, type SceneBody, type SceneFound, type SceneMarks, type ScenePayload, type ScenePlane, type SceneRef, type SceneSketch } from "../mcp/app/scene.js";
 import { toWorld } from "../geom/frame.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
-import type { PickRef } from "../runtime/protocol.js";
+import type { PickRef, Snapshot } from "../runtime/protocol.js";
 import { consumedSketches } from "../ops/views.js";
 import { curvePolyline } from "../sketch/geom.js";
 import { turned } from "./cameras.js";
@@ -49,7 +49,7 @@ export function sceneKey(s: ViewScene, where: SceneAnswer["where"]): string {
   ]);
   // FNV-1a over the parts: a short key, since the view sends it back on every poll.
   let h = 0x811c9dc5;
-  for (const ch of parts) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  for (let i = 0; i < parts.length; i++) h = Math.imul(h ^ parts.charCodeAt(i), 0x01000193) >>> 0;
   return `r${snap.state.revision}-${h.toString(36)}`;
 }
 
@@ -65,19 +65,22 @@ function meshChars(m: DisplayTessellation): number {
   return ((m.positions.length + m.normals.length + m.indices.length + m.lines.length) * 16) / 3 + [...m.faces, ...m.edges].reduce((n, r) => n + range(r), 200);
 }
 
-/** `built` in about `max` characters. What takes the room is the places, which every step of a plate with many slots holds
- *  anew: past `max` they go, first those of the older steps, last those of the steps the bodies are named by now
- *  (`current`), so a pick still follows the next change. */
-function builtWithin(built: Built, current: ReadonlySet<string>, max: number): Built {
-  let room = max - JSON.stringify(Object.entries(built).map(([step, { places, ...b }]) => [step, b])).length;
-  const out: Record<string, BuiltBody> = { ...built };
-  const steps = Object.keys(built).reverse();
-  for (const step of [...steps.filter((x) => current.has(x)), ...steps.filter((x) => !current.has(x))]) {
-    const { places, ...b } = built[step]!;
-    if (!places) continue;
-    const chars = JSON.stringify(places).length;
-    if (chars <= room) room -= chars;
-    else out[step] = { ...b, unplaced: true };
+/** `built` in about `max` characters. What takes the room is the names of the pieces that steps cut (BuiltBody.was): past
+ *  `max` they go, the older steps' first, so a pick still follows the latest changes. */
+function builtWithin(built: Built, max: number): Built {
+  let room = max - JSON.stringify(built, (key, value: unknown) => (key === "was" ? undefined : value)).length;
+  const out: Record<string, readonly BuiltBody[]> = { ...built };
+  for (const step of Object.keys(built).reverse()) {
+    out[step] = built[step]!.map((b) => {
+      if (!b.was) return b;
+      const chars = JSON.stringify(b.was).length;
+      if (chars <= room) {
+        room -= chars;
+        return b;
+      }
+      const { was: _, ...rest } = b;
+      return { ...rest, unsure: true };
+    });
   }
   return out;
 }
@@ -91,6 +94,20 @@ function drawnBounds(s: ViewScene, sketches: readonly SceneSketch[]): ScenePaylo
   return min[0]! <= max[0]! ? { min: min as unknown as Vec3, max: max as unknown as Vec3 } : null;
 }
 
+/** Per sketch, the step that drew each of its curves: an id that an undo freed is given again, to another curve. */
+function curveSteps(snap: Pick<Snapshot, "steps" | "state">): Map<string, Map<string, string>> {
+  const sketchOf = new Map((snap.steps ?? []).map((x) => [x.stepId, x.params["sketch"]]));
+  const out = new Map<string, Map<string, string>>();
+  for (const { stepId, status, sketch } of snap.state.steps ?? []) {
+    const of = sketchOf.get(stepId);
+    if (status !== "ok" || !sketch?.created || typeof of !== "string") continue;
+    let drawn = out.get(of);
+    if (!drawn) out.set(of, (drawn = new Map()));
+    for (const id of [...sketch.created.curves, ...(sketch.created.wires ?? [])]) if (!drawn.has(id)) drawn.set(id, stepId);
+  }
+  return out;
+}
+
 /** The scene `s` draws: its bodies with their looks and refs, their meshes, the sketches the viewport shows and the
  *  construction planes, sized as the Home view of the design shows them. It takes about `max` characters: the bodies and
  *  sketches that do not fit are named alone, the largest first, and before them the sketches the viewport does not show. */
@@ -101,12 +118,17 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
   // Those the viewport draws: the open one, and beside it every finished one no feature used up.
   const consumed = consumedSketches(snap.steps ?? []);
   const isShown = (k: (typeof snap.sketches)[number]) => k.stepId === open || (k.finished && !consumed.has(k.stepId));
+  const steps = curveSteps(snap);
+  const by = (sketch: string, id: string): { by?: string } => {
+    const step = steps.get(sketch)?.get(id);
+    return step !== undefined ? { by: step } : {};
+  };
   const drawn = (k: (typeof snap.sketches)[number]): SceneSketch => ({
     step: k.stepId,
     open: k.stepId === open,
     curves: [
-      ...k.curves.map((c) => ({ id: c.id, construction: c.construction, points: curvePolyline(k, c).map((p) => toWorld(k.frame, p)) })),
-      ...(k.wires ?? []).map((w) => ({ id: w.id, construction: false, points: w.pts.map((p) => [...p] as unknown as Vec3) })),
+      ...k.curves.map((c) => ({ id: c.id, ...by(k.stepId, c.id), construction: c.construction, points: curvePolyline(k, c).map((p) => toWorld(k.frame, p)) })),
+      ...(k.wires ?? []).map((w) => ({ id: w.id, ...by(k.stepId, w.id), construction: false, points: w.pts.map((p) => [...p] as unknown as Vec3) })),
     ],
   });
   const sketches = snap.sketches.filter(isShown).map(drawn), usedSketches = snap.sketches.filter((k) => !isShown(k)).map(drawn);
@@ -120,7 +142,7 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
     quad: planeQuad(p).map((v) => [...v] as unknown as Vec3) as unknown as ScenePlane["quad"],
     hidden: hiddenPlanes.has(p.id),
   }));
-  const built = builtWithin(snap.built ?? {}, new Set(snap.bodies.map((b) => b.step)), max / 4);
+  const built = builtWithin(snap.built ?? {}, max / 4);
   const drawnBodies = snap.bodies.filter((b) => s.meshes.has(b.meshId)).map((b): SceneBody => {
     const look = b.looks?.body ?? null;
     return {

@@ -267,21 +267,135 @@ describe("what is lit by its name", () => {
   });
 });
 
-describe("fullName", () => {
-  const built = { a: { maker: "a", body: "Plate" }, f: { maker: "a", body: "Plate" }, b: { maker: "b", body: "Plate" }, k: {}, gone: { maker: "gone" } };
-  const name = (step: string, role?: string) => fullName({ step, role }, built);
+describe("a construction plane that was lit", () => {
+  it("does not move to another plane called as its step was", async () => {
+    const d = await plate();
+    const plane = await d.run("construct.plane.offset", { base: "XY", offset: 40, name: "Lid" });
+    const { kept } = lightRefs(["Lid"], sceneOfSnapshot(await d.snap()));
+    const lit = async () => {
+      const s = sceneOfSnapshot(await d.snap());
+      return kept.flatMap((r) => resolveRef(r, s));
+    };
+    expect(await lit()).toEqual([{ kind: "cplane", step: plane }]);
+    await d.mutate({ op: "undo" });
+    await d.run("construct.plane.offset", { base: "XY", offset: 20, name: plane });
+    expect(await lit()).toEqual([]);
+  });
+});
 
-  it("puts the maker in front of each part that names no step", () => {
-    expect(name("a", "top")).toEqual({ name: "a:top", body: "Plate" });
-    expect(name("f", "top")).toEqual(name("a", "top"));
-    expect(name("b", "a:top")).toEqual(name("a", "top"));
-    expect(name("f", "side:l1|top")).toEqual({ name: "a:side:l1|a:top", body: "Plate" });
-    // A round's name holds the edge it replaced, whose bar parts no names.
-    expect(name("f", "f:blend(side:l1|top)|top")).toEqual({ name: "a:top|f:blend(side:l1|top)", body: "Plate" });
+describe("a face cut into pieces", () => {
+  /** A slot right across the plate, `depth` deep, from x0 to x1. */
+  const slot = async (d: Awaited<ReturnType<typeof plate>>, x0: number, x1: number, depth = 6) => {
+    await d.run("sketch.create", { plane: { origin: [0, 0, 12 - depth], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } });
+    await d.run("sketch.rectangle.two_point", { p0: [x0, -5], p1: [x1, 45] });
+    await d.run("sketch.finish", {});
+    return d.run("solid.extrude", { distance: 20, operation: "cut" });
+  };
+  /** The x of the centre of every face `ref` finds, from the left. */
+  const xs = async (d: Awaited<ReturnType<typeof plate>>, ref: Ref) => {
+    const s = await d.snap();
+    return (await d.find(ref)).map((f) => (f.kind === "face" ? Math.round(s.meshes[s.bodies.find((b) => b.name === f.body)!.meshId]!.faces[f.index]!.center[0] * 10) / 10 : NaN)).sort((a, b) => a - b);
+  };
+  /** The refs of the pieces of the plate's top, from the left. */
+  const pieces = async (d: Awaited<ReturnType<typeof plate>>) => {
+    const s = await d.snap(), mesh = s.meshes[s.bodies[0]!.meshId]!;
+    return s.bodies[0]!.faces.map((f, i) => ({ ref: f.ref as Ref, at: mesh.faces[i]!.center })).filter((f) => Math.abs(f.at[2] - 12) < 1e-6).sort((a, b) => a.at[0] - b.at[0]).map((f) => f.ref);
+  };
+
+  it("is every piece of it after further cuts and a move, and each piece what was left of that one", async () => {
+    const d = await plate();
+    const top = { step: d.step, role: "top" };
+    await slot(d, 15, 20);
+    const [left, right] = await pieces(d);
+    expect([await xs(d, left!), await xs(d, right!)]).toEqual([[7.5], [30]]);
+    await slot(d, 25, 30);
+    expect(await xs(d, top)).toEqual([7.5, 22.5, 35]);
+    expect([await xs(d, left!), await xs(d, right!)]).toEqual([[7.5], [22.5, 35]]);
+    const middle = (await pieces(d))[1]!;
+    await d.run("solid.move", { bodies: ["Plate"], translate: [100, 0, 0] });
+    expect([await xs(d, left!), await xs(d, right!), await xs(d, middle)]).toEqual([[107.5], [122.5, 135], [122.5]]);
+    // Cut once more after the move, and all undone again.
+    await slot(d, 104, 106);
+    expect([await xs(d, left!), await xs(d, right!), await xs(d, top)]).toEqual([[102, 110.5], [122.5, 135], [102, 110.5, 122.5, 135]]);
+    for (let i = 0; (await d.snap()).bodies[0]!.step !== d.step && i < 30; i++) await d.mutate({ op: "undo" });
+    // The refs name pieces of steps that are undone: the one face again.
+    for (const ref of [top, left!, right!, middle]) expect(await xs(d, ref)).toEqual([20]);
   });
 
-  it("is none for a place in a list, a step that is not known and a body that is gone", () => {
-    for (const [step, role] of [["a", "face:3"], ["f", "f:blend(side:l1|top#2)"], ["a", undefined], ["x", "top"], ["k", "top"], ["gone", "top"]] as const) expect(name(step, role), `${step} ${role}`).toBeNull();
-    expect(name("k", "a:top")).toEqual(name("a", "top"));
+  it("is not a piece of its neighbour that took its number", async () => {
+    const d = await plate();
+    await slot(d, 15, 20);
+    const [left, right] = await pieces(d);
+    const second = left!.role!.endsWith("#2") ? left! : right!, first = second === left ? right! : left!;
+    // The second piece goes and the first is cut in two by one step, which gives a piece of the first the number again.
+    const [a, b] = second === right ? [[20, 45], [6, 9]] : [[-5, 15], [28, 31]];
+    await d.run("sketch.create", { plane: { origin: [0, 0, 6], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } });
+    await d.run("sketch.rectangle.two_point", { p0: [a![0], -5], p1: [a![1], 45] });
+    await d.run("sketch.rectangle.two_point", { p0: [b![0], -5], p1: [b![1], 45] });
+    await d.run("sketch.finish", {});
+    await d.run("solid.extrude", { distance: 20, operation: "cut", profiles: [0, 1] });
+    expect((await pieces(d)).map((r) => r.role).sort()).toEqual([`${d.step}:top`, `${d.step}:top#2`]);
+    expect(await xs(d, second)).toEqual([]);
+    expect(await xs(d, first)).toHaveLength(2);
+  });
+
+  it("has its edges found with it", async () => {
+    const d = await plate();
+    const edge = { step: d.step, role: "side:l1|top" };
+    const lengthwise = async (ref: Ref) => {
+      const s = await d.snap(), mesh = s.meshes[s.bodies[0]!.meshId]!;
+      return (await d.find(ref)).map((f) => (f.kind === "edge" ? Math.round(mesh.edges[f.index]!.midpoint[0] * 10) / 10 : NaN)).sort((a, b) => a - b);
+    };
+    expect(await lengthwise(edge)).toEqual([20]);
+    await slot(d, 15, 20);
+    expect(await lengthwise(edge)).toEqual([7.5, 30]);
+    const s = await d.snap(), mesh = s.meshes[s.bodies[0]!.meshId]!;
+    const [k] = (await d.find(edge)).flatMap((f) => (f.kind === "edge" && mesh.edges[f.index]!.midpoint[0] > 20 ? [f.index] : []));
+    const right = s.bodies[0]!.edges[k!]!.ref as Ref;
+    await slot(d, 25, 30);
+    expect([await lengthwise(edge), await lengthwise(right)]).toEqual([[7.5, 22.5, 35], [22.5, 35]]);
+    await d.run("solid.move", { bodies: ["Plate"], translate: [100, 0, 0] });
+    expect([await lengthwise(edge), await lengthwise(right)]).toEqual([[107.5, 122.5, 135], [122.5, 135]]);
+  });
+});
+
+describe("a reference that names a step or a body", () => {
+  it("stays on the body its step built, not on the tool a join kept", async () => {
+    const d = await plate();
+    const pin = await d.box([10, 10], [20, 20], { distance: 30, name: "Pin" });
+    const join = await d.run("solid.combine", { target: "Plate", tools: ["Pin"], operation: "join", keep_tools: true });
+    expect((await d.snap()).bodies.map((b) => b.name).sort()).toEqual(["Pin", "Plate"]);
+    const onPlate = { step: join, role: `${pin}:top` };
+    expect(await d.face(onPlate)).toEqual(["Plate", 15, 15, 30]);
+    await d.run("solid.move", { bodies: ["Plate"], translate: [50, 0, 0] });
+    expect(await d.face(onPlate)).toEqual(["Plate", 65, 15, 30]);
+    // The kept tool's own face is the tool's.
+    expect(await d.face({ step: pin, role: "top" })).toEqual(["Pin", 15, 15, 30]);
+  });
+
+  it("names nothing when the design knows no such step, or the step gave no such role", async () => {
+    const d = await plate();
+    const pin = await d.box([60, 10], [70, 20], { distance: 30, name: "Pin" });
+    await d.run("solid.move", { bodies: ["Plate"], translate: [0, 0, 5] });
+    expect(await d.find({ step: "missing", role: `${d.step}:top` })).toEqual([]);
+    const s = sceneOfSnapshot(await d.snap());
+    for (const role of ["top#7", `${pin}:top`, "nothing"]) expect(resolveRef({ step: d.step, role }, s), role).toEqual([]);
+  });
+});
+
+describe("fullName", () => {
+  const name = (role: string) => fullName(role, "a", (id) => ["a", "b", "f"].includes(id));
+
+  it("puts the maker in front of each part that names no step", () => {
+    expect(name("top")).toBe("a:top");
+    expect(name("a:top")).toBe("a:top");
+    expect(name("b:top#2")).toBe("b:top#2");
+    expect(name("side:l1|top")).toBe("a:side:l1|a:top");
+    // A round's name holds the edge it replaced, whose bar parts no names.
+    expect(name("f:blend(side:l1|top#2)|top")).toBe("a:top|f:blend(side:l1|top#2)");
+  });
+
+  it("is none for a place in a list", () => {
+    for (const role of ["face:3", "edge:1", "b:face:2|top"]) expect(name(role), role).toBeNull();
   });
 });

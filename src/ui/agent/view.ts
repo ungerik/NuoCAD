@@ -10,6 +10,7 @@ import { userGesture, view } from "../viewport/view.js";
 import { useCompute } from "../compute.js";
 import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "../../view/cameras.js";
 import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays } from "../../view/answers.js";
+import { resolveRef } from "../../view/refs.js";
 import { screenFor } from "../../view/project.js";
 import { setAgentMarks, useAgentMarks } from "./marks.js";
 import { storeAt, WAIT_MS, watchChange } from "./userView.js";
@@ -99,13 +100,14 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
         setAgentMarks(null);
         return { lit: 0, missing: [] };
       }
-      // A replay shows earlier revisions until it ends: the refs are looked up in the step it shows. A tab that is only
-      // behind would call what the last change made missing.
+      // A replay shows earlier revisions (or another file's) until it ends: the refs are looked up in the step it shows. A
+      // tab that is only behind would call what the last change made missing.
       if (!(await caughtUp(revision)) && !useStore.getState().replay) throw new ViewRefused("Busy", `the app did not show revision ${revision}, your last change, within ${WAIT_MS / 1000} s`, "call again in a moment");
       const s = useStore.getState();
+      if (s.replay && !refs.some((r) => resolveRef(r, s).length)) throw new ViewRefused("Busy", "the app plays a replay, and none of the refs names anything in the step it shows", "call again when the replay has ended");
       const { kept, lit, missing } = lightRefs(refs, s);
       setAgentMarks({ refs: kept, note, ...(s.snapshot?.design !== undefined ? { design: s.snapshot.design } : {}) });
-      return { lit, missing };
+      return { lit, missing, ...(s.replay ? { replaying: true as const } : {}) };
     },
 
     async selection() {

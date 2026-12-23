@@ -354,24 +354,34 @@ describe("the live 3D view's tools", () => {
     expect(JSON.stringify(less).length).toBeLessThan(5_000_000);
   });
 
-  it("leaves the places of older steps out before a body, once they take much of the room, and follows no ref of those", async () => {
+  it("leaves the names of older steps' pieces out before a body, once they take much of the room, and follows nothing through those", async () => {
     const { snapshot } = served();
     const s = sceneOfSnapshot(await snapshot()), whole = scenePayload(s);
     const top = whole.bodies[0]!.faces.find((f) => f.ref?.role === "top")!.ref!;
-    // Eighty steps that each hold the places of 1,500 pieces, as a plate of many slots does after every cut.
-    const places = Object.fromEntries(Array.from({ length: 1500 }, (_, i) => [`side:l1#${i + 1}`, [[i * 1.23456789, i * 2.3456789, 12]]] as const));
-    const old = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`cut${i}`, { maker: top.step, body: "Plate", places }] as const)) as unknown as Built;
-    const heavy = { ...s, snapshot: { ...s.snapshot!, built: { ...old, ...s.snapshot!.built } } };
+    // The plate came of eighty steps that each cut 1,500 pieces, as a grid of slots does.
+    const maker = top.step, was = Object.fromEntries(Array.from({ length: 1500 }, (_, i) => [`${maker}:side:l1#${i + 2}`, `${maker}:side:l1`] as const));
+    const old: Built = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`cut${i}`, [{ maker, from: i ? [{ step: `cut${i - 1}`, maker }] : [], was }]] as const));
+    const heavy = { ...s, snapshot: { ...s.snapshot!, built: { ...old, ...s.snapshot!.built, [maker]: [{ maker, from: [{ step: "cut79", maker }] }] } } };
     const scene = scenePayload(heavy, 4_000_000);
     expect(JSON.stringify(heavy.snapshot.built).length).toBeGreaterThan(4_000_000);
     expect(scene).not.toHaveProperty("omitted");
     expect(scene.bodies).toEqual(whole.bodies);
     expect(JSON.stringify(scene).length).toBeLessThan(4_000_000);
-    // The newest keep theirs. A step without them still says which body its refs are on, though not which piece.
-    expect(scene.built["cut79"]).toHaveProperty("places");
-    expect(scene.built["cut0"]).toEqual({ maker: top.step, body: "Plate", unplaced: true });
-    expect(resolveInScene({ step: "cut79", role: "top" }, scene)).toEqual(resolveInScene(top, scene));
+    // The newest keep theirs, so a ref of theirs is followed. One of an older step is not: a step on its way may have cut it.
+    expect(scene.built["cut79"]).toEqual([{ maker, from: [{ step: "cut78", maker }], was }]);
+    expect(scene.built["cut0"]).toEqual([{ maker, from: [], unsure: true }]);
+    expect(resolveInScene({ step: "cut78", role: "top" }, scene)).toEqual(resolveInScene(top, scene));
     expect(resolveInScene({ step: "cut0", role: "top" }, scene)).toEqual([]);
+  });
+
+  it("has another key when another body is hidden, whatever characters tell their names apart", async () => {
+    const { snapshot } = served();
+    const s = sceneOfSnapshot(await snapshot()), [plate, pin] = s.snapshot!.bodies;
+    // Two characters outside the basic plane, whose first halves are the same.
+    const names = ["Part \u{1F600}", "Part \u{1F601}"];
+    const named = { ...s, snapshot: { ...s.snapshot!, bodies: [{ ...plate!, name: names[0]! }, { ...pin!, name: names[1]! }] } };
+    const keys = names.map((n) => sceneKey({ ...named, hiddenBodies: new Set([n]) }, "tab"));
+    expect(keys[0]).not.toBe(keys[1]);
   });
 
   it("the key holds for the same scene and changes with what the user hid", async () => {
@@ -523,7 +533,7 @@ describe("what the user picked, after a change", () => {
     for (const operation of ["join", "cut"] as const) {
       const c = await changed((run) => boss(run, operation));
       expect(c.ref).not.toEqual(c.pick.ref);
-      expect(repick(c.pick, c.before, c.after)).toEqual([{ ...c.pick, index: c.top, label: `Plate · face ${c.top + 1}`, ref: c.ref, trail: [c.pick.ref] }]);
+      expect(repick(c.pick, c.before, c.after)).toEqual([{ ...c.pick, index: c.top, label: `Plate · face ${c.top + 1}`, ref: c.ref }]);
     }
   });
 
@@ -592,7 +602,8 @@ describe("what the user picked, after a change", () => {
     await run("solid.chamfer", { edges: [plate.edges.find((e) => e.ref?.role === "bottom|side:l1")!.ref], distance: 2 });
     const chamfered = await scene();
     const kept = repickAll([pick], before, chamfered);
-    expect(kept).toMatchObject([{ kind: "face", body: "Plate", trail: [pick.ref] }]);
+    expect(kept).toMatchObject([{ kind: "face", body: "Plate" }]);
+    expect(kept).not.toEqual([pick]);
     await run("sketch.create", { plane: "XY" });
     await run("sketch.rectangle.two_point", { p0: [15, -5], p1: [20, 35] });
     await run("sketch.finish", {});
@@ -609,6 +620,30 @@ describe("what the user picked, after a change", () => {
     expect(repickAll(pieces.slice(1), cut, whole)).toEqual(kept);
     while ((await scene()).bodies.find((b) => b.name === "Plate")!.faces.length > 6) await undo();
     expect(repickAll(kept, whole, await scene())).toEqual([pick]);
+  });
+
+  it("is a sketch's curve as long as the step that drew it stands, not another that got its id", async () => {
+    const { ctx, call } = served();
+    const change = async (f: () => Promise<{ ok: boolean }>) => {
+      await ctx.state(); // the revision the change is decided on
+      expect((await f()).ok).toBe(true);
+    };
+    const run = (id: string, params: Record<string, unknown>) => change(() => ctx.execute(id, params, ctx.meta(id)));
+    const scene = async () => ((await call(SCENE_TOOL, {})).structured as SceneAnswer).scene!;
+    await run("sketch.create", { plane: "XY" });
+    await run("sketch.line", { points: [[0, 0], [12, 0]] });
+    const before = await scene(), sketch = before.sketches.find((k) => k.open)!, id = sketch.curves[0]!.id;
+    const pick: Picked = { kind: "sketch_curve", sketch: sketch.step, id, label: id };
+    // Another curve beside it leaves it picked, and so does its own new length.
+    await run("sketch.line", { points: [[0, 20], [12, 20]] });
+    await run("sketch.dimension", { entities: [id], value: 15 });
+    const longer = await scene();
+    expect(repickAll([pick], before, longer)).toEqual([pick]);
+    for (let i = 0; i < 3; i++) await change(() => ctx.mutate({ op: "undo" }, ctx.meta("undo")));
+    await run("sketch.line", { points: [[100, 100], [120, 120]] });
+    const redrawn = await scene();
+    expect(redrawn.sketches.find((k) => k.open)!.curves.map((c) => c.id)).toEqual([id]);
+    expect(repickAll([pick], longer, redrawn)).toEqual([]);
   });
 
   it("follows a body that was renamed", async () => {

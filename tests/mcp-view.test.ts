@@ -352,6 +352,14 @@ describe("pointing", () => {
     expect(fresh.structuredContent["error"]).toMatchObject({ code: "Disabled", recovery: "take a screenshot first" });
   });
 
+  it("says that the refs were looked up in a replay's step", async () => {
+    // Without it the agent takes a face of the design for one that is gone.
+    const e: ViewEndpoint = { ...fakeEndpoint(), highlight: async (refs) => ({ lit: 1, missing: refs!.slice(1), replaying: true }) };
+    const r = callToolResult(await callTool(viewTools(e), "view", { id: "view.highlight", params: { refs: ["Plate", { step: "s9", role: "top" }] } }, ctx()));
+    expect(text(r)).toBe('Lit 1 for the user; not found: {"step":"s9","role":"top"}. The app plays a replay, and the refs were looked up in the step it shows: light them again when it has ended.');
+    expect(r.structuredContent).toMatchObject({ lit: 1, replaying: true });
+  });
+
   it("lights refs with a note, says which it did not find, and clears", async () => {
     const e = fakeEndpoint();
     const tools = viewTools(e);

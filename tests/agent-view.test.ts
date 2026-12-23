@@ -305,7 +305,11 @@ describe("pointing in the tab", () => {
       useStore.setState({ replay: { at: 1 } as never });
       const inReplay = e.highlight(["Plate"], null, 4);
       await vi.advanceTimersByTimeAsync(3000);
-      expect((await inReplay).lit).toBe(1);
+      // The agent is told which design they were looked up in, and that what it lacks may be there after the replay.
+      expect(await inReplay).toEqual({ lit: 1, missing: [], replaying: true });
+      const notYet = expect(e.highlight(["Lid"], null, 4)).rejects.toMatchObject({ code: "Busy", message: expect.stringMatching(/plays a replay/) as string, recovery: "call again when the replay has ended" });
+      await vi.advanceTimersByTimeAsync(3000);
+      await notYet;
     } finally {
       useStore.setState({ replay: null });
       vi.useRealTimers();

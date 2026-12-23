@@ -1,92 +1,238 @@
-// One name for a face, edge or corner through the changes of its body. A reference `{step, role}` names an entity as one
-// step left it, and a view shows the bodies as the last step left them: a chamfer makes a face `{chamfer, top}` of
-// `{extrude, top}`, and a join `{join, <extrude>:top}`, on whichever body took it in. Commands find the entity of an older
-// reference by its place on the body (replay.ts faceIndexOn); a view compares names in full: the role with the step that
-// made its body in front of each part, which is how a boolean writes it (replay.ts qualified). Where several entities share
-// a name (a slot leaves two pieces of a side, `side:l1` and `side:l1#2`, numbered by where they are), their places tell
-// them apart. Shared by the app's marks, view.fit and view.highlight (refs.ts) and the live 3D view in the chat
+// A face, edge or corner through the changes of its body. A reference `{step, role}` names an entity as one step left it,
+// and a view shows the bodies as the last step left them: a chamfer makes a face `{chamfer, top}` of `{extrude, top}`, and
+// a join `{join, <extrude>:top}`, on whichever body took it in. Commands find the entity of an older reference by its
+// place on the body (replay.ts faceIndexOn); a view follows it through each step that changed the body since, or back
+// through those that were undone. It compares names in full: the role with the step that made its body in front of each
+// part, which is how a boolean writes it (replay.ts qualified). A step keeps the full name of what it keeps, except where
+// it cuts something into pieces, which the kernel numbers (`top`, `top#2`): the runtime notes what those were before it
+// (`was`, from FaceInfo.of), so a piece is told from the others whatever moves or is cut after.
+// Shared by the app's marks, view.fit and view.highlight (refs.ts) and the live 3D view in the chat
 // (src/mcp/app/scene.ts).
 
 import type { Topology, Vec3 } from "../kernel/types.js";
 import { POSITIONAL_ROLE, roleParts } from "../ops/roles.js";
 
-/** What a step built: the step that made its body (`maker`; absent for a step that changed several bodies, whose names
- *  hold theirs), and the body now that is it or took it in (`body`, a name; absent when none is left). `places`: the
- *  roles that share a name at that step, each with the centre (an edge's midpoint) of every entity of the role. */
-export interface BuiltBody {
-  readonly maker?: string;
-  readonly body?: string;
-  readonly places?: Readonly<Record<string, readonly Vec3[]>>;
-  /** The places were left out (scenePayload.ts builtWithin), so nothing says which roles share a name. */
-  readonly unplaced?: true;
+/** A body as a step left it: the step that made the body (`maker`: which body it is, whatever its name). */
+export interface BodyStep {
+  readonly step: string;
+  readonly maker: string;
 }
 
-/** By step id, for every step that built a body (the runtime's builtOf). */
-export type Built = Readonly<Record<string, BuiltBody>>;
+/** What a step made of one body. */
+export interface BuiltBody {
+  readonly maker: string;
+  /** What it was built from: the body before the step, and each body the step took in (a tool that a join or a cut used
+   *  up; one it kept goes on by itself). Empty for a new body. */
+  readonly from: readonly BodyStep[];
+  /** The full names the step gave to what had another before it, each with that one: the pieces of what it cut apart.
+   *  Null where nothing says what it was. Every other name is as it was, or new. */
+  readonly was?: Readonly<Record<string, string | null>>;
+  /** `was` was left out (scenePayload.ts builtWithin), so nothing is followed through the step. */
+  readonly unsure?: true;
+}
 
-type Ref = { readonly step: string; readonly role?: string | undefined };
+/** By step id, for every step that built a body, each body it changed. */
+export type Built = Readonly<Record<string, readonly BuiltBody[]>>;
 
-const at = (built: Built, step: string): BuiltBody | undefined => (Object.hasOwn(built, step) ? built[step] : undefined);
-const placesOf = (built: Built, r: Ref): readonly Vec3[] | undefined => {
-  const p = at(built, r.step)?.places;
-  return p && r.role !== undefined && Object.hasOwn(p, r.role) ? p[r.role] : undefined;
+export type Ref = { readonly step: string; readonly role?: string | undefined };
+
+/** `role`, on the body `maker` made, as a full name: the same after every step that kept it. Null for a place in a list
+ *  (POSITIONAL_ROLE), which any change of the body moves. `isStep`: whether an id is one of a step, by which a part that a
+ *  boolean named in full is known. */
+export function fullName(role: string, maker: string, isStep: (id: string) => boolean): string | null {
+  return POSITIONAL_ROLE.test(role) ? null : joined(roleParts(role).map((p) => fullPart(p, maker, isStep)));
+}
+const joined = (parts: readonly string[]): string => [...parts].sort().join("|");
+const fullPart = (part: string, maker: string, isStep: (id: string) => boolean): string => {
+  const colon = part.indexOf(":");
+  return colon > 0 && isStep(part.slice(0, colon)) ? part : `${maker}:${part}`;
 };
 
-/** A role's parts, each without the number that tells it from others of its name. */
-const unnumbered = (role: string): string[] => roleParts(role).map((p) => p.replace(/#\d+$/, ""));
-
-/** BuiltBody.places of a step's topology: of the names several entities share, and of a numbered one left alone (the
- *  others of its name are gone, and its place still tells it from them). Undefined when there are none. */
-export function sharedPlaces(t: Topology): BuiltBody["places"] {
-  const places: Record<string, Vec3[]> = {};
-  const add = <T extends { readonly role: string }>(list: readonly T[], place: (x: T) => Vec3) => {
-    const named = new Map<string, T[]>();
-    for (const x of list) {
-      const name = unnumbered(x.role).join("|");
-      const of = named.get(name);
-      if (of) of.push(x);
-      else named.set(name, [x]);
-    }
-    for (const of of named.values()) if (of.length > 1 || unnumbered(of[0]!.role).join("|") !== of[0]!.role) for (const x of of) (places[x.role] ??= []).push([...place(x)]);
-  };
-  add(t.faces, (f) => f.center);
-  add(t.edges, (e) => e.midpoint);
-  add(t.vertices ?? [], (v) => v.point);
-  return Object.keys(places).length ? places : undefined;
-}
-
-/** The full name of what `ref` names, the same after every step that kept it, and the body it is on now. Null for one
- *  named by a place in a list, which a change of the body moves, or by a step the design does not know. */
-export function fullName(ref: Ref, built: Built): { readonly name: string; readonly body: string } | null {
-  if (ref.role === undefined || POSITIONAL_ROLE.test(ref.role)) return null;
-  const maker = at(built, ref.step)?.maker;
-  const parts: string[] = [];
-  const bodies = new Set<string | undefined>();
-  for (const part of unnumbered(ref.role)) {
-    if (part.includes("#")) return null; // a round named after a numbered edge
-    const step = part.slice(0, Math.max(0, part.indexOf(":")));
-    const own = step !== "" && at(built, step) !== undefined;
-    if (!own && maker === undefined) return null;
-    parts.push(own ? part : `${maker}:${part}`);
-    bodies.add(at(built, own ? step : maker!)?.body);
-  }
-  const [body] = bodies;
-  return bodies.size === 1 && body !== undefined ? { name: parts.sort().join("|"), body } : null;
-}
-
 const PLACE_MM = 1e-5;
-const samePlace = (a: Vec3, b: Vec3): boolean => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= PLACE_MM;
+const samePlace = (a: Vec3, b: Vec3): boolean => distance(a, b) <= PLACE_MM;
+const distance = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-/** Which entities now are what the older reference `ref` named: the body to look on, and whether one is it by the ref it
- *  has now. An entity that was the only one of its name is every piece a later step left of it; one of several is what
- *  is still where it was, so a neighbour of the same name is never taken for it. Null when no name says. */
-export function follower(ref: Ref, built: Built): { readonly body: string; readonly is: (now: Ref) => boolean } | null {
-  const was = fullName(ref, built);
-  if (!was || at(built, ref.step)?.unplaced) return null;
-  const places = placesOf(built, ref);
-  if (!places && unnumbered(ref.role!).join("|") !== ref.role) return null; // a number the step does not know
-  return {
-    body: was.body,
-    is: (now) => fullName(now, built)?.name === was.name && (!places || (placesOf(built, now) ?? []).some((p) => places.some((q) => samePlace(p, q)))),
+type Named = { readonly role: string; readonly of?: string };
+
+/** BuiltBody.was of a body that a step left as `now`, built from the bodies `before` it. Undefined when every name is as it
+ *  was, or new. */
+export function namesBefore(now: Topology, maker: string, before: readonly { readonly maker: string; readonly topology: Topology }[], isStep: (id: string) => boolean): BuiltBody["was"] {
+  const numbered = (t: Topology) => t.faces.some((f) => f.role.includes("#")) || t.edges.some((e) => e.of !== undefined) || (t.vertices ?? []).some((v) => v.of !== undefined);
+  if (!before.length || (!numbered(now) && !before.some((b) => numbered(b.topology)))) return undefined;
+  const was: Record<string, string | null> = {};
+  const note = (role: string, then: string | null) => {
+    const name = fullName(role, maker, isStep);
+    if (name !== null && name !== then) was[name] = then;
   };
+
+  // A face: the kernel says what a piece was (`of`). A step that cuts more than once numbers pieces of pieces, whose
+  // numbers go one by one until the body before the step had the name.
+  const faces = new Map<string, Vec3>();
+  for (const b of before) for (const f of b.topology.faces) faces.set(fullPart(f.role, b.maker, isStep), f.center);
+  const faceWas = new Map<string, string>();
+  for (const f of now.faces) {
+    if (!f.role.includes("#")) continue;
+    const own = fullPart(f.role, maker, isStep), at = faces.get(own);
+    // One the step left as it was, `of` and all.
+    let name = f.of === undefined || (at && samePlace(at, f.center)) ? own : fullPart(f.of, maker, isStep);
+    while (!faces.has(name) && /#\d+$/.test(name)) name = name.replace(/#\d+$/, "");
+    // New at this step, as its number is.
+    if (!faces.has(name)) name = own;
+    faceWas.set(f.role, name);
+    note(f.role, name);
+  }
+
+  // An edge or a corner: what lay between the same faces before. The kernel numbers those between the same faces by where
+  // they are, anew at each step, so of several their places tell which it was.
+  const follow = <T extends Named>(list: readonly T[], olds: readonly { readonly maker: string; readonly list: readonly T[] }[], place: (x: T) => Vec3, moved: boolean) => {
+    const groups = new Map<string, { name: string; at: Vec3 }[]>();
+    for (const o of olds) {
+      for (const x of o.list) {
+        const key = fullName(x.of ?? x.role, o.maker, isStep), name = fullName(x.role, o.maker, isStep);
+        if (key === null || name === null) continue;
+        const group = groups.get(key);
+        if (group) group.push({ name, at: place(x) });
+        else groups.set(key, [{ name, at: place(x) }]);
+      }
+    }
+    const keyOf = (x: T): string | null => {
+      const role = x.of ?? x.role;
+      return POSITIONAL_ROLE.test(role) ? null : joined(roleParts(role).map((p) => faceWas.get(p) ?? fullPart(p, maker, isStep)));
+    };
+    const taken = new Set<string>();
+    const left: { role: string; at: Vec3; group: { name: string; at: Vec3 }[] }[] = [];
+    for (const x of list) {
+      const key = keyOf(x), group = key === null ? undefined : groups.get(key);
+      if (key === null) continue;
+      if (!group) {
+        // New at this step, and not what had its number before.
+        if (key !== fullName(x.role, maker, isStep)) note(x.role, null);
+      } else if (group.length === 1) note(x.role, group[0]!.name);
+      else {
+        const same = group.filter((g) => samePlace(g.at, place(x)));
+        if (same.length === 1) (taken.add(same[0]!.name), note(x.role, same[0]!.name));
+        else left.push({ role: x.role, at: place(x), group });
+      }
+    }
+    // What is left came of the one that is no longer where it was, when there is one such and it is the nearest.
+    for (const { role, at, group } of left) {
+      const open = group.filter((g) => !taken.has(g.name));
+      note(role, moved && open.length === 1 && group.every((g) => distance(g.at, at) >= distance(open[0]!.at, at)) ? open[0]!.name : null);
+    }
+  };
+  follow(now.edges, before.map((b) => ({ maker: b.maker, list: b.topology.edges })), (e) => e.midpoint, true);
+  // A corner that is not where one was is another corner.
+  follow(now.vertices ?? [], before.map((b) => ({ maker: b.maker, list: b.topology.vertices ?? [] })), (v) => v.point, false);
+  return Object.keys(was).length ? was : undefined;
+}
+
+/** A body as a view shows it (BodyView, SceneBody): its name, the step that changed it last and the one that made it. */
+export type LiveBody = BodyStep & { readonly name: string };
+
+const keyOf = (b: BodyStep): string => `${b.step} ${b.maker}`;
+const partsOf = (built: Built, step: string): readonly BuiltBody[] => (Object.hasOwn(built, step) ? built[step]! : []);
+const partOf = (built: Built, b: BodyStep): BuiltBody | undefined => partsOf(built, b.step).find((p) => p.maker === b.maker);
+
+/** `since` by the two bodies, for each design's steps: every entity of a body asks for the same few. */
+const walked = new WeakMap<Built, Map<string, BuiltBody[] | null>>();
+
+/** What the steps after `then` did to the body on its way to `now`, oldest first; null when `now` was not built from it. */
+function since(then: BodyStep, now: BodyStep, built: Built): BuiltBody[] | null {
+  let of = walked.get(built);
+  if (!of) walked.set(built, (of = new Map()));
+  const key = `${keyOf(then)} ${keyOf(now)}`;
+  let steps = of.get(key);
+  if (steps === undefined) of.set(key, (steps = walk(then, now, built)));
+  return steps;
+}
+function walk(then: BodyStep, now: BodyStep, built: Built): BuiltBody[] | null {
+  const end = keyOf(then), next = new Map<string, BodyStep | null>([[keyOf(now), null]]);
+  for (const open: BodyStep[] = [now]; open.length; ) {
+    const b = open.pop()!;
+    if (keyOf(b) === end) {
+      const out: BuiltBody[] = [];
+      for (let x = next.get(end) ?? null; x; x = next.get(keyOf(x)) ?? null) out.push(partOf(built, x)!);
+      return out;
+    }
+    for (const f of partOf(built, b)?.from ?? []) if (!next.has(keyOf(f))) (next.set(keyOf(f), b), open.push(f));
+  }
+  return null;
+}
+
+/** The full names that `names` have after `steps`: every piece of what one of them cut apart. Null when a step is unsure. */
+function after(names: ReadonlySet<string>, steps: readonly BuiltBody[]): ReadonlySet<string> | null {
+  let now = names;
+  for (const { was, unsure } of steps) {
+    if (unsure) return null;
+    if (!was) continue;
+    const next = new Set([...now].filter((n) => !Object.hasOwn(was, n)));
+    for (const [name, then] of Object.entries(was)) if (then !== null && now.has(then)) next.add(name);
+    now = next;
+  }
+  return now;
+}
+
+/** The full name `now`, a reference the view gives an entity of `body`, has on the body as it stands. The view may name an
+ *  edge or a corner by an earlier step, under the role it has now (runtime.ts edgeRefs). */
+function nameNow(now: Ref, body: LiveBody, built: Built): string | null {
+  const isStep = (id: string) => Object.hasOwn(built, id);
+  const name = now.role === undefined ? null : fullName(now.role, body.maker, isStep);
+  if (name === null || now.step === body.step) return name;
+  for (const p of partsOf(built, now.step)) {
+    const steps = since({ step: now.step, maker: p.maker }, body, built);
+    const then = steps && fullName(now.role!, p.maker, isStep);
+    const names = steps && then !== null ? after(new Set([then]), steps) : null;
+    if (names) return names.size === 1 ? [...names][0]! : names.has(name) ? name : null;
+  }
+  return null;
+}
+
+/** What finds an entity on the bodies as they stand: whether `now`, the reference the view gives an entity of `body`, is
+ *  one it was followed to. */
+export type Followed = (body: LiveBody, now: Ref) => boolean;
+
+/** Follows the entity `name` (a full name) that `at` had to the `bodies` there are now: every piece a later step left of
+ *  it, on whichever body took it in. Where the step is no longer in the design (undone), back to what the entity was before
+ *  it, and on from there. Never to a neighbour, a copy or another body's. */
+function followName(at: BodyStep, name: string, bodies: readonly LiveBody[], built: Built): Followed {
+  const found = new Map<string, ReadonlySet<string>>();
+  const seen = new Set<string>();
+  const go = (b: BodyStep, n: string): void => {
+    const part = partOf(built, b), k = `${keyOf(b)} ${n}`;
+    if (!part || seen.has(k)) return;
+    seen.add(k);
+    const on = bodies.flatMap((x) => {
+      const steps = since(b, x, built);
+      return steps ? [[x, after(new Set([n]), steps)] as const] : [];
+    });
+    for (const [x, names] of on) if (names) found.set(x.maker, new Set([...(found.get(x.maker) ?? []), ...names]));
+    if (on.length || part.unsure) return;
+    const then = part.was && Object.hasOwn(part.was, n) ? part.was[n]! : n;
+    if (then !== null) for (const f of part.from) go(f, then);
+  };
+  go(at, name);
+  return (body, now) => {
+    const names = found.get(body.maker);
+    if (!names?.size) return false;
+    const n = nameNow(now, body, built);
+    return n !== null && names.has(n);
+  };
+}
+
+/** Follows the entity the reference `ref` names to the `bodies` there are now (followName). A step that changed several
+ *  bodies may have named one on each. Null when no name says: a place in a list, or a step the design does not know. */
+export function followRef(ref: Ref, bodies: readonly LiveBody[], built: Built): Followed | null {
+  if (ref.role === undefined) return null;
+  const all = partsOf(built, ref.step).flatMap((p) => {
+    const name = fullName(ref.role!, p.maker, (id) => Object.hasOwn(built, id));
+    return name === null ? [] : [followName({ step: ref.step, maker: p.maker }, name, bodies, built)];
+  });
+  return all.length ? (body, now) => all.some((is) => is(body, now)) : null;
+}
+
+/** Follows an entity of `body`, which a view named `ref` when it stood so, to the `bodies` there are now (followName).
+ *  `before`: what the steps built as that view had it. Null when no name says. */
+export function followFrom(body: LiveBody, ref: Ref, before: Built, bodies: readonly LiveBody[], built: Built): Followed | null {
+  const name = nameNow(ref, body, before);
+  return name === null ? null : followName(body, name, bodies, built);
 }

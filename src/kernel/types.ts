@@ -55,6 +55,9 @@ export interface Body {
 export interface FaceInfo {
   readonly index: number;
   readonly role: string;
+  /** Of several that came to share a name, for each but the first: the name before it got its number (`top` of `top#2`). A
+   *  face a step cut apart had that name on the body before, so its pieces are found (src/view/names.ts). */
+  readonly of?: string;
   readonly center: Vec3;
   readonly normal: Vec3;
 }
@@ -62,6 +65,8 @@ export interface FaceInfo {
 export interface EdgeInfo {
   readonly index: number;
   readonly role: string;
+  /** As FaceInfo.of. */
+  readonly of?: string;
   readonly midpoint: Vec3;
 }
 
@@ -70,6 +75,8 @@ export interface EdgeInfo {
 export interface VertexInfo {
   readonly index: number;
   readonly role: string;
+  /** As FaceInfo.of. */
+  readonly of?: string;
   readonly point: Vec3;
 }
 

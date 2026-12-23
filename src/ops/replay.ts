@@ -46,7 +46,7 @@ import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygon
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { parseRevolveAxis, parseRevolveTo, revolveParamsError, revolveRefList, revolveSpan, REVOLVES } from "./revolve.js";
 import { extraSketches, loftParamsError, loftSections, parseSweepOrientation, sweepParamsError, type LoftSectionParam } from "./sweeploft.js";
-import { changesInPlace, copiedNames, mirrorMotion, mirrorParamsError, MOTION_COMMANDS, motionRefs, motionSince, movedThread, movedTopology, moveMotion, moveParamsError, parseMirrorPlane, parseMoveAbout, sameThread, uniqueBodyName, type BodyMotion } from "./bodyMotion.js";
+import { changesInPlace, copiedNames, mirrorMotion, mirrorParamsError, MOTION_COMMANDS, motionRefs, motionSince, movedThread, movedTopology, moveMotion, moveParamsError, parseMirrorPlane, parseMoveAbout, rolesThrough, sameThread, uniqueBodyName, type BodyMotion } from "./bodyMotion.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
 import { featureCurves, freedAt, freedBy, isFreed, markReference, placeFreed } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
@@ -7191,12 +7191,7 @@ export function surfaceToolMakers(step: Pick<FoldedStep, "command" | "decided">)
 /** A body's topology with each role qualified by its maker unless it already is (qualified), token by token for an edge
  *  or corner between faces (`A|B`). */
 function qualifiedTopology(ctx: Ctx, maker: string, t: Topology): Topology {
-  const q = (role: string) => role.split("|").map((r) => (qualified(ctx, r) ? r : `${maker}:${r}`)).join("|");
-  return {
-    faces: t.faces.map((f) => ({ ...f, role: q(f.role) })),
-    edges: t.edges.map((e) => ({ ...e, role: q(e.role) })),
-    ...(t.vertices ? { vertices: t.vertices.map((v) => ({ ...v, role: q(v.role) })) } : {}),
-  };
+  return rolesThrough(t, (role) => role.split("|").map((r) => (qualified(ctx, r) ? r : `${maker}:${r}`)).join("|"));
 }
 
 /** The commands that make a new body and name it with their `name` param (a move or a mirror only when it copies:

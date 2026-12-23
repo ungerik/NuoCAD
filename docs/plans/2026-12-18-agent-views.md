@@ -771,18 +771,23 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   looking: nothing to light": with V11 someone may be.
 - **An older ref finds its entity** (`src/view/names.ts`; the app's marks and `view.fit` too). A face's ref names its
   body's latest step, so a chamfer made `{extrude, top}` `{chamfer, top}`, and a face lit before it went dark (found in the
-  first run in T3 Code). Commands find an older ref's entity by its place on the body; a view has the names alone. The
-  snapshot now says, per step that built a body, which step made that body and which body it is or went into
-  (`Snapshot.built`, kept for undone steps while the runtime runs), and a ref is compared by its name in full, the maker's
-  step in front, as a boolean writes it. A face a later step split is every piece of it. Where several entities share a
-  name, the one still at its place is it, and none is when that is not certain: a view never lights a neighbour. One case
-  stays dark that need not: of two pieces, the one without a number, once the other is cut away. Compared
-  with the commands' own search (`faceIndexOn`) at up to 22 revisions of each of the 131 designs in `tests/sessions/`, on
-  2026-12-23: 18,669 faces both found, each the same one.
+  first run in T3 Code). Commands find an older ref's entity by its place on the body; a view has the names alone, and
+  follows one from step to step. The snapshot says, per step, each body it changed and which bodies that was built from
+  (`Snapshot.built`, kept for undone steps while the runtime runs), and names are compared in full, the maker's step in
+  front, as a boolean writes them. What a step cuts apart, the kernel numbers (`top`, `top#2`), and it notes the name each
+  had before (`FaceInfo.of`), so the snapshot says what every numbered piece was before the step (`BuiltBody.was`). So a
+  face a later step split is every piece of it, through further cuts and moves too, and never the piece of another face
+  that took its number. Of several edges between the same two faces, the place tells which is which; where it does not,
+  none is found: a view never lights a neighbour. Two faces in one plane that a join merges are one face from then on, under
+  the name the kernel keeps. Compared with the commands' own search (`faceIndexOn`) at up to 22 revisions of each of the
+  131 designs in `tests/sessions/`, on 2026-12-23: 18,722 faces both found, each the same one. Compared with the geometry
+  through random slots, pockets, bosses, chamfers, moves and undos the same day: about 50,000 lookups of faces in 66 designs,
+  every one the pieces of its face.
 - **A body or a plane lit by its name is held by its step** (`src/view/refs.ts` `heldRefs`). An agent names a body by its
   name, which a rename changes and another body may take, so `view.highlight` keeps the step that made the body
   (`BodyView.maker`, the engine's own identity of a body) and a construction plane's step. The body stays lit through a
-  rename, goes dark when a join takes it in, and is lit again when that is undone. The view's own memory of which bodies
+  rename, goes dark when a join takes it in, and is lit again when that is undone. A plane named like a step's id is not
+  taken for that step's. The view's own memory of which bodies
   the user switched off, and its picks, hold the same step.
 - **All of that holds within one design** (`Snapshot.design`: another after Open, New Design, or in another runtime). A
   copy of a file has the same step ids, and so has every recording, so ids alone would carry a pick, a highlight or a
@@ -797,14 +802,15 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
 - **Bodies and sketches too large to send** (`scenePayload.ts` `MAX_SCENE_CHARS`, 9 million characters, below Claude Code's
   10,485,760): the largest are left out and named (`ScenePayload.omitted`), in the view and in `show_design`'s reply; the
   used-up sketches go first. Without that the answer never arrived, and the open app encoded the whole scene again every few
-  seconds. Each body and sketch is measured as it is sent, its refs and labels too. `built` takes at most a quarter: every
-  cut in a plate of many slots holds the places of all its pieces again (100,000 characters a step), so past that the older
-  steps' places are left out (`BuiltBody.unplaced`), and the view follows no ref of those.
+  seconds. Each body and sketch is measured as it is sent, its refs and labels too. `built` takes at most a quarter (the
+  last of 40 slots across a plate adds 2,600 characters): past that the names that the older steps' pieces had are left out
+  (`BuiltBody.unsure`), and the view follows no ref through those.
 - **A pick follows its entity** (`src/mcp/app/scene.ts` `repick`). A change numbers a body's faces anew, so after each
   change the view finds a pick by its ref, as a highlight is found (on the body that took it in, and back again after an
   undo), and a body by the step that made it, and tells the model its new ref. A face that a cut splits is every piece of it,
-  as a highlight is: nothing says which one the user meant. A pick keeps the refs it had (`trail`), so that the pieces are
-  the one face again when the cut is undone. A pick that names nothing any more goes. The model gets a ref
+  as a highlight is: nothing says which one the user meant. When the cut is undone, the pieces are the one face again: a ref
+  of an undone step is followed back to what the entity was before it. A sketch's curve is held with the step that drew it
+  (`SceneSketch.curves[].by`), as an undo gives its id to the next curve. A pick that names nothing any more goes. The model gets a ref
   as a command takes it (`commandRef`): the role, or the number where there is no role, never both. When the client does
   not take the clearing of a pick, the view says that the agent may still have it, and the next click beside the design
   tries again.
@@ -815,7 +821,8 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   start the server anew at any message (T3 Code does after a change to its settings), which in the first run lost two changes
   without a word. The view says "Not saved" from the first change to the next `file.save`, and "Changes lost: revision N was
   not saved" when a design with a lower revision takes the place of an unsaved one (not while the tab plays a replay,
-  `SceneAnswer.replaying`, whose steps are earlier revisions). For a design no app shows, `show_design`'s reply says it too, and
+  `SceneAnswer.replaying`, whose steps are earlier revisions; a file with as many revisions or more is not noticed, since
+  the page can't tell it from a file opened after a save between two polls: `TODOS.md`). For a design no app shows, `show_design`'s reply says it too, and
   the server instructions tell the agent to save each finished piece of work (`FILE_INSTRUCTIONS`, where the server can
   save). Nothing is saved by itself (the owner's decision, 2026-12-23): the agent or the user names the file.
 - **The polls are not the agent's calls.** They go through the agent's session, so the relay (`sceneCall`) and

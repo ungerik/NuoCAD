@@ -1034,7 +1034,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   every change sends every mesh again, and past 9 million characters the largest bodies and sketches are left out (Claude
   Code 2.1.354 gives a view no answer past 10,485,760; the ten bodies of `components.nuocad` are 0.1 million): send only the
   meshes the view does not hold, in parts, when large designs feel slow or miss a body; "Changes lost: revision N was not
-  saved" can be wrong after a gap in the view's polls (hidden, or idle), in which a file took that revision; and the plugin's
+  saved" can be wrong after a gap in the view's polls (hidden, or idle), in which a file took that revision, and is missing
+  when a file with as many revisions or more is opened over unsaved work: for both, the server would have to say, with a
+  design it opened, what that replaced and whether it was saved; and the plugin's
   skills do not name `show_design` yet, since the plugin starts the last release, which lacks it: add it with the next.
 - **Refs a command refuses (found 2026-12-23 in V11's review)**: `selection.get`, `view.pick` and a screenshot's labels
   give a face's ref with its role and its number both (`{step, index, role}`, `src/runtime/runtime.ts` `faceRefs`), and
@@ -1042,6 +1044,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   passes the ref on as it stands is refused and has to drop the number. The live 3D view gives the role alone
   (`src/mcp/app/scene.ts` `commandRef`): do the same in the three, and in the refs that recorded calls expect
   (`tests/calls-export.test.ts`).
+- **Two walls that cross in their middles share a ref (found 2026-12-23 in V11's review, on `main` before it)**: the
+  snapshot finds a drawn face's name by its centre alone (`src/runtime/runtime.ts` `faceRefs`), so of the two faces of
+  "Cross" in `tests/sessions/surfaces.nuocad` both are `side:l1`, and a pick on the second gives a command the first. Compare
+  the normals too; edges with one midpoint have the same gap (`edgeRefs`).
 - **A sketch's box has only its points (found 2026-12-23 in V11's review)**: `sceneBounds` (`src/view/scene.ts`) takes a
   circle by its centre, so the app's Fit and an agent's screenshot of a design that is one large circle frame its centre.
   The live 3D view adds the curves (`src/view/scenePayload.ts` `drawnBounds`); look at upstream's `view_bounds` first.

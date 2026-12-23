@@ -4,7 +4,7 @@
 // Shared by the server side (src/view/scenePayload.ts builds it) and the viewer (which decodes it); no DOM, no SDK.
 
 import type { Vec3 } from "../../kernel/types.js";
-import { follower, type Built } from "../../view/names.js";
+import { followFrom, followRef, type Built } from "../../view/names.js";
 
 /** A stable reference as the commands take it: `{step, role}` (or `{step, index}`), null where the step names none. */
 export type SceneRef = { readonly step: string; readonly role?: string; readonly index?: number } | null;
@@ -59,7 +59,8 @@ export interface SceneSketch {
   readonly step: string;
   /** The sketch being edited (drawn in the open sketch's colour). */
   readonly open: boolean;
-  readonly curves: readonly { readonly id: string; readonly construction: boolean; readonly points: readonly Vec3[] }[];
+  /** `by`: the step that drew it, as an undo frees its id for another curve. */
+  readonly curves: readonly { readonly id: string; readonly by?: string; readonly construction: boolean; readonly points: readonly Vec3[] }[];
 }
 
 /** A construction plane as the viewport draws it: the corners of its rectangle (planes.ts planeQuad). */
@@ -85,12 +86,13 @@ export interface ScenePayload {
   /** What is left out, since it does not fit in one answer (scenePayload.ts MAX_SCENE_CHARS): bodies by their names, and
    *  sketches as `sketch <step id>`. */
   readonly omitted?: readonly string[];
-  /** What each step built (Snapshot.built), so an older ref finds its face, edge or corner as it is named now. */
+  /** What each step built and from what (Snapshot.built), so an older ref finds its face, edge or corner as it is now. */
   readonly built: Built;
 }
 
-/** What the agent lit (view.highlight; a body and a plane held by their steps, refs.ts heldRefs), each ref resolved as the app's marks draw it (AgentMarks.tsx): a body's or a
- *  face's faces tinted, an edge rimmed, a corner a dot, a sketch's curves, a plane's outline; and the agent's note. */
+/** What the agent lit (view.highlight; a body and a plane held by their steps, refs.ts heldRefs), each ref resolved as the
+ *  app's marks draw it (AgentMarks.tsx): a body's or a face's faces tinted, an edge rimmed, a corner a dot, a sketch's
+ *  curves, a plane's outline; and the agent's note. */
 export interface SceneMarks {
   readonly refs: readonly unknown[];
   readonly note: string | null;
@@ -122,11 +124,10 @@ export interface SceneAnswer {
   readonly replaying?: true;
 }
 
-/** An entity the user picked in the view: as the app's selection names it, with the ref a command takes. `trail`: the refs
- *  it had before, the latest last, once a change named it anew. */
+/** An entity the user picked in the view: as the app's selection names it, with the ref a command takes. */
 export type Picked =
   | { readonly kind: "body"; readonly body: string; readonly label: string }
-  | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number; readonly label: string; readonly ref: SceneRef; readonly trail?: readonly SceneRef[] }
+  | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number; readonly label: string; readonly ref: SceneRef }
   | { readonly kind: "sketch_curve"; readonly sketch: string; readonly id: string; readonly label: string };
 
 /** What `p` is, to tell two picks apart. */
@@ -139,43 +140,34 @@ export function repickAll(picks: readonly Picked[], before: ScenePayload, after:
   return [...new Map(picks.flatMap((p) => repick(p, before, after)).map((p) => [pickedKey(p), p])).values()];
 }
 
-/** How many refs a pick's trail keeps. */
-const TRAIL = 100;
-
 /** The pick `p`, made on the design `before`, in the same design `after` a change, with its index, label and ref as they
  *  are there: none when nothing there is it, and every piece of a face that a change cut apart, as a highlight has it,
  *  since nothing says which of them the user meant. A change numbers a body's faces anew, so the old index may name
- *  another face now: the entity is found by its ref (resolveInScene), on whichever body took it in, else by the latest
- *  ref of its trail that names something, which an undo brought back. A body is known by the step that made it, whatever
- *  it is called. */
+ *  another face now: the entity is followed by its name, on whichever body took it in and back through an undo
+ *  (names.ts). A body is known by the step that made it, whatever it is called, and a sketch's curve by the step that drew
+ *  it, as an undo frees its id for another. */
 export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Picked[] {
-  if (p.kind === "sketch_curve") return after.sketches.some((k) => k.step === p.sketch && k.curves.some((c) => c.id === p.id)) ? [p] : [];
+  if (p.kind === "sketch_curve") {
+    const curve = (s: ScenePayload) => s.sketches.find((k) => k.step === p.sketch)?.curves.find((c) => c.id === p.id);
+    const was = curve(before), now = curve(after);
+    return was && now && was.by === now.by ? [p] : [];
+  }
   // The mesh's id and its points: each runtime counts its ids from 1, so the id alone may be another design's mesh.
   const sameMesh = (a: SceneBody, b: SceneBody) => a.meshId === b.meshId && before.meshes[a.meshId]?.positions === after.meshes[b.meshId]?.positions;
   const was = before.bodies.find((b) => b.name === p.body);
   const now = was && after.bodies.find((b) => b.maker === was.maker);
   if (p.kind === "body") return now ? [{ ...p, body: now.name, label: now.name }] : [];
-  const { trail = [], ...pick } = p;
-  const at = (b: SceneBody | undefined, index: number): Picked[] => {
-    const e = b && (p.kind === "face" ? b.faces : p.kind === "edge" ? b.edges : b.vertices)[index];
-    if (!e) return [];
-    const had = [...trail, p.ref], back = had.findIndex((r) => sameRef(r, e.ref));
-    const then = back < 0 ? had.slice(-TRAIL) : had.slice(0, back);
-    return [{ ...pick, body: b.name, index, label: e.label, ref: e.ref, ...(then.length ? { trail: then } : {}) }];
+  const { kind, ref } = p;
+  const list = (b: SceneBody) => (kind === "face" ? b.faces : kind === "edge" ? b.edges : b.vertices);
+  const at = (b: SceneBody, index: number): Picked[] => {
+    const e = list(b)[index];
+    return e ? [{ kind, body: b.name, index, label: e.label, ref: e.ref }] : [];
   };
   if (was && now && sameMesh(was, now)) return at(now, p.index);
   // An index is a place in the old numbers: only a role names the entity on another mesh.
-  if (p.ref?.role === undefined) return [];
-  const named = (ref: SceneRef, s: ScenePayload) => resolveInScene({ [p.kind]: ref }, s).flatMap((f) => ("index" in f ? at(after.bodies.find((b) => b.name === f.body), f.index) : []));
-  const found = named(p.ref, after);
-  // A ref of the trail counts only where it names an entity as it stands: followed on, that of a face cut apart names
-  // the pieces the user took out of the picks too.
-  const exact = { ...after, built: {} };
-  for (let i = trail.length - 1; !found.length && i >= 0; i--) found.push(...named(trail[i]!, exact));
-  return found;
+  const is = was && ref?.role !== undefined ? followFrom(was, ref, before.built, after.bodies, after.built) : null;
+  return is ? after.bodies.filter((b) => b.placement === undefined).flatMap((b) => list(b).flatMap((e, index) => (e.ref !== null && is(b, e.ref) ? at(b, index) : []))) : [];
 }
-
-const sameRef = (a: SceneRef, b: SceneRef): boolean => a?.step === b?.step && a?.role === b?.role && a?.index === b?.index;
 
 /** What `ref` (as view.fit takes it) names in the scene: refs.ts resolveRef on the scene's own data, so it finds what the
  *  view draws alone (no sketch a feature used up). */
@@ -198,12 +190,12 @@ export function resolveInScene(ref: unknown, s: ScenePayload): SceneFound[] {
   if (typeof ref["step"] !== "string") return [];
   // The ref of a construction plane (src/log/document.ts PLANE_ROLE), as the app's selection gives it.
   if (ref["role"] === "plane") return s.planes.filter((p) => p.id === ref["step"]).map((p) => ({ kind: "cplane" as const, step: p.id }));
-  const scan = (bodies: readonly SceneBody[], is: (r: NonNullable<SceneRef>) => boolean): SceneFound[] =>
-    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices]] as const).flatMap(([kind, list]) => list.flatMap((e, index) => (e.ref !== null && is(e.ref) ? [{ kind, body: b.name, index }] : []))));
+  const scan = (bodies: readonly SceneBody[], is: (r: NonNullable<SceneRef>, b: SceneBody) => boolean): SceneFound[] =>
+    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices]] as const).flatMap(([kind, list]) => list.flatMap((e, index) => (e.ref !== null && is(e.ref, b) ? [{ kind, body: b.name, index }] : []))));
   const exact = scan(s.bodies, (r) => r.step === ref["step"] && (ref["role"] !== undefined ? r.role === ref["role"] : ref["index"] !== undefined && r.index === ref["index"]));
   if (exact.length || typeof ref["role"] !== "string") return exact;
-  const was = follower({ step: ref["step"], role: ref["role"] }, s.built);
-  return was ? scan(s.bodies.filter((b) => b.name === was.body), was.is) : [];
+  const is = followRef({ step: ref["step"], role: ref["role"] }, s.bodies, s.built);
+  return is ? scan(s.bodies, (r, b) => is(b, r)) : [];
 }
 
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

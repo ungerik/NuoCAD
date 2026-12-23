@@ -203,6 +203,8 @@ export interface HighlightAnswer {
   readonly missing: readonly unknown[];
   /** Where the marks show, when not in the open app (a runtime with no tab: the live 3D view of show_design only). */
   readonly shownIn?: string;
+  /** The app plays a replay: the refs were looked up in the step it shows, which may lack what the design has. */
+  readonly replaying?: true;
 }
 
 /** Where the bodies a change created or rebuilt lie for the user: in their frame, outside it, behind other bodies. */
@@ -597,7 +599,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
         if (note !== null && !(typeof note === "string" && note.length <= 200)) return bad("note is a short text shown beside the entities (at most 200 characters)", "/params/note", note);
         return guarded("view.highlight", async () => {
           const a = await e.highlight(refs, note as string | null, ctx.revision);
-          return { structured: a, text: `Lit ${a.lit} for the user${a.shownIn ? ` (${a.shownIn})` : ""}${a.missing.length ? `; not found: ${a.missing.map((m) => JSON.stringify(m)).join(", ")}` : ""}.` };
+          return { structured: a, text: `Lit ${a.lit} for the user${a.shownIn ? ` (${a.shownIn})` : ""}${a.missing.length ? `; not found: ${a.missing.map((m) => JSON.stringify(m)).join(", ")}` : ""}.${a.replaying ? " The app plays a replay, and the refs were looked up in the step it shows: light them again when it has ended." : ""}` };
         });
       },
     },

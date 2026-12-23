@@ -122,8 +122,8 @@ export interface Snapshot {
   /** Where each component stands in the world, by component id; one that stands only where it is built is absent. A picked
    *  point goes through it into the frame a command reads (pickFrames, src/ui/dialogs/frames.ts). */
   readonly placements?: Readonly<Record<string, PlacementsView>>;
-  /** What each step built, undone ones the runtime has shown included: which body the entities of an older reference are on
-   *  now, and by what name (src/view/names.ts fullName). Absent from a snapshot a client built itself. */
+  /** What each step built and from what, undone ones the runtime has shown included: an older reference is followed through
+   *  them to what it names now (src/view/names.ts followRef). Absent from a snapshot a client built itself. */
   readonly built?: Built;
   /** Which open document this is: the same through every change and undo, and another after Open or New Design, in another
    *  runtime, or while a replay plays another file. Two designs may share step ids (a recording's are the same at each

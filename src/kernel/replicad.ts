@@ -4098,17 +4098,18 @@ function faceEdgePoints(shape: Shape3D): { mid: Vec3; start: Vec3; end: Vec3 }[]
  *  corners would share is numbered `#2`, `#3`… in position order, as faces are. `faceEnds` holds, per face, its edges'
  *  ends (faceEdgePoints). */
 function vertexRoles(shape: Shape3D, faceEnds: readonly (readonly Vec3[])[], roleOf: (face: number) => string, extra?: (p: Vec3) => readonly string[]): VertexInfo[] {
-  const raw = cornersOf(shape).map((point) => {
+  const raw = cornersOf(shape).map((point): { role: string; of?: string; point: Vec3 } => {
     const owners = [...faceEnds.flatMap((ends, fi) => (ends.some((q) => dist(q, point) < EPS) ? [roleOf(fi)] : [])), ...(extra?.(point) ?? [])].sort();
     return { role: owners.join("|"), point };
   });
   numberDuplicateRoles(raw, (a, b) => a.point[0] - b.point[0] || a.point[1] - b.point[1] || a.point[2] - b.point[2]);
-  return raw.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((v, index) => ({ index, role: v.role, point: v.point }));
+  return raw.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((v, index) => ({ index, ...v }));
 }
 
 /** Numbers items sharing a role (`#2`, `#3`…) in `order` order, skipping any `#n` another item already holds (a face
- *  split in an earlier boolean may already carry `#2` when its unnumbered sibling is split again). */
-function numberDuplicateRoles<T extends { role: string }>(items: readonly T[], order: (a: T, b: T) => number): void {
+ *  split in an earlier boolean may already carry `#2` when its unnumbered sibling is split again), and notes the role each
+ *  had (FaceInfo.of). */
+function numberDuplicateRoles<T extends { role: string; of?: string }>(items: readonly T[], order: (a: T, b: T) => number): void {
   const byRole = new Map<string, T[]>();
   const used = new Set<string>();
   for (const item of items) {
@@ -4124,6 +4125,7 @@ function numberDuplicateRoles<T extends { role: string }>(items: readonly T[], o
       while (used.has(`${base}#${n}`)) n++;
       const role = `${base}#${n++}`;
       group[k]!.role = role;
+      group[k]!.of = base;
       used.add(role);
     }
   }
@@ -6796,14 +6798,15 @@ function sheetTopology(shape: Shape3D, segments: readonly ProfileSegment[], fram
   return { faces: raw, edges, vertices: vertexRoles(shape, faceEnds, (fi) => raw[fi]!.role, kinds) };
 }
 
-/** Items sharing a role numbered `#2`, `#3`… after the first, in position order (as extrudeTopology numbers faces). */
-function numberRepeats<T extends { role: string }>(items: T[], at: (x: T) => Vec3): void {
+/** Items sharing a role numbered `#2`, `#3`… after the first, in position order (as extrudeTopology numbers faces), each
+ *  with the role it had (FaceInfo.of). */
+function numberRepeats<T extends { role: string; of?: string }>(items: T[], at: (x: T) => Vec3): void {
   const byRole = new Map<string, T[]>();
   for (const x of items) byRole.set(x.role, [...(byRole.get(x.role) ?? []), x]);
   for (const group of byRole.values()) {
     if (group.length < 2) continue;
     group.sort((a, b) => at(a)[0] - at(b)[0] || at(a)[1] - at(b)[1] || at(a)[2] - at(b)[2]);
-    group.forEach((x, k) => { if (k > 0) x.role = `${x.role}#${k + 1}`; });
+    group.forEach((x, k) => { if (k > 0) (x.of = x.role), (x.role = `${x.role}#${k + 1}`); });
   }
 }
 

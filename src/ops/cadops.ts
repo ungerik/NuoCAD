@@ -1194,24 +1194,47 @@ export function replaySteps(ops: PilotCadOps): readonly StepResult[] {
 }
 let replayStepsOf: (ops: PilotCadOps) => readonly StepResult[];
 
-/** For the runtime, which tells a view which body the entities of an older reference are on now (src/view/names.ts): per
- *  step on the path that built bodies, the step that made its body, or null when it changed several; and per step that made
- *  a body, the name of the body now that is it or took it in. */
-export function builtBodies(ops: PilotCadOps): { readonly makers: ReadonlyMap<string, string | null>; readonly live: ReadonlyMap<string, string> } {
-  const state = replayStateOf(ops);
-  const makers = new Map([...state.parts].map(([step, parts]) => [step, parts.length === 1 ? parts[0]!.maker : null] as const));
-  const live = new Map([...state.bodies].map(([name, b]) => [b.maker, name]));
-  for (const maker of state.consumedBy.keys()) {
-    let at: string | undefined = maker;
-    for (const seen = new Set<string>(); at !== undefined && !live.has(at) && !seen.has(at); ) {
-      seen.add(at);
-      const by = state.consumedBy.get(at);
-      at = by === undefined ? undefined : state.makerOf.get(by);
+/** A body as a step left it (bodySteps): the step that made it, its shape and names, what it was built from (the body
+ *  before the step and each body the step used up, as the steps before left them), and whether the step only moved it,
+ *  which keeps every name. */
+export interface BodyMade {
+  readonly maker: string;
+  readonly body: Body;
+  readonly topology: Topology;
+  readonly from: readonly { readonly step: string; readonly maker: string }[];
+  readonly moved: boolean;
+}
+
+/** For the runtime, which tells a view what became of the entities of an older reference (src/view/names.ts): per step on
+ *  the path that built bodies, each body it changed. As `replaySteps`, the replay state's own objects. */
+export function bodySteps(ops: PilotCadOps): ReadonlyMap<string, readonly BodyMade[]> {
+  const { parts, history, motions } = replayStateOf(ops);
+  // Per step, each body it changed or used up as the step before it left that.
+  const before = new Map<string, { step: string; maker: string }[]>();
+  const usedUp = new Map<string, Set<string>>();
+  for (const [maker, events] of history) {
+    let last: string | undefined;
+    for (const { by, body } of events) {
+      const built = body !== null && parts.get(by)?.some((p) => p.maker === maker);
+      // A move to another component (not built by a step of its own) keeps the body as it was.
+      if (body !== null && !built) continue;
+      if (last !== undefined) before.set(by, [...(before.get(by) ?? []), { step: last, maker }]);
+      if (body === null) usedUp.set(by, (usedUp.get(by) ?? new Set()).add(maker));
+      last = body === null ? undefined : by;
     }
-    const body = at === undefined ? undefined : live.get(at);
-    if (body !== undefined) live.set(maker, body);
   }
-  return { makers, live };
+  return new Map(
+    [...parts].map(([step, made]) => [
+      step,
+      made.map(({ maker, body, topology }) => ({
+        maker,
+        body,
+        topology,
+        from: (before.get(step) ?? []).filter((b) => b.maker === maker || usedUp.get(step)?.has(b.maker)),
+        moved: motions.get(maker)?.some((m) => m.step === step) ?? false,
+      })),
+    ]),
+  );
 }
 let replayStateOf: (ops: PilotCadOps) => ReplayState;
 

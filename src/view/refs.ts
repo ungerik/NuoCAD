@@ -6,7 +6,7 @@
 import type { Vec3 } from "../kernel/types.js";
 import type { BodyView, PickRef } from "../runtime/protocol.js";
 import { PLANE_ROLE } from "../ops/constructplane.js";
-import { follower } from "./names.js";
+import { followRef } from "./names.js";
 import { originSize, type OrbitCamera } from "./orbit.js";
 import { planeQuad, planesInScene } from "./planes.js";
 import type { ViewScene } from "./scene.js";
@@ -55,26 +55,28 @@ export function resolveRef(ref: unknown, s: ViewScene): Found[] {
   if (ref["role"] === PLANE_ROLE) return planesNamed(ref["step"], s).filter((f) => f.kind === "cplane" && f.step === ref["step"]);
   // A component placed more than once lists its bodies once per place (step A1), each copy naming the same faces and
   // edges: a reference names them once, from the first place.
-  const scan = (bodies: readonly BodyView[], is: (p: PickRef) => boolean): Found[] =>
-    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices ?? []]] as const).flatMap(([kind, list]) => list.flatMap((p, index) => (is(p) ? [{ kind, body: b.name, index }] : []))));
+  const scan = (bodies: readonly BodyView[], is: (p: PickRef, b: BodyView) => boolean): Found[] =>
+    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices ?? []]] as const).flatMap(([kind, list]) => list.flatMap((p, index) => (is(p, b) ? [{ kind, body: b.name, index }] : []))));
   const exact = scan(snap.bodies, (p) => names(p, ref));
-  const built = snap.built;
-  if (exact.length || !built || typeof ref["role"] !== "string") return exact;
-  const was = follower({ step: ref["step"], role: ref["role"] }, built);
-  return was ? scan(snap.bodies.filter((b) => b.name === was.body), (p) => p.ref !== null && was.is(p.ref)) : [];
+  const role = ref["role"];
+  if (exact.length || !snap.built || typeof role !== "string") return exact;
+  // A role its step never gave names nothing. (What an undone step gave is not known any more.)
+  const made = snap.state.steps.find((x) => x.stepId === ref["step"])?.topology;
+  if (made && ![made.faces, made.edges, made.vertices ?? []].some((list) => list.some((x) => x.role === role))) return [];
+  const is = followRef({ step: ref["step"], role }, snap.bodies, snap.built);
+  return is ? scan(snap.bodies, (p, b) => p.ref !== null && is(b, p.ref)) : [];
 }
 
 /** Whether what was lit in `design` (Snapshot.design; absent: in any) is for the design `s` shows. In another one its step
  *  ids may name something else. */
 export const litHere = (m: { readonly design?: string }, s: ViewScene): boolean => m.design === undefined || m.design === s.snapshot?.design;
 
-/** `ref`, which names `found` now, as a highlight holds it: a body by the step that made it and a construction plane by its
- *  step, so it stays on them when they are renamed, and never moves to another that takes the name. A sketch, face, edge
- *  or corner is named by a step already. */
+/** `ref`, which names `found` now, as a highlight holds it: a body by the step that made it, and a sketch and a construction
+ *  plane by theirs, so it stays on them when they are renamed, and never moves to another that takes the name or is called
+ *  as the step was. A face, edge or corner is named by a step already. */
 export function heldRefs(ref: unknown, found: readonly Found[], s: ViewScene): unknown[] {
-  return found.some((f) => f.kind !== "body" && f.kind !== "cplane")
-    ? [ref]
-    : found.map((f) => (f.kind === "cplane" ? { plane: f.step } : f.kind === "body" ? { body: f.body, maker: s.snapshot!.bodies.find((b) => b.name === f.body)!.maker } : ref));
+  const held = found.flatMap((f): unknown[] => (f.kind === "cplane" ? [{ step: f.step, role: PLANE_ROLE }] : f.kind === "sketch" ? [{ sketch: f.step }] : f.kind === "body" ? [{ body: f.body, maker: s.snapshot!.bodies.find((b) => b.name === f.body)!.maker }] : []));
+  return held.length < found.length ? [ref] : held;
 }
 
 /** Points that bound `f` in world space (mm). */

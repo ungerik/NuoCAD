@@ -45,7 +45,7 @@ export interface FileHandlersOptions {
 
 /** Server instructions that go with these handlers: nothing else keeps an agent's work. */
 export const FILE_INSTRUCTIONS =
-  "Nothing is saved by itself: the design is in this server's memory, and changes no file holds are gone when the session ends or the server restarts. Save each finished piece of work with the file tool (file.save; give a path when the design has no file yet) and tell the user which file holds it. Until then, tell them it is not saved.";
+  "Nothing is saved by itself. While you work without the open NuoCAD app, the design is in this server's memory, and changes no file holds are gone when the session ends or the server restarts: save each finished piece of work with the file tool (file.save; give a path when the design has no file yet) and tell the user which file holds it. Until then, tell them it is not saved. A design in the open app is the user's to save.";
 
 /** The file handlers, sharing one notion of the design's current file: a save to a new path or an open moves it. */
 /** Whether `rel`, a path.relative from the root, names something below the root: not the root itself, not a step out of

@@ -29,7 +29,8 @@ and others). This is no port iteration, so it names no solidcraft commit.
 - **Clients without MCP Apps** get everything as before, and a few lines of text from `show_design`. nuocad.com offers the
   view only through a `nuocad-bridge` that has it, from this release on.
 - **Fixed:** `view.highlight` right after a change could refuse what the change had just made, as the open tab did not show
-  it yet; it waits for it now, as `view.fit` does, and asks the agent to call again if the tab takes longer.
+  it yet; it waits for it now, as `view.fit` does, and asks the agent to call again if the tab takes longer. During a replay
+  it says so, instead of calling a face of the design missing.
 - **For embedding apps:** a snapshot's bodies carry `maker`, the step that made each, which no rename changes
   (`BodyView`), and the snapshot `design`, which tells one open document from the next (`Snapshot`); tools and resources of `nuocad/mcp` take MCP's `_meta`; `viewerResource()` in `nuocad/mcp/server` is the
   view's page.
