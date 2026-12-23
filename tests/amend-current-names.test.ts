@@ -100,6 +100,23 @@ describe("an amend that gives a body name another body has taken", () => {
     expect(Object.keys(bodies(removed.ops))).toEqual(["C"]);
   });
 
+  it("surface.thicken takes the surface picked of two that one step moved", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    for (const [name, x] of [["A", 0], ["B", 100]] as const) {
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, name)));
+      must(ops.sketch.line({ points: [[x, 0], [x + 10, 0]] }, meta(ops, "a line")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      run(ops, "surface.extrude", { curves: ["l1"], distance: 10, name });
+    }
+    run(ops, "solid.move", { bodies: ["A", "B"], translate: [0, 5, 0] });
+    const step = run(ops, "surface.thicken", { bodies: ["B"], thickness: 1, name: "Plate" }).feature;
+    expect(names(ops, step)).toEqual({ bodies: ["B"] });
+    expectClose(bodies(ops)["Plate"]!.bbox.min[0], 100, 1e-6);
+    must(ops.amend(step, { bodies: ["A"] }, meta(ops, "the other sheet"), { current_names: true }));
+    expect(names(ops, step)).toEqual({ bodies: ["A"] });
+    expectClose(bodies(ops)["Plate"]!.bbox.min[0], 0, 1e-6);
+  });
+
   it("solid.combine takes the target and the tools picked", () => {
     const { ops, step } = swapped((o) => {
       run(o, "solid.box", { length: 60, width: 2, height: 2, corner: [-5, 4, 4], name: "Bar" });

@@ -4256,7 +4256,7 @@ export class Replayer {
     if (Array.isArray(decided) || names?.length) {
       const out: ResolvedBody[] = [];
       // The bodies are read by what the step recorded, so one it does not name would change, or be left out, unseen.
-      if (targetsDamaged(step)) return stepFailed(step, `the step names ${names?.length || "no"} target bodies and recorded ${(decided as unknown[]).length}: the file is damaged; amend the step's targets`);
+      if (targetsDamaged(step)) return stepFailed(step, `the target bodies the step recorded are not those it names (${names?.length ? names.join(", ") : "none"}): the file is damaged; amend the step's targets`);
       for (const [i, x] of (Array.isArray(decided) ? decided : names!).entries()) {
         const b = Array.isArray(decided) ? this.namedBody(ctx, typeof x === "string" ? x : undefined, names?.[i], step.stepId) : this.namedBody(ctx, undefined, x, step.stepId);
         if ("error" in b) return stepFailed(step, `target ${i + 1}: ${b.error}`);
@@ -7636,16 +7636,14 @@ function boundsOf(pieces: readonly PathPiece[]): { min: Vec2; max: Vec2 } {
   return { min, max };
 }
 
-/** Whether two faces are the same face of a body as a step's topology names it: at the same centre, with the same normal
- *  vector the kernel reads there. The centre alone is not enough: a tube's bore and its outer wall share theirs, on the
- *  axis. Their normals there can point the same way, but the kernel's are not unit vectors on a curved face (a cylinder's
- *  is as long as its radius), so the two still differ. */
-/** Whether a file was damaged so that `step` records other target bodies than it names. A step on a sketch may record the
- *  sketch's face's body and name none; a basic solid has no sketch. */
+/** Whether a file was damaged so that `step` records other target bodies than it names: a step for each name, the same one
+ *  only for the same name. A step on a sketch may record the sketch's face's body and name none; a basic solid has no
+ *  sketch. */
 export function targetsDamaged(step: Pick<FoldedStep, "command" | "params" | "decided">): boolean {
   const made = step.decided?.["targets"], names = step.params["targets"];
   if (!Array.isArray(made)) return false;
-  return Array.isArray(names) && names.length ? made.length !== names.length : isPrimitive(step.command);
+  if (made.some((m) => typeof m !== "string")) return true;
+  return Array.isArray(names) && names.length ? made.length !== names.length || new Set(made).size !== new Set(names).size : isPrimitive(step.command);
 }
 
 /** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */
@@ -7660,6 +7658,10 @@ export function namedFace<F extends { readonly index: number }>(faces: readonly 
   return faces?.find((f) => f.index === index && same(f)) ?? faces?.find(same);
 }
 
+/** Whether two faces are the same face of a body as a step's topology names it: at the same centre, with the same normal
+ *  vector the kernel reads there. The centre alone is not enough: a tube's bore and its outer wall share theirs, on the
+ *  axis. Their normals there can point the same way, but the kernel's are not unit vectors on a curved face (a cylinder's
+ *  is as long as its radius), so the two still differ. */
 function sameFace(f: { readonly center: Vec3; readonly normal: Vec3 }, g: { readonly center: Vec3; readonly normal: Vec3 }): boolean {
   const c = Math.hypot(f.center[0] - g.center[0], f.center[1] - g.center[1], f.center[2] - g.center[2]);
   const n = Math.hypot(f.normal[0] - g.normal[0], f.normal[1] - g.normal[1], f.normal[2] - g.normal[2]);

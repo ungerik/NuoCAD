@@ -161,6 +161,20 @@ describe("the basic solids' dialogs", () => {
     }
   });
 
+  it("keeps the normal of a face turned by less than a millionth of a degree, where a wide cylinder along X stands off it", async () => {
+    await connected();
+    await make("solid.box", { length: 40, width: 40, height: 20, name: "Turned" });
+    await make("solid.move", { bodies: ["Turned"], axis: [0, 0, 1], angle: 5e-7 });
+    const view = snapshot().bodies[0]!, mesh = useStore.getState().meshes.get(view.meshId)!, k = view.faces.findIndex((f) => f.flat!.normal[0] > 0.5);
+    expect(view.faces[k]!.flat!.normal[0]).toBe(1);
+    await start("solid.cylinder");
+    patch(placedOn(dialog(), snapshot(), view, faceMiddle(mesh, k)!, facePlane(view, mesh, k), "face"));
+    patch({ sizes: { diameter: "200", height: "10" } });
+    const { axis } = (sent() as { params: { axis: Vec3 } }).params;
+    expect(axis[0]).toBe(1);
+    expect(axis[1]).toBeCloseTo((5e-7 * Math.PI) / 180, 11);
+  });
+
   it("opens on the flat face selected: a pin stands on it along its normal, a ball is centred on it", async () => {
     await connected();
     await make("solid.box", { length: 40, width: 30, height: 10, name: "Base" });

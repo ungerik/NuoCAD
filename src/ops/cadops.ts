@@ -5335,6 +5335,13 @@ export class PilotCadOps implements CadOps {
     return String(fallback);
   }
 
+  /** The step that made the body a thicken or a mesh conversion recorded at step `at`: the maker it recorded beside it
+   *  where that step changed several bodies (boundMaker), else the one of the body it left. */
+  private readMaker(step: FoldedStep | FoldedRequirement, at: unknown): unknown {
+    const maker = (step.decided as Record<string, unknown> | undefined)?.["maker"];
+    return typeof maker === "string" ? maker : typeof at === "string" ? (this.state.makerOf.get(at) ?? at) : at;
+  }
+
   /** `step` with the bodies it recorded under the names they have now. */
   private withNamesNow<S extends FoldedStep | FoldedRequirement>(step: S): S {
     // A thicken and a mesh conversion record the step they read the body at, which may have changed and not made it.
@@ -5343,7 +5350,7 @@ export class PilotCadOps implements CadOps {
     const params: Record<string, unknown> = { ...step.params };
     for (const k of BODY_KEYS) {
       const v = params[k], makers = (step.decided as Record<string, unknown> | undefined)?.[k];
-      const now = (m: unknown, name: string) => this.bodyNameNow(k === readAt && typeof m === "string" ? (this.state.makerOf.get(m) ?? m) : m, name);
+      const now = (m: unknown, name: string) => this.bodyNameNow(k === readAt ? this.readMaker(step, m) : m, name);
       if (typeof v === "string") params[k] = now(makers, v);
       else if (Array.isArray(v)) params[k] = v.map((n: unknown, i) => (typeof n === "string" ? now(Array.isArray(makers) ? makers[i] : undefined, n) : n));
       else if (v !== null && typeof v === "object" && typeof (v as { body?: unknown }).body === "string") params[k] = { ...v, body: now(makers, (v as { body: string }).body) };
@@ -5907,8 +5914,7 @@ export class PilotCadOps implements CadOps {
       }
       if (s.command === "surface.thicken" && Array.isArray(s.params["bodies"])) {
         // The surface it thickens, by the step it bound (replay thickenBinding; that step's body's maker names it now).
-        const bound = Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"][0] : undefined;
-        const maker = typeof bound === "string" ? (this.state.makerOf.get(bound) ?? bound) : undefined;
+        const maker = this.readMaker(s, Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"][0] : undefined);
         bodyNames = { ...bodyNames, bodies: s.params["bodies"].map((b, i) => (i === 0 ? nameOf(maker, b) : String(b))) };
       }
       // A stitch's bodies, and an unstitch's or a reverse's body (as its target), by the makers they recorded.
@@ -7585,13 +7591,15 @@ export class PilotCadOps implements CadOps {
    * and changes the value only; so are new typed values of a dimensioned shape for the same roles. A reference's value
    * amend never gets here: referenceValueError refuses it first.
    */
-  private amendDecision(step: FoldedStep, params: Record<string, unknown>): Decided | undefined {
+  private amendDecision(held: FoldedStep, params: Record<string, unknown>): Decided | undefined {
+    // Targets given for a step a damaged file records others for are read afresh, though its text stays the same.
+    const afresh = "targets" in params && targetsDamaged(held);
+    const step = afresh ? { ...held, decided: { ...held.decided, targets: undefined } } : held;
     const merged: Record<string, unknown> = { ...step.params, ...params };
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
     const defaults = step.command === "sketch.offset" ? OFFSET_KEY_DEFAULTS : KEY_DEFAULTS;
     const meaning = (v: unknown, key: string) => v ?? defaults[key] ?? null;
-    // Targets given for a step a damaged file records others for are read afresh, though its text stays the same.
-    const changed = (key: string) => key in params && (canonical(meaning(params[key], key)) !== canonical(meaning(step.params[key], key)) || (key === "targets" && targetsDamaged(step)));
+    const changed = (key: string) => key in params && (canonical(meaning(params[key], key)) !== canonical(meaning(step.params[key], key)) || (key === "targets" && afresh));
     switch (step.command) {
       case "construct.plane.offset":
       case "construct.plane.at_angle":

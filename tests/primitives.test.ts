@@ -357,7 +357,7 @@ describe("a basic solid carried on", () => {
     const made = fresh();
     const [a, b] = ["A", "B"].map((name, i) => run(made, "solid.box", { length: 10, width: 10, height: 10, corner: [i * 20, 0, 0], name }).feature);
     const cut = run(made, "solid.cylinder", { diameter: 2, height: 60, base: [-5, 5, 5], axis: "X", operation: "cut", targets: ["A"] }).feature;
-    const cutWith = (targets: unknown[], names?: string[]) => {
+    const cutWith = (targets: unknown[], names?: string[]): PilotCadOps => {
       const entries = made.entries().map((r) => {
         if (!("command" in r.entry) || r.entry.command !== "solid.cylinder") return r.entry;
         const { targets: _, ...rest } = r.entry.params as Record<string, unknown>;
@@ -367,10 +367,10 @@ describe("a basic solid carried on", () => {
     };
     const volumes = (ops: PilotCadOps) => ops.getState().bodies.map((x) => x.measures.volume_mm3!);
     expectClose(volumes(cutWith([a], ["A"])), [1000 - PI * 10, 1000], 1e-6);
-    // More than it names, fewer, and one where it names none, which means every body.
-    for (const ops of [cutWith([a, b], ["A"]), cutWith([], ["A"]), cutWith([a])]) {
+    // More than it names, fewer, none that is a step, one twice, and one where it names none, which means every body.
+    for (const ops of [cutWith([a, b], ["A"]), cutWith([b, a], ["A"]), cutWith([], ["A"]), cutWith([null], ["A"]), cutWith([a, a], ["A", "B"]), cutWith([a])]) {
       expectClose(volumes(ops), [1000, 1000], 1e-6);
-      expect(JSON.stringify(ops.getState().steps)).toMatch(/recorded \d: the file is damaged/);
+      expect(JSON.stringify(ops.getState().steps)).toMatch(/are not those it names \((A|A, B|none)\): the file is damaged/);
       must(ops.amend(cut!, { targets: ["A"] }, meta(ops, "the target again")));
       expectClose(volumes(ops), [1000 - PI * 10, 1000], 1e-6);
     }

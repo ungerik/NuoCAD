@@ -79,7 +79,7 @@ const alongAxis = (v: Vec3): Vec3 => {
 
 /** A direction as the dialog holds it: X, Y or Z along one of these, else itself. */
 function axisOf(v: Vec3): Axis {
-  const n = alongAxis(v), k = n.indexOf(1);
+  const n = alongAxis(v), k = n.every((x) => x === 0 || x === 1) ? n.indexOf(1) : -1;
   return k < 0 ? (n.map((x) => +x.toFixed(12) + 0) as unknown as Vec3) : (["X", "Y", "Z"] as const)[k]!;
 }
 
