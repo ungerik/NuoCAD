@@ -7909,10 +7909,9 @@ export class PilotCadOps implements CadOps {
     const current = this.folded.steps.find((s) => s.stepId === stepId)?.params ?? {};
     const left = (k: string) => (k in sent ? sent[k] : current[k]) ?? undefined;
     if (left("faces") !== undefined || left("body") !== undefined) return sent;
-    // Of a shell that failed too, which made no body.
-    const maker = this.state.steps.find((s) => s.stepId === stepId)?.shelled?.maker ?? this.state.makerOf.get(stepId);
-    const name = maker === undefined ? undefined : [...this.state.bodies].find(([, b]) => b.maker === maker)?.[0];
-    return name === undefined ? sent : { ...sent, body: name };
+    // Of a shell that failed too, which made no body, and of a body a later step used up.
+    const name = this.foldedSteps().find((s) => s.stepId === stepId)?.shelled?.body;
+    return name ? { ...sent, body: name } : sent;
   }
 
   /** The faces an amend of a shell sends as they are looked up: one a rebind of this shell answers is the face that names,

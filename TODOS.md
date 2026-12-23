@@ -956,10 +956,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   since OCCT can leave a whole room solid and report success. On a very large body with very thin walls the points lie
   farther apart, so a room smaller than that could be missed.
 - **OCCT can trap on an offset that has no answer,** and the process then builds nothing more until it is restarted: "One
-  document's WebAssembly trap stops every document" below. `shellWays` leaves out the offsets seen to trap: with no room
-  for a cavity, without intersections where walls meet, and the cavity between blind holes whose walls run together
-  (`crowdedHoles`; it trapped on one plate in four there and never gave a shell). About 1600 random plates, a third of
-  them crowded, then ran without a trap; other shapes may still have one.
+  document's WebAssembly trap stops every document" below, whose decision is the real fix. `shellWays` leaves out the
+  offsets known to trap: with no room for a cavity, without intersections where walls meet, and the cavity between three
+  or more blind holes whose walls run together (`crowdedHoles`; it trapped on one plate in eight there and built one shell
+  in a hundred). About 1600 random plates with holes then ran without a trap. **Still open:** blind or through holes and
+  round bosses packed closer than two walls trapped on about one plate in 180, and mostly build otherwise, so they are not
+  refused. One that traps: 100 × 60 × 14.8 mm, flat holes of 6.6 mm at (65.1, 35.6) 6.3 deep and (55.4, 45.3) 8.4 deep,
+  bosses of 6.6 mm, 4 mm high, at (74.8, 35.6) and (65.1, 45.3), opened at the top with 2.8 mm walls.
 - **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
   existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.
   Countersunk holes take OCCT's offset longer the more there are: four of them 15 s, one half a second.
@@ -1751,6 +1754,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Pros:** The decision shapes the runtime's process model, so it is cheap to make before the MCP server exists.
 - **Cons:** A worker per document costs ~25 MB of WASM each.
 - **Context:** /ship adversarial review 2026-10-19 (Step 11, item 14). The latch is `src/kernel/replicad.ts` `refuseIfTrapped`; `tests/replicad.test.ts` covers it.
+- **Seen since:** `solid.shell` on plates with holes and bosses packed closer than two walls (2026-12-23; "Shell: what the 2026-12-23 port left"
+  has a plate that traps). The failed shell lands nothing, but every open document needs a restart.
 - **Effort:** human M / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
 
 ## P2 — Incremental replay

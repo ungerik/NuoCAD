@@ -660,6 +660,65 @@ describe("a shell's rims as references", () => {
     expectClose(volume(ops), 48000 - Math.PI * (144 - 25) * 12 - (58 * 38 * 19 - Math.PI * 169 * 13 + Math.PI * 16 * 12), 1e-6);
   });
 
+  it("asks which piece of a face cut in two is meant, and stays on it when the cut moves", () => {
+    const { ops, base } = boxed();
+    const slot = (x: number) => ({ origin: [x, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] });
+    const across = must(ops.sketch.create({ plane: slot(10) } as never, meta(ops, "across"))).feature!;
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 10], p1: [30, 20] }, meta(ops, "a slot")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const cut = must(ops.solid.extrude({ distance: 5, operation: "cut", targets: ["Box"] }, meta(ops, "the slot"))).feature!;
+    const tops = roles(ops, cut).filter((r) => r.startsWith(`${base}:top`));
+    expect(tops).toHaveLength(2);
+    expect(refused(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 2 }), "BadParams").what).toMatch(/top of step \S+ is in 2 pieces on Box: name those to open/);
+    // The wider piece, right of the slot, by the name the slot gave it: 25 x 30, and the cavity runs under the slot.
+    const s = must(shell(ops, { faces: [{ step: cut, role: tops.find((r) => r.endsWith("#2"))! }], thickness: 2 })).feature!;
+    expectClose(volume(ops), 24000 - 1500 - (36 * 26 * 6 + 21 * 26 * 12 + 6 * 26 * 10));
+    must(ops.amend(across, { plane: slot(25) } as never, meta(ops, "the slot moved")));
+    expect(stepOf(ops, s).status).toBe("ok");
+    expectClose(volume(ops), 24000 - 1500 - (36 * 26 * 6 + 6 * 26 * 12 + 21 * 26 * 10));
+  });
+
+  it("opens what stands in the place of a boss that is gone, not its twin", () => {
+    const ops = newOps();
+    box(ops, { p0: [-40, -20], p1: [40, 20], distance: 10 });
+    const on = (draw: () => void, params: object) => {
+      must(ops.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "on the plate")));
+      draw();
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      return must(ops.solid.extrude({ distance: 10, targets: ["Box"], ...params } as never, meta(ops, "it"))).feature!;
+    };
+    const bosses = on(() => { must(circle(ops, [-20, 0], 12)()); must(circle(ops, [20, 0], 12)()); }, { operation: "join" });
+    const [one] = roles(ops, bosses).filter((r) => r.endsWith(`${bosses}:top`));
+    on(() => must(circle(ops, [-20, 0], 12)()), { operation: "cut" });
+    on(() => must(ops.sketch.rectangleTwoPoint({ p0: [-30, -10], p1: [-10, 10] }, meta(ops, "a square"))), { operation: "join" });
+    must(shell(ops, { faces: [{ step: bosses, role: one! }], thickness: 2 }));
+    // Not the round one left at x = 20: open at the square one's end, 16 x 16 inside.
+    expectClose(volume(ops), 80 * 40 * 10 + Math.PI * 144 * 10 + 4000 - (76 * 36 * 6 + Math.PI * 100 * 10 + 16 * 16 * 12));
+  });
+
+  it("asks for the face of what stands on walls that then grow outward, instead of turning it over", () => {
+    const { ops, base } = boxed();
+    const s = must(shell(ops, { body: "Box", thickness: 2 })).feature!;
+    const lid = must(ops.sketch.create({ plane: { face: { step: base, role: "top" } } }, meta(ops, "on the top"))).feature!;
+    must(ops.sketch.rectangleTwoPoint({ p0: [2, 3], p1: [8, 9] }, meta(ops, "a lid")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 3, name: "Lid" }, meta(ops, "the lid")));
+    must(ops.amend(s, { direction: "outside" }, meta(ops, "walls outside")));
+    const conflict = ops.getState().conflicts.find((c) => c.ownerStep === lid)!;
+    expect(conflict.reason).toBe("orphan");
+    must(ops.resolve(conflict.conflictKey, { rebind: { step: s, role: "top" } }, meta(ops, "the shell's top")));
+    expectClose(must(ops.inspect.measure({ body: "Lid" })).bodies[0]!.measures.bbox!.min[2], 22);
+  });
+
+  it("closes a shell whose body a later step used up", () => {
+    const { ops, base } = boxed();
+    const s = must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 2 })).feature!;
+    box(ops, { p0: [40, 0], p1: [60, 30], name: "Side" });
+    must(ops.solid.combine({ target: "Side", tools: ["Box"], operation: "join" }, meta(ops, "one body")));
+    must(ops.amend(s, { faces: [] }, meta(ops, "closed")));
+    expectClose(volume(ops, "Side"), 9024 + 12000);
+  });
+
   it("opens a face that is closed over but for a narrow slit", () => {
     const ops = newOps(), base = box(ops, { p0: [0, 0], p1: [20, 20], distance: 20 }).extrude.feature!;
     must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 9.9 }));
