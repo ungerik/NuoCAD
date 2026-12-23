@@ -849,9 +849,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   upstream. **For the owner:** refuse it in all of them, or only warn; both differ from upstream.
 - **Two older faults that basic solids share with an extrude and a revolve** (found in review, 2026-12-23; both on `main`
   before, P2):
-  - **Names numbered by position can swap when a body moves:** two faces, edges or corners of one name straight above one
-    another (a ball slotted through its middle, the poles of a revolved ball) are numbered by X, then Y, then Z, and X and
-    Y differ by rounding alone. A step that refers to one of them (an extrude up to a pole) then goes to the other. A whole
+  - **Names numbered by position can swap when a body moves or changes size:** two faces, edges or corners of one name
+    straight above one another (a ball slotted through its middle, the poles of a revolved ball, the two halves of a
+    cylinder's wall cut across, extruded or basic) are numbered by X, then Y, then Z, and X and Y differ by rounding alone.
+    A step that refers to one of them (an extrude up to a pole, a modelled thread on the upper half) then goes to the
+    other: a cylinder of 20 mm made 23 mm high has its thread at the other end. A whole
     `solid.sphere` is right. A tolerant order would swap the names in designs saved before, so it needs a version in the
     file or a migration (`numberDuplicateRoles`, `src/kernel/replicad.ts`).
   - **A cut on a mirrored component's body can be lost:** the mirrored body waits for every step of the component it
