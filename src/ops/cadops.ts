@@ -5382,7 +5382,7 @@ export class PilotCadOps implements CadOps {
   private keptNames(step: FoldedStep | FoldedRequirement, now: FoldedStep | FoldedRequirement, params: Record<string, unknown>): string[] {
     const namesOf = (v: unknown): string[] => (Array.isArray(v) ? v : [v]).map((x: unknown) => String(x !== null && typeof x === "object" ? (x as { body?: unknown }).body : x));
     return BODY_KEYS.flatMap((k) => {
-      if (!(k in params) || step.params[k] === undefined) return [];
+      if ((params[k] ?? null) === null || step.params[k] === undefined) return [];
       const sent = new Set(namesOf(params[k])), called = namesOf(now.params[k]);
       return namesOf(step.params[k]).flatMap((n, i) =>
         sent.has(n) && called[i] !== n && this.bodyMaker(n) !== undefined

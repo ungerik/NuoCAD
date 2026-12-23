@@ -847,6 +847,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   word, as upstream: a box that joins a plate to the first of two pins removes both. Every command that joins does so
   (an extrude, a revolve, a pipe and the rest: `applyTool`, `src/ops/replay.ts`). `solid.combine` refuses it, here and
   upstream. **For the owner:** refuse it in all of them, or only warn; both differ from upstream.
+- **Two older faults that basic solids share with an extrude and a revolve** (found in review, 2026-12-23; both on `main`
+  before, P2):
+  - **Names numbered by position can swap when a body moves:** two faces, edges or corners of one name straight above one
+    another (a ball slotted through its middle, the poles of a revolved ball) are numbered by X, then Y, then Z, and X and
+    Y differ by rounding alone. A step that refers to one of them (an extrude up to a pole) then goes to the other. A whole
+    `solid.sphere` is right. A tolerant order would swap the names in designs saved before, so it needs a version in the
+    file or a migration (`numberDuplicateRoles`, `src/kernel/replicad.ts`).
+  - **A cut on a mirrored component's body can be lost:** the mirrored body waits for every step of the component it
+    mirrors, so a step added there later puts it after the cut in the replay. A cut that names it fails; one that cuts
+    every body passes it over without a word (`bodyStepsBefore`, which cannot simply list `component.mirror.body`: a cut in
+    the source would wait for itself, `src/ops/replay.ts`).
 - **Differences to know:** a size that defines a parameter (`h = 20`) places the box by the parameter, where upstream
   places it by the value and the box leaves the face when `h` changes (owner, 2026-12-23);
   a radius and a diameter together, or a corner and a centre, are refused, where upstream takes

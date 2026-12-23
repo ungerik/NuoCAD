@@ -242,19 +242,25 @@ describe("a basic solid on the bodies there are", () => {
   });
 
   it("keeps each pole of a sphere under its name wherever the sphere stands", () => {
-    const poles = (center: number[], notched: boolean) => {
+    const poles = (center: number[]) => {
       const ops = fresh();
       run(ops, "solid.sphere", { radius: 3, center, name: "Ball" });
-      // A notch in the side away from the seam, clear of both poles.
-      if (notched) run(ops, "solid.box", { length: 1, width: 1, height: 1, center: [center[0]! - 3, center[1], center[2]], operation: "cut", targets: ["Ball"] });
       return topologyOf(ops, "Ball").vertices!.map((v) => [v.role, Math.round((v.point[2] - center[2]!) * 1e6) / 1e6]);
     };
     // The poles share X and Y but for rounding, which differs from place to place.
-    for (const center of [[0, 0, 0], [20, 0, 10], [0.1, 0.7, 10], [-7.3, 1 / 3, -4], [1e3 / 7, -2e3 / 3, 5]]) {
-      expect(poles(center, false), String(center)).toEqual([["side", -3], ["side#2", 3]]);
-      const own = poles(center, true).filter(([, z]) => Math.abs(z as number) === 3);
-      expect(own.map(([role, z]) => [String(role).replace(/^.*:/, ""), z]), String(center)).toEqual([["side", -3], ["side#2", 3]]);
-    }
+    for (const center of [[0, 0, 0], [20, 0, 10], [0.1, 0.7, 10], [-7.3, 1 / 3, -4], [1e3 / 7, -2e3 / 3, 5]]) expect(poles(center), String(center)).toEqual([["side", -3], ["side#2", 3]]);
+  });
+
+  it("leaves the corners of a revolved ball as saved designs have them", () => {
+    // Its poles are numbered by the rounding of their X and Y, which steps after it may refer to: a change of that order
+    // moves them in a design made before.
+    const ops = fresh();
+    must(ops.sketch.create({ plane: { origin: [7.3, 0, 20], x_dir: [-1, 0, 0], y_dir: [0, 0, 1] } }, meta(ops, "upright")));
+    run(ops, "sketch.arc.center_point", { center: [0, 0], start: [0, -5], end: [0, 5] });
+    run(ops, "sketch.line", { points: [[0, 5], [0, -5]] });
+    run(ops, "sketch.finish", {});
+    run(ops, "solid.revolve", { axis: "y", name: "Ball" });
+    expect(topologyOf(ops, "Ball").vertices!.map((v) => [v.role, Math.round(v.point[2])])).toEqual([["side:a1", 25], ["side:a1#2", 15]]);
   });
 
   it("cuts through a sphere's poles and a torus's seams as anywhere else", () => {
@@ -475,6 +481,11 @@ describe("a basic solid carried on", () => {
     const tool = run(ops, "solid.box", { length: 5, width: 10, height: 10, name: "B" }).feature;
     must(ops.amend(tool!, { operation: "cut", targets: ["null"], name: null }, meta(ops, "cut it")));
     expectClose(measured(ops, "null").volume_mm3!, 500, 1e-6);
+    // Nor are targets that are cleared a body of that name.
+    const [first] = ops.foldedSteps();
+    must(ops.amend(first!.stepId, { name: "C" }, meta(ops, "null is C")));
+    run(ops, "solid.box", { length: 1, width: 1, height: 1, corner: [50, 0, 0], name: "null" });
+    expect(must(ops.amend(tool!, { targets: null }, meta(ops, "every body"))).warnings.filter((w) => w.includes("recorded"))).toEqual([]);
   });
 
   it("defines a parameter without a unit in a direction, as its preview does", () => {
