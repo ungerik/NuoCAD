@@ -6998,7 +6998,7 @@ function piecesWarning(name: string, pieces: number): string {
 function freshName(ctx: Ctx, folded: Folded): string {
   // A join that landed while the design had bodies records no name; when they go, it makes a body here. Its name must
   // not take one a later extrude on the path holds, or that extrude would fail on a name it was given.
-  const held = new Set(folded.steps.filter((s) => BODY_MAKERS.has(s.command) && !folded.retracted.has(s.stepId) && typeof s.params["name"] === "string" && extrudeMayName(s.params)).map((s) => s.params["name"] as string));
+  const held = new Set(folded.steps.filter((s) => namesBody(s.command) && !folded.retracted.has(s.stepId) && typeof s.params["name"] === "string" && extrudeMayName(s.params)).map((s) => s.params["name"] as string));
   for (let n = ctx.bodyOfStep.size + 1; ; n++) if (!ctx.bodies.has(`Body${n}`) && !ctx.consumed.has(`Body${n}`) && !held.has(`Body${n}`)) return `Body${n}`;
 }
 
@@ -7256,6 +7256,11 @@ function qualifiedTopology(ctx: Ctx, maker: string, t: Topology): Topology {
  *  bodyMotion.ts copiesBody; one that changes its bodies in place has no `name`). */
 export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh", "solid.revolve", "solid.loft", "surface.revolve", "surface.sweep", "surface.loft", "surface.stitch", "surface.unstitch", "surface.offset", "surface.patch", "surface.untrim", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "solid.move", "solid.mirror"]);
 
+/** Whether a step of `command` gives a body its `name`: BODY_MAKERS and a mirrored component's bodies. Those wait for the
+ *  steps of the component they mirror, wherever those stand, so they are not among the steps a boolean waits for. */
+export function namesBody(command: string): boolean {
+  return BODY_MAKERS.has(command) || command === "component.mirror.body";
+}
 
 /** The step whose body a thicken reads, as its entry recorded it when it landed (cadops thickenDecision), or null for an
  *  entry that records none. */
@@ -7644,6 +7649,12 @@ export function targetsDamaged(step: Pick<FoldedStep, "command" | "params" | "de
   if (made === undefined) return isPrimitive(step.command) && Array.isArray(names) && names.length > 0;
   if (!Array.isArray(made) || made.some((m) => typeof m !== "string")) return true;
   return Array.isArray(names) && names.length ? made.length !== names.length : isPrimitive(step.command);
+}
+
+/** The steps that made the target bodies `step` names, as it recorded them; undefined where it recorded none, or a damaged
+ *  file records others than it names (the names are read afresh then). */
+export function recordedTargets(step: Pick<FoldedStep, "command" | "params" | "decided">): unknown {
+  return targetsDamaged(step) ? undefined : step.decided?.["targets"];
 }
 
 /** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */

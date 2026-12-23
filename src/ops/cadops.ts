@@ -45,7 +45,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, resolvedStep, surfaceToolMakers, targetsDamaged } from "./replay.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, resolvedStep, surfaceToolMakers, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
 import { isPrimitive, movedPrimitive, primitiveAmend, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, movedCoil, type CoilParams } from "./coil.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
@@ -4308,7 +4308,8 @@ export class PilotCadOps implements CadOps {
         for (const [name, b] of this.state.bodies) {
           if (b.component !== occ.component) continue;
           let mirrored = `${name} (mirror)`;
-          for (let k = 2; this.state.bodies.has(mirrored); k++) mirrored = `${name} (mirror ${k})`;
+          const taken = this.namesHeld();
+          for (let k = 2; taken.has(mirrored); k++) mirrored = `${name} (mirror ${k})`;
           last = this.appendOp("component.mirror.body", { source: b.maker, axis, name: mirrored }, next(`${meta.intent} (${name})`), this.mintStep(), undefined, comp);
           if (!last.ok) return last;
         }
@@ -4340,7 +4341,7 @@ export class PilotCadOps implements CadOps {
     if (bad) return fail(bad);
     if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
     if (![...this.state.bodies.values()].some((b) => b.maker === params["source"])) return fail(occurrenceRefused(id, "/source", `no body made by step ${String(params["source"])}`, params["source"]));
-    if (this.state.bodies.has(String(params["name"]).trim())) return fail(occurrenceRefused(id, "/name", `a body named ${String(params["name"])} exists already`, params["name"]));
+    if (this.namesHeld().has(String(params["name"]).trim())) return fail(occurrenceRefused(id, "/name", `a body named ${String(params["name"])} exists already`, params["name"]));
     return this.appendOp(id, { ...params, name: String(params["name"]).trim() }, meta);
   }
 
@@ -5360,7 +5361,7 @@ export class PilotCadOps implements CadOps {
     const readAt = command === "surface.thicken" ? "bodies" : command === "mesh.convert" ? "body" : null;
     const params: Record<string, unknown> = { ...step.params };
     for (const k of BODY_KEYS) {
-      const v = params[k], makers = (step.decided as Record<string, unknown> | undefined)?.[k];
+      const v = params[k], makers = k === "targets" && "command" in step ? recordedTargets(step) : (step.decided as Record<string, unknown> | undefined)?.[k];
       const now = (m: unknown, name: string) => this.bodyNameNow(k === readAt ? this.readMaker(step, m) : m, name);
       if (typeof v === "string") params[k] = now(makers, v);
       else if (Array.isArray(v)) params[k] = v.map((n: unknown, i) => (typeof n === "string" ? now(Array.isArray(makers) ? makers[i] : undefined, n) : n));
@@ -5920,7 +5921,7 @@ export class PilotCadOps implements CadOps {
         // The bodies it removes, moves or mirrors, by the makers it recorded: a body renamed since it landed shows its name now.
         bodyNames = { bodies: s.params["bodies"].map((b, i) => nameOf(Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"][i] : undefined, b)) };
       } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || PRIMITIVES.has(s.command) || s.command === "solid.revolve" || s.command === "solid.loft" || s.command === "surface.thicken") && Array.isArray(s.params["targets"])) {
-        const targets = s.params["targets"].map((t, i) => nameOf(Array.isArray(s.decided?.["targets"]) ? s.decided["targets"][i] : undefined, t));
+        const targets = s.params["targets"].map((t, i) => nameOf((recordedTargets(s) as unknown[] | undefined)?.[i], t));
         // An edit may have named one body by its old and its new name.
         bodyNames = { targets: [...new Set(targets)] };
       }
@@ -8707,11 +8708,11 @@ export class PilotCadOps implements CadOps {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       if (params["name"] === null && (merged["operation"] ?? "new") === "new") return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
-        const kept = keptMakers(current["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(current["targets"], recordedTargets(step));
         const refused = this.targetsError("amend", "/targets", merged["targets"], kept) ?? this.madeAfterError(stepId, "/targets", merged["targets"], kept);
         if (refused) return refused;
       }
-      if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
+      if (typeof params["name"] === "string" && params["name"] !== current["name"] && this.namesHeld(stepId).has(params["name"])) {
         return badParams("amend", "/name", "a name no other body uses", params["name"]);
       }
     }
@@ -8744,11 +8745,11 @@ export class PilotCadOps implements CadOps {
       }
       if (params["name"] === null && (merged["operation"] ?? "new") === "new") return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
-        const kept = keptMakers(current["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(current["targets"], recordedTargets(step));
         const refused = this.targetsError("amend", "/targets", merged["targets"], kept) ?? this.madeAfterError(stepId, "/targets", merged["targets"], kept);
         if (refused) return refused;
       }
-      if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
+      if (typeof params["name"] === "string" && params["name"] !== current["name"] && this.namesHeld(stepId).has(params["name"])) {
         return badParams("amend", "/name", "a name no other body uses", params["name"]);
       }
     }
@@ -8768,7 +8769,7 @@ export class PilotCadOps implements CadOps {
         const picks = this.profilePicksError("amend", String(merged["sketch"]), merged["profiles"]);
         if (picks) return picks;
       }
-      const keptTargets = keptMakers(current["targets"], step.decided?.["targets"]);
+      const keptTargets = keptMakers(current["targets"], recordedTargets(step));
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
         const refused = this.targetsError("amend", "/targets", merged["targets"], keptTargets) ?? this.madeAfterError(stepId, "/targets", merged["targets"], keptTargets);
         if (refused) return refused;
@@ -8798,7 +8799,7 @@ export class PilotCadOps implements CadOps {
           if (ptErr) return ptErr;
         }
       }
-      const keptTargets = keptMakers(current["targets"], step.decided?.["targets"]);
+      const keptTargets = keptMakers(current["targets"], recordedTargets(step));
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
         const refused = this.targetsError("amend", "/targets", merged["targets"], keptTargets) ?? this.madeAfterError(stepId, "/targets", merged["targets"], keptTargets);
         if (refused) return refused;
@@ -8844,17 +8845,17 @@ export class PilotCadOps implements CadOps {
       if (params["name"] === null && (merged["operation"] ?? "new") === "new") return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
         const step = this.folded.steps.find((s) => s.stepId === stepId)!;
-        const kept = keptMakers(current["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(current["targets"], recordedTargets(step));
         const refused = this.targetsError("amend", "/targets", merged["targets"], kept) ?? this.madeAfterError(stepId, "/targets", merged["targets"], kept);
         if (refused) return refused;
       }
-      if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
+      if (typeof params["name"] === "string" && params["name"] !== current["name"] && this.namesHeld(stepId).has(params["name"])) {
         return badParams("amend", "/name", "a name no other body uses", params["name"]);
       }
     }
     // An import's body takes a name no other body holds, as every body maker's amend does: two bodies of one name would
     // leave one of them out of the design.
-    if (IMPORT_COMMANDS.has(command) && "name" in params && params["name"] !== current["name"] && this.importNamesHeld(stepId).has(String(params["name"]))) {
+    if (IMPORT_COMMANDS.has(command) && typeof params["name"] === "string" && params["name"] !== current["name"] && this.importNamesHeld(stepId).has(params["name"])) {
       return badParams("amend", "/name", "a name no other body uses", params["name"]);
     }
     if (SURFACE_TOOLS.has(command) || command === "solid.thread") {
@@ -9051,7 +9052,7 @@ export class PilotCadOps implements CadOps {
   private bodyMaker(name: string): string | undefined {
     const made = this.state.bodies.get(name)?.maker;
     if (made) return made;
-    return this.folded.steps.find((s) => BODY_MAKERS.has(s.command) && s.params["name"] === name && extrudeMayName(s.params) && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId))?.stepId;
+    return this.folded.steps.find((s) => namesBody(s.command) && s.params["name"] === name && extrudeMayName(s.params) && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId))?.stepId;
   }
 
   /** A body a new step may name: one of the design. An amend may also name one a step on the path consumed (the amended
@@ -9546,7 +9547,7 @@ export class PilotCadOps implements CadOps {
     const retractedByRes = new Set(this.state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
     for (const [name, b] of this.state.bodies) if (b.step !== exceptStep) held.add(name);
     for (const s of this.folded.steps) {
-      if (!BODY_MAKERS.has(s.command) || s.stepId === exceptStep || this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || retractedByRes.has(s.stepId)) continue;
+      if (!namesBody(s.command) || s.stepId === exceptStep || this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || retractedByRes.has(s.stepId)) continue;
       if (typeof s.params["name"] === "string" && extrudeMayName(s.params)) held.add(s.params["name"]);
     }
     return held;

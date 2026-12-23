@@ -209,6 +209,32 @@ describe("an amend that gives a body name another body has taken", () => {
     }
   });
 
+  it("keeps the name of a mirrored component's body that a step used up, in a copy, a new body and a second mirror", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = run(ops, "component.create", { name: "Part" }).component!;
+    cube(ops, "B", 5);
+    run(ops, "component.activate", { component: "root" });
+    const mirror = () => must(ops.component.mirror({ components: ["Part:1"], plane: "YZ", as: "opposite_hand" }, meta(ops, "the other hand"))).placements![0]!.component;
+    const hand = mirror();
+    run(ops, "component.activate", { component: hand });
+    cube(ops, "A", -20);
+    const step = must(ops.solid.combine({ target: "A", tools: ["B (mirror)"], operation: "cut" }, meta(ops, "the notch"))).feature;
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "component.paste_new", { component: hand });
+    const copied = ops.foldedSteps().filter((s) => s.command === "solid.combine").find((s) => s.stepId !== step)!;
+    expect(copied.bodyNames).toEqual({ target: "A (2)", tools: ["B (mirror) (2)"] });
+    expect(refused(ops.execute("solid.sphere", { radius: 1, name: "B (mirror)" }, meta(ops, "a ball")), "BadParams").what).toMatch(/no other body uses/);
+    mirror();
+    expect(Object.keys(bodies(ops))).toContain("B (mirror 2)");
+    // Every tool can stand beside its target again.
+    for (const s of [copied.stepId, step]) must(ops.amend(s, { keep_tools: true }, meta(ops, "keep the tool")));
+    for (const o of [ops, reopened(ops)]) {
+      expect(Object.keys(bodies(o)).sort()).toEqual(["A", "A (2)", "B", "B (mirror 2)", "B (mirror)", "B (mirror) (2)"]);
+      expect(o.getState().steps.filter((s) => s.status !== "ok" && s.status !== "retracted")).toEqual([]);
+    }
+    expect(part).not.toBe(hand);
+  });
+
   it("a requirement takes the body that has the name of one deleted with its component", () => {
     const ops = new PilotCadOps(kernel, solver);
     cube(ops, "D", 60);

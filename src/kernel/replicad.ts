@@ -4100,14 +4100,8 @@ function insidePoint(f: ReplicadFace): Vec3 {
 /** The distinct corner points of a shape: its edges' ends. */
 function cornersOf(shape: Shape3D): Vec3[] {
   const out: Vec3[] = [];
-  const edges = shape.edges;
-  try {
-    for (const e of edges) {
-      for (const p of [tuple(e.startPoint), tuple(e.endPoint)]) if (!out.some((q) => dist(p, q) < EPS)) out.push(p);
-    }
-  } finally {
-    free(...edges);
-  }
+  const ends = readAndFree(shape.edges, (edges) => edges.flatMap((e) => [tuple(e.startPoint), tuple(e.endPoint)]));
+  for (const p of ends) if (!out.some((q) => dist(p, q) < EPS)) out.push(p);
   return out;
 }
 

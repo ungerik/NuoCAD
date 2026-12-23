@@ -49,6 +49,8 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
 - **Fixed, Paste New gave a copy the name of a used-up body:** a body that a combine used up or a step removed keeps its
   name, but the copy of it got the same one. Bringing the original back then left two bodies of one name. The copy is
   now called `B (2)`, as beside any other body.
+  A used-up body of a mirrored component keeps its name in the same way.
+- **Fixed, a body named `null`** kept any other body from becoming a cut in its dialog.
 - **BenchCAD:** the battery holder and the table are built a second time from basic solids and measure the same against
   BenchCAD's files, before and after their edits.
 - **A demo**, Basic solids: a drawer knob.

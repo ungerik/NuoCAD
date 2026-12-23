@@ -439,9 +439,20 @@ describe("a basic solid carried on", () => {
     for (const ops of [cutWith([a, b], ["A"]), cutWith([b, a], ["A"]), cutWith([], ["A"]), cutWith([null], ["A"]), cutWith(a, ["A"]), cutWith(undefined, ["A"]), cutWith([a])]) {
       expectClose(volumes(ops), [1000, 1000], 1e-6);
       expect(JSON.stringify(ops.getState().steps)).toMatch(/are not those it names \((A|none)\): the file is damaged/);
-      must(ops.amend(cut!, { targets: ["A"] }, meta(ops, "the target again")));
+      // The dialog shows what the step names, not the bodies the damaged record says.
+      const shown = ops.foldedSteps().find((s) => s.stepId === cut)!;
+      expect(shown.bodyNames?.targets).toEqual(shown.params["targets"]);
+      expect(must(ops.amend(cut!, { targets: ["A"] }, meta(ops, "the target again"))).warnings).toEqual([]);
       expectClose(volumes(ops), [1000 - PI * 10, 1000], 1e-6);
     }
+  });
+
+  it("turns a box called null into a cut: the name it gives up is no text", () => {
+    const ops = fresh();
+    run(ops, "solid.box", { length: 10, width: 10, height: 10, name: "null" });
+    const tool = run(ops, "solid.box", { length: 5, width: 10, height: 10, name: "B" }).feature;
+    must(ops.amend(tool!, { operation: "cut", targets: ["null"], name: null }, meta(ops, "cut it")));
+    expectClose(measured(ops, "null").volume_mm3!, 500, 1e-6);
   });
 
   it("defines a parameter without a unit in a direction, as its preview does", () => {

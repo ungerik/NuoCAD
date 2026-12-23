@@ -172,6 +172,27 @@ describe("a WebAssembly trap", () => {
       refusesEverything(k);
     }
   });
+  it("while a basic solid's corners are named: nothing is freed, and no failure to free hides it", async () => {
+    const k = await fresh();
+    let owner = Edge.prototype as object;
+    while (!Object.getOwnPropertyDescriptor(owner, "startPoint")) owner = Object.getPrototypeOf(owner) as object;
+    const real = Object.getOwnPropertyDescriptor(owner, "startPoint")!;
+    let trapped = false;
+    // The corners' read alone: the edges' ends were read before it.
+    Object.defineProperty(owner, "startPoint", { ...real, get(this: Edge) {
+      if (!new Error().stack!.includes("cornersOf")) return real.get!.call(this) as unknown;
+      trapped = true;
+      throw trap();
+    } });
+    const freed = vi.spyOn(Edge.prototype, "delete").mockImplementation(() => { if (trapped) throw new Error("cannot free"); });
+    try {
+      expect(failure(() => k.primitive({ kind: "box", size: [1, 2, 3] }, XY)).detail).toContain("signature");
+      expect(trapped).toBe(true);
+    } finally {
+      Object.defineProperty(owner, "startPoint", real), freed.mockRestore();
+    }
+    refusesEverything(k);
+  });
   it("leaves the shared kernel alone", () => {
     expect(kernel.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" }).topology.faces).toHaveLength(6);
   });
