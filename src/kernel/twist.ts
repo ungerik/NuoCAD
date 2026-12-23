@@ -380,11 +380,23 @@ function hull(points: readonly Vec2[]): Vec2[] {
   return [...half(p), ...half([...p].reverse())];
 }
 
-/** The section as the search for a crossing sees it at one place: the corners of its hull, how fast each moves, its normal. */
+/** The section as the search for a crossing sees it at one place, each part worked out when it is first asked for: the
+ *  corners of its hull, which way each moves, and the corners of a coarse outline round it. */
 interface Slice {
-  readonly at: readonly Vec3[];
-  readonly speed: readonly Vec3[];
   readonly normal: Vec3;
+  readonly at: () => readonly Vec3[];
+  readonly speed: () => readonly Vec3[];
+  readonly round: readonly Vec3[];
+}
+
+/** The corners of a polygon of at most 16 sides round a hull, at most a fiftieth wider than it. */
+function roundHull(points: readonly Vec2[]): Vec2[] {
+  const n = 16, reach = Array.from({ length: n }, (_, i) => { const a = (i * TAU) / n, c = Math.cos(a), s = Math.sin(a); return Math.max(...points.map((p) => p[0] * c + p[1] * s)); });
+  return reach.map((h, i) => {
+    // Where the sides at the angles a and a + 2π/n meet.
+    const a = (i * TAU) / n, k = (reach[(i + 1) % n]! - h * Math.cos(TAU / n)) / Math.sin(TAU / n);
+    return [h * Math.cos(a) - k * Math.sin(a), h * Math.sin(a) + k * Math.cos(a)];
+  });
 }
 
 /**
@@ -396,7 +408,8 @@ interface Slice {
 export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): string | null {
   // Fewer points along the curves, but always where each starts: the outline's sharp corners reach furthest.
   const outline = sectionCurves(outer).map((c) => sectionPolygon([c])), step = Math.max(1, Math.floor(outline.reduce((n, c) => n + c.length, 0) / 256));
-  const corners = hull(outline.flatMap((c) => c.filter((_, i) => i % step === 0))).map((p) => toStart(m, frame, p));
+  const around = hull(outline.flatMap((c) => c.filter((_, i) => i % step === 0)));
+  const [corners, coarse] = [around, roundHull(around)].map((ps) => ps.map((p) => toStart(m, frame, p))) as [Vec3[], Vec3[]];
   const normal = sectionNormal(m, frame);
   for (const s of m.pieces.flatMap((x) => x.states)) {
     const n = normalAt(s, normal), slow = 1e-9 * len3(s.p[1]);
@@ -412,13 +425,24 @@ export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): 
     const value = (of: (s: State) => VecJet) => quinticAt(of(a), of(b), h, u);
     const rate = (of: (s: State) => VecJet) => { const e = 1e-4, lo = Math.max(0, u - e), hi = Math.min(1, u + e); return scale(sub(quinticAt(of(a), of(b), h, hi), quinticAt(of(a), of(b), h, lo)), 1 / ((hi - lo) * h)); };
     const p = (s: State) => s.p, e = [(s: State) => s.e[0], (s: State) => s.e[1], (s: State) => s.e[2]] as const;
-    const P = value(p), E = e.map(value) as [Vec3, Vec3, Vec3], dP = rate(p), dE = e.map(rate) as [Vec3, Vec3, Vec3];
-    const made = { at: corners.map((c) => add(P, combine(...E, c))), speed: corners.map((c) => unit(add(dP, combine(...dE, c)))), normal: unit(combine(...E, normal)) };
+    const P = value(p), E = e.map(value) as [Vec3, Vec3, Vec3];
+    let at: Vec3[] | null = null, speed: Vec3[] | null = null;
+    const made: Slice = {
+      normal: unit(combine(...E, normal)),
+      at: () => (at ??= corners.map((c) => add(P, combine(...E, c)))),
+      speed: () => {
+        if (speed) return speed;
+        const dP = rate(p), dE = e.map(rate) as [Vec3, Vec3, Vec3];
+        return (speed = corners.map((c) => unit(add(dP, combine(...dE, c)))));
+      },
+      round: coarse.map((c) => add(P, combine(...E, c))),
+    };
     known.set(w, made);
     return made;
   };
   const inside = (a: number, b: number): Slice[] => {
-    const n = Math.max(4, Math.min(32, Math.ceil((b - a) * 8)));
+    // Eight a piece of the path, however many there are: one left out could hold a whole bend.
+    const n = Math.max(4, Math.ceil((b - a) * 8));
     return Array.from({ length: n + 1 }, (_, i) => slice(i === n ? b : a + ((b - a) * i) / n));
   };
   /** Whether every section from `a` to `b` lies ahead of those before it. */
@@ -426,21 +450,27 @@ export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): 
     const all = inside(a, b), mid = slice((a + b) / 2).normal;
     const tilt = Math.max(...all.map((s) => Math.acos(Math.min(1, dot(s.normal, mid)))));
     if (!(tilt < Math.PI / 3)) return false;
-    const lean = Math.min(...all.flatMap((s) => s.speed.map((v) => dot(v, mid))));
+    const lean = Math.min(...all.flatMap((s) => s.speed().map((v) => dot(v, mid))));
     // A little more than the tilt seen, for the sections between those looked at.
     return lean > Math.sin(1.5 * tilt) + 1e-12;
   };
-  /** How far the sections from `a` to `b` are from the middle one, at the most. */
+  const spreads = new Map<string, number>();
+  /** How far the sections from `a` to `b` are from the middle one, at the most: by the coarse outline, since no point of a
+   *  section moves further than the furthest corner of an outline round it. */
   const spread = (a: number, b: number): number => {
-    const mid = slice((a + b) / 2);
-    return 1.1 * Math.max(...inside(a, b).flatMap((s) => s.at.map((q, i) => len3(sub(q, mid.at[i]!)))));
+    const key = `${a},${b}`, seen = spreads.get(key);
+    if (seen !== undefined) return seen;
+    const mid = slice((a + b) / 2).round;
+    const most = 1.1 * Math.max(...inside(a, b).flatMap((s) => s.round.map((q, i) => len3(sub(q, mid[i]!)))));
+    spreads.set(key, most);
+    return most;
   };
   let pairs = 0;
   const meet = "the sweep crosses itself: two stretches of it run into or touch each other; use a smaller profile, less twist or a path that keeps clear of itself";
   const pair = (a: number, b: number, c: number, d: number): boolean => {
     if (ahead(a, d) || (m.closed && ahead(c, total + b))) return true;
     const near = spread(a, b), far = spread(c, d);
-    if (apart(slice((a + b) / 2).at, slice((c + d) / 2).at, near + far)) return true;
+    if (apart(slice((a + b) / 2).at(), slice((c + d) / 2).at(), near + far)) return true;
     if (near + far < CLEAR_MM || ++pairs > MAX_PAIRS) return false;
     if (near >= far) { const x = (a + b) / 2; return pair(a, x, c, d) && pair(x, b, c, d); }
     const x = (c + d) / 2;
@@ -452,7 +482,8 @@ export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): 
     const x = (a + b) / 2;
     return alone(a, x) && alone(x, b) && pair(a, x, x, b);
   };
-  return alone(0, total) ? null : meet;
+  if (alone(0, total)) return null;
+  return pairs > MAX_PAIRS ? "the sweep passes so close to itself that the kernel cannot tell in reasonable time whether it touches; use a smaller profile or a path that keeps further from itself" : meet;
 }
 
 /** Whether the hulls of two sets of points are more than `gap` apart (Gilbert's distance algorithm; false when it does not

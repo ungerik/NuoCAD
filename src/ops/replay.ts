@@ -4885,7 +4885,7 @@ export class Replayer {
    * path passes through the body where it is, and a closed path of one plane starts where the profile crosses it
    * (from_profile_on_closed_path). `orientation`: perpendicular (default), parallel, or a direction [x, y, z]. `twist`:
    * degrees the profile turns about the path over its length. Faces as an extrude's: `start`, `end` and `side:<curve>`,
-   * the same with a twist as without.
+   * the same with a twist as without, but for a wall for each piece of the path where the plain sweep has one over several.
    */
   private sweep(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;

@@ -32757,7 +32757,7 @@
         "path_sketch + path (curve ids of path_sketch, planar curves and 3D wires alike, or {sketch, curve} for a curve of another sketch; a bare string is one curve), chained end to end from the end nearest the first profile's centroid as upstream path_points / path_segments_at",
         "a closed path of one sketch's planar curves starts where the profile's plane crosses it (upstream from_profile_on_closed_path)",
         "orientation: perpendicular (default) | parallel (any case) | a direction [x, y, z], {x, y, z} or {direction: [x, y, z]}",
-        "twist: degrees within four turns (1440) either way, or an expression over the design's parameters (`turn * 2`): the profile turns about the path evenly over its length, right-handed about the way the path leaves the profile, before the orientation's own turn; the faces keep the names they have without it; an amend with null takes it off",
+        "twist: degrees within four turns (1440) either way, or an expression over the design's parameters (`turn * 2`): the profile turns about the path evenly over its length, right-handed about the way the path leaves the profile, before the orientation's own turn; the faces keep the names they have without it, except that a flat side which runs over several path curves as one face becomes one face for each (side:l1, side:l1#2); an amend with null takes it off",
         "operation: new|join|cut|intersect, targets, name (as solid.extrude)",
         "a Break or Trim of a path curve after the sweep: the sweep follows every piece"
       ],

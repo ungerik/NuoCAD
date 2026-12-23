@@ -673,8 +673,9 @@ export interface GeometryKernel {
    *  the caps of an open path; a closed path has none. A sweep that crosses itself, or sweeps no volume, is a
    *  KernelFailure, never an invalid body. `twist` (degrees, within 1440 either way): the section turns that much about
    *  the path over its length, evenly along it, right-handed about the way the path leaves the section; the walls are then
-   *  the exact surfaces of the motion to 1e-6 mm, with the roles they have without the twist. Refused along a path with
-   *  corners (but for orientation parallel), and where the twisted sweep would cross itself or, round a closed path, not
+   *  the exact surfaces of the motion to 1e-6 mm, with the roles they have without the twist (one for each piece of the
+   *  path, also where the plain sweep has one flat wall over several). Refused along a path with corners (but for
+   *  orientation parallel), and where the twisted sweep would cross itself or, round a closed path, not
    *  come back to its first section. */
   sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number): { body: Body; topology: Topology };
   /** A closed section on `frame` carried by a screw motion into a solid (upstream sweep_helix): it turns `turns` times

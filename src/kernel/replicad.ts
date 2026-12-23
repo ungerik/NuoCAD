@@ -41,7 +41,7 @@ import {
 import { applyPoint, determinant, IDENTITY_MAT, MAX_PLACEMENT_DEPTH } from "../geom/placement.js";
 import { homogeneous, homogeneousAt } from "./bezier.js";
 import { screwCheck, screwFrame, screwPoint, screwWalls, sectionCurves, sectionPolygon, toScrew, type SectionCurve } from "./helix.js";
-import { booleanMismatch, type Triangles } from "./booleanCheck.js";
+import { booleanMismatch, thickness, type Triangles } from "./booleanCheck.js";
 import { atPathStart, MAX_TWIST_DEG, sectionReach, turnsOntoItself, twistCrosses, twistedLoop, twistMotion, type TwistMotion } from "./twist.js";
 import { pieceEnd, pieceLength, pieceNumbers, pieceStart, pieceTangent } from "./spacePath.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
@@ -489,11 +489,13 @@ function plausibleBoolean(kind: "fuse" | "cut" | "common", args: readonly Shape3
   return v >= least - off && v <= most + off;
 }
 
-/** How far the triangles mismatchOf compares lie off the bodies, as a share of the smaller body's size. */
-const CHECK_DEFLECTION = 1e-3;
+/** How far the triangles mismatchOf compares lie off the bodies at most: as a share of the smaller body's size, and of the
+ *  thinnest one's volume by area (a bar's is a quarter of its width), which its length does not change. */
+const CHECK_DEFLECTION = 1e-3, CHECK_THICKNESS = 0.02;
 
 /** The most of the bodies a right result can seem to have wrong (mismatchOf). Measured 2026-12-23 over 270 booleans of
- *  twisted prisms, their overlaps known from their slices: at most 0.0015 for the right ones, at least 0.03 for the wrong. */
+ *  twisted prisms, their overlaps known from their slices: at most 0.0015 for the right ones, at least 0.03 for the wrong;
+ *  48 more, 10 to 400 mm long, with the triangles as fine as they are now: at most 0.001, all of them right. */
 const MOST_MISMATCH = 0.01;
 const LOST_AT_HELIX = "the kernel lost part of a body at the helical or twisted faces; make one of the bodies a little larger or smaller, or move it a little sideways";
 
@@ -501,8 +503,8 @@ const LOST_AT_HELIX = "the kernel lost part of a body at the helical or twisted 
  *  triangles left on the bodies themselves would show in their boxes and pictures. */
 function mismatchOf(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D): number {
   const size = (s: Shape3D) => { const [min, max] = s.boundingBox.bounds; return Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]); };
-  const o = getOC() as unknown as OcTransform, tolerance = CHECK_DEFLECTION * Math.min(...[...args, ...tools].map(size));
-  const triangles = (s: Shape3D): Triangles => {
+  const o = getOC() as unknown as OcTransform;
+  const triangles = (s: Shape3D, tolerance: number): Triangles => {
     if (solidCount(s.wrapped) === 0) return { points: [], corners: [] };
     const still = new o.gp_Trsf(), op = new o.BRepBuilderAPI_Transform(s.wrapped, still, true, false);
     const copy = cast(op.Shape() as never) as unknown as Shape3D;
@@ -514,7 +516,12 @@ function mismatchOf(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], t
       op.delete(), still.delete();
     }
   };
-  return booleanMismatch(kind, args.map(triangles), tools.map(triangles), triangles(made), 10 * tolerance);
+  const bodies = [...args, ...tools], coarse = CHECK_DEFLECTION * Math.min(...bodies.map(size));
+  let seen = bodies.map((s) => triangles(s, coarse));
+  const tolerance = Math.min(coarse, CHECK_THICKNESS * Math.min(...seen.map(thickness)));
+  if (!(tolerance > 0)) return 1;
+  if (tolerance < coarse) seen = bodies.map((s) => triangles(s, tolerance));
+  return booleanMismatch(kind, seen.slice(0, args.length), seen.slice(args.length), triangles(made, tolerance), 10 * tolerance);
 }
 
 /** The surfaces OCCT's fixed-order integration measures exactly. */
@@ -2238,9 +2245,9 @@ export class ReplicadKernel implements GeometryKernel {
       // Mitred, and where OCCT's mitre crosses itself (a corner into an arc, as a drag that broke a tangency leaves)
       // carried round the corner as transformed, as surface.sweep is (mitredOrTransformed).
       // In a twisted sweep a circle about the path is swept without the twist, but square to the path as the twisted loops
-      // are: OCCT's sweep toward a direction leans the section where the path runs partly along it, and narrows a bore.
+      // are: OCCT's sweep toward a direction leans the section where the path runs partly along it, and narrows it.
       const plain = turn && typeof orientation === "object" ? "perpendicular" : orientation;
-      for (const loop of loops) swept.push(turn && !turnsOntoItself(pieces, turn.frame, loop) ? this.twistLoop(loop, turn, summary) : mitredOrTransformed((transition) => this.sweepLoop(loop, world, n, pieces, closed, plain, frame, wallRole, summary, transition)));
+      for (const loop of loops) swept.push(turn && turn !== "round" && !turnsOntoItself(pieces, turn.frame, loop) ? this.twistLoop(loop, turn, summary) : mitredOrTransformed((transition) => this.sweepLoop(loop, world, n, pieces, closed, plain, frame, wallRole, summary, transition)));
       let made: RoledBody = swept[0]!;
       if (swept.length > 1) {
         const cut = this.boolean("cut", swept[0]!, swept.slice(1));
@@ -2248,7 +2255,7 @@ export class ReplicadKernel implements GeometryKernel {
           freeAfterFailure(cut.body ? (cut.body as ReplicadBody).shape : null);
           throw new KernelFailure("sweep", "the section's holes do not leave one solid: a hole reaches the outline", summary);
         }
-        if (turn && !holesCutOut(swept.map((s) => (s.body as ReplicadBody).shape), (cut.body as ReplicadBody).shape)) {
+        if (turn && turn !== "round" && !holesCutOut(swept.map((s) => (s.body as ReplicadBody).shape), (cut.body as ReplicadBody).shape)) {
           freeAfterFailure((cut.body as ReplicadBody).shape);
           throw new KernelFailure("sweep", "the kernel could not cut the section's holes from the twisted sweep; change the twist or a hole a little", summary);
         }
@@ -2278,8 +2285,9 @@ export class ReplicadKernel implements GeometryKernel {
   }
 
   /** A sweep's twist, checked: the motion of the section along the path, the section's frame at the path's start, and the
-   *  role of each wall. Null without a twist (or one no point of the section would show). */
-  private twistOf(section: SweepSection, pieces: readonly SpacePiece[], orientation: SweepOrientation, twist: number, summary: string): SweepTwist | null {
+   *  role of each wall. Null without a twist (or one no point of the section would show), "round" where every loop is a
+   *  circle about the path, which it turns onto itself. */
+  private twistOf(section: SweepSection, pieces: readonly SpacePiece[], orientation: SweepOrientation, twist: number, summary: string): SweepTwist | "round" | null {
     if (twist === 0) return null;
     if (!(Math.abs(twist) <= MAX_TWIST_DEG)) throw new KernelFailure("sweep", `the sweep twist must be within four turns (${MAX_TWIST_DEG} deg)`, `${twist} deg`);
     const refuse = (error: string): never => { throw new KernelFailure("sweep", error, `${summary}, twisted ${twist} deg`); };
@@ -2290,7 +2298,7 @@ export class ReplicadKernel implements GeometryKernel {
     const reach = sectionReach(loops, frame, start);
     if ((reach * Math.abs(twist) * Math.PI) / 180 < LEAST_TWIST_MM) return null;
     // Every loop a circle about the path: the twist changes nothing, on a path with corners neither.
-    if (loops.every((l) => turnsOntoItself(pieces, frame, l))) return null;
+    if (loops.every((l) => turnsOntoItself(pieces, frame, l))) return "round";
     const motion = twistMotion(pieces, orientation, twist, reach);
     if (typeof motion === "string") return refuse(motion);
     const crosses = twistCrosses(motion, frame, section.outer);
@@ -2300,7 +2308,9 @@ export class ReplicadKernel implements GeometryKernel {
 
   /** The role of each wall of a twisted sweep, by loop, then piece of the path, then section curve: the one the same wall
    *  has without the twist, so that a twist put on, changed or taken off renames no face. A curve that sweeps one wall
-   *  gives it its own; several (a path of several pieces, a spline) are numbered in the order of where they lie. */
+   *  gives it its own; several (a path of several pieces, a spline) are numbered in the order of where they lie. Where the
+   *  plain sweep has one face over several pieces of the path (the flat sides round a bend in their plane), the twisted one
+   *  has a face for each, and only one of them can keep the name. */
   private twistRoles(section: SweepSection, pieces: readonly SpacePiece[], orientation: SweepOrientation, motion: TwistMotion, frame: Frame): Map<ProfileLoop, string[]> {
     const wallRole = section.wallRole ?? ((id: string) => `side:${id}`);
     const loops = [section.outer, ...section.holes].map((loop) => {

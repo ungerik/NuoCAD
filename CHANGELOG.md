@@ -13,7 +13,8 @@ A sweep's profile can turn about the path on the way: twisted bars, drill flutes
   most four turns (1440 deg) either way. The profile turns evenly over the path's length, right-handed about the way the
   path runs: counter-clockwise seen from above for a path going up. It works along lines, arcs, circles and 3D curves and
   with every orientation. Round a closed path the profile has to come back onto itself.
-- **Faces keep their names** when a twist is put on, changed or taken off, so sketches and features on them stay.
+- **Faces keep their names** when a twist is put on, changed or taken off, so sketches and features on them stay. One case
+  differs: a flat side that runs over several path curves as one face becomes one face for each with a twist.
 - **Exact walls:** the walls are B-splines of the motion itself, within 1e-6 mm, as a coil's are. A twisted sweep is
   accepted only if it is closed and valid and has the volume its section sweeps.
 - **Refused, with the reason:** a path with corners (unless the profile is kept as drawn), a sweep that would cross itself,

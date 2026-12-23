@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { booleanMismatch, type Triangles } from "../src/kernel/booleanCheck.js";
+import { twistCrosses, twistMotion } from "../src/kernel/twist.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
 import type { Vec3 } from "../src/geom/types.js";
@@ -150,6 +151,14 @@ describe("solid.sweep with a twist", () => {
     expect(ops.foldedSteps().find((s) => s.stepId === r.feature)!.params).not.toHaveProperty("twist");
     expect(reach()).toBeCloseTo(5, 9);
     expect(new Set(kinds(ops, "Twist"))).toEqual(new Set(["PLANE"]));
+    // Taking the twist off is tried first too: here the plain bar no longer reaches the pin its corner cut out of.
+    const [id] = sketch(ops, "Pin", "XY", circle(ops, 0.5, 6));
+    expect(id).toBeDefined();
+    must(ops.solid.extrude({ distance: 40, operation: "new", name: "Pin" } as never, meta(ops, "a pin beside the bar")));
+    const cut = must(sweep({ twist: 90, operation: "intersect", targets: ["Pin"] }));
+    const left = volume(ops, "Pin");
+    no(ops, () => ops.amend(cut.feature!, { twist: null } as never, meta(ops, "no twist")), "");
+    expect(volume(ops, "Pin")).toBe(left);
   });
 
   it("keeps the steps on its faces when a twist is put on, changed and taken off", () => {
@@ -258,6 +267,11 @@ describe("solid.sweep with a twist", () => {
     must(ops.solid.sweep({ sketch: "Larger", path_sketch: "P", path: [up], twist: -90, operation: "intersect", targets: ["Right"] }, meta(ops, "a knurl")));
     // Two equal squares turned φ apart share 200 / (1 + sin φ + cos φ), over the half turn between them 400 ln 2 / π on average.
     near(volume(ops, "Right"), (40 * 400 * Math.LN2) / Math.PI, 3e-3);
+    // Bars fifty times as long as thick: the check goes by their thickness, or it would not see that nothing is left.
+    const [long] = sketch(ops, "Long", XZ_UP, line(ops, [[0, 0], [0, 2000]])) as [string];
+    const bar = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Q", path_sketch: "Long", path: [long], ...params } as never, meta(ops, "a long bar"));
+    must(bar({ twist: 90, name: "LongBar" }));
+    no(ops, () => bar({ twist: -90, operation: "intersect", targets: ["LongBar"] }), "one of the bodies a little larger");
   });
 
   it("refuses more walls than the kernel's booleans get through", () => {
@@ -320,6 +334,43 @@ describe("twistMotion's paths in the kernel", () => {
     near(kernel.measure(kernel.sweepPath({ frame, outer, holes: [] }, { pieces: loop(5) }, "perpendicular", 90).body).volume_mm3!, 16 * (70 + 22.5 * Math.PI));
   });
 
+  it("sees a crossing on a path of a hundred pieces", () => {
+    // Up, three quarters round, on, and up again across the start; the last straight in 90 parts.
+    const last = Array.from({ length: 90 }, (_, i): SpacePiece => ({ kind: "line", from: [-20, 0, 75 + 2 * i], to: [-20, 0, 77 + 2 * i], curveId: `u${i}` }));
+    const pieces: SpacePiece[] = [
+      { kind: "line", from: [0, 0, 0], to: [0, 0, 60], curveId: "p1" },
+      { kind: "arc", center: [15, 0, 60], x: [-1, 0, 0], y: [0, 0, 1], radius: 15, start: 0, end: 270, curveId: "p2" },
+      { kind: "line", from: [15, 0, 45], to: [10, 0, 45], curveId: "p3" },
+      { kind: "arc", center: [10, 0, 75], x: [0, 0, -1], y: [-1, 0, 0], radius: 30, start: 0, end: 90, curveId: "p4" },
+      ...last,
+    ];
+    expect(() => kernel.sweepPath({ frame, outer, holes: [] }, { pieces }, "perpendicular", 90)).toThrow(/two stretches/);
+  });
+
+  it("tells close strands of a round profile apart, in a flat spiral with 0.05 mm between them", () => {
+    // Half circles, each 1.025 wider than the one before. The profile reaches 1 to its one side.
+    const pieces: SpacePiece[] = [];
+    let r = 3, cx = 3;
+    for (let i = 0; i < 6; i++) {
+      const s = i % 2 ? 0 : 180, end = cx + (i % 2 ? -r : r);
+      pieces.push({ kind: "arc", center: [cx, 0, 0], x: [1, 0, 0], y: [0, 1, 0], radius: r, start: s, end: s + 180, curveId: `s${i}` });
+      r += 1.025, cx = end + (i % 2 ? r : -r);
+    }
+    const across = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, 1], normal: [0, -1, 0] } as const, round = { segments: [{ kind: "circle" as const, center: [0.2, 0] as const, r: 0.8, curveId: "c" }] };
+    const motion = twistMotion(pieces, "perpendicular", 360, 1);
+    if (typeof motion === "string") throw new Error(motion);
+    expect(twistCrosses(motion, across, round)).toBeNull();
+    expect(twistCrosses(motion, across, { segments: [{ ...round.segments[0]!, r: 1.1 }] })).toMatch(/two stretches/);
+  });
+
+  it("gives each path piece a wall where the plain sweep of a bored bar has one flat side over both", () => {
+    const pieces: SpacePiece[] = [...bend(20), { kind: "line", from: [20, 0, 20], to: [40, 0, 20], curveId: "q" }];
+    const bore = { segments: [{ kind: "circle" as const, center: [0, 0] as const, r: 1, curveId: "h" }] };
+    const names = (twist: number) => kernel.sweepPath({ frame, outer, holes: [bore] }, { pieces }, "perpendicular", twist).topology.faces.map((f) => f.role).filter((r) => r.startsWith("side:c")).sort();
+    expect(names(0)).toEqual(["side:c0", "side:c1", "side:c1#2", "side:c2", "side:c3", "side:c3#2"]);
+    expect(names(180)).toEqual([0, 1, 2, 3].flatMap((i) => [`side:c${i}`, `side:c${i}#2`]));
+  });
+
   it("carries a profile drawn at the far end of a bend back to the path's start untwisted (smlib_sweeps.rs at_path_start)", () => {
     // The square across the end of a quarter bend of radius 20, where the path runs towards +x.
     const far = { origin: [20, 0, 20], xDir: [0, 0, -1], yDir: [0, 1, 0], normal: [1, 0, 0] } as const;
@@ -351,6 +402,12 @@ describe("twistMotion's paths in the kernel", () => {
     const bore = { segments: [{ kind: "circle" as const, center: [0, 0] as const, r: 1, curveId: "h" }] };
     const volume = (holes: (typeof bore)[], orientation: "perpendicular" | { direction: Vec3 }) => kernel.measure(kernel.sweepPath({ frame, outer, holes }, { pieces }, orientation, 90).body).volume_mm3!;
     near(volume([bore], { direction: [0, 1, 0] }), volume([], "perpendicular") * (1 - Math.PI / 16), 1e-5);
+    // A round outline about the path too, whether or not a hole beside the middle shows the twist.
+    const ring = (x: number, r: number) => ({ segments: [{ kind: "circle" as const, center: [x, 0] as const, r, curveId: `o${x}` }] }), rod = ring(0, 2);
+    const round = (holes: (typeof rod)[]) => kernel.measure(kernel.sweepPath({ frame, outer: rod, holes }, { pieces }, { direction: [0, 1, 0] }, 90).body).volume_mm3!;
+    near(round([]), (volume([], "perpendicular") * Math.PI) / 4, 1e-5);
+    // The hole beside the middle runs a little further or shorter than the path.
+    near(round([ring(1, 0.3)]), (volume([], "perpendicular") * Math.PI * (4 - 0.09)) / 16, 1e-3);
   });
 });
 
@@ -367,7 +424,8 @@ describe("booleanMismatch", () => {
     expect(booleanMismatch("common", [a], [b], box(6, 4), 0.1)).toBe(0);
     expect(booleanMismatch("cut", [a], [b], box(0, 6), 0.1)).toBe(0);
     expect(booleanMismatch("fuse", [a], [b], box(0, 16), 0.1)).toBe(0);
-    expect(booleanMismatch("common", [a], [b], none, 0.1)).toBeCloseTo(0.4, 1);
+    expect(booleanMismatch("common", [a], [b], none, 0.1)).toBe(1);
+    expect(booleanMismatch("common", [a], [b], box(6, 2), 0.1)).toBeCloseTo(0.2, 1);
     expect(booleanMismatch("cut", [a], [b], a, 0.1)).toBeCloseTo(0.4, 1);
     expect(booleanMismatch("fuse", [a], [b], a, 0.1)).toBeCloseTo(0.6, 1);
   });
@@ -381,6 +439,10 @@ describe("booleanMismatch", () => {
     expect(booleanMismatch("cut", [plate], [pin], plate, 0.01)).toBeCloseTo(1, 1);
     expect(booleanMismatch("common", [plate], [pin], none, 0.01)).toBeCloseTo(1, 1);
     expect(booleanMismatch("common", [plate], [pin], pin, 0.01)).toBe(0);
+    // Over a long bar lying across the lines, too, and with nothing to go by a result is not taken for right.
+    const bar = cube(0, 1, 2000);
+    expect(booleanMismatch("cut", [bar], [bar], bar, 0.01)).toBeCloseTo(1, 1);
+    expect(booleanMismatch("common", [none], [none], none, 0.01)).toBe(1);
   });
 
   it("leaves out a stretch shorter than the triangles are true to", () => {
