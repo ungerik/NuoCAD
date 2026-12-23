@@ -40,6 +40,8 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   `2 mm` being typed. A body larger than 200 mm is drawn as finely as its size needs, to 1/20,000 of it.
 - **Fixed, a click on the bore of a tube named its outside,** as the two walls have the same centre: a thread picked for the
   bore was cut on the outside.
+- **Fixed, a gap measured from the wrong face:** a ring and a flat disc level inside it share their centre, and a requirement
+  that named the ring measured from the disc, so it could pass where the gap was too small.
 - **Fixed, a damaged file** whose cut records more or fewer bodies than it names, or no list of them, opened and cut
   without a word. The step now fails and says so.
 - **Fixed, a saved design that did not open again:** renaming a parameter to a much longer name could make an expression

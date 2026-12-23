@@ -187,6 +187,33 @@ describe("inspect.gap", () => {
     expectClose(gap(ops, { a: "Chip", b: "Lid", a_faces: [{ step: chip.feature, role: "top" }], along: "z" }).gap_mm!, 3);
   });
 
+  // A groove in a puck's top leaves a ring and a disc level with it: one centre, one normal, two faces. A ring read as its
+  // disc let a requirement of 2 mm pass where the gap is 1.
+  it("measures from the ring named, not from the disc inside it, also after a later cut and a move", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+    run("solid.cylinder", { radius: 10, height: 5, name: "Puck" });
+    const groove = run("solid.torus", { major: 6, minor: 1, center: [0, 0, 5], operation: "cut", targets: ["Puck"] }).feature;
+    run("solid.box", { length: 1, width: 1, height: 1, corner: [8, -0.5, 6], name: "Probe" });
+    // The step's own names of the two, the ring first: the probe stands over it.
+    const over = gap(ops, { a: "Puck", b: "Probe" }).a_side!.faces[0]!;
+    expect(over.step).toBe(groove);
+    const level = ops.displayBodies().find((b) => b.name === "Puck")!.topology!.faces.filter((f) => f.normal[2] > 0.9 && Math.abs(f.center[2] - 5) < 1e-6).map((f) => f.role);
+    expect(level).toHaveLength(2);
+    const disc = level.find((r) => r !== over.role)!;
+    const from = (role: string) => gap(ops, { a: "Puck", b: "Probe", a_faces: [{ step: groove, role }] }).gap_mm!;
+    const both = (ring: number, inner: number) => {
+      expectClose(from(over.role), ring);
+      expectClose(from(disc), inner);
+    };
+    // The disc ends at a radius of 5, 3 mm beside the probe and 1 mm below it.
+    both(1, Math.sqrt(10));
+    run("solid.box", { length: 4, width: 4, height: 1, center: [0, 0, 0], operation: "cut", targets: ["Puck"] });
+    both(1, Math.sqrt(10));
+    run("solid.move", { bodies: ["Puck"], translate: [1, 0, 0] });
+    both(1, Math.sqrt(5));
+  });
+
   // Value: protects=a direction with nothing ahead is unknown, never a pass, and bodies that overlap have no gap;
   // fails_when=a walk away from the lid reports a number, or an overlap reports a gap; why_new=as above;
   // seam=directionalGap's reach, measureGap's overlap check; no_claim=the wording beyond its gist.

@@ -6293,6 +6293,13 @@ export class Replayer {
     const faces = this.topologyOf(own).faces;
     const same = faces.filter((f) => sameFace(f, info));
     if (same.length === 1) return { index: same[0]!.index };
+    // Two flat faces can share a centre (a ring and the disc level with it): the step that last built the body has them
+    // under their names, by index. The face at the centre would be the disc for both.
+    if (same.length > 1) {
+      const last = state.steps.find((x) => x.stepId === b.step);
+      const kept = (last?.bodies?.find((x) => x.maker === b.maker)?.topology ?? last?.topology)?.faces.find((f) => f.role === ref.role);
+      if (kept && same.some((f) => f.index === kept.index)) return { index: kept.index };
+    }
     const at = this.reads.facesAt(own, info.center);
     if (at.length === 1) return { index: at[0]! };
     return { error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
