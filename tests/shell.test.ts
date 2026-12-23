@@ -377,6 +377,32 @@ describe("solid.shell where OCCT answers a wrong solid, or two", () => {
     }
   });
 
+  it("never lands walls whose volume is not what their faces enclose, outward round a loft with a round", () => {
+    for (const [top, t, v] of [[60.7, 2, 18216], [61.4, 2, 18268], [59.3, 2, 18121], [59.3, 1, 8737]] as const) {
+      const ops = newOps();
+      const sections = [[60, 0], [top, 20]].map(([w, z]) => {
+        const sketch = must(ops.sketch.create({ plane: { origin: [0, 0, z!], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a section"))).feature!;
+        must(ops.sketch.rectangleTwoPoint({ p0: [-w! / 2, -w! / 2], p1: [w! / 2, w! / 2] }, meta(ops, "a square")));
+        must(ops.sketch.finish({}, meta(ops, "done")));
+        return { sketch };
+      });
+      const loft = must(ops.execute("solid.loft", { sections, name: "Box" }, meta(ops, "a loft"))).feature!;
+      const rim = topologyOf(ops, loft).edges.find((e) => Math.abs(e.midpoint[2] - 20) < 1e-6)!;
+      must(ops.solid.fillet({ edges: [{ step: loft, role: rim.role }], radius: 3 }, meta(ops, "a round")));
+      const r = shell(ops, { faces: [{ step: loft, role: "end" }], thickness: t, direction: "outside" });
+      if (r.ok) expect(Math.abs(volume(ops) / v - 1)).toBeLessThan(2e-3);
+      else expect(refused(r, "BadParams").what).toMatch(/runs smoothly into|cannot build walls/);
+    }
+  });
+
+  it("opens a face a hole's edge crosses at its middle", () => {
+    const ops = newOps();
+    const base = box(ops, { p0: [-30, -20], p1: [30, 20], distance: 20 }).extrude.feature!;
+    must(ops.execute("solid.hole", { position: [0, -5, 20], diameter: 10, depth: 8, tip_angle: 180 }, meta(ops, "a pocket")));
+    must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 2 }));
+    expectClose(volume(ops), 48000 - PI * 25 * 8 - (56 * 36 * 18 - PI * 49 * 10), 1e-5);
+  });
+
   it("refuses walls grown outward that only just touch, and fills a slot narrower than two of them", () => {
     const slotted = (w: number) => {
       const ops = newOps();

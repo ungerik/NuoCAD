@@ -119,7 +119,7 @@ import {
   type Vec3,
   type VertexInfo,
 } from "./types.js";
-import { solidBehindWalls, type FaceTriangles } from "./shellSamples.js";
+import { measureTriangles, solidBehindWalls, type FaceTriangles } from "./shellSamples.js";
 import { errorText } from "../util/error.js";
 import { add, cross, dot, sub } from "../geom/vec3.js";
 
@@ -7955,9 +7955,22 @@ function checkedShell(src: ShellSource, made: Shape3D, t: number, side: 1 | -1, 
         if ((deep || (side === 1 && opened)) && insideSolids(solids, q) && !(deep && sharp(q))) return null;
       }
     }
+    // Every face as large as its triangles, and the body as they enclose it: OCCT can cut a face along the wrong edges and
+    // call it valid, and its area and the body's volume are then another shape's.
+    const meshed = faceTriangles(made, shellMeshTolerance(t)), told = meshed.map(measureTriangles);
+    // Triangles cut the corners of a round outline, by their tolerance along its length, and flatten a bent face.
+    const off = (k: number) => {
+      const edges = explore(faces[k]!, "TopAbs_EDGE");
+      temps.push(...edges);
+      const outline = edges.reduce((sum, e) => sum + (cast(e as never) as unknown as ReplicadEdge).length, 0);
+      return outline * shellMeshTolerance(t) + areas[k]! * (surfaceKind(faces[k]!) === "plane" ? 1e-6 : 0.03) + SHELL_TOL;
+    };
+    if (told.some((m, k) => Math.abs(m.area - areas[k]!) > off(k))) return null;
+    const enclosed = told.reduce((sum, m) => sum + m.volume, 0), skin = areas.reduce((sum, a) => sum + a, 0);
+    if (Math.abs(enclosed - volume) > skin * shellMeshTolerance(t) + 1e-4 * volume) return null;
     // The same all over the walls: a room OCCT left solid is a sound body in itself, and may lie between those points.
     const flat = src.walls.every((k) => surfaceKind(src.faces[k]!) === "plane"), more = t * (flat ? 0.01 : 0.05);
-    for (const q of solidBehindWalls(src.triangles(t), src.walls, faceTriangles(made, shellMeshTolerance(t)), side, t, t + more, t + more / 2))
+    for (const q of solidBehindWalls(src.triangles(t), src.walls, meshed, side, t, t + more, t + more / 2))
       if (insideSolids(own, q) === (side === -1) && wall(q) && insideSolids(solids, q) && !sharp(q)) return null;
     return { shape: made, faces: said };
   } finally {

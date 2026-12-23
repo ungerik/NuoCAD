@@ -942,7 +942,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - an opened face that runs smoothly into rounds on several sides, with walls outside or on both sides;
     `tangent_chain` opens the rounds as well;
   - an opened face that runs smoothly into a round and leans against another wall beside it: the opening is cut straight
-    out there and would thin that wall;
+    out there and would thin that wall, or leave a lip beside the round (up to about 1 mm at a draft of 10°; at 1° and 2° the
+    lip is smaller and let through: 12 mm³ on a 60 mm box);
   - an opened curved face, unless the walls beside it meet it at an edge and go on past it;
   - walls outside or on both sides of rounds that meet at sharp corners, as when the four top edges of a box are rounded
     and its upright ones are not (inside works, and so does rounding the upright edges too).

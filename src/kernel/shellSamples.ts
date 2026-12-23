@@ -14,6 +14,18 @@ const MOST_SUSPECTS = 400;
 /** A direction no face or edge of a drawn part runs along, for the ray that counts crossings. */
 const RAY: Vec3 = [0.5377, 0.2718, 0.7981];
 
+/** The area of a face's triangles, and what they add to the volume the solid's faces enclose. */
+export function measureTriangles(f: FaceTriangles): { area: number; volume: number } {
+  let area = 0, volume = 0;
+  for (let i = 0; i < f.length; i += 9) {
+    const [ax, ay, az, bx, by, bz, cx, cy, cz] = f.subarray(i, i + 9) as unknown as [number, number, number, number, number, number, number, number, number];
+    const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay), ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az), nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    area += Math.hypot(nx, ny, nz) / 2;
+    volume += (ax * nx + ay * ny + az * nz) / 6;
+  }
+  return { area, volume };
+}
+
 /** The square of the distance from a point to triangle `i` of `f` (Ericson, Real-Time Collision Detection, 5.1.5). */
 function squaredDistance(f: FaceTriangles, i: number, px: number, py: number, pz: number): number {
   const ax = f[i]!, ay = f[i + 1]!, az = f[i + 2]!;

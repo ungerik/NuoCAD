@@ -4891,7 +4891,7 @@ export class Replayer {
     const failed = (error: string) => stepFailed(base, error);
     const read = shellOptions(p);
     if (!read.ok) return failed(`${read.pointer.slice(1)} must be ${read.expected}`);
-    const located: { at: Vec3; maker: string; name: string; what: string }[] = [];
+    const located: { at: Vec3; maker: string; name: string; what: string; surface: FaceSurface | undefined }[] = [];
     for (const ref of read.faces) {
       const face = this.locateFace(step, ref, folded, ctx);
       if ("retracted" in face) {
@@ -4899,7 +4899,7 @@ export class Replayer {
         return stepRetracted(base);
       }
       if ("result" in face) return face;
-      located.push({ at: face.at, maker: face.part.maker, name: face.part.name, what: `face ${face.info.role} of step ${face.ref.step}` });
+      located.push({ at: face.at, maker: face.part.maker, name: face.part.name, what: `face ${face.info.role} of step ${face.ref.step}`, surface: this.reads.faceSurfaces(face.part.body)[face.info.index - face.part.faceOffset] });
     }
     const first = located[0];
     const other = located.find((f) => f.maker !== first!.maker);
@@ -4912,7 +4912,13 @@ export class Replayer {
     if (body.component !== (ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT)) return failed(`body ${body.name} belongs to another component; cross-component references wait for step A2`);
     const open: number[] = [];
     for (const f of located) {
-      const k = this.reads.facesAt(body.body, f.at);
+      let k = this.reads.facesAt(body.body, f.at);
+      // A hole made since may have its edge just there: of the faces that meet at it, the one in the picked face's plane.
+      const { surface } = f;
+      if (k.length > 1 && surface?.kind === "plane") {
+        const now = this.reads.faceSurfaces(body.body);
+        k = k.filter((i) => { const x = now[i]; return x?.kind === "plane" && dot(x.normal, surface.normal) > 1 - 1e-9; });
+      }
       if (k.length !== 1) return failed(`${f.what} is not one face of ${body.name} as it stands`);
       if (!open.includes(k[0]!)) open.push(k[0]!);
     }
