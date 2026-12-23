@@ -291,10 +291,10 @@ describe("solid.sweep with a twist", () => {
     const ops = fresh();
     const [up] = sketch(ops, "Metre", XZ_UP, line(ops, [[0, 0], [0, 1000]])) as [string];
     const wire = (profile: string, params: Record<string, unknown>) => ops.solid.sweep({ sketch: profile, path_sketch: "Metre", path: [up], ...params } as never, meta(ops, "a wire"));
-    // Of half a turn each way the kernel answers nothing for the cut, and the first wire alone for the join.
+    // Of a third of a turn each way the kernel answers nothing for the cut, and the first wire alone for the join.
     sketch(ops, "Square", "XY", square(ops, 0.1));
-    must(wire("Square", { twist: 180, name: "Wire" }));
-    for (const operation of ["cut", "join"]) no(ops, () => wire("Square", { twist: -180, operation, targets: ["Wire"] }), "one of the bodies a little larger");
+    must(wire("Square", { twist: 120, name: "Wire" }));
+    for (const operation of ["cut", "join"]) no(ops, () => wire("Square", { twist: -120, operation, targets: ["Wire"] }), "one of the bodies a little larger");
     // Two strands 1 mm apart, and a rod on a plate: the join is all of both.
     sketch(ops, "Two", "XY", circle(ops, 0.5, -1), circle(ops, 0.5, 1));
     must(wire("Two", { twist: 90, name: "Strands" }));
@@ -306,6 +306,31 @@ describe("solid.sweep with a twist", () => {
     near(volume(ops, "Plate"), 200_000 + 250 * Math.PI);
   }, 60_000);
 
+  it("refuses the same bar twisted hard the other way, which the kernel may not come back from, but not one after the other", () => {
+    const { ops, up, sweep } = setup();
+    must(sweep({ twist: 224, name: "Right" }));
+    for (const operation of ["intersect", "cut", "join"]) no(ops, () => sweep({ twist: -112, operation, targets: ["Right"] }), "make one of the two about 1% larger or smaller");
+    // Seen from its other end a bar keeps its hand.
+    const [down] = sketch(ops, "Down", XZ_UP, line(ops, [[0, 40], [0, 0]])) as [string];
+    sketch(ops, "Top", { origin: [0, 0, 40], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, square(ops, 5));
+    no(ops, () => ops.solid.sweep({ sketch: "Top", path_sketch: "Down", path: [down], twist: -112, operation: "cut", targets: ["Right"] }, meta(ops, "from the top")), "make one of the two about 1% larger or smaller");
+    sketch(ops, "Larger", "XY", square(ops, 5.05));
+    must(ops.solid.sweep({ sketch: "Larger", path_sketch: "P", path: [up], twist: -112, operation: "intersect", targets: ["Right"] }, meta(ops, "a knurl")));
+    // A bar that turns back half-way: two bars, end to end.
+    must(sweep({ twist: 400, name: "Lower" }));
+    const [on] = sketch(ops, "On", XZ_UP, line(ops, [[0, 40], [0, 80]])) as [string];
+    must(ops.solid.sweep({ sketch: "Top", path_sketch: "On", path: [on], twist: -400, operation: "join", targets: ["Lower"] }, meta(ops, "turned back")));
+    near(volume(ops, "Lower"), 8000);
+  }, 60_000);
+
+  it("joins the strands of a cable in seconds: the points it checks them by are shared out among them", () => {
+    const ops = fresh(), at = (i: number): [number, number] => [2.2 * Math.cos((i * Math.PI) / 6), 2.2 * Math.sin((i * Math.PI) / 6)];
+    sketch(ops, "Ring", "XY", ...Array.from({ length: 12 }, (_, i) => () => ops.sketch.circleCenter({ center: at(i), radius: 0.5 }, meta(ops, "a strand"))));
+    const [up] = sketch(ops, "P", XZ_UP, line(ops, [[0, 0], [0, 100]])) as [string];
+    must(ops.solid.sweep({ sketch: "Ring", path_sketch: "P", path: [up], twist: 360, name: "Cable" }, meta(ops, "a cable")));
+    near(volume(ops, "Cable"), 12 * 25 * Math.PI);
+  }, 60_000);
+
   it("refuses a boolean that loses the sliver between two nearly equal bars, and lets a tool take a whole bar", () => {
     const { ops, up, sweep } = setup();
     // The kernel answers an empty intersection for a bar and the same bar twisted by 0.2 deg, and all of it for the cut.
@@ -314,6 +339,12 @@ describe("solid.sweep with a twist", () => {
     // Joined, two bars 0.2 deg apart are 0.09% more than one; the kernel answers one of them.
     must(sweep({ twist: 0.1, name: "Turned" }));
     no(ops, () => sweep({ twist: -0.1, operation: "join", targets: ["Turned"] }), "one of the bodies a little larger");
+    // A small bar: only the two finer looks of three show the 0.17% that is lost.
+    sketch(ops, "Small", "XY", square(ops, 0.5));
+    const [short] = sketch(ops, "Short", XZ_UP, line(ops, [[0, 0], [0, 4]])) as [string];
+    const small = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Small", path_sketch: "Short", path: [short], ...params } as never, meta(ops, "a small bar"));
+    must(small({ twist: 0.2, name: "SmallBar" }));
+    no(ops, () => small({ twist: -0.2, operation: "join", targets: ["SmallBar"] }), "one of the bodies a little larger");
     // Nothing is left of a bar inside a larger one, 0.01 mm under its walls.
     must(sweep({ twist: 90, name: "Inner" }));
     sketch(ops, "Outer", "XY", square(ops, 5.01));
@@ -431,6 +462,14 @@ describe("twistMotion's paths in the kernel", () => {
     const points: Vec3[] = [[0, 0, 0], [-1620, 0, 50561], [-1800, 0, 11122], [-540, 0, 41683]];
     const ends = corners.map(([x, y]): [number, number] => [x / 4, y / 4]), small = { segments: ends.map((from, i) => ({ kind: "line" as const, from, to: ends[(i + 1) % 4]!, curveId: `c${i}` })) };
     expect(() => kernel.sweepPath({ frame, outer: small, holes: [] }, { pieces: [{ kind: "bezier", points, curveId: "b" }] }, "perpendicular", 15)).toThrow(/crosses itself/);
+  });
+
+  it("sees that a large disc turns back through itself close to where the path starts", () => {
+    // The two ends meet along the rim, in the 0.09 mm between the circle and the chords of an outline of 256 points.
+    const k = Math.SQRT1_2, disc = { segments: [{ kind: "circle" as const, center: [0, 1199.37] as [number, number], r: 1200, curveId: "c" }] };
+    const leaning = { origin: [0, 0, 0], xDir: [k, 0, k], yDir: [0, 1, 0], normal: [-k, 0, k] } as const;
+    const pieces: SpacePiece[] = [{ kind: "line", from: [0, 0, 0], to: [0, 0, 0.001], curveId: "p" }];
+    expect(() => kernel.sweepPath({ frame: leaning, outer: disc, holes: [] }, { pieces }, "perpendicular", 0.095)).toThrow(/crosses itself/);
   });
 
   it("gives each wall its name by where the plain sweep's lies, also where a tube's bend goes on in a short straight end", () => {

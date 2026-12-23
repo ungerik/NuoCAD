@@ -380,7 +380,7 @@ function closes(curves: readonly SectionCurve[], first: (p: Vec2) => Vec3, last:
     a.poles.length === b.poles.length && a.poles.every((p, i) => len3(sub(last(p), first(b.poles[i]!))) <= JOINT_MM && Math.abs((a.weights?.[i] ?? 1) - (b.weights?.[i] ?? 1)) <= 1e-9);
   const n = curves.length;
   for (let k = 0; k < n; k++) if (curves.every((c, i) => same(c, curves[(i + k) % n]!))) return null;
-  return "a sweep along a closed path must return to its starting profile; adjust the twist";
+  return "a sweep along a closed path must return to its starting profile, side for side; adjust the twist, and draw the sides that meet with the same pieces";
 }
 
 /** The convex hull of points in a plane. */
@@ -406,6 +406,28 @@ interface Slice {
   readonly round: readonly Vec3[];
 }
 
+/** How far a curve bulges past the chords between every `step`-th of the points along it, at the most: as the square of a
+ *  chord's length, from the points either side of each. */
+function bulge(points: readonly Vec2[], step: number): number {
+  let most = 0;
+  for (let i = 1; i + 1 < points.length; i++) {
+    const [a, b, c] = [points[i - 1]!, points[i]!, points[i + 1]!], l = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (l > 0) most = Math.max(most, Math.abs((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / l);
+  }
+  return most < 1e-12 ? 0 : 1.1 * most * (step / 2) ** 2;
+}
+
+/** A hull (counter-clockwise) with every side moved out by `by`. */
+function widened(points: readonly Vec2[], by: number): Vec2[] {
+  if (!(by > 0) || points.length < 3) return [...points];
+  const n = points.length;
+  const out = points.map((p, i): Vec2 => { const q = points[(i + 1) % n]!, l = Math.hypot(q[0] - p[0], q[1] - p[1]); return [(q[1] - p[1]) / l, -(q[0] - p[0]) / l]; });
+  return points.map((p, i) => {
+    const a = out[(i + n - 1) % n]!, b = out[i]!, k = by / Math.max(0.1, 1 + a[0] * b[0] + a[1] * b[1]);
+    return [p[0] + k * (a[0] + b[0]), p[1] + k * (a[1] + b[1])];
+  });
+}
+
 /** The corners of a polygon of at most 16 sides round a hull, at most a fiftieth wider than it. */
 function roundHull(points: readonly Vec2[]): Vec2[] {
   const n = 16, reach = Array.from({ length: n }, (_, i) => { const a = (i * TAU) / n, c = Math.cos(a), s = Math.sin(a); return Math.max(...points.map((p) => p[0] * c + p[1] * s)); });
@@ -423,9 +445,10 @@ function roundHull(points: readonly Vec2[]): Vec2[] {
  * other when the hulls of their middle sections are further apart than the sections of each move from its middle.
  */
 export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): string | null {
-  // Fewer points along the curves, but always where each starts: the outline's sharp corners reach furthest.
+  // Fewer points along the curves, but always where each starts: the outline's sharp corners reach furthest. The hull is
+  // widened by what a curve bulges past the chords between them, so that no part of the section lies outside it.
   const outline = sectionCurves(outer).map((c) => sectionPolygon([c])), step = Math.max(1, Math.floor(outline.reduce((n, c) => n + c.length, 0) / 256));
-  const around = hull(outline.flatMap((c) => c.filter((_, i) => i % step === 0)));
+  const around = widened(hull(outline.flatMap((c) => c.filter((_, i) => i % step === 0))), Math.max(...outline.map((c) => bulge(c, step))));
   const [corners, coarse] = [around, roundHull(around)].map((ps) => ps.map((p) => toStart(m, frame, p))) as [Vec3[], Vec3[]];
   const normal = sectionNormal(m, frame);
   for (const s of m.pieces.flatMap((x) => x.states)) {

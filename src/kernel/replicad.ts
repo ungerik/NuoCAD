@@ -479,6 +479,90 @@ function hasScrewWall(shape: Shape3D): boolean {
   }
 }
 
+/** The most two bars of one reach may turn against each other about a shared axis (degrees). Past it OCCT mostly answers a
+ *  wrong solid, and 5 of 33 such booleans had not come back after a minute, where nothing can stop them. Measured 2026-12-23
+ *  over pairs of squares twisted by 80 to 1440 degrees; 32 pairs of unequal squares were all right. */
+const MOST_AGAINST_DEG = 270;
+const WOUND_AGAINST = "two bodies of the same reach twisted about one axis in opposite hands cross at too many edges for the kernel; make one of the two about 1% larger or smaller";
+
+/** How a corner of a section turns about a straight path: the axis, how far the corner is from it, how far it turns (radians
+ *  a mm along the axis, right-handed about it), and from where to where along the axis. */
+interface Winding {
+  readonly on: Vec3;
+  readonly axis: Vec3;
+  readonly reach: number;
+  readonly rate: number;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** The windings of a shape's walls of screwSweep and of a twisted sweep along a straight path, both ends of each wall. */
+function windings(shape: Shape3D): Winding[] {
+  const o = getOC() as unknown as OcWall, faces = shape.faces;
+  try {
+    return faces.filter(screwSurface).flatMap((f): Winding[] => {
+      const wall = new o.BRepAdaptor_Surface(f.wrapped, false);
+      try {
+        // Two steps a span: a span turns by 30 degrees at the most.
+        const n = 2 * (wall.NbVKnots() - 1), v0 = wall.FirstVParameter(), dv = (wall.LastVParameter() - v0) / n;
+        const [a, b] = [wall.FirstUParameter(), wall.LastUParameter()].map((u) => Array.from({ length: n + 1 }, (_, i): Vec3 => {
+          const p = wall.Value(u, v0 + i * dv);
+          try { return [p.X(), p.Y(), p.Z()]; } finally { p.delete(); }
+        })) as [Vec3[], Vec3[]];
+        // From one corner to the other, which only turns: its changes are square to the axis.
+        const chord = a.map((p, i) => sub(b[i]!, p)), change = chord.slice(1).map((c, i) => sub(c, chord[i]!));
+        const across = cross(change[0]!, change[1]!), size = Math.hypot(...across);
+        if (!(size > 1e-12)) return [];
+        let axis = scale3(across, 1 / size);
+        if (dot(axis, sub(a[n]!, a[0]!)) < 0) axis = scale3(axis, -1);
+        if (change.some((c) => Math.abs(dot(c, axis)) > 1e-6 * (1 + Math.hypot(...c)))) return [];
+        const flat = (p: Vec3) => add(p, axis, -dot(p, axis)), angle = (p: Vec3, q: Vec3) => Math.atan2(dot(cross(p, q), axis), dot(p, q));
+        const turn = chord.slice(1).reduce((sum, c, i) => sum + angle(flat(chord[i]!), flat(c)), 0), step = turn / n;
+        return [a, b].map((at) => {
+          // The point the corner turns about on its first step.
+          const p = flat(at[0]!), q = flat(at[1]!), half = scale3(add(p, q), 0.5);
+          const on = add(half, cross(axis, sub(q, p)), 0.5 / Math.tan(step / 2));
+          return { on, axis, reach: dist(on, p), rate: turn / (dot(at[n]!, axis) - dot(at[0]!, axis)), from: dot(at[0]!, axis), to: dot(at[n]!, axis) };
+        });
+      } finally {
+        wall.delete();
+      }
+    });
+  } finally {
+    free(...faces);
+  }
+}
+
+/** Whether two bodies hold one axis inside them and have corners that turn about it at the same reach, in opposite hands
+ *  and further than the kernel's boolean gets through. */
+function woundAgainst(a: Shape3D, b: Shape3D): boolean {
+  const others = windings(b);
+  if (!others.length) return false;
+  const far = (MOST_AGAINST_DEG * Math.PI) / 180;
+  const pair = windings(a).flatMap((x) => others.map((y) => [x, y] as const)).find(([x, y]) => {
+    const along = dot(x.axis, y.axis);
+    if (Math.abs(along) < 1 - 1e-9 || Math.abs(x.reach - y.reach) > 1e-3 * x.reach || dist(x.on, y.on) > 1e-3 * x.reach) return false;
+    // Seen the other way along the axis a turn keeps its hand.
+    const [from, to] = along > 0 ? [y.from, y.to] : [-y.to, -y.from];
+    return x.rate * y.rate < 0 && (Math.abs(x.rate) + Math.abs(y.rate)) * (Math.min(x.to, to) - Math.max(x.from, from)) > far;
+  });
+  if (!pair) return false;
+  // A coil's wire and a drill's flute turn beside the axis: they are not such bars.
+  return [a, b].every((s) => {
+    const [min, max] = s.boundingBox.bounds, { on, axis } = pair[0], solids = explore(s.wrapped as unknown as Occ, "TopAbs_SOLID");
+    try {
+      return insideAny(solids, add(on, axis, dot([(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2], axis)));
+    } finally {
+      freeAll(solids);
+    }
+  });
+}
+
+/** The OCCT surface adaptor windings reads. */
+interface OcWall {
+  BRepAdaptor_Surface: new (face: unknown, restriction: boolean) => { FirstUParameter(): number; LastUParameter(): number; FirstVParameter(): number; LastVParameter(): number; NbVKnots(): number; Value(u: number, v: number): OcPnt; delete(): void };
+}
+
 /** Whether a boolean's volume lies within what its operands allow. OCCT can lose a body at a helical face and answer a
  *  valid solid of the wrong size, with no error. */
 function plausibleBoolean(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D): boolean {
@@ -530,18 +614,22 @@ function lostMaterial(kind: "fuse" | "cut" | "common", args: readonly Shape3D[],
   // Stretches up to ten times the tolerance are left out, so of a body thinner than that nothing would be seen.
   if (finest > CHECK_ROUGHEST * thin) return pointsAstray(kind, args, tools, made, seen, thin);
   // Now and then the mesh of a helical wall has a fault at one tolerance, and none a little to its side (2 of 48 threads,
-  // 1 to 3% of the body): only what every one of them shows is wrong. Coarser is quicker, but must still see the thinnest
+  // 1 to 3% of the body): a result is wrong when two of three show it. Coarser is quicker, but must still see the thinnest
   // body: stretches up to ten times the tolerance are left out.
-  return (20 * finest <= thin ? [1, 1.5, 2] : [1, 0.7, 0.5]).every((times) => {
+  let shown = 0;
+  for (const times of 20 * finest <= thin ? [1, 1.5, 2] : [1, 0.7, 0.5]) {
     const tolerance = finest * times;
     if (tolerance !== coarse) seen = bodies.map((s) => triangles(s, tolerance));
     const wrong = booleanMismatch(kind, seen.slice(0, args.length), seen.slice(args.length), triangles(made, tolerance), 10 * tolerance);
-    return wrong > Math.min(MOST_MISMATCH, (MISMATCH_BY_DEFLECTION * tolerance) / thin);
-  });
+    if (wrong <= Math.min(MOST_MISMATCH, (MISMATCH_BY_DEFLECTION * tolerance) / thin)) { if (!shown) return false; }
+    else if (++shown === 2) return true;
+  }
+  return false;
 }
 
-/** Points tried in each body, and the most of those in it that may be on the wrong side of the result. */
-const CHECK_POINTS = 120, MOST_ASTRAY = 0.02;
+/** Points tried in each body, in all of them together, and in each of very many: a point takes about 10 ms, and nothing can
+ *  stop the check. Then the most of a body's points that may be on the wrong side of the result. */
+const BODY_POINTS = 120, CHECK_POINTS = 480, LEAST_POINTS = 6, MOST_ASTRAY = 0.02;
 /** How near a wall OCCT takes a point for one on it (0.001 mm), and a little more. */
 const ON_WALL_MM = 2e-3;
 
@@ -554,30 +642,32 @@ function pointsAstray(kind: "fuse" | "cut" | "common", args: readonly Shape3D[],
   const targets = own.slice(0, args.length).flat(), others = own.slice(args.length).flat();
   // A point this near a wall counts as outside on either side of it.
   const unclear = (p: Vec3) => [...targets, ...others, ...result].some((x) => { const far = pointDistance(x, p); return far > 0 && far <= ON_WALL_MM; });
+  const count = Math.max(LEAST_POINTS, Math.min(BODY_POINTS, Math.floor(CHECK_POINTS / seen.length)));
   try {
     return seen.some((m, k) => {
       const ofTarget = k < args.length;
       let inBody = 0, astray = 0;
-      for (const p of pointsUnder(m, CHECK_POINTS, thin)) {
+      for (const p of pointsUnder(m, count, thin)) {
         if (!insideAny(own[k]!, p)) continue;
         inBody++;
         const stays = kind === "fuse" || (kind === "cut" ? ofTarget && !insideAny(others, p) : insideAny(ofTarget ? others : targets, p));
         if (stays !== insideAny(result, p) && !unclear(p)) astray++;
       }
       // Hardly a point in the body: nothing is known, so the result is not taken for right.
-      return inBody < CHECK_POINTS / 4 || astray > MOST_ASTRAY * inBody;
+      return inBody < count / 4 || astray > MOST_ASTRAY * inBody;
     });
   } finally {
     freeAll(own.flat()), freeAll(result);
   }
 }
 
-/** Whether a point lies inside one of some solids, by OCCT's own search on their exact faces. */
-function insideAny(solids: readonly Occ[], p: Vec3): boolean {
+/** Whether a point lies inside one of some solids, by OCCT's own search on their exact faces. The one that holds it moves
+ *  to the front of `solids`, since the next point is likely in it as well. */
+function insideAny(solids: Occ[], p: Vec3): boolean {
   if (!solids.length) return false;
   const o = occ(), pnt = new o.gp_Pnt(p[0], p[1], p[2]), mk = new o.BRepBuilderAPI_MakeVertex(pnt), v = mk.Vertex();
   try {
-    return solids.some((s) => {
+    const holder = solids.findIndex((s) => {
       // The search takes long over a helical wall, and the boxes tell most apart.
       if (boxesApart(v, s, 0)) return false;
       const d = new o.BRepExtrema_DistShapeShape(v, s);
@@ -587,6 +677,8 @@ function insideAny(solids: readonly Occ[], p: Vec3): boolean {
         d.delete();
       }
     });
+    if (holder > 0) solids.unshift(...solids.splice(holder, 1));
+    return holder >= 0;
   } finally {
     v.delete(), mk.delete(), pnt.delete();
   }
@@ -4594,7 +4686,10 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     // The WASM module runs one thread.
     builder.SetRunParallel(false);
     const helical = [...args, ...tools].some((x) => hasScrewWall(x.shape));
-    if (helical) builder.SetFuzzyValue(SCREW_FUZZY_MM);
+    if (helical) {
+      builder.SetFuzzyValue(SCREW_FUZZY_MM);
+      if (args.some((x) => tools.some((y) => woundAgainst(x.shape, y.shape)))) throw new KernelFailure("boolean", WOUND_AGAINST, `a ${kind} with a helical body`);
+    }
     builder.Build();
     if (builder.HasErrors()) throw new Error(`the ${kind} did not build (OCCT reported errors)`);
     // Faces a boolean leaves side by side on one surface (a join's flush bottoms) become one; the builder's history
