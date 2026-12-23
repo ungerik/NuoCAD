@@ -45,7 +45,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, resolvedStep, surfaceToolMakers } from "./replay.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, resolvedStep, surfaceToolMakers, targetsDamaged } from "./replay.js";
 import { isPrimitive, movedPrimitive, primitiveAmend, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, movedCoil, type CoilParams } from "./coil.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
@@ -5936,13 +5936,17 @@ export class PilotCadOps implements CadOps {
     });
   }
 
-  /** The bodies as built, for a UI runtime to tessellate (not an agent tool: a Body is opaque). */
-  /** How far a body reaches corner to corner, in mm (measured once: replay has it from the build). */
-  sizeOf(body: Body): number {
-    const { min, max } = this.replayer.measure(body).bbox;
-    return Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+  /** The bodies a later step used up (a combine's tool), under the names an edit of a step before it finds them by. */
+  usedUpBodies(): { readonly name: string; readonly maker: string }[] {
+    return [...this.state.consumedBy.keys()].map((maker) => ({ name: this.bodyNameNow(maker, ""), maker })).filter((b) => this.bodyMaker(b.name) === b.maker);
   }
 
+  /** How far in mm a body's display mesh may lie from it (Replayer.displayTolerance). */
+  displayTolerance(body: Body): number {
+    return this.replayer.displayTolerance(body);
+  }
+
+  /** The bodies as built, for a UI runtime to tessellate (not an agent tool: a Body is opaque). */
   displayBodies(): readonly DisplayBody[] {
     return displayBodiesOf(this.state);
   }
@@ -7586,7 +7590,8 @@ export class PilotCadOps implements CadOps {
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
     const defaults = step.command === "sketch.offset" ? OFFSET_KEY_DEFAULTS : KEY_DEFAULTS;
     const meaning = (v: unknown, key: string) => v ?? defaults[key] ?? null;
-    const changed = (key: string) => key in params && canonical(meaning(params[key], key)) !== canonical(meaning(step.params[key], key));
+    // Targets given for a step a damaged file records others for are read afresh, though its text stays the same.
+    const changed = (key: string) => key in params && (canonical(meaning(params[key], key)) !== canonical(meaning(step.params[key], key)) || (key === "targets" && targetsDamaged(step)));
     switch (step.command) {
       case "construct.plane.offset":
       case "construct.plane.at_angle":

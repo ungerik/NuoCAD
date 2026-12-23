@@ -29171,7 +29171,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0.000001,
+                "minimum": 0.00001,
                 "maximum": 1000000
               },
               {
@@ -29188,7 +29188,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0.000001,
+                "minimum": 0.00001,
                 "maximum": 1000000
               },
               {
@@ -29205,7 +29205,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0.000001,
+                "minimum": 0.00001,
                 "maximum": 1000000
               },
               {
@@ -30268,7 +30268,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0.000001,
+                "minimum": 0.00001,
                 "maximum": 1000000
               },
               {
@@ -30285,7 +30285,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0.000002,
+                "minimum": 0.00002,
                 "maximum": 1000000
               },
               {
@@ -30302,7 +30302,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0.000001,
+                "minimum": 0.00001,
                 "maximum": 1000000
               },
               {
@@ -33422,7 +33422,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0.000001,
+                "minimum": 0.00001,
                 "maximum": 1000000
               },
               {
@@ -33439,7 +33439,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0.000002,
+                "minimum": 0.00002,
                 "maximum": 1000000
               },
               {
@@ -34175,7 +34175,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0.000001,
+                "minimum": 0.00001,
                 "maximum": 1000000
               },
               {
@@ -34192,7 +34192,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0.000001,
+                "minimum": 0.00001,
                 "maximum": 1000000
               },
               {

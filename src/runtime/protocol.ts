@@ -119,6 +119,9 @@ export interface Snapshot {
    *  design has none. `state.planes` holds them in their component's own coordinates. */
   readonly planes?: readonly PlaneView[];
   readonly bodies: readonly BodyView[];
+  /** The bodies a step used up (a combine's tool), by name with the step that made each: an edit of a step before it may
+   *  still name them. Absent when there is none. */
+  readonly usedUp?: readonly { readonly name: string; readonly maker: string }[];
   /** Meshes the client does not have yet, by id. */
   readonly meshes: Readonly<Record<string, DisplayTessellation>>;
   /** What Undo and Redo would change next (the app bar's Undo and Redo tooltips name it, upstream a9de4af40e); null when

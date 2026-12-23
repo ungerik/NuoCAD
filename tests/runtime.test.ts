@@ -48,27 +48,60 @@ describe("CadRuntime", () => {
     expect(again.meshes).toEqual({});
   });
 
-  it("meshes a large body it only previews to its size, and to 0.01 mm once it lands", () => {
+  it("meshes a large body to its size, so a sphere of a metre does not block it for minutes, and still names its edges", () => {
     const rt = new CadRuntime(kernel, solver);
-    const drawn = (call: OpCall) => {
-      const r = rt.handle({ kind: "preview", call });
-      if (r.kind !== "preview" || !r.ok) throw new Error("no preview");
-      const b = r.preview.bodies.at(-1)!;
-      return { b, triangles: r.preview.meshes[b.meshId]!.indices.length / 3 };
+    const run = (id: string, params: Record<string, unknown>) => {
+      const r = mutate(rt, { op: "execute", id, params }, id);
+      if (!r.ok) throw new Error(r.error.what);
+      return r.snapshot;
     };
-    const ball = (diameter: string): OpCall => ({ op: "execute", id: "solid.sphere", params: { diameter } });
-    // `2 m` on the way to `2 mm`, and a kilometre: as many triangles as a ball of 100 mm, where 0.01 mm takes millions.
-    for (const d of ["2 m", "1000 m"]) expect(drawn(ball(d)).triangles).toBeLessThan(80_000);
-    const disc: OpCall = { op: "execute", id: "solid.cylinder", params: { diameter: 2000, height: 1, name: "Disc" } };
-    const preview = drawn(disc);
-    const landed = mutate(rt, disc, "the disc");
-    const b = landed.snapshot.bodies[0]!;
-    expect(b.meshId).not.toBe(preview.b.meshId);
-    expect(landed.snapshot.meshes[b.meshId]!.indices.length / 3).toBeGreaterThan(2 * preview.triangles);
-    expect(b.edges.every((e) => e.ref)).toBe(true);
-    // A body of the design keeps its mesh in a preview.
-    const again = rt.handle({ kind: "preview", call: { op: "execute", id: "solid.box", params: { length: 5, width: 5, height: 5, corner: [2000, 0, 0] } } });
-    expect(again.kind === "preview" && again.ok && again.preview.bodies.find((x) => x.name === "Disc")!.meshId).toBe(b.meshId);
+    const triangles = (s: Pick<Snapshot, "bodies" | "meshes">, name: string) => s.meshes[s.bodies.find((b) => b.name === name)!.meshId]!.indices.length / 3;
+    // As many triangles as a sphere of 100 mm: `2 m` on the way to `2 mm`, and a kilometre, which 0.01 mm gives millions.
+    const typed = rt.handle({ kind: "preview", call: { op: "execute", id: "solid.sphere", params: { diameter: "2 m", name: "Ball" } } });
+    if (typed.kind !== "preview" || !typed.ok) throw new Error("no preview");
+    expect(triangles(typed.preview, "Ball")).toBeLessThan(80_000);
+    expect(triangles(run("solid.sphere", { diameter: "1000 m", center: [0, 0, 900_000], name: "Moon" }), "Moon")).toBeLessThan(80_000);
+    // The outline an agent compares with a picture is drawn from the same triangles.
+    const meshed = vi.spyOn(kernel, "tessellate");
+    expect(rt.ops.read("inspect.silhouette", { view: "top", rows: 20 }).ok).toBe(true);
+    expect(meshed.mock.calls.map((c) => c[2])).toEqual([expect.closeTo((1_000_000 * Math.sqrt(3)) / 20_000, 0)]);
+    meshed.mockRestore();
+    // Below 200 mm the mesh is what it was.
+    expect(triangles(run("solid.cylinder", { diameter: 100, height: 1, name: "Small" }), "Small")).toBeGreaterThan(400);
+    // Edges a chamfer left are found on the coarser mesh, a tenth of a millimetre beside its own ones.
+    run("solid.cylinder", { diameter: 2000, height: 100, base: [0, 5000, 0], name: "Disc" });
+    const disc = run("solid.chamfer", { edges: [{ step: rt.snapshot().bodies.find((b) => b.name === "Disc")!.step, role: "side|top" }], distance: 0.1 }).bodies.find((b) => b.name === "Disc")!;
+    const roles = disc.edges.map((e) => e.ref?.role);
+    expect(roles).toContain("bottom|side");
+    expect(new Set(roles.filter(Boolean)).size).toBe(roles.filter(Boolean).length);
+  });
+
+  it("names a tube's bore and its outside apart, though their centres are the same", () => {
+    const walls = (make: (rt: CadRuntime) => void) => {
+      const rt = new CadRuntime(kernel, solver);
+      make(rt);
+      const b = rt.snapshot().bodies[0]!;
+      return { rt, of: (radius: number) => b.faces.find((f) => f.wall?.radius === radius)!.ref! };
+    };
+    const run = (rt: CadRuntime, call: OpCall) => {
+      const r = mutate(rt, call, "a step");
+      if (!r.ok) throw new Error(r.error.what);
+    };
+    const cut = walls((rt) => {
+      run(rt, { op: "execute", id: "solid.cylinder", params: { radius: 10, height: 10 } });
+      run(rt, { op: "execute", id: "solid.cylinder", params: { radius: 4, height: 10, operation: "cut" } });
+    });
+    const drawn = walls((rt) => {
+      run(rt, { op: "sketch.create", params: { plane: "XY" } });
+      for (const radius of [10, 4]) run(rt, { op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius } } as OpCall);
+      run(rt, { op: "sketch.finish", params: {} });
+      run(rt, { op: "solid.extrude", params: { distance: 10 } });
+    });
+    for (const { rt, of } of [cut, drawn]) {
+      expect(of(4).role).not.toBe(of(10).role);
+      run(rt, { op: "execute", id: "solid.thread", params: { face: { step: of(4).step, role: of(4).role } } });
+      expect(rt.ops.getState().threads).toMatchObject([{ internal: true }]);
+    }
   });
 
   it("names the edges of a moved body by the move, and those of its image by the mirror", () => {

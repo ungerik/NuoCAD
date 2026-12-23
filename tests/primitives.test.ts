@@ -3,11 +3,12 @@
 // expected values are the solids' formulas, and for the placements by expressions upstream's own
 // (crates/engine/src/tests/primitive_points.rs).
 
+import { readFileSync } from "node:fs";
 import { getOC } from "replicad";
 import { describe, expect, it, vi } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { movedPrimitive, primitiveSolid } from "../src/ops/primitives.js";
-import type { Vec3 } from "../src/kernel/types.js";
+import { MIN_SOLID_MM, type Vec3 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const PI = Math.PI;
@@ -352,18 +353,34 @@ describe("a basic solid carried on", () => {
     }
   });
 
-  it("fails when a damaged file records another number of targets than the step names, rather than cut a body it does not list", () => {
+  it("fails when a damaged file records other targets than the step names, until an edit names them", () => {
     const made = fresh();
     const [a, b] = ["A", "B"].map((name, i) => run(made, "solid.box", { length: 10, width: 10, height: 10, corner: [i * 20, 0, 0], name }).feature);
-    run(made, "solid.cylinder", { diameter: 2, height: 60, base: [-5, 5, 5], axis: "X", operation: "cut", targets: ["A"] });
-    const cutWith = (targets: unknown[]) =>
-      PilotCadOps.fromEntries(kernel, solver, made.entries().map((r) => ("command" in r.entry && r.entry.command === "solid.cylinder" ? { ...r.entry, decided: { targets } } : r.entry)) as Parameters<typeof PilotCadOps.fromEntries>[2]).getState();
-    expectClose(cutWith([a]).bodies.map((x) => x.measures.volume_mm3!), [1000 - PI * 10, 1000], 1e-6);
-    for (const targets of [[a, b], []]) {
-      const state = cutWith(targets);
-      expectClose(state.bodies.map((x) => x.measures.volume_mm3!), [1000, 1000], 1e-6);
-      expect(JSON.stringify(state.steps)).toMatch(/names 1 target bodies and recorded \d: the file is damaged/);
+    const cut = run(made, "solid.cylinder", { diameter: 2, height: 60, base: [-5, 5, 5], axis: "X", operation: "cut", targets: ["A"] }).feature;
+    const cutWith = (targets: unknown[], names?: string[]) => {
+      const entries = made.entries().map((r) => {
+        if (!("command" in r.entry) || r.entry.command !== "solid.cylinder") return r.entry;
+        const { targets: _, ...rest } = r.entry.params as Record<string, unknown>;
+        return { ...r.entry, params: { ...rest, ...(names ? { targets: names } : {}) }, decided: { targets } };
+      });
+      return PilotCadOps.fromEntries(kernel, solver, entries as Parameters<typeof PilotCadOps.fromEntries>[2]);
+    };
+    const volumes = (ops: PilotCadOps) => ops.getState().bodies.map((x) => x.measures.volume_mm3!);
+    expectClose(volumes(cutWith([a], ["A"])), [1000 - PI * 10, 1000], 1e-6);
+    // More than it names, fewer, and one where it names none, which means every body.
+    for (const ops of [cutWith([a, b], ["A"]), cutWith([], ["A"]), cutWith([a])]) {
+      expectClose(volumes(ops), [1000, 1000], 1e-6);
+      expect(JSON.stringify(ops.getState().steps)).toMatch(/recorded \d: the file is damaged/);
+      must(ops.amend(cut!, { targets: ["A"] }, meta(ops, "the target again")));
+      expectClose(volumes(ops), [1000 - PI * 10, 1000], 1e-6);
     }
+  });
+
+  it("publishes the least sizes it takes", () => {
+    const entries = (JSON.parse(readFileSync("docs/cad-catalogue.overlay.json", "utf8")) as { entries: Record<string, { paramsSchema: { properties: Record<string, { anyOf?: { minimum?: number }[] }> } }> }).entries;
+    for (const [id, keys] of Object.entries({ "solid.box": ["length", "width", "height"], "solid.cylinder": ["radius", "height"], "solid.sphere": ["radius"], "solid.torus": ["major", "minor"] }))
+      for (const k of keys) expect(entries[id]!.paramsSchema.properties[k]!.anyOf![0]!.minimum).toBe(MIN_SOLID_MM);
+    for (const id of ["solid.cylinder", "solid.sphere"]) expect(entries[id]!.paramsSchema.properties["diameter"]!.anyOf![0]!.minimum).toBe(2 * MIN_SOLID_MM);
   });
 
   it("keeps a box in its place in a frame turned or mirrored to its own", () => {

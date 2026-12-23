@@ -841,10 +841,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   places it by the value and the box leaves the face when `h` changes (owner, 2026-12-23);
   a radius and a diameter together, or a corner and a centre, are refused, where upstream takes
   the radius and the centre.
-- **Large solids are slow to draw once they land:** the view meshes every body of the design to 0.01 mm (`MESH_TOLERANCE`,
-  `src/runtime/runtime.ts`), a revolve's too. A sphere of 250 mm radius takes about 9 s and one of 1000 mm over 100 s, on a
-  busy machine, and the call can't be stopped. A preview grows the tolerance with the body (`PREVIEW_TOLERANCE`) and takes
-  about a second; the design's own bodies could too, once the edge matching is checked at a coarser tolerance.
 - **Where to start:** upstream `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/primitive_placement.rs`.
 - **Effort:** S for cone and wedge, M for `references`. **Priority:** P3. **Depends on:** nothing.
 

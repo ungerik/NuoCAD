@@ -4255,8 +4255,8 @@ export class Replayer {
     const names = Array.isArray(p["targets"]) ? (p["targets"] as unknown[]) : undefined;
     if (Array.isArray(decided) || names?.length) {
       const out: ResolvedBody[] = [];
-      // A damaged file: the bodies are read by what the step recorded, and one it does not name would change unseen.
-      if (Array.isArray(decided) && names?.length && decided.length !== names.length) return stepFailed(step, `the step names ${names.length} target bodies and recorded ${decided.length}: the file is damaged; name the targets again`);
+      // The bodies are read by what the step recorded, so one it does not name would change, or be left out, unseen.
+      if (targetsDamaged(step)) return stepFailed(step, `the step names ${names?.length || "no"} target bodies and recorded ${(decided as unknown[]).length}: the file is damaged; amend the step's targets`);
       for (const [i, x] of (Array.isArray(decided) ? decided : names!).entries()) {
         const b = Array.isArray(decided) ? this.namedBody(ctx, typeof x === "string" ? x : undefined, names?.[i], step.stepId) : this.namedBody(ctx, undefined, x, step.stepId);
         if ("error" in b) return stepFailed(step, `target ${i + 1}: ${b.error}`);
@@ -6037,7 +6037,7 @@ export class Replayer {
     const s = steps.get(first.step);
     const topology = s?.bodies?.find((x) => x.name === first.name)?.topology ?? s?.topology;
     const center = this.kernel.topology(first.body).faces[first.index]?.center;
-    const named = center && topology?.faces.find((f) => Math.hypot(f.center[0] - center[0], f.center[1] - center[1], f.center[2] - center[2]) <= 1e-6);
+    const named = center && namedFace(topology?.faces, first.index, (f) => Math.hypot(f.center[0] - center[0], f.center[1] - center[1], f.center[2] - center[2]) <= 1e-6);
     if (!named) return { error: `the face at ${where} on ${first.name} has no name a step can follow; name a face as {face: {step, role}} (get_state lists them)` };
     return { face: { step: first.step, role: named.role } };
   }
@@ -6102,7 +6102,7 @@ export class Replayer {
     if (second) return { error: `the To pick ${where} is ambiguous: it is on a face of ${first!.name} and a face of ${second.name}; name the face as {face: {step, role}} instead` };
     if (!first) return other ? { error: TO_NOT_PARALLEL } : { to: { point: world } };
     const center = this.kernel.topology(first.body).faces[first.index]?.center;
-    const named = center && partTopology(first.step, first.name)?.faces.find((f) => near(f.center, center, 1e-6));
+    const named = center && namedFace(partTopology(first.step, first.name)?.faces, first.index, (f) => near(f.center, center, 1e-6));
     if (!named) return { error: `the face at ${where} on ${first.name} has no name a step can follow; name a face as {face: {step, role}} (get_state lists them)` };
     return { to: { face: { step: first.step, role: named.role } } };
   }
@@ -6351,7 +6351,7 @@ export class Replayer {
     const faces = this.topologyOf(b.own?.body ?? b.body).faces;
     return this.reads.facesAt(b.body, at).flatMap((index) => {
       const face = faces[index];
-      const named = face && topology?.faces.find((f) => sameFace(f, face));
+      const named = face && namedFace(topology?.faces, index, (f) => sameFace(f, face));
       return named ? [{ step: b.step, role: named.role }] : [];
     });
   }
@@ -6385,12 +6385,18 @@ export class Replayer {
     return m;
   }
 
-  /** The body's triangles as the viewport draws them (the runtime's display tolerance, 0.01 mm), for an outline
+  /** How far in mm the body's display mesh may lie from it: MESH_TOLERANCE, or MESH_SHARE of a large body's size. */
+  displayTolerance(body: Body): number {
+    const { min, max } = this.measure(body).bbox;
+    return Math.max(MESH_TOLERANCE, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) * MESH_SHARE);
+  }
+
+  /** The body's triangles as the viewport draws them (displayTolerance), for an outline
    *  (inspect.silhouette, inspect.compare_picture): cached per body, as bodies are immutable. */
   outlineMesh(body: Body): Pick<DisplayTessellation, "positions" | "indices"> {
     let m = this.outlines.get(body);
     if (!m) {
-      const t = this.kernel.tessellate(body, "display", 0.01);
+      const t = this.kernel.tessellate(body, "display", this.displayTolerance(body));
       m = { positions: t.positions, indices: t.indices };
       this.outlines.set(body, m);
     }
@@ -7634,6 +7640,26 @@ function boundsOf(pieces: readonly PathPiece[]): { min: Vec2; max: Vec2 } {
  *  vector the kernel reads there. The centre alone is not enough: a tube's bore and its outer wall share theirs, on the
  *  axis. Their normals there can point the same way, but the kernel's are not unit vectors on a curved face (a cylinder's
  *  is as long as its radius), so the two still differ. */
+/** Whether a file was damaged so that `step` records other target bodies than it names. A step on a sketch may record the
+ *  sketch's face's body and name none; a basic solid has no sketch. */
+export function targetsDamaged(step: Pick<FoldedStep, "command" | "params" | "decided">): boolean {
+  const made = step.decided?.["targets"], names = step.params["targets"];
+  if (!Array.isArray(made)) return false;
+  return Array.isArray(names) && names.length ? made.length !== names.length : isPrimitive(step.command);
+}
+
+/** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */
+export const MESH_TOLERANCE = 0.01;
+/** A body larger than 200 mm is meshed to this share of its size: a sphere of 2 m takes minutes to mesh to 0.01 mm,
+ *  which nothing can stop, and `2 m` is on the way to `2 mm` being typed. */
+const MESH_SHARE = 1 / 20000;
+
+/** Of the faces a step named, the one that is `same` as face `index` of the body. Two can share a centre (the walls of a
+ *  tube, a disc level with the ring around it): then it is the one the step numbered so. */
+export function namedFace<F extends { readonly index: number }>(faces: readonly F[] | undefined, index: number, same: (f: F) => boolean): F | undefined {
+  return faces?.find((f) => f.index === index && same(f)) ?? faces?.find(same);
+}
+
 function sameFace(f: { readonly center: Vec3; readonly normal: Vec3 }, g: { readonly center: Vec3; readonly normal: Vec3 }): boolean {
   const c = Math.hypot(f.center[0] - g.center[0], f.center[1] - g.center[1], f.center[2] - g.center[2]);
   const n = Math.hypot(f.normal[0] - g.normal[0], f.normal[1] - g.normal[1], f.normal[2] - g.normal[2]);

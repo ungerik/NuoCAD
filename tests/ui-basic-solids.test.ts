@@ -271,20 +271,19 @@ describe("the basic solids' dialogs", () => {
     await editFeature(cut);
     patch({ targets: ["A", "D", "F"] }); // one the step recorded, two picked now
     await mutated({ op: "retract", stepId: a }, "A goes");
-    // F's step cuts another body and makes none; D is used up by a step after it, whose own rename nobody sees.
+    // F's step cuts another body and makes none; D is used up by a step after it, and still goes by its name.
     await mutated({ op: "amend", stepId: f, params: { operation: "cut", targets: ["G"] } }, "F cuts G");
     const joined = (await make("solid.combine", { target: "E", tools: ["D"], operation: "join" })).feature;
     await rename(d, "X");
-    expect(dialog().targets).toEqual(["A", "D", "F"]);
+    expect(dialog().targets).toEqual(["A", "X", "F"]);
     // Their names go to other bodies, one after the other, also the name a missing body is shown under.
     await rename(b, "A");
-    expect(dialog().targets).toEqual(["A (missing)", "D", "F"]);
-    await rename(b, "D");
-    expect(dialog().targets![1]).toBe("D (missing)");
-    await rename(b, "D (missing)");
-    expect(dialog().targets![1]).toBe("D (missing) (missing)");
+    expect(dialog().targets).toEqual(["A (missing)", "X", "F"]);
     await rename(b, "F");
     expect(dialog().targets![2]).toBe("F (missing)");
+    await rename(b, "F (missing)");
+    expect(dialog().targets![2]).toBe("F (missing) (missing)");
+    await rename(b, "F");
     await expect(apply()).rejects.toThrow();
     near([body("F").volume_mm3!], [1000]);
     // Back again, each is named as the design names it.
@@ -308,6 +307,25 @@ describe("the basic solids' dialogs", () => {
     expect(dialog().targets).toEqual(["C", "A"]);
     await apply();
     near([body("C").volume_mm3!, body("A").volume_mm3!], [1000 - Math.PI * 10, 1000 - Math.PI * 10]);
+  });
+
+  it("keeps a body picked that a later step uses up, though another used-up body takes its name", async () => {
+    await connected();
+    const cube = async (name: string, x: number) => (await make("solid.box", { length: 10, width: 10, height: 10, corner: [x, 0, 0], name })).feature;
+    const rename = (step: string, name: string) => mutated({ op: "amend", stepId: step, params: { name } }, name);
+    await cube("A", 0);
+    const b = await cube("B", 5), d = await cube("D", 10);
+    const cut = (await make("solid.cylinder", { diameter: 2, height: 60, base: [-5, 5, 5], axis: "X", operation: "cut", targets: ["A"] })).feature;
+    await editFeature(cut);
+    patch({ targets: ["B"] });
+    const joined = (await make("solid.combine", { target: "A", tools: ["B", "D"], operation: "join" })).feature;
+    await rename(b, "X");
+    expect(dialog().targets).toEqual(["X"]);
+    await rename(d, "B");
+    expect(dialog().targets).toEqual(["X"]);
+    await apply();
+    await mutated({ op: "retract", stepId: joined }, "apart again");
+    near(["A", "X", "B"].map((n) => body(n).volume_mm3!), [1000, 1000 - Math.PI * 10, 1000]);
   });
 
   it("edits the size of a solid moved to another component", async () => {

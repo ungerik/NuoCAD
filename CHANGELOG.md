@@ -34,10 +34,12 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   refused by the preview, so a dialog could not be confirmed, though the command took it.
 - **Fixed, an edit in the dialog of a step moved to another component** was refused when the step names its operation,
   `new`, itself.
-- **Fixed, a preview of a large body no longer blocks the app:** `2 mm` is `2 m` while it is being typed, and a sphere that
-  size took over 100 s to draw. A preview now draws a body larger than 200 mm as finely as its size needs.
-- **Fixed, a damaged file** whose cut records more bodies than it names cut all of them without a word. The step now fails
-  and says so.
+- **Fixed, a large body no longer blocks the app:** a sphere of 2 m took over 100 s to draw, also as `2 m` on the way to
+  `2 mm` being typed. A body larger than 200 mm is drawn as finely as its size needs, to 1/20,000 of it.
+- **Fixed, a click on the bore of a tube named its outside,** as the two walls have the same centre: a thread picked for the
+  bore was cut on the outside.
+- **Fixed, a damaged file** whose cut records other bodies than it names cut them without a word. The step now fails and
+  says so.
 - **BenchCAD:** the battery holder and the table are built a second time from basic solids and measure the same against
   BenchCAD's files, before and after their edits.
 - **A demo**, Basic solids: a drawer knob.

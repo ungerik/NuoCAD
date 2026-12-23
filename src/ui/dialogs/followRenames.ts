@@ -7,13 +7,16 @@ import { GONE } from "../../ops/ids";
 import type { Snapshot } from "../../runtime/protocol";
 import type { Dialog } from "../store";
 
-type Shown = Pick<Snapshot, "bodies" | "steps">;
+type Shown = Pick<Snapshot, "bodies" | "steps" | "usedUp">;
 
 /** The step that made the body each name in the open dialog means, where it is known. */
 export type NamedBodies = ReadonlyMap<string, string>;
 
 /** The fields of a dialog that list body names; Combine's `target` is one name, and a pick remembers its body as `body`. */
 const LISTS: readonly string[] = ["targets", "tools", "bodies"];
+
+/** The bodies a dialog may name: a later step's tool, which an edit still finds, and those of the design. */
+const all = (s: Shown): readonly { readonly name: string; readonly maker?: string }[] => [...(s.usedUp ?? []), ...s.bodies];
 
 /** `d` with each body name in it replaced by `called`'s; `d` itself when none changes. */
 function withNames(d: Dialog, called: (name: string) => string): Dialog {
@@ -46,10 +49,10 @@ function each(v: unknown, f: (x: unknown, key?: string) => unknown): unknown {
 export function followRenames(d: Dialog | null, held: NamedBodies, was: Shown | null, now: Shown): { dialog: Dialog | null; held: NamedBodies } {
   const next = new Map<string, string>();
   if (!d || !was) return { dialog: d, held: next };
-  // The edited step names the bodies it recorded, also one the step itself used up, which the design no longer has.
+  // The edited step names the bodies it recorded, also where a body it made itself has the name of one it used up.
   const editing = (d as { editing?: string }).editing, step = (s: Shown) => Object.entries(s.steps.find((x) => x.stepId === editing)?.bodyMakers ?? {});
-  const before = new Map([...was.bodies.map((b) => [b.name, b.maker] as const), ...step(was)]), after = new Set(now.bodies.map((b) => b.name));
-  const names = new Map([...step(now).map(([name, maker]) => [maker, name] as const), ...now.bodies.map((b) => [b.maker, b.name] as const)]);
+  const before = new Map([...all(was).map((b) => [b.name, b.maker] as const), ...step(was)]), after = new Set(all(now).map((b) => b.name));
+  const names = new Map([...step(now).map(([name, maker]) => [maker, name] as const), ...all(now).map((b) => [b.maker, b.name] as const)]);
   const called = (name: string): string => {
     const maker = held.get(name) ?? before.get(name);
     let to = maker === undefined ? undefined : names.get(maker);
