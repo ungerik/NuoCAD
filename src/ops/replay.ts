@@ -4253,10 +4253,10 @@ export class Replayer {
     const stepComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
     const decided = step.decided?.["targets"];
     const names = Array.isArray(p["targets"]) ? (p["targets"] as unknown[]) : undefined;
+    // The bodies are read by what the step recorded, so one it does not name would change, or be left out, unseen.
+    if (targetsDamaged(step)) return stepFailed(step, `the target bodies the step recorded are not those it names (${names?.length ? names.join(", ") : "none"}): the file is damaged; amend the step's targets`);
     if (Array.isArray(decided) || names?.length) {
       const out: ResolvedBody[] = [];
-      // The bodies are read by what the step recorded, so one it does not name would change, or be left out, unseen.
-      if (targetsDamaged(step)) return stepFailed(step, `the target bodies the step recorded are not those it names (${names?.length ? names.join(", ") : "none"}): the file is damaged; amend the step's targets`);
       for (const [i, x] of (Array.isArray(decided) ? decided : names!).entries()) {
         const b = Array.isArray(decided) ? this.namedBody(ctx, typeof x === "string" ? x : undefined, names?.[i], step.stepId) : this.namedBody(ctx, undefined, x, step.stepId);
         if ("error" in b) return stepFailed(step, `target ${i + 1}: ${b.error}`);
@@ -7641,8 +7641,8 @@ function boundsOf(pieces: readonly PathPiece[]): { min: Vec2; max: Vec2 } {
  *  and name none; a basic solid has no sketch. */
 export function targetsDamaged(step: Pick<FoldedStep, "command" | "params" | "decided">): boolean {
   const made = step.decided?.["targets"], names = step.params["targets"];
-  if (!Array.isArray(made)) return false;
-  if (made.some((m) => typeof m !== "string")) return true;
+  if (made === undefined) return false;
+  if (!Array.isArray(made) || made.some((m) => typeof m !== "string")) return true;
   return Array.isArray(names) && names.length ? made.length !== names.length : isPrimitive(step.command);
 }
 

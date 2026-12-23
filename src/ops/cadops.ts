@@ -5312,7 +5312,7 @@ export class PilotCadOps implements CadOps {
     const now = this.withNamesNow(step).params;
     const others = BODY_KEYS.filter((k) => !(k in params) && JSON.stringify(now[k]) !== JSON.stringify(step.params[k]) && !textsIn(now[k]).some((n) => n.endsWith(GONE) && !this.state.bodies.has(n)));
     try {
-      return run({ ...params, ...Object.fromEntries(others.map((k) => [k, now[k]])) });
+      return run({ ...params, ...Object.fromEntries(others.map((k) => [k, Array.isArray(now[k]) ? [...new Set(now[k])] : now[k]])) });
     } finally {
       this.namedNow = outer;
       if (this.rawFolded !== null) this.folded = this.evaluatedView(this.rawFolded);
@@ -5913,7 +5913,8 @@ export class PilotCadOps implements CadOps {
         bodyNames = { bodies: s.params["bodies"].map((b, i) => nameOf(Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"][i] : undefined, b)) };
       } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || PRIMITIVES.has(s.command) || s.command === "solid.revolve" || s.command === "solid.loft" || s.command === "surface.thicken") && Array.isArray(s.params["targets"])) {
         const targets = s.params["targets"].map((t, i) => nameOf(Array.isArray(s.decided?.["targets"]) ? s.decided["targets"][i] : undefined, t));
-        bodyNames = { targets };
+        // An edit may have named one body by its old and its new name.
+        bodyNames = { targets: [...new Set(targets)] };
       }
       if (s.command === "surface.thicken" && Array.isArray(s.params["bodies"])) {
         // The surface it thickens, by the step it bound (replay thickenBinding; that step's body's maker names it now).

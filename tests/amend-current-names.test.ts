@@ -117,6 +117,17 @@ describe("an amend that gives a body name another body has taken", () => {
     expectClose(bodies(ops)["Plate"]!.bbox.min[0], 0, 1e-6);
   });
 
+  it("shows a body once that an edit named by its old and its new name, so a dialog's edit is taken", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const a = cube(ops, "A", 0);
+    const step = CUTS["solid.box"]!(ops);
+    must(ops.amend(a, { name: "C" }, meta(ops, "A is C")));
+    must(ops.amend(step, { targets: ["A", "C"] }, meta(ops, "both names")));
+    expect(names(ops, step)).toEqual({ targets: ["C"] });
+    must(ops.amend(step, { targets: ["C"], height: 4 }, meta(ops, "a higher slot"), { current_names: true }));
+    expectClose(bodies(ops)["C"]!.volume_mm3, CUBE - 2 * HOLE, 1e-9);
+  });
+
   it("solid.combine takes the target and the tools picked", () => {
     const { ops, step } = swapped((o) => {
       run(o, "solid.box", { length: 60, width: 2, height: 2, corner: [-5, 4, 4], name: "Bar" });

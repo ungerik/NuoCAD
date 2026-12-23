@@ -2428,11 +2428,12 @@ export class ReplicadKernel implements GeometryKernel {
       if (solidCount(shape.wrapped) !== 1 || !validShape(shape)) throw new KernelFailure(solid.kind, "the kernel did not build a valid solid", summary);
       return { body: { __brand: "Body", shape } as ReplicadBody, topology: primitiveTopology(shape, solid, frame) };
     } catch (e) {
+      latchTrap(e); // before the frees: never on a trapped instance
       freeAfterFailure(shape);
       if (e instanceof KernelFailure) throw e;
       throw explain(solid.kind, e, summary);
     } finally {
-      for (const t of temps.reverse()) t.delete();
+      freeAfterFailure(...temps.reverse());
     }
   }
 

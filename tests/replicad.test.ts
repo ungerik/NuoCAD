@@ -3,6 +3,7 @@
 // (tests/cadops-edges.test.ts); these cases hold for a log that reaches the kernel anyway (a future loader). The
 // trap latch is module state: each trap test latches a fresh instance of the adapter module, never the shared one.
 
+import { getOC } from "replicad";
 import { describe, expect, it, vi } from "vitest";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Frame, type Profile, type Vec2 } from "../src/kernel/types.js";
 import { kernel } from "./support.js";
@@ -126,6 +127,26 @@ describe("a WebAssembly trap", () => {
     (k as unknown as { extrudeTopology: () => never }).extrudeTopology = () => { throw trap(); };
     expect(failure(() => k.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" })).detail).toContain("signature");
     refusesEverything(k);
+  });
+  it("in a basic solid, or in what it frees: nothing is freed on a trapped instance", async () => {
+    const builder = (getOC() as unknown as { BRepBuilderAPI_MakeShape: { prototype: { Shape(): unknown } } }).BRepBuilderAPI_MakeShape.prototype;
+    const box = { kind: "box", size: [1, 2, 3] } as const;
+    const makers = (getOC() as unknown as { BRepPrimAPI_MakeBox: { prototype: { delete(): void } } }).BRepPrimAPI_MakeBox.prototype;
+    for (const where of ["build", "free"]) {
+      const k = await fresh();
+      const shape = vi.spyOn(builder, "Shape"), freed = vi.spyOn(makers, "delete");
+      if (where === "build") shape.mockImplementation(() => { throw trap(); });
+      else freed.mockImplementation(() => { throw trap(); });
+      try {
+        if (where === "build") {
+          expect(failure(() => k.primitive(box, XY)).detail).toContain("signature");
+          expect(freed).not.toHaveBeenCalled();
+        } else k.primitive(box, XY);
+      } finally {
+        shape.mockRestore(), freed.mockRestore();
+      }
+      refusesEverything(k);
+    }
   });
   it("leaves the shared kernel alone", () => {
     expect(kernel.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" }).topology.faces).toHaveLength(6);
