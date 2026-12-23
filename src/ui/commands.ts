@@ -124,6 +124,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "solid.sweep",
   "solid.coil",
   "solid.thread",
+  "solid.shell",
   "solid.hole",
   "inspect.measure",
   "inspect.interference",

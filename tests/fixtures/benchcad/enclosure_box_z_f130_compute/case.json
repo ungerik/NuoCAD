@@ -1,0 +1,17 @@
+{
+  "record_id": "enclosure_box_z_f130_compute",
+  "family": "enclosure",
+  "standard": null,
+  "category": "T4",
+  "edit_type": "remove_feature",
+  "instruction": "Remove the shell operation so the enclosure becomes a solid rectangular block; the outer box dimensions are unchanged.",
+  "iou": 0.255886524822695,
+  "edit_from": 5,
+  "lost_faces": [
+    "$4:inner(bottom)",
+    "$4:inner(side:l1)",
+    "$4:inner(side:l2)",
+    "$4:inner(side:l3)",
+    "$4:inner(side:l4)"
+  ]
+}

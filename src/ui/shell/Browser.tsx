@@ -33,6 +33,7 @@ import { focusRequirement, removeRequirement, requirementTitle, statusText } fro
 import { isUnmet } from "../../ops/requirements";
 import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
 import { coilDialogFromParams, threadDialogFromParams } from "../dialogs/helixCalls";
+import { shellDialogFromParams } from "../dialogs/shellCalls";
 import { SHOW_UNPORTED, unported } from "../unported";
 import { BADGE_TEXT, BADGE_TIP, breakLink, openUpdateLinks, relinkLink, useLinks, watchLinks } from "../links";
 
@@ -814,6 +815,10 @@ export async function editFeature(step: string): Promise<void> {
   }
   if (params.command === "solid.thread") {
     s.openDialog(threadDialogFromParams(step, params.params));
+    return;
+  }
+  if (params.command === "solid.shell") {
+    s.openDialog(shellDialogFromParams(step, params.params, params));
     return;
   }
   if (isPlaneCommand(params.command)) {

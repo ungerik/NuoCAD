@@ -175,6 +175,22 @@ export interface ChamferSize {
   readonly flip: boolean;
 }
 
+/** How a solid is hollowed out (upstream solid.shell): walls `thickness` thick, into the body, out of it, or half to each
+ *  side; `tangentChain` also opens every face an opened one runs smoothly into. */
+export interface ShellOptions {
+  readonly thickness: number;
+  readonly direction: "inside" | "outside" | "both";
+  readonly tangentChain: boolean;
+}
+
+/** How a shell names its faces: the input body's topology, and from the role of a face the role of its wall's inner side
+ *  and of the side of the opening cut through it. */
+export interface ShellNames {
+  readonly topology: Topology;
+  readonly inner: (role: string) => string;
+  readonly opening: (role: string) => string;
+}
+
 export interface RoledBody {
   readonly body: Body;
   readonly faceRoles: readonly string[];
@@ -506,6 +522,15 @@ export interface GeometryKernel {
    *  of such an edge now is chamfered, every piece of it. A KernelFailure for a surface body, and when a given edge is gone or takes no chamfer (a
    *  seam, faces that meet smoothly) or the size does not fit. */
   chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology };
+  /** The body hollowed out, the faces in `open` (indices) left open; none leaves a closed cavity. The walls' faces meet at
+   *  their intersections, sharp. The outer side of a wall keeps the role of the body's face, also where the walls grew
+   *  outward, its inner side takes `names.inner(<role>)`, and the rim round an opening the opened face's own role, numbered
+   *  where it falls apart; the opening has a side of its own, `names.opening(<role>)`, only where the opened face runs
+   *  smoothly into a wall. Every wall is checked to be `thickness` thick: a KernelFailure says why it cannot be (a round of
+   *  just that radius, a body too thin), and refuses a surface body, a modeled thread, and opening every face. A body
+   *  in several pieces is hollowed in the pieces with an opened face, in all when none is opened; `pieces` counts the
+   *  result's, which a cavity can cut apart. */
+  shell(body: Body, open: readonly number[], options: ShellOptions, names?: ShellNames): { body: Body; topology: Topology; pieces: number };
   /** The target joined with, cut by, or intersected with the tools (OCCT BRepAlgoAPI_Fuse, _Cut, _Common; an intersect's
    *  tools are joined first and act as one body), coplanar and tangent faces left by the operation merged. Every operand
    *  must be a closed solid. Faces keep the roles of the operand faces they came from (BooleanResult). A KernelFailure

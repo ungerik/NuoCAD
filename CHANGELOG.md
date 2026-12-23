@@ -4,6 +4,25 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Shells, ported from b01cd951 (2026-12-23)
+
+A body hollowed out, with walls of a given thickness and the faces you pick left open: boxes, trays, covers and
+enclosures. Ported from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`features.rs` shell, `eval.rs`, `dialogs.rs`), and
+checked against the six shell parts upstream's own tests measure.
+
+- **Shell** (`solid.shell`, SOLID › MODIFY › Shell, and a face's right-click menu): the walls grow into the body, out of it,
+  or half to each side. Without a face picked the body becomes a closed hollow one; a body is picked in the browser.
+  `tangent_chain` also opens the faces a picked one runs smoothly into. The thickness may be an expression.
+- **Later steps can use what it makes.** Every outer face keeps its name, the inner side of a wall is named after its outer
+  face (`<step>:inner(<face>)`), and the rim keeps the name of the face that was opened. Holes, sketches and fillets on
+  them follow when the thickness or the body underneath changes.
+- **Walls that cannot be built are refused, with the reason.** OCCT often returns a wrong or broken solid here and reports
+  success, so each result is checked against the body it came from: closed and valid, every kept face still there, the
+  walls as thick as asked. Refused among others: walls thicker than a round's radius where the round cannot shrink, or
+  than a narrow part; the point of a cone; a wall drawn as a spline through points (one with control points works).
+  `TODOS.md` has the list.
+- **BenchCAD:** three enclosures and a sheet metal tray are built, edited and held to the reference in the core set.
+
 ## v0.8.0 (2026-12-24): every command described to agents
 
 - **For agents:** `describe_command` answers in full for every command: a sentence, each parameter's type, unit, range and

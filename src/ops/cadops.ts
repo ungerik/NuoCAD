@@ -50,6 +50,7 @@ import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED,
 import { MAX_TWIST_DEG } from "../kernel/twist.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, movedCoil, type CoilParams } from "./coil.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
+import { SHELL_KEYS, SHELL_REFUSED_KEYS, shellOptions, type SolidShellParams } from "./shell.js";
 import { THREAD_KEYS, THREAD_REFUSED_KEYS, threadParamsError, threadPoint, type ThreadParams } from "./threadcut.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { MAX_PATH_CURVES, sweepOrientationParam } from "./spacePath.js";
@@ -61,7 +62,7 @@ import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorPar
 import { extentOf, isPlaneCommand, parsePlaneAxis, parsePlanePoint, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchPointAt, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
-import { recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimTool } from "./surfacetools.js";
+import { namesFaces, recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimTool } from "./surfacetools.js";
 import { cornerSide, networkEntries, surfaceShapeParamsError } from "./surfaceshape.js";
 import { chamferSize, type SolidChamferParams } from "./chamfer.js";
 import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
@@ -765,6 +766,7 @@ export interface CadOps {
     extrude(params: ExtrudeParams, meta: Meta): Result<OpResult>;
     fillet(params: { edges: EntityRef[] | { all: string }; radius: Expr }, meta: Meta): Result<OpResult>;
     chamfer(params: SolidChamferParams, meta: Meta): Result<OpResult>;
+    shell(params: SolidShellParams, meta: Meta): Result<OpResult>;
     hole(params: HoleParams, meta: Meta): Result<OpResult>;
   };
   readonly inspect: {
@@ -963,6 +965,7 @@ const KEYS = {
   "solid.sweep": ["sketch", "profiles", "path_sketch", "path", "orientation", "twist", "operation", "targets", "name"],
   "solid.coil": COIL_KEYS,
   "solid.thread": THREAD_KEYS,
+  "solid.shell": SHELL_KEYS,
   // NuoCAD's own (upstream has no engrave; guide §4): no overlay entry, its schema in src/ops/own-commands.ts.
   "solid.engrave": ["sketch", "curves", "tool", "targets", "face"],
   "solid.revolve": ["sketch", "profiles", "axis", "angle", "angle2", "direction", "convention", "to", "operation", "targets", "touching", "name"],
@@ -1887,6 +1890,25 @@ export class PilotCadOps implements CadOps {
         if (!face.ok) return face;
         const p: Record<string, unknown> = { ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)), face: face.value.refs[0], ...(params.from !== undefined ? { from: threadPoint(params.from) } : {}) };
         return this.landTried(id, p, meta, undefined);
+      })),
+    /**
+     * Upstream solid.shell: a solid hollowed out, its walls `thickness` thick, the faces in `faces` opened (none: a closed
+     * hollow body, `body` naming which when there are several). The outer faces keep their names; the inner side of a
+     * wall is `<this step>:inner(<face>)`, and the rim round an opening keeps the opened face's name. Tried first: walls
+     * the kernel cannot build, or builds wrong, are refused with the reason and nothing lands.
+     */
+    shell: (params: SolidShellParams, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.shell", params, meta, () => this.expressed("solid.shell", params, meta, (params, meta) => {
+        const id = "solid.shell";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const faces = this.surfaceRefs(id, "/faces", "face", params.faces ?? []);
+        if (!faces.ok) return faces;
+        const p = this.shellParams({ ...params, faces: faces.value.refs }, this._activeComponent);
+        const refused = this.shellBodyError(id, p, faces.value.makers, this._activeComponent);
+        if (refused) return fail(refused);
+        return this.landTried(id, p, meta, this.surfaceBodiesDecision(id, p));
       })),
     /**
      * Upstream solid.sweep: the sketch's profiles (as an extrude picks them; default every profile by the nesting rule)
@@ -5174,6 +5196,7 @@ export class PilotCadOps implements CadOps {
       case "solid.pipe": return this.solid.pipe(params as unknown as PipeParams, meta);
       case "solid.coil": return this.solid.coil(params as unknown as CoilParams, meta);
       case "solid.sweep": return this.solid.sweep(params as unknown as SweepParams, meta);
+      case "solid.shell": return this.solid.shell(params as unknown as SolidShellParams, meta);
       case "solid.thread": return this.solid.thread(params as unknown as ThreadParams, meta);
       case "surface.thicken": return this.surface.thicken(params as { bodies: string[]; thickness: number }, meta);
       case "file.import_body": return this.file.importBody(params, meta);
@@ -5321,10 +5344,11 @@ export class PilotCadOps implements CadOps {
         }
         if (["solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", "solid.revolve", "solid.loft", "surface.thicken"].includes(target.value.command)) params = this.extrudeAmendName(stepId, params);
         if (target.value.command === "surface.fillet" || target.value.command === "surface.chamfer") params = this.cornerAmendName(stepId, params);
+        if (target.value.command === "solid.shell") params = this.shellAmendParams(stepId, params);
         const bad = this.amendError(target.value.command, stepId, params);
         if (bad) return fail(bad);
         // A surface tool's faces or edges are recorded by role, as the call records them.
-        if (SURFACE_TOOLS.has(target.value.command) || target.value.command === "solid.thread") params = this.surfaceRefsByRole(target.value.command, stepId, params);
+        if (namesFaces(target.value.command)) params = this.surfaceRefsByRole(target.value.command, stepId, params);
         // A revolve's axis edge or face and its To face too, checked as the call checks them.
         if (REVOLVES.has(target.value.command) && ("axis" in params || "to" in params)) {
           const sent: Record<string, unknown> = {};
@@ -5431,7 +5455,7 @@ export class PilotCadOps implements CadOps {
         }
         // A sweep with a twist too, which not every profile and path can take, and one that loses it: the shape changes.
         const twisted = step.command === "solid.sweep" && (params["twist"] ?? step.params["twist"] ?? null) !== null;
-        if (step.command === "solid.hole" || step.command === "solid.coil" || step.command === "solid.thread" || twisted) {
+        if (step.command === "solid.hole" || step.command === "solid.coil" || step.command === "solid.thread" || step.command === "solid.shell" || twisted) {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
@@ -5503,7 +5527,7 @@ export class PilotCadOps implements CadOps {
       // A surface tool names faces (an unstitch, a reverse, an offset) or edges (a patch).
       const revolveKind = owner && REVOLVES.has(owner.command) ? revolveRefList(owner.params).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind : undefined;
       const motionKind = owner ? motionRefs(owner.command, owner.params).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind : undefined;
-      const surfaceKind = revolveKind ?? motionKind ?? (owner && (SURFACE_TOOLS.has(owner.command) || owner.command === "solid.thread") ? (surfaceRefList(owner).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind ?? (owner.command === "surface.patch" || owner.command === "surface.extend" ? "edge" : "face")) : undefined);
+      const surfaceKind = revolveKind ?? motionKind ?? (owner && namesFaces(owner.command) ? (surfaceRefList(owner).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind ?? (owner.command === "surface.patch" || owner.command === "surface.extend" ? "edge" : "face")) : undefined);
       const kind = onFace || onLook || onCanvas ? "face" : onTo ? ("face" in toObject ? "face" : "vertex") : surfaceKind ?? (owner ? referenceKind(owner, c.ref) : "edge");
       const bodyRef = kind === "body" || parseFilletEdges(owner?.params["edges"])?.all === true; // a body, or an {all: <step>} fillet
       if (!isRetractChoice(choice) && !isRebindChoice(choice, bodyRef)) {
@@ -5585,7 +5609,7 @@ export class PilotCadOps implements CadOps {
       // build on (a curved face for a sketch, a source that projects to nothing) is refused, not logged as a failed step.
       // So is a fillet's or chamfer's to a body that is a surface where the step stands (a later step may close or open it).
       const blend = owner !== undefined && EDGE_BLENDS.has(owner.command);
-      if ("rebind" in choice && (linked || onFace || onTo || motionKind || blend)) {
+      if ("rebind" in choice && (linked || onFace || onTo || motionKind || blend || owner?.command === "solid.shell")) {
         const outer = this.draft;
         this.draft = { state: this.state };
         try {
@@ -5777,8 +5801,9 @@ export class PilotCadOps implements CadOps {
    *  give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile).
    *  A surface extrude's or engrave's `curves` are the list as later cuts left them (StepResult.followed), as upstream's
    *  stored list is rewritten at a cut: sent back in an amend, they change nothing (splitsSeen). `threaded`, where the
-   *  wall of a solid.thread lay when it was threaded: a later step may have moved it. */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; threaded?: { axis_point: Vec3; axis: Vec3 } }[] {
+   *  wall of a solid.thread lay when it was threaded: a later step may have moved it. `shelled`, the body a solid.shell hollows, by its
+   *  name now, and the step that names its faces as the shell met them. */
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; threaded?: { axis_point: Vec3; axis: Vec3 }; shelled?: { body: string; before: string } }[] {
     const nameOf = (maker: unknown, fallback: unknown): string => {
       if (typeof maker === "string") {
         for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
@@ -5788,7 +5813,7 @@ export class PilotCadOps implements CadOps {
       return String(fallback);
     };
     return this.folded.steps.map((s) => {
-      const picks = recordedPicks(s, this.folded.resolutions);
+      const picks = s.command === "solid.shell" ? reboundFaces(s, this.folded.resolutions) : recordedPicks(s, this.folded.resolutions);
       const nested = (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.revolve" || s.command === "solid.sweep" || s.command === "solid.coil") && s.decided?.["profiles"] === NESTED;
       let bodyNames: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } | undefined;
       if (s.command === "solid.combine") {
@@ -5814,7 +5839,7 @@ export class PilotCadOps implements CadOps {
       if (s.command === "surface.stitch" && Array.isArray(s.params["bodies"])) {
         bodyNames = { bodies: s.params["bodies"].map((b, i) => nameOf(Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"][i] : undefined, b)) };
       }
-      if ((s.command === "surface.unstitch" || s.command === "surface.reverse_normal" || s.command === "surface.fair" || s.command === "surface.trim") && typeof s.params["body"] === "string") {
+      if ((s.command === "surface.unstitch" || s.command === "surface.reverse_normal" || s.command === "surface.fair" || s.command === "surface.trim" || s.command === "solid.shell") && typeof s.params["body"] === "string") {
         bodyNames = { target: nameOf(s.decided?.["body"], s.params["body"]) };
         if (s.command === "surface.trim" && typeof s.params["with"] === "string") bodyNames = { ...bodyNames, tools: [nameOf(s.decided?.["with"], s.params["with"])] };
       }
@@ -5831,7 +5856,7 @@ export class PilotCadOps implements CadOps {
       const thread = s.command === "solid.thread" ? res?.threads?.[0] : undefined;
       const comp = this.state.stepComponent.get(s.stepId) ?? s.component;
       const retracted = this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || res?.status === "retracted";
-      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}) };
+      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}), ...(res?.shelled ? { shelled: { body: nameOf(res.shelled.maker, ""), before: res.shelled.before } } : {}) };
     });
   }
 
@@ -7539,6 +7564,7 @@ export class PilotCadOps implements CadOps {
       case "surface.unstitch":
       case "surface.reverse_normal":
       case "surface.fair":
+      case "solid.shell":
         return changed("body") ? this.surfaceBodiesDecision(step.command, merged) : step.decided;
       case "surface.trim":
       case "surface.extend": {
@@ -7730,7 +7756,7 @@ export class PilotCadOps implements CadOps {
       bodyMaker = makerOf("body");
       targetMaker = makerOf("target");
     }
-    if (command === "surface.unstitch" || command === "surface.reverse_normal" || command === "surface.fair") {
+    if (command === "surface.unstitch" || command === "surface.reverse_normal" || command === "surface.fair" || (command === "solid.shell" && merged["body"] !== undefined)) {
       const kept = keptMakers([current["body"]], [step.decided?.["body"]]);
       if (changed("body")) {
         const refused = this.targetsError("amend", "/body", [merged["body"]], kept, comp) ?? this.madeAfterError(stepId, "/body", merged["body"], kept);
@@ -7768,6 +7794,12 @@ export class PilotCadOps implements CadOps {
       const offEdge = targetMaker === undefined || key !== "edges" ? -1 : named.value.makers.findIndex((m) => m !== targetMaker);
       if (offEdge >= 0) return badParams("amend", `/edges/${offEdge}`, `an edge of ${String(merged["target"])}`, (merged["edges"] as unknown[])[offEdge]);
       if (command === "surface.match" && key === "faces" && new Set(named.value.refs.map((r) => `${r.step}\u0000${r.role}`)).size > 1) return badParams("amend", "/faces", "faces that name one face: match one face", merged["faces"]);
+    }
+    if (command === "solid.shell") {
+      if (merged["faces"] === undefined && merged["body"] === undefined) return badParams("amend", "/body", "the body to hollow, by name: a shell that opens no face needs it", undefined);
+      const named = this.surfaceRefs("amend", "/faces", "face", changed("faces") ? ((merged["faces"] ?? []) as unknown[]) : [], comp);
+      const makers = named.ok ? [...new Set(named.value.makers)] : [];
+      if (makers.length > 1) return this.shellBodyError("amend", merged, makers, comp);
     }
     if ((command === "surface.fillet" || command === "surface.chamfer") && (changed("a") || changed("b"))) {
       // A side whose body did not change stands as the step found it: at the head of the log a trim-both corner has
@@ -7830,6 +7862,48 @@ export class PilotCadOps implements CadOps {
       p["name"] = name;
     }
     return this.landTried(id, p, meta, this.surfaceBodiesDecision(id, p));
+  }
+
+  /** A shell's params as its entry holds them: no `faces` for a closed hollow body, which then names its body, the one
+   *  solid of `comp` when the call names none. */
+  private shellParams(params: Record<string, unknown>, comp: string): Record<string, unknown> {
+    const p = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
+    if (Array.isArray(p["faces"]) && !p["faces"].length) delete p["faces"];
+    if (p["faces"] === undefined && p["body"] === undefined) {
+      const solids = this.solidsOf(comp);
+      if (solids.length === 1) p["body"] = solids[0];
+    }
+    return p;
+  }
+
+  /** The names of the solids of component `comp`. */
+  private solidsOf(comp: string): string[] {
+    return [...this.state.bodies].flatMap(([name, b]) => (b.component === comp && this.replayer.measure(b.body).closed ? [name] : []));
+  }
+
+  /** What is wrong with the body a shell hollows: none named without faces, one not in component `comp`, or faces
+   *  (`makers`: the bodies they are on) of several bodies or of another than `body`. */
+  private shellBodyError(id: string, p: Record<string, unknown>, makers: readonly string[], comp: string): ErrorBase | null {
+    const called = (maker: string) => [...this.state.bodies].find(([, b]) => b.maker === maker)?.[0] ?? maker;
+    const on = [...new Set(makers)];
+    if (on.length > 1) return badParams(id, "/faces", "faces of one body: shell one body at a time", `faces of ${on.map(called).join(" and ")}`);
+    if (p["body"] === undefined) return on.length ? null : badParams(id, "/body", `the body to hollow, by name: a shell that opens no face needs it unless the component has one solid (${this.solidsOf(comp).join(", ") || "it has none"})`, undefined);
+    const refused = this.targetsError(id, "/body", [p["body"]], undefined, comp);
+    if (refused) return { ...refused, context: { ...refused.context, pointer: "/body" } };
+    return on.length && on[0] !== this.bodyMaker(String(p["body"])) ? badParams(id, "/faces", `faces of ${String(p["body"])}`, `faces of ${called(on[0]!)}`) : null;
+  }
+
+  /** An amend that leaves a shell with no face to open names the body it hollows, which its faces said until then. An
+   *  empty list of faces removes them, as null does. */
+  private shellAmendParams(stepId: string, params: Record<string, unknown>): Record<string, unknown> {
+    if (params === null || typeof params !== "object" || Array.isArray(params)) return params;
+    const sent = Array.isArray(params["faces"]) && !params["faces"].length ? { ...params, faces: null } : params;
+    const current = this.folded.steps.find((s) => s.stepId === stepId)?.params ?? {};
+    const left = (k: string) => (k in sent ? sent[k] : current[k]) ?? undefined;
+    if (left("faces") !== undefined || left("body") !== undefined) return sent;
+    const maker = this.state.makerOf.get(stepId);
+    const name = maker === undefined ? undefined : [...this.state.bodies].find(([, b]) => b.maker === maker)?.[0];
+    return name === undefined ? sent : { ...sent, body: name };
   }
 
   /** An amend's faces and edges of a surface tool recorded by role, as the call records them. */
@@ -8170,7 +8244,7 @@ export class PilotCadOps implements CadOps {
       }
       return Object.keys(out).length ? out : undefined;
     }
-    if (command === "surface.unstitch" || command === "surface.reverse_normal" || command === "surface.fair") {
+    if (command === "surface.unstitch" || command === "surface.reverse_normal" || command === "surface.fair" || (command === "solid.shell" && params["body"] !== undefined)) {
       const maker = makerOf(params["body"]);
       return maker ? { body: maker } : undefined;
     }
@@ -8678,7 +8752,7 @@ export class PilotCadOps implements CadOps {
     if (IMPORT_COMMANDS.has(command) && "name" in params && params["name"] !== current["name"] && this.importNamesHeld(stepId).has(String(params["name"]))) {
       return badParams("amend", "/name", "a name no other body uses", params["name"]);
     }
-    if (SURFACE_TOOLS.has(command) || command === "solid.thread") {
+    if (namesFaces(command)) {
       const refused = this.surfaceAmendError(command, stepId, params, current, merged, stepComp);
       if (refused) return refused;
     }
@@ -9727,7 +9801,7 @@ function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): 
 // A surface step's faces and edges are named as an extrude's are (side:<curve>, top, bottom, a patch's `patch`, and the
 // roles a stitch, an unstitch, a reverse or an offset carries from the faces it was given), so they are referenceable
 // too: an imported shell's faces must be (docs/plans/2026-12-07-surfaces.md, slice T1).
-const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", "solid.pipe", "solid.sweep", "solid.coil", "solid.thread", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
+const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", "solid.pipe", "solid.sweep", "solid.coil", "solid.thread", "solid.shell", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
 
 /** The steps whose `path` names a design asset beside canvas.insert: the imports and the steps they generate. */
 const ASSET_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.import_body", "file.insert_mesh", "file.import_mesh"]);
@@ -9833,6 +9907,7 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
   },
   "solid.coil": COIL_REFUSED_KEYS,
   "solid.thread": THREAD_REFUSED_KEYS,
+  "solid.shell": SHELL_REFUSED_KEYS,
   "solid.sweep": {
     face: "absent: a sweep of a body's planar face is not ported yet; draw the profile in a sketch on the face",
     face_body: "absent: a sweep of a body's planar face is not ported yet; draw the profile in a sketch on the face",
@@ -10265,6 +10340,12 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       const size = chamferSize(p);
       if (!size.ok) return badParams(id, size.pointer, size.expected, brief(size.value));
       return parseFilletEdges(p["edges"]) ? null : badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", p["edges"]);
+    }
+    case "solid.shell": {
+      const long = p["thickness"] === undefined ? null : positiveLength(id, p, "thickness");
+      if (long) return long;
+      const read = shellOptions(p);
+      return read.ok ? boundedValues(id, p, false) : badParams(id, read.pointer, read.expected, brief(read.value));
     }
     case "surface.extrude":
       return (
@@ -10984,6 +11065,17 @@ export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]
     return recorded?.[i] ?? r;
   });
   return rebound ? meant : recorded;
+}
+
+/** What a shell's faces mean, per face, where a rebind answers one of them: the face it names, else the face as picked. */
+function reboundFaces(s: FoldedStep, resolutions: Folded["resolutions"]): EntityRef[] | undefined {
+  let rebound = false;
+  const meant = surfaceRefList(s).map(({ ref }) => {
+    const res = resolutions.get(conflictKey(s.stepId, ref));
+    if (res && "rebind" in res) return (rebound = true), res.rebind;
+    return ref;
+  });
+  return rebound ? meant : undefined;
 }
 
 /** What a default join over a projected outline and its inward offset says (upstream append_extrude_advice's words). */

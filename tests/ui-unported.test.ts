@@ -287,7 +287,7 @@ describe("the wording for features not ported yet", () => {
         }
       }
       expect(prodCommands.searchCommands("", () => true, []).every((c) => prodCommands.IMPLEMENTED.has(c.id))).toBe(true);
-      expect(prodCommands.searchCommands("shell", () => true, []).map((c) => c.id)).not.toContain("solid.shell");
+      expect(prodCommands.searchCommands("draft", () => true, []).map((c) => c.id)).not.toContain("solid.draft");
 
       // Unported keyboard shortcuts are ignored while implemented ones still resolve, and a shortcut two implemented
       // commands share (M: solid.move and sketch.move) runs the one of the mode the view is in.

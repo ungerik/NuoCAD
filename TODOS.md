@@ -857,9 +857,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     `worm_screw`, a true screw of a trapezoid, is wound from a sketch's profile
     (`topup_worm_screw_top_slot` and `topup_worm_screw_top_slot_rev`, T4, a slot added and removed; optional set, their
     files, 371 kB, inside the 500 kB accepted for threads, owner, 2026-12-22). Three more of its records are candidates.
-  - **P2 `solid.shell`**: **330 parts, every part of `enclosure` and `sheet_metal_tray`**; 12 edit records. Lands
-    with: one original of each, `enclosure_box_z_f130` (T1, a box dimension under the shell), `t2med_enclosure` (T3,
-    the wall from the height) and `enclosure_box_z_f130_compute` (T4, the shell removed: a retract).
+  - **P2 `solid.shell`: ported, with its BenchCAD cases** (2026-12-23, solidcraft `b01cd951`): **330 parts, every part of
+    `enclosure` and `sheet_metal_tray`**; 12 edit records. In the core: `enclosure_box_z_f130` (T1, a box dimension under
+    the shell), `t2med_enclosure` (T3, the wall from the height), `enclosure_box_z_f130_compute` (T4, the shell removed)
+    and `sheet_metal_tray_box_y_f70` (T1). The two T5 records are over 200 kB. What is left of it is in "Shell: what the
+    2026-12-23 port left".
   - **P2 offset and angled construction planes: done 2026-12-22, commands and cases.** CadQuery's
     `transformed(offset=…, rotate=…)` workplanes, in **8,283 parts of 62 families**, are `construct.plane.offset` and
     `construct.plane.at_angle`; what the port left is in "Construction planes: what the 2026-12-22 port left". The
@@ -920,6 +922,33 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/dialogs_move.rs`.
 - **Effort:** S to M per item. **Priority:** P3. **Depends on:** construction axes and points for `leave`; `carry` can take
   the planes now.
+
+## P3 — Shell: what the 2026-12-23 port left
+
+- **What:** `solid.shell` is ported (`src/ops/shell.ts`, solidcraft `b01cd951`) with its tool and dialog. Refused by
+  name, or different from upstream:
+  - **Faces by a world point** and a `name` of the feature: a shell names its faces by step and role, and only bodies
+    have names. A face twice in the list is refused, and the list ends at 1000 faces (upstream: 4096).
+  - **A result in several pieces stays one body,** with a warning. Upstream makes a body of each piece.
+  - **Faces of another component,** surface bodies and mesh bodies.
+  - **Bodies with a modeled thread or coil:** shell the body before the thread is cut.
+- **Shapes OCCT cannot offset.** Each is refused with its cause, never landed wrong:
+  - a wall on a spline through fitted points, whose curvature jumps (a control-point spline works), and on many free-form
+    lofts;
+  - a wall round the point of a cone, as a drilled hole's bottom has (a flat bottom works);
+  - a wall exactly as thick as a round's radius, and two walls that would only just touch;
+  - an opened face that runs smoothly into rounds on several sides, with walls outside or on both sides;
+    `tangent_chain` opens the rounds as well;
+  - an opened curved face, unless the walls beside it meet it at an edge and go on past it;
+  - walls outside or on both sides of rounds that meet at sharp corners, as when the four top edges of a box are rounded
+    and its upright ones are not (inside works, and so does rounding the upright edges too).
+- **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
+  existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.
+- **In a construction replay the walls appear at once;** they do not grow as an extrude does.
+- **Why:** BenchCAD's 330 shelled parts are plain boxes and need none of this. The refusals matter for organic parts.
+- **Where to start:** `solidWalls` and `shellWays` in `src/kernel/replicad.ts`: a new way to build a wall joins
+  `shellWays`, and `checkedShell` judges it like the others.
+- **Depends on:** nothing.
 
 ## P3 — Compare Bodies: what the port left out (2026-12-22)
 
@@ -1014,7 +1043,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | **BenchCAD's parts need these** | | | | |
 | Chamfer of a solid's corner | `solid.vertex_chamfer` | 1 | not counted apart (`solid.chamfer`, ported 2026-12-22, covered the 5,010 parts) | P3 |
 | Align a body | `solid.align`, `Align` (feature) | 2 | — (BenchCAD's 115 whole-part edits need `solid.move`, ported 2026-12-22) | — |
-| Shell | `solid.shell`, `Shell` (feature) | 2 | 330 (2); 12 edits | P2 |
 | Construction planes, axes and points | `construct.plane`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 25 | —. The offset and angled planes BenchCAD uses (8,283 parts, 62 families) are ported | — |
 | Primitives | `solid.box`, `Box` (feature), `solid.cylinder`, `Cylinder` (feature), `solid.sphere`, `Sphere` (feature), `solid.torus`, `Torus` (feature), `solid.cone`, `Cone` (feature), `solid.wedge` | 11 | 11,431 (74), 463 edits use one; none blocked (sketch + extrude or revolve builds each). BenchCAD uses no cone or wedge | P3 |
 | **Solid features** | | | | |

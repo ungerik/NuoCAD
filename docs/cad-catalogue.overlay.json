@@ -36544,12 +36544,111 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "faces: [{step, role}] (the faces to open, all on one body)",
+        "faces empty or absent: a closed hollow body, `body` naming which",
+        "direction inside (default: the walls grow into the body), outside (the body becomes the cavity) or both (half to each side)",
+        "tangent_chain: true also opens every face a picked one runs smoothly into",
+        "names: outer faces keep their roles; the inner side of a wall is <step>:inner(<face role>); the rim round an opening keeps the opened face's role (#2, #3 where it falls into parts)",
+        "thickness: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
+      ],
+      "rejectedModes": [
+        "faces as points [x, y, z] (named by reference)",
+        "name (a feature has no name of its own in NuoCAD)",
+        "faces of several bodies, or a body of another component",
+        "surface bodies and mesh bodies (thicken a surface, convert a mesh first)",
+        "walls that do not fit (thicker than a round's radius or a narrow part), a cone's point, a face whose curvature jumps, a free-form face the kernel cannot offset, modeled threads and coils: refused with the reason, and nothing lands"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "thickness"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)"
+            },
+            "description": "the faces to open, all on one body, each once; empty or absent: none, a closed hollow body"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the body to hollow, by name; needed only without faces"
+          },
+          "thickness": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000,
+                "minimum": 0.000001
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "mm: how thick the walls are"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "inside",
+              "outside",
+              "both"
+            ],
+            "default": "inside",
+            "description": "where the walls grow from the body's faces: into it, out of it, or half to each side"
+          },
+          "tangent_chain": {
+            "type": "boolean",
+            "default": false,
+            "description": "also open every face a picked one runs smoothly into"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "changed_bodies",
+          "evaluation",
+          "faces",
+          "edges"
+        ]
+      },
+      "authored": true,
+      "note": "Ported from solidcraft b01cd951 (tests/shell.test.ts, upstream's oracle values). OCCT's thick-solid operation, each result checked against the body it was made from: valid, closed, every kept face still there, the walls as thick as asked. Inner corners stay sharp, as upstream's. A cavity that cuts the body into pieces leaves one body and a warning."
     },
     "solid.sphere": {
       "canonicalId": "solid.sphere",

@@ -1,0 +1,10 @@
+{
+  "record_id": "sheet_metal_tray_box_y_f70",
+  "family": "sheet_metal_tray",
+  "standard": null,
+  "category": "T1",
+  "edit_type": "dim",
+  "instruction": "Decrease the box Y dimension from 106.1 to 74.27.",
+  "iou": 0.44547176116742787,
+  "edit_from": 5
+}

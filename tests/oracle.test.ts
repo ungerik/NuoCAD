@@ -104,6 +104,20 @@ describe("the chamfer oracle cases, built from their recipes", () => {
   }
 });
 
+/** The cases that shell: a box open at the top, one with its corners rounded inside and out after the shell, an L whose
+ *  inner corner stays sharp, a plate with a boss opened from below, a box open on two sides, and an electronics enclosure
+ *  (rounded corners, then the shell, then bosses and a rib on its floor). */
+const SHELL_CASES: readonly string[] = ["09-shell", "30-fillet-after-shell", "44-shell-l-bracket", "45-shell-boss-plate", "46-shell-two-open-faces", "59-enclosure-base"];
+
+describe("the shell oracle cases, built from their recipes", () => {
+  for (const name of SHELL_CASES) {
+    it(name, () => {
+      const { got } = build(name);
+      expect(compareTotals(got, read(name, "expected.json")).filter((x) => !x.ok)).toEqual([]);
+    });
+  }
+});
+
 describe("the workshop plate's parameter edits (step P1's acceptance)", () => {
   // Value: protects=the acceptance of step P1 (docs/plans/2026-11-18-extensions-mesh-assemblies.md decisions, workshop
   // plate cases 85 and 86): the plate built at its starting values, then ONE parameters.change, measures as the case
@@ -155,7 +169,7 @@ describe("the recipe translator", () => {
   // never half-built; fails_when=an unknown op or entity is skipped silently (a case would measure a different part);
   // why_new=the eight cases use only known ops; seam=none; no_claim=none beyond protects.
   it("refuses a feature op or entity it has no rule for", () => {
-    expect(() => toScript({ features: [{ op: "shell" }] })).toThrow(RecipeUnsupported);
+    expect(() => toScript({ features: [{ op: "draft" }] })).toThrow(RecipeUnsupported);
     expect(() => toScript({ features: [{ op: "sketch", plane: { ref: "XY" }, entities: [{ type: "ellipse" }] }] })).toThrow(/ellipse/);
     expect(() => toScript({ features: [{ op: "sketch", plane: { ref: "XY" }, constraints: [{ type: "curvature", refs: [] }] }] })).toThrow(/curvature/);
     expect(() => toScript({})).toThrow(/features/);
@@ -315,7 +329,7 @@ describe("the copied cases", () => {
   // here is copied whole; fails_when=a value or the source field is edited by hand, or a case loses a file; why_new=the
   // gate rests on copied data; seam=none; no_claim=that the copy matches the checkout (the sync's job, §13.3).
   it("keeps upstream's source field and both files", () => {
-    const all = [...CASES.map((c) => c.name), ...BOOLEAN_CASES, ...CHAMFER_CASES];
+    const all = [...CASES.map((c) => c.name), ...BOOLEAN_CASES, ...CHAMFER_CASES, ...SHELL_CASES];
     for (const name of all) {
       const want = read(name, "expected.json") as { source?: string };
       expect(want.source, name).toMatch(/^(analytic|freecad 1\.1\.4)$/);
