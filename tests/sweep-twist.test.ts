@@ -91,9 +91,16 @@ describe("solid.sweep with a twist", () => {
         expect(Math.min(...corners.map((p) => Math.abs(turned(p, [5, 5]) - twist * share)))).toBeLessThan(1e-3);
       }
     }
+    // Down the axis the hand is about the way the path runs: seen from above the end has turned the other way.
+    const [down] = sketch(ops, "Down", XZ_UP, line(ops, [[0, 0], [0, -40]])) as [string];
+    must(ops.solid.sweep({ sketch: "Q", path_sketch: "Down", path: [down], twist: 30, name: "Tdown2" }, meta(ops, "a sweep down")));
+    near(volume(ops, "Tdown2"), 4000);
+    const end = topology(ops, "Tdown2").vertices!.map((v) => v.point).filter((p) => p[2] < -39);
+    expect(end).toHaveLength(4);
+    expect(Math.min(...end.map((p) => Math.abs(turned(p, [5, 5]) + 30)))).toBeLessThan(1e-6);
   });
 
-  it("keeps the volume to four turns either way, off the path's axis, with holes, and leaves a bore about the axis a cylinder", () => {
+  it("keeps the volume to four turns either way, off the path's axis, with holes and several profiles, and leaves a bore about the axis a cylinder", () => {
     const { ops, up } = setup();
     for (const twist of [1440, -1440]) {
       must(ops.solid.sweep({ sketch: "Q", path_sketch: "P", path: [up], twist, name: `Four${twist}` }, meta(ops, "four turns")));
@@ -106,6 +113,19 @@ describe("solid.sweep with a twist", () => {
     must(ops.solid.sweep({ sketch: "Bored", path_sketch: "P", path: [up], twist: 200, name: "Bored" }, meta(ops, "a bored bar")));
     near(volume(ops, "Bored"), 40 * (100 - 2.25 * Math.PI));
     expect(kinds(ops, "Bored").filter((k) => k === "CYLINDRE")).toHaveLength(1);
+    // Holes that turn with the outline: a square one, and a round one beside the axis.
+    sketch(ops, "Tube", "XY", square(ops, 5), square(ops, 3));
+    must(ops.solid.sweep({ sketch: "Tube", path_sketch: "P", path: [up], twist: 90, name: "Tube" }, meta(ops, "a square tube")));
+    near(volume(ops, "Tube"), 40 * (100 - 36));
+    sketch(ops, "Beside", "XY", square(ops, 5), circle(ops, 1, 3));
+    must(ops.solid.sweep({ sketch: "Beside", path_sketch: "P", path: [up], twist: 360, name: "Beside" }, meta(ops, "a bore that winds")));
+    near(volume(ops, "Beside"), 40 * (100 - Math.PI));
+    // Two strands of a rope: each profile turns about the path, not about itself.
+    sketch(ops, "Strands", "XY", circle(ops, 1, 3), circle(ops, 1, -3));
+    must(ops.solid.sweep({ sketch: "Strands", path_sketch: "P", path: [up], twist: 360, name: "Rope" }, meta(ops, "two strands")));
+    near(volume(ops, "Rope"), 80 * Math.PI);
+    const box = topology(ops, "Rope").faces.filter((f) => f.role.startsWith("end")).map((f) => Math.hypot(f.center[0], f.center[1]));
+    expect(box.map((r) => Math.round(r * 1e6) / 1e6)).toEqual([3, 3]);
   });
 
   it("refuses what is no angle within four turns, with the design unchanged, fresh and by an amend (sweep_options_tests.rs hostile values)", () => {
@@ -172,6 +192,11 @@ describe("solid.sweep with a twist", () => {
       near(volume(ops, name), 36 * (40 + 10 * Math.PI));
       expect(roles(ops, name)).toEqual(roles(ops, "Plain"));
     }
+    // A twist too small to see: every wall has the name of the plain sweep's wall at the same place.
+    must(sweep({ name: "Barely", twist: 1 }));
+    const centers = (name: string) => new Map(topology(ops, name).faces.map((f) => [f.role, f.center]));
+    const plain = centers("Plain");
+    for (const [role, c] of centers("Barely")) expect(Math.hypot(...([0, 1, 2] as const).map((k) => c[k] - plain.get(role)![k])), role).toBeLessThan(0.1);
     no(ops, () => sweep({ twist: 90, orientation: [0, 0, 1] }), "runs along the orientation direction");
   });
 
@@ -186,10 +211,14 @@ describe("solid.sweep with a twist", () => {
   });
 
   it("refuses a corner in the path unless the profile is carried parallel, and a sweep that runs into itself", () => {
-    const { ops } = setup();
+    const { ops, up } = setup();
     const elbow = sketch(ops, "Elbow", XZ_UP, line(ops, [[0, 0], [0, 40], [30, 40]]));
     const along = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Q", path_sketch: "Elbow", path: elbow, ...params } as never, meta(ops, "round a corner"));
     no(ops, () => along({ twist: 90 }), "a twist along a path with corners is not ported yet");
+    // An amend that leaves the twist alone is tried first too, or it would take the body away.
+    const bar = must(ops.solid.sweep({ sketch: "Q", path_sketch: "P", path: [up], twist: 90, name: "Bar" }, meta(ops, "a twisted bar")));
+    no(ops, () => ops.amend(bar.feature!, { path_sketch: "Elbow", path: elbow } as never, meta(ops, "round the corner")), "a twist along a path with corners is not ported yet");
+    near(volume(ops, "Bar"), 4000);
     must(along({ name: "Plain" }));
     // Carried parallel no wall is mitred: along two leaning lines the section turns on from the one to the other.
     const lean = sketch(ops, "Lean", XZ_UP, line(ops, [[0, 0], [5, 20], [0, 40]]));
@@ -278,6 +307,43 @@ describe("twistMotion's paths in the kernel", () => {
     ] };
     expect(() => kernel.sweepPath({ frame, outer: arch, holes: [] }, { pieces: bend(10.5) }, "perpendicular", 10)).toThrow(/crosses itself/);
     expect(kernel.sweepPath({ frame, outer: arch, holes: [] }, { pieces: bend(30) }, "perpendicular", 10).topology.faces).toHaveLength(6);
+  });
+
+  it("refuses two stretches of the sweep that run into each other, and builds a near miss", () => {
+    // Up, three quarters round, and back across the start of the bend, or not quite as far.
+    const loop = (x: number): SpacePiece[] => [
+      { kind: "line", from: [0, 0, 0], to: [0, 0, 60], curveId: "p1" },
+      { kind: "arc", center: [15, 0, 60], x: [-1, 0, 0], y: [0, 0, 1], radius: 15, start: 0, end: 270, curveId: "p2" },
+      { kind: "line", from: [15, 0, 45], to: [x, 0, 45], curveId: "p3" },
+    ];
+    expect(() => kernel.sweepPath({ frame, outer, holes: [] }, { pieces: loop(-20) }, "perpendicular", 90)).toThrow(/two stretches/);
+    near(kernel.measure(kernel.sweepPath({ frame, outer, holes: [] }, { pieces: loop(5) }, "perpendicular", 90).body).volume_mm3!, 16 * (70 + 22.5 * Math.PI));
+  });
+
+  it("carries a profile drawn at the far end of a bend back to the path's start untwisted (smlib_sweeps.rs at_path_start)", () => {
+    // The square across the end of a quarter bend of radius 20, where the path runs towards +x.
+    const far = { origin: [20, 0, 20], xDir: [0, 0, -1], yDir: [0, 1, 0], normal: [1, 0, 0] } as const;
+    const made = kernel.sweepPath({ frame: far, outer, holes: [] }, { pieces: bend(20) }, "perpendicular", 45);
+    near(kernel.measure(made.body).volume_mm3!, 160 * Math.PI);
+    const at = made.topology.vertices!.map((v) => v.point), has = (p: Vec3) => expect(Math.min(...at.map((q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]))), p.join(", ")).toBeLessThan(1e-5);
+    for (const [x, y] of corners) has([x, y, 0]);
+    has([20, 0, 20 - Math.sqrt(8)]);
+  });
+
+  it("turns a profile carried parallel about the path's direction, not about its own normal", () => {
+    const made = kernel.sweepPath({ frame, outer, holes: [] }, { pieces: [{ kind: "line", from: [0, 0, 0], to: [10, 0, 20], curveId: "p" }] }, "parallel", 90);
+    // The corner (2, 2, 0) turned a quarter about (1, 0, 2)/√5, by Rodrigues' formula, and carried to the path's end.
+    const k = [1 / Math.sqrt(5), 0, 2 / Math.sqrt(5)] as const, along = 2 * k[0];
+    const wanted: Vec3 = [10 - 2 * k[2] + k[0] * along, 2 * k[2], 20 + 2 * k[0] + k[2] * along];
+    expect(Math.min(...made.topology.vertices!.map(({ point: q }) => Math.hypot(q[0] - wanted[0], q[1] - wanted[1], q[2] - wanted[2])))).toBeLessThan(1e-5);
+  });
+
+  it("follows a weighted Bézier curve as the arc it is", () => {
+    const pieces: SpacePiece[] = [{ kind: "bezier", points: [[0, 0, 0], [0, 0, 20], [20, 0, 20]], weights: [1, Math.SQRT1_2, 1], curveId: "p" }];
+    const [curve, arc] = [pieces, bend(20)].map((p) => kernel.sweepPath({ frame, outer, holes: [] }, { pieces: p }, "perpendicular", 90)) as [ReturnType<typeof kernel.sweepPath>, ReturnType<typeof kernel.sweepPath>];
+    near(kernel.measure(curve.body).volume_mm3!, 160 * Math.PI);
+    const wanted = arc.topology.vertices!.map((v) => v.point);
+    for (const { point: q } of curve.topology.vertices!) expect(Math.min(...wanted.map((p) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2])))).toBeLessThan(1e-5);
   });
 
   it("keeps a bore about the path round and square to it where the profile follows a direction the path partly runs along", () => {

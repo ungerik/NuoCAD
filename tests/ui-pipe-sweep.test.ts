@@ -432,7 +432,7 @@ describe("what a sweep's own records keep (pre-landing review findings)", () => 
   // is what the player reads a file with); no_claim=the card's pacing in the player.
   it("reads the Pipe's and the Sweep's dialog events back from a track", () => {
     const pipe = dialogOf({ op: "execute", id: "solid.pipe", params: { path_sketch: "S", path: ["w1"], diameter: 8, wall: 1.5, operation: "join" } });
-    const sweep = dialogOf({ op: "execute", id: "solid.sweep", params: { sketch: "P", path_sketch: "S", path: ["w5", { sketch: "T", curve: "l1" }], orientation: [0, 0, 1] } });
+    const sweep = dialogOf({ op: "execute", id: "solid.sweep", params: { sketch: "P", path_sketch: "S", path: ["w5", { sketch: "T", curve: "l1" }], orientation: [0, 0, 1], twist: "turn * 2" } });
     const header = JSON.stringify({ kind: "track", schema: 1, id: "t1", started: "2026-12-20T00:00:00Z", log: { first: "op-1", from: 0, to: 2 } });
     const lines = [pipe, sweep, { ...sweep, orientation: "sideways" }].map((dialog, i) => JSON.stringify({ rev: Math.min(i + 1, 2), t: 100 * i, kind: "dialog", dialog }));
     const parsed = parseTrack(`${header}\n${lines.join("\n")}\n`, { first: "op-1", revision: 2 });
@@ -440,6 +440,7 @@ describe("what a sweep's own records keep (pre-landing review findings)", () => 
     if (!parsed.ok) return;
     // The third has an orientation no Sweep dialog has: still skipped.
     expect(parsed.events.map((e) => (e as { dialog: Dialog }).dialog.kind)).toEqual(["pipe", "sweep"]);
+    expect((parsed.events[1] as { dialog: Dialog }).dialog).toMatchObject({ twist: "turn * 2" });
   });
 
   // Value: protects=an agent's picture labels the sketches the app shows, so a sketch a sweep used up is no label
