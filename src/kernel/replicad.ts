@@ -4114,19 +4114,23 @@ function cornersOf(shape: Shape3D): Vec3[] {
 /** Per face of `shape`, in face order, the middle and ends of each of its edges; the face and edge wrappers read are
  *  freed. One pass serves an extrude's edge roles and its corner roles. */
 function faceEdgePoints(shape: Shape3D): { mid: Vec3; start: Vec3; end: Vec3 }[][] {
-  const faces = shape.faces;
+  return readAndFree(shape.faces, (faces) => faces.map((f) => readAndFree(f.edges, (edges) => edges.map((e) => ({ mid: tuple(e.pointAt(0.5)), start: tuple(e.startPoint), end: tuple(e.endPoint) })))));
+}
+
+/** What `read` gives of `xs`, which are freed after it. A trap, while reading or freeing, is latched and ends the build:
+ *  nothing is freed or read on a trapped instance (its heap is suspect), and no failure to free hides the trap. */
+function readAndFree<T, R>(xs: T[], read: (xs: T[]) => R): R {
+  let out: R;
   try {
-    return faces.map((f) => {
-      const edges = f.edges;
-      try {
-        return edges.map((e) => ({ mid: tuple(e.pointAt(0.5)), start: tuple(e.startPoint), end: tuple(e.endPoint) }));
-      } finally {
-        free(...edges);
-      }
-    });
+    out = read(xs);
+  } catch (e) {
+    latchTrap(e);
+    throw e;
   } finally {
-    free(...faces);
+    freeAfterFailure(...xs);
   }
+  refuseIfTrapped("topology");
+  return out;
 }
 
 /** An extrude's corners, each named by the roles of the faces that meet there (sorted, joined with `|`); a name two
@@ -6720,23 +6724,14 @@ interface OcPrimitives {
 /** Roles of a basic solid (GeometryKernel.primitive), by where its faces look on `frame` and never by position, so they
  *  hold whatever its size and place. The points a sphere's face closes to at its poles are no edges to name. */
 function primitiveTopology(shape: Shape3D, solid: PrimitiveSolid, frame: Frame): Topology {
-  const faces = shape.faces;
-  let raw: { index: number; role: string; center: Vec3; normal: Vec3 }[];
-  try {
-    raw = faces.map((f, index) => {
-      const center = tuple(f.center), normal = tuple(f.normalAt());
-      const along = [dot(normal, frame.xDir), dot(normal, frame.yDir), dot(normal, frame.normal)];
-      const k = along.findIndex((a) => Math.abs(a) > 0.5);
-      const flat = f.geomType === "PLANE";
-      const role = !flat ? "side" : solid.kind === "box" ? `${along[k]! > 0 ? "+" : "-"}${"xyz"[k]}` : along[2]! > 0 ? "top" : "bottom";
-      return { index, role, center, normal };
-    });
-  } catch (e) {
-    latchTrap(e); // before the frees: never on a trapped instance
-    throw e;
-  } finally {
-    freeAfterFailure(...faces);
-  }
+  const raw = readAndFree(shape.faces, (faces) => faces.map((f, index) => {
+    const center = tuple(f.center), normal = tuple(f.normalAt());
+    const along = [dot(normal, frame.xDir), dot(normal, frame.yDir), dot(normal, frame.normal)];
+    const k = along.findIndex((a) => Math.abs(a) > 0.5);
+    const flat = f.geomType === "PLANE";
+    const role = !flat ? "side" : solid.kind === "box" ? `${along[k]! > 0 ? "+" : "-"}${"xyz"[k]}` : along[2]! > 0 ? "top" : "bottom";
+    return { index, role, center, normal };
+  }));
   const t = seamsNamed(shape, namedTopology(shape, raw));
   if (solid.kind !== "sphere" && solid.kind !== "torus") return t;
   // A torus's seams: the circle about its axis, whose middle lies farthest out, then the one round the tube.

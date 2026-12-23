@@ -117,6 +117,13 @@ describe("an amend that gives a body name another body has taken", () => {
     expectClose(bodies(ops)["Plate"]!.bbox.min[0], 0, 1e-6);
   });
 
+  it("says that it keeps the body recorded, also when a later step used up the other one of that name", () => {
+    const { ops, step } = swapped(CUTS["solid.box"]!);
+    run(ops, "solid.remove", { bodies: ["A"] });
+    expect(must(ops.amend(step, { targets: ["A"] }, meta(ops, "the same target"))).warnings).toEqual([expect.stringContaining("now called C")]);
+    expectClose(bodies(ops)["C"]!.volume_mm3, CUBE - HOLE, 1e-9);
+  });
+
   it("shows a body once that an edit named by its old and its new name, so a dialog's edit is taken", () => {
     const ops = new PilotCadOps(kernel, solver);
     const a = cube(ops, "A", 0);

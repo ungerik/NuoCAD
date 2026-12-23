@@ -93,6 +93,12 @@ export function mirrorPicks(d: MirrorBodiesState): string | null {
   return d.bodies.length && d.plane ? JSON.stringify([d.bodies, d.plane.value]) : null;
 }
 
+/** `picks` (mirrorPicks) with its bodies under the names `called` gives them. */
+export function renamedPicks(picks: string, called: (name: string) => string): string {
+  const [bodies, plane] = JSON.parse(picks) as [string[], unknown];
+  return JSON.stringify([bodies.map(called), plane]);
+}
+
 /** Whether the operation of a new Mirror is still to be set for its bodies and plane. Until then the dialog previews new
  *  bodies, whose answer says whether an image meets the body it was made from. */
 export function operationOpen(d: MirrorBodiesState): boolean {

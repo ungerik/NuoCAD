@@ -377,6 +377,13 @@ describe("a basic solid carried on", () => {
     const cut = ops.foldedSteps().find((s) => s.component === pasted.component && s.params["operation"] === "cut")!;
     expect(new Set(cut.params["targets"] as string[])).toEqual(new Set(["C (2)", "A (2)"]));
     for (const o of [ops, throughFile(ops)]) expect(volumes(o)).toEqual({ ...want, "C (2)": 980, "A (2)": 1980 });
+    // A cut that names one body by its old and its new name names its copy once.
+    const step = ops.foldedSteps().find((s) => s.component !== pasted.component && s.params["operation"] === "cut")!.stepId;
+    must(ops.amend(step, { targets: ["A (2)", "C"] }, meta(ops, "one body, both names")));
+    const again = must(ops.component.pasteNew({ component: part, translate: [0, 100, 0] }, meta(ops, "a second copy")));
+    const second = ops.foldedSteps().find((s) => s.component === again.component && s.params["operation"] === "cut")!;
+    expect(second.params["targets"]).toEqual(["C (3)"]);
+    for (const o of [ops, throughFile(ops)]) expect(volumes(o)).toMatchObject({ C: 980, A: 2000, "C (3)": 980, "A (3)": 2000 });
   });
 
   it("a copy of a body with the longest name there is gets a name a file can hold", () => {
@@ -387,6 +394,12 @@ describe("a basic solid carried on", () => {
     must(ops.component.pasteNew({ component: part, translate: [0, 50, 0] }, meta(ops, "a copy")));
     const names = throughFile(ops).getState().bodies.map((b) => b.name);
     expect(names).toEqual(["n".repeat(200), `${"n".repeat(196)} (2)`]);
+    // Never half of a character stored as two units.
+    const other = must(ops.component.create({ name: "Other", activate: true }, meta(ops, "another part"))).component!;
+    must(ops.component.activate({ component: other }, meta(ops, "in it")));
+    run(ops, "solid.box", { length: 10, width: 10, height: 10, corner: [50, 0, 0], name: `${"m".repeat(195)}😀mmm` });
+    must(ops.component.pasteNew({ component: other, translate: [0, 50, 0] }, meta(ops, "a copy")));
+    expect(ops.getState().bodies.at(-1)!.name).toBe(`${"m".repeat(195)} (2)`);
   });
 
   it("fails with the reason when a file's recorded turn is damaged, rather than build another solid", () => {

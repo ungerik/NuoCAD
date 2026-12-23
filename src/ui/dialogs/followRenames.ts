@@ -5,7 +5,9 @@
 
 import { GONE } from "../../ops/ids";
 import type { Snapshot } from "../../runtime/protocol";
+import { renamedKey } from "../appearanceDialog";
 import type { Dialog } from "../store";
+import { renamedPicks } from "./bodyMotion";
 
 type Shown = Pick<Snapshot, "bodies" | "steps" | "usedUp">;
 
@@ -60,5 +62,19 @@ export function followRenames(d: Dialog | null, held: NamedBodies, was: Shown | 
     if (maker !== undefined) next.set(to, maker);
     return to;
   };
-  return { dialog: withNames(d, called), held: next };
+  return { dialog: withKeys(withNames(d, called), called), held: next };
+}
+
+/** `d` with the body names in the keys it keeps of its picks under `called` too: the picks Mirror's Operation was set for,
+ *  so that a choice made by hand stays, and what Appearance opened on, so that OK still changes nothing. */
+function withKeys(d: Dialog, called: (name: string) => string): Dialog {
+  if (d.kind === "mirrorBodies" && d.decidedFor !== undefined) {
+    const decidedFor = renamedPicks(d.decidedFor, called);
+    return decidedFor === d.decidedFor ? d : { ...d, decidedFor };
+  }
+  if (d.kind === "appearance" && d.opened !== undefined) {
+    const opened = renamedKey(d.opened, called);
+    return opened === d.opened ? d : { ...d, opened };
+  }
+  return d;
 }

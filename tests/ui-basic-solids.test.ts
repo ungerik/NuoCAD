@@ -497,7 +497,10 @@ describe("the basic solids' dialogs", () => {
     const whole = { ...newPrimitiveDialog("solid.cylinder"), on: { body: "B", label: "top", point: [0, 0, 0], normal: null, carry: Array(12).fill(0) } };
     const ok = (over: object) => eventShapeOk({ kind: "dialog", rev: 1, t: 0, dialog: { ...whole, ...over } } as never);
     expect(ok({})).toBe(true);
-    for (const wrong of [{ command: "solid.cone" }, { at: ["0", "0"] }, { axis: "W" }, { sizes: { diameter: 3 } }, { on: { ...whole.on, carry: Array(11).fill(0) } }, { on: { ...whole.on, point: [0, 0] } }]) expect(ok(wrong)).toBe(false);
+    // As long as an expression may be: a session with one plays back.
+    const long = "1 + ".repeat(1023) + "1";
+    expect(ok({ sizes: { diameter: long }, at: [long, "0", "0"] })).toBe(true);
+    for (const wrong of [{ command: "solid.cone" }, { at: ["0", "0"] }, { axis: "W" }, { sizes: { diameter: 3 } }, { sizes: { diameter: "1".repeat(4097) } }, { on: { ...whole.on, carry: Array(11).fill(0) } }, { on: { ...whole.on, point: [0, 0] } }]) expect(ok(wrong)).toBe(false);
   });
 
   it("shows a demo's step with its values", () => {

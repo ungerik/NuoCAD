@@ -3,7 +3,7 @@
 // (tests/cadops-edges.test.ts); these cases hold for a log that reaches the kernel anyway (a future loader). The
 // trap latch is module state: each trap test latches a fresh instance of the adapter module, never the shared one.
 
-import { Face, getOC } from "replicad";
+import { Edge, Face, getOC } from "replicad";
 import { describe, expect, it, vi } from "vitest";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Frame, type Profile, type Vec2 } from "../src/kernel/types.js";
 import { kernel } from "./support.js";
@@ -148,18 +148,29 @@ describe("a WebAssembly trap", () => {
       refusesEverything(k);
     }
   });
-  it("while a basic solid's faces are named: its faces are not freed either", async () => {
-    const k = await fresh();
-    const normal = vi.spyOn(Face.prototype, "normalAt").mockImplementation(() => { throw trap(); });
-    // A failure to free would replace the trap, which then would not be noted.
-    const freed = vi.spyOn(Face.prototype, "delete").mockImplementation(() => { throw new Error("cannot free"); });
-    try {
-      expect(failure(() => k.primitive({ kind: "box", size: [1, 2, 3] }, XY)).detail).toContain("signature");
-      expect(freed).not.toHaveBeenCalled();
-    } finally {
-      normal.mockRestore(), freed.mockRestore();
+  it("while a basic solid's faces and edges are named: nothing more is read or freed", async () => {
+    const box = () => ({ kind: "box", size: [1, 2, 3] }) as const;
+    const broken = () => { throw new Error("cannot free"); };
+    for (const where of ["face", "edge", "free"]) {
+      const k = await fresh();
+      const normal = vi.spyOn(Face.prototype, "normalAt"), at = vi.spyOn(Edge.prototype, "pointAt");
+      const faces = vi.spyOn(Face.prototype, "delete"), edges = vi.spyOn(Edge.prototype, "delete");
+      if (where === "free") faces.mockImplementation(() => { throw trap(); });
+      else {
+        (where === "face" ? normal : at).mockImplementation(() => { throw trap(); });
+        // A failure to free would replace the trap, which then would not be noted.
+        faces.mockImplementation(where === "face" ? broken : () => {}), edges.mockImplementation(broken);
+      }
+      try {
+        expect(failure(() => k.primitive(box(), XY)).detail, where).toContain("signature");
+        if (where !== "edge") expect(at).not.toHaveBeenCalled();
+        if (where === "face") expect(faces).not.toHaveBeenCalled();
+        expect(edges).not.toHaveBeenCalled();
+      } finally {
+        normal.mockRestore(), at.mockRestore(), faces.mockRestore(), edges.mockRestore();
+      }
+      refusesEverything(k);
     }
-    refusesEverything(k);
   });
   it("leaves the shared kernel alone", () => {
     expect(kernel.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" }).topology.faces).toHaveLength(6);

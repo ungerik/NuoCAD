@@ -3844,11 +3844,7 @@ export class PilotCadOps implements CadOps {
       const renamed = new Map<string, string>();
       const allocBodyName = (name: string) => {
         if (renamed.has(name)) return;
-        // The number fits into the longest name a file holds.
-        const numbered = (k: number) => `${name.slice(0, MAX_ID_CHARS - ` (${k})`.length)} (${k})`;
-        let k = 2;
-        while (taken.has(numbered(k))) k++;
-        const n = numbered(k);
+        const n = uniqueBodyName(name, (x) => x === name || taken.has(x));
         taken.add(n);
         renamed.set(name, n);
       };
@@ -4080,14 +4076,22 @@ export class PilotCadOps implements CadOps {
           if (typeof p["name"] === "string" && s.command !== "component.create" && s.command !== "component.rename" && s.command !== "sketch.create" && !isPlaneCommand(s.command) && renamed.has(p["name"])) {
             p = { ...p, name: renamed.get(p["name"]) };
           }
-          const decided = recorded ? (remap(structuredClone(recorded)) as Decided) : undefined;
+          let decided = recorded ? (remap(structuredClone(recorded)) as Decided) : undefined;
           // An operand is called what the body its step recorded is called now: its recorded name may be the one another
           // body of the copy got.
           const nameNow = (maker: unknown, x: unknown) => (typeof x === "string" ? ((typeof maker === "string" ? copyOf(maker) : undefined) ?? renamed.get(x) ?? x) : x);
           if (typeof p["target"] === "string") p = { ...p, target: nameNow(decided?.["target"], p["target"]) };
           for (const k of ["tools", "targets", "bodies"] as const) {
             const named = p[k], makers = decided?.[k];
-            if (Array.isArray(named)) p = { ...p, [k]: named.map((x, i) => nameNow(Array.isArray(makers) && makers.length === named.length ? makers[i] : undefined, x)) };
+            if (!Array.isArray(named)) continue;
+            if (!Array.isArray(makers) || makers.length !== named.length) {
+              p = { ...p, [k]: named.map((x) => nameNow(undefined, x)) };
+              continue;
+            }
+            // One body named twice, by its old and its new name, is named once.
+            const once = makers.map((m, i) => makers.indexOf(m) === i);
+            p = { ...p, [k]: named.map((x, i) => nameNow(makers[i], x)).filter((_, i) => once[i]) };
+            decided = { ...decided, [k]: makers.filter((_, i) => once[i]) };
           }
           const into = bring.get(s.stepId);
           const comp = into ? (remap(into.target) as string) : s.stepId === root ? parent : (remap(this.stepComponentOf(s.stepId)) as string);
@@ -5373,7 +5377,7 @@ export class PilotCadOps implements CadOps {
       if (!(k in params) || step.params[k] === undefined) return [];
       const sent = new Set(namesOf(params[k])), called = namesOf(now.params[k]);
       return namesOf(step.params[k]).flatMap((n, i) =>
-        sent.has(n) && called[i] !== n && this.state.bodies.has(n)
+        sent.has(n) && called[i] !== n && this.bodyMaker(n) !== undefined
           ? [`/params/${k}: ${n} is the body step ${step.stepId} recorded, now called ${called[i]!}; another body has the name ${n} now, and this amend did not take it (current_names: true reads the names as they are now)`]
           : [],
       );
