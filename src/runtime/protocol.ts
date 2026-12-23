@@ -62,6 +62,8 @@ export interface PickRef {
 export interface BodyView {
   readonly name: string;
   readonly step: string;
+  /** The step that made the body: it stays through a rename, so the app knows the body again. Every snapshot has it. */
+  readonly maker?: string;
   readonly meshId: string;
   readonly faces: readonly PickRef[];
   readonly edges: readonly PickRef[];

@@ -503,6 +503,8 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (outside) return refusal(outside);
         const params = paramsOf(tool, args);
         if (!params.ok) return refusal(params.error);
+        const names = args["current_names"];
+        if (names !== undefined && typeof names !== "boolean") return refusal(badParams(tool, "/current_names", "true or false", names));
         const meta = metaOf(ctx, tool, args);
         if (isError(meta)) return refusal(meta);
         // A new `path` of a canvas.insert step (a decal's too) or a file.insert_step may name a file, as in execute.
@@ -519,7 +521,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         }
         const withAsset = await withImageAsset(ctx, command, params.value, "/params/path", false, linked);
         if (!withAsset.ok) return refusal(withAsset.error);
-        return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: withAsset.value.params, ...(args["current_names"] === true ? { current_names: true } : {}) }, meta, withAsset.value.added ? [withAsset.value.added] : []);
+        return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: withAsset.value.params, ...(names === true ? { current_names: true } : {}) }, meta, withAsset.value.added ? [withAsset.value.added] : []);
       },
     },
     retract: {

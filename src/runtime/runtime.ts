@@ -410,7 +410,7 @@ export class CadRuntime {
         const placed = isIdentityMat(world)
           ? { faces, edges, vertices }
           : { faces: faces.map((f) => placedRef(f, world)), edges, vertices: vertices.map((v) => ({ ...v, point: applyPoint(world, v.point) })) };
-        return { name: b.name, step: b.step, meshId: id, ...placed, ...(isMeshBody(b.body) ? { mesh: true as const } : {}), ...(b.component !== undefined ? { component: b.component } : {}), ...(k > 0 ? { placement: k } : {}), ...(b.looks ? { looks: b.looks } : {}) };
+        return { name: b.name, step: b.step, maker: b.maker, meshId: id, ...placed, ...(isMeshBody(b.body) ? { mesh: true as const } : {}), ...(b.component !== undefined ? { component: b.component } : {}), ...(k > 0 ? { placement: k } : {}), ...(b.looks ? { looks: b.looks } : {}) };
       });
     });
     if (commit) session.held = ids;

@@ -71,6 +71,11 @@ describe("nuocadTools over a runtime in process", () => {
     await amend(a, { name: "C" });
     await amend(b, { name: "A" });
     expect((await amend(cut, { targets: ["A"] })).warnings).toEqual([expect.stringContaining("current_names: true")]);
+    const revision = ctx.revision;
+    const wrong = await callTool(tools, "amend", { step_id: cut, params: { targets: ["A"] }, current_names: "true", intent: "a text", expected_revision: revision }, ctx);
+    expect(wrong.isError).toBe(true);
+    expect(wrong.text).toContain("/current_names");
+    expect(ctx.revision).toBe(revision);
     expect(await amend(cut, { targets: ["A"] }, { current_names: true })).toMatchObject({ warnings: [], changed_bodies: expect.arrayContaining(["A", "C"]) });
     for (const step_id of [cut, a, b]) expect((await callTool(tools, "retract", { step_id, intent: "gone", expected_revision: ctx.revision }, ctx)).isError).toBeUndefined();
     const retracted = await callTool(tools, "retract", { step_id: extrudeStep, intent: "no body after all", expected_revision: ctx.revision }, ctx);

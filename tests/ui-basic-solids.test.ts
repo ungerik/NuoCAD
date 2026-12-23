@@ -236,6 +236,23 @@ describe("the basic solids' dialogs", () => {
     expect((sent() as { params: { axis: unknown } }).params.axis).toBe("X");
   });
 
+  it("keeps the target it shows while an agent renames it and gives its name to another body", async () => {
+    await connected();
+    const a = (await make("solid.box", { length: 10, width: 10, height: 10, name: "A" })).feature;
+    const b = (await make("solid.box", { length: 10, width: 10, height: 10, corner: [30, 0, 0], name: "B" })).feature;
+    const cut = (await make("solid.cylinder", { diameter: 2, height: 60, base: [-5, 5, 5], axis: "X", operation: "cut", targets: ["A"] })).feature;
+    await editFeature(cut);
+    expect(dialog().targets).toEqual(["A"]);
+    // The dialog is open while both renames arrive.
+    await mutated({ op: "amend", stepId: a, params: { name: "C" } }, "A is C");
+    expect(dialog().targets).toEqual(["C"]);
+    await mutated({ op: "amend", stepId: b, params: { name: "A" } }, "B is A");
+    expect(dialog().targets).toEqual(["C"]);
+    patch({ sizes: { ...dialog().sizes, diameter: "4" } });
+    await apply();
+    near([body("C").volume_mm3!, body("A").volume_mm3!], [1000 - Math.PI * 4 * 10, 1000]);
+  });
+
   it("keeps a box on the face when its height defines a parameter that changes later", async () => {
     await connected();
     await make("solid.box", { length: 40, width: 40, height: 10, center: [0, 0, 5], name: "Base" });

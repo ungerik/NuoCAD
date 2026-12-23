@@ -102,6 +102,16 @@ describe("the Combine dialog", () => {
     await mutated(combineCall(dialog("combine")) as OpCall, "add C");
     expect(names()).toEqual(["Base"]);
   });
+
+  it("follows its target and tools when they are renamed while it is open", async () => {
+    const { a, b } = await twoBoxes();
+    const c = await mutated({ op: "solid.combine", params: { target: "A", tools: ["B"], operation: "cut", keep_tools: true } }, "cut, keeping B");
+    await editFeature(c.feature);
+    await mutated({ op: "amend", stepId: a, params: { name: "Base" } }, "rename A");
+    await mutated({ op: "amend", stepId: b, params: { name: "A" } }, "rename B");
+    expect(dialog("combine")).toMatchObject({ target: "Base", tools: ["A"], editing: c.feature });
+    expect(pickedBodies(dialog("combine"))).toEqual([{ kind: "body", body: "Base" }, { kind: "body", body: "A" }]);
+  });
 });
 
 describe("the Extrude dialog's Operation and Target Bodies", () => {

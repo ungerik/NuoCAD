@@ -115,6 +115,34 @@ describe("an amend that gives a body name another body has taken", () => {
     expect(refused(ops.amend(step, { target: "A", tools: ["A"] }, meta(ops, "itself"), { current_names: true }), "BadParams").what).toMatch(/own tool/);
   });
 
+  it("records the step's other bodies under their current names too, so a later edit reads the step the same way", () => {
+    // The bodies meet, so the cube recorded as A (called C now) can be cut by the one called A now.
+    const ops = new PilotCadOps(kernel, solver);
+    const a = cube(ops, "A", 0), b = cube(ops, "B", 5);
+    cube(ops, "D", 8);
+    const step = must(ops.solid.combine({ target: "A", tools: ["D"], operation: "cut", keep_tools: true }, meta(ops, "the notch"))).feature;
+    must(ops.amend(a, { name: "C" }, meta(ops, "A is C")));
+    must(ops.amend(b, { name: "A" }, meta(ops, "B is A")));
+    must(ops.amend(step, { tools: ["A"] }, meta(ops, "another tool"), { current_names: true }));
+    expect(ops.foldedSteps().find((s) => s.stepId === step)!.params).toMatchObject({ target: "C", tools: ["A"] });
+    expectClose(bodies(ops)["C"]!.volume_mm3, CUBE / 2, 1e-9);
+    must(ops.amend(step, { keep_tools: false }, meta(ops, "the tool goes")));
+    expect(Object.keys(bodies(ops)).sort()).toEqual(["C", "D"]);
+    expectClose(bodies(reopened(ops))["C"]!.volume_mm3, CUBE / 2, 1e-9);
+  });
+
+  it("takes the body that has the name of a deleted one", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const a = cube(ops, "A", 0), b = cube(ops, "B", 30);
+    const step = CUTS["solid.box"]!(ops);
+    must(ops.retract(a, meta(ops, "A goes")));
+    must(ops.amend(b, { name: "A" }, meta(ops, "B is A")));
+    expectClose(bodies(ops)["A"]!.volume_mm3, CUBE, 1e-9);
+    must(ops.amend(step, { targets: ["A"] }, meta(ops, "the one there is"), { current_names: true }));
+    expectClose(bodies(ops)["A"]!.volume_mm3, CUBE - HOLE, 1e-9);
+    expect(names(ops, step)).toEqual({ targets: ["A"] });
+  });
+
   it("refuses a body made after the step, and leaves the design as it was", () => {
     const { ops, step } = swapped(CUTS["solid.box"]!);
     cube(ops, "Late", 60);

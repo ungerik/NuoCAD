@@ -60,6 +60,11 @@ describe("the basic solids", () => {
     const shown = must(ops.preview((m) => ops.solid.box(params, m)));
     expect(shown.result.created_bodies).toEqual(["Box"]);
     expectClose(kernel.measure(shown.bodies.find((b) => b.name === "Box")!.body).volume_mm3, 200, 1e-9);
+    // Each reading the one before it several times: its value goes in, not its text, which would grow fourfold each time.
+    const mean = (n: string) => `(${n} + ${n} + ${n} + ${n}) / 4`;
+    const chain = { length: "d1 = 10", width: `d2 = ${mean("d1")}`, height: `d3 = ${mean("d2")}`, corner: [`d4 = ${mean("d3")}`, `d5 = ${mean("d4")}`, `d6 = ${mean("d5")} / 3`], name: "Chain" };
+    const long = must(ops.preview((m) => ops.solid.box(chain as never, m))).bodies.find((b) => b.name === "Chain")!;
+    expectClose(kernel.measure(long.body).bbox.max, [20, 20, 10 + 10 / 3], 1e-9);
     // One that reads a later definition is refused by both.
     const backwards = { length: "long = broad * 2", width: "broad = 5", height: 4 };
     expect(refused(ops.preview((m) => ops.solid.box(backwards, m)), "BadParams").what).toContain("unknown parameter `broad`");

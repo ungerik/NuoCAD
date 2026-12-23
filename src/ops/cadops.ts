@@ -97,7 +97,7 @@ import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, ty
 import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, isParameterCommand, MAX_EXPRESSION_BYTES, PARAMETER_KEYS, recordedCall, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
 import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, HAND_FIELDS, registryTakesExpressions, renameInStep, renamer, replaceAt, valueAt, type ExprField } from "./exprFields.js";
 import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply } from "./paramops.js";
-import { definition, evaluate, kindOf, references, renameReferences, type Lookup } from "./expr.js";
+import { definition, evaluate, kindOf, references, renameReferences, rustDisplay, type Lookup } from "./expr.js";
 import { componentMetadataCall, isVirtual } from "./partprops.js";
 import type { ComponentMetadataResult } from "./commands/component.metadata.js";
 import { CONTACT_PARAMS, isContactCommand, isRequirementCommand, MAX_CONTACTS, REQUIREMENT_KEYS, REQUIREMENT_PARAMS, weakenSchema, type ContactCommand, type RequirementCommand } from "./requirement-params.js";
@@ -359,6 +359,8 @@ export interface State {
 export interface DisplayBody {
   readonly name: string;
   readonly step: string;
+  /** The step that made the body, which a rename does not change. */
+  readonly maker: string;
   readonly body: Body;
   readonly topology?: Topology;
   /** Owning component id; absent for root. */
@@ -936,6 +938,8 @@ export interface AmendOptions {
 
 /** The keys a step names bodies under, whose makers `decided` records under the same key. */
 const BODY_KEYS = ["targets", "tools", "bodies", "target", "body", "with", "tool", "up_to", "a", "b"] as const;
+/** After the name of a body whose step was deleted, where another body has the name now (bodyNameNow). */
+const GONE = " (deleted)";
 
 /** The commands this pilot implements, with the keys each accepts (anything else is BadParams: a dropped key
  *  would change the design silently). */
@@ -3134,15 +3138,19 @@ export class PilotCadOps implements CadOps {
     if (long) return fail(badParams(who, at(long.pointer), `an expression of at most ${MAX_EXPRESSION_BYTES} bytes`, long.text));
     const typed = definitionsIn(id, base ? { ...base, ...p } : p).filter((d) => Object.hasOwn(p, d.pointer.split("/")[1]!));
     const defs = this.draft ? [] : typed;
-    // A preview adds no parameter: a value that reads a name the call defines reads that name's expression, in the unit the
-    // parameter would take. Definitions land in their order, so one reads those before it (`len = 10`, `wide = len / 2`).
+    // A preview adds no parameter: a value that reads a name the call defines reads what the definition comes to, in the
+    // unit the parameter would take. Definitions land in their order, so one reads those before it (`len = 10`,
+    // `wide = len / 2`). The value and not the expression's text, which would grow with every definition it goes through.
     const shown = new Map<string, string>();
     const inline = (text: string): string => renameReferences(text, (name) => shown.get(name) ?? null);
     const previewed = this.draft ? typed.map((d) => {
-      const expression = inline(d.expression);
-      const r = evaluate(expression, this.paramLookup()), unit = d.kind === "angle" ? "deg" : "mm";
-      const bare = r.ok && kindOf(r.value) === "unitless" && (d.kind === "angle" || d.kind === "length");
-      if (!shown.has(d.name)) shown.set(d.name, bare ? `((${expression}) * 1 ${unit})` : `(${expression})`);
+      const expression = inline(d.expression), r = evaluate(expression, this.paramLookup());
+      const kind = r.ok ? kindOf(r.value) : null;
+      if (r.ok && !shown.has(d.name)) {
+        const unit = kind === "angle" || (kind === "unitless" && d.kind === "angle") ? " deg" : kind === "length" || (kind === "unitless" && d.kind === "length") ? " mm" : kind === "unitless" ? "" : null;
+        // A value of another kind (an area) fits no field: the definition itself is refused.
+        if (unit !== null) shown.set(d.name, `(${rustDisplay(r.value.value)}${unit})`);
+      }
       return { pointer: d.pointer, value: `${d.name} = ${expression}` };
     }) : [];
     const go = (m: Meta): Result<OpResult> => {
@@ -5284,12 +5292,12 @@ export class PilotCadOps implements CadOps {
   /** Runs an amend whose params name bodies: with `current`, against the step as its bodies are called now, so a name it
    *  shows is one it holds and any other is read afresh; else against the names it recorded, and the result says which
    *  of them another body has now. */
-  private withBodyNames(stepId: string, params: Record<string, unknown>, current: boolean, run: () => Result<OpResult>): Result<OpResult> {
+  private withBodyNames(stepId: string, params: Record<string, unknown>, current: boolean, run: (params: Record<string, unknown>) => Result<OpResult>): Result<OpResult> {
     const step = this.folded.steps.find((s) => s.stepId === stepId) ?? this.folded.requirements?.find((s) => s.stepId === stepId);
-    if (!step || params === null || typeof params !== "object" || !BODY_KEYS.some((k) => k in params)) return run();
+    if (!step || params === null || typeof params !== "object" || !BODY_KEYS.some((k) => k in params)) return run(params);
     if (!current) {
       const kept = this.keptNames(step, this.withNamesNow(step), params);
-      const r = run();
+      const r = run(params);
       return r.ok && kept.length ? ok({ ...r.value, warnings: [...r.value.warnings, ...kept] }) : r;
     }
     // Kept as a mark rather than a changed step: a parameter the same call defines (`h = 3`) lands first, and the log is
@@ -5297,20 +5305,26 @@ export class PilotCadOps implements CadOps {
     const outer = this.namedNow;
     this.namedNow = stepId;
     this.folded = this.evaluatedView(this.folded);
+    // The step's other bodies are recorded under their current names too: a new tool A beside the target recorded as A,
+    // which is called C now, would read as its own tool from then on.
+    const now = this.withNamesNow(step).params;
+    const others = BODY_KEYS.filter((k) => !(k in params) && JSON.stringify(now[k]) !== JSON.stringify(step.params[k]) && !JSON.stringify(now[k]).includes(GONE));
     try {
-      return run();
+      return run({ ...params, ...Object.fromEntries(others.map((k) => [k, now[k]])) });
     } finally {
       this.namedNow = outer;
       if (this.rawFolded !== null) this.folded = this.evaluatedView(this.rawFolded);
     }
   }
 
-  /** The name the body `maker` made has now, or had when a later step took it; `fallback` for a body no step records. */
+  /** The name the body `maker` made has now, or had when a later step took it; `fallback` for a body no step records. The
+   *  body of a deleted step whose name another body has now is shown as gone, so the name means that other body. */
   private bodyNameNow(maker: unknown, fallback: unknown): string {
     if (typeof maker === "string") {
       for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
       const made = this.folded.steps.find((x) => x.stepId === maker && !this.folded.retracted.has(x.stepId));
       if (made && typeof made.params["name"] === "string") return made.params["name"];
+      if (!made && this.state.bodies.has(String(fallback))) return `${String(fallback)}${GONE}`;
     }
     return String(fallback);
   }
@@ -5348,7 +5362,7 @@ export class PilotCadOps implements CadOps {
 
   amend(stepId: string, params: Record<string, unknown>, meta: Meta, options: AmendOptions = {}): Result<OpResult> {
     const current = options.current_names === true;
-    return this.mutate("amend", { stepId, params, ...(current ? { current_names: true } : {}) }, meta, () => this.withBodyNames(stepId, params, current, () => {
+    return this.mutate("amend", { stepId, params, ...(current ? { current_names: true } : {}) }, meta, () => this.withBodyNames(stepId, params, current, (params) => {
       const requirement = this.liveRequirement(stepId);
       if (requirement) return this.amendRequirement(commandOf(requirement.check), stepId, params, meta);
       const target = this.liveStep("amend", stepId);
@@ -11118,7 +11132,7 @@ function displayBodiesOf(state: ReplayState): DisplayBody[] {
     const s = steps.get(b.step);
     const topology = s?.bodies?.find((x) => x.name === name)?.topology ?? s?.topology;
     const looks = state.looks.get(name);
-    return { name, step: b.step, body: b.body, ...(topology ? { topology: structuredClone(topology) } : {}), ...(b.component !== ROOT_COMPONENT ? { component: b.component } : {}), ...(looks ? { looks: { body: looks.body, faces: [...looks.faces].sort((x, y) => x[0] - y[0]) } } : {}) };
+    return { name, step: b.step, maker: b.maker, body: b.body, ...(topology ? { topology: structuredClone(topology) } : {}), ...(b.component !== ROOT_COMPONENT ? { component: b.component } : {}), ...(looks ? { looks: { body: looks.body, faces: [...looks.faces].sort((x, y) => x[0] - y[0]) } } : {}) };
   });
 }
 
