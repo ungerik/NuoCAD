@@ -16,7 +16,7 @@ import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { dialogComponent, pickFrames } from "../dialogs/frames";
 import { coilFromWall, threadClick } from "../dialogs/helixCalls";
-import { flatNormal, placedOn } from "../dialogs/primitiveCalls";
+import { facePlane, onMesh, placedOn } from "../dialogs/primitiveCalls";
 import { SketchReportWindow } from "../dialogs/SketchReport";
 import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
 import { AskWindow } from "../dialogs/AskWindow";
@@ -877,7 +877,8 @@ export function Viewport() {
         const snap = s.snapshot, view = snap?.bodies.find((b) => b.name === sel.body && b.placement === p.placement);
         if (!snap || !view) return;
         const mesh = s.meshes.get(view.meshId), label = (sel.kind === "face" ? view.faces : view.vertices)?.[sel.index]?.label ?? view.name;
-        s.patchDialog(placedOn(dlg, snap, view, [p.point.x, p.point.y, p.point.z], sel.kind === "face" && mesh ? flatNormal(mesh, sel.index) : null, label));
+        const at = [p.point.x, p.point.y, p.point.z] as const;
+        s.patchDialog(placedOn(dlg, snap, view, sel.kind === "face" ? onMesh(at) : at, sel.kind === "face" && mesh ? facePlane(view, mesh, sel.index) : null, label));
         return;
       }
       if (dlg?.kind === "coil" && dlg.pickProfile) {

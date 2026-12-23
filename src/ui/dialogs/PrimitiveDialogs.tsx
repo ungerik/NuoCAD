@@ -35,7 +35,11 @@ export function PrimitiveDialog({ d }: { d: PrimitiveDialogState }) {
         <SelectRow label="Axis" value={custom ? "custom" : axis} options={[["X", "X"], ["Y", "Y"], ["Z", "Z"], ...(custom ? ([["custom", axisText(axis)]] as const) : [])]} set={(v) => v !== "custom" && typed({ axis: v as "X" | "Y" | "Z" })} />
       )}
       {(d.command === "solid.cylinder" || d.command === "solid.sphere") && (
-        <SelectRow label="Size" value={d.sizes["radius"] !== undefined ? "radius" : "diameter"} options={[["diameter", "Diameter"], ["radius", "Radius"]]} set={(v) => patch({ sizes: sizedBy(d.sizes, v) })} />
+        <SelectRow label="Size" value={d.sizes["radius"] !== undefined ? "radius" : "diameter"} options={[["diameter", "Diameter"], ["radius", "Radius"]]} set={(v) => {
+          const sizes = sizedBy(d.sizes, v);
+          if (sizes) patch({ sizes });
+          else s.say(`Size: this ${v === "radius" ? "diameter" : "radius"} defines a parameter, which switching would lose; press OK first, or type the size without its name`, true);
+        }} />
       )}
       {sizeFields(d).map(([k, label], i) => (
         <TextRow key={k} label={label} value={d.sizes[k] ?? ""} focus={i === 0} set={(v) => patch({ sizes: { ...d.sizes, [k]: v } })} />

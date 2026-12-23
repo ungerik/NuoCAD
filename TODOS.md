@@ -827,6 +827,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **In the dialogs:** the Point input takes a flat face, a corner or a spot on a curved face. Upstream's also takes a point
     on an edge, a sketch's point and the origin, and its placement marker can be dragged in the view.
   - **Edit Feature on a solid moved since** (`solid.move`): a face picked for its place is read where the body is now.
+  - **A face selected before the command starts**, on a component that stands in several places: the dialog opens without a
+    place, as a selection does not say which of them was clicked. A click with the dialog open does.
 - **Differences to know:** a radius and a diameter together, or a corner and a centre, are refused, where upstream takes
   the radius and the centre.
 - **Where to start:** upstream `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/primitive_placement.rs`.

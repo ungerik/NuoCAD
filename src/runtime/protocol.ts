@@ -52,6 +52,9 @@ export interface PickRef {
   /** A face on a cylinder: its axis through `origin`, its radius, whether the material is inside it (`convex`, an outside
    *  wall, not a bore) and whether it goes all the way round (the Emboss handles lay the profiles round it). */
   readonly wall?: { readonly origin: Vec3; readonly axis: Vec3; readonly radius: number; readonly convex: boolean; readonly fullTurn: boolean };
+  /** A flat face: its plane as the kernel has it, by a point on it and its outward normal. A mesh's corners and normals are
+   *  single precision, too coarse for a solid that must touch the face. */
+  readonly flat?: { readonly origin: Vec3; readonly normal: Vec3 };
 }
 
 /** A body as the UI draws it: its mesh by id (meshes are sent once) and what each face and edge picks. */

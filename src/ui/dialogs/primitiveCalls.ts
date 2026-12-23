@@ -3,9 +3,9 @@
 // b01cd9515700fedc2f2bc2051b472dc93859d65e), and an edit's dialog from the step's params.
 
 import { applyDir, applyPoint, invertRigid, isIdentityMat, mulMat, type Mat34 } from "../../geom/placement";
-import { cross, dot, len3, sub, unit3 } from "../../geom/vec3";
+import { add, cross, dot, len3, sub, unit3 } from "../../geom/vec3";
 import type { DisplayTessellation, Vec3 } from "../../kernel/types";
-import { definition } from "../../ops/expr";
+import { definition, withoutFormulaMarker } from "../../ops/expr";
 import { isAxisWord, placeKey, type PrimitiveCommand } from "../../ops/primitives";
 import type { BodyView, OpCall, Snapshot } from "../../runtime/protocol";
 import { parseLength, valueOrExpr } from "../sketch/snap";
@@ -29,32 +29,58 @@ export const PRIMITIVE_FIELDS: Readonly<Record<PrimitiveCommand, { readonly titl
 export const sizeFields = (d: Pick<PrimitiveDialogState, "command" | "sizes">): readonly (readonly [key: string, label: string, first: string])[] =>
   PRIMITIVE_FIELDS[d.command].fields.map((f) => (f[0] === "diameter" && d.sizes["radius"] !== undefined ? ["radius", "Radius", "10 mm"] : f));
 
-/** A length in mm as a field holds it, to the nanometre. */
-const text = (v: number) => `${+v.toFixed(6) + 0} mm`;
+/** A length in mm as a field holds it. The kernel joins what lies within 1e-7 mm, so a place keeps more than that. */
+const text = (v: number) => `${+v.toFixed(9) + 0} mm`;
+
+/** A size as part of a longer expression: without the `=` of a formula or the name of a definition. */
+const sizeExpression = (typed: string) => (definition(typed)?.expression ?? withoutFormulaMarker(typed)).trim();
+
+/** What stands between `(` and `close`, when those two parentheses are a pair (upstream length_input.rs inside). */
+function inside(s: string, close: string): string | null {
+  if (!s.startsWith("(") || !s.endsWith(close) || s.length <= close.length) return null;
+  const inner = s.slice(1, -close.length);
+  let depth = 0;
+  for (const c of inner) {
+    if (c === "(" || c === "（") depth++;
+    else if ((c === ")" || c === "）") && --depth < 0) return null;
+  }
+  return depth === 0 ? inner : null;
+}
 
 /** The sizes of a cylinder or a sphere given by its diameter or its radius instead (upstream round_size_row): the value
- *  goes over to the other field, halved or doubled, so the solid stays as it is. */
-export function sizedBy(sizes: PrimitiveDialogState["sizes"], by: "diameter" | "radius"): PrimitiveDialogState["sizes"] {
+ *  goes over to the other field, halved or doubled, so the solid stays as it is. Null for a definition (`d = 20`): the
+ *  other field can't hold it without losing the parameter it makes. */
+export function sizedBy(sizes: PrimitiveDialogState["sizes"], by: "diameter" | "radius"): PrimitiveDialogState["sizes"] | null {
   const from = by === "radius" ? "diameter" : "radius", typed = sizes[from];
   if (typed === undefined) return sizes;
-  const size = parseLength(typed), expression = (definition(typed)?.expression ?? typed).trim();
+  if (definition(typed)) return null;
+  const size = parseLength(typed), expression = sizeExpression(typed);
   // An expression doubled again after it was halved is the one it was.
-  const back = (by === "radius" ? /^\((.*)\) \* 2$/ : /^\((.*)\) \/ 2$/).exec(expression)?.[1];
+  const back = inside(expression, by === "radius" ? ") * 2" : ") / 2");
   const value = !expression ? "" : size !== null ? text(by === "radius" ? size / 2 : size * 2) : (back ?? `(${expression}) ${by === "radius" ? "/" : "*"} 2`);
   return Object.fromEntries(Object.entries(sizes).map(([k, v]) => (k === from ? [by, value] : [k, v])));
 }
 
 const ZERO: Texts = ["0 mm", "0 mm", "0 mm"];
 
+type FacePlane = { readonly origin: Vec3; readonly normal: Vec3 };
+
 /** A new basic solid at the origin. */
 export function newPrimitiveDialog(command: PrimitiveCommand, over: Partial<Omit<PrimitiveDialogState, "kind" | "command">> = {}): PrimitiveDialogState {
   return { kind: "primitive", command, sizes: Object.fromEntries(PRIMITIVE_FIELDS[command].fields.map(([k, , first]) => [k, first])), at: ZERO, centred: false, axis: "Z", ...over };
 }
 
+/** A unit vector within 1e-9 of an axis as that axis, any other as it is: a face turned by less than a display mesh can
+ *  tell is still not square to the axis. */
+const alongAxis = (v: Vec3): Vec3 => {
+  const k = v.findIndex((_, i) => v.every((x, j) => i === j || Math.abs(x) < 1e-9));
+  return k < 0 ? v : ([0, 1, 2].map((i) => (i === k ? Math.sign(v[k]!) : 0)) as unknown as Vec3);
+};
+
 /** A direction as the dialog holds it: X, Y or Z along one of these, else itself. */
 function axisOf(v: Vec3): Axis {
-  const k = v.findIndex((x) => x > 1 - 1e-9);
-  return k < 0 ? (v.map((x) => +x.toFixed(9) + 0) as unknown as Vec3) : (["X", "Y", "Z"] as const)[k]!;
+  const n = alongAxis(v), k = n.indexOf(1);
+  return k < 0 ? (n.map((x) => +x.toFixed(12) + 0) as unknown as Vec3) : (["X", "Y", "Z"] as const)[k]!;
 }
 
 /** Whether the call changes the body picked, so the place is read where that body stands first, not where it was clicked. */
@@ -77,7 +103,7 @@ export function placeTexts(d: PrimitiveDialogState): Texts {
     if (behind === 0 || !typed.trim()) return text(p[i]!);
     if (size !== null) return text(p[i]! - behind * size);
     // A size typed as `l = 20` is placed by its value: the parameter exists only once the box does.
-    const expression = (definition(typed)?.expression ?? typed).trim();
+    const expression = sizeExpression(typed);
     return behind === 1 ? `${text(p[i]!)} - (${expression})` : `${text(p[i]!)} ${behind > 0 ? "-" : "+"} (${expression}) / 2`;
   }) as unknown as Texts;
 }
@@ -131,6 +157,18 @@ export function primitiveDialogFromParams(command: PrimitiveCommand, step: strin
 /** A custom axis as its row shows it. */
 export const axisText = (axis: Axis): string => (typeof axis === "string" ? axis : axis.map((v) => (typeof v === "number" ? Number(v.toFixed(4)) : v)).join(", "));
 
+/** A point read from the display mesh, without the digits single precision makes up. A body's corner is exact as it is. */
+export const onMesh = (p: Vec3): Vec3 => p.map((x) => +x.toFixed(6)) as unknown as Vec3;
+
+/** The plane of a picked flat face, null for a curved one: the kernel's, and for a face it has none of (a mesh body's, a
+ *  flat patch of a free-form surface) the display mesh's. */
+export function facePlane(view: BodyView, mesh: DisplayTessellation, face: number): FacePlane | null {
+  const flat = view.faces[face]?.flat;
+  if (flat) return { origin: flat.origin, normal: alongAxis(flat.normal) };
+  const normal = flatNormal(mesh, face);
+  return normal && { origin: mesh.faces[face]!.center, normal };
+}
+
 /** The outward normal of a flat face of a display mesh, or null for a curved one: by the vertices' own normals, which the
  *  kernel reads from the surface, so a sliver triangle and a wall drawn as one quad are told right. */
 export function flatNormal(mesh: DisplayTessellation, face: number): Vec3 | null {
@@ -166,23 +204,26 @@ export function faceMiddle(mesh: DisplayTessellation, face: number): Vec3 | null
   const middle = sum.map((x) => x / area) as unknown as Vec3;
   const holds = ([a, b, c]: readonly [Vec3, Vec3, Vec3]) => [[a, b], [b, c], [c, a]].map(([p, q]) => dot(cross(sub(q!, p!), sub(middle, p!)), n)).every((x, _, all) => x * Math.sign(all.find((y) => Math.abs(y) > 1e-9) ?? 1) >= -1e-9);
   const first = triangles[0]!;
-  return triangles.some(holds) ? middle : ([0, 1, 2].map((i) => (first[0][i]! + first[1][i]! + first[2][i]!) / 3) as unknown as Vec3);
+  return onMesh(triangles.some(holds) ? middle : ([0, 1, 2].map((i) => (first[0][i]! + first[1][i]! + first[2][i]!) / 3) as unknown as Vec3));
 }
 
 /** The dialog's change for a face or a corner of `view` picked at the world point `at`: the solid is placed there, a box
- *  or a cylinder standing on a flat face (`normal`, in the world). */
-export function placedOn(d: Pick<PrimitiveDialogState, "editing">, snap: Pick<Snapshot, "state" | "steps" | "placements">, view: BodyView, at: Vec3, normal: Vec3 | null, label: string): Partial<PrimitiveDialogState> {
+ *  or a cylinder standing on a flat face (`plane`, in the world). */
+export function placedOn(d: Pick<PrimitiveDialogState, "editing">, snap: Pick<Snapshot, "state" | "steps" | "placements">, view: BodyView, at: Vec3, plane: FacePlane | null, label: string): Partial<PrimitiveDialogState> {
   const { seen, read } = pickFrames(snap, view, dialogComponent(snap, d.editing));
   const carry = mulMat(read, invertRigid(seen));
   // A box brought in turned does not lie along the axes it would be stood on: the point fills its corner.
   const turned = d.editing !== undefined && snap.steps.some((s) => s.stepId === d.editing && s.turned);
-  return { on: { body: view.name, label, point: applyPoint(seen, at), normal: normal && !turned ? applyDir(seen, normal) : null, ...(isIdentityMat(carry, 1e-9) ? {} : { carry }) }, pickPoint: false };
+  // A click lands on the display mesh, which is single precision: along the normal the point is taken from the plane.
+  const point = plane ? add(at, plane.normal, -dot(sub(at, plane.origin), plane.normal)) : at;
+  return { on: { body: view.name, label, point: applyPoint(seen, point), normal: plane && !turned ? applyDir(seen, plane.normal) : null, ...(isIdentityMat(carry, 1e-9) ? {} : { carry }) }, pickPoint: false };
 }
 
-/** The dialog a face selected before the command started opens, or a plain one. */
+/** The dialog a face selected before the command started opens, or a plain one: also for a body that stands in several
+ *  places, as a selection does not say in which of them the face was clicked. */
 export function primitiveOnSelection(command: PrimitiveCommand, snap: Pick<Snapshot, "state" | "steps" | "placements" | "bodies">, meshes: ReadonlyMap<string, DisplayTessellation>, face: { readonly body: string; readonly index: number } | undefined): PrimitiveDialogState {
   const d = newPrimitiveDialog(command, { pickPoint: true });
-  const view = face && snap.bodies.find((b) => b.name === face.body), mesh = view && meshes.get(view.meshId);
-  const at = mesh ? faceMiddle(mesh, face.index) : null;
-  return view && mesh && at ? { ...d, ...placedOn(d, snap, view, at, flatNormal(mesh, face.index), view.faces[face.index]?.label ?? view.name) } : d;
+  const places = snap.bodies.filter((b) => b.name === face?.body), view = places.length === 1 ? places[0] : undefined, mesh = view && meshes.get(view.meshId);
+  const at = face && mesh ? faceMiddle(mesh, face.index) : null;
+  return face && view && mesh && at ? { ...d, ...placedOn(d, snap, view, at, facePlane(view, mesh, face.index), view.faces[face.index]?.label ?? view.name) } : d;
 }

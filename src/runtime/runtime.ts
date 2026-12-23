@@ -431,7 +431,7 @@ export class CadRuntime {
     return refs;
   }
 
-  /** The surface of each face of `body` (cylinder walls for the Emboss handles); none when the kernel cannot read them. */
+  /** The surface of each face of `body` (cylinder walls for the Emboss handles, planes a basic solid is placed on); none when the kernel cannot read them. */
   private surfacesOf(body: Body): FaceSurface[] {
     try {
       return this.kernel.faceSurfaces(body);
@@ -511,7 +511,8 @@ export function fileRefused(code: string, what: string, line?: number): ErrorBas
   };
 }
 
-/** Face `k` of the mesh is face `k` of the body: a face on a cylinder carries its wall (`surfaces`, in that order). */
+/** Face `k` of the mesh is face `k` of the body: a face on a cylinder carries its wall and a flat one its plane (`surfaces`,
+ *  in that order). */
 function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly FaceSurface[]): PickRef[] {
   // A mesh body's drawn faces are its smooth regions (src/mesh/display.ts): they light up and select the body, and name
   // nothing a step can take (upstream: a mesh, not a solid).
@@ -520,7 +521,7 @@ function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly 
     const face = b.topology?.faces.find((t) => near(t.center, f.center, 1e-6));
     const ref = face ? { step: b.step, index: face.index, role: face.role } : { step: b.step, index: k };
     const s = surfaces[k];
-    const wall = s?.kind === "cylinder" ? { wall: { origin: s.origin, axis: s.axis, radius: s.radius, convex: s.convex, fullTurn: s.fullTurn } } : {};
+    const wall = s?.kind === "cylinder" ? { wall: { origin: s.origin, axis: s.axis, radius: s.radius, convex: s.convex, fullTurn: s.fullTurn } } : s?.kind === "plane" ? { flat: { origin: s.origin, normal: s.normal } } : {};
     return { ref, label: `${b.name} · face ${k + 1}`, ...wall };
   });
 }
@@ -608,8 +609,9 @@ function missingAssets(entries: readonly Entry[], assets: AssetStore): string[] 
   return [...out].sort();
 }
 
-/** A face's pick reference where a placement puts its body: a cylinder wall's axis moved with it. */
+/** A face's pick reference where a placement puts its body: a cylinder wall's axis or a flat face's plane moved with it. */
 function placedRef(ref: PickRef, world: Mat34): PickRef {
+  if (ref.flat) return { ...ref, flat: { origin: applyPoint(world, ref.flat.origin), normal: applyDir(world, ref.flat.normal) } };
   return ref.wall ? { ...ref, wall: { ...ref.wall, origin: applyPoint(world, ref.wall.origin), axis: applyDir(world, ref.wall.axis) } } : ref;
 }
 

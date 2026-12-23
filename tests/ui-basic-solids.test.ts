@@ -12,7 +12,7 @@ import { disabledReason, lastCommand, start } from "../src/ui/actions.js";
 import { COMMANDS, IMPLEMENTED } from "../src/ui/commands.js";
 import { pickBody, takesBodies } from "../src/ui/dialogs/bodyPicks.js";
 import { PrimitiveDialog } from "../src/ui/dialogs/PrimitiveDialogs.js";
-import { faceMiddle, flatNormal, newPrimitiveDialog, placedOn, placeTexts, primitiveCall, sizedBy, type PrimitiveDialogState } from "../src/ui/dialogs/primitiveCalls.js";
+import { faceMiddle, facePlane, flatNormal, newPrimitiveDialog, placedOn, placeTexts, primitiveCall, sizedBy, type PrimitiveDialogState } from "../src/ui/dialogs/primitiveCalls.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureList } from "../src/ui/shell/features.js";
 import { useStore } from "../src/ui/store.js";
@@ -44,7 +44,7 @@ const faceTowards = (name: string, n: Vec3, placement?: number) => {
 };
 const clickFace = (name: string, n: Vec3, at: Vec3, placement?: number) => {
   const { view, mesh, index } = faceTowards(name, n, placement);
-  patch(placedOn(dialog(), snapshot(), view, at, flatNormal(mesh, index), view.faces[index]!.label));
+  patch(placedOn(dialog(), snapshot(), view, at, facePlane(view, mesh, index), view.faces[index]!.label));
 };
 const near = (got: readonly number[], want: readonly number[]) => got.forEach((x, i) => expect(x).toBeCloseTo(want[i]!, 6));
 
@@ -110,10 +110,46 @@ describe("the basic solids' dialogs", () => {
     near(body("Body1").bbox!.min, [-4, -3, -4]);
     // A box Paste New brought in turned does not lie along the axes: the point fills its corner.
     const view = snapshot().bodies[0]!, step = snapshot().steps[0]!;
-    expect(placedOn({ editing: step.stepId }, { ...snapshot(), steps: [{ ...step, turned: true }] }, view, [0, 0, 10], [0, 0, 1], "top").on).toMatchObject({ point: [0, 0, 10], normal: null });
+    expect(placedOn({ editing: step.stepId }, { ...snapshot(), steps: [{ ...step, turned: true }] }, view, [0, 0, 10], { origin: [0, 0, 10], normal: [0, 0, 1] }, "top").on).toMatchObject({ point: [0, 0, 10], normal: null });
     // Typed over, the place is what the fields show.
     patch({ on: null, at: ["1", "2", "3"] });
     expect((sent() as { params: object }).params).toMatchObject({ corner: [1, 2, 3] });
+  });
+
+  it("touches a face at a height single precision can't hold, square to an axis or not, so that a join fuses", async () => {
+    await connected();
+    await make("parameters.change", { name: "w", expression: "10 mm" });
+    for (const [i, h] of [100.3, 300.7, 100.1, 100 / 3].entries()) {
+      const name = `Base${i}`;
+      await make("solid.box", { length: 40, width: 40, height: h, name });
+      const { mesh, index } = faceTowards(name, [0, 0, 1]);
+      for (const [id, faces] of [["solid.box", 5], ["solid.cylinder", 2]] as const) {
+        const before = body(name).faces;
+        await start(id);
+        // Where the mesh's own corner says the face is, as a click finds it.
+        const z = mesh.positions[3 * mesh.indices[mesh.faces[index]!.start]! + 2]!;
+        clickFace(name, [0, 0, 1], [id === "solid.box" ? 8 : 28, 20, z]);
+        // A formula's `=` is taken where the size becomes part of the place.
+        patch({ operation: "join", targets: [name], sizes: id === "solid.box" ? { length: "=w", width: "10", height: "10" } : { diameter: "10", height: "10" } });
+        await apply();
+        expect(body(name).faces - before).toBe(faces);
+      }
+    }
+    // A cylinder on each slanted face of a turned block: its axis is the plane's normal, not the mesh's.
+    for (let k = 0; k < 6; k++) {
+      const name = `Slanted${k}`;
+      await make("solid.box", { length: 40, width: 40, height: 20, name });
+      await make("solid.move", { bodies: [name], axis: [1, 2, 0.5], angle: 33.3, translate: [71.3, 3.7, 100.3] });
+      const view = snapshot().bodies.find((b) => b.name === name)!, mesh = useStore.getState().meshes.get(view.meshId)!;
+      await start("solid.cylinder");
+      patch(placedOn(dialog(), snapshot(), view, faceMiddle(mesh, k)!, facePlane(view, mesh, k), "face"));
+      patch({ operation: "join", targets: [name], sizes: { diameter: "8", height: "10" } });
+      // A wider pin than this one no longer fuses when it leans by a mesh normal's error (6e-8).
+      const { axis } = (sent() as { params: { axis: Vec3 } }).params, { normal } = view.faces[k]!.flat!;
+      axis.forEach((x, i) => expect(Math.abs(x - normal[i]!)).toBeLessThan(1e-11));
+      await apply();
+      expect(body(name).faces).toBe(8);
+    }
   });
 
   it("opens on the flat face selected: a pin stands on it along its normal, a ball is centred on it", async () => {
@@ -166,6 +202,11 @@ describe("the basic solids' dialogs", () => {
       near(params.base, [10, 10, 10]);
       expect(params).not.toHaveProperty("axis"); // the part's own Z
     }
+    // A face selected before the command does not say in which place: the point is left to a click.
+    useStore.setState({ dialog: null, selection: [{ kind: "face", body: "Block", index: 0 }] });
+    await start("solid.cylinder");
+    expect(dialog()).toMatchObject({ pickPoint: true, at: ["0 mm", "0 mm", "0 mm"] });
+    expect(dialog().on ?? null).toBeNull();
     // From the design: made there it stands where it was clicked; a cut goes to the part's first place.
     await make("component.activate", { component: "root" });
     await start("solid.cylinder");
@@ -211,14 +252,19 @@ describe("the basic solids' dialogs", () => {
 
     // The Size row turns a radius into the diameter and back, a number or an expression.
     expect(sizedBy({ radius: "r", height: "20" }, "diameter")).toEqual({ diameter: "(r) * 2", height: "20" });
-    expect(sizedBy(sizedBy({ radius: "r" }, "diameter"), "radius")).toEqual({ radius: "r" });
+    expect(sizedBy(sizedBy({ radius: "r" }, "diameter")!, "radius")).toEqual({ radius: "r" });
     expect(sizedBy({ diameter: "25" }, "radius")).toEqual({ radius: "12.5 mm" });
     expect(sizedBy({ diameter: "1 in" }, "radius")).toEqual({ radius: "(1 in) / 2" });
     expect(sizedBy({ radius: "4" }, "radius")).toEqual({ radius: "4" });
     expect(sizedBy({ diameter: "" }, "radius")).toEqual({ radius: "" });
+    // Parentheses that are no pair are the expression's own; a formula's `=` stands only at a start; a definition stays.
+    expect(sizedBy({ diameter: "(a) + (b) * 2" }, "radius")).toEqual({ radius: "((a) + (b) * 2) / 2" });
+    expect(sizedBy({ radius: "(a) + (b) / 2" }, "diameter")).toEqual({ diameter: "((a) + (b) / 2) * 2" });
+    expect(sizedBy({ diameter: "=a / 2" }, "radius")).toEqual({ radius: "(a / 2) / 2" });
+    expect(sizedBy({ diameter: "d = 20" }, "radius")).toBeNull();
     await editFeature(step);
     expect(renderToStaticMarkup(createElement(PrimitiveDialog, { d: dialog() }))).toContain('aria-label="Size"');
-    patch({ sizes: sizedBy(dialog().sizes, "diameter") });
+    patch({ sizes: sizedBy(dialog().sizes, "diameter")! });
     await apply();
     expect(snapshot().steps.find((s) => s.stepId === step)!.params).toMatchObject({ diameter: "(r) * 2" });
     expect(snapshot().steps.find((s) => s.stepId === step)!.params).not.toHaveProperty("radius");
