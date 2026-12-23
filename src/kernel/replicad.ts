@@ -6731,8 +6731,11 @@ function primitiveTopology(shape: Shape3D, solid: PrimitiveSolid, frame: Frame):
       const role = !flat ? "side" : solid.kind === "box" ? `${along[k]! > 0 ? "+" : "-"}${"xyz"[k]}` : along[2]! > 0 ? "top" : "bottom";
       return { index, role, center, normal };
     });
+  } catch (e) {
+    latchTrap(e); // before the frees: never on a trapped instance
+    throw e;
   } finally {
-    free(...faces);
+    freeAfterFailure(...faces);
   }
   const t = seamsNamed(shape, namedTopology(shape, raw));
   if (solid.kind !== "sphere" && solid.kind !== "torus") return t;

@@ -3,7 +3,7 @@
 // (tests/cadops-edges.test.ts); these cases hold for a log that reaches the kernel anyway (a future loader). The
 // trap latch is module state: each trap test latches a fresh instance of the adapter module, never the shared one.
 
-import { getOC } from "replicad";
+import { Face, getOC } from "replicad";
 import { describe, expect, it, vi } from "vitest";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Frame, type Profile, type Vec2 } from "../src/kernel/types.js";
 import { kernel } from "./support.js";
@@ -147,6 +147,19 @@ describe("a WebAssembly trap", () => {
       }
       refusesEverything(k);
     }
+  });
+  it("while a basic solid's faces are named: its faces are not freed either", async () => {
+    const k = await fresh();
+    const normal = vi.spyOn(Face.prototype, "normalAt").mockImplementation(() => { throw trap(); });
+    // A failure to free would replace the trap, which then would not be noted.
+    const freed = vi.spyOn(Face.prototype, "delete").mockImplementation(() => { throw new Error("cannot free"); });
+    try {
+      expect(failure(() => k.primitive({ kind: "box", size: [1, 2, 3] }, XY)).detail).toContain("signature");
+      expect(freed).not.toHaveBeenCalled();
+    } finally {
+      normal.mockRestore(), freed.mockRestore();
+    }
+    refusesEverything(k);
   });
   it("leaves the shared kernel alone", () => {
     expect(kernel.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" }).topology.faces).toHaveLength(6);

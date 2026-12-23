@@ -2997,21 +2997,31 @@ export class PilotCadOps implements CadOps {
     const lookupBefore = this.paramLookup(now);
     const stepsBefore = new Map(stored.steps.map((s) => [s.stepId, s.params]));
     const warnings: string[] = [];
+    // A rename rewrites the values that read the old names (upstream rename_param: the references follow). One that would
+    // make a value longer than a file may hold is refused before anything lands: the design would not open again.
+    const rewritten: { step: FoldedStep; partial: Record<string, unknown> }[] = [];
+    if (applied.renames.length && !this.draft) {
+      const rename = renamer(new Map(applied.renames.map(([a, b]) => [a, b])));
+      for (const step of stored.steps) {
+        if (stored.retracted.has(step.stepId) || isParameterCommand(step.command)) continue;
+        const partial = renameInStep(step.command, step.params, rename, extensionSchema);
+        if (!partial) continue;
+        const long = exprFields(step.command, { ...step.params, ...partial }, extensionSchema).find((f) => new TextEncoder().encode(f.text).length > MAX_EXPRESSION_BYTES);
+        if (long) return fail(parameterRefused(id, `renaming makes ${long.pointer.slice(1)} of step ${step.stepId} (${step.command}) longer than ${MAX_EXPRESSION_BYTES} bytes`));
+        rewritten.push({ step, partial });
+      }
+    }
     return this.inUnit(meta, (next) => {
       const landed = this.appendOp(id, recorded, next(), this.mintStep(), undefined, ROOT_COMPONENT);
       if (!landed.ok) return landed;
       let last = landed.value;
-      // A rename rewrites the values that read the old names (upstream rename_param: the references follow). The step
-      // keeps what it decided: only the text of its expression changed. A preview appends one entry, so it renames none.
+      // A renamed step keeps what it decided: only the text of its expression changed. A preview appends one entry, so it
+      // renames none.
       let referencesUpdated = 0;
       if (applied.renames.length) {
         if (this.draft) warnings.push("a preview renames no value that reads the old name: the steps reading it fail there");
         else {
-          const rename = renamer(new Map(applied.renames.map(([a, b]) => [a, b])));
-          for (const s of stored.steps) {
-            if (stored.retracted.has(s.stepId) || isParameterCommand(s.command)) continue;
-            const partial = renameInStep(s.command, s.params, rename, extensionSchema);
-            if (!partial) continue;
+          for (const { step: s, partial } of rewritten) {
             const m = next(`${id}: ${applied.renames.map(([a, b]) => `${a} → ${b}`).join(", ")} in ${s.stepId}`);
             const r = this.appendEntry({ kind: "amend", stepId: s.stepId, params: json(partial), ...(s.decided ? { decided: json(s.decided) } : {}), intent: m.intent, operationId: m.operationId, at: this.stamp() }, m, s.stepId);
             if (!r.ok) return r;

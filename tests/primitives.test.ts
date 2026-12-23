@@ -142,6 +142,20 @@ describe("the basic solids", () => {
     expect(step.params["center"]).toEqual(["2 * wide", 0, 0]);
   });
 
+  it("a rename that would make a point's text longer than a file may hold is refused, and the design opens again", () => {
+    const ops = fresh();
+    run(ops, "parameters.add", { name: "w", expression: "1 mm" });
+    run(ops, "solid.box", { length: 4, width: 4, height: 4, corner: [Array(65).fill("w").join("+"), 0, 0], name: "A" });
+    const before = ops.entries().length;
+    const said = refused(ops.parameters.rename({ name: "w", new_name: "w".repeat(64) }, meta(ops, "a long name")), "BadParams");
+    expect(JSON.stringify(said)).toMatch(/corner.*longer than 4096 bytes/);
+    expect(ops.entries().length).toBe(before);
+    for (const o of [ops, reopened(ops)]) expectClose(measured(o, "A").bbox.min, [65, 0, 0], 1e-6);
+    // One that still fits goes through, and opens.
+    run(ops, "parameters.rename", { name: "w", new_name: "w".repeat(60) });
+    expectClose(measured(reopened(ops), "A").bbox.min, [65, 0, 0], 1e-6);
+  });
+
   it("takes a cylinder's axis by its letter in either case, or as a direction of any length", () => {
     const ops = fresh();
     const ends = ([["x", [3, 1, 1]], [" Y ", [1, 3, 1]], ["Z", [1, 1, 3]], [[0, 0, -7], [1, 1, 0]], [{ x: 0, y: 2, z: 0 }, [1, 3, 1]]] as const);
