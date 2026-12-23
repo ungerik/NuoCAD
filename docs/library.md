@@ -194,8 +194,9 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   `{structured, text?, revision?}` (the revision of the design it read or wrote) or `{error}`. The `file` and `external`
   tools are listed only with handlers, and a file-io or external command without one is hidden from `list_commands`
   and `describe_command` and refused as `Unavailable`. `nodeFileHandlers({root, file, project, onFile})` from
-  `nuocad/mcp/server` are the file handlers over Node's file system, confined to `root` (`onFile` reports `doc.open`
-  and `file.save` path changes so `nodeStepReader` and `nodeLinkFiles` can take a dynamic `projectDir` getter). Pass
+  `nuocad/mcp/server` are the file handlers over Node's file system, confined to `root` (`onFile(file, revision)` reports each
+  `doc.open` and `file.save`: the path, so `nodeStepReader` and `nodeLinkFiles` can take a dynamic `projectDir` getter, and
+  the revision the file holds, for `unsaved` below; `FILE_INSTRUCTIONS` tell an agent to save). Pass
   `linkFiles: nodeLinkFiles({root, projectDir})` and merge `linkHandlers(linkFiles, stepFiles)` into `files` on
   `nuocadTools` to serve `component.links`' host fields, `component.update_links`, and `component.relink`. A handler in `files` for a
   read-only export (`nodeFileHandlers` has `file.save_mesh`, `sketch.export_dxf` and `file.export_step`) lets the `file` tool write that
@@ -207,7 +208,7 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   the tools and answers `Unavailable`. A reply's picture is `ToolResult.images`, written as an MCP image block before
   the text; `ctx.session` is the MCP session a call came from, so each session can keep a camera of its own.
 - **Pointing** (V3): the endpoint also answers `selection()`, `move(request)` (`view.apply`, `view.fit`, `view.home`
-  with `target`), `pick(request)` and `highlight(refs, note)`, and refuses with `ViewRefused` (a code and a recovery).
+  with `target`), `pick(request)` and `highlight(refs, note, revision)`, and refuses with `ViewRefused` (a code and a recovery).
   An endpoint with `watch()` lets every change's reply carry `userView`. Two wrappers go around the surface's tools:
   `withSelection(endpoint)` adds the user's selection to every reply and answers `read`'s `selection.get`, and
   `withUserView(endpoint)` adds `userView`. `viewResources(endpoint)` gives `nuocad://selection`. `labels` takes
@@ -215,9 +216,19 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
 - **Pictures without a browser** (V4): `headlessViewEndpoint(design)` from `nuocad/mcp/server` is an endpoint over a
   runtime with no tab, `design` answering its snapshot (`ctx.request({kind: "snapshot"})`). It draws in software
   (`renderer: "software"`) from the same cameras, labels and picks as the tab, so a label or a pick lands where the
-  tab's would; what needs a user (the viewport source, `target: "user"`, `highlight`) it refuses as `Unavailable`, and
-  it has no selection. `HEADLESS_VIEW_INSTRUCTIONS` are the view instructions for it. `nuocad-mcp` on a design of its
-  own, and `nuocad-bridge` while no tab is linked, serve `screenshot` and `view` this way.
+  tab's would; what needs a user (the viewport source, `target: "user"`) it refuses as `Unavailable`, and
+  it has no selection. What `highlight` lights shows in the live 3D view alone (next). `HEADLESS_VIEW_INSTRUCTIONS` are
+  the view instructions for it. With `headlessViewEndpoint(design, {unsaved})`, `unsaved()` answering whether the design
+  has changes no file holds, the live 3D view and `show_design`'s reply say so. `nuocad-mcp` on a design of its own, and
+  `nuocad-bridge` while no tab is linked, serve `screenshot` and `view` this way.
+- **A live 3D view in the chat** (V11): `viewTools(endpoint)` also gives `show_design` and `design_scene`, for clients
+  that show MCP Apps (the extension `io.modelcontextprotocol/ui`). The agent calls `show_design`; the client frames
+  `ui://nuocad/viewer.html` below the call, and that page reads the design with `design_scene`, a tool for the page alone
+  (`_meta.ui.visibility: ["app"]`). An endpoint answers it with `scene(since)`; one without it answers `Unavailable`. A
+  server of your own adds `viewerResource()` from `nuocad/mcp/server` to its resources: the page with three.js inside,
+  which needs no network. Any `ToolDef` or `ResourceDef` may carry `_meta`, listed as it is, the
+  page's own tools too: a client keeps those from its model. If you hand a list to a model yourself, `modelTools(list)`
+  leaves them out.
 - **Picking commands:** `commands` takes ids and prefixes ending in `*`. Outside them `read` and `execute` refuse an
   id as unknown, naming the nearest inside; `list_commands` and `describe_command` do not show it; `amend` and
   `retract` refuse a step of such a command, and `resolve` a conflict of one.
@@ -340,9 +351,9 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   `doc.open` and `file.save`), with `component.links`, `component.update_links`, `component.relink` and
   `component.break_link` served through the `read`, `file` and `execute` tools (`nodeLinkFiles`, `linkHandlers`). The
   read `file.stl_to_step` takes its `input` STL the same way, for the read only (the asset goes again after it, but an
-  STL the design held before stays), and names the STEP product after the file. With `screenshot` and `view`, their
-  pictures are drawn in software ("Pictures without a
-  browser" above); `--tools` names those two as well. It needs the optional peer `@modelcontextprotocol/sdk` too: without it, it prints the
+  STL the design held before stays), and names the STEP product after the file. With `screenshot`, `view` and
+  `show_design`, pictures are drawn in software ("Pictures without a
+  browser" above); `--tools` names those three as well (`design_scene` goes with `show_design`). It needs the optional peer `@modelcontextprotocol/sdk` too: without it, it prints the
   `npm install` line and exits 1. For Claude Code: `claude mcp add nuocad -- npx nuocad-mcp design.nuocad`.
   With no design file, `--commands`, `--tools` or `--headless` it runs in **auto mode** (`src/mcp/auto.ts`): when a
   NuoCAD tab is linked to the running `nuocad-bridge` (its port in `bridge-current.port` and the client credential in

@@ -4,6 +4,31 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## A live 3D view of the design in the chat (2026-12-23)
+
+An agent can show the design as a 3D view inside the conversation, in clients that show MCP Apps (Claude, VS Code, T3 Code
+and others). This is no port iteration, so it names no solidcraft commit.
+
+- **`show_design`:** the design in 3D below the agent's call. Turn, pan and zoom it, take a standard view, show or hide
+  bodies, or open it full screen where the client offers that. It follows every change within about a second, needs no
+  network, and works with `nuocad-mcp`, `nuocad-bridge` and the desktop app.
+- **The agent points:** what `view.highlight` lights shows in this view, with the agent's note. With no NuoCAD open it was
+  refused before.
+- **You point:** click a face, an edge, a corner, a sketch curve or (⌥) a body, and the agent knows which one you mean in
+  your next message. The pick stays on its face when the design changes, and your selection in the app is left alone.
+- **Highlights stay on their face, edge or corner** while its body is chamfered, joined, cut or undone, in this view and in
+  the app. Before, a lit face went dark with the next change of its body. A face that a later step split stays lit in every
+  piece. `view.fit` takes such older references too. A body or a construction plane lit by its name stays lit when it is
+  renamed, and the highlight never moves to another that takes the name.
+- **Not saved:** the view says when the design has changes no file holds, and that they are lost if the agent's session
+  started anew without them. `nuocad-mcp` now tells agents to save each finished piece of work; nothing is saved by itself.
+- **Clients without MCP Apps** get everything as before, and a few lines of text from `show_design`.
+- **Fixed:** `view.highlight` right after a change could refuse what the change had just made, as the open tab did not show
+  it yet; it waits for it now, as `view.fit` does.
+- **For embedding apps:** a snapshot's bodies carry `maker`, the step that made each, which no rename changes
+  (`BodyView`); tools and resources of `nuocad/mcp` take MCP's `_meta`; `viewerResource()` in `nuocad/mcp/server` is the
+  view's page.
+
 ## CI without the Node.js 20 warnings (2026-12-22)
 
 The GitHub workflows no longer use actions that run on the deprecated Node.js 20. This is no port iteration, so it names no

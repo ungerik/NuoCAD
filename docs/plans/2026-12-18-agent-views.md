@@ -8,7 +8,8 @@ renderer, the view tools in `nuocad-mcp`, view reads in calls files, Export as a
 sketch-plane picture, `compare_picture`, the renderer parity test) too, and V7 (long calls: `pending`, `cancel`,
 `running`, `Busy`), V8 (UI input: the `ui` tool, input steps in calls files), V9 (the port file and the port range) and V10 (headless to tab: the bridge's own headless runtime, `nuocad-mcp`'s
 auto mode) the same day, as the owner asked on 2026-12-20 (all planned steps not waiting for other work), and V6 (Electron) on the
-electron-edition plan's branch that evening, as its step EL6, once #69 was in `main`.
+electron-edition plan's branch that evening, as its step EL6, once #69 was in `main`. V11 (the live 3D view in the chat, an
+MCP App, with the agent's highlights and the user's picks) added and built 2026-12-23 at the owner's request.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
 requests of 2026-12-18:
@@ -47,7 +48,8 @@ requests of 2026-12-18:
 - Eleven steps, V0 to V10. V0 (the relay) and V1 (the debug window) come first: with them the agent works in the
   open tab and the owner can watch it. V7 to V10 (added 2026-12-20) take four things from upstream's control channel:
   cancel and pending for long calls, UI input for tests, a port discovery file, and the switch from a headless
-  session to the live tab.
+  session to the live tab. V11 (added 2026-12-23) shows the design to the user as a live 3D view in the chat, through
+  MCP Apps.
 
 ## What exists
 
@@ -440,6 +442,7 @@ type into whatever has focus, so it is opt-in. Not taken: any agent always, and 
 | V8 UI input | `ui.click`, `ui.drag`, `ui.key`, `ui.text`, `ui.intent` in the tab, one pointer event per frame; world and sketch points; input steps in calls files and in Export; the input switch | V1 (V3 for world and sketch points) | ~1.5 weeks / ~1.5 days |
 | V9 Port discovery | the port fallback, `bridge-current.port`, `--port` exact; `--mcp-setup` reading it; the tab's probe of the range | V0 | ~2 days / ~0.5 day |
 | V10 Headless to tab | `nuocad-mcp` auto mode: the stdio relay to the bridge, the headless fallback, the move while no design work happened, `--headless` | V9 | ~4 days / ~0.5 day |
+| V11 Live 3D view in the chat | MCP Apps: `_meta` through every MCP layer; `show_design` and the app-only `design_scene`; the viewer as one HTML file with three.js inside; `view.highlight` drawn there (headless too); the user's picks sent to the model | V4, V10 | ~1.5 weeks / ~1 day; **built 2026-12-23** |
 
 **V6 and the control channel.** Electron's main process could listen on a plain socket as upstream's `--control`
 does, since it is native code. It still serves MCP (Streamable HTTP on loopback) and links to the renderer over IPC
@@ -719,6 +722,135 @@ session; a `file` call counts (it is not read-only), as `doc.open` should. The b
 handlers (it has no design folder), so `file` answers `Unavailable` there. `nuocad-mcp` looks for a tab at most every
 2 s, not before every call. With `--commands` or `--tools`, `nuocad-mcp` stays headless: the tab's list is not
 filtered, and the names would change on the move.
+
+## V11: the live 3D view in the chat (added 2026-12-23)
+
+Asked by the owner on 2026-12-23 (the threads "MCP Apps for agent integration" and "Live previews in chat"): build the
+live 3D preview and the visual highlights with MCP Apps, the MCP extension `io.modelcontextprotocol/ui`
+(`github.com/modelcontextprotocol/ext-apps`, specification 2026-01-26). A client that supports it (Claude, ChatGPT,
+VS Code, T3 Code, Goose) frames an HTML page a tool names below that tool's call; the page talks to the client over
+`postMessage` (JSON-RPC) and can call the server's tools through it. Before V11 a user saw a design built headless only
+as the PNGs the agent chose to take, and an agent's `view.highlight` showed only in an open app.
+
+**What a user sees.** The agent calls `show_design`; below the call a 3D view of the design opens in the chat: Z up,
+orbit, pan and zoom, the standard views and Fit, a list of bodies to show or hide, and full screen or floating where
+the client offers them, in the client's theme. It follows the design while it shows: every change the agent (or the user
+in the app) makes, and every `view.highlight`, appears within a second (within five after a minute without news). While
+the design has changes no file holds, it says "Not saved". Highlights look as in the app
+(`AgentMarks.tsx`): faces and bodies tinted in the agent colour, edges a rimmed line, corners dots, a sketch's curves,
+a plane's outline, the agent's note beside them. Clicking a body (⌥), a face, an edge, a corner or a sketch curve lights
+it in the selection colour (⇧ adds) and sends it to the model, with its ref, for the user's next message: "chamfer these
+2 mm" needs no picture and no label table. The app's own selection is never changed.
+
+**How it is built.**
+- **`_meta` through every layer** (`src/mcp/apps.ts`, SDK-free): `ToolDef._meta` and `ResourceDef._meta` are listed
+  as they are (`listTools`, `resourceList`, and each `resources/read` content, where a client reads an app's sandbox);
+  `defineTool` and `wrapTools` keep them. Every client is listed every tool, those whose `_meta.ui.visibility` leaves out
+  the model too: keeping them from the model is the client's part in the extension. The first build listed them only to a
+  client naming the extension in `capabilities.extensions`, and the view stayed empty in T3 Code (2026-12-23): Claude Code
+  2.1.354 names no extension, yet keeps app-only tools from its model and hands them to T3 Code, which refuses a
+  view the call of a tool that was not listed. `modelTools` leaves them out for a caller that gives a list to a model
+  itself (the debug window's "as a model sees them"). Everything else in a reply (text, `structuredContent`, the
+  PNG of `screenshot`) is as before, for every client.
+- **Two tools in `viewTools`** (`src/mcp/view.ts`), both read-only, so a client runs the view's calls without asking:
+  `show_design` (`_meta.ui.resourceUri: ui://nuocad/viewer.html`; params `view`, `refs` to frame; its reply is a few
+  lines, which is all a client without apps shows, and says to take a screenshot there) and `design_scene`
+  (`visibility: ["app"]`; the scene as JSON, its meshes as base64 of their bytes; `since: <key>` leaves the scene out
+  while the key holds, so a poll is a few hundred bytes). `show_design` is a tool of its own rather than `_meta` on
+  `screenshot` or `view`: an agent takes many screenshots to check its work, and each would open a view in the chat.
+- **The scene** (`src/view/scenePayload.ts`, the view core, wire format in `src/mcp/app/scene.ts`): the bodies with their
+  looks (appearance.*), hidden-in-the-app flags and each face's, edge's and corner's `{step, role}` and label; the
+  display meshes; the sketches the viewport shows (the open one, and the finished ones no feature used up) as world
+  polylines, 3D curves included; apart from them the used-up ones (`usedSketches`), which the view draws only as the
+  agent's mark, as the app does; the construction planes as the Home view sizes them; the key (revision, meshes and
+  looks, the bodies' measures, what is hidden, the open sketch); and the marks, resolved with `resolveRef` as the app
+  resolves them. A `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
+  (`src/ui/agent/view.ts`), a headless runtime's from its snapshot (`src/view/headless.ts`).
+- **Highlights without a tab**: `HeadlessView` keeps the refs `view.highlight` lit (resolved again at each answer, so
+  they follow the design, next) and the reply says they show in the live view only. This departs from V4's "no one is
+  looking: nothing to light": with V11 someone may be.
+- **An older ref finds its entity** (`src/view/names.ts`; the app's marks and `view.fit` too). A face's ref names its
+  body's latest step, so a chamfer made `{extrude, top}` `{chamfer, top}`, and a face lit before it went dark (found in the
+  first run in T3 Code). Commands find an older ref's entity by its place on the body; a view has the names alone. The
+  snapshot now says, per step that built a body, which step made that body and which body it is or went into
+  (`Snapshot.built`, kept for undone steps while the runtime runs), and a ref is compared by its name in full, the maker's
+  step in front, as a boolean writes it. A face a later step split is every piece of it. Where several entities share a
+  name, the one still at its place is it, and none is when that is not certain: a view never lights a neighbour. One case
+  stays dark that need not: of two pieces, the one without a number, once the other is cut away. Compared
+  with the commands' own search (`faceIndexOn`) at up to 22 revisions of each of the 131 designs in `tests/sessions/`, on
+  2026-12-23: 18,669 faces both found, each the same one.
+- **A body or a plane lit by its name is held by its step** (`src/view/refs.ts` `heldRefs`). An agent names a body by its
+  name, which a rename changes and another body may take, so `view.highlight` keeps the step that made the body
+  (`BodyView.maker`, the engine's own identity of a body) and a construction plane's step. The body stays lit through a
+  rename, goes dark when a join takes it in, and is lit again when that is undone. The view's own memory of which bodies
+  the user switched off, and its picks, hold the same step.
+- **The viewer** (`src/mcp/app/viewer/`): three.js with `OrbitControls` and fat lines, an orthographic camera as the
+  app's default, the host protocol written out (`host.ts`: `ui/initialize`, `tools/call`, `ui/update-model-context`,
+  `ui/request-display-mode`, size changes, theme variables) rather than `@modelcontextprotocol/ext-apps`, whose `App`
+  needs the SDK and zod in the page. It polls `design_scene` while it is visible, as the extension has no push from
+  server to view (`pace.ts`): every second, every five once a minute passed without a change or the user at the view,
+  four seconds after an error.
+- **A pick follows its entity** (`src/mcp/app/scene.ts` `repick`). A change numbers a body's faces anew, so after each
+  change the view finds a pick by its ref, as a highlight is found (on the body that took it in, and back again after an
+  undo), and a body by the step that made it, and tells the model its new ref. A pick that names nothing any more goes.
+- **Changes no file holds** (`SceneAnswer.unsaved`). `nuocad-mcp`'s design is in the server's memory, and a client may
+  start the server anew at any message (T3 Code does after a change to its settings), which in the first run lost two changes
+  without a word. The view says "Not saved" from the first change to the next `file.save`, and "Changes lost: revision N was
+  not saved" when a design with a lower revision takes the place of an unsaved one (not while the tab plays a replay,
+  `SceneAnswer.replaying`, whose steps are earlier revisions). For a design no app shows, `show_design`'s reply says it too, and
+  the server instructions tell the agent to save each finished piece of work (`FILE_INSTRUCTIONS`, where the server can
+  save). Nothing is saved by itself (the owner's decision, 2026-12-23): the agent or the user names the file.
+- **The polls are not the agent's calls.** They go through the agent's session, so the relay (`sceneCall`) and
+  `nuocad-mcp`'s auto front answer them apart: they never move the session to a tab, never take a note meant for the
+  agent ("This session moved to the NuoCAD tab"), are kept for no `pending`, and stay out of the debug window and the
+  tab's status chip. So with `nuocad-mcp` the view changes to the tab's design at the agent's next call, not
+  when a tab links; through the bridge it does so at once.
+- **One HTML file, no network** (`scripts/lib/mcpAppViewer.ts`): Vite builds the viewer into one minified IIFE with
+  three.js inside (~610 kB) and wraps it in a page. The plugin `mcpAppViewer()` makes it the module
+  `virtual:nuocad-mcp-viewer` in the package build, the desktop app's main process and vitest; running from the sources
+  under bun, `src/mcp/app/viewerHtml.ts` builds it on the first read. The resource (`src/mcp/app/resource.ts`,
+  `text/html;profile=mcp-app`) asks for no domains (`_meta.ui.csp` empty) and the three display modes.
+- **Who serves the HTML**: `nuocad-mcp` (when `show_design` is served), and the bridge's relay and the desktop app's
+  agent server for every session, tab or none: the relay answers `ui://nuocad/viewer.html` itself and adds it to the
+  resource list, so the app's bundle carries no second three.js.
+- Tested in `tests/mcp-apps.test.ts`: `_meta` on tools and resources through the value layer, the SDK server, the auto
+  front and the relay; the app-only tool listed to a client that names no extension, and answered; the HTML served,
+  self-contained; the scene's meshes decoding to the runtime's, its refs, its key, what the user hid; highlights without
+  a tab, resolved, cleared, a refused one keeping the old; the relay forwarding the scene to a linked tab; a pick after a
+  join and a cut. `tests/mcp-auto.test.ts` and `tests/bridge-headless.test.ts` hold that a poll takes no note.
+  `tests/browser-live-view.test.ts` runs the page in a headless Chrome, framed by a stand-in client in a sandbox that
+  allows no network: it draws, polls, shows and clears a highlight, sends the clicked face to the model and keeps to it
+  after a fillet, keeps a highlight through a chamfer and a join, says what is not saved, slows down when idle, and picks
+  what the user sees. `tests/view-names.test.ts` holds what an older ref finds, `tests/nuocad-mcp-saves.test.ts` what the
+  server says of unsaved changes, `tests/live-view-pace.test.ts` the polling.
+
+**Beside `DesignViewer`** (`nuocad/viewer`, the read-only React component built 2026-12-22 on the branch
+`feat/read-only-viewport-panel`, on top of PR #89; neither is in `main` yet). Both show a design without editing it, for
+different hosts: `DesignViewer` goes into a React app that has a `Snapshot`, draws in software, and has visual styles, a
+compass, projection settings and PNG capture, but no picking and no agent highlights; this view goes into a chat's
+sandbox, where it has to be one file, reads its design over MCP, draws with WebGL, and is there for pointing. Kept apart
+for now, since putting `DesignViewer` in the page would add React and lose picking and the highlights. Once both are in
+`main`, one viewer could serve both hosts: open decision 5.
+
+**Agent parity.** The view changes no design: everything it shows comes through `design_scene`, a tool any MCP client
+can call, and what the user picks reaches the model as refs a command takes. Turning, hiding a body there and the picks
+are the view's own state, as an agent's camera is its own.
+
+**Open decisions for the owner** (built as recommended; each is a small change):
+1. *Polling* *(Decided 2026-12-23)*: every second, and every five after a quiet minute. The extension gives the view no push. A
+   poll that finds no change carries only the key and the marks, but one minute of them was 638 kB of T3 Code's trace log.
+2. *The app-only tool listed to every client* (built, changed 2026-12-23 after the first run in T3 Code) or hidden from
+   those that do not say they show apps: hiding it left the view empty with Claude Code in T3 Code (above). The price: in a
+   client that ignores the extension the model sees `design_scene` and could call it, for meshes it cannot use; its
+   description says not to.
+3. *Editing from the view* (not built): sliders for the design's parameters and Undo, through mutating tools the client
+   asks the user to allow (`callServerTool`), is the next step the MCP Apps analysis proposed.
+4. *Checked by hand in a client* (done 2026-12-23 in T3 Code with Claude Code 2.1.354 and `nuocad-mcp`): the owner turned
+   the view, saw the agent make a pin higher, clicked a face and had it chamfered. It led to every client being listed every
+   tool, and to refs that follow, "Not saved" and the slower idle polling (above). Not tried: Claude's own apps, VS Code.
+5. *One viewer for the chat and for embedding apps* (not built): give `DesignViewer` the picks and highlights of this view
+   and a WebGL drawing path, or give this view its visual styles, compass and projection settings. Recommended: the
+   second, after PR #89 lands, taking what draws nothing (`src/view/settings.ts`, the navigation defaults) as shared code.
 
 Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
 the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and

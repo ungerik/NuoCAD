@@ -1027,6 +1027,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   sessions (a worker thread); a session counts as having reached the tab when its call is sent, so a tab that lost its
   pairing leaves it answering `Unavailable` rather than working headless; after a move `nuocad-mcp` keeps the headless
   server's instructions.
+- **V11 (the live 3D view in the chat, an MCP App) built 2026-12-23**: `show_design`, the page's own tool `design_scene`
+  and the page (`src/mcp/app/viewer/`), `view.highlight` shown there with or without a tab, the user's clicks sent to the
+  model. Run by hand in T3 Code with Claude Code 2.1.354 the same day. Left: the plan's open decisions (editing from the
+  view: parameter sliders and Undo; one viewer with `DesignViewer` of `nuocad/viewer`, once PR #89 and it are in `main`);
+  every change sends every mesh again (send only the meshes the view does not hold, by id, when large designs feel slow, or
+  reach the 10,485,760 characters past which Claude Code 2.1.354 gives a view no answer: the ten bodies of
+  `components.nuocad` are 0.1 million); and the plugin's skills do not name `show_design` yet, since the plugin starts the
+  last release, which lacks it: add it with the next.
 - **V6 (Electron) built 2026-12-20** as the electron-edition plan's EL6 (PR #83): the bridge's relay in Electron's
   main process (`src/electron/agentServer.ts`: `/mcp`, `/mcp/status` and `/debug` on loopback, the bridge's client
   credential and port file), and the window linked over preload IPC (`src/ui/agent/windowLink.ts`), answering through
