@@ -938,6 +938,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - a wall on a spline through fitted points, whose curvature jumps (a control-point spline works), and on many free-form
     lofts;
   - a wall round the point of a cone, as a drilled hole's bottom has (a flat bottom works);
+  - a body with a closed cavity inside, such as a closed shell's result (one with an opening works);
   - a wall exactly as thick as a round's radius, and two walls that would only just touch;
   - an opened face that runs smoothly into rounds on several sides, with walls outside or on both sides;
     `tangent_chain` opens the rounds as well;

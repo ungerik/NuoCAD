@@ -5802,8 +5802,8 @@ export class PilotCadOps implements CadOps {
    *  A surface extrude's or engrave's `curves` are the list as later cuts left them (StepResult.followed), as upstream's
    *  stored list is rewritten at a cut: sent back in an amend, they change nothing (splitsSeen). `threaded`, where the
    *  wall of a solid.thread lay when it was threaded: a later step may have moved it. `shelled`, the body a solid.shell hollows, by its
-   *  name now, and the step that names its faces as the shell met them. */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; threaded?: { axis_point: Vec3; axis: Vec3 }; shelled?: { body: string; before: string } }[] {
+   *  name now and its maker, and the step that names its faces as the shell met them, `prefixed` as StepResult.shelled says. */
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; threaded?: { axis_point: Vec3; axis: Vec3 }; shelled?: { body: string; maker: string; before: string; prefixed: boolean } }[] {
     const nameOf = (maker: unknown, fallback: unknown): string => {
       if (typeof maker === "string") {
         for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
@@ -5856,7 +5856,7 @@ export class PilotCadOps implements CadOps {
       const thread = s.command === "solid.thread" ? res?.threads?.[0] : undefined;
       const comp = this.state.stepComponent.get(s.stepId) ?? s.component;
       const retracted = this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || res?.status === "retracted";
-      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}), ...(res?.shelled ? { shelled: { body: nameOf(res.shelled.maker, ""), before: res.shelled.before } } : {}) };
+      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}), ...(res?.shelled ? { shelled: { body: nameOf(res.shelled.maker, ""), ...res.shelled } } : {}) };
     });
   }
 
@@ -7782,7 +7782,7 @@ export class PilotCadOps implements CadOps {
     for (const { key, kind } of uniqueKeys(surfaceRefList({ command, params: merged }))) {
       if (!changed(key)) continue;
       const single = !Array.isArray(merged[key]);
-      const list = single ? [merged[key]] : (merged[key] as unknown[]);
+      const list = this.shellFacesMeant(step, single ? [merged[key]] : (merged[key] as unknown[]));
       const named = this.surfaceRefs("amend", `/${key}`, kind, list, comp, single);
       if (!named.ok) return named.error;
       // The step keeps its place in the log: it reads faces and edges built before it, never its own or a later step's.
@@ -7797,7 +7797,7 @@ export class PilotCadOps implements CadOps {
     }
     if (command === "solid.shell") {
       if (merged["faces"] === undefined && merged["body"] === undefined) return badParams("amend", "/body", "the body to hollow, by name: a shell that opens no face needs it", undefined);
-      const named = this.surfaceRefs("amend", "/faces", "face", changed("faces") ? ((merged["faces"] ?? []) as unknown[]) : [], comp);
+      const named = this.surfaceRefs("amend", "/faces", "face", changed("faces") ? this.shellFacesMeant(step, (merged["faces"] ?? []) as unknown[]) : [], comp);
       const makers = named.ok ? [...new Set(named.value.makers)] : [];
       if (makers.length > 1) return this.shellBodyError("amend", merged, makers, comp);
     }
@@ -7901,18 +7901,33 @@ export class PilotCadOps implements CadOps {
     const current = this.folded.steps.find((s) => s.stepId === stepId)?.params ?? {};
     const left = (k: string) => (k in sent ? sent[k] : current[k]) ?? undefined;
     if (left("faces") !== undefined || left("body") !== undefined) return sent;
-    const maker = this.state.makerOf.get(stepId);
+    // Of a shell that failed too, which made no body.
+    const maker = this.state.steps.find((s) => s.stepId === stepId)?.shelled?.maker ?? this.state.makerOf.get(stepId);
     const name = maker === undefined ? undefined : [...this.state.bodies].find(([, b]) => b.maker === maker)?.[0];
     return name === undefined ? sent : { ...sent, body: name };
   }
 
-  /** An amend's faces and edges of a surface tool recorded by role, as the call records them. */
+  /** The faces an amend of a shell sends as they are looked up: one a rebind of this shell answers is the face that names,
+   *  so that a kept face whose own step no longer has it is not refused. Other steps' lists stay as they are. */
+  private shellFacesMeant(step: FoldedStep, faces: readonly unknown[]): readonly unknown[] {
+    if (step.command !== "solid.shell") return faces;
+    return faces.map((f) => {
+      const res = this.folded.resolutions.get(conflictKey(step.stepId, f as EntityRef));
+      return res && "rebind" in res ? res.rebind : f;
+    });
+  }
+
+  /** An amend's faces and edges of a surface tool recorded by role, as the call records them. A face of a shell that a
+   *  rebind answers stays as it is: the rebind goes by it. */
   private surfaceRefsByRole(command: string, stepId: string, params: Record<string, unknown>): Record<string, unknown> {
+    const step = this.folded.steps.find((s) => s.stepId === stepId);
     let out = params;
     for (const { key, kind } of uniqueKeys(surfaceRefList({ command, params }))) {
       const single = !Array.isArray(params[key]);
-      const named = this.surfaceRefs("amend", `/${key}`, kind, single ? [params[key]] : (params[key] as unknown[]), this.stepComponentOf(stepId));
-      if (named.ok) out = { ...out, [key]: single ? named.value.refs[0] : named.value.refs };
+      const sent = single ? [params[key]] : (params[key] as unknown[]);
+      const meant = step ? this.shellFacesMeant(step, sent) : sent;
+      const named = this.surfaceRefs("amend", `/${key}`, kind, meant, this.stepComponentOf(stepId));
+      if (named.ok) out = { ...out, [key]: single ? named.value.refs[0] : named.value.refs.map((r, i) => (meant[i] === sent[i] ? r : (sent[i] as EntityRef))) };
     }
     return out;
   }

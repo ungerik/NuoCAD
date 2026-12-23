@@ -99,9 +99,10 @@ export interface StepParams {
   /** A thread's axis where its wall lay when the step ran, in its body's own coordinates; `State.threads` has it where
    *  later moves of the body carried it. */
   readonly threaded?: { readonly axis_point: readonly [number, number, number]; readonly axis: readonly [number, number, number] };
-  /** The body a shell hollows, by its name now, and the step that names that body's faces as the shell met them: the
-   *  shell itself or a later step names them in the view. */
-  readonly shelled?: { readonly body: string; readonly before: string };
+  /** The body a shell hollows, by its name now, the step that made it, and the step that names its faces as the shell met
+   *  them: the shell itself or a later step names them in the view. `prefixed`: that step names them with the maker's id
+   *  before their roles (`<maker>:top`), as a boolean or a hole leaves them. */
+  readonly shelled?: { readonly body: string; readonly maker: string; readonly before: string; readonly prefixed: boolean };
 }
 
 export interface Snapshot {

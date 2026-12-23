@@ -162,8 +162,9 @@ export interface StepResult {
   /** Tapped solid.hole and solid.thread: the threads this step records, cosmetic or modelled. Absent without one. */
   readonly threads?: readonly ThreadInfo[];
   /** solid.shell: the maker of the body it hollows and the step that had last changed that body, which names the body's
-   *  faces as they stood before it (also of a shell that failed). */
-  readonly shelled?: { readonly maker: string; readonly before: string };
+   *  faces as they stood before it (also of a shell that failed); `prefixed`: with the maker's id before their roles
+   *  (`<maker>:top`), as a boolean leaves them. */
+  readonly shelled?: { readonly maker: string; readonly before: string; readonly prefixed: boolean };
   /** Component tree step results (C1): create, rename, delete, move_features, move_bodies. */
   readonly componentResult?:
     | { readonly kind: "create"; readonly component: string; readonly name: string; readonly parent: string }
@@ -4923,9 +4924,10 @@ export class Replayer {
       if (!open.includes(k[0]!)) open.push(k[0]!);
     }
     const { options } = read;
+    const topology = ctx.topologyOf.get(body.body) ?? this.kernel.topology(body.body);
+    const prefixed = topology.faces.some((f) => f.role.startsWith(`${body.maker}:`));
     const key = hash([step.stepId, open, options.thickness, options.direction, options.tangentChain, body.maker, ctx.stepHash.get(body.step) ?? ""]);
     const { result } = this.buildBodies(step, ctx, key, [body.name], () => {
-      const topology = ctx.topologyOf.get(body.body) ?? this.kernel.topology(body.body);
       const made = this.kernel.shell(body.body, open, options, { topology, inner: (role) => `${step.stepId}:inner(${role})`, opening: (role) => `${step.stepId}:opening(${role})` });
       return {
         changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }],
@@ -4933,7 +4935,7 @@ export class Replayer {
         ...(made.pieces > 1 ? { warning: piecesWarning(body.name, made.pieces) } : {}),
       };
     });
-    return { result: { ...result, shelled: { maker: body.maker, before: body.step } } };
+    return { result: { ...result, shelled: { maker: body.maker, before: body.step, prefixed } } };
   }
 
   /** `target` with the grooves of modelled threads cut into its walls, each wall set to its thread's size first (it keeps

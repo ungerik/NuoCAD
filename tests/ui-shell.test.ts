@@ -11,7 +11,7 @@ import type { BodyView, OpCall } from "../src/runtime/protocol.js";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { DialogDock } from "../src/ui/dialogs/Dialogs.js";
 import { pickBody, pickedBodies } from "../src/ui/dialogs/bodyPicks.js";
-import { newShellDialog, picksFace, shellCall, shellFacePick, type ShellDialogState } from "../src/ui/dialogs/shellCalls.js";
+import { newShellDialog, picksFace, shellCall, shelledBody, shellFacePick, type ShellDialogState } from "../src/ui/dialogs/shellCalls.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureList } from "../src/ui/shell/features.js";
 import { useStore } from "../src/ui/store.js";
@@ -41,7 +41,7 @@ const click = (role: string): string | null => {
   return null;
 };
 /** The roles of the faces lit in the view: those the dialog holds. */
-const lit = () => body().faces.flatMap((f) => (dialog().faces.some((p) => picksFace(p, "Box", f.ref)) ? [f.ref!.role] : [])).sort();
+const lit = () => body().faces.flatMap((f) => (dialog().faces.some((p) => picksFace(p, "Box", f.ref, shelledBody(dialog(), snap())?.maker)) ? [f.ref!.role] : [])).sort();
 
 async function box(): Promise<string> {
   await connected();
@@ -123,6 +123,25 @@ describe("the Shell dialog", () => {
     const round = body().faces.find((f) => f.ref?.role?.startsWith(fillet) || f.ref?.role?.startsWith("fillet"));
     expect(round).toBeDefined();
     expect(click(round!.ref!.role!)).toContain("made after the shell being edited");
+  });
+
+  it.each(["after", "before and after"])("edits a shell with a hole drilled %s it, whose body's id is then before the roles", async (when) => {
+    const step = await box();
+    const drill = (x: number, y: number) => mutated({ op: "execute", id: "solid.hole", params: { position: [x, 0, y], direction: [0, 1, 0], diameter: 4, depth: 40 } }, "a hole");
+    const before = when === "after" ? step : (await drill(15, 15)).feature;
+    const shell = (await mutated({ op: "execute", id: "solid.shell", params: { faces: [{ step, role: "top" }], thickness: 2 } }, "shell")).feature;
+    const hole = (await drill(45, 15)).feature;
+    await editFeature(shell);
+    expect(lit()).toEqual([`${step}:top`]);
+    expect(click(`${step}:side:l2`)).toBeNull();
+    expect(dialog().faces.map((f) => f.ref)).toEqual([{ step, role: "top" }, { step: before, role: before === step ? "side:l2" : `${step}:side:l2` }]);
+    await mutated(shellCall(dialog()) as OpCall, "open a side too");
+    await editFeature(shell);
+    expect(lit()).toEqual([`${step}:side:l2`, `${step}:top`]);
+    expect(click(`${step}:top`)).toBeNull();
+    expect(lit()).toEqual([`${step}:side:l2`]);
+    expect(click(body().faces.find((f) => f.ref?.role?.includes(`${hole}:`))!.ref!.role!)).toContain("made after the shell being edited");
+    expect(click(body().faces.find((f) => f.ref?.role?.startsWith(`${shell}:inner(`))!.ref!.role!)).toContain("made by the shell being edited");
   });
 
   it("shells on OK and closes, and stays open with the reason when the walls do not fit", async () => {

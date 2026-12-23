@@ -61,13 +61,23 @@ export function shellDialogFromParams(step: string | null, p: Readonly<Record<st
   });
 }
 
+/** A role without the id of the step that made its body, which a boolean or a hole puts before the roles that name no
+ *  step (`<maker>:top`). */
+const plainRole = (role: string, maker: string | undefined): string => (maker !== undefined && role.startsWith(`${maker}:`) ? role.slice(maker.length + 1) : role);
+
+/** The body the shell being edited hollows, and how its faces were named before it. */
+export function shelledBody(d: ShellDialogState, snap: Pick<Snapshot, "steps"> | null | undefined): StepParams["shelled"] {
+  return d.editing ? snap?.steps.find((s) => s.stepId === d.editing)?.shelled : undefined;
+}
+
 /** Whether `pick` is the face `ref` of body `body`. A face keeps its role through a shell, and a role names one face of a
- *  body, so the rim a shell left of an opened face is that face still, though a later step names it now. */
-export function picksFace(pick: EdgePick, body: string, ref: PickRef["ref"]): boolean {
+ *  body, so the rim a shell left of an opened face is that face still, though a later step names it now, with the id of
+ *  the body's `maker` before the role after a hole or a boolean. */
+export function picksFace(pick: EdgePick, body: string, ref: PickRef["ref"], maker?: string): boolean {
   if (!ref) return false;
   const r = pick.match ?? pick.ref;
   if (r.step === ref.step && (r.role ?? r.index) === (ref.role ?? ref.index)) return true;
-  return pick.body === body && r.role !== undefined && r.role === ref.role;
+  return pick.body === body && r.role !== undefined && ref.role !== undefined && plainRole(r.role, maker) === plainRole(ref.role, maker);
 }
 
 /** A face clicked in the view: into Faces, or out again (the string: why it can't be). In Edit Shell the body's faces are
@@ -76,16 +86,18 @@ export function picksFace(pick: EdgePick, body: string, ref: PickRef["ref"]): bo
 export function shellFacePick(d: ShellDialogState, snap: Pick<Snapshot, "steps">, view: BodyView, index: number): Partial<ShellDialogState> | string {
   const face = view.faces[index];
   if (!face?.ref) return "Shell: this face has no stable reference yet (its step does not name it by a role)";
-  if (d.faces.some((f) => picksFace(f, view.name, face.ref))) return { faces: d.faces.filter((f) => !picksFace(f, view.name, face.ref)) };
+  const shelled = shelledBody(d, snap);
+  const same = (f: EdgePick) => picksFace(f, view.name, face.ref, shelled?.maker);
+  if (d.faces.some(same)) return { faces: d.faces.filter((f) => !same(f)) };
   let ref = named(face.ref);
   const at = (id: string) => snap.steps.findIndex((s) => s.stepId === id);
   if (d.editing && at(ref.step) >= at(d.editing)) {
     // A role a step made up starts with the step's id.
-    const maker = snap.steps.slice(at(d.editing)).find((s) => ref.role?.startsWith(`${s.stepId}:`))?.stepId;
+    const role = ref.role === undefined ? undefined : plainRole(ref.role, shelled?.maker);
+    const maker = snap.steps.slice(at(d.editing)).find((s) => role?.startsWith(`${s.stepId}:`))?.stepId;
     if (maker === d.editing) return "Shell: this face was made by the shell being edited";
-    const before = snap.steps[at(d.editing)]?.shelled;
-    if (maker !== undefined || before?.body !== view.name || ref.role === undefined) return "Shell: this face was made after the shell being edited";
-    ref = { step: before.before, role: ref.role };
+    if (maker !== undefined || shelled?.body !== view.name || ref.role === undefined || role === undefined) return "Shell: this face was made after the shell being edited";
+    ref = { step: shelled.before, role: shelled.prefixed ? ref.role : role };
   }
   return { faces: [...d.faces, { body: view.name, index, ref, label: face.label }], body: null };
 }

@@ -7506,6 +7506,8 @@ interface ShellSource {
   readonly walls: readonly number[];
   readonly wallShape: Occ;
   readonly volume: number;
+  /** Its bounding box's diagonal. */
+  readonly size: number;
   readonly areas: readonly number[];
   /** Points off the boundary of each face, with the outward normal there. */
   samples(face: number): readonly { at: Vec3; normal: Vec3 }[];
@@ -7534,8 +7536,10 @@ function faceTriangles(shape: Shape3D, tolerance: number): FaceTriangles[] {
   }
 }
 
-/** How far the triangles a shell of `t` is checked on may lie from its faces. */
-const shellMeshTolerance = (t: number): number => t / 100;
+/** How far the triangles a shell of `t` is checked on may lie from its faces, on a body of `size`. Not finer for walls
+ *  much thinner than the body: the triangles of a round grow without end then, and the check with them (a rounded 40 mm
+ *  box took 108 s at 0.01 mm). */
+const shellMeshTolerance = (t: number, size: number): number => Math.max(t / 100, size * 2e-5);
 
 /** What a face of one side's walls is: a face of the body the wall stands on (`wall`), what is left of an opened face
  *  or, on walls grown outward, their end beside it (`rim`), the wall's far side (`offset`), or the side of an opening cut
@@ -7596,7 +7600,7 @@ function surfaceDistance(face: Occ, p: Vec3): number {
 }
 
 /** Points of a face off its boundary, up to `most`, spread over it: from a grid of its parameters, or, on a face a grid
- *  misses (the rim of a shell), a little in from the middles of its edges. */
+ *  misses (the rim of a shell), a little in from the middles of its edges, nearer to them on a rim far narrower than long. */
 function spreadPoints(face: Occ, most: number): Vec3[] {
   const f = cast(face as never) as unknown as ReplicadFace;
   const edges = explore(face, "TopAbs_EDGE");
@@ -7608,8 +7612,8 @@ function spreadPoints(face: Occ, most: number): Vec3[] {
     const margin = Math.max(1e-6, dist(tuple(a), tuple(b)) * 1e-4);
     const outline = compoundOf(edges, temps);
     const out: Vec3[] = [];
-    const take = (p: Vec3) => {
-      if (pointDistance(face, p) < SHELL_TOL / 10 && pointDistance(outline, p) > margin) out.push(p);
+    const take = (p: Vec3, off = margin) => {
+      if (pointDistance(face, p) < SHELL_TOL / 10 && pointDistance(outline, p) > off) out.push(p);
     };
     for (const i of SHELL_GRID) for (const j of SHELL_GRID) if (out.length < most) take(tuple(f.pointOnSurface(i, j)));
     if (out.length) return out;
@@ -7617,7 +7621,7 @@ function spreadPoints(face: Occ, most: number): Vec3[] {
       if (Boolean(occ().BRep_Tool.Degenerated(occ().TopoDS.Edge(e)))) continue;
       const edge = cast(e as never) as unknown as ReplicadEdge;
       const mid = tuple(edge.pointAt(0.5)), across = unit(cross(tuple(edge.tangentAt(0.5)), faceNormalNear(face, mid)));
-      for (const step of [100, 10, 2]) for (const side of [1, -1]) if (out.length < most) take(add(mid, across, side * step * margin));
+      for (const step of [100, 10, 2, 0.2, 0.04]) for (const side of [1, -1]) if (out.length < most) take(add(mid, across, side * step * margin), Math.min(1, step / 2) * margin);
     }
     return out;
   } finally {
@@ -7957,19 +7961,19 @@ function checkedShell(src: ShellSource, made: Shape3D, t: number, side: 1 | -1, 
     }
     // Every face as large as its triangles, and the body as they enclose it: OCCT can cut a face along the wrong edges and
     // call it valid, and its area and the body's volume are then another shape's.
-    const meshed = faceTriangles(made, shellMeshTolerance(t)), told = meshed.map(measureTriangles);
+    const fine = shellMeshTolerance(t, src.size), meshed = faceTriangles(made, fine), told = meshed.map(measureTriangles);
     // Triangles cut the corners of a round outline, by their tolerance along its length, and flatten a bent face.
     const off = (k: number) => {
       const edges = explore(faces[k]!, "TopAbs_EDGE");
       temps.push(...edges);
       const outline = edges.reduce((sum, e) => sum + (cast(e as never) as unknown as ReplicadEdge).length, 0);
-      return outline * shellMeshTolerance(t) + areas[k]! * (surfaceKind(faces[k]!) === "plane" ? 1e-6 : 0.03) + SHELL_TOL;
+      return outline * fine + areas[k]! * (surfaceKind(faces[k]!) === "plane" ? 1e-6 : 0.03) + SHELL_TOL;
     };
     if (told.some((m, k) => Math.abs(m.area - areas[k]!) > off(k))) return null;
     const enclosed = told.reduce((sum, m) => sum + m.volume, 0), skin = areas.reduce((sum, a) => sum + a, 0);
-    if (Math.abs(enclosed - volume) > skin * shellMeshTolerance(t) + 1e-4 * volume) return null;
+    if (Math.abs(enclosed - volume) > skin * fine + 1e-4 * volume) return null;
     // The same all over the walls: a room OCCT left solid is a sound body in itself, and may lie between those points.
-    const flat = src.walls.every((k) => surfaceKind(src.faces[k]!) === "plane"), more = t * (flat ? 0.01 : 0.05);
+    const flat = src.walls.every((k) => surfaceKind(src.faces[k]!) === "plane"), more = flat ? t * 0.01 : 5 * fine;
     for (const q of solidBehindWalls(src.triangles(t), src.walls, meshed, side, t, t + more, t + more / 2))
       if (insideSolids(own, q) === (side === -1) && wall(q) && insideSolids(solids, q) && !sharp(q)) return null;
     return { shape: made, faces: said };
@@ -8083,6 +8087,9 @@ function solidWalls(src: ShellSource, t: number, side: 1 | -1, roleOf: (face: nu
     const other = src.walls.find((m) => m !== k && Math.abs(pointDistance(src.faces[m]!, q) - t) < SHELL_TOL && dot(normal, faceNormalNear(src.faces[m]!, q)) < 0);
     if (other !== undefined) throw new KernelFailure(operation, `walls of ${size}${half} on ${text(k)} and ${text(other)} would only just touch, along a line or a face the kernel cannot build; make them a little thinner or thicker`, summary);
   }
+  const shells = explore(src.solid.wrapped as unknown as Occ, "TopAbs_SHELL");
+  temps.push(...shells);
+  if (shells.length > 1) throw new KernelFailure(operation, `the kernel cannot build walls of ${size}${half} on a body with a closed cavity inside; open the cavity first (a shell that made it: name a face to open), or shell the body before the cavity is made`, summary);
   throw new KernelFailure(operation, `the kernel cannot build walls of ${size}${half} on this body: somewhere they run into each other, or are thicker than a round or a narrow part has room for; make them thinner, or shell the body before its rounds and holes`, summary);
 }
 
@@ -8149,16 +8156,18 @@ function shelledShape(shape: Shape3D, open: readonly number[], options: ShellOpt
       if (!walls.length) throw new KernelFailure(operation, "opening every face of a piece of the body leaves it no walls: open fewer faces", summary);
       const seen = new Map<number, { at: Vec3; normal: Vec3 }[]>(), meshed = new Map<number, FaceTriangles[]>();
       const edges = edgeOwners(faces, temps).flatMap(({ edge, faces: [a, b, ...more] }) => (b === undefined || more.length ? [] : [{ edge, faces: [a!, b] as const }]));
+      const size = bodySize(asShape);
       const src: ShellSource = {
         edges, pairs: smoothPairs(faces, edges),
         triangles: (t) => {
           let m = meshed.get(t);
-          if (!m) meshed.set(t, (m = faceTriangles(asShape, shellMeshTolerance(t))));
+          if (!m) meshed.set(t, (m = faceTriangles(asShape, shellMeshTolerance(t, size))));
           return m;
         },
         solid: asShape, faces, index, open: openHere, walls,
         wallShape: compoundOf(walls.map((k) => faces[k]!), temps),
         volume: volumeProperties(asShape).volume,
+        size,
         areas: faces.map((f) => measureArea(cast(f as never) as never)),
         samples: (k) => {
           let s = seen.get(k);

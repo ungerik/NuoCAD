@@ -179,6 +179,19 @@ describe("solid.shell on other shapes", () => {
     expect(roles(ops, second)).toContain(`${second}:inner(${first}:inner(side:l1))`);
   });
 
+  it("walls far thinner than the body: a large open box, and a rounded one in seconds", () => {
+    const large = newOps();
+    const base = box(large, { p0: [0, 0], p1: [400, 300], distance: 200 }).extrude.feature!;
+    must(shell(large, { faces: [{ step: base, role: "top" }], thickness: 0.05 }));
+    expectClose(volume(large), 400 * 300 * 200 - 399.9 * 299.9 * 199.95, 1e-5);
+    // The triangles it is checked on do not grow finer with the walls: this took minutes.
+    const soft = boxed();
+    must(soft.ops.solid.fillet({ edges: { all: soft.base }, radius: 8 }, meta(soft.ops, "soft")));
+    const area = measured(soft.ops).area_mm2!;
+    must(shell(soft.ops, { thickness: 0.01 }));
+    expect(Math.abs(volume(soft.ops) / (area * 0.01) - 1)).toBeLessThan(2e-3);
+  });
+
   it("says so when the cavity cuts the body apart", () => {
     // The opening goes round the pocket's own wall: a tray and a cup in it.
     const ops = newOps();
@@ -320,6 +333,12 @@ describe("solid.shell refusals", () => {
     const s = newOps();
     const e = extruded(s, () => s.sketch.splineFitPoint({ points: [[-30, 0], [0, 20], [30, 0], [0, -24]], periodic: true }, meta(s, "a closed spline")), { name: "Box" });
     no(shell(s, { faces: [{ step: e, role: "top" }], thickness: 2 }), /a face whose curvature jumps/);
+  });
+
+  it("refuses a body with a closed cavity inside by name", () => {
+    const { ops } = boxed();
+    must(shell(ops, { thickness: 5 }));
+    for (const direction of ["inside", "outside"] as const) no(shell(ops, { thickness: 1, direction }), /a body with a closed cavity inside/);
   });
 
   it("refuses a surface body and a modeled thread", () => {
@@ -537,6 +556,11 @@ describe("solid.shell in the timeline", () => {
     must(ops.resolve(conflict.conflictKey, { rebind: { step: base, role: "top" } }, meta(ops, "the top")));
     expect(stepOf(ops, s).status).toBe("ok");
     expect(ops.getState().conflicts).toEqual([]);
+    // The answered face can stay in the list beside another one, as an answered edge can in a fillet's.
+    const asked = { step: bevel, role };
+    must(ops.amend(s, { faces: [asked, { step: base, role: "side:l2" }] }, meta(ops, "a side too")));
+    expect(stepOf(ops, s).status).toBe("ok");
+    expect(ops.foldedSteps().find((x) => x.stepId === s)).toMatchObject({ params: { faces: [asked, { step: base, role: "side:l2" }] }, picks: [{ step: base, role: "top" }, { step: base, role: "side:l2" }] });
   });
 
   it("fails with the reason when the body under it leaves no room, and heals", () => {
@@ -546,6 +570,11 @@ describe("solid.shell in the timeline", () => {
     expect(stepOf(ops, s)).toMatchObject({ status: "failed", error: expect.stringContaining("leave nothing to hollow out") });
     must(ops.amend(base, { distance: 10 }, meta(ops, "room again")));
     expectClose(volume(ops), 12000 - 32 * 22 * 6);
+    // Closed while it has failed: the body is the one its face was on.
+    must(ops.amend(base, { distance: 3 }, meta(ops, "a plate again")));
+    must(ops.amend(s, { faces: [], thickness: 1 }, meta(ops, "thin and closed")));
+    expect(ops.foldedSteps().find((x) => x.stepId === s)!.params).toEqual({ body: "Box", thickness: 1 });
+    expectClose(volume(ops), 3600 - 38 * 28);
   });
 
   it.each([
