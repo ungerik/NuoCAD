@@ -375,7 +375,7 @@ upstream at `b01cd951`):
   shows MCP Apps draws in the chat. `show_design` (`{view?, refs?}`, read-only) is the agent's: its reply is a few lines
   of text, with the refs the view cannot frame named in it and in `structured.missing`, the bodies too large for one
   answer in `structured.omitted` (a sketch as `sketch <step id>`), `structured.shows_revision` instead of both while the
-  open tab shows an earlier revision (it is behind, or plays a replay), `structured.unsaved: true` while
+  open tab shows another one (it is behind, or plays a replay), `structured.unsaved: true` while
   a design no app shows (`nuocad-mcp`'s own, the bridge's without a tab) has changes no file holds (never for the open
   tab's, which its user saves; the view itself says it there too), and its `_meta.ui.resourceUri` names the page. `design_scene` (`{since?}`,
   read-only) is the page's own, listed to every client with `_meta.ui.visibility: ["app"]`, by which a client keeps it from

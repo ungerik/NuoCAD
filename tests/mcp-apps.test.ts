@@ -144,19 +144,25 @@ describe("the live 3D view's tools", () => {
 
   it("show_design says that the app is behind, rather than that a ref names nothing, until the app shows the change", async () => {
     const { ctx, endpoint, snapshot } = served();
-    const tools = viewTools({
-      ...endpoint,
-      // The tab still shows the design before the last change, which made the pin.
-      scene: async () => {
-        const s = await snapshot(), bodies = s.bodies.filter((b) => b.name !== "Pin");
-        return sceneAnswer(sceneOfSnapshot({ ...s, bodies, state: { ...s.state, revision: s.state.revision - 1 } }), null, null, "tab");
-      },
-    });
     const { revision } = (await snapshot()).state;
-    const r = await callTool(tools, SHOW_TOOL, { refs: ["Pin"] }, ctx);
+    /** The reply while the tab shows a design without the pin, at the revision `shows`. */
+    const show = (shows: number, more: Partial<SceneAnswer> = {}) => {
+      const scene = async () => {
+        const s = await snapshot(), bodies = s.bodies.filter((b) => b.name !== "Pin");
+        return { ...sceneAnswer(sceneOfSnapshot({ ...s, bodies, state: { ...s.state, revision: shows } }), null, null, "tab"), ...more };
+      };
+      return callTool(viewTools({ ...endpoint, scene }), SHOW_TOOL, { refs: ["Pin"] }, ctx);
+    };
+    const r = await show(revision - 1);
     expect(r.structured).toMatchObject({ revision, shows_revision: revision - 1, refs: ["Pin"] });
     expect(r.structured).not.toHaveProperty("missing");
-    expect(r.text).toContain(`The app shows revision ${revision - 1} now, an earlier one`);
+    expect(r.text).toContain(`The app shows revision ${revision - 1}, an earlier one, now`);
+    // A replay of another file may show a higher revision than the design has.
+    const replayed = await show(revision + 5, { replaying: true });
+    expect(replayed.structured).toMatchObject({ revision, shows_revision: revision + 5 });
+    expect(replayed.structured).not.toHaveProperty("missing");
+    expect(replayed.text).toContain("The app plays a replay now");
+    expect((await show(revision)).structured).toMatchObject({ missing: ["Pin"] });
     expect((await callTool(viewTools(endpoint), SHOW_TOOL, { refs: ["Pin"] }, ctx)).structured).not.toHaveProperty("shows_revision");
   });
 
