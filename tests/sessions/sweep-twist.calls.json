@@ -1,0 +1,669 @@
+{
+  "description": "A sweep's twist (upstream solid.sweep's twist at b01cd951): a square bar twisted by a parameter, a pin on its far end that stays through a changed parameter, a turn and a half the other way and no twist at all; a straight flute amended to wind round a rod; a flat bar twisted along a line, a bend and a line; refusals past four turns and round a corner.",
+  "calls": [
+    {
+      "intent": "how far the bar turns",
+      "call": {
+        "op": "execute",
+        "id": "parameters.add",
+        "params": {
+          "name": "turn",
+          "expression": "90 deg"
+        }
+      }
+    },
+    {
+      "intent": "the bar's section",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Square"
+        }
+      }
+    },
+    {
+      "intent": "a 10 mm square",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.rectangle.center",
+        "params": {
+          "center": [
+            0,
+            0
+          ],
+          "corner": [
+            5,
+            5
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the bar's axis",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": {
+            "origin": [
+              0,
+              0,
+              0
+            ],
+            "x_dir": [
+              1,
+              0,
+              0
+            ],
+            "y_dir": [
+              0,
+              0,
+              1
+            ]
+          },
+          "name": "Axis"
+        }
+      }
+    },
+    {
+      "intent": "40 up",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.line",
+        "params": {
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              40
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "more than four turns",
+      "call": {
+        "op": "execute",
+        "id": "solid.sweep",
+        "params": {
+          "sketch": "Square",
+          "path_sketch": "Axis",
+          "path": [
+            "$5.created.curves.0"
+          ],
+          "twist": "1441 deg"
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "the square twisted up its axis",
+      "call": {
+        "op": "execute",
+        "id": "solid.sweep",
+        "params": {
+          "sketch": "Square",
+          "path_sketch": "Axis",
+          "path": [
+            "$5.created.curves.0"
+          ],
+          "twist": "turn",
+          "name": "Bar"
+        }
+      }
+    },
+    {
+      "intent": "six faces, as without the twist",
+      "read": "inspect.measure",
+      "params": {
+        "body": "Bar"
+      },
+      "expect": {
+        "bodies": [
+          {
+            "measures": {
+              "faces": 6
+            }
+          }
+        ]
+      }
+    },
+    {
+      "intent": "on the bar's far end",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": {
+            "face": {
+              "step": "$8",
+              "role": "end"
+            }
+          },
+          "name": "OnEnd"
+        }
+      }
+    },
+    {
+      "intent": "a pin",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.circle.center",
+        "params": {
+          "center": [
+            0,
+            0
+          ],
+          "radius": 2
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the pin on the end",
+      "call": {
+        "op": "execute",
+        "id": "solid.extrude",
+        "params": {
+          "distance": 6,
+          "operation": "join",
+          "targets": [
+            "Bar"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "half the turn",
+      "call": {
+        "op": "execute",
+        "id": "parameters.change",
+        "params": {
+          "name": "turn",
+          "expression": "45 deg"
+        }
+      }
+    },
+    {
+      "intent": "a turn and a half the other way",
+      "call": {
+        "op": "amend",
+        "stepId": "$8",
+        "params": {
+          "twist": "-540 deg"
+        }
+      }
+    },
+    {
+      "intent": "too far",
+      "call": {
+        "op": "amend",
+        "stepId": "$8",
+        "params": {
+          "twist": 1500
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "no twist, the pin still on the end",
+      "call": {
+        "op": "amend",
+        "stepId": "$8",
+        "params": {
+          "twist": null
+        }
+      }
+    },
+    {
+      "intent": "the turn and a half again",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "a rod beside it",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Rod"
+        }
+      }
+    },
+    {
+      "intent": "its circle",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.circle.center",
+        "params": {
+          "center": [
+            40,
+            0
+          ],
+          "radius": 6
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the rod",
+      "call": {
+        "op": "execute",
+        "id": "solid.extrude",
+        "params": {
+          "sketch": "$19",
+          "distance": 30,
+          "name": "Drill"
+        }
+      }
+    },
+    {
+      "intent": "a flute's section",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Flute"
+        }
+      }
+    },
+    {
+      "intent": "a round flute at the rod's side",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.circle.center",
+        "params": {
+          "center": [
+            46,
+            0
+          ],
+          "radius": 3
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the rod's axis",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": {
+            "origin": [
+              40,
+              0,
+              0
+            ],
+            "x_dir": [
+              1,
+              0,
+              0
+            ],
+            "y_dir": [
+              0,
+              0,
+              1
+            ]
+          },
+          "name": "RodAxis"
+        }
+      }
+    },
+    {
+      "intent": "30 up",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.line",
+        "params": {
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              30
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "a straight flute",
+      "call": {
+        "op": "execute",
+        "id": "solid.sweep",
+        "params": {
+          "sketch": "Flute",
+          "path_sketch": "RodAxis",
+          "path": [
+            "$27.created.curves.0"
+          ],
+          "operation": "cut",
+          "targets": [
+            "Drill"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the flute winds round the rod",
+      "call": {
+        "op": "amend",
+        "stepId": "$29",
+        "params": {
+          "twist": "8 * turn"
+        }
+      }
+    },
+    {
+      "intent": "a bent path",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": {
+            "origin": [
+              -60,
+              0,
+              0
+            ],
+            "x_dir": [
+              1,
+              0,
+              0
+            ],
+            "y_dir": [
+              0,
+              0,
+              1
+            ]
+          },
+          "name": "Bend"
+        }
+      }
+    },
+    {
+      "intent": "up",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.line",
+        "params": {
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "intent": "round",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.arc.center_point",
+        "params": {
+          "center": [
+            20,
+            20
+          ],
+          "start": [
+            20,
+            40
+          ],
+          "end": [
+            0,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "intent": "and on",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.line",
+        "params": {
+          "points": [
+            [
+              20,
+              40
+            ],
+            [
+              30,
+              40
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the bent bar's section",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Bent"
+        }
+      }
+    },
+    {
+      "intent": "a 6 by 4 rectangle",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.rectangle.center",
+        "params": {
+          "center": [
+            -60,
+            0
+          ],
+          "corner": [
+            -57,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "a flat bar twisted round the bend",
+      "call": {
+        "op": "execute",
+        "id": "solid.sweep",
+        "params": {
+          "sketch": "Bent",
+          "path_sketch": "Bend",
+          "path": [
+            "$32.created.curves.0",
+            "$33.created.curves.0",
+            "$34.created.curves.0"
+          ],
+          "twist": 180,
+          "name": "Handle"
+        }
+      }
+    },
+    {
+      "intent": "a wall for each side and piece of the path, and two ends",
+      "read": "inspect.measure",
+      "params": {
+        "body": "Handle"
+      },
+      "expect": {
+        "bodies": [
+          {
+            "measures": {
+              "faces": 14
+            }
+          }
+        ]
+      }
+    },
+    {
+      "intent": "a path with a corner",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": {
+            "origin": [
+              -60,
+              30,
+              0
+            ],
+            "x_dir": [
+              1,
+              0,
+              0
+            ],
+            "y_dir": [
+              0,
+              0,
+              1
+            ]
+          },
+          "name": "Elbow"
+        }
+      }
+    },
+    {
+      "intent": "up and across",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.line",
+        "params": {
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              20
+            ],
+            [
+              20,
+              20
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the elbow's section",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "ElbowSection"
+        }
+      }
+    },
+    {
+      "intent": "a square",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.rectangle.center",
+        "params": {
+          "center": [
+            -60,
+            30
+          ],
+          "corner": [
+            -58,
+            32
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "a twist round a corner is not ported",
+      "call": {
+        "op": "execute",
+        "id": "solid.sweep",
+        "params": {
+          "sketch": "ElbowSection",
+          "path_sketch": "Elbow",
+          "path": [
+            "$42.created.curves.0",
+            "$42.created.curves.1"
+          ],
+          "twist": 90
+        }
+      },
+      "refused": "BadParams"
+    }
+  ]
+}

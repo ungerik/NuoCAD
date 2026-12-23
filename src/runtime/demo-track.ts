@@ -166,6 +166,7 @@ function pathDialogOf(id: "solid.pipe" | "solid.sweep", p: Record<string, unknow
     path,
     orientation: o === "parallel" ? "parallel" : Array.isArray(o) ? "direction" : "perpendicular",
     ...(Array.isArray(o) && o.length === 3 ? { direction: [Number(o[0]), Number(o[1]), Number(o[2])] as [number, number, number] } : {}),
+    ...(typeof p["twist"] === "number" ? { twist: `${p["twist"]} deg` } : typeof p["twist"] === "string" ? { twist: p["twist"] } : {}),
     ...operation,
     ...targets,
   };

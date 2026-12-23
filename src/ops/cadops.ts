@@ -46,6 +46,7 @@ import { inspectSketch, solvedReport, type SketchInspected as InspectReport, typ
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, resolvedStep, surfaceToolMakers } from "./replay.js";
+import { MAX_TWIST_DEG } from "../kernel/twist.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, movedCoil, type CoilParams } from "./coil.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 import { THREAD_KEYS, THREAD_REFUSED_KEYS, threadParamsError, threadPoint, type ThreadParams } from "./threadcut.js";
@@ -955,7 +956,7 @@ const KEYS = {
     "thread", "series", "hand", "thread_class", "thread_depth", "modeled", "targets",
   ],
   "solid.pipe": ["path_sketch", "path", "diameter", "wall", "operation", "targets", "name"],
-  "solid.sweep": ["sketch", "profiles", "path_sketch", "path", "orientation", "operation", "targets", "name"],
+  "solid.sweep": ["sketch", "profiles", "path_sketch", "path", "orientation", "twist", "operation", "targets", "name"],
   "solid.coil": COIL_KEYS,
   "solid.thread": THREAD_KEYS,
   // NuoCAD's own (upstream has no engrave; guide §4): no overlay entry, its schema in src/ops/own-commands.ts.
@@ -1065,13 +1066,15 @@ export interface PipeParams {
 export type SweepPathEntry = string | { sketch: string; curve: string };
 
 /** solid.sweep's params (upstream SweepParams, crates/engine/src/schema/features.rs at b01cd951), without what is not
- *  ported yet (a face profile, a path of body edges, twist, scale, guide rails). */
+ *  ported yet (a face profile, a path of body edges, scale, guide rails). */
 export interface SweepParams {
   sketch?: string;
   profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[];
   path_sketch: string;
   path: SweepPathEntry[] | string;
   orientation?: "perpendicular" | "parallel" | [number, number, number] | { direction: [number, number, number] } | { x: number; y: number; z: number };
+  /** Degrees the profile turns about the path over its length, right-handed about the way it runs; within 4 turns. */
+  twist?: number | string;
   operation?: "new" | "join" | "cut" | "intersect";
   targets?: string[];
   name?: string;
@@ -1875,12 +1878,13 @@ export class PilotCadOps implements CadOps {
      * Upstream solid.sweep: the sketch's profiles (as an extrude picks them; default every profile by the nesting rule)
      * swept along `path`, curve ids of `path_sketch` (planar curves and 3D wires alike) or `{sketch, curve}` for a curve of
      * another sketch, chained end to end from the end nearest the profile. `orientation`: perpendicular (the profile turns
-     * with the path, the default), parallel (it keeps its plane) or a direction [x, y, z] it keeps pointing at. With
+     * with the path, the default), parallel (it keeps its plane) or a direction [x, y, z] it keeps pointing at. `twist`
+     * (an angle or its expression, within 4 turns) turns the profile about the path evenly over its length. With
      * operation new a body of its own (`name`); join, cut and intersect apply it to `targets` as an extrude's tool. Tried
      * first: a sweep that would not build is refused, and nothing lands.
      */
     sweep: (params: SweepParams, meta: Meta): Result<OpResult> =>
-      this.mutate("solid.sweep", params, meta, () => {
+      this.mutate("solid.sweep", params, meta, () => this.expressed("solid.sweep", params, meta, (params, meta) => {
         const id = "solid.sweep";
         const bad = paramsError(id, params);
         if (bad) return fail(bad);
@@ -1915,10 +1919,11 @@ export class PilotCadOps implements CadOps {
         if (params.profiles !== undefined) p["profiles"] = params.profiles;
         const orientation = sweepOrientationParam(params.orientation);
         if (orientation !== "perpendicular") p["orientation"] = orientation;
+        if (params.twist !== undefined) p["twist"] = params.twist;
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
         return this.commitSolidTool(id, p, meta, composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p)));
-      }),
+      })),
   };
 
   /** Surface bodies (docs/plans/2026-12-07-surfaces.md): bodies with open edges, walls without caps, and Thicken, which
@@ -5391,7 +5396,9 @@ export class PilotCadOps implements CadOps {
             if ("error" in tried) return fail(tried.error);
           }
         }
-        if (step.command === "solid.hole" || step.command === "solid.coil" || step.command === "solid.thread") {
+        // A sweep with a twist too, which not every profile and path can take, and one that loses it: the shape changes.
+        const twisted = step.command === "solid.sweep" && (params["twist"] ?? step.params["twist"] ?? null) !== null;
+        if (step.command === "solid.hole" || step.command === "solid.coil" || step.command === "solid.thread" || twisted) {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
@@ -9732,7 +9739,6 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
     face_body: "absent: a sweep of a body's planar face is not ported yet; draw the profile in a sketch on the face",
     path_body: "absent: a sweep along a body's edges is not ported yet; give path_sketch and path",
     path_edges: "absent: a sweep along a body's edges is not ported yet; give path_sketch and path",
-    twist: "absent: a twist along the path is not ported yet",
     scale: "absent: an end scale is not ported yet",
     rails: "absent: guide rails are not ported yet",
     rail_fit: "absent: guide rails are not ported yet",
@@ -10307,6 +10313,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         ((path as unknown[]).length >= 1 && (path as unknown[]).length <= MAX_PATH_CURVES ? null : badParams(id, "/path", `the path needs 1…${MAX_PATH_CURVES} curves`, brief(raw))) ??
         (new Set((path as unknown[]).map(keyOf)).size === (path as unknown[]).length ? null : badParams(id, "/path", "each curve once", brief(raw))) ??
         orientErr ??
+        (p["twist"] === undefined || (typeof p["twist"] === "number" && Math.abs(p["twist"]) <= MAX_TWIST_DEG) ? null : badParams(id, "/twist", `the angle the profile turns about the path over its length: within four turns (${-MAX_TWIST_DEG} to ${MAX_TWIST_DEG} deg), or an expression`, brief(p["twist"]))) ??
         solidOpParamsError(id, p)
       );
     }

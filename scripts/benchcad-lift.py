@@ -69,7 +69,6 @@ GAPS = [
     ("solid.move", ["solid.move"], ["rotate", "translate"]),
     ("solid.coil, solid.thread (a helix)", ["solid.coil", "solid.thread"], ["makeHelix"]),
     ("solid.shell", ["solid.shell"], ["shell"]),
-    ("twist on solid.sweep", [], ["twistExtrude"]),
     ("solid.mirror", ["solid.mirror"], ["mirror"]),
 ]
 # Used by BenchCAD and still to build, but nothing waits for them: the plan's table lists them.

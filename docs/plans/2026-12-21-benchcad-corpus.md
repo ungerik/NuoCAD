@@ -146,7 +146,7 @@ programs), fetched as text columns only (no images, no STEP). Method: the method
 Selectors and workplanes (`faces`, `edges`, `workplane`, `Vector`, `center`) map to sketches on faces and edge refs;
 `transformed` to an explicit sketch frame. B0's lift script carries this count (`scripts/benchcad-lift.py gaps`), so
 it is run again after each port and the table moves with it. Every command below was `not_started` in the ledger then; `solid.chamfer`,
-`construct.plane.offset` and `construct.plane.at_angle` are ported since (2026-12-22).
+`construct.plane.offset` and `construct.plane.at_angle` are ported since (2026-12-22), and twist on `solid.sweep` (2026-12-23).
 
 | Missing | CadQuery | Parts | Families (every part / some) | Edit records | `TODOS.md` priority |
 |---|---|---|---|---|---|
@@ -155,7 +155,7 @@ it is run again after each port and the table moves with it. Every command below
 | `solid.coil`, `solid.thread` (a helix) | `makeHelix` and `sweep` | 405 | 4 (2 / 2) | 13 | P2 |
 | `solid.shell` | `shell` | 330 | 2 (2 / 0) | 12 | P2 |
 | `construct.plane.offset`, `.at_angle` | `transformed(offset, rotate)` | 8,283 | 62 | (agents use explicit frames; none blocked) | P2 |
-| twist on `solid.sweep` | `twistExtrude` | 156 | 1 (1 / 0) | 6 | P3 |
+| twist on `solid.sweep` (ported 2026-12-23; its records are all over 200 kB) | `twistExtrude` | 156 | 1 (1 / 0) | 6 | P3 |
 | `solid.mirror` (K2 of the extensions plan; ported 2026-12-22, with its one record under 200 kB in the core) | `mirror` of the result | 0 | – | 3 | P3 |
 | `solid.box`, `.cylinder`, `.sphere`, `.torus` | `box`, `cylinder`, `sphere`, `makeTorus` | 11,431 | 74 | (a sketch and an extrude or revolve do it; none blocked) | P3 |
 

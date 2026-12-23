@@ -4,7 +4,44 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## CI without the Node.js 20 warnings (2026-12-22)
+## v0.4.0 (2026-12-23): a twist along a sweep
+
+- **Modeling:** a sweep's profile can turn about the path on the way, for twisted bars, drill flutes and twisted rings, by an
+  agent and in the Sweep dialog.
+- **Fixed:** a join, cut or intersect with a twisted or helical body could lose part of a body without an error, screw
+  threads and coils included. Such a result is now refused, with what to change.
+
+Everything between this heading and `v0.3.0` is in this release.
+
+### A twist along a sweep, ported from b01cd951 (2026-12-23)
+
+A sweep's profile can turn about the path on the way: twisted bars, drill flutes, twisted rings. Ported from solidcraft
+`b01cd9515700fedc2f2bc2051b472dc93859d65e` (`sweep_path.rs`, `smlib_sweeps.rs`, `features.rs` sweep_options).
+
+- **`twist` on `solid.sweep`, and Twist in the Sweep dialog:** an angle or an expression over the design's parameters, at
+  most four turns (1440 deg) either way. The profile turns evenly over the path's length, right-handed about the way the
+  path runs: counter-clockwise seen from above for a path going up. It works along lines, arcs, circles and 3D curves and
+  with every orientation. Round a closed path the profile has to come back onto itself.
+- **Faces keep their names** when a twist is put on, changed or taken off, so sketches and features on them stay, also
+  where several profiles turn round each other. One case differs: a flat side that runs over several path curves as one face
+  becomes one face for each with a twist.
+- **Exact walls:** the walls are B-splines of the motion itself, within 1e-6 mm, as a coil's are. A twisted sweep is
+  accepted only if it is closed and valid and has the volume its section sweeps.
+- **Refused, with the reason:** a path with corners (unless the profile is kept as drawn), a sweep that would cross itself,
+  and more than 800 walls times turns, or 400 when the sweep has holes or several profiles or joins, cuts or intersects a
+  body. The kernel needs about 45 ms for each and cannot be stopped.
+- **Fixed: a join, cut or intersect with a twisted or helical body is checked against its operands.** Two bars twisted
+  about one axis in opposite hands, or a bar and the same bar twisted by a fraction of a degree, gave an empty intersection
+  or an uncut body without any error. Such a result is now refused if it is off by more than about 0.1% of a body (a few percent
+  for one a thousand times as long as it is thick, or only some hundredths of a millimetre thick). A body thinner than about
+  0.006 mm is refused there. For a knurl, make one of the two bodies about 1% larger or move it a little sideways: then the
+  result is right. Bars of the same size twisted hard against each other are refused at once: the kernel could hang on them.
+  The check takes up to a few seconds, for a screw thread too.
+- **Straight and round edges at the ends of twisted sweeps and coils can be projected into a sketch.** They were splines to
+  the kernel, and a linked projection refused them.
+- **Not ported yet:** a twist round the corners of a path, and `surface.sweep`'s twist. `TODOS.md` has the list.
+
+### CI without the Node.js 20 warnings (2026-12-22)
 
 The GitHub workflows no longer use actions that run on the deprecated Node.js 20. This is no port iteration, so it names no
 solidcraft commit.

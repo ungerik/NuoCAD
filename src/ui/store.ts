@@ -179,9 +179,9 @@ export type Dialog =
   | {
       /** Sweep (upstream dialogs.rs:4806, dialogs_sweep.rs): Profile (regions of one sketch, as Extrude's), Path (curves and
        *  3D wires, several sketches allowed, in the order clicked; the profile's own sketch's curves are not picked),
-       *  Orientation (Turn with Path, Keep as Drawn; Follow Direction only as an edited step holds it), Operation and
-       *  Target Bodies. `pickPath`: Path is the active input, so a click picks a curve, not a region. Upstream's face
-       *  profile, Direction pick, rails, twist, end scale, New Component and Keep Removed Material are not ported. */
+       *  Orientation (Turn with Path, Keep as Drawn; Follow Direction only as an edited step holds it), Twist (upstream's
+       *  Advanced section), Operation and Target Bodies. `pickPath`: Path is the active input, so a click picks a curve,
+       *  not a region. Upstream's face profile, Direction pick, rails, end scale, New Component and Keep Removed Material are not ported. */
       readonly kind: "sweep";
       readonly sketch: string | null;
       readonly profiles: readonly ProfilePick[];
@@ -193,6 +193,8 @@ export type Dialog =
       readonly orientation: "perpendicular" | "parallel" | "direction";
       /** Follow Direction's vector, as the edited step holds it (the Direction pick is not ported). */
       readonly direction?: readonly [number, number, number];
+      /** The angle the profile turns about the path, as typed; empty: no twist. */
+      readonly twist?: string;
       readonly operation?: "new" | "join" | "cut" | "intersect";
       readonly targets?: readonly string[];
       readonly pickTargets?: boolean;
