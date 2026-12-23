@@ -10,6 +10,9 @@ export type { Frame, Vec2, Vec3 };
 /** Lengths and rectangle sides below this are refused at every layer: OCCT never returns on an extrusion of ~1e-162 mm. */
 export const MIN_LENGTH_MM = 1e-6;
 
+/** A shell's thinnest walls: below them the check of what OCCT built cannot tell a wall's two sides apart. */
+export const MIN_SHELL_MM = 1e-3;
+
 /** A profile boundary piece in sketch coordinates; `curveId` names the sketch curve it came from. */
 export type ProfileSegment =
   | { readonly kind: "line"; readonly from: Vec2; readonly to: Vec2; readonly curveId: string }

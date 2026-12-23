@@ -19,7 +19,7 @@ checked against the six shell parts upstream's own tests measure.
 - **Walls that cannot be built are refused, with the reason.** OCCT often returns a wrong or broken solid here and reports
   success, so each result is checked against the body it came from: closed and valid, every kept face still there, the
   walls as thick as asked. Refused among others: walls thicker than a round's radius where the round cannot shrink, or
-  than a narrow part; the point of a cone; a wall drawn as a spline through points (one with control points works).
+  than a narrow part; the pointed bottom of a drilled hole; a wall drawn as a spline through points (one with control points works).
   `TODOS.md` has the list.
 - **Fixed with it:** a narrow ring-shaped face, such as a rim, could not be used by a later step, or stood for the face in
   its middle: a sketch, a plane or an offset on it now finds it.

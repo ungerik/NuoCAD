@@ -1,5 +1,6 @@
-// The material a shell should have hollowed out and did not: points a wall's thickness behind the walls, many enough that
-// a room OCCT left solid holds some. Worked out on triangles, in plain arithmetic: asking OCCT for as many distances
+// What a shell's cavity must be, worked out from the body: whether there is room for one at all (hasRoom), and the material
+// a shell should have hollowed out and did not (solidBehindWalls): points a wall's thickness behind the walls, many enough
+// that a room OCCT left solid holds some. Worked out on triangles, in plain arithmetic: asking OCCT for as many distances
 // takes seconds. What it answers are suspects, which the caller confirms on the shapes themselves.
 
 import type { Vec3 } from "./types.js";
@@ -141,4 +142,35 @@ export function solidBehindWalls(body: readonly FaceTriangles[], walls: readonly
   // Spread over the walls, not the first of them.
   const every = Math.ceil(out.length / MOST_SUSPECTS);
   return out.filter((_, k) => k % every === 0);
+}
+
+/** The most cells hasRoom looks at: past them it answers true. */
+const MOST_CELLS = 20000;
+
+/** Whether some point inside the solid lies `t` or farther from all of `walls`, so that walls of `t` leave a cavity. False
+ *  is certain, but for the triangles' own distance from the faces, which the caller takes off `t`: a box is cut into cells,
+ *  and one is dropped only when all of it lies nearer to a wall or outside. True may only mean that no cell settled it. */
+export function hasRoom(body: readonly FaceTriangles[], walls: readonly number[], t: number): boolean {
+  const whole = new Faces(body), wallFaces = new Faces(walls.map((k) => body[k]!));
+  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+  for (const f of body) for (let i = 0; i < f.length; i++) (low[i % 3] = Math.min(low[i % 3]!, f[i]!)), (high[i % 3] = Math.max(high[i % 3]!, f[i]!));
+  let cells: { at: Vec3; half: Vec3 }[] = [{ at: [0, 1, 2].map((i) => (low[i]! + high[i]!) / 2) as unknown as Vec3, half: [0, 1, 2].map((i) => (high[i]! - low[i]!) / 2) as unknown as Vec3 }];
+  for (let seen = 0; cells.length; ) {
+    const next: typeof cells = [];
+    for (const { at, half } of cells) {
+      if (++seen > MOST_CELLS) return true;
+      const r = Math.hypot(...half);
+      if (r < t && wallFaces.within(at, t - r)) continue;
+      const inside = whole.holds(at);
+      if (!inside && !whole.within(at, r)) continue;
+      if (inside && !wallFaces.within(at, t)) return true;
+      if (r < t / 100) return true;
+      // Halved along its longest side.
+      const axis = half.indexOf(Math.max(...half));
+      const h = half.map((x, i) => (i === axis ? x / 2 : x)) as unknown as Vec3;
+      for (const s of [-1, 1]) next.push({ at: at.map((x, i) => (i === axis ? x + s * h[i]! : x)) as unknown as Vec3, half: h });
+    }
+    cells = next;
+  }
+  return false;
 }

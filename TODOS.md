@@ -937,7 +937,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Shapes OCCT cannot offset.** Each is refused with its cause, never landed wrong:
   - a wall on a spline through fitted points, whose curvature jumps (a control-point spline works), and on many free-form
     lofts;
-  - a wall round the point of a cone, as a drilled hole's bottom has (a flat bottom works);
+  - a wall round the pointed bottom of a drilled hole, refused before OCCT tries it for minutes (a flat bottom works, and
+    so does a solid cone's own point);
+  - walls thinner than 0.001 mm;
   - a body with a closed cavity inside, such as a closed shell's result (one with an opening works);
   - a wall exactly as thick as a round's radius, and two walls that would only just touch;
   - an opened face that runs smoothly into rounds on several sides, with walls outside or on both sides;
@@ -951,6 +953,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **How a wrong result is found:** `checkedShell` tries points all over the walls (`src/kernel/shellSamples.ts`, up to 3000),
   since OCCT can leave a whole room solid and report success. On a very large body with very thin walls the points lie
   farther apart, so a room smaller than that could be missed.
+- **OCCT can still trap on a crowded plate:** in 1 of 488 random plates (five holes almost touching, 5 mm walls), and the
+  process then builds nothing more until it is restarted: "One document's WebAssembly trap stops every document" below.
+  `shellWays` leaves out the offsets known to trap: with no room for a cavity, and without intersections where cavities meet.
 - **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
   existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.
 - **In a construction replay the walls appear at once;** they do not grow as an extrude does.

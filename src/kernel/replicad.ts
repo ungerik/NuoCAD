@@ -56,6 +56,7 @@ import {
   KernelFailure,
   MAX_TAPER_DEG,
   MIN_LENGTH_MM,
+  MIN_SHELL_MM,
   OPEN_BODY,
   type Body,
   type BooleanOperation,
@@ -119,7 +120,7 @@ import {
   type Vec3,
   type VertexInfo,
 } from "./types.js";
-import { measureTriangles, solidBehindWalls, type FaceTriangles } from "./shellSamples.js";
+import { hasRoom, measureTriangles, solidBehindWalls, type FaceTriangles } from "./shellSamples.js";
 import { errorText } from "../util/error.js";
 import { add, cross, dot, sub } from "../geom/vec3.js";
 
@@ -7766,7 +7767,8 @@ interface ShellWay {
 /** The ways one side of a solid's walls is built, tried in order until one passes checkedShell: OCCT's thick solid, which
  *  opens a face itself, then the cavity (or the grown body) made apart and cut. `side` is −1 for walls inside the body, 1
  *  for walls grown out of it; `smooth`: an opened face runs smoothly into a wall; `shrinks`: a wall is a round of just the
- *  radius `t` (shrinksAway), which only an offset too far and back gets past. */
+ *  radius `t` (shrinksAway), which only an offset too far and back gets past. OCCT traps on some offsets that have no answer,
+ *  and its module is lost then, so a way is left out where it cannot be right. */
 function shellWays(src: ShellSource, t: number, side: 1 | -1, smooth: boolean, shrinks: boolean): ShellWay[] {
   const o = occ();
   const flat = src.open.every((k) => surfaceKind(src.faces[k]!) === "plane");
@@ -7800,10 +7802,12 @@ function shellWays(src: ShellSource, t: number, side: 1 | -1, smooth: boolean, s
   }
   if (side === -1) {
     if (!flat) return ways;
-    for (const past of offsets.length === 1 ? [0] : shrinks ? [0.1, 0.5] : [0, 0.1, 0.5]) {
-      const hows = past ? offsets.slice(1) : offsets;
-      // The whole body's inset, the open faces' own insets carried straight out.
-      for (const how of hows) way(true, (temps) => {
+    // Cavities that run into each other need their faces' intersections worked out; without, OCCT finds none, or traps.
+    const meet = wallsMeet(src, t);
+    for (const past of shrinks && offsets.length > 1 ? [0.1, 0.5] : [0]) {
+      const hows = past || (meet && offsets.length > 1) ? offsets.slice(1) : offsets;
+      // The whole body's inset, the open faces' own insets carried straight out: where the closed body has room for one.
+      if (roomBehind(src, src.faces.map((_, k) => k), t * (1 + past))) for (const how of hows) way(true, (temps) => {
         const { solid, open } = own(temps);
         const cavity = insetOf(solid, t, how, past, open, temps);
         if (!cavity || cavity.images.some((x) => !x.length)) return null;
@@ -7844,6 +7848,29 @@ function shellWays(src: ShellSource, t: number, side: 1 | -1, smooth: boolean, s
     return out;
   });
   return ways;
+}
+
+/** Whether some point inside a solid lies `t` from all of the faces `from`. Only a sure no is false. */
+const roomBehind = (src: ShellSource, from: readonly number[], t: number): boolean => hasRoom(src.triangles(t), from, t - 2 * shellMeshTolerance(t, src.size));
+
+/** Whether two walls without a common edge lie nearer to each other than two thicknesses, so that their far sides may meet. */
+function wallsMeet(src: ShellSource, t: number): boolean {
+  const beside = new Set(src.edges.flatMap(({ faces: [a, b] }) => [`${a},${b}`, `${b},${a}`]));
+  const boxes = src.walls.map((k) => {
+    const box = (cast(src.faces[k]! as never) as unknown as ReplicadFace).boundingBox, [low, high] = box.bounds;
+    box.delete();
+    return { k, low, high };
+  });
+  const temps: Occ[] = [];
+  try {
+    return boxes.some((a, i) => boxes.slice(i + 1).some((b) => {
+      if (beside.has(`${a.k},${b.k}`)) return false;
+      if (Math.hypot(...[0, 1, 2].map((n) => Math.max(0, a.low[n]! - b.high[n]!, b.low[n]! - a.high[n]!))) >= 2 * t) return false;
+      return facesApart([src.faces[a.k]!], [src.faces[b.k]!], temps) < 2 * t;
+    }));
+  } finally {
+    freeAfterFailure(...temps.reverse());
+  }
 }
 
 /** Whether a corner of a shape, or the middle of an edge of it, lies past the plane through `p` with normal `n`. */
@@ -8041,12 +8068,27 @@ function hasTip(face: Occ): boolean {
   }
 }
 
+/** Whether a face is the pointed bottom of a hole (hasTip), the body all round it: OCCT cannot offset it to either side,
+ *  and takes minutes to find out. A body's own point, as a solid cone's, it can. */
+function isDrilledTip(src: ShellSource, k: number): boolean {
+  if (!hasTip(src.faces[k]!)) return false;
+  // Seen from the body's side, such a face rises from its tangent plane, and a body's own point falls away from it.
+  const [p, ...others] = src.samples(k);
+  return p !== undefined && others.reduce((sum, q) => sum + dot(sub(q.at, p.at), p.normal), 0) > 0;
+}
+
 /** Walls of `t` on one side of a solid, by the first way that makes them right; a KernelFailure that says why none does. */
 function solidWalls(src: ShellSource, t: number, side: 1 | -1, roleOf: (face: number) => string, whole: number, temps: Occ[], summary: string): ShellPart {
   const operation = "shell";
   const isOpen = (k: number) => src.open.includes(k);
   const tangent = src.pairs.filter(([a, b]) => isOpen(a) !== isOpen(b)).map(([a, b]) => (isOpen(a) ? { open: a, wall: b } : { open: b, wall: a }));
   const smooth = new Set(tangent.map((x) => x.open));
+  const size = `${Number(t.toPrecision(6))} mm`, half = whole !== t ? ` (half of the ${Number(whole.toPrecision(6))} mm, on each side of the faces)` : "";
+  const text = (k: number) => roleOf(src.index[k]!);
+  // Known before anything is built: on both, OCCT can take minutes, or trap.
+  const pointed = src.walls.find((k) => isDrilledTip(src, k));
+  if (pointed !== undefined) throw new KernelFailure(operation, `the kernel cannot build the wall round the point of the cone ${text(pointed)}; shell the body before it (a drilled hole's flat bottom, tip_angle 180, can stay)`, summary);
+  if (side === -1 && !roomBehind(src, src.walls, t)) throw new KernelFailure(operation, `walls of ${size}${half} leave nothing to hollow out: they fill the body, which is nowhere thick enough for two of them and a cavity between; make them thinner`, summary);
   for (const way of shellWays(src, t, side, smooth.size > 0, src.walls.some((k) => shrinksAway(src, k, t, side)))) {
     const made = attempt(way.build);
     if (!made) continue;
@@ -8063,8 +8105,6 @@ function solidWalls(src: ShellSource, t: number, side: 1 | -1, roleOf: (face: nu
     }
     freeAfterFailure(made);
   }
-  const size = `${Number(t.toPrecision(6))} mm`, half = whole !== t ? ` (half of the ${Number(whole.toPrecision(6))} mm, on each side of the faces)` : "";
-  const text = (k: number) => roleOf(src.index[k]!);
   // The cause, from the body: OCCT answers none.
   const own = [src.solid.wrapped as unknown as Occ];
   const past = (k: number): number[] => src.samples(k).map(({ at, normal }) => { const q = add(at, normal, side * (t + SHELL_TOL * 10)); return insideSolids(own, q) === (side === -1) ? pointDistance(src.wallShape, q) : 0; });
@@ -8074,8 +8114,8 @@ function solidWalls(src: ShellSource, t: number, side: 1 | -1, roleOf: (face: nu
   if (round !== undefined) throw new KernelFailure(operation, `walls of ${size}${half} are exactly as thick as the radius of ${text(round)}, whose far side shrinks to a line the kernel cannot build; make them a little thinner or thicker, or change the round`, summary);
   const kinked = src.walls.find((k) => isKinked(src.faces[k]!));
   if (kinked !== undefined) throw new KernelFailure(operation, `the kernel cannot build the wall on ${text(kinked)}, a face whose curvature jumps along it, as a spline's through fitted points does; draw it with control points (sketch.spline.control_point), arcs or lines`, summary);
-  const pointed = src.walls.find((k) => hasTip(src.faces[k]!));
-  if (pointed !== undefined) throw new KernelFailure(operation, `the kernel cannot build the wall round the point of the cone ${text(pointed)}; shell the body before it (a drilled hole's flat bottom, tip_angle 180, can stay)`, summary);
+  const tip = src.walls.find((k) => hasTip(src.faces[k]!));
+  if (tip !== undefined) throw new KernelFailure(operation, `the kernel cannot build the wall round the point of the cone ${text(tip)}; shell the body before it`, summary);
   if (tangent[0]) throw new KernelFailure(operation, `the opened face ${text(tangent[0].open)} runs smoothly into ${text(tangent[0].wall)}, and walls of ${size}${half} cannot be cut off there; open the faces it runs into as well (tangent_chain), ${side === 1 ? "grow the walls inward (direction inside), " : ""}or shell the body before that round`, summary);
   if (src.open.some((k) => surfaceKind(src.faces[k]!) !== "plane")) throw new KernelFailure(operation, `the kernel cannot open ${src.open.filter((k) => surfaceKind(src.faces[k]!) !== "plane").map(text).join(", ")} between walls of ${size}${half}: a curved face opens only where the walls beside it meet it at an edge and go on past it; open a flat face instead, or cut the opening after the shell`, summary);
   if (side === -1) for (const k of src.open) {
@@ -8128,7 +8168,7 @@ function shelledShape(shape: Shape3D, open: readonly number[], options: ShellOpt
   const operation = "shell";
   const { thickness, direction, tangentChain } = options;
   const summary = `walls of ${thickness} mm ${direction}, ${open.length === 1 ? "1 opened face" : `${open.length} opened faces`}`;
-  if (!(Number.isFinite(thickness) && thickness >= MIN_LENGTH_MM)) throw new KernelFailure(operation, `the thickness must be finite and at least ${MIN_LENGTH_MM} mm`, summary);
+  if (!(Number.isFinite(thickness) && thickness >= MIN_SHELL_MM)) throw new KernelFailure(operation, `the thickness must be finite and at least ${MIN_SHELL_MM} mm`, summary);
   refuseOpen(operation, shape, summary);
   if (hasScrewWall(shape)) throw new KernelFailure(operation, "the body has a modeled thread or coil, whose faces the kernel cannot offset; shell it before the thread is cut", summary);
   const temps: Occ[] = [];

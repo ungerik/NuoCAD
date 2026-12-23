@@ -15,7 +15,7 @@ import { newShellDialog, picksFace, shellCall, shelledBody, shellFacePick, type 
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureList } from "../src/ui/shell/features.js";
 import { useStore } from "../src/ui/store.js";
-import { dialogFields } from "../src/ui/track.js";
+import { dialogFields, eventShapeOk, type TrackEvent } from "../src/ui/track.js";
 import { connected, mutated } from "./ui-support.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -185,5 +185,10 @@ describe("the Shell dialog", () => {
     expect(card).not.toHaveProperty("editing");
     expect(dialogFields(card)).toEqual([["Faces/Body", "top"], ["Thickness", "2 mm"], ["Direction", "Inside"], ["Tangent Chain", "yes"]]);
     expect(dialogFields(dialogOf({ op: "execute", id: "solid.shell", params: { body: "Box", thickness: 2 } })!)[0]).toEqual(["Faces/Body", "Box"]);
+    // A replay keeps a card of this shape, and drops one it cannot draw.
+    const kept = (dialog: unknown) => eventShapeOk({ rev: 1, t: 0, kind: "dialog", dialog } as unknown as TrackEvent);
+    expect(kept(card)).toBe(true);
+    expect(kept(d)).toBe(true);
+    expect(kept({ ...card, direction: "sideways" })).toBe(false);
   });
 });

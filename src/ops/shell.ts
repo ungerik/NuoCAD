@@ -3,7 +3,7 @@
 // NuoCAD names them by reference, so a pick survives a rename and an amend of the step before it.
 
 import type { EntityRef } from "../log/document.js";
-import { MIN_LENGTH_MM, type ShellOptions } from "../kernel/types.js";
+import { MIN_SHELL_MM, type ShellOptions } from "../kernel/types.js";
 import type { Expr } from "./cadops.js";
 import { MAX_SURFACE_REFS, parseFaceRefs } from "./surfacetools.js";
 
@@ -39,7 +39,7 @@ export function shellOptions(p: Readonly<Record<string, unknown>>): { ok: true; 
   const refs = none ? [] : parseFaceRefs(faces);
   if (!refs || refs.length > MAX_SURFACE_REFS) return bad("faces", `a list of up to ${MAX_SURFACE_REFS} faces {step, role} or {step, index} to open, empty for a closed hollow body (upstream's points on the faces are picks, which NuoCAD names by reference)`);
   if (body !== undefined && !(typeof body === "string" && body.length > 0)) return bad("body", "a body's name");
-  if (!(typeof thickness === "number" && Number.isFinite(thickness) && thickness >= MIN_LENGTH_MM)) return bad("thickness", `a number of at least ${MIN_LENGTH_MM} mm (direction says to which side the walls grow)`);
+  if (!(typeof thickness === "number" && Number.isFinite(thickness) && thickness >= MIN_SHELL_MM)) return bad("thickness", `a number of at least ${MIN_SHELL_MM} mm (direction says to which side the walls grow)`);
   if (direction !== undefined && !DIRECTIONS.includes(direction)) return bad("direction", "inside, outside or both");
   if (chain !== undefined && typeof chain !== "boolean") return bad("tangent_chain", "true or false");
   return { ok: true, faces: refs, options: { thickness, direction: (direction ?? "inside") as ShellOptions["direction"], tangentChain: chain === true } };

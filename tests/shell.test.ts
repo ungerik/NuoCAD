@@ -86,6 +86,15 @@ describe("solid.shell sizes", () => {
     expect(ops.foldedSteps().find((x) => x.stepId === s)!.params["faces"]).toEqual([{ step: base, role: "top" }]);
   });
 
+  it("opens a face once that two steps name", () => {
+    const { ops, base } = boxed();
+    const round = must(ops.solid.fillet({ edges: [edge(ops, base, "side:l1", "side:l2")], radius: 4 }, meta(ops, "a round corner"))).feature!;
+    must(shell(ops, { faces: [{ step: base, role: "top" }, { step: round, role: "top" }], thickness: 2 }));
+    // A corner rounded r leaves (1 - π/4) r² out: 4 mm outside, 2 mm inside.
+    const corner = 1 - PI / 4;
+    expectClose(volume(ops), 20 * (1200 - 16 * corner) - 18 * (36 * 26 - 4 * corner));
+  });
+
   it("follows the parameter its thickness reads", () => {
     const { ops, base } = boxed();
     must(ops.execute("parameters.add", { name: "wall", expression: "2 mm" }, meta(ops, "the wall")));
@@ -326,6 +335,20 @@ describe("solid.shell refusals", () => {
     no(shell(pin, { faces: [{ step: p, role: wall }], thickness: 2 }), /a curved face opens only where/);
   });
 
+  it("names the round as thick as the walls, and the opened face too narrow for them", () => {
+    const { ops, base } = boxed();
+    must(ops.solid.fillet({ edges: topologyOf(ops, base).edges.map((e) => ({ step: base, role: e.role })), radius: 5 }, meta(ops, "rounded all over")));
+    no(shell(ops, { thickness: 5, direction: "inside" }), /exactly as thick as the radius of/);
+    const ribbed = newOps();
+    box(ribbed, { p1: [40, 30], distance: 10 });
+    must(ribbed.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ribbed, "on the plate")));
+    must(ribbed.sketch.rectangleTwoPoint({ p0: [10, 13.5], p1: [30, 16.5] }, meta(ribbed, "a rib")));
+    must(ribbed.sketch.finish({}, meta(ribbed, "done")));
+    const rib = must(ribbed.solid.extrude({ distance: 6, operation: "join", targets: ["Box"] }, meta(ribbed, "raise it"))).feature!;
+    const top = topologyOf(ribbed, rib).faces.find((f) => Math.abs(f.center[2] - 16) < 1e-6)!.role;
+    no(shell(ribbed, { faces: [{ step: rib, role: top }], thickness: 2 }), /too narrow to open between walls/);
+  });
+
   it("refuses a drilled hole's cone tip and a spline of several arcs by name", () => {
     const { ops, base } = boxed();
     must(ops.execute("solid.hole", { position: [20, 15, 20], diameter: 6, depth: 10, tip_angle: 118 }, meta(ops, "drilled")));
@@ -333,6 +356,54 @@ describe("solid.shell refusals", () => {
     const s = newOps();
     const e = extruded(s, () => s.sketch.splineFitPoint({ points: [[-30, 0], [0, 20], [30, 0], [0, -24]], periodic: true }, meta(s, "a closed spline")), { name: "Box" });
     no(shell(s, { faces: [{ step: e, role: "top" }], thickness: 2 }), /a face whose curvature jumps/);
+  });
+
+  /** A plate with flat-bottomed (or pointed) 6 mm holes, 40 mm apart, 8 deep from the top; its extrude's step. */
+  const drilled = (ops: PilotCadOps, along: number, across: number, tip_angle: number) => {
+    const base = box(ops, { p0: [0, 0], p1: [40 * along, 40 * across], distance: 20 }).extrude.feature!;
+    for (let i = 0; i < along; i++) for (let j = 0; j < across; j++) must(ops.execute("solid.hole", { position: [20 + 40 * i, 20 + 40 * j, 20], diameter: 6, depth: 8, tip_angle }, meta(ops, "a hole")));
+    return base;
+  };
+
+  it("refuses walls too thick for a plate with holes, and the kernel goes on working", () => {
+    // Offsets that have no answer trap OCCT's module, and nothing can be built in the process after that.
+    for (const [along, across, open, thickness] of [[2, 2, true, 20], [2, 2, false, 10], [3, 3, false, 9], [3, 3, false, 12]] as const) {
+      const ops = newOps(), base = drilled(ops, along, across, 180);
+      no(shell(ops, { ...(open ? { faces: [{ step: base, role: "bottom" }] } : { body: "Box" }), thickness }), /leave nothing to hollow out|cannot build walls/);
+      box(ops, { p0: [200, 0], p1: [210, 10], name: "Next" });
+    }
+  });
+
+  it("refuses pointed holes without trying to build their walls, which takes OCCT minutes", () => {
+    const ops = newOps(), base = drilled(ops, 2, 2, 118);
+    for (const direction of ["inside", "outside", "both"] as const) no(shell(ops, { faces: [{ step: base, role: "bottom" }], thickness: 2, direction }), /the point of the cone .*:tip/);
+  });
+
+  it("hollows a solid cone, whose own point it can offset", () => {
+    const ops = newOps();
+    must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a sketch")));
+    must(ops.sketch.line({ points: [[0, 0], [20, 0], [0, 40], [0, 0]] }, meta(ops, "half a cone")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.execute("solid.revolve", { axis: "y", name: "Box" }, meta(ops, "a cone")));
+    must(shell(ops, { thickness: 2 }));
+    const height = 38 - 2 * Math.sqrt(5);
+    expectClose(volume(ops), (PI / 3) * (400 * 40 - (height / 2) ** 2 * height));
+  });
+
+  it("leaves a cavity as thin as fits, and none where none does", () => {
+    const { ops } = boxed();
+    no(shell(ops, { thickness: 10 }), /leave nothing to hollow out/);
+    must(shell(ops, { thickness: 9.9 }));
+    expectClose(volume(ops), 24000 - 20.2 * 10.2 * 0.2);
+  });
+
+  it("lets the wall round a hole run into a side's", () => {
+    const ops = newOps(), base = box(ops, { p0: [0, 0], p1: [80, 40], distance: 20 }).extrude.feature!;
+    must(ops.execute("solid.hole", { position: [15, 20, 20], diameter: 6, depth: 25 }, meta(ops, "through it")));
+    must(shell(ops, { faces: [{ step: base, role: "bottom" }], thickness: 7 }));
+    // The 10 mm round the hole's wall ends at, less what of it lies in the side's wall.
+    const round = 100 * PI - (100 * Math.acos(0.8) - 48);
+    expectClose(volume(ops), 20 * (80 * 40 - 9 * PI) - 13 * (66 * 26 - round), 1e-5);
   });
 
   it("refuses a body with a closed cavity inside by name", () => {
@@ -456,6 +527,10 @@ describe("solid.shell where OCCT answers a wrong solid, or two", () => {
     const inside = pieces(3);
     must(shell(inside, { body: "Box", thickness: 2 }));
     expectClose(volume(inside), 2 * (18.5 * 20 * 20 - 14.5 * 16 * 16));
+    // Only the piece with the opened face is hollowed.
+    const one = pieces(10), end = topologyOf(one, stepOf(one, one.getState().steps.at(-1)!.stepId).stepId).faces.find((f) => Math.abs(f.center[0]) < 1e-6)!;
+    must(shell(one, { faces: [{ step: one.getState().steps.at(-1)!.stepId, role: end.role }], thickness: 2 }));
+    expectClose(volume(one), 6000 + 6000 - 13 * 16 * 16);
   });
 });
 
@@ -561,6 +636,22 @@ describe("solid.shell in the timeline", () => {
     must(ops.amend(s, { faces: [asked, { step: base, role: "side:l2" }] }, meta(ops, "a side too")));
     expect(stepOf(ops, s).status).toBe("ok");
     expect(ops.foldedSteps().find((x) => x.stepId === s)).toMatchObject({ params: { faces: [asked, { step: base, role: "side:l2" }] }, picks: [{ step: base, role: "top" }, { step: base, role: "side:l2" }] });
+  });
+
+  it("refuses to rebind a lost face to another body's, and gives the solid body back when retracted", () => {
+    const { ops, base } = boxed();
+    const other = box(ops, { p0: [60, 0], p1: [80, 20], name: "Other" }).extrude.feature!;
+    const bevel = must(ops.solid.chamfer({ edges: [edge(ops, base, "top", "side:l1")], distance: 5 }, meta(ops, "a bevel"))).feature!;
+    const role = roles(ops, bevel).find((r) => r.includes(":blend("))!;
+    const s = must(shell(ops, { faces: [{ step: bevel, role }, { step: base, role: "side:l2" }], thickness: 1 })).feature!;
+    must(ops.amend(bevel, { edges: [edge(ops, base, "top", "side:l3")] }, meta(ops, "the other side")));
+    const conflict = ops.getState().conflicts.find((c) => c.ownerStep === s)!, logged = ops.entries().length;
+    expect(ops.resolve(conflict.conflictKey, { rebind: { step: other, role: "top" } }, meta(ops, "another body")).ok).toBe(false);
+    expect(ops.entries()).toHaveLength(logged);
+    must(ops.resolve(conflict.conflictKey, { retract: true }, meta(ops, "no shell")));
+    expect(stepOf(ops, s).status).toBe("retracted");
+    expect(ops.getState().conflicts).toEqual([]);
+    expectClose(volume(ops), 23500);
   });
 
   it("fails with the reason when the body under it leaves no room, and heals", () => {
