@@ -35,7 +35,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { float32Of, uint32Of, type SceneBody, type SceneFound, type Picked, type SceneMarks, type ScenePayload, type SceneSketch } from "../scene.js";
+import { float32Of, pickedKey, uint32Of, type SceneBody, type SceneFound, type Picked, type SceneMarks, type ScenePayload, type SceneSketch } from "../scene.js";
 
 type V3 = readonly [number, number, number];
 
@@ -47,8 +47,6 @@ export const THEME = {
 export const AGENT = "#b84cf0";
 export const AGENT_RIM = "#ffffff";
 export const SELECTED = "#3d8bff";
-
-export const pickedKey = (p: Picked): string => (p.kind === "body" ? `b:${p.body}` : p.kind === "sketch_curve" ? `k:${p.sketch}:${p.id}` : `${p.kind}:${p.body}:${p.index}`);
 
 interface DrawnBody {
   readonly body: SceneBody;
@@ -148,6 +146,8 @@ export class View3D {
   /** Draws `data` in place of what was drawn; `refit`: frames it (the first scene), else the camera stays. The marks and
    *  the picks name entities by index: the caller sets them again for the new meshes. */
   load(data: ScenePayload, refit: boolean): void {
+    // What the user switched on and off was said of the bodies of that design.
+    if (this.data && this.data.design !== data.design) this.shown.clear();
     this.data = data;
     this.clear(this.model);
     this.clear(this.overlays);
@@ -469,50 +469,73 @@ export class View3D {
     return g;
   }
 
-  /** What the user clicked at (CSS pixels on the canvas): a sketch curve, a corner, an edge, a face (in that order,
-   *  within a few pixels), or nothing. `wholeBody`: the body of what was hit. */
+  /** What the user clicked at (CSS pixels on the canvas): a sketch curve, a corner, an edge, a face (in that order, within
+   *  a few pixels, none that a body covers), or nothing. `wholeBody`: the body of what was hit. */
   pick(x: number, y: number, wholeBody: boolean): Picked | null {
     const ndc = new Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1);
     const ray = new Raycaster();
     ray.setFromCamera(ndc, this.camera);
     const visible = this.bodies.filter((d) => d.mesh.visible);
-    const hit = ray.intersectObjects(visible.map((d) => d.mesh), false)[0];
-    const screen = (p: V3) => {
+    const meshes = visible.map((d) => d.mesh);
+    const hit = ray.intersectObjects(meshes, false)[0];
+    const screen = (p: V3): OnScreen => {
       const v = new Vector3(...p).project(this.camera);
-      return { x: ((v.x + 1) / 2) * this.width, y: ((1 - v.y) / 2) * this.height, depth: new Vector3(...p).sub(ray.ray.origin).dot(ray.ray.direction) };
+      return { x: ((v.x + 1) / 2) * this.width, y: ((1 - v.y) / 2) * this.height, depth: new Vector3(...p).sub(ray.ray.origin).dot(ray.ray.direction), at: p };
     };
-    // How far behind the face a curve, corner or edge may be and still count as seen: a little of the model's size.
+    // What lies far behind the face at the click is left out at once: a little of the model's size is far, since the click
+    // is a few pixels beside what it means, where a face that leans away may be nearer.
     const slack = this.data?.bounds ? Math.hypot(...[0, 1, 2].map((i) => this.data!.bounds!.max[i]! - this.data!.bounds!.min[i]!)) * 0.004 + 1e-3 : 0.5;
     const seen = (depth: number) => !hit || depth <= hit.distance + slack;
+    /** Whether a body covers the point `f` itself, which a sheet a millimetre thick does too. A body's edges are sides of
+     *  its mesh's own triangles, and the mesh runs within 0.01 mm of the surface a curve is drawn on (kernel tessellate). */
+    const covered = (f: Near): boolean => {
+      const eps = 0.02 + 1e-6 * Math.max(...f.at.map(Math.abs));
+      const origin = new Vector3(...f.at).addScaledVector(ray.ray.direction, -f.depth);
+      return new Raycaster(origin, ray.ray.direction, 0, Math.max(0, f.depth - eps)).intersectObjects(meshes, false).length > 0;
+    };
+    /** The pick of `found` nearest the click that no body covers. */
+    const nearestSeen = (found: Near[]): Picked | null => {
+      const left = new Set(found);
+      // Each look goes over every triangle: a click on a lattice of hidden edges ends after some.
+      for (let i = 0; left.size && i < 32; i++) {
+        const f = nearest([...left]);
+        if (f.over || !covered(f)) return f.p;
+        left.delete(f);
+      }
+      return null;
+    };
     if (!wholeBody) {
       // Sketch curves first, where no face hides them; the open sketch's are drawn over the model.
       const curves: Near[] = [];
       for (const k of this.data?.sketches ?? [])
         for (const c of k.curves)
           for (let i = 0; i + 1 < c.points.length; i++) {
-            const { d, depth } = nearestOn(screen(c.points[i]!), screen(c.points[i + 1]!), x, y);
-            if (d < 6 && (k.open || seen(depth))) curves.push({ d, depth: k.open ? -Infinity : depth, p: { kind: "sketch_curve", sketch: k.step, id: c.id, label: `sketch ${k.step} · ${c.id}` } });
+            const n = nearestOn(screen(c.points[i]!), screen(c.points[i + 1]!), x, y);
+            if (n.d < 6 && (k.open || seen(n.depth))) curves.push({ ...n, over: k.open, p: { kind: "sketch_curve", sketch: k.step, id: c.id, label: `sketch ${k.step} · ${c.id}` } });
           }
-      if (curves.length) return nearest(curves, slack);
+      const curve = nearestSeen(curves);
+      if (curve) return curve;
       // The nearest corner, then the nearest edge, of the shown bodies, where no face hides them.
       const corners: Near[] = [];
       for (const d of visible)
         for (const [index, v] of d.body.vertices.entries()) {
           const s = screen(v.point);
           const dist = Math.hypot(s.x - x, s.y - y);
-          if (dist < 7 && seen(s.depth)) corners.push({ d: dist, depth: s.depth, p: { kind: "vertex", body: d.body.name, index, label: v.label, ref: v.ref } });
+          if (dist < 7 && seen(s.depth)) corners.push({ d: dist, depth: s.depth, at: s.at, p: { kind: "vertex", body: d.body.name, index, label: v.label, ref: v.ref } });
         }
-      if (corners.length) return nearest(corners, slack);
+      const corner = nearestSeen(corners);
+      if (corner) return corner;
       const edges: Near[] = [];
       for (const d of visible)
         d.edgeRanges.forEach(([start, count], index) => {
           for (let i = start; i + 1 < start + count; i += 2) {
             const a = screen([d.lines[3 * i]!, d.lines[3 * i + 1]!, d.lines[3 * i + 2]!]), b = screen([d.lines[3 * i + 3]!, d.lines[3 * i + 4]!, d.lines[3 * i + 5]!]);
-            const { d: dist, depth } = nearestOn(a, b, x, y);
-            if (dist < 5 && seen(depth)) edges.push({ d: dist, depth, p: { kind: "edge", body: d.body.name, index, label: d.body.edges[index]?.label ?? `${d.body.name} · edge ${index + 1}`, ref: d.body.edges[index]?.ref ?? null } });
+            const n = nearestOn(a, b, x, y);
+            if (n.d < 5 && seen(n.depth)) edges.push({ ...n, p: { kind: "edge", body: d.body.name, index, label: d.body.edges[index]?.label ?? `${d.body.name} · edge ${index + 1}`, ref: d.body.edges[index]?.ref ?? null } });
           }
         });
-      if (edges.length) return nearest(edges, slack);
+      const edge = nearestSeen(edges);
+      if (edge) return edge;
     }
     if (!hit) return null;
     const d = visible.find((v) => v.mesh === hit.object);
@@ -556,26 +579,36 @@ function bodyMaterial(color: string, opacity: number): MeshStandardMaterial {
   return new MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.06, transparent: see, opacity: see ? Math.max(0.08, opacity) : 1, depthWrite: !see, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 }
 
-/** What lies within a click's reach: how far from it in pixels, its depth, and the pick it makes. */
+/** A point on the canvas (CSS pixels), its depth along the sight line, and where it is in the world. */
+interface OnScreen {
+  readonly x: number;
+  readonly y: number;
+  readonly depth: number;
+  readonly at: V3;
+}
+
+/** What lies within a click's reach: how far from it in pixels, its point nearest the click, and the pick it makes. `over`:
+ *  it is drawn over the bodies. */
 interface Near {
   readonly d: number;
   readonly depth: number;
+  readonly at: V3;
+  readonly over?: boolean;
   readonly p: Picked;
 }
 
-/** The pick of `found` (not empty) nearest the click. Where several show at one place (within a pixel), as a plate's front
+/** The one of `found` (not empty) nearest the click. Where several show at one place (within a pixel), as a plate's front
  *  and back edges do seen from the front, the one before the others: beside the outline no face hides the ones behind. */
-function nearest(found: readonly Near[], slack: number): Picked {
-  const least = Math.min(...found.map((f) => f.d));
-  const there = found.filter((f) => f.d <= least + 1);
-  const front = Math.min(...there.map((f) => f.depth));
-  return there.filter((f) => f.depth <= front + slack).reduce((a, b) => (b.d < a.d ? b : a)).p;
+function nearest(found: readonly Near[]): Near {
+  const least = found.reduce((n, f) => Math.min(n, f.d), Infinity);
+  const before = (a: Near, b: Near) => (a.over !== b.over ? a.over === true : Math.abs(a.depth - b.depth) > 1e-3 ? a.depth < b.depth : a.d < b.d);
+  return found.filter((f) => f.d <= least + 1).reduce((a, b) => (before(b, a) ? b : a));
 }
 
-/** The point of the segment a–b nearest (x, y) on the canvas: how far in pixels, and its depth. */
-function nearestOn(a: { x: number; y: number; depth: number }, b: { x: number; y: number; depth: number }, x: number, y: number): { d: number; depth: number } {
+/** The point of the segment a–b nearest (x, y) on the canvas, and how far from it in pixels. */
+function nearestOn(a: OnScreen, b: OnScreen, x: number, y: number): { d: number; depth: number; at: V3 } {
   const dx = b.x - a.x, dy = b.y - a.y;
   const l = dx * dx + dy * dy;
   const t = l > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l)) : 0;
-  return { d: Math.hypot(a.x + t * dx - x, a.y + t * dy - y), depth: a.depth + t * (b.depth - a.depth) };
+  return { d: Math.hypot(a.x + t * dx - x, a.y + t * dy - y), depth: a.depth + t * (b.depth - a.depth), at: [0, 1, 2].map((i) => a.at[i]! + t * (b.at[i]! - a.at[i]!)) as unknown as V3 };
 }

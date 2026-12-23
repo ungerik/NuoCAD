@@ -9,6 +9,8 @@ import { create } from "zustand";
 export interface AgentMarks {
   readonly refs: readonly unknown[];
   readonly note: string | null;
+  /** The design they were lit in (Snapshot.design), where alone they show (view/refs.ts litHere). */
+  readonly design?: string;
 }
 
 export const useAgentMarks = create<{ readonly marks: AgentMarks | null }>(() => ({ marks: null }));

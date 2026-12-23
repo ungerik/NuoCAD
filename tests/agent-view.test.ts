@@ -3,7 +3,7 @@
 // for parallel) and back, the standard views fitted to what is drawn, a camera per MCP session that never moves the
 // user's, refs, picks, labels and where a change's bodies lie for the user.
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { selectionNow } from "../src/ui/agent/selection.js";
 import { tabViewEndpoint } from "../src/ui/agent/view.js";
 import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "../src/view/cameras.js";
@@ -282,6 +282,47 @@ describe("pointing in the tab", () => {
       setTimeout(() => useStore.setState({ snapshot: at(4, true) as never }), 20);
       expect(await asked).toBe(1);
     }
+  });
+
+  it("refuses to light entities while the tab stays behind that revision, and answers the scene it shows by its own", async () => {
+    setUp();
+    const at = (revision: number) => ({ ...snapshot, state: { ...snapshot.state, revision } });
+    const e = tabViewEndpoint();
+    useStore.setState({ snapshot: at(3) as never });
+    vi.useFakeTimers();
+    try {
+      // Another body than the plate, which the change at revision 4 made: not missing, only not there yet.
+      const lit = expect(e.highlight(["Lid"], null, 4)).rejects.toMatchObject({ code: "Busy", recovery: "call again in a moment" });
+      await vi.advanceTimersByTimeAsync(3000);
+      await lit;
+      expect(useAgentMarks.getState().marks).toBeNull();
+      const scene = e.scene!(null, 4);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect((await scene).revision).toBe(3);
+      // To clear the marks needs no design.
+      expect(await e.highlight(null, null, 4)).toEqual({ lit: 0, missing: [] });
+      // A replay shows earlier revisions until it ends: what it shows now is lit.
+      useStore.setState({ replay: { at: 1 } as never });
+      const inReplay = e.highlight(["Plate"], null, 4);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect((await inReplay).lit).toBe(1);
+    } finally {
+      useStore.setState({ replay: null });
+      vi.useRealTimers();
+    }
+  });
+
+  it("lights nothing in another design, whose steps may have the same ids", async () => {
+    setUp();
+    const e = tabViewEndpoint();
+    const show = (design: string) => useStore.setState({ snapshot: { ...snapshot, state: { ...snapshot.state, revision: 3 }, design } as never });
+    show("a");
+    await e.highlight([{ step: "s4", role: "top" }], "this one");
+    expect((await e.scene!(null)).marks?.found).toHaveLength(1);
+    show("b");
+    expect((await e.scene!(null)).marks).toBeNull();
+    show("a");
+    expect((await e.scene!(null)).marks?.found).toHaveLength(1);
   });
 
   it("says that the open design has changes its file does not hold, by its revision or a change outside the history", async () => {

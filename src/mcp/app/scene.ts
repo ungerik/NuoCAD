@@ -72,6 +72,8 @@ export interface ScenePlane {
 
 export interface ScenePayload {
   readonly units: "mm";
+  /** Which design it is (Snapshot.design): another after Open or New Design, though its steps may have the same ids. */
+  readonly design?: string;
   /** The box of what is drawn, the sketches' curves too; null for an empty design. */
   readonly bounds: { readonly min: Vec3; readonly max: Vec3 } | null;
   readonly bodies: readonly SceneBody[];
@@ -120,25 +122,32 @@ export interface SceneAnswer {
   readonly replaying?: true;
 }
 
-/** Whether `b` is the design `a` was, changed or not: they share a step that built a body or a sketch (a body's step stays
- *  in `built` after an undo). An empty design is the start of any. */
-export function sameDesign(a: ScenePayload, b: ScenePayload): boolean {
-  const steps = (s: ScenePayload) => [...Object.keys(s.built), ...[...s.sketches, ...s.usedSketches].map((k) => k.step)];
-  const of = steps(a), now = new Set(steps(b));
-  return !of.length || !now.size || of.some((x) => now.has(x));
-}
-
-/** An entity the user picked in the view: as the app's selection names it, with the ref a command takes. */
+/** An entity the user picked in the view: as the app's selection names it, with the ref a command takes. `trail`: the refs
+ *  it had before, the latest last, once a change named it anew. */
 export type Picked =
   | { readonly kind: "body"; readonly body: string; readonly label: string }
-  | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number; readonly label: string; readonly ref: SceneRef }
+  | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number; readonly label: string; readonly ref: SceneRef; readonly trail?: readonly SceneRef[] }
   | { readonly kind: "sketch_curve"; readonly sketch: string; readonly id: string; readonly label: string };
 
-/** The pick `p`, made on the design `before`, in the design `after`, with its index, label and ref as they are there: none
- *  when nothing there is it, and every piece of a face that a change cut apart, as a highlight has it, since nothing says
- *  which of them the user meant. A change numbers a body's faces anew, so the old index may name another face now: the
- *  entity is found by its ref (resolveInScene), on whichever body took it in. A body is known by the step that made it,
- *  whatever it is called. */
+/** What `p` is, to tell two picks apart. */
+export const pickedKey = (p: Picked): string => JSON.stringify(p.kind === "body" ? [p.kind, p.body] : p.kind === "sketch_curve" ? [p.kind, p.sketch, p.id] : [p.kind, p.body, p.index]);
+
+/** The picks made on the design `before` in the design `after`, each entity once: two pieces of a face are one again when
+ *  the cut between them is undone. None in another design, whose steps may have the same ids. */
+export function repickAll(picks: readonly Picked[], before: ScenePayload, after: ScenePayload): Picked[] {
+  if (before.design !== after.design) return [];
+  return [...new Map(picks.flatMap((p) => repick(p, before, after)).map((p) => [pickedKey(p), p])).values()];
+}
+
+/** How many refs a pick's trail keeps. */
+const TRAIL = 100;
+
+/** The pick `p`, made on the design `before`, in the same design `after` a change, with its index, label and ref as they
+ *  are there: none when nothing there is it, and every piece of a face that a change cut apart, as a highlight has it,
+ *  since nothing says which of them the user meant. A change numbers a body's faces anew, so the old index may name
+ *  another face now: the entity is found by its ref (resolveInScene), on whichever body took it in, else by the latest
+ *  ref of its trail that names something, which an undo brought back. A body is known by the step that made it, whatever
+ *  it is called. */
 export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Picked[] {
   if (p.kind === "sketch_curve") return after.sketches.some((k) => k.step === p.sketch && k.curves.some((c) => c.id === p.id)) ? [p] : [];
   // The mesh's id and its points: each runtime counts its ids from 1, so the id alone may be another design's mesh.
@@ -146,30 +155,45 @@ export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Pi
   const was = before.bodies.find((b) => b.name === p.body);
   const now = was && after.bodies.find((b) => b.maker === was.maker);
   if (p.kind === "body") return now ? [{ ...p, body: now.name, label: now.name }] : [];
+  const { trail = [], ...pick } = p;
   const at = (b: SceneBody | undefined, index: number): Picked[] => {
     const e = b && (p.kind === "face" ? b.faces : p.kind === "edge" ? b.edges : b.vertices)[index];
-    return e ? [{ ...p, body: b.name, index, label: e.label, ref: e.ref }] : [];
+    if (!e) return [];
+    const had = [...trail, p.ref], back = had.findIndex((r) => sameRef(r, e.ref));
+    const then = back < 0 ? had.slice(-TRAIL) : had.slice(0, back);
+    return [{ ...pick, body: b.name, index, label: e.label, ref: e.ref, ...(then.length ? { trail: then } : {}) }];
   };
   if (was && now && sameMesh(was, now)) return at(now, p.index);
   // An index is a place in the old numbers: only a role names the entity on another mesh.
   if (p.ref?.role === undefined) return [];
-  return resolveInScene({ [p.kind]: p.ref }, after).flatMap((f) => ("index" in f ? at(after.bodies.find((b) => b.name === f.body), f.index) : []));
+  const named = (ref: SceneRef, s: ScenePayload) => resolveInScene({ [p.kind]: ref }, s).flatMap((f) => ("index" in f ? at(after.bodies.find((b) => b.name === f.body), f.index) : []));
+  const found = named(p.ref, after);
+  // A ref of the trail counts only where it names an entity as it stands: followed on, that of a face cut apart names
+  // the pieces the user took out of the picks too.
+  const exact = { ...after, built: {} };
+  for (let i = trail.length - 1; !found.length && i >= 0; i--) found.push(...named(trail[i]!, exact));
+  return found;
 }
+
+const sameRef = (a: SceneRef, b: SceneRef): boolean => a?.step === b?.step && a?.role === b?.role && a?.index === b?.index;
 
 /** What `ref` (as view.fit takes it) names in the scene: refs.ts resolveRef on the scene's own data, so it finds what the
  *  view draws alone (no sketch a feature used up). */
 export function resolveInScene(ref: unknown, s: ScenePayload): SceneFound[] {
   const obj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  /** The construction planes `name` is the step id of, else those called it (each component names its own). */
+  const planesNamed = (name: string): SceneFound[] => {
+    const own = s.planes.filter((p) => p.id === name);
+    return (own.length ? own : s.planes.filter((p) => p.name === name)).map((p) => ({ kind: "cplane", step: p.id }));
+  };
   if (typeof ref === "string") {
     if (s.bodies.some((b) => b.name === ref)) return [{ kind: "body", body: ref }];
-    if (s.sketches.some((k) => k.step === ref)) return [{ kind: "sketch", step: ref }];
-    const own = s.planes.filter((p) => p.id === ref);
-    return (own.length ? own : s.planes.filter((p) => p.name === ref)).map((p) => ({ kind: "cplane" as const, step: p.id }));
+    return s.sketches.some((k) => k.step === ref) ? [{ kind: "sketch", step: ref }] : planesNamed(ref);
   }
   if (!obj(ref)) return [];
   if (typeof ref["body"] === "string" && Object.keys(ref).length === 1) return resolveInScene(ref["body"], s).filter((f) => f.kind === "body");
   if (typeof ref["sketch"] === "string") return s.sketches.some((k) => k.step === ref["sketch"]) ? [{ kind: "sketch", step: ref["sketch"] }] : [];
-  if (typeof ref["plane"] === "string" && Object.keys(ref).length === 1) return resolveInScene(ref["plane"], s).filter((f) => f.kind === "cplane");
+  if (typeof ref["plane"] === "string" && Object.keys(ref).length === 1) return planesNamed(ref["plane"]);
   for (const kind of ["face", "edge", "vertex"] as const) if (obj(ref[kind])) return resolveInScene(ref[kind], s).filter((f) => f.kind === kind);
   if (typeof ref["step"] !== "string") return [];
   // The ref of a construction plane (src/log/document.ts PLANE_ROLE), as the app's selection gives it.

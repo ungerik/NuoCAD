@@ -37,6 +37,9 @@ export const PROTOCOL_VERSION = "2026-01-26";
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
 
+/** The host answered a request with an error, so it did not do it; after no answer at all it may have. */
+export class HostRefused extends Error {}
+
 export interface HostHandlers {
   onToolInput?(args: Record<string, unknown>): void;
   onToolResult?(r: CallToolResult): void;
@@ -91,7 +94,7 @@ export class Host {
       if (!p) return;
       this.pending.delete(m.id as number);
       clearTimeout(p.timer);
-      if (m.error) p.reject(new Error(m.error.message ?? "the host refused"));
+      if (m.error) p.reject(new HostRefused(m.error.message ?? "the host refused"));
       else p.resolve(m.result);
       return;
     }

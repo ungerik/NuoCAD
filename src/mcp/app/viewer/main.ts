@@ -6,10 +6,10 @@
 // selection, which stays the user's. Built into one HTML file with three.js inlined (scripts/lib/mcpAppViewer.ts), so it
 // needs no network under the host's sandbox.
 
-import { Host, type CallToolResult, type DisplayMode, type HostContext } from "./host.js";
+import { Host, HostRefused, type CallToolResult, type DisplayMode, type HostContext } from "./host.js";
 import { Pace } from "./pace.js";
-import { pickedKey, View3D, VIEWS } from "./view3d.js";
-import { commandRef, repick, resolveInScene, sameDesign, type Picked, type SceneAnswer, type ScenePayload } from "../scene.js";
+import { View3D, VIEWS } from "./view3d.js";
+import { commandRef, pickedKey, repickAll, resolveInScene, type Picked, type SceneAnswer, type ScenePayload } from "../scene.js";
 
 declare const __NUOCAD_VERSION__: string;
 const VERSION = typeof __NUOCAD_VERSION__ === "string" ? __NUOCAD_VERSION__ : "dev";
@@ -81,6 +81,10 @@ class ViewerApp {
   /** The last scene that held something, which the camera was framed on; null until there is one. */
   private framed: ScenePayload | null = null;
   private picks: Picked[] = [];
+  /** Whether the client may hold picks for the model, and how often it was told of them: an answer to an older one says
+   *  nothing any more. */
+  private held = false;
+  private told = 0;
   /** The wait for the next poll; null while one runs. */
   private polling: ReturnType<typeof setTimeout> | null = null;
   private readonly pace = new Pace();
@@ -248,11 +252,11 @@ class ViewerApp {
       this.scene = a.scene;
       // Another design in this one's place may lie anywhere: it is framed anew, also when it was empty at first.
       const framed = this.framed;
-      this.view.load(a.scene, framed === null || (a.scene.bounds !== null && !sameDesign(framed, a.scene)));
+      this.view.load(a.scene, framed === null || (a.scene.bounds !== null && framed.design !== a.scene.design));
       if (framed === null) this.frameInput();
       if (a.scene.bounds) this.framed = a.scene;
       // The picks follow their refs into the new design; one that names nothing there goes, and the model is told.
-      const picks = before ? this.picks.flatMap((p) => repick(p, before, a.scene!)) : this.picks;
+      const picks = before ? repickAll(this.picks, before, a.scene) : this.picks;
       if (JSON.stringify(picks) !== JSON.stringify(this.picks)) this.select(picks);
       else this.view.setSelection(picks);
       this.renderBodies();
@@ -338,26 +342,42 @@ class ViewerApp {
 
   /** The user's picks: lit here, named in the chip, and sent to the model for the next message. */
   private select(picks: Picked[]): void {
-    if (!picks.length && !this.picks.length) return; // a click beside the design, with nothing picked
+    // A click beside the design, with nothing picked: there is nothing to tell, unless the client did not take the last clear.
+    if (!picks.length && !this.picks.length && !this.held) return;
     this.picks = picks.slice(0, 64);
     this.view?.setSelection(this.picks);
-    this.selChip.replaceChildren();
-    this.selChip.classList.toggle("on", this.picks.length > 0);
+    const some = this.picks.length > 0;
     const name = this.picks.length === 1 ? this.picks[0]!.label : `${this.picks.length} picked`;
-    const chip = el("span", {}, name);
-    if (this.picks.length) {
-      const clear = el("button", { title: "Clear (Esc)", "aria-label": "Clear the selection" }, "×");
-      clear.addEventListener("click", () => this.select([]));
-      this.selChip.append(chip, clear);
-    }
+    this.chip(some ? name : null);
     if (!this.host?.connected) return;
-    if (!this.host.capabilities.updateModelContext) return void (chip.textContent = `${name} · this client cannot pass it on`);
+    if (!this.host.capabilities.updateModelContext) return this.chip(some ? `${name} · this client cannot pass it on` : null);
+    const n = ++this.told, before = this.held;
+    // Until it answers, the client may have taken the picks.
+    this.held ||= some;
     // Nothing picked sends neither text nor a value: a host adds whatever it is sent to the user's message.
-    const told = this.picks.length ? this.host.updateModelContext(contextText(this.picks), { nuocad_selection: { count: this.picks.length, items: this.picks.map(item) } }) : this.host.updateModelContext(null);
-    told.then(
-      () => (chip.textContent = `${name} · sent to the agent`),
-      () => (chip.textContent = `${name} · not sent: the client did not take it`),
+    const sent = some ? this.host.updateModelContext(contextText(this.picks), { nuocad_selection: { count: this.picks.length, items: this.picks.map(item) } }) : this.host.updateModelContext(null);
+    sent.then(
+      () => {
+        if (n !== this.told) return;
+        this.held = some;
+        this.chip(some ? `${name} · sent to the agent` : null);
+      },
+      (e: unknown) => {
+        if (n !== this.told) return;
+        // A client that refused did not take it; one that did not answer may have.
+        if (some && e instanceof HostRefused) this.held = before;
+        const still = this.held ? "the agent may still have the last pick" : null;
+        this.chip(some ? `${name} · not sent: ${before ? still : "the client did not take it"}` : still && `Nothing picked · ${still}`);
+      },
     );
+  }
+
+  /** Shows `text` in the chip of the picks, with the button that clears them (null: no chip). */
+  private chip(text: string | null): void {
+    this.selChip.classList.toggle("on", text !== null);
+    const clear = el("button", { title: "Clear (Esc)", "aria-label": "Clear the selection" }, "×");
+    clear.addEventListener("click", () => this.select([]));
+    this.selChip.replaceChildren(...(text !== null ? [el("span", {}, text), clear] : []));
   }
 }
 

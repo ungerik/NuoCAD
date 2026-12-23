@@ -699,13 +699,16 @@ function appTools(endpoint: ViewEndpoint | null): Tool[] {
         if (!st.ok) return refusal(st.error);
         const bodies = st.value.bodies.map((b) => b.name);
         // What the view does not show or cannot frame, found as the view finds it, so the agent does not take it for shown.
-        const { scene } = await endpoint.scene(null, st.value.revision);
-        const omitted = scene?.omitted ?? [];
-        const missing = scene ? (r.refs ?? []).filter((ref) => !resolveInScene(ref, scene).length) : [];
+        const { scene, revision: shows } = await endpoint.scene(null, st.value.revision);
+        // An app that is behind, or plays a replay, shows an earlier design: that one says nothing of what this one lacks.
+        const behind = shows < st.value.revision;
+        const omitted = behind ? [] : (scene?.omitted ?? []);
+        const missing = scene && !behind ? (r.refs ?? []).filter((ref) => !resolveInScene(ref, scene).length) : [];
         const unsaved = endpoint.unsaved?.() === true;
-        const structured = { viewer: VIEWER_URI, revision: st.value.revision, bodies, view: r.view ?? "iso", ...(r.refs ? { refs: r.refs } : {}), ...(omitted.length ? { omitted } : {}), ...(missing.length ? { missing } : {}), ...(unsaved ? { unsaved } : {}) };
+        const structured = { viewer: VIEWER_URI, revision: st.value.revision, bodies, view: r.view ?? "iso", ...(r.refs ? { refs: r.refs } : {}), ...(behind ? { shows_revision: shows } : {}), ...(omitted.length ? { omitted } : {}), ...(missing.length ? { missing } : {}), ...(unsaved ? { unsaved } : {}) };
         const text = [
           `A live 3D view of the design (revision ${st.value.revision}, ${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}${bodies.length ? `: ${bodies.slice(0, 12).join(", ")}${bodies.length > 12 ? ", …" : ""}` : ""}) is shown to the user below this call where the client shows MCP Apps. It follows the design as it changes and shows view.highlight's marks; what the user clicks in it reaches you with their next message.`,
+          ...(behind ? [`The app shows revision ${shows} now, an earlier one, and so does the view until the app shows the latest.`] : []),
           ...(omitted.length ? [`Left out, since they are too large for the view: ${omitted.join(", ")}. A screenshot shows them.`] : []),
           ...(missing.length ? [`Not framed, since the view shows nothing by these refs: ${missing.map((m) => JSON.stringify(m)).join(", ")}.`] : []),
           ...(unsaved ? ["The design has changes no file holds, and the view says \"not saved\": they are gone when the session ends."] : []),

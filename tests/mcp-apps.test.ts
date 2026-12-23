@@ -10,7 +10,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { APP_MIME, appOnly, modelTools, uiMeta } from "../src/mcp/apps.js";
-import { float32Of, repick, resolveInScene, sameDesign, uint32Of, type SceneAnswer, type ScenePayload } from "../src/mcp/app/scene.js";
+import { float32Of, repick, repickAll, resolveInScene, uint32Of, type Picked, type SceneAnswer, type ScenePayload } from "../src/mcp/app/scene.js";
 import { viewerResource } from "../src/mcp/app/resource.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
 import { answerMcp } from "../src/mcp/dispatch.js";
@@ -24,6 +24,7 @@ import { recordCalls } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import type { Snapshot } from "../src/runtime/protocol.js";
 import { headlessViewEndpoint } from "../src/view/headless.js";
+import type { Built } from "../src/view/names.js";
 import { resolveRef } from "../src/view/refs.js";
 import { sceneOfSnapshot } from "../src/view/scene.js";
 import { sceneAnswer, sceneKey, scenePayload } from "../src/view/scenePayload.js";
@@ -141,6 +142,24 @@ describe("the live 3D view's tools", () => {
     expect(some.text).toContain('Not framed, since the view shows nothing by these refs: {"step":"nope","role":"top"}');
   });
 
+  it("show_design says that the app is behind, rather than that a ref names nothing, until the app shows the change", async () => {
+    const { ctx, endpoint, snapshot } = served();
+    const tools = viewTools({
+      ...endpoint,
+      // The tab still shows the design before the last change, which made the pin.
+      scene: async () => {
+        const s = await snapshot(), bodies = s.bodies.filter((b) => b.name !== "Pin");
+        return sceneAnswer(sceneOfSnapshot({ ...s, bodies, state: { ...s.state, revision: s.state.revision - 1 } }), null, null, "tab");
+      },
+    });
+    const { revision } = (await snapshot()).state;
+    const r = await callTool(tools, SHOW_TOOL, { refs: ["Pin"] }, ctx);
+    expect(r.structured).toMatchObject({ revision, shows_revision: revision - 1, refs: ["Pin"] });
+    expect(r.structured).not.toHaveProperty("missing");
+    expect(r.text).toContain(`The app shows revision ${revision - 1} now, an earlier one`);
+    expect((await callTool(viewTools(endpoint), SHOW_TOOL, { refs: ["Pin"] }, ctx)).structured).not.toHaveProperty("shows_revision");
+  });
+
   it("design_scene answers the scene with meshes that decode and refs as picks name them, then only the key while it holds", async () => {
     const { call, snapshot } = served();
     const first = await call(SCENE_TOOL, {});
@@ -252,6 +271,10 @@ describe("the live 3D view's tools", () => {
     const refs = ["Plate", "nope", { body: "Pin" }, plate.faces[0]!.ref, { edge: plate.edges[0]!.ref }, { edge: plate.faces[0]!.ref }, plate.vertices![0]!.ref, { sketch: scene.sketches[0]!.step }, plane.id, plane.name, { plane: plane.name }, { step: plane.id, role: "plane" }, null, 3];
     for (const ref of refs) expect(resolveInScene(ref, scene), JSON.stringify(ref)).toEqual(resolveRef(ref, s));
     expect(resolveInScene({ step: plane.id, role: "plane" }, scene)).toEqual([{ kind: "cplane", step: plane.id }]);
+    // A plane that has a body's name: {plane} asks for the plane, the bare name for the body.
+    const planes = [{ ...plane, name: "Plate" }], twin = sceneOfSnapshot({ ...snap, planes }), drawn = scenePayload(twin);
+    expect(resolveInScene({ plane: "Plate" }, drawn)).toEqual([{ kind: "cplane", step: plane.id }]);
+    for (const ref of [{ plane: "Plate" }, "Plate", { body: "Plate" }]) expect(resolveInScene(ref, drawn), JSON.stringify(ref)).toEqual(resolveRef(ref, twin));
   });
 
   it("leaves out the bodies whose meshes do not fit in one answer, the largest first, and names them", async () => {
@@ -309,12 +332,50 @@ describe("the live 3D view's tools", () => {
     expect(a.scene!.omitted![0]).toMatch(/^sketch big\d$/);
   });
 
+  it("measures the faces' refs and labels, which may outweigh the mesh", async () => {
+    const { snapshot } = served();
+    const s = sceneOfSnapshot(await snapshot()), whole = scenePayload(s), plate = whole.bodies[0]!, size = JSON.stringify(whole).length;
+    // The plate as a mesh import with one face per triangle has it: a long name in the label of each of 27,000 faces.
+    const name = "Bracket".repeat(26);
+    const faces = Array.from({ length: 27_000 }, (_, i) => ({ ref: null, label: `${name} · face ${i + 1}` }));
+    const many = { ...s, snapshot: { ...s.snapshot!, bodies: s.snapshot!.bodies.map((b) => (b.name === plate.name ? { ...b, name, faces } : b)) } } as unknown as typeof s;
+    // Within the limit it is drawn, and the answer is no longer than its measure; past it the body is left out.
+    const fits = scenePayload(many, 7_000_000);
+    expect(fits.bodies[0]!.faces).toHaveLength(27_000);
+    expect(JSON.stringify(fits).length).toBeLessThan(7_000_000 + size);
+    const less = scenePayload(many, 5_000_000);
+    expect(less.omitted).toEqual([name]);
+    expect(JSON.stringify(less).length).toBeLessThan(5_000_000);
+  });
+
+  it("leaves the places of older steps out before a body, once they take much of the room, and follows no ref of those", async () => {
+    const { snapshot } = served();
+    const s = sceneOfSnapshot(await snapshot()), whole = scenePayload(s);
+    const top = whole.bodies[0]!.faces.find((f) => f.ref?.role === "top")!.ref!;
+    // Eighty steps that each hold the places of 1,500 pieces, as a plate of many slots does after every cut.
+    const places = Object.fromEntries(Array.from({ length: 1500 }, (_, i) => [`side:l1#${i + 1}`, [[i * 1.23456789, i * 2.3456789, 12]]] as const));
+    const old = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`cut${i}`, { maker: top.step, body: "Plate", places }] as const)) as unknown as Built;
+    const heavy = { ...s, snapshot: { ...s.snapshot!, built: { ...old, ...s.snapshot!.built } } };
+    const scene = scenePayload(heavy, 4_000_000);
+    expect(JSON.stringify(heavy.snapshot.built).length).toBeGreaterThan(4_000_000);
+    expect(scene).not.toHaveProperty("omitted");
+    expect(scene.bodies).toEqual(whole.bodies);
+    expect(JSON.stringify(scene).length).toBeLessThan(4_000_000);
+    // The newest keep theirs. A step without them still says which body its refs are on, though not which piece.
+    expect(scene.built["cut79"]).toHaveProperty("places");
+    expect(scene.built["cut0"]).toEqual({ maker: top.step, body: "Plate", unplaced: true });
+    expect(resolveInScene({ step: "cut79", role: "top" }, scene)).toEqual(resolveInScene(top, scene));
+    expect(resolveInScene({ step: "cut0", role: "top" }, scene)).toEqual([]);
+  });
+
   it("the key holds for the same scene and changes with what the user hid", async () => {
     const { snapshot } = served();
     const snap = await snapshot();
     const key = sceneKey(sceneOfSnapshot(snap), "tab");
     expect(sceneKey(sceneOfSnapshot(snap), "tab")).toBe(key);
     expect(sceneKey(sceneOfSnapshot(snap, new Set(["Pin"])), "tab")).not.toBe(key);
+    // A name holds any character, a comma too: these hide two bodies, and one.
+    expect(sceneKey(sceneOfSnapshot(snap, new Set(["Pin", "Plate"])), "tab")).not.toBe(sceneKey(sceneOfSnapshot(snap, new Set(["Pin,Plate"])), "tab"));
     // The same revision in the headless runtime and in the tab may be two designs.
     expect(sceneKey(sceneOfSnapshot(snap), "headless")).not.toBe(key);
     const hidden = sceneAnswer(sceneOfSnapshot(snap, new Set(["Pin"])), null, null, "tab");
@@ -322,13 +383,15 @@ describe("the live 3D view's tools", () => {
   });
 });
 
-/** A design of `calls`, opened in a runtime of its own. */
+/** A design of `calls`, opened in a runtime of its own, without what says which design it is (Snapshot.design): only what
+ *  it holds tells two of them apart, as for a client that built its own snapshot. */
 function designOf(calls: Parameters<typeof recordCalls>[2]["calls"]): Snapshot {
   const r = recordCalls(kernel, solver, { description: "a design", calls });
   if (!r.ok) throw new Error(r.what);
   const opened = new CadRuntime(kernel, solver).handle({ kind: "open", log: r.log });
   if (opened.kind !== "opened" || !opened.ok) throw new Error("the design did not open");
-  return opened.snapshot;
+  const { design: _, ...snapshot } = opened.snapshot;
+  return snapshot;
 }
 
 /** A design of one line sketch to `x`: no body, so nothing but the sketch tells two of them apart. */
@@ -357,13 +420,8 @@ describe("a design opened in place of another", () => {
 
   it("has a key of its own when only the shape of a sketch differs: a radius, its plane, a 3D curve", () => {
     // Recorded designs number their steps alike, so these pairs share every step id, point and revision.
-    const key = (...calls: readonly (readonly [string, Record<string, unknown>])[]) => {
-      const r = recordCalls(kernel, solver, { description: "a sketch", calls: calls.map(([id, params]) => ({ intent: id, call: id === "sketch.create" || id === "sketch.finish" ? { op: id, params } : { op: "sketch.edit", command: id, params } })) } as Parameters<typeof recordCalls>[2]);
-      if (!r.ok) throw new Error(r.what);
-      const opened = new CadRuntime(kernel, solver).handle({ kind: "open", log: r.log });
-      if (opened.kind !== "opened" || !opened.ok) throw new Error("the design did not open");
-      return sceneKey(sceneOfSnapshot(opened.snapshot), "tab");
-    };
+    const key = (...calls: readonly (readonly [string, Record<string, unknown>])[]) =>
+      sceneKey(sceneOfSnapshot(designOf(calls.map(([id, params]) => ({ intent: id, call: id === "sketch.create" || id === "sketch.finish" ? { op: id, params } : { op: "sketch.edit", command: id, params } })) as Parameters<typeof designOf>[0])), "tab");
     const circle = (radius: number, plane = "XY") => key(["sketch.create", { plane }], ["sketch.circle.center", { center: [0, 0], radius }], ["sketch.finish", {}]);
     const curve = (z: number) => key(["sketch.create", { plane: "XY" }], ["sketch.options", { sketch_3d: true }], ["sketch.line3d", { points: [[0, 0, 0], [50, 0, z]] }], ["sketch.finish", {}]);
     expect(circle(10)).toBe(circle(10));
@@ -379,42 +437,42 @@ describe("a design opened in place of another", () => {
   });
 });
 
-describe("whether a scene is of the same design", () => {
-  const scene = (s: Snapshot) => sceneAnswer(sceneOfSnapshot(s), null, null, "headless").scene!;
-
-  it("tells a design opened in place of another from a change of it", async () => {
-    /** A new design, made live: a recording's step ids are the same in every one. */
-    const design = () => {
-      const ctx = toolContext(new CadRuntime(kernel, solver));
-      const run = async (id: string, params: Record<string, unknown>) => {
-        await ctx.state(); // the revision the change is decided on
-        const r = await ctx.execute(id, params, ctx.meta(id));
-        expect(r.ok ? null : r.error).toBeNull();
-      };
-      const now = async () => {
-        const r = await ctx.request({ kind: "snapshot" });
-        if (r.kind !== "snapshot") throw new Error(r.kind);
-        return scene(r.snapshot);
-      };
-      return { ctx, run, now };
+describe("which design a scene is of", () => {
+  it("is the same through changes and undos, and another after New Design and Open, in another runtime and in a replay of a file", async () => {
+    const runtime = new CadRuntime(kernel, solver), ctx = toolContext(runtime);
+    const now = async () => {
+      const r = await ctx.request({ kind: "snapshot" });
+      if (r.kind !== "snapshot") throw new Error(r.kind);
+      return scenePayload(sceneOfSnapshot(r.snapshot)).design;
     };
-    const a = design(), b = design();
-    const empty = await a.now();
-    await a.run("sketch.create", { plane: "XY" });
-    await a.run("sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 30] });
-    await a.run("sketch.finish", {});
-    const outline = await a.now();
-    await a.run("solid.extrude", { distance: 12, name: "Plate" });
-    const plate = await a.now();
-    await b.run("sketch.create", { plane: "XY" });
-    await b.run("sketch.line", { points: [[0, 0], [10, 0]] });
-    const other = await b.now();
-    expect(sameDesign(empty, outline)).toBe(true);
-    expect(sameDesign(outline, plate)).toBe(true);
-    await a.ctx.state(); // the revision the change is decided on
-    expect((await a.ctx.mutate({ op: "undo" }, a.ctx.meta("undo"))).ok).toBe(true);
-    expect(sameDesign(plate, await a.now())).toBe(true);
-    for (const s of [outline, plate]) expect([sameDesign(s, other), sameDesign(other, s)]).toEqual([false, false]);
+    const change = async (f: () => Promise<{ ok: boolean }>) => {
+      await ctx.state(); // the revision the change is decided on
+      expect((await f()).ok).toBe(true);
+    };
+    const first = await now();
+    expect(first).toEqual(expect.any(String));
+    await change(() => ctx.execute("sketch.create", { plane: "XY" }, ctx.meta("a sketch")));
+    expect(await now()).toBe(first);
+    await change(() => ctx.mutate({ op: "undo" }, ctx.meta("undo")));
+    expect(await now()).toBe(first);
+    await ctx.request({ kind: "new" });
+    const second = await now();
+    expect((await ctx.request({ kind: "open", log })).kind).toBe("opened");
+    const third = await now();
+    expect(new Set([first, second, third]).size).toBe(3);
+
+    // Its own replay shows steps of the design; one of a file shows that file, each time another.
+    const watched = (req: { log?: string }) => {
+      const s = runtime.connect();
+      expect(runtime.handle({ kind: "replay.begin", ...req }, s)).toMatchObject({ ok: true });
+      const { design } = runtime.snapshot(s);
+      runtime.handle({ kind: "replay.end" }, s);
+      return design;
+    };
+    expect(watched({})).toBe(third);
+    expect(new Set([third, watched({ log }), watched({ log })]).size).toBe(3);
+    expect(await now()).toBe(third);
+    expect(new CadRuntime(kernel, solver).snapshot().design).not.toBe(new CadRuntime(kernel, solver).snapshot().design);
   });
 
   it("has another key when the same bodies come from other steps", () => {
@@ -459,7 +517,7 @@ describe("what the user picked, after a change", () => {
     for (const operation of ["join", "cut"] as const) {
       const c = await changed((run) => boss(run, operation));
       expect(c.ref).not.toEqual(c.pick.ref);
-      expect(repick(c.pick, c.before, c.after)).toEqual([{ ...c.pick, index: c.top, label: `Plate · face ${c.top + 1}`, ref: c.ref }]);
+      expect(repick(c.pick, c.before, c.after)).toEqual([{ ...c.pick, index: c.top, label: `Plate · face ${c.top + 1}`, ref: c.ref, trail: [c.pick.ref] }]);
     }
   });
 
@@ -497,7 +555,23 @@ describe("what the user picked, after a change", () => {
     expect(repick(there!, joined, await scene())).toEqual([pick]);
   });
 
-  it("is every piece a slot leaves of the face, whichever side was clicked", async () => {
+  it("goes when another design is opened, though its steps have the same ids", async () => {
+    const { ctx, call } = served();
+    const scene = async () => ((await call(SCENE_TOOL, {})).structured as SceneAnswer).scene!;
+    const before = await scene();
+    const picks: Picked[] = [{ kind: "body", body: "Plate", label: "Plate" }, { kind: "face", body: "Plate", index: 0, label: "Plate · face 1", ref: before.bodies[0]!.faces[0]!.ref }];
+    await call("view", { id: "view.highlight", params: { refs: ["Plate"] } });
+    expect(((await call(SCENE_TOOL, {})).structured as SceneAnswer).marks?.found).toHaveLength(1);
+    expect(repickAll(picks, before, await scene())).toEqual(picks);
+    expect((await ctx.request({ kind: "open", log })).kind).toBe("opened"); // a copy: every step id is the same
+    const after = await scene();
+    expect(after.bodies.map((b) => b.maker)).toEqual(before.bodies.map((b) => b.maker));
+    expect(repickAll(picks, before, after)).toEqual([]);
+    // What the agent lit was a body of the other design too.
+    expect(((await call(SCENE_TOOL, {})).structured as SceneAnswer).marks).toBeNull();
+  });
+
+  it("is every piece a slot leaves of the face, whichever side was clicked, and one face again once it is undone", async () => {
     const { ctx, call } = served();
     const change = async (f: () => Promise<{ ok: boolean }>) => {
       await ctx.state(); // the revision the change is decided on
@@ -508,13 +582,27 @@ describe("what the user picked, after a change", () => {
     const before = await scene();
     const plate = before.bodies.find((b) => b.name === "Plate")!, index = plate.faces.findIndex((f) => f.ref?.role === "top");
     const pick = { kind: "face", body: "Plate", index, label: plate.faces[index]!.label, ref: plate.faces[index]!.ref } as const;
+    // A chamfer first, so the face the slot cuts has another ref than the one that was clicked.
+    await run("solid.chamfer", { edges: [plate.edges.find((e) => e.ref?.role === "bottom|side:l1")!.ref], distance: 2 });
+    const chamfered = await scene();
+    const kept = repickAll([pick], before, chamfered);
+    expect(kept).toMatchObject([{ kind: "face", body: "Plate", trail: [pick.ref] }]);
     await run("sketch.create", { plane: "XY" });
     await run("sketch.rectangle.two_point", { p0: [15, -5], p1: [20, 35] });
     await run("sketch.finish", {});
     await run("solid.extrude", { distance: 30, operation: "cut" });
     const cut = await scene();
-    const pieces = repick(pick, before, cut);
+    const pieces = repickAll(kept, chamfered, cut);
     expect(pieces.map((p) => (p.kind === "face" ? p.ref!.role!.replace(/^.*:/, "") : p.kind)).sort()).toEqual(["top", "top#2"]);
+
+    const undo = () => change(() => ctx.mutate({ op: "undo" }, ctx.meta("undo")));
+    await undo();
+    const whole = await scene();
+    expect(repickAll(pieces, cut, whole)).toEqual(kept);
+    // One of the pieces alone, which the user had left picked, is that face now too.
+    expect(repickAll(pieces.slice(1), cut, whole)).toEqual(kept);
+    while ((await scene()).bodies.find((b) => b.name === "Plate")!.faces.length > 6) await undo();
+    expect(repickAll(kept, whole, await scene())).toEqual([pick]);
   });
 
   it("follows a body that was renamed", async () => {

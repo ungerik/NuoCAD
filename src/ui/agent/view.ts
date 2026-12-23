@@ -95,13 +95,16 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
     },
 
     async highlight(refs: readonly unknown[] | null, note: string | null, revision?: number): Promise<HighlightAnswer> {
-      await caughtUp(revision);
       if (refs === null) {
         setAgentMarks(null);
         return { lit: 0, missing: [] };
       }
-      const { kept, lit, missing } = lightRefs(refs, useStore.getState());
-      setAgentMarks({ refs: kept, note });
+      // A replay shows earlier revisions until it ends: the refs are looked up in the step it shows. A tab that is only
+      // behind would call what the last change made missing.
+      if (!(await caughtUp(revision)) && !useStore.getState().replay) throw new ViewRefused("Busy", `the app did not show revision ${revision}, your last change, within ${WAIT_MS / 1000} s`, "call again in a moment");
+      const s = useStore.getState();
+      const { kept, lit, missing } = lightRefs(refs, s);
+      setAgentMarks({ refs: kept, note, ...(s.snapshot?.design !== undefined ? { design: s.snapshot.design } : {}) });
       return { lit, missing };
     },
 
@@ -112,6 +115,7 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
     watch: watchChange,
 
     // The live 3D view (V11) draws the design as this tab shows it, a replay's steps too, and the marks the agent lit here.
+    // A tab still behind answers the older design with its revision, which show_design compares; the view asks again.
     async scene(since, revision) {
       await caughtUp(revision);
       const s = useStore.getState();

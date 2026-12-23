@@ -64,6 +64,10 @@ export function resolveRef(ref: unknown, s: ViewScene): Found[] {
   return was ? scan(snap.bodies.filter((b) => b.name === was.body), (p) => p.ref !== null && was.is(p.ref)) : [];
 }
 
+/** Whether what was lit in `design` (Snapshot.design; absent: in any) is for the design `s` shows. In another one its step
+ *  ids may name something else. */
+export const litHere = (m: { readonly design?: string }, s: ViewScene): boolean => m.design === undefined || m.design === s.snapshot?.design;
+
 /** `ref`, which names `found` now, as a highlight holds it: a body by the step that made it and a construction plane by its
  *  step, so it stays on them when they are renamed, and never moves to another that takes the name. A sketch, face, edge
  *  or corner is named by a step already. */

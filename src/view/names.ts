@@ -17,6 +17,8 @@ export interface BuiltBody {
   readonly maker?: string;
   readonly body?: string;
   readonly places?: Readonly<Record<string, readonly Vec3[]>>;
+  /** The places were left out (scenePayload.ts builtWithin), so nothing says which roles share a name. */
+  readonly unplaced?: true;
 }
 
 /** By step id, for every step that built a body (the runtime's builtOf). */
@@ -80,7 +82,7 @@ const samePlace = (a: Vec3, b: Vec3): boolean => Math.hypot(a[0] - b[0], a[1] - 
  *  is still where it was, so a neighbour of the same name is never taken for it. Null when no name says. */
 export function follower(ref: Ref, built: Built): { readonly body: string; readonly is: (now: Ref) => boolean } | null {
   const was = fullName(ref, built);
-  if (!was) return null;
+  if (!was || at(built, ref.step)?.unplaced) return null;
   const places = placesOf(built, ref);
   if (!places && unnumbered(ref.role!).join("|") !== ref.role) return null; // a number the step does not know
   return {

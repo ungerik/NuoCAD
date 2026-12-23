@@ -762,8 +762,8 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   looks (appearance.*), hidden-in-the-app flags and each face's, edge's and corner's `{step, role}` and label; the
   display meshes; the sketches the viewport shows (the open one, and the finished ones no feature used up) as world
   polylines, 3D curves included; apart from them the used-up ones (`usedSketches`), which the view draws only as the
-  agent's mark, as the app does; the construction planes as the Home view sizes them; the key (revision, meshes and
-  looks, the bodies' measures, the sketches' planes, points and curves, what is hidden, the open sketch); and the marks, resolved with `resolveRef` as the app
+  agent's mark, as the app does; the construction planes as the Home view sizes them; which design it is (`Snapshot.design`); the key (that, the
+  revision, meshes and looks, the bodies' measures, the sketches' planes, points and curves, what is hidden, the open sketch); and the marks, resolved with `resolveRef` as the app
   resolves them. A `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
   (`src/ui/agent/view.ts`), a headless runtime's from its snapshot (`src/view/headless.ts`).
 - **Highlights without a tab**: `HeadlessView` keeps the refs `view.highlight` lit (resolved again at each answer, so
@@ -784,6 +784,9 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   (`BodyView.maker`, the engine's own identity of a body) and a construction plane's step. The body stays lit through a
   rename, goes dark when a join takes it in, and is lit again when that is undone. The view's own memory of which bodies
   the user switched off, and its picks, hold the same step.
+- **All of that holds within one design** (`Snapshot.design`: another after Open, New Design, or in another runtime). A
+  copy of a file has the same step ids, and so has every recording, so ids alone would carry a pick, a highlight or a
+  switched-off body over to something the user never meant. In another design they go, and the view frames it anew.
 - **The viewer** (`src/mcp/app/viewer/`): three.js with `OrbitControls` and fat lines, an orthographic camera as the
   app's default, the host protocol written out (`host.ts`: `ui/initialize`, `tools/call`, `ui/update-model-context`,
   `ui/request-display-mode`, size changes, theme variables) rather than `@modelcontextprotocol/ext-apps`, whose `App`
@@ -794,12 +797,20 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
 - **Bodies and sketches too large to send** (`scenePayload.ts` `MAX_SCENE_CHARS`, 9 million characters, below Claude Code's
   10,485,760): the largest are left out and named (`ScenePayload.omitted`), in the view and in `show_design`'s reply; the
   used-up sketches go first. Without that the answer never arrived, and the open app encoded the whole scene again every few
-  seconds.
+  seconds. Each body and sketch is measured as it is sent, its refs and labels too. `built` takes at most a quarter: every
+  cut in a plate of many slots holds the places of all its pieces again (100,000 characters a step), so past that the older
+  steps' places are left out (`BuiltBody.unplaced`), and the view follows no ref of those.
 - **A pick follows its entity** (`src/mcp/app/scene.ts` `repick`). A change numbers a body's faces anew, so after each
   change the view finds a pick by its ref, as a highlight is found (on the body that took it in, and back again after an
   undo), and a body by the step that made it, and tells the model its new ref. A face that a cut splits is every piece of it,
-  as a highlight is: nothing says which one the user meant. A pick that names nothing any more goes. The model gets a ref
-  as a command takes it (`commandRef`): the role, or the number where there is no role, never both.
+  as a highlight is: nothing says which one the user meant. A pick keeps the refs it had (`trail`), so that the pieces are
+  the one face again when the cut is undone. A pick that names nothing any more goes. The model gets a ref
+  as a command takes it (`commandRef`): the role, or the number where there is no role, never both. When the client does
+  not take the clearing of a pick, the view says that the agent may still have it, and the next click beside the design
+  tries again.
+- **A click picks only what shows there** (`view3d.ts` `pick`): a corner, an edge or a curve counts where no body covers
+  its own point, looked up along the sight line, so a sheet of 1 mm covers what lies under it. (The app allows 2 % of the
+  design's size, as upstream does.)
 - **Changes no file holds** (`SceneAnswer.unsaved`). `nuocad-mcp`'s design is in the server's memory, and a client may
   start the server anew at any message (T3 Code does after a change to its settings), which in the first run lost two changes
   without a word. The view says "Not saved" from the first change to the next `file.save`, and "Changes lost: revision N was

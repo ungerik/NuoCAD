@@ -34,7 +34,8 @@ const WIDTH = 900, HEIGHT = 460;
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'";
 
 interface Client {
-  /** It refuses what the user picks; the test may read its frame, as with `readable`. */
+  /** It refuses what the user picks (`window.refusing`, which a test may change); the test may read its frame, as with
+   *  `readable`. */
   readonly refuse?: boolean;
   /** The frame has the page's origin, so the test sees what the view says in it. A real client's has not. */
   readonly readable?: boolean;
@@ -48,7 +49,7 @@ const hostPage = (html: string, input: Record<string, unknown>, { refuse = false
 <iframe id="app" sandbox="allow-scripts${readable ? " allow-same-origin" : ""}" style="border:0;width:${WIDTH}px;height:${HEIGHT}px;display:block"></iframe>
 <script>
 const frame = document.getElementById("app");
-window.seen = []; window.context = null; window.keys = []; window.modes = []; window.answers = []; window.failing = 0;
+window.seen = []; window.context = null; window.keys = []; window.modes = []; window.answers = []; window.failing = 0; window.refusing = ${refuse};
 const post = (m) => frame.contentWindow.postMessage({ jsonrpc: "2.0", ...m }, "*");
 addEventListener("message", async (e) => {
   if (e.source !== frame.contentWindow) return;
@@ -66,7 +67,7 @@ addEventListener("message", async (e) => {
     return post({ id: m.id, result });
   }
   if (m.method === "ui/request-display-mode") { window.modes.push(m.params.mode); return post({ id: m.id, result: { mode: m.params.mode } }); }
-  if (m.method === "ui/update-model-context" && ${refuse}) return post({ id: m.id, error: { code: -32000, message: "no" } });
+  if (m.method === "ui/update-model-context" && window.refusing) return post({ id: m.id, error: { code: -32000, message: "no" } });
   if (m.method === "ui/update-model-context") { window.context = m.params; return post({ id: m.id, result: {} }); }
   if (m.id !== undefined) post({ id: m.id, result: {} });
 });
@@ -146,6 +147,13 @@ function pixel(scene: ScenePayload, from: V3, p: V3): [number, number] {
   // view3d.ts fit: half the box's diagonal and 15 % more is half the view's height.
   const scale = HEIGHT / 2 / ((Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2) * 1.15);
   return [WIDTH / 2 + dot(v, right) * scale, HEIGHT / 2 - dot(v, up) * scale];
+}
+
+/** The y all points of the first body's edge `k` share, null when they share none. */
+function sharedY(scene: ScenePayload, k: number): number | null {
+  const m = scene.meshes[scene.bodies[0]!.meshId]!, lines = float32Of(m.lines), [start, count] = m.edges[k]!;
+  const y = new Set(Array.from({ length: count }, (_, i) => lines[3 * (start + i) + 1]!));
+  return y.size === 1 ? [...y][0]! : null;
 }
 
 describe.skipIf(!CHROME)("the live 3D view in a client", () => {
@@ -652,6 +660,45 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     await expect.poll(() => v.page.evaluate(`document.getElementById("app").contentDocument.querySelector("#sel span")?.textContent`)).toMatch(/^Plate · .* · not sent/);
   });
 
+  it("says that the agent may still have a pick whose clearing the client refused, until the client takes it", async () => {
+    const v = await open({ view: "top" }, { readable: true });
+    await v.drawn();
+    const chip = () => v.inView<string | null>(`document.querySelector("#sel.on span")?.textContent ?? null`);
+    const refuse = (on: boolean) => v.page.evaluate(`window.refusing = ${on}`);
+    const middle = [WIDTH / 2, HEIGHT / 2] as const, beside = [WIDTH / 2, HEIGHT - 40] as const;
+    await v.page.click(...middle);
+    await expect.poll(chip).toMatch(/^Plate · .* · sent to the agent$/);
+    await refuse(true);
+    await v.page.click(...beside);
+    await expect.poll(chip).toBe("Nothing picked · the agent may still have the last pick");
+    expect(await picked(v.page)).not.toBeNull(); // it has
+    // Another pick it does not take leaves the first one there too.
+    await v.page.click(...middle);
+    await expect.poll(chip).toMatch(/^Plate · .* · not sent: the agent may still have the last pick$/);
+    await v.page.press("Escape");
+    await expect.poll(chip).toBe("Nothing picked · the agent may still have the last pick");
+    // The next click beside the design tries again.
+    await refuse(false);
+    await v.page.click(...beside);
+    await expect.poll(() => v.page.evaluate("window.context")).toEqual({});
+    await expect.poll(chip).toBeNull();
+  });
+
+  it("drops the picks and what the user switched off when another design is opened, though its steps have the same ids", async () => {
+    const v = await open({ view: "top" }, { readable: true });
+    await v.drawn();
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(async () => (await picked(v.page))?.items).toMatchObject([{ body: "Plate" }]);
+    await v.inView(`document.querySelector("#bodies input").click()`);
+    const shown = () => v.inView<boolean[]>(`[...document.querySelectorAll("#bodies input")].map((x) => x.checked)`);
+    expect(await shown()).toEqual([false]);
+    const file = await v.ctx.request({ kind: "log" });
+    if (file.kind !== "log") throw new Error(file.kind);
+    expect((await v.ctx.request({ kind: "open", log: file.log })).kind).toBe("opened");
+    await expect.poll(() => v.page.evaluate("window.context"), { timeout: 5000 }).toEqual({});
+    expect(await shown()).toEqual([true]);
+  });
+
   it("returns to the standard view the user turned away from", async () => {
     const v = await preview(plate(), "iso");
     expect(await v.shownView()).toBe("iso");
@@ -713,6 +760,25 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     // Beside the plate, a little inside the plane's corner; the plane is a pale orange on the blue-grey ground.
     const corner = a.map((x, i) => c[i]! + (x - c[i]!) * 0.95) as unknown as V3;
     expect(await drawnAt(v.page, [pixel(v.scene, [0, -1e-4, 1], corner)], "r > b + 5", "plane")).toEqual([true]);
+  });
+
+  it("picks nothing that a thin sheet covers", async () => {
+    const design = designIn(new CadRuntime(kernel, solver));
+    await run(design, ...box("Sheet", [0, 0], [400, 300], 1));
+    await run(design, ["sketch.create", { plane: "XY" }], ["sketch.line", { points: [[100, 150], [300, 150]] }], ["sketch.finish", {}]);
+    const v = await preview(design, "top"), TOP: V3 = [0, -1e-4, 1], sheet = v.scene.bodies[0]!;
+    const at = (p: V3) => pixel(v.scene, TOP, p);
+    const label = (role: string) => sheet.faces.find((f) => f.ref?.role === role)!.label;
+    expect(await v.pick(at([200, 150, 1]))).toBe(label("top"));
+    // At the outline the corner and the edge on top, not those 1 mm below them at the same place.
+    for (const y of [0, 300]) {
+      expect(await v.pick(at([400, y, 1])), `the corner at y = ${y}`).toBe(sheet.vertices.find((c) => Math.hypot(c.point[0] - 400, c.point[1] - y, c.point[2] - 1) < 1e-6)!.label);
+      const edge = sheet.edges.find((e) => e.ref?.role?.split("|").includes("top") && sharedY(v.scene, sheet.edges.indexOf(e)) === y)!;
+      expect(await v.pick(at([200, y, 1])), `the edge at y = ${y}`).toBe(edge.label);
+    }
+    // From below the sketch lies on the sheet's face, where nothing covers it.
+    await v.turnTo("bottom");
+    expect(await v.pick([WIDTH / 2, HEIGHT / 2])).toMatch(/^sketch /);
   });
 
   it("picks what the user sees at the point: the nearest corner, no curve or edge a body covers there", async () => {

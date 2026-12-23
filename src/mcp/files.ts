@@ -38,6 +38,9 @@ export interface FileHandlersOptions {
   /** Called whenever file.save wrote the design to a file or doc.open opened one: the design's file from then on, and the
    *  revision it holds. */
   readonly onFile?: (file: string | null, revision: number) => void;
+  /** Called when the design got an export record its file does not hold: after an export, whose record makes no new
+   *  revision, and after onFile when a bare log (.jsonl), which holds none, was saved. */
+  readonly onUnsavedRecord?: () => void;
 }
 
 /** Server instructions that go with these handlers: nothing else keeps an agent's work. */
@@ -283,6 +286,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     }
     current = { file: target, project: saved };
     options.onFile?.(target, r.revision);
+    if (ext === ".jsonl" && saved.files.has(EVIDENCE_INDEX)) options.onUnsavedRecord?.();
     return { structured: { path: path.relative(root, target), bytes: bytes.length, revision: r.revision, ...(rows.length ? { also_exported: rows } : {}), ...(warnings.length ? { warnings } : {}) }, revision: r.revision };
   };
 
@@ -332,6 +336,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       const added = addEvidence(current.project ?? newProject(""), { rev: r.value.revision, at: new Date().toISOString(), command: id, params: { ...call, path: rel }, files: [file], ...(requirements.length ? { requirements } : {}), ...(unmet.length ? { requirements_unmet: unmet } : {}) });
       if (added.ok) {
         current = { ...current, project: added.project };
+        options.onUnsavedRecord?.();
         note = { evidence: added.record.id };
       } else note = { evidence_warning: added.what };
     }

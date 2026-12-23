@@ -9,7 +9,7 @@ import type { DisplayTessellation } from "../../kernel/types";
 import { useStore } from "../store";
 import { FIXED } from "../theme";
 import { clearAgentMarks, useAgentMarks } from "../agent/marks";
-import { pointsOf, resolveRef, type Found } from "../../view/refs";
+import { litHere, pointsOf, resolveRef, type Found } from "../../view/refs";
 import { curvePolyline } from "../../sketch/geom";
 import { camera } from "./camera";
 import { useOriginSize } from "./ConstructionPlanes";
@@ -23,8 +23,8 @@ function useMarked(): { found: Found[]; note: string | null } {
   const snapshot = useStore((s) => s.snapshot);
   const meshes = useStore((s) => s.meshes);
   return useMemo(() => {
-    if (!marks) return { found: [], note: null };
     const s = useStore.getState();
+    if (!marks || !litHere(marks, s)) return { found: [], note: null };
     return { found: marks.refs.flatMap((r) => resolveRef(r, s)), note: marks.note };
     // The snapshot and meshes decide what the refs name.
   }, [marks, snapshot, meshes]);

@@ -34,6 +34,16 @@ async function started(...args: string[]) {
     tools: o.tools!.map((t) => t.name),
     resources: (o.resources ?? []).map((r) => r.uri),
     change: async () => call("execute", { id: "construct.plane.offset", params: { base: "XY", offset: 40 }, intent: "a plane", expected_revision: await revision() }),
+    /** A plate 40 × 30 × 12, each command a call of its own. */
+    plate: async () => {
+      for (const [id, params] of [
+        ["sketch.create", { plane: "XY" }],
+        ["sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 30] }],
+        ["sketch.finish", {}],
+        ["solid.extrude", { distance: 12, name: "Plate" }],
+      ] as const) await call("execute", { id, params, intent: id, expected_revision: await revision() });
+    },
+    exportMesh: (file: string) => call("file", { id: "file.save_mesh", params: { path: file } }),
     save: (params: Record<string, unknown>) => call("file", { id: "file.save", params }),
     open: (file: string) => call("file", { id: "doc.open", params: { path: file } }),
     unsaved: async () => ((await call(SCENE_TOOL, {})).structured as SceneAnswer).unsaved,
@@ -66,6 +76,28 @@ describe("nuocad-mcp's unsaved changes", () => {
     expect(await opened.unsaved()).toBe(true);
     await opened.open("part.jsonl");
     expect(await opened.unsaved()).toBe(false);
+  });
+
+  it("count an export's record, which makes no new revision, until a project holds it", async () => {
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(dir);
+    try {
+      const s = await started("--headless");
+      await s.plate();
+      await s.save({ path: "exported.nuocad" });
+      expect(await s.unsaved()).toBe(false);
+      await s.exportMesh("plate.stl");
+      expect(await s.unsaved()).toBe(true);
+      // A bare log holds no records.
+      await s.save({ path: "exported.jsonl" });
+      expect(await s.unsaved()).toBe(true);
+      await s.save({ path: "exported.nuocad" });
+      expect(await s.unsaved()).toBe(false);
+      await s.exportMesh("again.stl");
+      await s.open("exported.nuocad");
+      expect(await s.unsaved()).toBe(false);
+    } finally {
+      cwd.mockRestore();
+    }
   });
 
   it("come with the instruction to save, where the server can save", async () => {

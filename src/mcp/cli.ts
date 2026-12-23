@@ -140,12 +140,14 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     const context = toolContext(runtime);
     /** The revision a file holds (a new design, which has no changes, counts as saved). */
     let savedRevision = runtime.ops.revision;
+    /** Whether the design has export records no file holds: they make no new revision. */
+    let unsavedRecord = false;
     // Pictures of the design as the runtime holds it, every mesh in each snapshot.
     const viewEndpoint = headlessViewEndpoint(async () => {
       const r = await context.request({ kind: "snapshot" });
       if (r.kind !== "snapshot") throw new Error(`the runtime answered ${r.kind} to a snapshot`);
       return r.snapshot;
-    }, { unsaved: () => runtime.ops.revision !== savedRevision });
+    }, { unsaved: () => runtime.ops.revision !== savedRevision || unsavedRecord });
     const views = viewTools(viewEndpoint).filter((t) => !tools || tools.includes(t.name as ServedToolName) || (t.name === SCENE_TOOL && tools.includes(SHOW_TOOL)));
     const liveView = views.some((t) => t.name === SHOW_TOOL);
     // Resolved here, against the working directory it was typed in: the handlers resolve a relative file against root.
@@ -157,7 +159,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     const stepFiles = nodeStepReader({ root, projectDir });
     // Linked STEP files (step A3a) are looked for below root too: `relative` against the open design file's folder.
     const linkFiles = nodeLinkFiles({ root, projectDir });
-    const files = { ...nodeFileHandlers({ root, file: own, project, onFile: (f, revision) => { currentFile = f; savedRevision = revision; } }), ...linkHandlers(linkFiles, stepFiles) };
+    const files = { ...nodeFileHandlers({ root, file: own, project, onFile: (f, revision) => { currentFile = f; savedRevision = revision; unsavedRecord = false; }, onUnsavedRecord: () => { unsavedRecord = true; } }), ...linkHandlers(linkFiles, stepFiles) };
     /** Whether an agent can save here: the file tool is served, and takes file.save. */
     const saves = !exclude.includes("file") && commandServed({ ...(commands ? { commands } : {}), files }, "file.save", "file-io");
     // A canvas.insert names an image file by its path, read there too.

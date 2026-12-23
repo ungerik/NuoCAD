@@ -125,6 +125,10 @@ export interface Snapshot {
   /** What each step built, undone ones the runtime has shown included: which body the entities of an older reference are on
    *  now, and by what name (src/view/names.ts fullName). Absent from a snapshot a client built itself. */
   readonly built?: Built;
+  /** Which open document this is: the same through every change and undo, and another after Open or New Design, in another
+   *  runtime, or while a replay plays another file. Two designs may share step ids (a recording's are the same at each
+   *  run), so these do not tell. Absent from a snapshot a client built itself. */
+  readonly design?: string;
 }
 
 export interface PlacementsView {

@@ -65,8 +65,10 @@ export class CadRuntime {
   /** Prefixes the operationIds the UI's mutations get (from the options' randomness, so a recording is reproducible). */
   private readonly opPrefix: string;
   /** The replay running, if any: the session that began it (the only one shown its prefix), its histories, the player
-   *  whose memo serves every prefix, and the prefix shown. */
-  private replay: { session: RuntimeSession; histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps } | null = null;
+   *  whose memo serves every prefix, the prefix shown, and which file it plays (null: the open document's own log). */
+  private replay: { session: RuntimeSession; histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps; file: number | null } | null = null;
+  /** Counts the files watched in replays. */
+  private watched = 0;
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -283,7 +285,7 @@ export class CadRuntime {
         }
         const player = new LogPlayer(this.kernel, this.solver, assets);
         const histories = { everything: historyOf(entries, "everything"), path: historyOf(entries, "path") };
-        this.replay = { session, histories, player, shown: player.at(histories.everything, 0) };
+        this.replay = { session, histories, player, shown: player.at(histories.everything, 0), file: req.log !== undefined ? ++this.watched : null };
         const index = new Map(entries.map((r) => [r.entry, r.index]));
         const list = (h: Entry[]): ReplayEntry[] => h.map((e) => ({ index: index.get(e)!, kind: e.kind, intent: e.intent, at: e.at, ...(e.kind === "op" ? { command: e.command } : {}) }));
         return { kind: "replay.begun", ok: true, histories: { everything: list(histories.everything), path: list(histories.path) }, warnings };
@@ -344,7 +346,13 @@ export class CadRuntime {
     // Last, so the held set changes only once everything else in the snapshot is built.
     const { bodies, meshes } = this.views(shown.displayBodies(), session, true, placements);
     const moved = [...placements.bodies].filter(([, worlds]) => !worlds.every((w) => isIdentityMat(w)));
-    return { state, steps, sketches, ...planes, bodies, meshes, undoRedo, built: this.builtOf(shown), ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
+    return { state, steps, sketches, ...planes, bodies, meshes, undoRedo, built: this.builtOf(shown), design: this.designOf(session), ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
+  }
+
+  /** Snapshot.design: what `session` is shown, the open document or a file it watches a replay of. */
+  private designOf(session: RuntimeSession): string {
+    const file = this.replay?.session === session ? this.replay.file : null;
+    return `${this.opPrefix}-${file !== null ? `replay${file}` : this.documents}`;
   }
 
   /** Snapshot.built of `shown`. */

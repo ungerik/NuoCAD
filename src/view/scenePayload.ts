@@ -5,21 +5,24 @@
 
 import { arrayToBase64, type SceneAnswer, type SceneBody, type SceneFound, type SceneMarks, type ScenePayload, type ScenePlane, type SceneRef, type SceneSketch } from "../mcp/app/scene.js";
 import { toWorld } from "../geom/frame.js";
-import type { Vec3 } from "../kernel/types.js";
-import type { BodyView, PickRef } from "../runtime/protocol.js";
+import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
+import type { PickRef } from "../runtime/protocol.js";
 import { consumedSketches } from "../ops/views.js";
 import { curvePolyline } from "../sketch/geom.js";
 import { turned } from "./cameras.js";
+import type { Built, BuiltBody } from "./names.js";
 import { DEFAULT_CAMERA, originSize } from "./orbit.js";
 import { PALETTE } from "./palette.js";
 import { planeQuad, planesInScene } from "./planes.js";
-import { resolveRef } from "./refs.js";
+import { litHere, resolveRef } from "./refs.js";
 import { sceneBounds, type ViewScene } from "./scene.js";
 
 /** What the agent lit: the refs it named, as answers.ts lightRefs keeps them, and its note (the tab's useAgentMarks; a headless runtime's own). */
 export interface MarksState {
   readonly refs: readonly unknown[];
   readonly note: string | null;
+  /** The design they were lit in (Snapshot.design), where alone they show (refs.ts litHere). */
+  readonly design?: string;
 }
 
 const refOf = (p: PickRef | undefined): SceneRef => (p?.ref ? { step: p.ref.step, ...(p.ref.role !== undefined ? { role: p.ref.role } : {}), ...(p.ref.index !== undefined ? { index: p.ref.index } : {}) } : null);
@@ -31,20 +34,22 @@ const refOf = (p: PickRef | undefined): SceneRef => (p?.ref ? { step: p.ref.step
 export function sceneKey(s: ViewScene, where: SceneAnswer["where"]): string {
   const snap = s.snapshot;
   if (!snap) return `${where}-empty`;
-  const parts = [
+  // As JSON, since a name may hold any character that would be put between two.
+  const parts = JSON.stringify([
     where,
-    `r${snap.state.revision}`,
-    snap.bodies.map((b) => `${b.name}:${b.step}:${b.maker}:${b.meshId}:${b.looks ? JSON.stringify(b.looks) : ""}`).join(","),
-    JSON.stringify(snap.state.bodies.map((b) => b.measures)),
-    [...s.hiddenBodies].sort().join(","),
-    [...(s.hiddenPlanes ?? [])].sort().join(","),
-    snap.state.activeSketch ?? "",
-    JSON.stringify(snap.sketches.map((k) => [k.stepId, k.finished, k.frame, k.points.map((p) => [p.id, p.pos]), k.curves, k.wires])),
-    JSON.stringify(snap.planes ?? []),
-  ];
+    snap.design,
+    snap.state.revision,
+    snap.bodies.map((b) => [b.name, b.step, b.maker, b.meshId, b.looks]),
+    snap.state.bodies.map((b) => b.measures),
+    [...s.hiddenBodies].sort(),
+    [...(s.hiddenPlanes ?? [])].sort(),
+    snap.state.activeSketch,
+    snap.sketches.map((k) => [k.stepId, k.finished, k.frame, k.points.map((p) => [p.id, p.pos]), k.curves, k.wires]),
+    snap.planes,
+  ]);
   // FNV-1a over the parts: a short key, since the view sends it back on every poll.
   let h = 0x811c9dc5;
-  for (const ch of parts.join("|")) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  for (const ch of parts) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
   return `r${snap.state.revision}-${h.toString(36)}`;
 }
 
@@ -53,15 +58,28 @@ export function sceneKey(s: ViewScene, where: SceneAnswer["where"]): string {
  *  thread of the user's open app. The rest is left for the agent's marks. */
 export const MAX_SCENE_CHARS = 9_000_000;
 
-/** About how many characters each mesh of `bodies` takes, with the refs of its bodies, by its id. */
-function meshChars(bodies: readonly BodyView[], meshes: ViewScene["meshes"]): Map<string, number> {
-  const chars = new Map<string, number>();
-  for (const b of bodies) {
-    const m = meshes.get(b.meshId);
-    // Base64 takes four characters for three bytes; a face, an edge or a corner about 120 for its ref, label and range.
-    if (m) chars.set(b.meshId, (chars.get(b.meshId) ?? ((m.positions.length + m.normals.length + m.indices.length + m.lines.length) * 16) / 3) + (b.faces.length + b.edges.length + (b.vertices?.length ?? 0)) * 120);
+/** How many characters a mesh takes in the answer. */
+function meshChars(m: DisplayTessellation): number {
+  const range = (r: { readonly start: number; readonly count: number }) => `[${r.start},${r.count}],`.length;
+  // Base64 takes four characters for three bytes.
+  return ((m.positions.length + m.normals.length + m.indices.length + m.lines.length) * 16) / 3 + [...m.faces, ...m.edges].reduce((n, r) => n + range(r), 200);
+}
+
+/** `built` in about `max` characters. What takes the room is the places, which every step of a plate with many slots holds
+ *  anew: past `max` they go, first those of the older steps, last those of the steps the bodies are named by now
+ *  (`current`), so a pick still follows the next change. */
+function builtWithin(built: Built, current: ReadonlySet<string>, max: number): Built {
+  let room = max - JSON.stringify(Object.entries(built).map(([step, { places, ...b }]) => [step, b])).length;
+  const out: Record<string, BuiltBody> = { ...built };
+  const steps = Object.keys(built).reverse();
+  for (const step of [...steps.filter((x) => current.has(x)), ...steps.filter((x) => !current.has(x))]) {
+    const { places, ...b } = built[step]!;
+    if (!places) continue;
+    const chars = JSON.stringify(places).length;
+    if (chars <= room) room -= chars;
+    else out[step] = { ...b, unplaced: true };
   }
-  return chars;
+  return out;
 }
 
 /** The box of what the view draws: sceneBounds, which takes a sketch by its points alone (a circle by its centre), with
@@ -102,38 +120,10 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
     quad: planeQuad(p).map((v) => [...v] as unknown as Vec3) as unknown as ScenePlane["quad"],
     hidden: hiddenPlanes.has(p.id),
   }));
-  const built = snap.built ?? {};
-
-  // The small ones first, so one large scan does not hide the rest.
-  let room = max - JSON.stringify([planes, built]).length;
-  const fit = new Set<string | SceneSketch>();
-  const take = (sizes: readonly (readonly [string | SceneSketch, number])[]) => {
-    for (const [x, chars] of [...sizes].sort((a, b) => a[1] - b[1])) if (chars <= room) (fit.add(x), (room -= chars));
-  };
-  const sized = (list: readonly SceneSketch[]) => list.map((k) => [k, JSON.stringify(k).length] as const);
-  take([...meshChars(snap.bodies, s.meshes), ...sized(sketches)]);
-  take(sized(usedSketches));
-
-  const meshes: Record<string, ScenePayload["meshes"][string]> = {};
-  const bodies: SceneBody[] = [];
-  const omitted = new Set<string>();
-  for (const b of snap.bodies) {
-    const m = s.meshes.get(b.meshId);
-    if (!m) continue;
-    if (!fit.has(b.meshId)) {
-      omitted.add(b.name);
-      continue;
-    }
-    meshes[b.meshId] ??= {
-      positions: arrayToBase64(m.positions),
-      normals: arrayToBase64(m.normals),
-      indices: arrayToBase64(m.indices),
-      faces: m.faces.map((f) => [f.start, f.count] as const),
-      lines: arrayToBase64(m.lines),
-      edges: m.edges.map((e) => [e.start, e.count] as const),
-    };
+  const built = builtWithin(snap.built ?? {}, new Set(snap.bodies.map((b) => b.step)), max / 4);
+  const drawnBodies = snap.bodies.filter((b) => s.meshes.has(b.meshId)).map((b): SceneBody => {
     const look = b.looks?.body ?? null;
-    bodies.push({
+    return {
       name: b.name,
       step: b.step,
       maker: b.maker,
@@ -148,17 +138,52 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
       faces: b.faces.map((p) => ({ ref: refOf(p), label: p.label })),
       edges: b.edges.map((p) => ({ ref: refOf(p), label: p.label })),
       vertices: (b.vertices ?? []).map((p) => ({ ref: refOf(p), label: p.label, point: [...p.point] as unknown as Vec3 })),
-    });
+    };
+  });
+
+  // The small ones first, so one large scan does not hide the rest.
+  let room = max - JSON.stringify([planes, built]).length;
+  const fit = new Set<SceneBody | SceneSketch>();
+  const fits = (x: SceneBody | SceneSketch) => fit.has(x);
+  const take = (list: readonly (SceneBody | SceneSketch)[]) => {
+    const sized = list.map((x) => [x, JSON.stringify(x).length + ("meshId" in x ? meshChars(s.meshes.get(x.meshId)!) : 0)] as const);
+    for (const [x, chars] of sized.sort((a, b) => a[1] - b[1])) if (chars <= room) (fit.add(x), (room -= chars));
+  };
+  take([...drawnBodies, ...sketches]);
+  take(usedSketches);
+
+  const bodies = drawnBodies.filter(fits);
+  const meshes: Record<string, ScenePayload["meshes"][string]> = {};
+  for (const { meshId } of bodies) {
+    const m = s.meshes.get(meshId)!;
+    meshes[meshId] ??= {
+      positions: arrayToBase64(m.positions),
+      normals: arrayToBase64(m.normals),
+      indices: arrayToBase64(m.indices),
+      faces: m.faces.map((f) => [f.start, f.count] as const),
+      lines: arrayToBase64(m.lines),
+      edges: m.edges.map((e) => [e.start, e.count] as const),
+    };
   }
-  for (const k of [...sketches, ...usedSketches]) if (!fit.has(k)) omitted.add(`sketch ${k.step}`);
-  const fits = (k: SceneSketch) => fit.has(k);
-  return { units: "mm", bounds: drawnBounds(s, [...sketches, ...usedSketches]), bodies, meshes, sketches: sketches.filter(fits), usedSketches: usedSketches.filter(fits), planes, ...(omitted.size ? { omitted: [...omitted] } : {}), built };
+  const omitted = [...new Set([...drawnBodies.filter((b) => !fits(b)).map((b) => b.name), ...[...sketches, ...usedSketches].filter((k) => !fits(k)).map((k) => `sketch ${k.step}`)])];
+  return {
+    units: "mm",
+    ...(snap.design !== undefined ? { design: snap.design } : {}),
+    bounds: drawnBounds(s, [...sketches, ...usedSketches]),
+    bodies,
+    meshes,
+    sketches: sketches.filter(fits),
+    usedSketches: usedSketches.filter(fits),
+    planes,
+    ...(omitted.length ? { omitted } : {}),
+    built,
+  };
 }
 
 /** The marks as the view draws them: each ref resolved in the design as it is now (one that names nothing now draws
- *  nothing, as in the app). Null when nothing is lit. */
+ *  nothing, as in the app). Null when nothing is lit, or it was lit in another design. */
 export function sceneMarks(m: MarksState | null, s: ViewScene): SceneMarks | null {
-  if (!m) return null;
+  if (!m || !litHere(m, s)) return null;
   const found: SceneFound[] = m.refs.flatMap((r) => resolveRef(r, s));
   return { refs: m.refs, note: m.note, found };
 }
