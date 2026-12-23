@@ -3,7 +3,7 @@
 // b01cd9515700fedc2f2bc2051b472dc93859d65e), and an edit's dialog from the step's params.
 
 import { applyDir, applyPoint, invertRigid, isIdentityMat, mulMat, type Mat34 } from "../../geom/placement";
-import { cross, dot, len3, scale, sub, unit3 } from "../../geom/vec3";
+import { cross, dot, len3, sub, unit3 } from "../../geom/vec3";
 import type { DisplayTessellation, Vec3 } from "../../kernel/types";
 import { definition } from "../../ops/expr";
 import { isAxisWord, placeKey, type PrimitiveCommand } from "../../ops/primitives";
@@ -131,24 +131,18 @@ export function primitiveDialogFromParams(command: PrimitiveCommand, step: strin
 /** A custom axis as its row shows it. */
 export const axisText = (axis: Axis): string => (typeof axis === "string" ? axis : axis.map((v) => (typeof v === "number" ? Number(v.toFixed(4)) : v)).join(", "));
 
-/** The outward normal of a flat face of a display mesh, or null for a curved one. */
+/** The outward normal of a flat face of a display mesh, or null for a curved one: by the vertices' own normals, which the
+ *  kernel reads from the surface, so a sliver triangle and a wall drawn as one quad are told right. */
 export function flatNormal(mesh: DisplayTessellation, face: number): Vec3 | null {
   const range = mesh.faces[face];
   if (!range || range.count < 3) return null;
-  const at = (i: number, of: ArrayLike<number>): Vec3 => [of[3 * i]!, of[3 * i + 1]!, of[3 * i + 2]!];
-  // The triangles' own normals, exact to the vertices' rounding; the first of any size leads.
-  let first: Vec3 | null = null;
-  for (let k = range.start; k + 2 < range.start + range.count; k += 3) {
-    const [a, b, c] = [0, 1, 2].map((j) => at(mesh.indices[k + j]!, mesh.positions)) as [Vec3, Vec3, Vec3];
-    const n = cross(sub(b, a), sub(c, a));
-    if (len3(n) < 1e-9) continue;
-    const u = unit3(n);
-    if (!first) first = u;
-    else if (dot(first, u) < 1 - 1e-6) return null;
-  }
-  if (!first) return null;
-  const shown = at(mesh.indices[range.start]!, mesh.normals);
-  const out = dot(shown, first) < 0 ? scale(first, -1) : first;
+  const normals = Array.from({ length: range.count }, (_, k): Vec3 => {
+    const i = 3 * mesh.indices[range.start + k]!;
+    return [mesh.normals[i]!, mesh.normals[i + 1]!, mesh.normals[i + 2]!];
+  });
+  const n = normals[0]!;
+  if (!(len3(n) > 0.5) || normals.some((m) => dot(m, n) < 1 - 1e-6)) return null;
+  const out = unit3(n);
   // A face square to an axis is square to it exactly.
   const k = out.findIndex((x) => Math.abs(x) > 1 - 1e-7);
   return k < 0 ? out : ([0, 1, 2].map((i) => (i === k ? Math.sign(out[k]!) : 0)) as unknown as Vec3);
