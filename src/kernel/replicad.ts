@@ -1920,12 +1920,7 @@ export class ReplicadKernel implements GeometryKernel {
     refuseIfTrapped("faceSurfaces");
     const shape = brep(body, "faceSurfaces");
     try {
-      const faces = shape.faces;
-      try {
-        return faces.map((f) => surfaceOf(f));
-      } finally {
-        free(...faces);
-      }
+      return readAndFree(shape.faces, (faces) => faces.map((f) => surfaceOf(f)));
     } catch (e) {
       throw explain("faceSurfaces", e, "body faces");
     }
@@ -1935,12 +1930,7 @@ export class ReplicadKernel implements GeometryKernel {
     refuseIfTrapped("faceDescriptors");
     const shape = brep(body, "faceDescriptors");
     try {
-      const faces = shape.faces;
-      try {
-        return faces.map((f) => descriptorOf(f));
-      } finally {
-        free(...faces);
-      }
+      return readAndFree(shape.faces, (faces) => faces.map((f) => descriptorOf(f)));
     } catch (e) {
       throw explain("faceDescriptors", e, "body faces");
     }
@@ -3442,6 +3432,7 @@ interface OcSurface {
     delete(): void;
   };
 }
+type SurfaceAdaptor = InstanceType<OcSurface["BRepAdaptor_Surface"]>;
 interface OcXYZ {
   X(): number;
   Y(): number;
@@ -3453,9 +3444,7 @@ interface OcXYZ {
 interface OcRevolution {
   BRepAdaptor_Surface: new (face: unknown, restriction: boolean) => {
     Cylinder(): { Position(): OcAxes; Radius(): number; delete(): void };
-    Cone(): { Position(): OcAxes; RefRadius(): number; delete(): void };
     Sphere(): { Position(): OcAxes; Radius(): number; delete(): void };
-    Torus(): { Position(): OcAxes; MajorRadius(): number; delete(): void };
     delete(): void;
   };
 }
@@ -3474,45 +3463,60 @@ function descriptorOf(f: ReplicadFace): FaceDescriptor {
   const type = DESCRIBED_TYPES[f.geomType] ?? "other";
   const area = measureArea(f as never);
   if (type !== "cylinder" && type !== "cone" && type !== "sphere" && type !== "torus") return { type, area };
+  if (type === "cone" || type === "torus") {
+    const adaptor = new (getOC() as unknown as OcSurface).BRepAdaptor_Surface(f.wrapped, false);
+    return readAndFree([adaptor], () => {
+      // The circles at two places along a cone (its reference radius is the one at 0), or outermost and on top of a
+      // torus's tube, where its radius is the major one.
+      const [first, along] = [circleAt(adaptor, 0), circleAt(adaptor, type === "cone" ? 10 : Math.PI / 2)];
+      return { type, area, radius: type === "cone" ? first.radius : along.radius, axis: { origin: first.center, direction: unit(sub(along.center, first.center)) } };
+    });
+  }
   const o = getOC() as unknown as OcRevolution;
   const adaptor = new o.BRepAdaptor_Surface(f.wrapped, true);
-  try {
-    const surface = type === "cylinder" ? adaptor.Cylinder() : type === "cone" ? adaptor.Cone() : type === "sphere" ? adaptor.Sphere() : adaptor.Torus();
+  return readAndFree([adaptor], () => {
+    const surface = type === "cylinder" ? adaptor.Cylinder() : adaptor.Sphere();
     const pos = surface.Position();
     const loc = pos.Location(), dir = pos.Direction();
-    try {
-      const radius = "Radius" in surface ? surface.Radius() : "RefRadius" in surface ? surface.RefRadius() : surface.MajorRadius();
+    return readAndFree<{ delete(): void }, FaceDescriptor>([loc, dir, pos, surface], () => {
+      const radius = surface.Radius();
       const origin: Vec3 = [loc.X(), loc.Y(), loc.Z()];
       return type === "sphere" ? { type, area, radius } : { type, area, radius, axis: { origin, direction: unit([dir.X(), dir.Y(), dir.Z()]) } };
-    } finally {
-      loc.delete(), dir.delete(), pos.delete(), surface.delete();
-    }
-  } finally {
-    adaptor.delete();
-  }
+    });
+  });
 }
 
-/** Points of the surface `f` is cut from, at places that hang on the surface alone (its own range, not the face's): two
- *  faces on one surface have the same, and a surface that only touches another has others. */
-function surfaceMarks(f: ReplicadFace): Vec3[] {
+/** The circle a surface round an axis has at `v`: its centre, on the axis, and its radius. Read from three points a third of
+ *  a turn apart: the kernel's build has no cone or torus to ask, and a cut can turn the place its turn starts at. */
+function circleAt(adaptor: SurfaceAdaptor, v: number): { center: Vec3; radius: number } {
+  const from = adaptor.FirstUParameter();
+  const [a, b, c] = [0, 1, 2].map((k) => surfacePoint(adaptor, from + (k * 2 * Math.PI) / 3, v)) as [Vec3, Vec3, Vec3];
+  const center: Vec3 = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
+  return { center, radius: dist(a, center) };
+}
+
+function surfacePoint(adaptor: SurfaceAdaptor, u: number, v: number): Vec3 {
+  const p = adaptor.Value(u, v);
+  return readAndFree([p], () => [p.X(), p.Y(), p.Z()]);
+}
+
+/** What tells the surface `f` is cut from (FaceSurface): two faces on one surface have the same, and a surface that only
+ *  touches another has others. Read at places that hang on the surface alone (its own range, not the face's). */
+function surfaceMarks(f: ReplicadFace, type: string): { marks: Vec3[]; sizes: number[] } {
   const o = getOC() as unknown as OcSurface;
   const adaptor = new o.BRepAdaptor_Surface(f.wrapped, false);
-  try {
-    // A direction without an end (a cone's or an extruded curve's length) is read from its own zero, in mm.
+  return readAndFree([adaptor], () => {
+    // A sphere's equator (its centre), a cone's circles at two heights, a torus's outer circle and one off its plane.
+    const heights = type === "SPHERE" ? [0] : type === "CONE" ? [0, 10] : type === "TORUS" ? [0, 1] : null;
+    if (heights) {
+      const circles = heights.map((v) => circleAt(adaptor, v));
+      return { marks: circles.map((c) => c.center), sizes: circles.map((c) => c.radius) };
+    }
+    // A direction without an end (an extruded curve's length) is read from its own zero, in mm.
     const at = (t: number, first: number, last: number) => (Math.abs(first) < 1e50 && Math.abs(last) < 1e50 ? first + (last - first) * t : t * 10);
-    const u = (t: number) => at(t, adaptor.FirstUParameter(), adaptor.LastUParameter());
-    const v = (t: number) => at(t, adaptor.FirstVParameter(), adaptor.LastVParameter());
-    return ([[0.1, 0.3], [0.45, 0.8], [0.7, 0.15], [0.9, 0.6]] as const).map(([s, t]) => {
-      const p = adaptor.Value(u(s), v(t));
-      try {
-        return [p.X(), p.Y(), p.Z()];
-      } finally {
-        p.delete();
-      }
-    });
-  } finally {
-    adaptor.delete();
-  }
+    const places = [[0.1, 0.3], [0.45, 0.8], [0.7, 0.15], [0.9, 0.6]] as const;
+    return { marks: places.map(([s, t]) => surfacePoint(adaptor, at(s, adaptor.FirstUParameter(), adaptor.LastUParameter()), at(t, adaptor.FirstVParameter(), adaptor.LastVParameter()))), sizes: [] };
+  });
 }
 
 /** A face's surface (FaceSurface): a plane by its centre and outward normal, a cylinder by its axis, radius and side, the
@@ -3522,14 +3526,14 @@ function surfaceMarks(f: ReplicadFace): Vec3[] {
 function surfaceOf(f: ReplicadFace): FaceSurface {
   const type = f.geomType;
   if (type === "PLANE") return { kind: "plane", origin: tuple(f.center), normal: unit(tuple(f.normalAt())) };
-  if (type !== "CYLINDRE") return { kind: "other", type, marks: surfaceMarks(f) };
+  if (type !== "CYLINDRE") return { kind: "other", type, ...surfaceMarks(f, type) };
   const o = getOC() as unknown as OcSurface;
   const adaptor = new o.BRepAdaptor_Surface(f.wrapped, true);
-  try {
+  return readAndFree([adaptor], () => {
     const cyl = adaptor.Cylinder();
     const pos = cyl.Position();
     const loc = pos.Location(), dir = pos.Direction(), xd = pos.XDirection();
-    try {
+    return readAndFree<{ delete(): void }, FaceSurface>([loc, dir, xd, pos, cyl], () => {
       const origin: Vec3 = [loc.X(), loc.Y(), loc.Z()];
       const axis = unit([dir.X(), dir.Y(), dir.Z()]);
       const xDir = unit([xd.X(), xd.Y(), xd.Z()]);
@@ -3561,12 +3565,8 @@ function surfaceOf(f: ReplicadFace): FaceSurface {
         angles = [mid + Math.min(d0, d1), mid + Math.max(d0, d1)];
       }
       return { kind: "cylinder", origin, axis, radius, convex: dot(n, radial) > 0, along: [Math.min(v0, v1), Math.max(v0, v1)], xDir, angles, fullTurn, ...wallBoundary(f) };
-    } finally {
-      loc.delete(), dir.delete(), xd.delete(), pos.delete(), cyl.delete();
-    }
-  } finally {
-    adaptor.delete();
-  }
+    });
+  });
 }
 
 /** Whether a cylinder's face is a rectangle in angle and height (upstream emboss.rs rectangular_wall): one loop of two
@@ -4067,28 +4067,53 @@ function free(...xs: unknown[]): void {
  *  that meet there too, and is passed over. */
 function strictInsidePoint(f: ReplicadFace): Vec3 | null {
   const samples: [number, number][] = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25], [0.1, 0.1], [0.9, 0.9], [0.1, 0.9], [0.9, 0.1], [0.5, 0.05], [0.05, 0.5], [0.5, 0.95], [0.95, 0.5]];
+  return firstInside(f, function* () {
+    for (const [u, v] of samples) yield tuple(f.pointOnSurface(u, v));
+  });
+}
+
+/** The first of `points` that lies on face `f`, off its boundary. */
+function firstInside(f: ReplicadFace, points: (margin: () => number) => Iterable<Vec3>): Vec3 | null {
   let edges: Occ[] | null = null;
-  let margin = 0;
+  let margin: number | null = null;
+  const marginOf = () => {
+    if (margin === null) {
+      const box = f.boundingBox;
+      const [a, b] = box.bounds;
+      box.delete();
+      margin = Math.max(1e-6, dist(tuple(a), tuple(b)) * 1e-4);
+    }
+    return margin;
+  };
   try {
-    for (const [u, v] of samples) {
-      const p = tuple(f.pointOnSurface(u, v));
+    for (const p of points(marginOf)) {
       // A finder run on a face frees it (replicad): it runs on a copy. What it finds is freed here.
       const found = new FaceFinder().containsPoint([...p]).find(f.clone() as never) as unknown[];
       free(...found);
       if (!found.length) continue;
-      if (!edges) {
-        edges = explore(f.wrapped as unknown as Occ, "TopAbs_EDGE");
-        const box = f.boundingBox;
-        const [a, b] = box.bounds;
-        box.delete();
-        margin = Math.max(1e-6, dist(tuple(a), tuple(b)) * 1e-4);
-      }
-      if (edges.every((e) => pointDistance(e, p) > margin)) return p;
+      edges ??= explore(f.wrapped as unknown as Occ, "TopAbs_EDGE");
+      const off = marginOf();
+      if (edges.every((e) => pointDistance(e, p) > off)) return p;
     }
     return null;
   } finally {
     if (edges) freeAll(edges);
   }
+}
+
+/** A point on a flat face too thin for strictInsidePoint (a cup's rim): its centre where that is on it, else a step in from
+ *  the middle of one of its edges, halved until it lands on the face. Null for a curved face, or when none does. */
+function thinInsidePoint(f: ReplicadFace): Vec3 | null {
+  if (f.geomType !== "PLANE") return null;
+  return firstInside(f, function* (margin) {
+    yield tuple(f.center);
+    const normal = unit(tuple(f.normalAt()));
+    const starts = readAndFree(f.edges, (edges) => edges.map((e) => ({ at: tuple(e.pointAt(0.5)), along: tuple(e.tangentAt(0.5)), length: e.length })));
+    for (const { at, along, length } of starts.sort((x, y) => y.length - x.length).slice(0, 8)) {
+      const inward = unit(cross(normal, along));
+      for (let step = length / 2; step > margin(); step /= 2) yield add(at, inward, step), yield add(at, inward, -step);
+    }
+  });
 }
 
 /** A 2D point in the revolved section plane for a face whose fixed UV samples missed (such as a narrow planar annulus
@@ -4118,9 +4143,10 @@ function revolvedFacePoint2d(f: ReplicadFace, back: (p: Vec3) => Vec2): Vec2 {
 }
 
 /** A point on face `f`: the middle of its parameter range, or the first of a few other samples that lies on the face
- *  (the middle of a plate with a hole lies in the hole). */
+ *  (the middle of a plate with a hole lies in the hole), or one just inside an edge of a thin flat one; its centre, on it
+ *  or not, when none is found. */
 function insidePoint(f: ReplicadFace): Vec3 {
-  return strictInsidePoint(f) ?? tuple(f.center);
+  return strictInsidePoint(f) ?? thinInsidePoint(f) ?? tuple(f.center);
 }
 
 /** The distinct corner points of a shape: its edges' ends. */

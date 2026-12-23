@@ -3144,6 +3144,12 @@ export class PilotCadOps implements CadOps {
     // unit the parameter would take. Definitions land in their order, so one reads those before it (`len = 10`,
     // `wide = len / 2`).
     const previewed = new Map<string, Value>();
+    const now = this.draft?.state ?? this.state;
+    let table = now.parameters;
+    // A bare number takes the field's unit, none for a direction or a count; an expression with its own unit keeps it
+    // (parameters.ts inferUnit).
+    const defining = (d: (typeof typed)[number]) => ({ name: d.name, expression: d.expression, ...(d.kind === "auto" ? {} : { unit: d.kind === "angle" ? "deg" : d.kind === "length" ? "mm" : "" }) });
+    const undefinable = (d: (typeof typed)[number], why: unknown) => fail(badParams(who, at(d.pointer), `a definition the design can take (${String(why)})`, `${d.name} = ${d.expression}`));
     const lookupNow = (): Lookup => {
       const design = this.paramLookup();
       return previewed.size ? (name) => previewed.get(name) ?? design(name) : design;
@@ -3155,6 +3161,10 @@ export class PilotCadOps implements CadOps {
       if (!r.ok) return fail(badParams(who, at(d.pointer), `a number or an expression that evaluates (\`${text}\`: ${r.error})`, text));
       const takes = kindOf(r.value) === "unitless" && (d.kind === "angle" || d.kind === "length") ? valueOfKind(d.kind, r.value.value) : r.value;
       previewed.set(d.name, takes);
+      // The call's own checks: a name the design has already, or one that is reserved.
+      const added = applyParameterCall("parameters.add", defining(d), table, "call", this.paramEnv(now));
+      if ("error" in added) return undefinable(d, parameterRefused("parameters.add", added.error).context["reason"]);
+      table = added.table;
     }
     const go = (m: Meta): Result<OpResult> => {
       const named =
@@ -3192,11 +3202,8 @@ export class PilotCadOps implements CadOps {
         // A parameter that already has this expression is only read (the plan's "How parameters live in the log"): the
         // same definition typed into a second box adds nothing.
         if (findParam((this.draft?.state ?? this.state).parameters, d.name)?.expression.trim() === d.expression.trim()) continue;
-        // A bare number takes the field's unit, none for a direction or a count; an expression with its own unit keeps it
-        // (parameters.ts inferUnit).
-        const unit = d.kind === "angle" ? "deg" : d.kind === "length" ? "mm" : d.kind === "auto" ? undefined : "";
-        const r = this.changeParameters("parameters.add", { name: d.name, expression: d.expression, ...(unit !== undefined ? { unit } : {}) }, next(`define ${d.name}`));
-        if (!r.ok) return fail(badParams(who, at(d.pointer), `a definition the design can take (${r.error.context["reason"] ?? r.error.what})`, `${d.name} = ${d.expression}`));
+        const r = this.changeParameters("parameters.add", defining(d), next(`define ${d.name}`));
+        if (!r.ok) return undefinable(d, r.error.context["reason"] ?? r.error.what);
         defined.push(d.name);
       }
       this.aheadMint = ahead;
@@ -5348,10 +5355,23 @@ export class PilotCadOps implements CadOps {
   /** The name of the body `maker` made, when a later step used it up or removed it (not one deleted with its component,
    *  whose name is free): it keeps the name, which may be one the design gave it and no step names. */
   private usedUpName(maker: string): string | undefined {
-    const by = this.state.consumedBy.get(maker);
-    if (by === undefined || this.folded.steps.find((x) => x.stepId === by)?.command === "component.delete") return undefined;
-    return this.state.steps.find((r) => r.stepId === maker)?.bodyName;
+    return this.usedUpNames().get(maker);
   }
+
+  /** usedUpName of every maker that has one, in the order the steps used them up; read once per state. */
+  private usedUpNames(): ReadonlyMap<string, string> {
+    if (this.usedUpRead?.state !== this.state || this.usedUpRead.steps !== this.folded.steps) {
+      const commands = new Map(this.folded.steps.map((x) => [x.stepId, x.command])), results = new Map(this.state.steps.map((r) => [r.stepId, r]));
+      const names = new Map<string, string>();
+      for (const [maker, by] of this.state.consumedBy) {
+        const name = commands.get(by) === "component.delete" ? undefined : results.get(maker)?.bodyName;
+        if (name !== undefined) names.set(maker, name);
+      }
+      this.usedUpRead = { state: this.state, steps: this.folded.steps, names };
+    }
+    return this.usedUpRead.names;
+  }
+  private usedUpRead: { readonly state: ReplayState; readonly steps: Folded["steps"]; readonly names: ReadonlyMap<string, string> } | null = null;
 
   /** The step that made the body a thicken or a mesh conversion recorded at step `at`: the maker it recorded beside it
    *  where that step changed several bodies (boundMaker), else the one of the body it left. */
@@ -9059,7 +9079,7 @@ export class PilotCadOps implements CadOps {
     const made = this.state.bodies.get(name)?.maker;
     if (made) return made;
     return this.folded.steps.find((s) => namesBody(s.command) && s.params["name"] === name && extrudeMayName(s.params) && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId))?.stepId
-      ?? [...this.state.consumedBy.keys()].find((m) => this.usedUpName(m) === name);
+      ?? [...this.usedUpNames()].find(([, n]) => n === name)?.[0];
   }
 
   /** A body a new step may name: one of the design. An amend may also name one a step on the path consumed (the amended

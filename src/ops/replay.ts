@@ -6270,47 +6270,61 @@ export class Replayer {
   }
 
   /**
-   * The face `ref` names (`{step, role}`: a role of that step's topology) as a face of body `name` now, by index in its
-   * face order: the face of the body at the role's place. An error, with the roles the step exposes, when the step did
-   * not build, its topology has no such role, or the body no longer has that face (a later step cut it away or changed
-   * it).
+   * The face `ref` names (`{step, role}`: a role of that step's topology) on body `name` now, by index in its face order:
+   * `pieces`, all that later steps left of it (one where none cut it in two), and `index`, the piece where its centre was,
+   * else the first. An error, with the roles the step exposes, when the step did not build, its topology has no such role,
+   * the body no longer has that face (a later step cut it away or changed it), or what is left of it is not certain.
    */
-  faceIndexOn(state: ReplayState, name: string, ref: { readonly step: string; readonly role: string }): { readonly index: number } | { readonly error: string; readonly candidates: readonly string[] } {
+  faceIndexOn(state: ReplayState, name: string, ref: { readonly step: string; readonly role: string }): { readonly index: number; readonly pieces: readonly number[] } | { readonly error: string; readonly candidates: readonly string[] } {
     const b = state.bodies.get(name);
     if (!b) return { error: `${name} is no body`, candidates: [] };
     const s = state.steps.find((x) => x.stepId === ref.step);
     if (!s || s.status !== "ok") return { error: `step ${ref.step} ${s ? "did not build" : "is not on the path"}`, candidates: [] };
-    // A step that changed one body names only that body's faces: the step's maker must be this body's.
-    const built = s.bodies ? s.bodies.find((x) => x.maker === b.maker)?.topology : state.makerOf.get(ref.step) === b.maker ? s.topology : undefined;
-    // Where the body's moves since carried it (solid.move).
-    const since = motionSince(state.motions.get(b.maker), state.parts.get(ref.step)?.find((x) => x.maker === b.maker)?.moves ?? 0);
-    const topology = built && since ? movedTopology(built, since) : built;
-    if (!topology) return { error: `step ${ref.step} did not build ${name}`, candidates: [] };
-    const info = topology.faces.find((f) => f.role === ref.role);
-    const candidates = topology.faces.map((f) => f.role);
-    if (!info) return { error: `face ${ref.role} does not exist on step ${ref.step}`, candidates };
-    const gone = () => ({ error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates });
-    // A placed body's faces are found on the body as its steps built it: the index is the same on the placed one.
-    const own = b.own?.body ?? b.body;
-    const same = this.topologyOf(own).faces.filter((f) => sameFace(f, info)).map((f) => f.index);
+    // Where the body's moves since carried it (solid.move). A step that changed one body names only that body's faces: the
+    // step's maker must be this body's.
     const kept = state.parts.get(ref.step)?.find((x) => x.maker === b.maker);
-    const part = kept && this.partAt(kept, state.motions, Infinity);
-    const named = part?.topology.faces.find((f) => f.role === ref.role);
-    if (!part || !named) return gone();
-    const was = named.index - part.faceOffset;
-    if (part.body === own) return { index: was };
-    // The centre alone does not tell the face: a ring's lies on the disc level with it, and a cut in the ring moves its
-    // centre away. So the face with this centre must lie on the one named; else it is the face now where the centre was, if
-    // that was a point of the face, or the one piece later steps left of it.
-    let there = same.filter((k) => this.shareInside(own, k, part.body, was));
-    if (!there.length) there = same.filter((k) => this.facesTouch(own, k, part.body, was));
-    const alike = (k: number) => sameSurface(this.reads.faceSurfaces(own)[k], this.reads.faceSurfaces(part.body)[was], this.isSurface(own));
-    if (!there.length && this.reads.facesAt(part.body, info.center).includes(was)) there = this.reads.facesAt(own, info.center).filter(alike);
-    if (there.length !== 1) {
-      const pieces = this.topologyOf(own).faces.map((f) => f.index).filter((k) => alike(k) && this.facesTouch(own, k, part.body, was));
-      there = pieces.filter((k) => pieces.length === 1 && this.shareInside(own, k, part.body, was));
+    if (!kept) return { error: `step ${ref.step} did not build ${name}`, candidates: [] };
+    const part = this.partAt(kept, state.motions, Infinity);
+    const info = part.topology.faces.find((f) => f.role === ref.role);
+    const candidates = part.topology.faces.map((f) => f.role);
+    if (!info) return { error: `face ${ref.role} does not exist on step ${ref.step}`, candidates };
+    // A placed body's faces are found on the body as its steps built it: the index is the same on the placed one.
+    let pieces: readonly number[];
+    try {
+      pieces = this.piecesOf(b.own?.body ?? b.body, part.body, info.index - part.faceOffset);
+    } catch (e) {
+      // A body the kernel reads no surfaces of (a mesh): what is left of the face is not known.
+      if (!(e instanceof KernelFailure)) throw e;
+      pieces = [];
     }
-    return there.length === 1 ? { index: there[0]! } : gone();
+    if (!pieces.length) return { error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
+    const at = pieces.length > 1 ? this.reads.facesAt(b.own?.body ?? b.body, info.center) : [];
+    return { index: pieces.find((k) => at.includes(k)) ?? pieces[0]!, pieces };
+  }
+
+  /** The faces of `now` that are what is left of face `was` of `built`, the same body as an earlier step made it; none when
+   *  nothing is, or when the kernel can't tell all of them for certain. The centre alone does not tell a face: a ring's lies
+   *  on the disc level with it, and a cut in the ring moves its centre away. */
+  private piecesOf(now: Body, built: Body, was: number): readonly number[] {
+    if (now === built) return [was];
+    const faces = this.topologyOf(now).faces, before = this.topologyOf(built).faces;
+    // Untouched: a face of the same centre, normal and area that meets it.
+    const same = faces.filter((f) => sameFace(f, before[was]!)).map((f) => f.index);
+    if (same.length) {
+      const area = this.reads.faceDescriptors(built)[was]!.area, areas = this.reads.faceDescriptors(now);
+      const whole = same.filter((k) => Math.abs(areas[k]!.area - area) <= 1e-6 * area && this.facesTouch(now, k, built, was));
+      if (whole.length === 1) return whole;
+    }
+    const surfaces = this.reads.faceSurfaces(now), old = this.reads.faceSurfaces(built), eitherWay = this.isSurface(now);
+    const pieces: number[] = [];
+    for (const { index: k } of faces) {
+      if (!sameSurface(surfaces[k], old[was], eitherWay)) continue;
+      if (this.shareInside(now, k, built, was)) pieces.push(k);
+      // On the same surface and meeting it, without a point known on both: the face beside it from before, or a piece the
+      // kernel finds no point on (a thin one), which leaves the others not all there is.
+      else if (this.facesTouch(now, k, built, was) && !before.some((f) => f.index !== was && sameSurface(old[f.index], old[was], eitherWay) && this.shareInside(now, k, built, f.index))) return [];
+    }
+    return pieces;
   }
 
   /** Whether a point inside face `i` of `a` lies on face `j` of `b`, or the other way round: a cut leaves a piece of a
@@ -7718,7 +7732,7 @@ function sameFace(f: { readonly center: Vec3; readonly normal: Vec3 }, g: { read
 }
 
 /** Whether two faces that meet can be parts of one: on one plane or one cylinder, facing the same way or, of a surface
- *  body, which can be turned over, `eitherWay` (a surface of another kind by its marks: FaceSurface). */
+ *  body, which can be turned over, `eitherWay` (a surface of another kind by its marks and sizes: FaceSurface). */
 function sameSurface(f: FaceSurface | undefined, g: FaceSurface | undefined, eitherWay: boolean): boolean {
   if (!f || !g) return false;
   if (f.kind === "plane" && g.kind === "plane") return (eitherWay ? Math.abs(dot(f.normal, g.normal)) : dot(f.normal, g.normal)) > 1 - 1e-9;
@@ -7727,7 +7741,7 @@ function sameSurface(f: FaceSurface | undefined, g: FaceSurface | undefined, eit
     const offAxis = dist3(between, scale(g.axis, dot(between, g.axis)));
     return (eitherWay || f.convex === g.convex) && Math.abs(f.radius - g.radius) <= 1e-6 && Math.abs(dot(f.axis, g.axis)) > 1 - 1e-9 && offAxis <= 1e-6;
   }
-  return f.kind === "other" && g.kind === "other" && f.type === g.type && f.marks.every((p, i) => dist3(p, g.marks[i]!) <= 1e-6);
+  return f.kind === "other" && g.kind === "other" && f.type === g.type && f.marks.every((p, i) => dist3(p, g.marks[i]!) <= 1e-6) && f.sizes.every((s, i) => Math.abs(s - g.sizes[i]!) <= 1e-6);
 }
 
 /** Whether runStep answers `step` before it reads a value (Replayer.runStep's early returns): its component did not

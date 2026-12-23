@@ -128,6 +128,27 @@ describe("a WebAssembly trap", () => {
     expect(failure(() => k.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" })).detail).toContain("signature");
     refusesEverything(k);
   });
+  // The kernel's own object may fail to free after the trap: that failure must not be the one reported.
+  it("in the read of a face's surface, which frees nothing after it", async () => {
+    const surfaces = (getOC() as unknown as { BRepAdaptor_Surface: { prototype: { FirstUParameter(): number; delete(): void } } }).BRepAdaptor_Surface.prototype;
+    for (const read of ["faceSurfaces", "faceDescriptors"] as const) {
+      const k = await fresh();
+      const { body } = k.primitive({ kind: "torus", major: 6, minor: 1 }, XY);
+      const free = surfaces.delete, freed = vi.fn(() => { throw new Error("cannot free"); });
+      const range = vi.spyOn(surfaces, "FirstUParameter").mockImplementation(() => {
+        surfaces.delete = freed;
+        throw trap();
+      });
+      try {
+        expect(failure(() => k[read](body)).detail).toContain("signature");
+        expect(freed).not.toHaveBeenCalled();
+      } finally {
+        range.mockRestore();
+        surfaces.delete = free;
+      }
+      refusesEverything(k);
+    }
+  });
   it("in a basic solid, or in what it frees: nothing is freed on a trapped instance", async () => {
     const builder = (getOC() as unknown as { BRepBuilderAPI_MakeShape: { prototype: { Shape(): unknown } } }).BRepBuilderAPI_MakeShape.prototype;
     const box = { kind: "box", size: [1, 2, 3] } as const;

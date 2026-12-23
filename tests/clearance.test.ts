@@ -211,7 +211,7 @@ describe("inspect.gap", () => {
       expectClose(from(disc), inner);
     };
     both(1, Math.sqrt(10));
-    return { ops, run, both, step, ring: over.role };
+    return { run, both };
   };
 
   it("measures from the ring named, not from the disc inside it, also after a later cut and a move", () => {
@@ -239,11 +239,11 @@ describe("inspect.gap", () => {
     both(1, Math.sqrt(10));
   });
 
-  // Two halves are no one face to measure from, and the disc between them is not the ring.
-  it("reads a ring cut in two as gone, not as the disc", () => {
-    const { ops, run, step, ring } = grooved();
+  // The probe is over the ring's right half; the disc between the halves is not the ring.
+  it("measures from both halves of a ring cut in two", () => {
+    const { run, both } = grooved();
     run("solid.box", { length: 1, width: 30, height: 1, center: [0, 0, 5], operation: "cut", targets: ["Puck"] });
-    expect(gap(ops, { a: "Puck", b: "Probe", a_faces: [{ step, role: ring }] }).lost?.error).toContain("no longer on Puck");
+    both(1, Math.sqrt(10));
   });
 
   // The rim is too thin for the kernel to find a point on: its own answer is the centre, over the opening.
@@ -261,9 +261,8 @@ describe("inspect.gap", () => {
     expectClose(from(), 3);
   });
 
-  // A ring 0.1 mm wide around the disc: no point is found on it, so after a cut that moves its centre it may be gone, but
-  // it is never the disc.
-  it("never reads the disc for a ring too thin to find a point on", () => {
+  // A ring 0.1 mm wide around the disc: the kernel's usual samples all miss it, and its centre is on the disc.
+  it("tells a ring 0.1 mm wide from the disc after a cut in it", () => {
     const ops = new PilotCadOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     run("solid.cylinder", { radius: 10, height: 5, name: "Puck" });
@@ -277,9 +276,38 @@ describe("inspect.gap", () => {
     run("solid.box", { length: 2, width: 2, height: 1, center: [0, 0, 0], operation: "cut", targets: ["Puck"] });
     expectClose(from().gap_mm!, 1);
     run("solid.box", { length: 1, width: 1, height: 1, corner: [-10.5, -0.5, 4.5], operation: "cut", targets: ["Puck"] });
-    const after = from();
-    if (after.lost) expect(after.lost.error).toContain("no longer on Puck");
-    else expectClose(after.gap_mm!, 1);
+    expectClose(from().gap_mm!, 1);
+  });
+
+  // A slot leaves two pieces of the top, each with a probe 1 mm over it: a slot off the middle, one whose side runs
+  // through the middle, where the kernel finds two faces, and one right in the middle.
+  it.each([[2, 2], [5, 1], [4, 2]])("measures from every piece of a face a slot from x = %d, %d mm wide, cut in two", (x, width) => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+    const cube = run("solid.box", { length: 10, width: 10, height: 10, corner: [0, 0, 0], name: "Cube" }).feature;
+    for (const [name, at] of [["Left", 0.5], ["Right", 8.5]] as const) run("solid.box", { length: 1, width: 1, height: 1, corner: [at, 4.5, 11], name });
+    const from = () => ["Left", "Right"].map((b) => gap(ops, { a: "Cube", b, a_faces: [{ step: cube, role: "+z" }] }).gap_mm!);
+    expectClose(from(), [1, 1]);
+    run("solid.box", { length: width, width: 20, height: 4, corner: [x, -5, 8], operation: "cut", targets: ["Cube"] });
+    expectClose(from(), [1, 1]);
+  });
+
+  // A round over the rim goes all the way round; a cut through it can move the place the kernel starts it at.
+  it.each(["solid.fillet", "solid.chamfer"] as const)("keeps what a cut left of a rim's %s, wherever the cut is", (command) => {
+    for (const corner of [[6, -2, -5], [-12, -2, -5]]) {
+      const ops = new PilotCadOps(kernel, solver);
+      const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+      const pin = run("solid.cylinder", { radius: 10, height: 10, name: "Pin" }).feature;
+      const step = run(command, { edges: [{ step: pin, role: "side|top" }], ...(command === "solid.fillet" ? { radius: 2 } : { distance: 2 }) }).feature;
+      const others = ["side", "top", "bottom"];
+      const role = ops.displayBodies()[0]!.topology!.faces.map((f) => f.role).find((x) => !others.includes(x))!;
+      run("solid.box", { length: 1, width: 1, height: 1, corner: [-0.5, -0.5, 12], name: "Probe" });
+      const from = () => gap(ops, { a: "Pin", b: "Probe", a_faces: [{ step, role }] });
+      const before = from().gap_mm!;
+      run("solid.box", { length: 6, width: 4, height: 20, corner, operation: "cut", targets: ["Pin"] });
+      expect(from().lost).toBeNull();
+      expectClose(from().gap_mm!, before, 1e-6);
+    }
   });
 
   // The hole's wall runs through where the covered top was, and is not it.

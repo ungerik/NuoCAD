@@ -114,6 +114,12 @@ describe("the basic solids", () => {
     const said = refused(ops.execute("solid.box", twice, meta(ops, "twice")), "BadParams");
     expect(seen.context["pointer"]).toBe("/width");
     expect([seen.what, seen.context]).toEqual([said.what, said.context]);
+    // So are a name the design has with another value, and one that is reserved.
+    must(ops.parameters.add({ name: "span", expression: "10 mm" }, meta(ops, "a span")));
+    for (const length of ["span = 20", "pi = 10"]) {
+      const params = { length, width: 5, height: 5 };
+      expect(refused(ops.preview((m) => ops.execute("solid.box", params, m)), "BadParams").what).toBe(refused(ops.execute("solid.box", params, meta(ops, length)), "BadParams").what);
+    }
   });
 
   it("stand at the origin along Z when no place is given; a centred box lies about its centre", () => {
@@ -308,6 +314,23 @@ describe("a basic solid on the bodies there are", () => {
 });
 
 describe("a basic solid carried on", () => {
+  // The kernel's build has no cone or torus to ask for its measures: a chamfered rim or a ring made every update of a linked
+  // file with one fail.
+  it("has its faces described for a linked file's update: a ring's by its radii, a chamfer's by its cone", () => {
+    const ops = fresh();
+    run(ops, "solid.torus", { major: 6, minor: 1, center: [0, 0, 2], name: "Ring" });
+    const pin = run(ops, "solid.cylinder", { radius: 3, height: 4, base: [40, 0, 0], name: "Pin" }).feature;
+    run(ops, "solid.chamfer", { edges: [{ step: pin, role: "side|top" }], distance: 1 });
+    const faces = (name: string) => kernel.faceDescriptors(ops.displayBodies().find((b) => b.name === name)!.body);
+    const [ring] = faces("Ring");
+    expect(ring!.type).toBe("torus");
+    expectClose([ring!.radius!, ring!.area], [6, 4 * PI * PI * 6], 1e-6);
+    expectClose(ring!.axis!.origin, [0, 0, 2], 1e-9);
+    const cone = faces("Pin").find((f) => f.type === "cone")!;
+    expectClose([cone.axis!.origin[0], cone.axis!.origin[1], Math.abs(cone.axis!.direction[2])], [40, 0, 1], 1e-9);
+    expectClose(cone.area, PI * (3 + 2) * Math.SQRT2, 1e-6);
+  });
+
   it("moves, copies and mirrors with its volume and its names", () => {
     for (const [id, params, volume] of EACH) {
       const ops = fresh();

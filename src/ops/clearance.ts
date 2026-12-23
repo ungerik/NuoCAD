@@ -251,7 +251,8 @@ export function measureGap(state: ReplayState, rp: GapReads, a: GapOperand, b: G
     for (const ref of op.faces) {
       const r = rp.faceIndexOn(state, op.name, ref);
       if ("error" in r) return { side, ref: { step: ref.step, role: ref.role }, error: r.error, candidates: r.candidates };
-      if (!got.includes(r.index)) got.push(r.index);
+      // Every piece later steps left of the face: the nearest one counts.
+      for (const k of r.pieces) if (!got.includes(k)) got.push(k);
     }
     return got;
   };

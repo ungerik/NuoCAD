@@ -202,8 +202,9 @@ export interface BooleanResult {
  *  for a face that goes all the way round (`fullTurn`); `rectangular` for a face whose outer loop is bounded by two
  *  circles round the axis and two lines along it, or by its two rims and its seam (upstream emboss.rs rectangular_wall,
  *  which also asks for no holes); `holes`, points along each inner loop (an emboss's footprint on the wall)), or any other
- *  surface by the kernel's name for its type, with `marks`: points of the whole surface the face is cut from, the same for
- *  every piece of it. */
+ *  surface by the kernel's name for its type, with what tells the whole surface the face is cut from: `marks`, points of
+ *  it or of its axis, and `sizes`, its radii. They are the same for every piece of a sphere, a cone, a torus or a free-form
+ *  surface; the kernel may start another closed surface elsewhere on a piece, whose marks then differ. */
 /** What a face is, for matching a face of one read of a STEP file to a face of another (component.apply_link_update,
  *  extensions plan decision 55): its surface type, its area, and the axis and radius of a surface of revolution (a
  *  cylinder's, a cone's reference radius, a sphere's, a torus's major radius); its centroid and normal are its
@@ -232,7 +233,7 @@ export type FaceSurface =
       readonly rectangular: boolean;
       readonly holes: readonly (readonly Vec3[])[];
     }
-  | { readonly kind: "other"; readonly type: string; readonly marks: readonly Vec3[] };
+  | { readonly kind: "other"; readonly type: string; readonly marks: readonly Vec3[]; readonly sizes: readonly number[] };
 
 /** A cylinder's wall as a wrap reads it: its axis through `origin` and its `radius`. */
 export interface CylinderAxis {
