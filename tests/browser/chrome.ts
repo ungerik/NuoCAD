@@ -27,6 +27,12 @@ export function findChrome(): string | null {
 export interface Page {
   /** Evaluates `expression` in the page, awaiting a promise, and answers its value (JSON); throws what the page threw. */
   evaluate<T = unknown>(expression: string, timeoutMs?: number): Promise<T>;
+  /** Clicks at a point of the window (CSS pixels) with a real mouse event, which reaches a sandboxed frame too. */
+  click(x: number, y: number): Promise<void>;
+  /** Drags with the left button from one point of the window to another. */
+  drag(from: readonly [number, number], to: readonly [number, number]): Promise<void>;
+  /** The window as a PNG, base64. */
+  screenshot(): Promise<string>;
   /** Messages the page logged as errors, for a failure's message. */
   readonly errors: string[];
 }
@@ -127,6 +133,19 @@ export async function launchChrome(exe: string): Promise<Chrome> {
           };
           if (r.exceptionDetails) throw new Error(`the page threw: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
           return r.result.value as T;
+        },
+        async click(x, y) {
+          for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+        },
+        async drag(from, to) {
+          const at = (type: string, [x, y]: readonly [number, number], held: boolean) => page.send("Input.dispatchMouseEvent", { type, x, y, ...(held ? { button: "left", buttons: 1, clickCount: 1 } : {}) });
+          await at("mouseMoved", from, false);
+          await at("mousePressed", from, true);
+          await at("mouseMoved", to, true);
+          await at("mouseReleased", to, true);
+        },
+        async screenshot() {
+          return ((await page.send("Page.captureScreenshot", { format: "png" })) as { data: string }).data;
         },
       };
     },

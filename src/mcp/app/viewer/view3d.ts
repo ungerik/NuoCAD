@@ -1,0 +1,565 @@
+// The live 3D view's scene (docs/plans/2026-12-18-agent-views.md, step V11): the design design_scene sends, drawn with
+// three.js as the app's viewport draws it (bodies in their looks with dark edges, the sketches the viewport shows,
+// construction planes), Z up; the agent's marks as AgentMarks.tsx draws them (faces tinted in the agent colour, edges a
+// rimmed line, corners dots, sketch curves, plane outlines, the note beside them); and what the user clicks, picked as
+// the viewport picks (a corner over an edge over a face, within a few pixels) and lit in the selection colour.
+
+import {
+  AmbientLight,
+  Box3,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DirectionalLight,
+  DoubleSide,
+  Float32BufferAttribute,
+  GridHelper,
+  Group,
+  LineBasicMaterial,
+  LineDashedMaterial,
+  LineSegments,
+  Material,
+  Mesh,
+  MeshStandardMaterial,
+  Object3D,
+  OrthographicCamera,
+  Points,
+  PointsMaterial,
+  Raycaster,
+  Scene,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+} from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
+import { float32Of, uint32Of, type SceneBody, type SceneFound, type Picked, type SceneMarks, type ScenePayload, type SceneSketch } from "../scene.js";
+
+type V3 = readonly [number, number, number];
+
+/** The colours of the app's dark and light themes (ui/theme.ts; FIXED.agent and agent_rim for the marks). */
+export const THEME = {
+  dark: { edge: "#101012", sketch: "#5c96ff", sketchFixed: "#e8eaee", grid: "#3b414c", gridMajor: "#494f5a", plane: "#f9b886", planeEdge: "#d68c54" },
+  light: { edge: "#1d2026", sketch: "#2f6fe0", sketchFixed: "#2a2f38", grid: "#d3d7de", gridMajor: "#b9bec8", plane: "#f9b886", planeEdge: "#c0763e" },
+} as const;
+export const AGENT = "#b84cf0";
+export const AGENT_RIM = "#ffffff";
+export const SELECTED = "#3d8bff";
+
+export const pickedKey = (p: Picked): string => (p.kind === "body" ? `b:${p.body}` : p.kind === "sketch_curve" ? `k:${p.sketch}:${p.id}` : `${p.kind}:${p.body}:${p.index}`);
+
+interface DrawnBody {
+  readonly body: SceneBody;
+  readonly mesh: Mesh;
+  readonly edges: LineSegments;
+  readonly positions: Float32Array;
+  readonly normals: Float32Array;
+  readonly indices: Uint32Array;
+  readonly lines: Float32Array;
+  readonly faceRanges: readonly (readonly [number, number])[];
+  readonly edgeRanges: readonly (readonly [number, number])[];
+}
+
+const STANDARD: Record<string, V3> = {
+  iso: [1, -1, 1],
+  home: [1, -1, 1],
+  front: [0, -1, 0],
+  back: [0, 1, 0],
+  left: [-1, 0, 0],
+  right: [1, 0, 0],
+  top: [0, -1e-4, 1],
+  bottom: [0, -1e-4, -1],
+};
+export const VIEWS = ["iso", "front", "back", "left", "right", "top", "bottom"] as const;
+
+export class View3D {
+  readonly renderer: WebGLRenderer;
+  readonly camera: OrthographicCamera;
+  readonly controls: OrbitControls;
+  private readonly scene = new Scene();
+  private readonly model = new Group();
+  private readonly overlays = new Group();
+  private readonly marksGroup = new Group();
+  private readonly selectionGroup = new Group();
+  private bodies: DrawnBody[] = [];
+  private data: ScenePayload | null = null;
+  private theme: "dark" | "light" = "dark";
+  private readonly fatMaterials = new Set<LineMaterial>();
+  private readonly shown = new Map<string, boolean>();
+  private noteAt: Vector3 | null = null;
+  private width = 1;
+  private height = 1;
+  /** The marks and the picks drawn now, and their keys, to skip redrawing the same. */
+  private marks: SceneMarks | null = null;
+  private picks: readonly Picked[] = [];
+  private marksKey = "";
+  private selectionKey = "";
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: false });
+    this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio ?? 1, 2));
+    this.camera = new OrthographicCamera(-1, 1, 1, -1, -1e6, 1e6);
+    this.camera.up.set(0, 0, 1);
+    this.camera.position.set(100, -100, 100);
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.15;
+    this.controls.screenSpacePanning = true;
+    this.scene.add(new AmbientLight(0xffffff, 1.1));
+    // Lights fixed to the camera, their targets too (x right, y up, z toward the eye), as the app aims its lighting from
+    // the view: a model far from the origin is lit as one on it.
+    for (const [strength, x, y, z] of [[1.6, 0.35, 0.8, 1.2], [0.5, -1, -0.2, 0.6]] as const) {
+      const light = new DirectionalLight(0xffffff, strength);
+      light.position.set(x, y, z);
+      this.camera.add(light, light.target);
+    }
+    this.scene.add(this.camera, this.model, this.overlays, this.marksGroup, this.selectionGroup);
+  }
+
+  setTheme(theme: "dark" | "light"): void {
+    if (theme === this.theme) return;
+    this.theme = theme;
+    if (!this.data) return;
+    this.load(this.data, false);
+    this.setMarks(this.marks);
+    this.setSelection(this.picks);
+  }
+
+  resize(width: number, height: number): void {
+    this.width = Math.max(1, width);
+    this.height = Math.max(1, height);
+    this.renderer.setSize(this.width, this.height, false);
+    const aspect = this.width / this.height;
+    const h = (this.camera.top - this.camera.bottom) / 2;
+    this.camera.left = -h * aspect;
+    this.camera.right = h * aspect;
+    this.camera.updateProjectionMatrix();
+    for (const m of this.fatMaterials) m.resolution.set(this.width, this.height);
+  }
+
+  /** Draws `data` in place of what was drawn; `refit`: frames it (the first scene), else the camera stays. The marks and
+   *  the picks name entities by index: the caller sets them again for the new meshes. */
+  load(data: ScenePayload, refit: boolean): void {
+    this.data = data;
+    this.clear(this.model);
+    this.clear(this.overlays);
+    this.bodies = [];
+    const t = THEME[this.theme];
+    for (const b of data.bodies) {
+      const m = data.meshes[b.meshId];
+      if (!m) continue;
+      const positions = float32Of(m.positions), normals = float32Of(m.normals), indices = uint32Of(m.indices), lines = float32Of(m.lines);
+      const g = new BufferGeometry();
+      g.setAttribute("position", new BufferAttribute(positions, 3));
+      g.setAttribute("normal", new BufferAttribute(normals, 3));
+      g.setIndex(new BufferAttribute(indices, 1));
+      // One material per look: the body's, and each face's own (appearance.*), by groups over the faces' ranges.
+      const materials: Material[] = [bodyMaterial(b.color, b.opacity)];
+      const looks = new Map<number, number>();
+      for (const [k, color, opacity] of b.faceLooks ?? []) looks.set(k, materials.push(bodyMaterial(color, opacity)) - 1);
+      m.faces.forEach(([start, count], k) => g.addGroup(start, count, looks.get(k) ?? 0));
+      const mesh = new Mesh(g, materials);
+      mesh.userData["body"] = b.name;
+      const eg = new BufferGeometry();
+      eg.setAttribute("position", new BufferAttribute(lines, 3));
+      const edges = new LineSegments(eg, new LineBasicMaterial({ color: t.edge }));
+      const visible = this.shown.get(placeKey(b)) ?? !b.hidden;
+      mesh.visible = edges.visible = visible;
+      this.model.add(mesh, edges);
+      this.bodies.push({ body: b, mesh, edges, positions, normals, indices, lines, faceRanges: m.faces, edgeRanges: m.edges });
+    }
+    for (const k of data.sketches) {
+      for (const c of k.curves) {
+        const pos: number[] = [];
+        for (let i = 0; i + 1 < c.points.length; i++) pos.push(...c.points[i]!, ...c.points[i + 1]!);
+        if (!pos.length) continue;
+        const g = new BufferGeometry();
+        g.setAttribute("position", new Float32BufferAttribute(pos, 3));
+        // The open sketch is drawn over the model, a finished one behind what covers it (scene.tsx Sketch).
+        const look = { color: k.open ? t.sketch : t.sketchFixed, depthTest: !k.open, transparent: k.open };
+        const line = new LineSegments(g, c.construction ? new LineDashedMaterial({ ...look, dashSize: 2, gapSize: 1.5 }) : new LineBasicMaterial(look));
+        if (c.construction) line.computeLineDistances();
+        line.renderOrder = k.open ? 7 : 2;
+        this.overlays.add(line);
+      }
+    }
+    for (const p of data.planes) {
+      if (p.hidden) continue;
+      const [a, b, c, d] = p.quad;
+      const g = new BufferGeometry();
+      g.setAttribute("position", new Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3));
+      g.computeVertexNormals();
+      const fill = new Mesh(g, new MeshStandardMaterial({ color: t.plane, transparent: true, opacity: 0.28, side: DoubleSide, depthWrite: false }));
+      const og = new BufferGeometry();
+      og.setAttribute("position", new Float32BufferAttribute([...a, ...b, ...b, ...c, ...c, ...d, ...d, ...a], 3));
+      this.overlays.add(fill, new LineSegments(og, new LineBasicMaterial({ color: t.planeEdge })));
+    }
+    this.overlays.add(this.grid(data), this.axes(data));
+    this.clear(this.marksGroup);
+    this.clear(this.selectionGroup);
+    this.marksKey = this.selectionKey = "";
+    if (refit) this.standard("iso");
+    else this.standBack();
+  }
+
+  /** The bodies, for the list, with whether each is shown. */
+  bodyList(): { name: string; color: string; shown: boolean; hiddenInApp: boolean }[] {
+    return this.bodies.map((d) => ({ name: d.body.name + (d.body.placement ? ` (${d.body.placement + 1})` : ""), color: d.body.color, shown: d.mesh.visible, hiddenInApp: d.body.hidden }));
+  }
+
+  setShown(index: number, shown: boolean): void {
+    const d = this.bodies[index];
+    if (!d) return;
+    this.shown.set(placeKey(d.body), shown);
+    d.mesh.visible = d.edges.visible = shown;
+    // A pick on a hidden body is not drawn.
+    this.selectionKey = "";
+    this.setSelection(this.picks);
+  }
+
+  /** The box of what is shown, the drawn sketches too (or of the points given). */
+  private box(points?: readonly V3[]): Box3 | null {
+    const box = new Box3();
+    if (points) for (const p of points) box.expandByPoint(new Vector3(...p));
+    else {
+      for (const d of this.bodies) if (d.mesh.visible) box.expandByObject(d.mesh);
+      for (const k of this.data?.sketches ?? []) for (const c of k.curves) for (const p of c.points) box.expandByPoint(new Vector3(...p));
+      if (box.isEmpty() && this.data?.bounds) box.set(new Vector3(...this.data.bounds.min), new Vector3(...this.data.bounds.max));
+    }
+    return box.isEmpty() ? null : box;
+  }
+
+  /** Turns to a standard view, fitted to what is shown. */
+  standard(name: string): void {
+    const dir = STANDARD[name] ?? STANDARD["iso"]!;
+    this.fit(null, new Vector3(...dir).normalize());
+  }
+
+  /** The standard view the camera looks from, null once the user turned away from it. */
+  facing(): (typeof VIEWS)[number] | null {
+    const d = this.camera.position.clone().sub(this.controls.target).normalize();
+    return VIEWS.find((v) => new Vector3(...STANDARD[v]!).normalize().dot(d) > 1 - 1e-6) ?? null;
+  }
+
+  /** Frames `points` (default: what is shown), from the camera's direction or `dir`. */
+  fit(points: readonly V3[] | null, dir?: Vector3): void {
+    const box = this.box(points ?? undefined) ?? new Box3(new Vector3(-50, -50, -50), new Vector3(50, 50, 50));
+    const centre = box.getCenter(new Vector3());
+    const radius = Math.max(box.getSize(new Vector3()).length() / 2, 1);
+    // What is left of a drag's momentum ends here, so it does not turn the camera away from the view asked for.
+    const damping = this.controls.enableDamping;
+    this.controls.enableDamping = false;
+    this.controls.update();
+    this.controls.enableDamping = damping;
+    const d = dir ?? this.camera.position.clone().sub(this.controls.target).normalize();
+    this.controls.target.copy(centre);
+    this.camera.position.copy(centre).add(d);
+    const aspect = this.width / this.height;
+    const h = radius * 1.15 * Math.max(1, 1 / aspect);
+    this.camera.top = h;
+    this.camera.bottom = -h;
+    this.camera.left = -h * aspect;
+    this.camera.right = h * aspect;
+    this.camera.zoom = 1;
+    this.standBack();
+    this.controls.update();
+  }
+
+  /** Puts the camera outside the whole model, along the direction it looks from. The picture of an orthographic camera
+   *  does not depend on its distance, but a pick's ray starts at the camera: framed on one small edge, a camera close to
+   *  it would stand inside the model and pick what lies behind the face the user sees. */
+  private standBack(): void {
+    const target = this.controls.target;
+    const all = new Box3();
+    if (this.data?.bounds) all.set(new Vector3(...this.data.bounds.min), new Vector3(...this.data.bounds.max));
+    for (const b of this.bodies) all.expandByObject(b.mesh);
+    const reach = all.isEmpty() ? 100 : all.getSize(new Vector3()).length() + all.distanceToPoint(target) + 10;
+    const d = this.camera.position.clone().sub(target).normalize();
+    this.camera.position.copy(target).addScaledVector(d, reach * 2);
+    // The grid reaches past the model, and construction planes may too.
+    this.camera.near = -reach * 4;
+    this.camera.far = reach * 8;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** The body `name` where a mark names it: in the first place its component stands. */
+  private firstPlace(name: string): DrawnBody | undefined {
+    return this.bodies.find((x) => x.body.name === name && x.body.placement === undefined) ?? this.bodies.find((x) => x.body.name === name);
+  }
+
+  /** The sketch a mark or a pick names, one a feature used up too: the agent lights those as well, as in the app. */
+  private sketch(step: string): SceneSketch | undefined {
+    return this.data?.sketches.find((x) => x.step === step) ?? this.data?.usedSketches.find((x) => x.step === step);
+  }
+
+  /** The points of what a mark or a pick names, in the world (refs.ts pointsOf); of a body's part, in the place `at`. */
+  pointsOf(f: SceneFound | Picked, at?: DrawnBody): V3[] {
+    if (f.kind === "sketch" || f.kind === "sketch_curve") {
+      const k = this.sketch(f.kind === "sketch" ? f.step : f.sketch);
+      if (!k) return [];
+      return (f.kind === "sketch" ? k.curves : k.curves.filter((c) => c.id === f.id)).flatMap((c) => c.points);
+    }
+    if (f.kind === "cplane") return [...(this.data?.planes.find((p) => p.id === f.step)?.quad ?? [])];
+    const d = at ?? this.firstPlace(f.body);
+    if (!d) return [];
+    const xyz = (a: Float32Array, i: number): V3 => [a[3 * i]!, a[3 * i + 1]!, a[3 * i + 2]!];
+    if (f.kind === "body") {
+      const b = new Box3().setFromBufferAttribute(d.mesh.geometry.getAttribute("position") as BufferAttribute);
+      return [b.min.toArray() as unknown as V3, b.max.toArray() as unknown as V3];
+    }
+    if (f.kind === "vertex") {
+      const v = d.body.vertices[f.index];
+      return v ? [v.point] : [];
+    }
+    if (f.kind === "face") {
+      const r = d.faceRanges[f.index];
+      return r ? Array.from(d.indices.subarray(r[0], r[0] + r[1]), (i) => xyz(d.positions, i)) : [];
+    }
+    const r = d.edgeRanges[f.index];
+    if (!r) return [];
+    const out: V3[] = [];
+    for (let i = r[0]; i < r[0] + r[1]; i++) out.push(xyz(d.lines, i));
+    return out;
+  }
+
+  /** Draws the agent's marks (null: none), as AgentMarks.tsx draws them. */
+  setMarks(marks: SceneMarks | null): void {
+    this.marks = marks;
+    const key = JSON.stringify(marks);
+    if (key === this.marksKey) return;
+    this.marksKey = key;
+    this.clear(this.marksGroup);
+    this.noteAt = null;
+    if (!marks?.found.length) return;
+    for (const f of marks.found) this.drawEntity(this.marksGroup, f, AGENT, true);
+    const pts = this.pointsOf(marks.found[0]!);
+    if (marks.note && pts.length) this.noteAt = new Vector3(...[0, 1, 2].map((i) => pts.reduce((n, p) => n + p[i]!, 0) / pts.length) as [number, number, number]);
+  }
+
+  /** Draws the user's picks in the selection colour. */
+  setSelection(picks: readonly Picked[]): void {
+    this.picks = picks;
+    const key = picks.map(pickedKey).join("|");
+    if (key === this.selectionKey) return;
+    this.selectionKey = key;
+    this.clear(this.selectionGroup);
+    for (const p of picks) this.drawEntity(this.selectionGroup, p, SELECTED, false);
+  }
+
+  /** Where the note goes on the canvas (CSS pixels), or null when there is none or it is behind the camera. */
+  notePixel(): { x: number; y: number } | null {
+    if (!this.noteAt) return null;
+    const p = this.noteAt.clone().project(this.camera);
+    if (p.z < -1 || p.z > 1) return null;
+    return { x: ((p.x + 1) / 2) * this.width, y: ((1 - p.y) / 2) * this.height };
+  }
+
+  /** Draws `f` lit: the agent's mark (`rim`) in the first place of its body, as the app draws it, a pick in every place
+   *  the body is shown, since it names the same face or edge in each. */
+  private drawEntity(into: Group, f: SceneFound | Picked, color: string, rim: boolean): void {
+    const line = (pos: number[]) => {
+      if (rim) into.add(this.fatLine(pos, AGENT_RIM, 6, 8));
+      into.add(this.fatLine(pos, color, rim ? 3 : 4, 9));
+    };
+    if (f.kind === "sketch" || f.kind === "sketch_curve") {
+      const step = f.kind === "sketch" ? f.step : f.sketch;
+      const only = f.kind === "sketch_curve" ? f.id : null;
+      const pos: number[] = [];
+      for (const c of this.sketch(step)?.curves ?? []) {
+        if (only !== null && c.id !== only) continue;
+        for (let i = 0; i + 1 < c.points.length; i++) pos.push(...c.points[i]!, ...c.points[i + 1]!);
+      }
+      if (pos.length) line(pos);
+      return;
+    }
+    if (f.kind === "cplane") {
+      const q = this.pointsOf(f);
+      if (q.length === 4) line([q[0]!, q[1]!, q[1]!, q[2]!, q[2]!, q[3]!, q[3]!, q[0]!].flat());
+      return;
+    }
+    const first = this.firstPlace(f.body);
+    const places = rim ? (first ? [first] : []) : this.bodies.filter((x) => x.body.name === f.body && x.mesh.visible);
+    if (f.kind === "edge") {
+      const pos = places.flatMap((d) => this.pointsOf(f, d)).flat();
+      if (pos.length) line(pos);
+      return;
+    }
+    if (f.kind === "vertex") {
+      const pts = places.flatMap((d) => this.pointsOf(f, d));
+      if (!pts.length) return;
+      const g = new BufferGeometry();
+      g.setAttribute("position", new Float32BufferAttribute(pts.flat(), 3));
+      if (rim) {
+        const halo = new Points(g, new PointsMaterial({ color: AGENT_RIM, size: 15, sizeAttenuation: false, depthTest: false }));
+        halo.renderOrder = 10;
+        into.add(halo);
+      }
+      const dot = new Points(g, new PointsMaterial({ color, size: 11, sizeAttenuation: false, depthTest: false }));
+      dot.renderOrder = 11;
+      into.add(dot);
+      return;
+    }
+    for (const d of places) into.add(this.tint(d, f.kind === "face" ? [f.index] : d.faceRanges.map((_, k) => k), color));
+  }
+
+  /** The faces `faces` of a body in `color`. */
+  private tint(d: DrawnBody, faces: readonly number[], color: string): Mesh {
+    const parts = faces.flatMap((k) => (d.faceRanges[k] ? [d.indices.subarray(d.faceRanges[k]![0], d.faceRanges[k]![0] + d.faceRanges[k]![1])] : []));
+    const idx = new Uint32Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) idx.set(p, at), (at += p.length);
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(d.positions, 3));
+    g.setAttribute("normal", new BufferAttribute(d.normals, 3));
+    g.setIndex(new BufferAttribute(idx, 1));
+    // Pulled toward the eye as the app's FacesTint is, so it wins over the body's own faces.
+    const tint = new Mesh(g, new MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, side: DoubleSide }));
+    tint.renderOrder = 1;
+    return tint;
+  }
+
+  private fatLine(pos: number[], color: string, width: number, order: number): LineSegments2 {
+    const g = new LineSegmentsGeometry();
+    g.setPositions(pos);
+    const m = new LineMaterial({ color: new Color(color).getHex(), linewidth: width, depthTest: false, transparent: true });
+    m.resolution.set(this.width, this.height);
+    this.fatMaterials.add(m);
+    const l = new LineSegments2(g, m);
+    l.renderOrder = order;
+    return l;
+  }
+
+  private grid(data: ScenePayload): Object3D {
+    const b = data.bounds;
+    const span = b ? Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], 10) : 100;
+    const step = 10 ** Math.floor(Math.log10(span / 4));
+    const size = Math.ceil((span * 2) / step) * step;
+    const t = THEME[this.theme];
+    const grid = new GridHelper(size, Math.round(size / step), new Color(t.gridMajor), new Color(t.grid));
+    grid.rotation.x = Math.PI / 2;
+    if (b) grid.position.set(Math.round((b.min[0] + b.max[0]) / 2 / step) * step, Math.round((b.min[1] + b.max[1]) / 2 / step) * step, Math.min(0, b.min[2]));
+    (grid.material as Material).depthWrite = false;
+    grid.renderOrder = -1;
+    return grid;
+  }
+
+  private axes(data: ScenePayload): Object3D {
+    const b = data.bounds;
+    const l = b ? Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) * 0.15 : 15;
+    const g = new Group();
+    for (const [dir, color] of [[[l, 0, 0], "#dc3c3c"], [[0, l, 0], "#3caa3c"], [[0, 0, l], "#3c64e6"]] as const) {
+      const lg = new BufferGeometry();
+      lg.setAttribute("position", new Float32BufferAttribute([0, 0, 0, ...dir], 3));
+      g.add(new LineSegments(lg, new LineBasicMaterial({ color })));
+    }
+    return g;
+  }
+
+  /** What the user clicked at (CSS pixels on the canvas): a sketch curve, a corner, an edge, a face (in that order,
+   *  within a few pixels), or nothing. `wholeBody`: the body of what was hit. */
+  pick(x: number, y: number, wholeBody: boolean): Picked | null {
+    const ndc = new Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1);
+    const ray = new Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    const visible = this.bodies.filter((d) => d.mesh.visible);
+    const hit = ray.intersectObjects(visible.map((d) => d.mesh), false)[0];
+    const screen = (p: V3) => {
+      const v = new Vector3(...p).project(this.camera);
+      return { x: ((v.x + 1) / 2) * this.width, y: ((1 - v.y) / 2) * this.height, depth: new Vector3(...p).sub(ray.ray.origin).dot(ray.ray.direction) };
+    };
+    // How far behind the face a curve, corner or edge may be and still count as seen: a little of the model's size.
+    const slack = this.data?.bounds ? Math.hypot(...[0, 1, 2].map((i) => this.data!.bounds!.max[i]! - this.data!.bounds!.min[i]!)) * 0.004 + 1e-3 : 0.5;
+    const seen = (depth: number) => !hit || depth <= hit.distance + slack;
+    if (!wholeBody) {
+      // Sketch curves first, where no face hides them; the open sketch's are drawn over the model.
+      const curves: Near[] = [];
+      for (const k of this.data?.sketches ?? [])
+        for (const c of k.curves)
+          for (let i = 0; i + 1 < c.points.length; i++) {
+            const { d, depth } = nearestOn(screen(c.points[i]!), screen(c.points[i + 1]!), x, y);
+            if (d < 6 && (k.open || seen(depth))) curves.push({ d, depth: k.open ? -Infinity : depth, p: { kind: "sketch_curve", sketch: k.step, id: c.id, label: `sketch ${k.step} · ${c.id}` } });
+          }
+      if (curves.length) return nearest(curves, slack);
+      // The nearest corner, then the nearest edge, of the shown bodies, where no face hides them.
+      const corners: Near[] = [];
+      for (const d of visible)
+        for (const [index, v] of d.body.vertices.entries()) {
+          const s = screen(v.point);
+          const dist = Math.hypot(s.x - x, s.y - y);
+          if (dist < 7 && seen(s.depth)) corners.push({ d: dist, depth: s.depth, p: { kind: "vertex", body: d.body.name, index, label: v.label, ref: v.ref } });
+        }
+      if (corners.length) return nearest(corners, slack);
+      const edges: Near[] = [];
+      for (const d of visible)
+        d.edgeRanges.forEach(([start, count], index) => {
+          for (let i = start; i + 1 < start + count; i += 2) {
+            const a = screen([d.lines[3 * i]!, d.lines[3 * i + 1]!, d.lines[3 * i + 2]!]), b = screen([d.lines[3 * i + 3]!, d.lines[3 * i + 4]!, d.lines[3 * i + 5]!]);
+            const { d: dist, depth } = nearestOn(a, b, x, y);
+            if (dist < 5 && seen(depth)) edges.push({ d: dist, depth, p: { kind: "edge", body: d.body.name, index, label: d.body.edges[index]?.label ?? `${d.body.name} · edge ${index + 1}`, ref: d.body.edges[index]?.ref ?? null } });
+          }
+        });
+      if (edges.length) return nearest(edges, slack);
+    }
+    if (!hit) return null;
+    const d = visible.find((v) => v.mesh === hit.object);
+    if (!d) return null;
+    if (wholeBody || d.body.mesh) return { kind: "body", body: d.body.name, label: d.body.name };
+    const tri = (hit.faceIndex ?? 0) * 3;
+    const index = d.faceRanges.findIndex(([start, count]) => tri >= start && tri < start + count);
+    if (index < 0) return { kind: "body", body: d.body.name, label: d.body.name };
+    return { kind: "face", body: d.body.name, index, label: d.body.faces[index]?.label ?? `${d.body.name} · face ${index + 1}`, ref: d.body.faces[index]?.ref ?? null };
+  }
+
+  render(): void {
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private clear(g: Group): void {
+    for (const o of [...g.children]) {
+      g.remove(o);
+      o.traverse((c) => {
+        const m = c as Partial<Mesh>;
+        m.geometry?.dispose();
+        for (const mat of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) {
+          if (mat instanceof LineMaterial) this.fatMaterials.delete(mat);
+          mat.dispose();
+        }
+      });
+    }
+  }
+}
+
+/** A body in one place: the step that made it, which a rename leaves alone, and which place of its component it stands in. */
+const placeKey = (b: SceneBody): string => `${b.maker}#${b.placement ?? 0}`;
+
+function bodyMaterial(color: string, opacity: number): MeshStandardMaterial {
+  const see = opacity < 1;
+  return new MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.06, transparent: see, opacity: see ? Math.max(0.08, opacity) : 1, depthWrite: !see, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+}
+
+/** What lies within a click's reach: how far from it in pixels, its depth, and the pick it makes. */
+interface Near {
+  readonly d: number;
+  readonly depth: number;
+  readonly p: Picked;
+}
+
+/** The pick of `found` (not empty) nearest the click. Where several show at one place (within a pixel), as a plate's front
+ *  and back edges do seen from the front, the one before the others: beside the outline no face hides the ones behind. */
+function nearest(found: readonly Near[], slack: number): Picked {
+  const least = Math.min(...found.map((f) => f.d));
+  const there = found.filter((f) => f.d <= least + 1);
+  const front = Math.min(...there.map((f) => f.depth));
+  return there.filter((f) => f.depth <= front + slack).reduce((a, b) => (b.d < a.d ? b : a)).p;
+}
+
+/** The point of the segment a–b nearest (x, y) on the canvas: how far in pixels, and its depth. */
+function nearestOn(a: { x: number; y: number; depth: number }, b: { x: number; y: number; depth: number }, x: number, y: number): { d: number; depth: number } {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const l = dx * dx + dy * dy;
+  const t = l > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l)) : 0;
+  return { d: Math.hypot(a.x + t * dx - x, a.y + t * dy - y), depth: a.depth + t * (b.depth - a.depth) };
+}

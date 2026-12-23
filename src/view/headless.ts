@@ -1,20 +1,22 @@
 // Views without a browser (docs/plans/2026-12-18-agent-views.md, V4): what `screenshot` and `view` answer through in
 // `nuocad-mcp` and wherever a runtime runs with no tab, and the `view.*` reads of a calls file (tests/sessions/).
 // Pictures come from the software renderer (render.ts); cameras, picks and labels from the same view core the tab
-// answers through, so a label, a pick or a fit lands where it would in the tab. No one is looking: there is no user's
-// view to draw, move or light, and no selection.
+// answers through, so a label, a pick or a fit lands where it would in the tab. No app is open: there is no user's view to
+// draw or move, and no selection; what an agent lights shows in the live 3D view alone (V11).
 
 import { moveRequest, pickRequest, renderRequest, renderResult, VIEW_NAMES, ViewRefused, type HighlightAnswer, type MoveAnswer, type MoveRequest, type PickAnswer, type PickRequest, type RenderAnswer, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../mcp/view.js";
 import type { ToolResult } from "../mcp/tool.js";
 import { encodePng } from "../project/png.js";
 import type { Snapshot } from "../runtime/protocol.js";
-import { labelAnswer, noPicture, pickPixels, pickRays } from "./answers.js";
+import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays } from "./answers.js";
 import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "./cameras.js";
 import { writeLabel, type Box } from "./font.js";
 import { DEFAULT_CAMERA } from "./orbit.js";
 import { screenFor } from "./project.js";
 import { renderScene } from "./render.js";
 import { sceneBounds, sceneOfSnapshot, type Bounds, type ViewScene } from "./scene.js";
+import { sceneAnswer, type MarksState } from "./scenePayload.js";
+import type { SceneAnswer } from "../mcp/app/scene.js";
 
 /** The refusal of what needs someone looking at the app. */
 function noUser(what: string, recovery: string): ViewRefused {
@@ -22,11 +24,14 @@ function noUser(what: string, recovery: string): ViewRefused {
 }
 
 /** The views of one design with no one looking: a camera per session, each answer drawn from the snapshot given (the
- *  runtime's, every mesh in it). Synchronous, so a recording checks its view reads where they stand. */
+ *  runtime's, every mesh in it). Synchronous, so a recording checks its view reads where they stand. What the agent
+ *  lights shows in the live 3D view alone (step V11: show_design), which reads it through scene(). */
 export class HeadlessView {
   // A session's camera starts at Home fitted to the design as it was when the session first looked.
   private bounds: Bounds | null = null;
   private readonly cameras = new AgentCameras(() => turned(DEFAULT_CAMERA, "home", 960 / 600, this.bounds));
+  /** What the agent lit, kept as refs so the marks follow the design as it changes (src/ui/agent/marks.ts). */
+  private marks: MarksState | null = null;
 
   private scene(snapshot: Snapshot): ViewScene {
     const s = sceneOfSnapshot(snapshot);
@@ -82,10 +87,35 @@ export class HeadlessView {
     const hits = pickPixels(r.pixels, screenFor(shot.camera, shot.width, shot.height), s, this.bounds);
     return { frame: "model", hits, width: shot.width, height: shot.height, camera: viewCamera(shot.camera) };
   }
+
+  /** Lights entities in the live 3D view, as the tab's endpoint lights them in the app (null `refs`: clears them). */
+  highlight(snapshot: Snapshot, refs: readonly unknown[] | null, note: string | null): HighlightAnswer {
+    if (refs === null) {
+      this.marks = null;
+      return { lit: 0, missing: [], shownIn: SHOWN_IN };
+    }
+    const { kept, lit, missing } = lightRefs(refs, this.scene(snapshot));
+    this.marks = { refs: kept, note };
+    return { lit, missing, shownIn: SHOWN_IN };
+  }
+
+  /** The scene the live 3D view draws, the marks, and whether the design has changes no file holds. */
+  sceneAnswer(snapshot: Snapshot, since: string | null, unsaved?: boolean): SceneAnswer {
+    return sceneAnswer(this.scene(snapshot), this.marks, since, "headless", unsaved);
+  }
+}
+
+/** Where a headless highlight shows: no app is open on the design. */
+const SHOWN_IN = "in the live 3D view show_design draws, where the client shows MCP Apps; no NuoCAD app is open on this design";
+
+export interface HeadlessViewOptions {
+  /** Whether the design has changes no file holds, for the live 3D view and show_design's reply to say so. Absent: they
+   *  say nothing of it. */
+  readonly unsaved?: () => boolean;
 }
 
 /** A view endpoint over the design `design` gives (the runtime's snapshot, every mesh in it). */
-export function headlessViewEndpoint(design: () => Promise<Snapshot>): ViewEndpoint {
+export function headlessViewEndpoint(design: () => Promise<Snapshot>, { unsaved }: HeadlessViewOptions = {}): ViewEndpoint {
   const view = new HeadlessView();
   return {
     render: async (r) => view.render(await design(), r),
@@ -93,13 +123,13 @@ export function headlessViewEndpoint(design: () => Promise<Snapshot>): ViewEndpo
     selection: async (): Promise<SelectionAnswer> => ({ count: 0, items: [], dialog: null }),
     move: async (r) => view.move(await design(), r),
     pick: async (r) => view.pick(await design(), r),
-    highlight: async (): Promise<HighlightAnswer> => {
-      throw noUser("there is no one to light entities for", "take a screenshot with labels to see where they are");
-    },
+    highlight: async (refs, note): Promise<HighlightAnswer> => view.highlight(await design(), refs, note),
+    scene: async (since) => view.sceneAnswer(await design(), since, unsaved?.()),
+    ...(unsaved ? { unsaved } : {}),
   };
 }
 
-/** The view commands a calls file may read (view.highlight lights nothing without a user, selection.get has none). */
+/** The view commands a calls file may read (not view.highlight, whose marks show in the live 3D view alone, nor selection.get: there is no user). */
 export const VIEW_READS = ["view.render", "view.state", "view.apply", "view.fit", "view.home", "view.pick"] as const;
 
 /** A `view.*` read of a calls file, answered as the `view` tool answers an agent: its reply's structured value, or the

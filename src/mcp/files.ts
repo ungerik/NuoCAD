@@ -35,9 +35,14 @@ export interface FileHandlersOptions {
    *  voice notes and assets, a save keeps). Null for a design not saved yet. */
   readonly file?: string | null;
   readonly project?: Project | null;
-  /** Called whenever file.save or doc.open changes the design's current file path. */
-  readonly onFile?: (file: string | null) => void;
+  /** Called whenever file.save wrote the design to a file or doc.open opened one: the design's file from then on, and the
+   *  revision it holds. */
+  readonly onFile?: (file: string | null, revision: number) => void;
 }
+
+/** Server instructions that go with these handlers: nothing else keeps an agent's work. */
+export const FILE_INSTRUCTIONS =
+  "Nothing is saved by itself: the design is in this server's memory, and changes no file holds are gone when the session ends or the server restarts. Save each finished piece of work with the file tool (file.save; give a path when the design has no file yet) and tell the user which file holds it. Until then, tell them it is not saved.";
 
 /** The file handlers, sharing one notion of the design's current file: a save to a new path or an open moves it. */
 /** Whether `rel`, a path.relative from the root, names something below the root: not the root itself, not a step out of
@@ -277,7 +282,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       }
     }
     current = { file: target, project: saved };
-    options.onFile?.(target);
+    options.onFile?.(target, r.revision);
     return { structured: { path: path.relative(root, target), bytes: bytes.length, revision: r.revision, ...(rows.length ? { also_exported: rows } : {}), ...(warnings.length ? { warnings } : {}) }, revision: r.revision };
   };
 
@@ -347,9 +352,9 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     if (r.kind !== "opened") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "unknown", context: {} } };
     if (!r.ok) return { structured: null, error: r.error };
     current = { file: target, project: read.zip ? read.project : null };
-    options.onFile?.(target);
-    opened++;
     const revision = r.snapshot.state.revision;
+    options.onFile?.(target, revision);
+    opened++;
     return { structured: { path: path.relative(root, target), revision, warnings: [...r.warnings] }, revision };
   };
 

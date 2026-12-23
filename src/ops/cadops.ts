@@ -55,7 +55,8 @@ import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, 
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
-import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, roleParts, uniqueBodyName } from "./bodyMotion.js";
+import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, uniqueBodyName } from "./bodyMotion.js";
+import { POSITIONAL_ROLE, roleParts } from "./roles.js";
 import { extentOf, isPlaneCommand, parsePlaneAxis, parsePlanePoint, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchPointAt, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
@@ -358,6 +359,8 @@ export interface State {
 export interface DisplayBody {
   readonly name: string;
   readonly step: string;
+  /** The step that made it: which body it is, whatever it is called (ReplayState.bodies). */
+  readonly maker: string;
   readonly body: Body;
   readonly topology?: Topology;
   /** Owning component id; absent for root. */
@@ -1190,6 +1193,27 @@ export function replaySteps(ops: PilotCadOps): readonly StepResult[] {
   return replayStepsOf(ops);
 }
 let replayStepsOf: (ops: PilotCadOps) => readonly StepResult[];
+
+/** For the runtime, which tells a view which body the entities of an older reference are on now (src/view/names.ts): per
+ *  step on the path that built bodies, the step that made its body, or null when it changed several; and per step that made
+ *  a body, the name of the body now that is it or took it in. */
+export function builtBodies(ops: PilotCadOps): { readonly makers: ReadonlyMap<string, string | null>; readonly live: ReadonlyMap<string, string> } {
+  const state = replayStateOf(ops);
+  const makers = new Map([...state.parts].map(([step, parts]) => [step, parts.length === 1 ? parts[0]!.maker : null] as const));
+  const live = new Map([...state.bodies].map(([name, b]) => [b.maker, name]));
+  for (const maker of state.consumedBy.keys()) {
+    let at: string | undefined = maker;
+    for (const seen = new Set<string>(); at !== undefined && !live.has(at) && !seen.has(at); ) {
+      seen.add(at);
+      const by = state.consumedBy.get(at);
+      at = by === undefined ? undefined : state.makerOf.get(by);
+    }
+    const body = at === undefined ? undefined : live.get(at);
+    if (body !== undefined) live.set(maker, body);
+  }
+  return { makers, live };
+}
+let replayStateOf: (ops: PilotCadOps) => ReplayState;
 
 /** The commands whose dialog's preview builds the step OK lands (upstream T-4536 evaluates a window's Join ahead; NuoCAD's
  *  preview already runs it): Extrude, the one upstream window with an Operation that NuoCAD has, and Emboss. */
@@ -5634,6 +5658,7 @@ export class PilotCadOps implements CadOps {
 
   static {
     replayStepsOf = (ops) => ops.state.steps;
+    replayStateOf = (ops) => ops.state;
   }
 
   getState(): State {
@@ -9636,11 +9661,6 @@ function positionalRoles(id: string, path: string, producer: { readonly command:
   return badParams(id, path, `a ${what} of an extrude step, by its role: step ${step} (${producer.command}) numbers its ${what}s by position, which moves when it is amended; name the extrude's ${what} instead (it reads the body as it stands)`, step);
 }
 
-/** A role that holds a position number (`face:<k>`: a face whose history the kernel did not report; `edge:<k>`: an edge
- *  between other than two faces), alone or inside another role, with any `#n` after it: the number moves when an earlier
- *  step is amended, so a reference to it is refused. */
-const POSITIONAL_ROLE = /(^|[:|(])(face|edge|vertex):\d+(?=$|[|)#])/;
-
 /** A face, edge or corner named after a position number (POSITIONAL_ROLE). */
 function numberedRole(id: string, path: string, role: string, kind: string, step: string): ErrorBase | null {
   if (!POSITIONAL_ROLE.test(role)) return null;
@@ -10967,7 +10987,7 @@ function displayBodiesOf(state: ReplayState): DisplayBody[] {
     const s = steps.get(b.step);
     const topology = s?.bodies?.find((x) => x.name === name)?.topology ?? s?.topology;
     const looks = state.looks.get(name);
-    return { name, step: b.step, body: b.body, ...(topology ? { topology: structuredClone(topology) } : {}), ...(b.component !== ROOT_COMPONENT ? { component: b.component } : {}), ...(looks ? { looks: { body: looks.body, faces: [...looks.faces].sort((x, y) => x[0] - y[0]) } } : {}) };
+    return { name, step: b.step, maker: b.maker, body: b.body, ...(topology ? { topology: structuredClone(topology) } : {}), ...(b.component !== ROOT_COMPONENT ? { component: b.component } : {}), ...(looks ? { looks: { body: looks.body, faces: [...looks.faces].sort((x, y) => x[0] - y[0]) } } : {}) };
   });
 }
 

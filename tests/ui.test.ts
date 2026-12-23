@@ -894,7 +894,7 @@ describe("app state and sketch tools", () => {
     expect(useStore.getState().busy).toBe(false);
     expect(rt.ops.getState().revision).toBe(2);
     const mesh = { purpose: "display" as const, positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };
-    const snap = { ...useStore.getState().snapshot!, bodies: [{ name: "B", step: "x", meshId: "m2", faces: [], edges: [] }, { name: "C", step: "y", meshId: "m3", faces: [], edges: [] }], meshes: { m3: mesh } };
+    const snap = { ...useStore.getState().snapshot!, bodies: [{ name: "B", step: "x", maker: "x", meshId: "m2", faces: [], edges: [] }, { name: "C", step: "y", maker: "y", meshId: "m3", faces: [], edges: [] }], meshes: { m3: mesh } };
     expect([...mergeMeshes(new Map([["m1", mesh], ["m2", mesh]]), snap).keys()]).toEqual(["m2", "m3"]);
   });
 

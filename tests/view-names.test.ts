@@ -1,0 +1,274 @@
+// A reference an agent or the user holds, looked up in the design after its body changed (src/view/names.ts): a face is
+// named by the last step that changed its body, so the view follows it by its name in full through a chamfer, a fillet, a
+// cut, a join, an undo and a rename. What it finds is checked by place: the same plane at the same height, and never a
+// neighbour, a copy's face or another body's.
+
+import { describe, expect, it } from "vitest";
+import { resolveInScene } from "../src/mcp/app/scene.js";
+import { toolContext } from "../src/mcp/context.js";
+import type { OpCall, Snapshot } from "../src/runtime/protocol.js";
+import { CadRuntime } from "../src/runtime/runtime.js";
+import { lightRefs } from "../src/view/answers.js";
+import { fullName } from "../src/view/names.js";
+import { resolveRef, type Found } from "../src/view/refs.js";
+import { sceneOfSnapshot } from "../src/view/scene.js";
+import { scenePayload } from "../src/view/scenePayload.js";
+import { kernel, solver } from "./support.js";
+
+type Ref = { step: string; role?: string; index?: number };
+
+/** A plate 40 × 30 × 12 and what the tests do to it. */
+async function plate() {
+  const runtime = new CadRuntime(kernel, solver);
+  runtime.handle({ kind: "new" });
+  const ctx = toolContext(runtime);
+  const change = async (f: () => ReturnType<typeof ctx.execute>): Promise<string> => {
+    await ctx.state(); // the revision the change is decided on
+    const r = await f();
+    if (!r.ok) throw new Error(r.error.what);
+    return r.value.feature ?? "";
+  };
+  const run = (id: string, params: Record<string, unknown>) => change(() => ctx.execute(id, params, ctx.meta(id)));
+  const mutate = (call: OpCall) => change(() => ctx.mutate(call, ctx.meta(call.op)));
+  const box = async (p0: number[], p1: number[], extrude: Record<string, unknown>) => {
+    await run("sketch.create", { plane: "XY" });
+    await run("sketch.rectangle.two_point", { p0, p1 });
+    await run("sketch.finish", {});
+    return run("solid.extrude", extrude);
+  };
+  const step = await box([0, 0], [40, 30], { distance: 12, name: "Plate" });
+  const snap = async (): Promise<Snapshot> => {
+    // As a client of its own each time, so every mesh is sent.
+    const s = runtime.handle({ kind: "snapshot" }, runtime.connect());
+    if (s.kind !== "snapshot") throw new Error("no snapshot");
+    return s.snapshot;
+  };
+  /** What `ref` finds in the app's view and in the chat's, which must agree. */
+  const find = async (ref: Ref): Promise<Found[]> => {
+    const s = sceneOfSnapshot(await snap());
+    const found = resolveRef(ref, s);
+    expect(resolveInScene(ref, scenePayload(s))).toEqual(found);
+    return found;
+  };
+  /** The body and centre of the one face `ref` finds, as [body, x, y, z] in whole tenths of mm; null when it finds none. */
+  const face = async (ref: Ref) => {
+    const [f, ...more] = await find(ref);
+    expect(more).toEqual([]);
+    if (!f) return null;
+    if (f.kind !== "face") throw new Error(`a ${f.kind}`);
+    const s = await snap(), b = s.bodies.find((x) => x.name === f.body)!;
+    return [f.body, ...s.meshes[b.meshId]!.faces[f.index]!.center.map((x) => Math.round(x * 10) / 10)];
+  };
+  return { step, run, mutate, box, snap, find, face };
+}
+
+describe("a face an older reference names", () => {
+  it("is found after a chamfer, a join, a fillet and a cut of its body, and after each is undone", async () => {
+    const d = await plate();
+    const top = { step: d.step, role: "top" };
+    expect(await d.face(top)).toEqual(["Plate", 20, 15, 12]);
+    await d.run("solid.chamfer", { edges: [{ step: d.step, role: "bottom|side:l1" }], distance: 2 });
+    expect(await d.face(top)).toEqual(["Plate", 20, 15, 12]);
+    // Held after the chamfer: named by it, and then by the join with the extrude's step in front.
+    const chamfered = (await d.snap()).bodies[0]!.faces.find((f) => f.ref?.role === "top")!.ref as Ref;
+    expect(chamfered.step).not.toBe(d.step);
+    await d.box([10, 10], [20, 20], { distance: 25, operation: "join" });
+    const joined = (await d.snap()).bodies[0]!.faces.find((f) => f.ref?.role === `${d.step}:top`)!.ref as Ref;
+    const after = await d.face(top);
+    expect(after?.[3]).toBe(12);
+    expect(await d.face(chamfered)).toEqual(after);
+    await d.run("solid.fillet", { edges: [{ step: d.step, role: "side:l3|top" }], radius: 1 });
+    await d.box([30, 5], [35, 10], { distance: 30, operation: "cut" });
+    for (const ref of [top, chamfered, joined]) expect((await d.face(ref))?.[3]).toBe(12);
+    // The extrudes' sketches stay: an undo takes the last change back, until only the plate is left.
+    for (let i = 0; (await d.snap()).bodies[0]!.step !== d.step && i < 20; i++) {
+      await d.mutate({ op: "undo" });
+      for (const ref of [top, chamfered, joined]) expect((await d.face(ref))?.[3]).toBe(12);
+    }
+    expect(await d.face(joined)).toEqual(["Plate", 20, 15, 12]);
+  });
+
+  it("is found for each face of the body, and none is taken for another", async () => {
+    const d = await plate();
+    const before = (await d.snap()).bodies[0]!.faces.map((f) => f.ref as Ref);
+    const at = await Promise.all(before.map((r) => d.face(r)));
+    await d.box([10, 10], [20, 20], { distance: 25, operation: "join" });
+    const after = await Promise.all(before.map((r) => d.face(r)));
+    // The boss stands on the plate from its bottom up: the sides are where they were, top and bottom at their height.
+    before.forEach((r, i) => expect([r.role, after[i]?.[0], after[i]?.[3]]).toEqual([r.role, "Plate", at[i]![3]]));
+    expect(new Set(after.map((x) => JSON.stringify(x))).size).toBe(before.length);
+  });
+
+  it("is found on the body that took its own in, and again when that is undone", async () => {
+    const d = await plate();
+    const pin = await d.box([60, 10], [70, 20], { distance: 30, name: "Pin" });
+    const top = { step: pin, role: "top" };
+    expect(await d.face(top)).toEqual(["Pin", 65, 15, 30]);
+    const bridge = await d.box([30, 12], [62, 18], { distance: 5, operation: "join" });
+    expect((await d.snap()).bodies.map((b) => b.name)).toEqual(["Plate"]);
+    expect(await d.face(top)).toEqual(["Plate", 65, 15, 30]);
+    await d.mutate({ op: "retract", stepId: bridge });
+    expect(await d.face(top)).toEqual(["Pin", 65, 15, 30]);
+  });
+
+  it("stays on its own body: not on a copy, and not on another body with a face of the same name", async () => {
+    const d = await plate();
+    const other = await d.box([60, 0], [80, 20], { distance: 12, name: "Other" });
+    await d.run("solid.move", { bodies: ["Plate"], translate: [0, 100, 0], copy: true });
+    await d.run("solid.chamfer", { edges: [{ step: d.step, role: "bottom|side:l1" }], distance: 2 });
+    expect((await d.snap()).bodies).toHaveLength(3);
+    expect(await d.face({ step: d.step, role: "top" })).toEqual(["Plate", 20, 15, 12]);
+    expect(await d.face({ step: other, role: "top" })).toEqual(["Other", 70, 10, 12]);
+    // Its body gone, it names nothing, whatever else has a top.
+    await d.mutate({ op: "retract", stepId: other });
+    expect(await d.face({ step: other, role: "top" })).toBeNull();
+  });
+
+  it("is found after its body was renamed and changed", async () => {
+    const d = await plate();
+    await d.mutate({ op: "amend", stepId: d.step, params: { name: "Base" } });
+    await d.run("solid.chamfer", { edges: [{ step: d.step, role: "bottom|side:l1" }], distance: 2 });
+    expect(await d.face({ step: d.step, role: "top" })).toEqual(["Base", 20, 15, 12]);
+  });
+
+  it("finds nothing once a later step cut it away", async () => {
+    const d = await plate();
+    // Everything above 8 mm goes, and the plate's top with it.
+    await d.run("sketch.create", { plane: { origin: [0, 0, 8], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } });
+    await d.run("sketch.rectangle.two_point", { p0: [-5, -5], p1: [45, 35] });
+    await d.run("sketch.finish", {});
+    await d.run("solid.extrude", { distance: 20, operation: "cut" });
+    expect(await d.face({ step: d.step, role: "top" })).toBeNull();
+    expect((await d.face({ step: d.step, role: "bottom" }))?.[3]).toBe(0);
+  });
+
+  it("is every piece a slot left of it, and a piece is found as itself", async () => {
+    const d = await plate();
+    const side = { step: d.step, role: "side:l1" }, top = { step: d.step, role: "top" };
+    // A slot right across the top: two pieces of it, and of the side it runs out of.
+    await d.run("sketch.create", { plane: { origin: [0, 0, 6], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } });
+    await d.run("sketch.rectangle.two_point", { p0: [15, -5], p1: [20, 35] });
+    await d.run("sketch.finish", {});
+    await d.run("solid.extrude", { distance: 20, operation: "cut" });
+    expect(await d.find(top)).toHaveLength(2);
+    expect(await d.find(side)).toHaveLength(1);
+    const pieces = (await d.snap()).bodies[0]!.faces.filter((f) => /:top(#2)?$/.test(f.ref?.role ?? "")).map((f) => f.ref as Ref);
+    expect(pieces.map((p) => p.role!.replace(`${d.step}:`, "")).sort()).toEqual(["top", "top#2"]);
+    const at = await Promise.all(pieces.map((p) => d.face(p)));
+    expect(at.map((x) => x![1]).sort()).toEqual([30, 7.5].sort());
+    // A change elsewhere names both anew: each is still the piece it was, not the other.
+    await d.run("solid.chamfer", { edges: [{ step: d.step, role: "bottom|side:l1" }], distance: 1 });
+    expect((await d.snap()).bodies[0]!.faces.some((f) => f.ref?.step === pieces[0]!.step)).toBe(false);
+    expect(await Promise.all(pieces.map((p) => d.face(p)))).toEqual(at);
+    expect(await d.find(top)).toHaveLength(2);
+  });
+
+  it("is still found when the other piece of its name is cut away", async () => {
+    const d = await plate();
+    const cutAbove6 = async (p0: number[], p1: number[]) => {
+      await d.run("sketch.create", { plane: { origin: [0, 0, 6], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } });
+      await d.run("sketch.rectangle.two_point", { p0, p1 });
+      await d.run("sketch.finish", {});
+      await d.run("solid.extrude", { distance: 20, operation: "cut" });
+    };
+    await cutAbove6([15, -5], [20, 35]);
+    const second = (await d.snap()).bodies[0]!.faces.find((f) => f.ref?.role === `${d.step}:top#2`)!.ref as Ref;
+    const at = await d.face(second);
+    expect(at).not.toBeNull();
+    // The first piece goes, whichever side it is on, and the second keeps its number though nothing shares its name now.
+    await cutAbove6(at![1] === 30 ? [-5, -5] : [19, -5], at![1] === 30 ? [16, 35] : [45, 35]);
+    expect(await d.face(second)).toEqual(at);
+  });
+
+  it("finds an edge and a corner the same way", async () => {
+    const d = await plate();
+    const s = await d.snap();
+    const edge = { step: d.step, role: "side:l3|top" };
+    const corner = s.bodies[0]!.vertices!.find((v) => v.point[0] === 40 && v.point[1] === 30 && v.point[2] === 12)!.ref as Ref;
+    await d.box([10, 10], [20, 20], { distance: 25, operation: "join" });
+    expect(await d.find(edge)).toMatchObject([{ kind: "edge", body: "Plate" }]);
+    const [v] = await d.find(corner);
+    const now = await d.snap();
+    expect(v?.kind === "vertex" && now.bodies[0]!.vertices![v.index]!.point.map((x) => Math.round(x))).toEqual([40, 30, 12]);
+  });
+});
+
+describe("what is lit by its name", () => {
+  /** What view.highlight of `refs` lights now, and what the marks it keeps name whenever it is asked. */
+  async function light(d: Awaited<ReturnType<typeof plate>>, refs: unknown[]) {
+    const { kept } = lightRefs(refs, sceneOfSnapshot(await d.snap()));
+    return async () => {
+      const s = sceneOfSnapshot(await d.snap());
+      return kept.flatMap((r) => resolveRef(r, s));
+    };
+  }
+  const name = (d: Awaited<ReturnType<typeof plate>>, step: string, to: string) => d.mutate({ op: "amend", stepId: step, params: { name: to } });
+
+  it("stays lit when the body is renamed, changed and named back", async () => {
+    const d = await plate();
+    for (const ref of ["Plate", { body: "Plate" }]) {
+      const lit = await light(d, [ref]);
+      expect(await lit()).toEqual([{ kind: "body", body: "Plate" }]);
+      await name(d, d.step, "Base");
+      expect(await lit()).toEqual([{ kind: "body", body: "Base" }]);
+      await d.run("solid.chamfer", { edges: [{ step: d.step, role: "bottom|side:l1" }], distance: 2 });
+      expect(await lit()).toEqual([{ kind: "body", body: "Base" }]);
+      await d.mutate({ op: "undo" });
+      await d.mutate({ op: "undo" });
+      expect(await lit()).toEqual([{ kind: "body", body: "Plate" }]);
+    }
+  });
+
+  it("does not move to another body that takes the name", async () => {
+    const d = await plate();
+    const lit = await light(d, ["Plate"]);
+    await name(d, d.step, "Base");
+    const other = await d.box([60, 0], [80, 20], { distance: 12, name: "Plate" });
+    expect(await lit()).toEqual([{ kind: "body", body: "Base" }]);
+    // Changed by one step together, neither is taken for the other.
+    await d.run("solid.move", { bodies: ["Plate", "Base"], translate: [0, 0, 5] });
+    expect(await lit()).toEqual([{ kind: "body", body: "Base" }]);
+    expect(await (await light(d, ["Plate"]))()).toEqual([{ kind: "body", body: "Plate" }]);
+    expect(other).not.toBe(d.step);
+  });
+
+  it("goes dark with its body, not on to the one that took it in, and is lit again when that is undone", async () => {
+    const d = await plate();
+    await d.box([60, 10], [70, 20], { distance: 30, name: "Pin" });
+    const lit = await light(d, ["Pin"]);
+    const bridge = await d.box([30, 12], [62, 18], { distance: 5, operation: "join" });
+    expect(await lit()).toEqual([]);
+    await d.mutate({ op: "retract", stepId: bridge });
+    expect(await lit()).toEqual([{ kind: "body", body: "Pin" }]);
+  });
+
+  it("stays lit when a construction plane is renamed", async () => {
+    const d = await plate();
+    const plane = await d.run("construct.plane.offset", { base: "XY", offset: 40, name: "Lid" });
+    for (const ref of ["Lid", { plane: "Lid" }]) {
+      const lit = await light(d, [ref]);
+      await name(d, plane, "Cover");
+      expect(await lit()).toEqual([{ kind: "cplane", step: plane }]);
+      await d.mutate({ op: "undo" });
+    }
+  });
+});
+
+describe("fullName", () => {
+  const built = { a: { maker: "a", body: "Plate" }, f: { maker: "a", body: "Plate" }, b: { maker: "b", body: "Plate" }, k: {}, gone: { maker: "gone" } };
+  const name = (step: string, role?: string) => fullName({ step, role }, built);
+
+  it("puts the maker in front of each part that names no step", () => {
+    expect(name("a", "top")).toEqual({ name: "a:top", body: "Plate" });
+    expect(name("f", "top")).toEqual(name("a", "top"));
+    expect(name("b", "a:top")).toEqual(name("a", "top"));
+    expect(name("f", "side:l1|top")).toEqual({ name: "a:side:l1|a:top", body: "Plate" });
+    // A round's name holds the edge it replaced, whose bar parts no names.
+    expect(name("f", "f:blend(side:l1|top)|top")).toEqual({ name: "a:top|f:blend(side:l1|top)", body: "Plate" });
+  });
+
+  it("is none for a place in a list, a step that is not known and a body that is gone", () => {
+    for (const [step, role] of [["a", "face:3"], ["f", "f:blend(side:l1|top#2)"], ["a", undefined], ["x", "top"], ["k", "top"], ["gone", "top"]] as const) expect(name(step, role), `${step} ${role}`).toBeNull();
+    expect(name("k", "a:top")).toEqual(name("a", "top"));
+  });
+});

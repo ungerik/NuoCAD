@@ -9,6 +9,7 @@
 import { builtinModules } from "node:module";
 import { defineConfig } from "vite";
 import { versionFile } from "./scripts/lib/viteVersion.js";
+import { mcpAppViewer } from "./scripts/lib/mcpAppViewer.js";
 
 const external = ["electron", ...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
 
@@ -16,7 +17,8 @@ export default defineConfig(({ mode }) => {
   const preload = mode === "preload";
   return {
     publicDir: false,
-    plugins: [versionFile()],
+    // The main process's agent server serves the live 3D view's HTML (src/bridge/relay.ts).
+    plugins: preload ? [versionFile()] : [versionFile(), mcpAppViewer()],
     build: {
       outDir: "dist/electron",
       // The main build runs first and empties the folder; the preload's then lands beside it.

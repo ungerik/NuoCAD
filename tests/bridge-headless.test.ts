@@ -43,6 +43,19 @@ describe("a session before any tab links", () => {
     expect(text(await c.callTool({ name: "get_state", arguments: {} }))).not.toContain("moved to");
   });
 
+  it("tells the agent, not the live 3D view's polls, where it works and that it moved", async () => {
+    const { url, token } = await bridge();
+    const c = await agent(url);
+    const words = (r: unknown) => (r as { content: { text?: string }[] }).content.map((x) => x.text).join("\n");
+    const poll = () => c.callTool({ name: "design_scene", arguments: {} });
+    expect(words(await poll())).not.toContain("No NuoCAD tab is linked");
+    expect(words(await c.callTool({ name: "get_state", arguments: {} }))).toContain("No NuoCAD tab is linked");
+
+    await tab(url, token, toolContext(await cad())).reach("linked");
+    expect(words(await poll())).not.toContain("This session moved");
+    expect(words(await c.callTool({ name: "get_state", arguments: {} }))).toContain("This session moved to the NuoCAD tab");
+  });
+
   it("stays headless once it changed the design there, and says so when a tab links", async () => {
     const { url, token } = await bridge();
     const c = await agent(url);

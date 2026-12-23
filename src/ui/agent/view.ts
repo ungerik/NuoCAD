@@ -11,10 +11,11 @@ import { useCompute } from "../compute.js";
 import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "../../view/cameras.js";
 import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays } from "../../view/answers.js";
 import { screenFor } from "../../view/project.js";
-import { setAgentMarks } from "./marks.js";
+import { setAgentMarks, useAgentMarks } from "./marks.js";
 import { storeAt, WAIT_MS, watchChange } from "./userView.js";
-import { useStore } from "../store.js";
+import { unsaved, useStore } from "../store.js";
 import { selectionNow } from "./selection.js";
+import { sceneAnswer } from "../../view/scenePayload.js";
 
 /** The view endpoint of this tab. */
 export interface TabViewOptions {
@@ -93,7 +94,8 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       return { frame: r.frame, hits, width: shot.width, height: shot.height, camera: viewCamera(shot.camera) };
     },
 
-    async highlight(refs: readonly unknown[] | null, note: string | null): Promise<HighlightAnswer> {
+    async highlight(refs: readonly unknown[] | null, note: string | null, revision?: number): Promise<HighlightAnswer> {
+      await caughtUp(revision);
       if (refs === null) {
         setAgentMarks(null);
         return { lit: 0, missing: [] };
@@ -108,6 +110,13 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
     },
 
     watch: watchChange,
+
+    // The live 3D view (V11) draws the design as this tab shows it, a replay's steps too, and the marks the agent lit here.
+    async scene(since, revision) {
+      await caughtUp(revision);
+      const s = useStore.getState();
+      return { ...sceneAnswer(s, useAgentMarks.getState().marks, since, "tab", unsaved(s)), ...(s.replay ? { replaying: true as const } : {}) };
+    },
 
     async state(session: string | null): Promise<Record<string, unknown>> {
       const s = useStore.getState();

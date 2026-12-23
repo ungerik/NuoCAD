@@ -6,6 +6,7 @@
 import type { Vec3 } from "../kernel/types.js";
 import type { BodyView, PickRef } from "../runtime/protocol.js";
 import { PLANE_ROLE } from "../ops/constructplane.js";
+import { follower } from "./names.js";
 import { originSize, type OrbitCamera } from "./orbit.js";
 import { planeQuad, planesInScene } from "./planes.js";
 import type { ViewScene } from "./scene.js";
@@ -34,7 +35,9 @@ function planesNamed(name: string, s: ViewScene): Found[] {
   return (own.length ? own : planes.filter((p) => p.name === name)).map((p) => ({ kind: "cplane", step: p.id }));
 }
 
-/** What `ref` names in the design now: none, one, or more (a role two bodies share). */
+/** What `ref` names in the design now: none, one, or more (a role two bodies share). A reference of an earlier step finds
+ *  the same face, edge or corner as the last step left it (names.ts), so what is lit stays lit while its body changes; one
+ *  a later step cut away, or that no name tells apart for sure, finds nothing rather than a neighbour. */
 export function resolveRef(ref: unknown, s: ViewScene): Found[] {
   const snap = s.snapshot;
   if (!snap) return [];
@@ -43,24 +46,31 @@ export function resolveRef(ref: unknown, s: ViewScene): Found[] {
     return snap.sketches.some((k) => k.stepId === ref) ? [{ kind: "sketch", step: ref }] : planesNamed(ref, s);
   }
   if (!isObj(ref)) return [];
+  if (typeof ref["maker"] === "string") return snap.bodies.filter((b) => b.maker === ref["maker"] && b.placement === undefined).map((b) => ({ kind: "body", body: b.name }));
   if (typeof ref["body"] === "string" && Object.keys(ref).length === 1) return resolveRef(ref["body"], s).filter((f) => f.kind === "body");
   if (typeof ref["sketch"] === "string") return snap.sketches.some((k) => k.stepId === ref["sketch"]) ? [{ kind: "sketch", step: ref["sketch"] }] : [];
   if (typeof ref["plane"] === "string" && Object.keys(ref).length === 1) return planesNamed(ref["plane"], s);
   for (const kind of ["face", "edge", "vertex"] as const) if (isObj(ref[kind])) return resolveRef(ref[kind], s).filter((f) => f.kind === kind);
   if (typeof ref["step"] !== "string") return [];
   if (ref["role"] === PLANE_ROLE) return planesNamed(ref["step"], s).filter((f) => f.kind === "cplane" && f.step === ref["step"]);
-  const out: Found[] = [];
-  const scan = (b: BodyView, kind: "face" | "edge" | "vertex", list: readonly PickRef[] | undefined) =>
-    list?.forEach((p, index) => names(p, ref) && out.push({ kind, body: b.name, index }));
   // A component placed more than once lists its bodies once per place (step A1), each copy naming the same faces and
   // edges: a reference names them once, from the first place.
-  for (const b of snap.bodies) {
-    if (b.placement !== undefined) continue;
-    scan(b, "face", b.faces);
-    scan(b, "edge", b.edges);
-    scan(b, "vertex", b.vertices);
-  }
-  return out;
+  const scan = (bodies: readonly BodyView[], is: (p: PickRef) => boolean): Found[] =>
+    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices ?? []]] as const).flatMap(([kind, list]) => list.flatMap((p, index) => (is(p) ? [{ kind, body: b.name, index }] : []))));
+  const exact = scan(snap.bodies, (p) => names(p, ref));
+  const built = snap.built;
+  if (exact.length || !built || typeof ref["role"] !== "string") return exact;
+  const was = follower({ step: ref["step"], role: ref["role"] }, built);
+  return was ? scan(snap.bodies.filter((b) => b.name === was.body), (p) => p.ref !== null && was.is(p.ref)) : [];
+}
+
+/** `ref`, which names `found` now, as a highlight holds it: a body by the step that made it and a construction plane by its
+ *  step, so it stays on them when they are renamed, and never moves to another that takes the name. A sketch, face, edge
+ *  or corner is named by a step already. */
+export function heldRefs(ref: unknown, found: readonly Found[], s: ViewScene): unknown[] {
+  return found.some((f) => f.kind !== "body" && f.kind !== "cplane")
+    ? [ref]
+    : found.map((f) => (f.kind === "cplane" ? { plane: f.step } : f.kind === "body" ? { body: f.body, maker: s.snapshot!.bodies.find((b) => b.name === f.body)!.maker } : ref));
 }
 
 /** Points that bound `f` in world space (mm). */

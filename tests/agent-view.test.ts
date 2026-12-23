@@ -127,7 +127,7 @@ describe("the entities an agent names", () => {
     ({
       snapshot: {
         state: { bodies: [{ name: "Plate", measures: { bbox: { min: [0, 0, 0], max: [40, 30, 12] } } }] },
-        bodies: [{ name: "Plate", meshId: "m1", faces: [{ ref: { step: "s4", role: "top" }, label: "Plate · face 0" }], edges: [{ ref: { step: "s4", role: "top|side:l1" }, label: "Plate · edge 0" }], vertices: [{ ref: { step: "s4", role: "a|b|c" }, label: "corner", point: [40, 30, 12] }] }],
+        bodies: [{ name: "Plate", maker: "s4", meshId: "m1", faces: [{ ref: { step: "s4", role: "top" }, label: "Plate · face 0" }], edges: [{ ref: { step: "s4", role: "top|side:l1" }, label: "Plate · edge 0" }], vertices: [{ ref: { step: "s4", role: "a|b|c" }, label: "corner", point: [40, 30, 12] }] }],
         sketches: [{ stepId: "s9", frame: { origin: [0, 0, 5], xDir: [1, 0, 0], yDir: [0, 1, 0] }, points: [{ id: "p1", pos: [-5, -5] }, { id: "p2", pos: [5, 5] }] }],
       },
       meshes: new Map([["m1", { positions: new Float32Array([10, 10, 12, 20, 10, 12, 20, 20, 12, 10, 20, 12]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]), faces: [{ start: 0, count: 6 }], lines: new Float32Array([0, 0, 12, 40, 0, 12]), edges: [{ start: 0, count: 2 }] }]]),
@@ -206,10 +206,10 @@ describe("pointing in the tab", () => {
   // z = 12; one corner at [40, 30, 12]. The pick slack is 2% of half the bounds' diagonal: 0.51 mm.
   const snapshot = {
     state: { bodies: [{ name: "Plate", measures: { bbox: { min: [0, 0, 0], max: [40, 30, 12] } } }] },
-    bodies: [{ name: "Plate", meshId: "m1", faces: [{ ref: { step: "s4", role: "top" }, label: "Plate · face 0" }], edges: [{ ref: { step: "s4", role: "top|side:l1" }, label: "Plate · edge 0" }], vertices: [{ ref: { step: "s4", role: "a|b|c" }, label: "corner", point: [40, 30, 12] }] }],
+    bodies: [{ name: "Plate", maker: "s4", meshId: "m1", faces: [{ ref: { step: "s4", role: "top" }, label: "Plate · face 0" }], edges: [{ ref: { step: "s4", role: "top|side:l1" }, label: "Plate · edge 0" }], vertices: [{ ref: { step: "s4", role: "a|b|c" }, label: "corner", point: [40, 30, 12] }] }],
     sketches: [],
   };
-  const meshes = new Map([["m1", { positions: new Float32Array([10, 10, 12, 20, 10, 12, 20, 20, 12, 10, 20, 12]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]), faces: [{ start: 0, count: 6 }], lines: new Float32Array([0, 0, 12, 40, 0, 12]), edges: [{ start: 0, count: 2 }] }]]);
+  const meshes = new Map([["m1", { positions: new Float32Array([10, 10, 12, 20, 10, 12, 20, 20, 12, 10, 20, 12]), normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]), faces: [{ start: 0, count: 6 }], lines: new Float32Array([0, 0, 12, 40, 0, 12]), edges: [{ start: 0, count: 2 }] }]]);
   const down = (x: number, y: number): Ray => ({ origin: [x, y, 100], dir: [0, 0, -1] });
   const pick = (r: Ray) => pickRay(r, useStore.getState(), view.bounds);
   const before = useStore.getState();
@@ -272,11 +272,33 @@ describe("pointing in the tab", () => {
     expect((await asked).hits[0]).toMatchObject({ body: "Plate", face: 0 });
   });
 
-  it("lights what the refs name and keeps the refs, refuses refs that name nothing, and clears", async () => {
+  it("waits for that revision too before it lights entities or answers the live view's scene", async () => {
+    setUp();
+    const at = (revision: number, bodies: boolean) => ({ ...snapshot, state: { ...snapshot.state, revision, ...(bodies ? {} : { bodies: [] }) }, bodies: bodies ? snapshot.bodies : [] });
+    const e = tabViewEndpoint();
+    for (const ask of [() => e.highlight(["Plate"], null, 4).then((a) => a.lit), () => e.scene!(null, 4).then((a) => a.revision - 3)]) {
+      useStore.setState({ snapshot: at(3, false) as never });
+      const asked = ask();
+      setTimeout(() => useStore.setState({ snapshot: at(4, true) as never }), 20);
+      expect(await asked).toBe(1);
+    }
+  });
+
+  it("says that a replay shows the scene, whose revision is an earlier one", async () => {
+    setUp();
+    useStore.setState({ snapshot: { ...snapshot, state: { ...snapshot.state, revision: 2 } } as never });
+    const e = tabViewEndpoint();
+    expect(await e.scene!(null)).not.toHaveProperty("replaying");
+    useStore.setState({ replay: { docRevision: 9 } as never });
+    expect(await e.scene!(null)).toMatchObject({ revision: 2, replaying: true });
+    useStore.setState({ replay: null });
+  });
+
+  it("lights what the refs name and keeps the refs, a body by the step that made it, refuses refs that name nothing, and clears", async () => {
     setUp();
     const e = tabViewEndpoint();
     expect(await e.highlight(["Plate", { step: "s4", role: "top" }, "Pin"], "this one")).toEqual({ lit: 2, missing: ["Pin"] });
-    expect(useAgentMarks.getState().marks).toEqual({ refs: ["Plate", { step: "s4", role: "top" }], note: "this one" });
+    expect(useAgentMarks.getState().marks).toEqual({ refs: [{ body: "Plate", maker: "s4" }, { step: "s4", role: "top" }], note: "this one" });
     await expect(e.highlight(["Pin"], null)).rejects.toMatchObject({ code: "UnresolvedReference" });
     expect(useAgentMarks.getState().marks?.note).toBe("this one");
     expect(await e.highlight(null, null)).toEqual({ lit: 0, missing: [] });

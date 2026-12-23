@@ -1,0 +1,228 @@
+// The design as the live 3D view draws it (docs/plans/2026-12-18-agent-views.md, step V11): what the app-only tool
+// `design_scene` answers and the MCP App viewer (src/mcp/app/viewer/) reads. Plain JSON: the meshes' arrays travel as
+// base64 of their little-endian bytes, so a body of 20 000 triangles is some 400 kB rather than megabytes of numbers.
+// Shared by the server side (src/view/scenePayload.ts builds it) and the viewer (which decodes it); no DOM, no SDK.
+
+import type { Vec3 } from "../../kernel/types.js";
+import { follower, type Built } from "../../view/names.js";
+
+/** A stable reference as the commands take it: `{step, role}` (or `{step, index}`), null where the step names none. */
+export type SceneRef = { readonly step: string; readonly role?: string; readonly index?: number } | null;
+
+/** One body: its mesh by id, its look, and what each face, edge and corner is, as a pick names it. */
+export interface SceneBody {
+  readonly name: string;
+  readonly step: string;
+  /** The step that made it: which body it is, whatever it is called (BodyView.maker). */
+  readonly maker: string;
+  readonly meshId: string;
+  /** Its colour (`#rrggbb`) and opacity: its look, else the viewport's body colour. */
+  readonly color: string;
+  readonly opacity: number;
+  /** Faces with a look of their own: [face index, colour, opacity]. */
+  readonly faceLooks?: readonly (readonly [number, string, number])[];
+  /** Hidden by the user in the open app: drawn only when the viewer shows it again. */
+  readonly hidden: boolean;
+  readonly component?: string;
+  /** A further place of its component (step A1), from 1; absent for the first. */
+  readonly placement?: number;
+  /** A mesh body: its faces name nothing a command takes. */
+  readonly mesh?: true;
+  /** Per face, edge and corner of the display mesh: its ref and the app's label ("Plate · face 3"). */
+  readonly faces: readonly { readonly ref: SceneRef; readonly label: string }[];
+  readonly edges: readonly { readonly ref: SceneRef; readonly label: string }[];
+  readonly vertices: readonly { readonly ref: SceneRef; readonly label: string; readonly point: Vec3 }[];
+}
+
+/** A display mesh (kernel DisplayTessellation), its arrays as base64. */
+export interface SceneMesh {
+  /** Float32 xyz per vertex. */
+  readonly positions: string;
+  /** Float32 xyz per vertex. */
+  readonly normals: string;
+  /** Uint32, three per triangle. */
+  readonly indices: string;
+  /** Per face: [start, count] in `indices`. */
+  readonly faces: readonly (readonly [number, number])[];
+  /** Float32 segment pairs (xyz, xyz) of the edges' polylines. */
+  readonly lines: string;
+  /** Per edge: [start, count] of points in `lines`. */
+  readonly edges: readonly (readonly [number, number])[];
+}
+
+/** A sketch as the viewport draws it: its curves as polylines in the world (mm), and its 3D curves. */
+export interface SceneSketch {
+  readonly step: string;
+  /** The sketch being edited (drawn in the open sketch's colour). */
+  readonly open: boolean;
+  readonly curves: readonly { readonly id: string; readonly construction: boolean; readonly points: readonly Vec3[] }[];
+}
+
+/** A construction plane as the viewport draws it: the corners of its rectangle (planes.ts planeQuad). */
+export interface ScenePlane {
+  readonly id: string;
+  readonly name: string;
+  readonly quad: readonly [Vec3, Vec3, Vec3, Vec3];
+  readonly hidden: boolean;
+}
+
+export interface ScenePayload {
+  readonly units: "mm";
+  /** The box of what is drawn (scene.ts sceneBounds), null for an empty design. */
+  readonly bounds: { readonly min: Vec3; readonly max: Vec3 } | null;
+  readonly bodies: readonly SceneBody[];
+  readonly meshes: Readonly<Record<string, SceneMesh>>;
+  readonly sketches: readonly SceneSketch[];
+  /** The sketches a feature used up, which the viewport does not show: drawn only as the agent's mark on one. */
+  readonly usedSketches: readonly SceneSketch[];
+  readonly planes: readonly ScenePlane[];
+  /** What each step built (Snapshot.built), so an older ref finds its face, edge or corner as it is named now. */
+  readonly built: Built;
+}
+
+/** What the agent lit (view.highlight; a body and a plane held by their steps, refs.ts heldRefs), each ref resolved as the app's marks draw it (AgentMarks.tsx): a body's or a
+ *  face's faces tinted, an edge rimmed, a corner a dot, a sketch's curves, a plane's outline; and the agent's note. */
+export interface SceneMarks {
+  readonly refs: readonly unknown[];
+  readonly note: string | null;
+  readonly found: readonly SceneFound[];
+}
+
+export type SceneFound =
+  | { readonly kind: "body"; readonly body: string }
+  | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number }
+  | { readonly kind: "sketch"; readonly step: string }
+  | { readonly kind: "cplane"; readonly step: string };
+
+/** The answer of `design_scene`. */
+export interface SceneAnswer {
+  /** Changes whenever what is drawn changes (the revision, the meshes, what the user hid): a viewer that sends it back
+   *  as `since` is answered without the scene while it holds. */
+  readonly key: string;
+  readonly revision: number;
+  /** The scene, or null when `since` was the key. */
+  readonly scene: ScenePayload | null;
+  /** What the agent lit now, null when nothing is: sent every time (it is small), so a highlight shows at once. */
+  readonly marks: SceneMarks | null;
+  /** Where the design lives: the open NuoCAD tab or window, or a runtime no one else sees. */
+  readonly where: "tab" | "headless";
+  /** Whether the design has changes no file holds: they are gone when the session (or the tab) ends. Absent where the
+   *  server cannot say. */
+  readonly unsaved?: boolean;
+  /** The tab plays a replay: the scene is a step on the way, its revision an earlier one, and the design is as it was. */
+  readonly replaying?: true;
+}
+
+/** Whether `b` is the design `a` was, changed or not: they share a step that built a body or a sketch (a body's step stays
+ *  in `built` after an undo). An empty design is the start of any. */
+export function sameDesign(a: ScenePayload, b: ScenePayload): boolean {
+  const steps = (s: ScenePayload) => [...Object.keys(s.built), ...[...s.sketches, ...s.usedSketches].map((k) => k.step)];
+  const of = steps(a), now = new Set(steps(b));
+  return !of.length || !now.size || of.some((x) => now.has(x));
+}
+
+/** An entity the user picked in the view: as the app's selection names it, with the ref a command takes. */
+export type Picked =
+  | { readonly kind: "body"; readonly body: string; readonly label: string }
+  | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number; readonly label: string; readonly ref: SceneRef }
+  | { readonly kind: "sketch_curve"; readonly sketch: string; readonly id: string; readonly label: string };
+
+/** The pick `p`, made on the design `before`, in the design `after`, with its index, label and ref as they are there:
+ *  null when nothing there is it. A change numbers a body's faces anew, so the old index may name another face now: the
+ *  entity is found by its ref (resolveInScene), on whichever body took it in. A body is known by the step that made it,
+ *  whatever it is called. */
+export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Picked | null {
+  if (p.kind === "sketch_curve") return after.sketches.some((k) => k.step === p.sketch && k.curves.some((c) => c.id === p.id)) ? p : null;
+  // The mesh's id and its points: each runtime counts its ids from 1, so the id alone may be another design's mesh.
+  const sameMesh = (a: SceneBody, b: SceneBody) => a.meshId === b.meshId && before.meshes[a.meshId]?.positions === after.meshes[b.meshId]?.positions;
+  const was = before.bodies.find((b) => b.name === p.body);
+  const now = was && after.bodies.find((b) => b.maker === was.maker);
+  if (p.kind === "body") return now ? { ...p, body: now.name, label: now.name } : null;
+  const at = (b: SceneBody | undefined, index: number): Picked | null => {
+    const e = b && (p.kind === "face" ? b.faces : p.kind === "edge" ? b.edges : b.vertices)[index];
+    return e ? { ...p, body: b.name, index, label: e.label, ref: e.ref } : null;
+  };
+  if (was && now && sameMesh(was, now)) return at(now, p.index);
+  // An index is a place in the old numbers: only a role names the entity on another mesh.
+  if (p.ref?.role === undefined) return null;
+  const f = resolveInScene({ [p.kind]: p.ref }, after)[0];
+  return f && "index" in f ? at(after.bodies.find((b) => b.name === f.body), f.index) : null;
+}
+
+/** What `ref` (as view.fit takes it) names in the scene: refs.ts resolveRef on the scene's own data, so it finds what the
+ *  view draws alone (no sketch a feature used up). */
+export function resolveInScene(ref: unknown, s: ScenePayload): SceneFound[] {
+  const obj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  if (typeof ref === "string") {
+    if (s.bodies.some((b) => b.name === ref)) return [{ kind: "body", body: ref }];
+    if (s.sketches.some((k) => k.step === ref)) return [{ kind: "sketch", step: ref }];
+    const own = s.planes.filter((p) => p.id === ref);
+    return (own.length ? own : s.planes.filter((p) => p.name === ref)).map((p) => ({ kind: "cplane" as const, step: p.id }));
+  }
+  if (!obj(ref)) return [];
+  if (typeof ref["body"] === "string" && Object.keys(ref).length === 1) return resolveInScene(ref["body"], s).filter((f) => f.kind === "body");
+  if (typeof ref["sketch"] === "string") return s.sketches.some((k) => k.step === ref["sketch"]) ? [{ kind: "sketch", step: ref["sketch"] }] : [];
+  if (typeof ref["plane"] === "string" && Object.keys(ref).length === 1) return resolveInScene(ref["plane"], s).filter((f) => f.kind === "cplane");
+  for (const kind of ["face", "edge", "vertex"] as const) if (obj(ref[kind])) return resolveInScene(ref[kind], s).filter((f) => f.kind === kind);
+  if (typeof ref["step"] !== "string") return [];
+  // The ref of a construction plane (src/log/document.ts PLANE_ROLE), as the app's selection gives it.
+  if (ref["role"] === "plane") return s.planes.filter((p) => p.id === ref["step"]).map((p) => ({ kind: "cplane" as const, step: p.id }));
+  const scan = (bodies: readonly SceneBody[], is: (r: NonNullable<SceneRef>) => boolean): SceneFound[] =>
+    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices]] as const).flatMap(([kind, list]) => list.flatMap((e, index) => (e.ref !== null && is(e.ref) ? [{ kind, body: b.name, index }] : []))));
+  const exact = scan(s.bodies, (r) => r.step === ref["step"] && (ref["role"] !== undefined ? r.role === ref["role"] : ref["index"] !== undefined && r.index === ref["index"]));
+  if (exact.length || typeof ref["role"] !== "string") return exact;
+  const was = follower({ step: ref["step"], role: ref["role"] }, s.built);
+  return was ? scan(s.bodies.filter((b) => b.name === was.body), was.is) : [];
+}
+
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/** A typed array's bytes as base64 (no Buffer: the tab and Node both run it). */
+export function arrayToBase64(a: Float32Array | Uint32Array): string {
+  const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  const parts: string[] = [];
+  let out = "";
+  let i = 0;
+  for (; i + 2 < b.length; i += 3) {
+    const n = (b[i]! << 16) | (b[i + 1]! << 8) | b[i + 2]!;
+    out += B64[(n >> 18) & 63]! + B64[(n >> 12) & 63]! + B64[(n >> 6) & 63]! + B64[n & 63]!;
+    if (out.length >= 65536) (parts.push(out), (out = ""));
+  }
+  if (i < b.length) {
+    const n = (b[i]! << 16) | ((b[i + 1] ?? 0) << 8);
+    out += B64[(n >> 18) & 63]! + B64[(n >> 12) & 63]! + (i + 1 < b.length ? B64[(n >> 6) & 63]! : "=") + "=";
+  }
+  parts.push(out);
+  return parts.join("");
+}
+
+const LOOKUP = (() => {
+  const t = new Int16Array(128).fill(-1);
+  for (let i = 0; i < B64.length; i++) t[B64.charCodeAt(i)] = i;
+  return t;
+})();
+
+/** The bytes base64 holds (arrayToBase64's inverse). */
+export function base64ToBytes(s: string): Uint8Array {
+  const clean = s.replace(/[^A-Za-z0-9+/]/g, "");
+  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
+  let o = 0;
+  for (let i = 0; i + 1 < clean.length; i += 4) {
+    const a = LOOKUP[clean.charCodeAt(i)]!, b = LOOKUP[clean.charCodeAt(i + 1)]!;
+    const c = i + 2 < clean.length ? LOOKUP[clean.charCodeAt(i + 2)]! : 0, d = i + 3 < clean.length ? LOOKUP[clean.charCodeAt(i + 3)]! : 0;
+    const n = (a << 18) | (b << 12) | (c << 6) | d;
+    out[o++] = (n >> 16) & 255;
+    if (i + 2 < clean.length) out[o++] = (n >> 8) & 255;
+    if (i + 3 < clean.length) out[o++] = n & 255;
+  }
+  return out.subarray(0, o);
+}
+
+export const float32Of = (s: string): Float32Array => {
+  const b = base64ToBytes(s);
+  return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+};
+export const uint32Of = (s: string): Uint32Array => {
+  const b = base64ToBytes(s);
+  return new Uint32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+};

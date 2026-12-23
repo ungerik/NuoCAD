@@ -10,6 +10,7 @@
 // An answer the link refuses for its size goes back as a short error for the same request, so the agent's call ends
 // with a reason instead of waiting out the relay's upper bound.
 
+import { appOnly } from "../../mcp/apps.js";
 import { answerMcp, McpRequestError, type McpSurface } from "../../mcp/dispatch.js";
 import { CANCEL_METHOD, changesDesign, relayRefusal, type CancelOutcome } from "../../mcp/longCalls.js";
 import { isRecord } from "../../util/json.js";
@@ -64,6 +65,8 @@ export function createAnswerer(o: { readonly surface: McpSurface; readonly onCal
     const args = isRecord(params) && isRecord(params["arguments"]) ? params["arguments"] : {};
     const call = method === "tools/call" && isRecord(params) ? { tool: String(params["name"]), intent: typeof args["intent"] === "string" ? args["intent"] : null } : null;
     const tool = call ? o.surface.tools.find((t) => t.name === call.tool) : undefined;
+    // The live 3D view's polls are not the agent at work: the status chip does not show them.
+    const shown = call && !appOnly(tool?._meta) ? call : null;
     let release = () => {};
     if (call) {
       const entry: { state: "queued" | "running" } = { state: "running" };
@@ -78,7 +81,7 @@ export function createAnswerer(o: { readonly surface: McpSurface; readonly onCal
         entry.state = "running";
       }
     }
-    if (call) calls++, o.onCall?.(call);
+    if (shown) calls++, o.onCall?.(shown);
     let body: AnswerBody;
     // The revision around a tool call, for the debug window (it is not passed on to the agent).
     const before = o.surface.context.revision;
@@ -88,7 +91,7 @@ export function createAnswerer(o: { readonly surface: McpSurface; readonly onCal
     } catch (e) {
       body = { id, error: e instanceof McpRequestError ? { code: e.code, message: e.message } : { message: errorText(e) } };
     } finally {
-      if (call && --calls === 0) o.onCall?.(null);
+      if (shown && --calls === 0) o.onCall?.(null);
       held.delete(id);
       release();
     }

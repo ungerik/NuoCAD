@@ -259,7 +259,13 @@ describe("the debug window over a linked tab", () => {
     const { url, token, bridge: b } = await bridge();
     const dt = await debugToken(b.debugLink());
     const rt = await cad();
-    const t = tab(url, token, toolContext(rt));
+    const ctx = toolContext(rt);
+    const design = async () => {
+      const r = await ctx.request({ kind: "snapshot" });
+      if (r.kind !== "snapshot") throw new Error(r.kind);
+      return r.snapshot;
+    };
+    const t = tab(url, token, ctx, { tools: [...nuocadTools(), ...viewTools(headlessViewEndpoint(design))] });
     await t.reach("linked");
     const view = (await (await get(`${url}/debug/agent-view`, dt)).json()) as {
       linked: boolean;
@@ -271,6 +277,9 @@ describe("the debug window over a linked tab", () => {
     expect(view.instructions.length).toBeGreaterThan(100);
     expect(view.tools.from).toBe("tab");
     expect(view.tools.list.map((x) => x.name)).toContain("execute");
+    // What a model sees: not the tool the live 3D view alone calls.
+    expect(view.tools.list.map((x) => x.name)).toContain("show_design");
+    expect(view.tools.list.map((x) => x.name)).not.toContain("design_scene");
     expect(view.reads["get_state"]!.result!.structuredContent["revision"]).toBe(0);
     expect(view.reads["list_commands"]!.result).toBeTruthy();
     expect(view.reads["get_history"]!.result).toBeTruthy();

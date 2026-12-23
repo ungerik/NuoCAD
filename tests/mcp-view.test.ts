@@ -106,7 +106,8 @@ describe("the view tools", () => {
 
   it("answer Unavailable where no tab draws, and are listed all the same", async () => {
     const t = tools(null);
-    expect(t.map((x) => x.name)).toEqual(["screenshot", "view"]);
+    expect(t.map((x) => x.name)).toEqual(["screenshot", "view", "show_design", "design_scene"]);
+    for (const name of ["show_design", "design_scene"]) expect(((await callTool(t, name, {}, ctx())).structured as { error: { code: string } }).error.code).toBe("Unavailable");
     const r = callToolResult(await callTool(t, "screenshot", {}, ctx()));
     expect(r.isError).toBe(true);
     expect((r.structuredContent["error"] as { code: string }).code).toBe("Unavailable");

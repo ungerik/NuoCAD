@@ -16,6 +16,7 @@ import { MAX_ID_CHARS, type EntityRef } from "../log/document.js";
 import type { Topology, Vec3 } from "../kernel/types.js";
 import { applyDir, applyPoint, determinant, IDENTITY_MAT, invertRigid, isPlacement, MAX_PLACEMENT_MM, MAX_ROTATION_TOLERANCE, mulMat, orthogonalityError, orthonormalised, readMat, reflectionMat, rotationMat, ROTATION_TOLERANCE, translationMat, type Mat34 } from "../geom/placement.js";
 import { isEdgeRef } from "./edgeRefs.js";
+import { roleParts } from "./roles.js";
 import { parseFaceRef, resolveFrame } from "./sketchplane.js";
 import type { ThreadInfo } from "./hole.js";
 
@@ -58,24 +59,6 @@ export function movedTopology(t: Topology, m: Mat34): Topology {
     edges: t.edges.map((e) => ({ ...e, midpoint: applyPoint(m, e.midpoint) })),
     ...(t.vertices ? { vertices: t.vertices.map((v) => ({ ...v, point: applyPoint(m, v.point) })) } : {}),
   };
-}
-
-/** A role's parts between `|` outside parentheses: the faces an edge or corner lies between (a round's own name holds the
- *  edge it replaced in parentheses, `s3:blend(side:l1|top)`). */
-export function roleParts(role: string): string[] {
-  const out: string[] = [];
-  let depth = 0, from = 0;
-  for (let i = 0; i < role.length; i++) {
-    const c = role[i];
-    if (c === "(") depth++;
-    else if (c === ")") depth--;
-    else if (c === "|" && depth === 0) {
-      out.push(role.slice(from, i));
-      from = i + 1;
-    }
-  }
-  out.push(role.slice(from));
-  return out;
 }
 
 /** A topology with each face's name, alone and in the names of its edges and corners, through `name`. */

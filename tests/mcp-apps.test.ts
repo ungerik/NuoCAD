@@ -1,0 +1,562 @@
+// MCP Apps (docs/plans/2026-12-18-agent-views.md, step V11): `_meta` on tools and resources passed through every layer
+// (the value layer, the SDK server, nuocad-mcp's auto front, the bridge's relay), the app-only scene tool listed
+// to every client, the live 3D view's HTML served as an MCP App resource, the scene as design_scene
+// answers it (meshes that decode, refs as the picks name them, a key that holds until the design changes), and what
+// view.highlight lights in a runtime with no tab, resolved as the app's marks resolve it.
+
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { APP_MIME, appOnly, modelTools, uiMeta } from "../src/mcp/apps.js";
+import { float32Of, repick, resolveInScene, sameDesign, uint32Of, type SceneAnswer, type ScenePayload } from "../src/mcp/app/scene.js";
+import { viewerResource } from "../src/mcp/app/resource.js";
+import { toolContext, type ToolContext } from "../src/mcp/context.js";
+import { answerMcp } from "../src/mcp/dispatch.js";
+import { defineResource } from "../src/mcp/resources.js";
+import { createServer } from "../src/mcp/server.js";
+import { callTool, defineTool, listTools, wrapTools, type ToolResult } from "../src/mcp/tool.js";
+import { nuocadTools } from "../src/mcp/tools.js";
+import { SCENE_TOOL, SHOW_TOOL, VIEWER_URI, viewTools } from "../src/mcp/view.js";
+import { createAutoServer, headlessUpstream } from "../src/mcp/auto.js";
+import { recordCalls } from "../src/runtime/record.js";
+import { CadRuntime } from "../src/runtime/runtime.js";
+import type { Snapshot } from "../src/runtime/protocol.js";
+import { headlessViewEndpoint } from "../src/view/headless.js";
+import { resolveRef } from "../src/view/refs.js";
+import { sceneOfSnapshot } from "../src/view/scene.js";
+import { sceneAnswer, sceneKey } from "../src/view/scenePayload.js";
+import { agent, bridge, cleanUp, structured, tab, text } from "./bridge-support.js";
+import { kernel, solver } from "./support.js";
+
+afterEach(cleanUp);
+
+/** A plate, a pin beside it and a guide line (the design tests/headless-view.test.ts draws). */
+let log: string;
+beforeAll(() => {
+  const r = recordCalls(kernel, solver, {
+    description: "plate, pin and a guide line",
+    calls: [
+      { intent: "plate sketch", call: { op: "sketch.create", params: { plane: "XY" } } },
+      { intent: "plate outline", call: { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } } },
+      { intent: "finish", call: { op: "sketch.finish", params: {} } },
+      { intent: "plate", call: { op: "solid.extrude", params: { distance: 12, name: "Plate" } } },
+      { intent: "pin sketch", call: { op: "sketch.create", params: { plane: "XY" } } },
+      { intent: "pin outline", call: { op: "sketch.edit", command: "sketch.circle.center", params: { center: [60, 15], radius: 6 } } },
+      { intent: "finish", call: { op: "sketch.finish", params: {} } },
+      { intent: "pin", call: { op: "solid.extrude", params: { distance: 30, name: "Pin" } } },
+      { intent: "guide sketch", call: { op: "sketch.create", params: { plane: "XY" } } },
+      { intent: "guide line", call: { op: "sketch.edit", command: "sketch.line", params: { points: [[-20, -10], [80, -10]] } } },
+      { intent: "finish", call: { op: "sketch.finish", params: {} } },
+    ],
+  });
+  if (!r.ok) throw new Error(r.what);
+  log = r.log;
+});
+
+/** A runtime holding the design, its context, and the view tools over a headless endpoint (as nuocad-mcp serves them). */
+function served() {
+  const runtime = new CadRuntime(kernel, solver);
+  const opened = runtime.handle({ kind: "open", log });
+  if (opened.kind !== "opened" || !opened.ok) throw new Error("the design did not open");
+  const ctx = toolContext(runtime);
+  const snapshot = async (): Promise<Snapshot> => {
+    const r = await ctx.request({ kind: "snapshot" });
+    if (r.kind !== "snapshot") throw new Error(r.kind);
+    return r.snapshot;
+  };
+  const endpoint = headlessViewEndpoint(snapshot);
+  const tools = viewTools(endpoint);
+  const call = (name: string, args: Record<string, unknown>) => callTool(tools, name, args, ctx);
+  return { ctx, endpoint, tools, call, snapshot };
+}
+
+const code = (r: ToolResult) => (r.structured as { error?: { code: string } }).error?.code;
+
+describe("MCP Apps metadata", () => {
+  it("reads who may call a tool", () => {
+    expect(appOnly(uiMeta({ visibility: ["app"] }))).toBe(true);
+    expect(appOnly(uiMeta({ visibility: ["model", "app"] }))).toBe(false);
+    expect(appOnly(uiMeta({ resourceUri: VIEWER_URI }))).toBe(false);
+    expect(appOnly(undefined)).toBe(false);
+    const list = [{ name: "a" }, { name: "b", _meta: uiMeta({ visibility: ["app"] }) }, { name: "c", _meta: uiMeta({ resourceUri: VIEWER_URI }) }];
+    expect(modelTools(list).map((t) => t.name)).toEqual(["a", "c"]);
+  });
+
+  it("lists a tool's _meta as given, through wrappers, the app-only tools' too", async () => {
+    const tool = defineTool({ name: "t", description: "d", inputSchema: { type: "object" }, annotations: { readOnlyHint: true }, _meta: { ui: { resourceUri: "ui://x/y.html" }, other: 1 }, handler: async () => ({ structured: {}, text: "" }) });
+    const only = defineTool({ name: "o", description: "d", inputSchema: { type: "object" }, annotations: { readOnlyHint: true }, _meta: uiMeta({ visibility: ["app"] }), handler: async () => ({ structured: {}, text: "" }) });
+    const plain = defineTool({ name: "p", description: "d", inputSchema: { type: "object" }, annotations: {}, handler: async () => ({ structured: {}, text: "" }) });
+    const tools = wrapTools([tool, only, plain], async (c, next) => next(c));
+    const ctx = { commands: async () => [] } as unknown as ToolContext;
+    const all = await listTools(tools, ctx);
+    expect(all.map((t) => t.name)).toEqual(["t", "o", "p"]);
+    expect(all[0]!._meta).toEqual({ ui: { resourceUri: "ui://x/y.html" }, other: 1 });
+    expect("_meta" in all[2]!).toBe(false);
+    // The listed _meta is a copy: changing it changes no other list.
+    (all[0]!._meta!["ui"] as Record<string, unknown>)["resourceUri"] = "changed";
+    expect((await listTools(tools, ctx))[0]!._meta).toEqual({ ui: { resourceUri: "ui://x/y.html" }, other: 1 });
+  });
+
+  it("lists and reads a resource's _meta, and a resource without one as before", async () => {
+    const app = defineResource({ uri: "ui://x/app.html", name: "app", mimeType: APP_MIME, _meta: { ui: { csp: { connectDomains: [] }, prefersBorder: true } }, read: async () => "<html></html>" });
+    const plain = defineResource({ uri: "nuocad://x", name: "x", mimeType: "application/json", read: async () => ({ json: { a: 1 } }) });
+    const surface = { tools: [], resources: [app, plain], context: {} as ToolContext };
+    const list = (await answerMcp(surface, "resources/list", {})) as { resources: Record<string, unknown>[] };
+    expect(list.resources[0]).toEqual({ uri: "ui://x/app.html", name: "app", mimeType: APP_MIME, _meta: { ui: { csp: { connectDomains: [] }, prefersBorder: true } } });
+    expect(list.resources[1]).toEqual({ uri: "nuocad://x", name: "x", mimeType: "application/json" });
+    const read = (await answerMcp(surface, "resources/read", { uri: "ui://x/app.html" })) as { contents: Record<string, unknown>[] };
+    expect(read.contents[0]).toEqual({ uri: "ui://x/app.html", mimeType: APP_MIME, text: "<html></html>", _meta: { ui: { csp: { connectDomains: [] }, prefersBorder: true } } });
+    const json = (await answerMcp(surface, "resources/read", { uri: "nuocad://x" })) as { contents: Record<string, unknown>[] };
+    expect(json.contents[0]).toEqual({ uri: "nuocad://x", mimeType: "application/json", text: JSON.stringify({ a: 1 }, null, 2) });
+  });
+});
+
+describe("the live 3D view's tools", () => {
+  it("are read-only, show_design naming the view and design_scene for the app alone", () => {
+    const tools = viewTools(null);
+    const show = tools.find((t) => t.name === SHOW_TOOL)!;
+    const scene = tools.find((t) => t.name === SCENE_TOOL)!;
+    expect(show._meta).toEqual({ ui: { resourceUri: VIEWER_URI } });
+    expect(scene._meta).toEqual({ ui: { resourceUri: VIEWER_URI, visibility: ["app"] } });
+    for (const t of [show, scene]) expect(t.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
+  });
+
+  it("show_design answers a short text a client without apps shows, and refuses wrong arguments", async () => {
+    const { call } = served();
+    const r = await call(SHOW_TOOL, { view: "top", refs: ["Plate"] });
+    expect(r.isError).toBeUndefined();
+    expect(r.structured).toMatchObject({ viewer: VIEWER_URI, bodies: ["Plate", "Pin"], view: "top", refs: ["Plate"] });
+    expect(r.text).toContain("live 3D view");
+    expect(r.text).toContain("take a screenshot");
+    expect(r.text.length).toBeLessThan(800);
+    expect(code(await call(SHOW_TOOL, { view: "sideways" }))).toBe("BadParams");
+    expect(code(await call(SHOW_TOOL, { refs: [] }))).toBe("BadParams");
+    expect(code(await call(SHOW_TOOL, { zoom: 2 }))).toBe("BadParams");
+    // A ref the view cannot frame is named, so the agent does not take it for shown.
+    expect(r.structured).not.toHaveProperty("missing");
+    const some = await call(SHOW_TOOL, { refs: ["Plate", { step: "nope", role: "top" }] });
+    expect(some.structured).toMatchObject({ missing: [{ step: "nope", role: "top" }] });
+    expect(some.text).toContain('Not framed, since the view shows nothing by these refs: {"step":"nope","role":"top"}');
+  });
+
+  it("design_scene answers the scene with meshes that decode and refs as picks name them, then only the key while it holds", async () => {
+    const { call, snapshot } = served();
+    const first = await call(SCENE_TOOL, {});
+    expect(first.isError).toBeUndefined();
+    // The text a model would see if it called the tool anyway is a line, not the meshes.
+    expect(first.text.length).toBeLessThan(200);
+    const a = first.structured as SceneAnswer;
+    expect(a.where).toBe("headless");
+    expect(a.scene!.bodies.map((b) => b.name)).toEqual(["Plate", "Pin"]);
+    const snap = await snapshot();
+    for (const b of a.scene!.bodies) {
+      const view = snap.bodies.find((x) => x.name === b.name)!;
+      const mesh = snap.meshes[view.meshId]!;
+      const m = a.scene!.meshes[b.meshId]!;
+      expect(Array.from(float32Of(m.positions))).toEqual(Array.from(mesh.positions));
+      expect(Array.from(uint32Of(m.indices))).toEqual(Array.from(mesh.indices));
+      expect(float32Of(m.normals).length).toBe(mesh.normals.length);
+      expect(float32Of(m.lines).length).toBe(mesh.lines.length);
+      expect(m.faces).toEqual(mesh.faces.map((f) => [f.start, f.count]));
+      expect(b.faces.map((f) => f.ref)).toEqual(view.faces.map((p) => (p.ref ? { step: p.ref.step, ...(p.ref.role !== undefined ? { role: p.ref.role } : {}), ...(p.ref.index !== undefined ? { index: p.ref.index } : {}) } : null)));
+      expect(b.color).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+    // The guide line is the one sketch the viewport shows (the two extruded sketches are consumed).
+    expect(a.scene!.sketches).toHaveLength(1);
+    expect(a.scene!.sketches[0]!.curves[0]!.points[0]).toEqual([-20, -10, 0]);
+    expect(a.scene!.bounds).not.toBeNull();
+    const again = (await call(SCENE_TOOL, { since: a.key })).structured as SceneAnswer;
+    expect(again.key).toBe(a.key);
+    expect(again.scene).toBeNull();
+    expect(code(await call(SCENE_TOOL, { since: 3 }))).toBe("BadParams");
+  });
+
+  it("design_scene's key moves when the design changes", async () => {
+    const { call, ctx } = served();
+    const a = (await call(SCENE_TOOL, {})).structured as SceneAnswer;
+    await ctx.state(); // the revision the change is decided on
+    const r = await ctx.execute("sketch.create", { plane: "XY" }, ctx.meta("a sketch for the test"));
+    expect(r.ok ? null : r.error).toBeNull();
+    const b = (await call(SCENE_TOOL, { since: a.key })).structured as SceneAnswer;
+    expect(b.key).not.toBe(a.key);
+    expect(b.revision).toBeGreaterThan(a.revision);
+    expect(b.scene).not.toBeNull();
+  });
+
+  it("design_scene keeps the finished sketches while another is open, as the viewport does", async () => {
+    const { call, ctx } = served();
+    const guide = ((await call(SCENE_TOOL, {})).structured as SceneAnswer).scene!.sketches[0]!;
+    await ctx.state(); // the revision the change is decided on
+    const r = await ctx.execute("sketch.create", { plane: "XY" }, ctx.meta("a sketch beside the guide line"));
+    expect(r.ok ? null : r.error).toBeNull();
+    const { sketches } = ((await call(SCENE_TOOL, {})).structured as SceneAnswer).scene!;
+    expect(sketches.map((k) => [k.step === guide.step, k.open])).toEqual([[true, false], [false, true]]);
+  });
+
+  it("finds a ref in the scene as view.fit finds it in the design", async () => {
+    const { call, ctx, snapshot } = served();
+    await ctx.state(); // the revision the change is decided on
+    const made = await ctx.execute("construct.plane.offset", { base: "XY", offset: 40 }, ctx.meta("a plane above"));
+    expect(made.ok ? null : made.error).toBeNull();
+    const scene = ((await call(SCENE_TOOL, {})).structured as SceneAnswer).scene!;
+    const snap = await snapshot(), s = sceneOfSnapshot(snap);
+    const plane = snap.planes![0]!, plate = snap.bodies.find((b) => b.name === "Plate")!;
+    const refs = ["Plate", "nope", { body: "Pin" }, plate.faces[0]!.ref, { edge: plate.edges[0]!.ref }, { edge: plate.faces[0]!.ref }, plate.vertices![0]!.ref, { sketch: scene.sketches[0]!.step }, plane.id, plane.name, { plane: plane.name }, { step: plane.id, role: "plane" }, null, 3];
+    for (const ref of refs) expect(resolveInScene(ref, scene), JSON.stringify(ref)).toEqual(resolveRef(ref, s));
+    expect(resolveInScene({ step: plane.id, role: "plane" }, scene)).toEqual([{ kind: "cplane", step: plane.id }]);
+  });
+
+  it("the key holds for the same scene and changes with what the user hid", async () => {
+    const { snapshot } = served();
+    const snap = await snapshot();
+    const key = sceneKey(sceneOfSnapshot(snap), "tab");
+    expect(sceneKey(sceneOfSnapshot(snap), "tab")).toBe(key);
+    expect(sceneKey(sceneOfSnapshot(snap, new Set(["Pin"])), "tab")).not.toBe(key);
+    // The same revision in the headless runtime and in the tab may be two designs.
+    expect(sceneKey(sceneOfSnapshot(snap), "headless")).not.toBe(key);
+    const hidden = sceneAnswer(sceneOfSnapshot(snap, new Set(["Pin"])), null, null, "tab");
+    expect(hidden.scene!.bodies.map((b) => [b.name, b.hidden])).toEqual([["Plate", false], ["Pin", true]]);
+  });
+});
+
+/** A design of `calls`, opened in a runtime of its own. */
+function designOf(calls: Parameters<typeof recordCalls>[2]["calls"]): Snapshot {
+  const r = recordCalls(kernel, solver, { description: "a design", calls });
+  if (!r.ok) throw new Error(r.what);
+  const opened = new CadRuntime(kernel, solver).handle({ kind: "open", log: r.log });
+  if (opened.kind !== "opened" || !opened.ok) throw new Error("the design did not open");
+  return opened.snapshot;
+}
+
+/** A design of one line sketch to `x`: no body, so nothing but the sketch tells two of them apart. */
+const lineDesign = (x: number): Snapshot =>
+  designOf([
+    { intent: "sketch", call: { op: "sketch.create", params: { plane: "XY" } } },
+    { intent: "line", call: { op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [x, 0]] } } },
+    { intent: "finish", call: { op: "sketch.finish", params: {} } },
+  ]);
+
+/** A design of one plate `height` thick, over the same outline. */
+const plateDesign = (height: number): Snapshot =>
+  designOf([
+    { intent: "sketch", call: { op: "sketch.create", params: { plane: "XY" } } },
+    { intent: "outline", call: { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } } },
+    { intent: "finish", call: { op: "sketch.finish", params: {} } },
+    { intent: "plate", call: { op: "solid.extrude", params: { distance: height, name: "Plate" } } },
+  ]);
+
+describe("a design opened in place of another", () => {
+  it("has a key of its own at the same revision, with no body to tell them apart", () => {
+    const a = lineDesign(10), b = lineDesign(20);
+    expect(a.state.revision).toBe(b.state.revision);
+    expect(sceneKey(sceneOfSnapshot(a), "tab")).not.toBe(sceneKey(sceneOfSnapshot(b), "tab"));
+  });
+
+  it("has a key of its own when its bodies have the same names, sketches and mesh ids", () => {
+    // Each runtime counts its meshes from 1, as a NuoCAD tab opened anew does.
+    const a = plateDesign(12), b = plateDesign(20);
+    expect([a.state.revision, a.bodies[0]!.name, a.bodies[0]!.meshId]).toEqual([b.state.revision, b.bodies[0]!.name, b.bodies[0]!.meshId]);
+    expect(sceneKey(sceneOfSnapshot(a), "tab")).not.toBe(sceneKey(sceneOfSnapshot(b), "tab"));
+  });
+});
+
+describe("whether a scene is of the same design", () => {
+  const scene = (s: Snapshot) => sceneAnswer(sceneOfSnapshot(s), null, null, "headless").scene!;
+
+  it("tells a design opened in place of another from a change of it", async () => {
+    /** A new design, made live: a recording's step ids are the same in every one. */
+    const design = () => {
+      const ctx = toolContext(new CadRuntime(kernel, solver));
+      const run = async (id: string, params: Record<string, unknown>) => {
+        await ctx.state(); // the revision the change is decided on
+        const r = await ctx.execute(id, params, ctx.meta(id));
+        expect(r.ok ? null : r.error).toBeNull();
+      };
+      const now = async () => {
+        const r = await ctx.request({ kind: "snapshot" });
+        if (r.kind !== "snapshot") throw new Error(r.kind);
+        return scene(r.snapshot);
+      };
+      return { ctx, run, now };
+    };
+    const a = design(), b = design();
+    const empty = await a.now();
+    await a.run("sketch.create", { plane: "XY" });
+    await a.run("sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 30] });
+    await a.run("sketch.finish", {});
+    const outline = await a.now();
+    await a.run("solid.extrude", { distance: 12, name: "Plate" });
+    const plate = await a.now();
+    await b.run("sketch.create", { plane: "XY" });
+    await b.run("sketch.line", { points: [[0, 0], [10, 0]] });
+    const other = await b.now();
+    expect(sameDesign(empty, outline)).toBe(true);
+    expect(sameDesign(outline, plate)).toBe(true);
+    await a.ctx.state(); // the revision the change is decided on
+    expect((await a.ctx.mutate({ op: "undo" }, a.ctx.meta("undo"))).ok).toBe(true);
+    expect(sameDesign(plate, await a.now())).toBe(true);
+    for (const s of [outline, plate]) expect([sameDesign(s, other), sameDesign(other, s)]).toEqual([false, false]);
+  });
+
+  it("has another key when the same bodies come from other steps", () => {
+    const snap = plateDesign(12);
+    const anew = { ...snap, bodies: snap.bodies.map((b) => ({ ...b, step: "s9", maker: "s9" })) };
+    expect(sceneKey(sceneOfSnapshot(anew), "headless")).not.toBe(sceneKey(sceneOfSnapshot(snap), "headless"));
+  });
+});
+
+describe("what the user picked, after a change", () => {
+  /** A design with the outline 40 × 30 extruded to 12 mm as Plate, and what `change` does to it: the scene before and
+   *  after, a pick of its top, and where the top is after. */
+  async function changed(change: (run: (id: string, params: Record<string, unknown>) => Promise<void>) => Promise<void>) {
+    const { ctx, call } = served();
+    const run = async (id: string, params: Record<string, unknown>) => {
+      await ctx.state(); // the revision the change is decided on
+      const r = await ctx.execute(id, params, ctx.meta(id));
+      expect(r.ok ? null : r.error).toBeNull();
+    };
+    const scene = async () => ((await call(SCENE_TOOL, {})).structured as SceneAnswer).scene!;
+    const plate = (s: ScenePayload) => s.bodies.find((b) => b.name === "Plate")!;
+    /** Plate's one face with every corner 12 mm up. */
+    const top = (s: ScenePayload) => {
+      const m = s.meshes[plate(s).meshId]!, z = float32Of(m.positions), at = uint32Of(m.indices);
+      return m.faces.findIndex(([start, count]) => at.subarray(start, start + count).every((i) => Math.abs(z[3 * i + 2]! - 12) < 1e-4));
+    };
+    const before = await scene();
+    await change(run);
+    const after = await scene();
+    const f = plate(before).faces[top(before)]!;
+    const pick = { kind: "face", body: "Plate", index: top(before), label: f.label, ref: f.ref } as const;
+    return { before, after, pick, top: top(after), ref: plate(after).faces[top(after)]!.ref };
+  }
+  const boss = async (run: (id: string, params: Record<string, unknown>) => Promise<void>, operation: "join" | "cut") => {
+    await run("sketch.create", { plane: "XY" });
+    await run("sketch.rectangle.two_point", { p0: [10, 10], p1: [20, 20] });
+    await run("sketch.finish", {});
+    await run("solid.extrude", { distance: 25, operation });
+  };
+
+  it("is the same face after a join and after a cut, which number the faces and name their refs anew", async () => {
+    for (const operation of ["join", "cut"] as const) {
+      const c = await changed((run) => boss(run, operation));
+      expect(c.ref).not.toEqual(c.pick.ref);
+      expect(repick(c.pick, c.before, c.after)).toEqual({ ...c.pick, index: c.top, label: `Plate · face ${c.top + 1}`, ref: c.ref });
+    }
+  });
+
+  it("is the same face on the body that took its own in, and again after an undo", async () => {
+    const { ctx, call } = served();
+    const change = async (f: () => Promise<{ ok: boolean }>) => {
+      await ctx.state(); // the revision the change is decided on
+      expect((await f()).ok).toBe(true);
+    };
+    const run = (id: string, params: Record<string, unknown>) => change(() => ctx.execute(id, params, ctx.meta(id)));
+    const scene = async () => ((await call(SCENE_TOOL, {})).structured as SceneAnswer).scene!;
+    /** The z of a face's corners, when they share one. */
+    const height = (s: ScenePayload, p: { body: string; index: number }) => {
+      const m = s.meshes[s.bodies.find((b) => b.name === p.body)!.meshId]!, xyz = float32Of(m.positions), [start, count] = m.faces[p.index]!;
+      const z = new Set(Array.from(uint32Of(m.indices).subarray(start, start + count), (i) => Math.round(xyz[3 * i + 2]! * 1e3) / 1e3));
+      return z.size === 1 ? [...z][0] : null;
+    };
+    const before = await scene();
+    const pin = before.bodies.find((b) => b.name === "Pin")!;
+    const index = pin.faces.findIndex((_, i) => height(before, { body: "Pin", index: i }) === 30);
+    const pick = { kind: "face", body: "Pin", index, label: pin.faces[index]!.label, ref: pin.faces[index]!.ref } as const;
+
+    // A bridge from the plate to the pin makes one body of the three.
+    await run("sketch.create", { plane: "XY" });
+    await run("sketch.rectangle.two_point", { p0: [30, 12], p1: [58, 18] });
+    await run("sketch.finish", {});
+    await run("solid.extrude", { distance: 5, operation: "join" });
+    const joined = await scene();
+    expect(joined.bodies.map((b) => b.name)).toEqual(["Plate"]);
+    const there = repick(pick, before, joined)!;
+    expect(there).toMatchObject({ kind: "face", body: "Plate" });
+    expect(height(joined, there as { body: string; index: number })).toBe(30);
+
+    await change(() => ctx.mutate({ op: "undo" }, ctx.meta("undo")));
+    expect(repick(there, joined, await scene())).toEqual(pick);
+  });
+
+  it("follows a body that was renamed", async () => {
+    const { ctx, call, snapshot } = served();
+    const scene = async () => ((await call(SCENE_TOOL, {})).structured as SceneAnswer).scene!;
+    const before = await scene();
+    const plate = before.bodies.find((b) => b.name === "Plate")!;
+    const stepId = (await snapshot()).steps.find((s) => s.params["name"] === "Plate")!.stepId;
+    await ctx.state(); // the revision the change is decided on
+    const r = await ctx.mutate({ op: "amend", stepId, params: { name: "Base" } }, ctx.meta("rename"));
+    expect(r.ok ? null : r.error).toBeNull();
+    const after = await scene();
+    expect(repick({ kind: "body", body: "Plate", label: "Plate" }, before, after)).toEqual({ kind: "body", body: "Base", label: "Base" });
+    expect(repick({ kind: "face", body: "Plate", index: 2, label: plate.faces[2]!.label, ref: plate.faces[2]!.ref }, before, after)).toEqual({ kind: "face", body: "Base", index: 2, label: "Base · face 3", ref: plate.faces[2]!.ref });
+  });
+
+  it("follows a body that was renamed and changed before the view asked again, and not another that took its name", async () => {
+    const { ctx, call, snapshot } = served();
+    const change = async (f: () => Promise<{ ok: boolean }>) => {
+      await ctx.state(); // the revision the change is decided on
+      expect((await f()).ok).toBe(true);
+    };
+    const run = (id: string, params: Record<string, unknown>) => change(() => ctx.execute(id, params, ctx.meta(id)));
+    const scene = async () => ((await call(SCENE_TOOL, {})).structured as SceneAnswer).scene!;
+    const before = await scene();
+    const stepId = (await snapshot()).steps.find((s) => s.params["name"] === "Plate")!.stepId;
+    await change(() => ctx.mutate({ op: "amend", stepId, params: { name: "Base", distance: 15 } }, ctx.meta("rename and thicken")));
+    await run("sketch.create", { plane: "XY" });
+    await run("sketch.rectangle.two_point", { p0: [100, 0], p1: [110, 10] });
+    await run("sketch.finish", {});
+    await run("solid.extrude", { distance: 5, name: "Plate" });
+    const after = await scene();
+    expect(after.bodies.map((b) => b.name).sort()).toEqual(["Base", "Pin", "Plate"]);
+    expect(repick({ kind: "body", body: "Plate", label: "Plate" }, before, after)).toEqual({ kind: "body", body: "Base", label: "Base" });
+  });
+
+  it("does not take another design's mesh of the same id for its own", () => {
+    const scene = (s: Snapshot) => sceneAnswer(sceneOfSnapshot(s), null, null, "tab").scene!;
+    const a = scene(plateDesign(12)), b = scene(plateDesign(20));
+    expect(a.bodies[0]!.meshId).toBe(b.bodies[0]!.meshId);
+    // Without a ref, only the mesh could tell that face 2 there is the one picked.
+    expect(repick({ kind: "face", body: "Plate", index: 2, label: "Plate · face 3", ref: null }, a, b)).toBeNull();
+  });
+
+  it("stays as it was while its body does, and goes with its body", async () => {
+    const c = await changed(async () => {});
+    expect(repick(c.pick, c.before, c.before)).toEqual(c.pick);
+    expect(repick(c.pick, c.before, { ...c.after, bodies: c.after.bodies.filter((b) => b.name !== "Plate") })).toBeNull();
+    // Without a ref the number alone names it, which holds only while its body's mesh does.
+    const other = { ...c.after, bodies: c.after.bodies.map((b) => ({ ...b, meshId: `${b.meshId}x` })) };
+    expect(repick({ ...c.pick, ref: null }, c.before, other)).toBeNull();
+    expect(repick({ kind: "body", body: "Lid", label: "Lid" }, c.before, c.after)).toBeNull();
+  });
+});
+
+describe("view.highlight without a tab", () => {
+  it("lights entities for the live 3D view, resolved as the app's marks resolve them, until cleared", async () => {
+    const { call, snapshot } = served();
+    const snap = await snapshot();
+    const plate = snap.bodies.find((b) => b.name === "Plate")!;
+    const k = plate.faces.findIndex((f) => f.ref?.role);
+    const face = plate.faces[k]!.ref!;
+    const lit = await call("view", { id: "view.highlight", params: { refs: [{ face: { step: face.step, role: face.role } }, "Pin", { step: "nope", role: "x" }], note: "these two" } });
+    expect(lit.isError).toBeUndefined();
+    expect(lit.structured).toMatchObject({ lit: 2, missing: [{ step: "nope", role: "x" }] });
+    expect(lit.text).toContain("live 3D view");
+    const a = (await call(SCENE_TOOL, {})).structured as SceneAnswer;
+    expect(a.marks).toEqual({ refs: [{ face: { step: face.step, role: face.role } }, { body: "Pin", maker: snap.bodies.find((b) => b.name === "Pin")!.maker }], note: "these two", found: [{ kind: "face", body: "Plate", index: k }, { kind: "body", body: "Pin" }] });
+    // The marks come with every answer, the unchanged ones too, so a highlight shows at the next poll.
+    expect(((await call(SCENE_TOOL, { since: a.key })).structured as SceneAnswer).marks?.found).toHaveLength(2);
+    expect(code(await call("view", { id: "view.highlight", params: { refs: ["Nothing"] } }))).toBe("UnresolvedReference");
+    // A refused highlight keeps the marks that were lit.
+    expect(((await call(SCENE_TOOL, {})).structured as SceneAnswer).marks?.found).toHaveLength(2);
+    const cleared = await call("view", { id: "view.highlight", params: { clear: true } });
+    expect(cleared.structured).toMatchObject({ lit: 0 });
+    expect(((await call(SCENE_TOOL, {})).structured as SceneAnswer).marks).toBeNull();
+  });
+
+  it("gives the view the curves of a sketch a feature used up, which it draws only while they are lit", async () => {
+    const { call, snapshot } = served();
+    const used = (await snapshot()).sketches[0]!.stepId;
+    const lit = await call("view", { id: "view.highlight", params: { refs: [{ sketch: used }] } });
+    expect(lit.structured).toMatchObject({ lit: 1 });
+    const { marks, scene } = (await call(SCENE_TOOL, {})).structured as SceneAnswer;
+    expect(marks?.found).toEqual([{ kind: "sketch", step: used }]);
+    expect(scene!.sketches.map((k) => k.step)).not.toContain(used);
+    expect(scene!.usedSketches.find((k) => k.step === used)?.curves).toHaveLength(4);
+  });
+});
+
+/** An MCP client of `server` over memory. It names no extension in its capabilities, as Claude Code (2.1.354) does not:
+ *  that client shows MCP Apps all the same (in T3 Code), and its app may call only the tools it was listed. */
+async function clientOf(server: { connect(t: InMemoryTransport): Promise<void> }): Promise<Client> {
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(b);
+  return client;
+}
+
+describe("the SDK server and nuocad-mcp's auto front", () => {
+  it("list the scene tool to a client that does not say it shows apps, keep _meta, answer the call, and serve the view's HTML", async () => {
+    const { ctx, tools } = served();
+    const options = { name: "nuocad", version: "test", context: ctx, tools: [...nuocadTools(), ...tools], resources: [viewerResource()] };
+    const c = await clientOf(createServer(options));
+    const listed = (await c.listTools()).tools;
+    expect(listed.find((t) => t.name === SHOW_TOOL)?._meta).toEqual({ ui: { resourceUri: VIEWER_URI } });
+    expect(listed.find((t) => t.name === SCENE_TOOL)?._meta).toEqual({ ui: { resourceUri: VIEWER_URI, visibility: ["app"] } });
+    // A host relays the view's calls.
+    const r = await c.callTool({ name: SCENE_TOOL, arguments: {} });
+    expect((r.structuredContent as unknown as SceneAnswer).scene?.bodies).toHaveLength(2);
+    // The rest of the replies are as before: text, structuredContent, a PNG for screenshot.
+    const shot = await c.callTool({ name: "screenshot", arguments: { width: 64, height: 48 } });
+    expect((shot.content as { type: string; mimeType?: string }[])[0]).toMatchObject({ type: "image", mimeType: "image/png" });
+    const res = (await c.listResources()).resources.find((x) => x.uri === VIEWER_URI);
+    expect(res).toMatchObject({ mimeType: APP_MIME, _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } } });
+    const html = (await c.readResource({ uri: VIEWER_URI })).contents[0] as { text: string; mimeType: string; _meta: Record<string, unknown> };
+    expect(html.mimeType).toBe(APP_MIME);
+    expect(html._meta).toMatchObject({ ui: { availableDisplayModes: ["inline", "fullscreen", "pip"] } });
+    expect(html.text.startsWith("<!doctype html>")).toBe(true);
+    expect(html.text).toContain("NuoCAD · live 3D view");
+    // Self-contained: three.js is inside, nothing is fetched from elsewhere.
+    expect(html.text.length).toBeGreaterThan(200_000);
+    expect(html.text).not.toMatch(/<script[^>]+src=/);
+    expect(html.text).not.toMatch(/https?:\/\/(cdn|unpkg|esm\.sh)/);
+    // three.js's licence goes with the copy the page holds.
+    expect(html.text).toMatch(/<!--[^]*three\.js[^]*Permission is hereby granted[^]*-->/);
+    await c.close();
+  });
+
+  it("the auto front lists its upstream's tools with their _meta, the scene tool too", async () => {
+    const { ctx, tools } = served();
+    const annotations = new Map(tools.map((t) => [t.name, t.annotations]));
+    const c = await clientOf(
+      (await createAutoServer({ name: "nuocad", version: "test", annotations, headless: () => headlessUpstream({ name: "nuocad", version: "test", context: ctx, tools: [...nuocadTools(), ...tools], resources: [viewerResource()] }) })).server,
+    );
+    const listed = (await c.listTools()).tools;
+    expect(listed.find((t) => t.name === SCENE_TOOL)?._meta).toEqual({ ui: { resourceUri: VIEWER_URI, visibility: ["app"] } });
+    expect(listed.find((t) => t.name === SHOW_TOOL)?._meta).toEqual({ ui: { resourceUri: VIEWER_URI } });
+    const html = (await c.readResource({ uri: VIEWER_URI })).contents[0] as { mimeType: string; _meta: Record<string, unknown> };
+    expect(html.mimeType).toBe(APP_MIME);
+    expect(html._meta).toMatchObject({ ui: { prefersBorder: false } });
+    await c.close();
+  });
+});
+
+describe("the bridge's relay", () => {
+  it("serves the view's HTML itself and lists the view's tools, with no tab linked", async () => {
+    const { url } = await bridge({ headlessRuntime: false });
+    const c = await agent(url);
+    const names = (await c.listTools()).tools.map((t) => t.name);
+    expect(names).toContain(SHOW_TOOL);
+    expect(names).toContain(SCENE_TOOL);
+    expect((await c.listResources()).resources.map((r) => r.uri)).toContain(VIEWER_URI);
+    await c.subscribeResource({ uri: VIEWER_URI }); // a client may subscribe to whatever it was listed
+    const html = (await c.readResource({ uri: VIEWER_URI })).contents[0] as { text: string; mimeType: string };
+    expect(html.mimeType).toBe(APP_MIME);
+    expect(html.text).toContain("NuoCAD · live 3D view");
+    const r = await c.callTool({ name: SHOW_TOOL, arguments: {} });
+    expect(r.isError).toBe(true);
+    expect((structured(r)["error"] as { code: string }).code).toBe("Unavailable");
+    expect(text(r)).toContain("no NuoCAD tab");
+  });
+
+  it("relays the view's scene calls to a linked tab", async () => {
+    const { url, token } = await bridge({ headlessRuntime: false });
+    const { ctx, tools } = served();
+    const t = tab(url, token, ctx, { tools: [...nuocadTools(), ...tools] });
+    await t.reach("linked");
+    const c = await agent(url);
+    const listed = (await c.listTools()).tools;
+    expect(listed.find((t) => t.name === SCENE_TOOL)?._meta).toEqual({ ui: { resourceUri: VIEWER_URI, visibility: ["app"] } });
+    const shown = await c.callTool({ name: SHOW_TOOL, arguments: {} });
+    expect(structured(shown)).toMatchObject({ viewer: VIEWER_URI, bodies: ["Plate", "Pin"] });
+    const a = structured(await c.callTool({ name: SCENE_TOOL, arguments: {} })) as unknown as SceneAnswer;
+    expect(a.scene?.bodies.map((b) => b.name)).toEqual(["Plate", "Pin"]);
+    const b = structured(await c.callTool({ name: SCENE_TOOL, arguments: { since: a.key } })) as unknown as SceneAnswer;
+    expect(b.scene).toBeNull();
+    // The view's polls are not the agent at work: the tab's status chip shows the agent's own call alone.
+    expect(t.calls).toEqual([{ tool: SHOW_TOOL, intent: null }, null]);
+    // The tab lists no such resource: the relay answers it.
+    expect(((await c.readResource({ uri: VIEWER_URI })).contents[0] as { mimeType: string }).mimeType).toBe(APP_MIME);
+  });
+});

@@ -160,6 +160,19 @@ describe("nuocad-mcp's auto mode", () => {
     expect(text(await f.client.callTool({ name: "get_state", arguments: {} }))).not.toContain("Moved to");
   });
 
+  it("moves for the agent's calls alone: the live 3D view's polls neither move it nor take the note", async () => {
+    const { url, token } = await bridge();
+    const f = await front(url);
+    const poll = () => f.client.callTool({ name: "design_scene", arguments: {} });
+    expect(structured(await poll())["where"]).toBe("headless");
+    await (await appTab(url, token)).reach("linked");
+    expect(all(await poll())).not.toContain("Moved to");
+    expect(f.upstream().kind).toBe("headless");
+    expect(all(await f.client.callTool({ name: "get_state", arguments: {} }))).toContain("Moved to the NuoCAD tab");
+    expect(all(await poll())).not.toContain("Moved to");
+    expect(f.upstream().kind).toBe("tab");
+  });
+
   it("stays on its own design after design work there, and says so once when a tab links", async () => {
     const { url, token } = await bridge();
     let looks = 0;

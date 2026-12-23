@@ -4,7 +4,7 @@
 
 import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type PlaneView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+import { builtBodies, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type PlaneView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { ROOT_COMPONENT, type Entry } from "../log/document.js";
@@ -15,6 +15,7 @@ import { AssetStore, MESH_ASSET, STEP_ASSET } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
+import { sharedPlaces, type Built, type BuiltBody } from "../view/names.js";
 import type { StepResult } from "../ops/replay.js";
 import { EDGE_BLENDS } from "../ops/edgeRefs.js";
 import type { Look } from "../ops/appearance.js";
@@ -54,6 +55,11 @@ export class CadRuntime {
   private readonly sessions = new Set<RuntimeSession>();
   /** Counts the documents opened (Open, New), so a replacement at the same revision is still a change. */
   private documents = 0;
+  /** Per step that ever built a body of the open document, what it built (Snapshot.built, without the body it is now): a
+   *  view still knows what a reference of an undone step named (builtOf). */
+  private readonly built = new Map<string, Omit<BuiltBody, "body">>();
+  /** Each step's topology with the places of what shares a name on it, read once (names.ts sharedPlaces). */
+  private readonly places = new WeakMap<Topology, Pick<BuiltBody, "places">>();
   private nextMesh = 0;
   private nextOp = 0;
   /** Prefixes the operationIds the UI's mutations get (from the options' randomness, so a recording is reproducible). */
@@ -250,6 +256,7 @@ export class CadRuntime {
         const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), { ...this.options, assets });
         this._ops = ops;
         this.documents++;
+        this.built.clear();
         this.primary.activeComponent = ROOT_COMPONENT;
         for (const s of this.sessions) s.activeComponent = ROOT_COMPONENT;
         session.held.clear();
@@ -258,6 +265,7 @@ export class CadRuntime {
       case "new":
         this._ops = new PilotCadOps(this.kernel, this.solver, this.options);
         this.documents++;
+        this.built.clear();
         this.primary.activeComponent = ROOT_COMPONENT;
         for (const s of this.sessions) s.activeComponent = ROOT_COMPONENT;
         session.held.clear();
@@ -336,7 +344,30 @@ export class CadRuntime {
     // Last, so the held set changes only once everything else in the snapshot is built.
     const { bodies, meshes } = this.views(shown.displayBodies(), session, true, placements);
     const moved = [...placements.bodies].filter(([, worlds]) => !worlds.every((w) => isIdentityMat(w)));
-    return { state, steps, sketches, ...planes, bodies, meshes, undoRedo, ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
+    return { state, steps, sketches, ...planes, bodies, meshes, undoRedo, built: this.builtOf(shown), ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
+  }
+
+  /** Snapshot.built of `shown`. */
+  private builtOf(shown: PilotCadOps): Built {
+    const { makers, live } = builtBodies(shown);
+    // A replay may show another file's steps: those are not this document's.
+    const known = shown === this._ops ? this.built : new Map(this.built);
+    for (const { stepId, topology } of replaySteps(shown)) {
+      const maker = makers.get(stepId);
+      if (maker === undefined || !topology) continue;
+      let shared = this.places.get(topology);
+      if (!shared) {
+        const places = sharedPlaces(topology);
+        this.places.set(topology, (shared = places ? { places } : {}));
+      }
+      known.set(stepId, { ...(maker !== null ? { maker } : {}), ...shared });
+    }
+    const out: Record<string, BuiltBody> = {};
+    for (const [step, b] of known) {
+      const body = b.maker === undefined ? undefined : live.get(b.maker);
+      out[step] = { ...b, ...(body !== undefined ? { body } : {}) };
+    }
+    return out;
   }
 
   /** Runs a mutation with its meta (the runtime mints the operationId the caller did not send). */
@@ -410,7 +441,7 @@ export class CadRuntime {
         const placed = isIdentityMat(world)
           ? { faces, edges, vertices }
           : { faces: faces.map((f) => placedRef(f, world)), edges, vertices: vertices.map((v) => ({ ...v, point: applyPoint(world, v.point) })) };
-        return { name: b.name, step: b.step, meshId: id, ...placed, ...(isMeshBody(b.body) ? { mesh: true as const } : {}), ...(b.component !== undefined ? { component: b.component } : {}), ...(k > 0 ? { placement: k } : {}), ...(b.looks ? { looks: b.looks } : {}) };
+        return { name: b.name, step: b.step, maker: b.maker, meshId: id, ...placed, ...(isMeshBody(b.body) ? { mesh: true as const } : {}), ...(b.component !== undefined ? { component: b.component } : {}), ...(k > 0 ? { placement: k } : {}), ...(b.looks ? { looks: b.looks } : {}) };
       });
     });
     if (commit) session.held = ids;

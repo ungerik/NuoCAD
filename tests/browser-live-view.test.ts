@@ -1,0 +1,520 @@
+// The live 3D view in a client (docs/plans/2026-12-18-agent-views.md, step V11): the viewer's HTML in a headless Chrome,
+// framed as an MCP host frames an app (a sandbox without same-origin, a policy that allows no network), by a page that
+// answers the extension's messages with the real tools over a runtime here. It draws the design, follows its changes and
+// view.highlight, and what the user clicks reaches the model by its ref. A machine without Chrome skips it.
+
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { float32Of, type SceneAnswer, type ScenePayload } from "../src/mcp/app/scene.js";
+import { viewerHtml } from "../src/mcp/app/viewerHtml.js";
+import { toolContext, type ToolContext } from "../src/mcp/context.js";
+import { callToolResult } from "../src/mcp/dispatch.js";
+import { callTool, listTools, type Tool } from "../src/mcp/tool.js";
+import { SCENE_TOOL, viewTools } from "../src/mcp/view.js";
+import { recordCalls } from "../src/runtime/record.js";
+import { CadRuntime } from "../src/runtime/runtime.js";
+import type { Snapshot } from "../src/runtime/protocol.js";
+import { headlessViewEndpoint } from "../src/view/headless.js";
+import type { V3 } from "../src/view/orbit.js";
+import { sceneOfSnapshot } from "../src/view/scene.js";
+import { sceneAnswer } from "../src/view/scenePayload.js";
+import { findChrome, launchChrome, type Chrome, type Page } from "./browser/chrome.js";
+import { kernel, solver } from "./support.js";
+
+const CHROME = findChrome();
+/** A folder to keep a picture of each step in, to look at (unset: none). */
+const PICTURES = process.env["NUOCAD_LIVE_VIEW_PICTURES"];
+/** The frame, and the view's height in the chat (main.ts INLINE_HEIGHT). */
+const WIDTH = 900, HEIGHT = 460;
+
+/** What an MCP host allows an app that asks for no domain (the extension's default policy). */
+const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'";
+
+/** The client: frames the view, answers its requests, and keeps what it sent (`window.seen`, `window.context`). One that
+ *  refuses (`refuse`) what the user picks lets the test read the frame, to see what the view says of it. */
+const hostPage = (html: string, input: Record<string, unknown>, refuse: boolean) => /*html*/ `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#fff">
+<iframe id="app" sandbox="allow-scripts${refuse ? " allow-same-origin" : ""}" style="border:0;width:${WIDTH}px;height:${HEIGHT}px;display:block"></iframe>
+<script>
+const frame = document.getElementById("app");
+window.seen = []; window.context = null; window.keys = []; window.modes = [];
+const post = (m) => frame.contentWindow.postMessage({ jsonrpc: "2.0", ...m }, "*");
+addEventListener("message", async (e) => {
+  if (e.source !== frame.contentWindow) return;
+  const m = e.data;
+  if (!m || m.jsonrpc !== "2.0" || !m.method) return;
+  window.seen.push(m.method);
+  if (m.method === "ui/initialize") return post({ id: m.id, result: { protocolVersion: m.params.protocolVersion, hostInfo: { name: "test", version: "0" },
+    hostCapabilities: { serverTools: {}, updateModelContext: { text: {}, structuredContent: {} } }, hostContext: { theme: "light", displayMode: "inline", availableDisplayModes: ["inline", "fullscreen"] } } });
+  if (m.method === "ui/notifications/initialized") return post({ method: "ui/notifications/tool-input", params: { arguments: ${JSON.stringify(input)} } });
+  if (m.method === "tools/call") {
+    const result = await (await fetch("/call", { method: "POST", body: JSON.stringify(m.params) })).json();
+    window.keys.push([m.params.arguments.since ?? null, result.structuredContent.key, result.structuredContent.scene !== null]);
+    return post({ id: m.id, result });
+  }
+  if (m.method === "ui/request-display-mode") { window.modes.push(m.params.mode); return post({ id: m.id, result: { mode: m.params.mode } }); }
+  if (m.method === "ui/update-model-context" && ${refuse}) return post({ id: m.id, error: { code: -32000, message: "no" } });
+  if (m.method === "ui/update-model-context") { window.context = m.params; return post({ id: m.id, result: {} }); }
+  if (m.id !== undefined) post({ id: m.id, result: {} });
+});
+frame.srcdoc = ${JSON.stringify(html).replace(/</g, "\\u003c")};
+</script></body></html>`;
+
+interface ModelContext {
+  readonly content: { readonly text: string }[];
+  readonly structuredContent: { readonly nuocad_selection: { readonly count: number; readonly items: { kind: string; body: string; index: number; ref: { step: string; role?: string } | null }[] } };
+}
+
+interface Design {
+  readonly ctx: ToolContext;
+  readonly tools: Tool[];
+  snapshot(): Promise<Snapshot>;
+  /** The revision a file holds, which the tests move as a save would. */
+  saved: number;
+}
+
+/** A plate 40 × 30 × 12 at the origin, as the user or the agent goes on to change it. */
+function plate(): Design {
+  const r = recordCalls(kernel, solver, {
+    description: "a plate",
+    calls: [
+      { intent: "sketch", call: { op: "sketch.create", params: { plane: "XY" } } },
+      { intent: "outline", call: { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } } },
+      { intent: "finish", call: { op: "sketch.finish", params: {} } },
+      { intent: "plate", call: { op: "solid.extrude", params: { distance: 12, name: "Plate" } } },
+    ],
+  });
+  if (!r.ok) throw new Error(r.what);
+  const runtime = new CadRuntime(kernel, solver);
+  const opened = runtime.handle({ kind: "open", log: r.log });
+  if (opened.kind !== "opened" || !opened.ok) throw new Error("the design did not open");
+  return designIn(runtime);
+}
+
+/** The design of `runtime`, with the view tools over it. */
+function designIn(runtime: CadRuntime): Design {
+  const ctx = toolContext(runtime);
+  const snapshot = async () => {
+    const s = await ctx.request({ kind: "snapshot" });
+    if (s.kind !== "snapshot") throw new Error(s.kind);
+    return s.snapshot;
+  };
+  const design: Design = { ctx, tools: [], snapshot, saved: runtime.ops.revision };
+  design.tools.push(...viewTools(headlessViewEndpoint(snapshot, { unsaved: () => runtime.ops.revision !== design.saved })));
+  return design;
+}
+
+/** Runs commands on `design` one after the other. */
+async function run(design: Design, ...commands: readonly (readonly [string, Record<string, unknown>])[]): Promise<void> {
+  for (const [id, params] of commands) {
+    await design.ctx.state(); // the revision the change is decided on
+    const r = await design.ctx.execute(id, params, design.ctx.meta(id));
+    if (!r.ok) throw new Error(`${id}: ${r.error.what}`);
+  }
+}
+
+/** A box extruded from z = 0, over the rectangle from `p0` to `p1`. */
+const box = (name: string, p0: [number, number], p1: [number, number], distance: number) =>
+  [
+    ["sketch.create", { plane: "XY" }],
+    ["sketch.rectangle.two_point", { p0, p1 }],
+    ["sketch.finish", {}],
+    ["solid.extrude", { distance, name, operation: "new" }],
+  ] as const;
+
+/** Where the view shows `p` once it stands in the standard view that looks from `from`, fitted to the scene. */
+function pixel(scene: ScenePayload, from: V3, p: V3): [number, number] {
+  const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const unit = (a: V3): V3 => [a[0] / Math.hypot(...a), a[1] / Math.hypot(...a), a[2] / Math.hypot(...a)];
+  const { min, max } = scene.bounds!;
+  const d = unit(from), right = unit([-d[1], d[0], 0]);
+  const up: V3 = [d[1] * right[2] - d[2] * right[1], d[2] * right[0] - d[0] * right[2], d[0] * right[1] - d[1] * right[0]];
+  const v: V3 = [p[0] - (min[0] + max[0]) / 2, p[1] - (min[1] + max[1]) / 2, p[2] - (min[2] + max[2]) / 2];
+  // view3d.ts fit: half the box's diagonal and 15 % more is half the view's height.
+  const scale = HEIGHT / 2 / ((Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2) * 1.15);
+  return [WIDTH / 2 + dot(v, right) * scale, HEIGHT / 2 - dot(v, up) * scale];
+}
+
+describe.skipIf(!CHROME)("the live 3D view in a client", () => {
+  let chrome: Chrome;
+  const servers: http.Server[] = [];
+
+  beforeAll(async () => {
+    chrome = await launchChrome(CHROME!);
+  }, 60_000);
+  afterAll(async () => {
+    await chrome?.close();
+    for (const s of servers) s.close();
+  });
+
+  /** The view of a new plate, opened as show_design with `input` opens it, once it drew the first scene. */
+  async function open(input: Record<string, unknown> | ((s: Snapshot) => Record<string, unknown>), { design = plate(), refuse = false }: { design?: Design; refuse?: boolean } = {}) {
+    const html = (await viewerHtml()).replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="${POLICY}">`);
+    const page = hostPage(html, typeof input === "function" ? input(await design.snapshot()) : input, refuse);
+    const server = http.createServer((req, res) => {
+      if (req.url !== "/call") return void res.setHeader("content-type", "text/html").end(req.url === "/" ? page : "");
+      let body = "";
+      req.on("data", (d) => (body += String(d)));
+      req.on("end", () => {
+        const p = JSON.parse(body) as { name: string; arguments: Record<string, unknown> };
+        // A client runs a view's call only of a tool the server listed (T3 Code: "This app cannot call that tool.").
+        void listTools(design.tools, design.ctx)
+          .then((listed) => {
+            if (!listed.some((t) => t.name === p.name)) throw new Error(`not listed: ${p.name}`);
+            return callTool(design.tools, p.name, p.arguments, design.ctx);
+          })
+          .then((r) => res.end(JSON.stringify(callToolResult(r))), (e: unknown) => res.writeHead(500).end(String(e)));
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const p = await chrome.open(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+    const polls = () => p.evaluate<[string | null, string, boolean][]>("window.keys");
+    await expect.poll(async () => (await polls()).length, { timeout: 20_000 }).toBeGreaterThan(0);
+    /** After the next scene the view was sent has been drawn. */
+    const drawn = async () => {
+      const n = (await polls()).length;
+      await expect.poll(async () => (await polls()).length, { timeout: 10_000 }).toBeGreaterThan(n + 1);
+    };
+    return { ...design, design, page: p, polls, drawn };
+  }
+
+  /** The view's page by itself with `design` in it, as wide as the frame, turned to the standard view `view`. */
+  async function preview(design: Design, view: string) {
+    const answer = sceneAnswer(sceneOfSnapshot(await design.snapshot()), null, null, "headless");
+    const given = `<script>window.__NUOCAD_SCENE__ = ${JSON.stringify(answer).replace(/</g, "\\u003c")};</script><style>#app { width: ${WIDTH}px; }</style>`;
+    const html = (await viewerHtml()).replace("<head>", () => `<head>${given}`);
+    const server = http.createServer((_, res) => void res.setHeader("content-type", "text/html").end(html));
+    servers.push(server);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const page = await chrome.open(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+    const shownView = () => page.evaluate<string>(`document.querySelector("select").value`);
+    const turnTo = (v: string) => page.evaluate(`(() => { const s = document.querySelector("select"); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event("change")); })()`);
+    await turnTo(view);
+    /** The name of what a click at `at` picks, null for nothing. */
+    const pick = async (at: readonly [number, number]) => {
+      await page.click(at[0], at[1]);
+      return page.evaluate<string | null>(`document.querySelector("#sel span")?.textContent ?? null`);
+    };
+    return { page, scene: answer.scene!, shownView, turnTo, pick };
+  }
+
+  const picked = async (page: Page) => (await page.evaluate<Partial<ModelContext> | null>("window.context"))?.structuredContent?.nuocad_selection ?? null;
+
+  /** The share of the view's pixels in the agent's purple. */
+  async function purple(page: Page, name: string): Promise<number> {
+    const png = await page.screenshot();
+    if (PICTURES) fs.writeFileSync(path.join(PICTURES, `${name}.png`), Buffer.from(png, "base64"));
+    return page.evaluate<number>(`(async () => {
+      const b = await createImageBitmap(await (await fetch("data:image/png;base64,${png}")).blob());
+      const c = new OffscreenCanvas(b.width, b.height).getContext("2d");
+      c.drawImage(b, 0, 0);
+      const d = c.getImageData(0, 0, b.width, b.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] > d[i + 1] + 50 && d[i + 2] > d[i + 1] + 50) n++;
+      return n / (d.length / 4);
+    })()`);
+  }
+
+  /** The face of the plate every corner of which lies at z = `z`. */
+  const faceAt = (s: Snapshot, z: number) => {
+    const b = s.bodies[0]!, m = s.meshes[b.meshId]!;
+    return m.faces.findIndex((f) => m.indices.slice(f.start, f.start + f.count).every((i) => Math.abs(m.positions[3 * i + 2]! - z) < 1e-6));
+  };
+
+  it("draws the design with no network, then asks only whether it changed", async () => {
+    const v = await open({});
+    await v.drawn();
+    expect(await v.page.evaluate("window.seen.slice(0, 2)")).toEqual(["ui/initialize", "ui/notifications/initialized"]);
+    const [first, ...rest] = await v.polls();
+    expect(first).toEqual([null, first![1], true]);
+    for (const poll of rest) expect(poll).toEqual([first![1], first![1], false]);
+    expect(v.page.errors).toEqual([]);
+  });
+
+  it("shows what the agent lights, and stops when it is cleared", async () => {
+    const v = await open({ view: "iso" });
+    await v.drawn();
+    expect(await purple(v.page, "design")).toBeLessThan(0.0005);
+    const top = (await v.snapshot()).bodies[0]!.faces[faceAt(await v.snapshot(), 12)]!.ref;
+    await callTool(v.tools, "view", { id: "view.highlight", params: { refs: [{ face: top }], note: "this face" } }, v.ctx);
+    await v.drawn();
+    expect(await purple(v.page, "highlight")).toBeGreaterThan(0.02);
+    await callTool(v.tools, "view", { id: "view.highlight", params: { clear: true } }, v.ctx);
+    await v.drawn();
+    expect(await purple(v.page, "cleared")).toBeLessThan(0.0005);
+  });
+
+  it("keeps what the agent lit alight while its body changes, by the ref it was lit by", async () => {
+    const v = await open({ view: "iso" });
+    const first = await v.snapshot();
+    const top = first.bodies[0]!.faces[faceAt(first, 12)]!.ref!;
+    await callTool(v.tools, "view", { id: "view.highlight", params: { refs: [{ face: top }] } }, v.ctx);
+    await v.drawn();
+    const lit = await purple(v.page, "lit");
+    expect(lit).toBeGreaterThan(0.02);
+    const edge = first.bodies[0]!.edges.find((e) => e.ref?.role === "bottom|side:l1")!.ref!;
+    await run(v, ["solid.chamfer", { edges: [edge], distance: 2 }], ["sketch.create", { plane: "XY" }], ["sketch.rectangle.two_point", { p0: [10, 10], p1: [14, 14] }], ["sketch.finish", {}], ["solid.extrude", { distance: 14, operation: "join" }]);
+    expect((await v.snapshot()).bodies[0]!.faces[faceAt(await v.snapshot(), 12)]!.ref!.step).not.toBe(top.step);
+    await v.drawn();
+    expect(await purple(v.page, "lit after a chamfer and a join")).toBeGreaterThan(lit * 0.7);
+  });
+
+  it("keeps a body lit by its name alight, and one the user switched off out of sight, when they are renamed", async () => {
+    const design = plate();
+    await run(design, ...box("Slab", [60, 0], [80, 20], 5));
+    // The host's page may read the frame here, as in the refusing client.
+    const v = await open({ view: "iso" }, { design, refuse: true });
+    const rename = async (from: string, to: string) => {
+      const { maker } = (await v.snapshot()).bodies.find((b) => b.name === from)!;
+      await v.ctx.state(); // the revision the change is decided on
+      expect((await v.ctx.mutate({ op: "amend", stepId: maker, params: { name: to } }, v.ctx.meta("rename"))).ok).toBe(true);
+    };
+    const list = () => v.page.evaluate<[string, boolean][]>(`[...document.getElementById("app").contentDocument.querySelectorAll("#bodies label")].map((l) => [l.textContent, l.querySelector("input").checked])`);
+    await callTool(v.tools, "view", { id: "view.highlight", params: { refs: ["Plate"] } }, v.ctx);
+    await v.drawn();
+    await v.page.evaluate(`[...document.getElementById("app").contentDocument.querySelectorAll("#bodies label")].find((l) => l.textContent === "Slab").querySelector("input").click()`);
+    expect(await list()).toEqual([["Plate", true], ["Slab", false]]);
+    const lit = await purple(v.page, "a body lit by its name");
+    expect(lit).toBeGreaterThan(0.02);
+    await rename("Plate", "Base");
+    await rename("Slab", "Shelf");
+    await expect.poll(async () => (await list()).sort(), { timeout: 5000 }).toEqual([["Base", true], ["Shelf", false]]);
+    await v.drawn();
+    expect(await purple(v.page, "lit after its rename")).toBeCloseTo(lit, 3);
+  });
+
+  it("says that changes are not saved, and that they are gone when the design was opened anew", async () => {
+    // The host's page may read the frame here, as in the refusing client.
+    const v = await open({}, { refuse: true });
+    const says = () => v.page.evaluate<string | null>(`(() => { const e = document.getElementById("app").contentDocument.querySelector("#unsaved"); return e.classList.contains("on") ? e.textContent : null; })()`);
+    await v.drawn();
+    expect(await says()).toBeNull();
+    await run(v, ...box("Slab", [60, 0], [80, 20], 5));
+    await expect.poll(says, { timeout: 5000 }).toBe("Not saved");
+    const at = (await v.snapshot()).state.revision;
+    v.design.saved = at;
+    await expect.poll(says, { timeout: 5000 }).toBeNull();
+    // Changed again, and then the design as the file holds it: a server started anew.
+    const file = await v.ctx.request({ kind: "log" });
+    if (file.kind !== "log") throw new Error(file.kind);
+    await run(v, ...box("Lost", [100, 0], [110, 10], 5));
+    await expect.poll(says, { timeout: 5000 }).toBe("Not saved");
+    const lost = (await v.snapshot()).state.revision;
+    expect((await v.ctx.request({ kind: "open", log: file.log })).kind).toBe("opened");
+    await expect.poll(says, { timeout: 5000 }).toBe(`Changes lost: revision ${lost} was not saved`);
+  });
+
+  it("does not take a replay in the open app for lost changes", async () => {
+    const v = await open({}, { refuse: true });
+    const says = () => v.page.evaluate<string | null>(`(() => { const e = document.getElementById("app").contentDocument.querySelector("#unsaved"); return e.classList.contains("on") ? e.textContent : null; })()`);
+    await run(v, ...box("Slab", [60, 0], [80, 20], 5));
+    await expect.poll(says, { timeout: 5000 }).toBe("Not saved");
+    // The tab answers so while it plays a replay: an earlier step's revision, and that it is one.
+    const at = v.tools.findIndex((t) => t.name === SCENE_TOOL), tool = v.tools[at]!;
+    v.tools[at] = {
+      ...tool,
+      handler: async (args, ctx) => {
+        const r = await tool.handler(args, ctx), answer = r.structured as SceneAnswer;
+        return { ...r, structured: { ...answer, key: `replay-${answer.key}`, revision: 1, replaying: true } };
+      },
+    };
+    await v.drawn();
+    expect(await says()).toBe("Not saved");
+    v.tools[at] = tool;
+    await v.drawn();
+    expect(await says()).toBe("Not saved");
+  });
+
+  it("frames a design opened in place of the one it showed", async () => {
+    const v = await open({ view: "top" });
+    await v.drawn();
+    const far = designIn(new CadRuntime(kernel, solver));
+    await run(far, ...box("Far", [1000, 1000], [1400, 1300], 12));
+    const file = await far.ctx.request({ kind: "log" });
+    if (file.kind !== "log") throw new Error(file.kind);
+    expect((await v.ctx.request({ kind: "open", log: file.log })).kind).toBe("opened");
+    await v.drawn();
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(async () => (await picked(v.page))?.items).toMatchObject([{ kind: "face", body: "Far" }]);
+  });
+
+  it("lights a sketch a feature used up, which it does not draw otherwise", async () => {
+    const v = await open({ view: "iso" });
+    await v.drawn();
+    expect(await purple(v.page, "used sketch dark")).toBeLessThan(0.0005);
+    await callTool(v.tools, "view", { id: "view.highlight", params: { refs: [{ sketch: (await v.snapshot()).sketches[0]!.stepId }], note: "the outline" } }, v.ctx);
+    await v.drawn();
+    expect(await purple(v.page, "used sketch lit")).toBeGreaterThan(0.002);
+  });
+
+  it("keeps its status line in a frame lower than it asks for", async () => {
+    const v = await open({}, { refuse: true });
+    await v.drawn();
+    await v.page.evaluate(`document.getElementById("app").style.height = "300px"`);
+    const bottom = () => v.page.evaluate<number>(`document.getElementById("app").contentDocument.querySelector("#status").getBoundingClientRect().bottom`);
+    await expect.poll(bottom).toBeLessThanOrEqual(300);
+  });
+
+  it("asks less often once nothing happened for a minute, and at once when the user is back", async () => {
+    const v = await open({}, { refuse: true });
+    await v.drawn();
+    const count = async () => (await v.polls()).length;
+    // A minute later, as the page's clock has it.
+    await v.page.evaluate(`(() => { const w = document.getElementById("app").contentWindow; const now = w.Date.now; w.Date.now = () => now.call(w.Date) + 60000; })()`);
+    await v.drawn(); // the poll already waiting, and the one after it that finds nothing new
+    const idle = await count();
+    await new Promise((r) => setTimeout(r, 2500));
+    expect(await count()).toBe(idle);
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(count, { timeout: 1500 }).toBeGreaterThan(idle);
+    expect(v.page.errors).toEqual([]);
+  });
+
+  it("tells the model the face the user clicked, and keeps to it when a change numbers the faces anew", async () => {
+    const v = await open({ view: "top" });
+    await v.drawn();
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(() => picked(v.page)).not.toBeNull();
+    const before = await v.snapshot();
+    const face = before.bodies[0]!.faces[faceAt(before, 12)]!;
+    expect((await picked(v.page))!.items).toMatchObject([{ kind: "face", body: "Plate", index: faceAt(before, 12), ref: { step: face.ref!.step, role: face.ref!.role } }]);
+    expect((await v.page.evaluate<ModelContext>("window.context")).content[0]!.text).toContain(face.ref!.role!);
+
+    await v.ctx.state(); // the revision the change is decided on
+    const edge = before.bodies[0]!.edges.find((e) => e.ref?.role)!.ref!;
+    const r = await v.ctx.execute("solid.fillet", { edges: [{ step: edge.step, role: edge.role }], radius: 2 }, v.ctx.meta("round an edge"));
+    expect(r.ok ? null : r.error).toBeNull();
+    await v.drawn();
+    await purple(v.page, "picked");
+    const after = await v.snapshot();
+    const now = (await picked(v.page))!;
+    expect(now.count).toBe(1);
+    // The same face under its new number, by the ref it has now (the fillet is the plate's latest step).
+    const top = after.bodies[0]!.faces[faceAt(after, 12)]!.ref!;
+    expect(faceAt(after, 12)).not.toBe(faceAt(before, 12));
+    expect(now.items[0]).toMatchObject({ index: faceAt(after, 12), ref: { step: top.step, role: top.role } });
+  });
+
+  it("tells the model nothing while nothing is picked", async () => {
+    // A client adds whatever the view sends to the user's next message, so "0 picked" would be noise there.
+    const v = await open({ view: "top" });
+    await v.drawn();
+    const told = () => v.page.evaluate<number>(`window.seen.filter((m) => m === "ui/update-model-context").length`);
+    await v.page.click(WIDTH / 2, HEIGHT - 40); // beside the plate
+    await v.drawn();
+    expect(await told()).toBe(0);
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(() => picked(v.page)).not.toBeNull();
+    await v.page.click(WIDTH / 2, HEIGHT - 40);
+    await expect.poll(told).toBe(2);
+    expect(await v.page.evaluate("window.context")).toEqual({});
+  });
+
+  it("picks the face the user sees when it frames a corner behind the body", async () => {
+    // From the default view the corner at (0, 30, 0) lies behind the plate, whose top is what shows there.
+    const v = await open((s) => ({ refs: [{ vertex: s.bodies[0]!.vertices!.find((x) => x.point[0] === 0 && x.point[1] === 30 && x.point[2] === 0)!.ref }] }));
+    await v.drawn();
+    await v.page.click(WIDTH / 2 + 60, HEIGHT / 2 - 60);
+    await expect.poll(() => picked(v.page)).not.toBeNull();
+    await purple(v.page, "corner");
+    expect((await picked(v.page))!.items).toMatchObject([{ kind: "face", index: faceAt(await v.snapshot(), 12) }]);
+  });
+
+  it("frames the first body of a design it was opened on empty, and takes clicks on its buttons before", async () => {
+    const v = await open({}, { design: designIn(new CadRuntime(kernel, solver)) });
+    await v.drawn();
+    // The message over the empty view lets the button at the top right through, and the view takes the mode it is given.
+    const button = [WIDTH - 30, 20] as const;
+    const modes = () => v.page.evaluate("window.modes");
+    await v.page.click(...button);
+    await expect.poll(modes).toEqual(["fullscreen"]);
+    await v.page.click(...button);
+    await expect.poll(modes).toEqual(["fullscreen", "inline"]);
+
+    await run(v, ...box("Slab", [0, 0], [400, 300], 12));
+    await v.drawn();
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(() => picked(v.page)).not.toBeNull();
+    // The middle of the view shows the middle of the slab, not its corner at the origin.
+    expect((await picked(v.page))!.items).toMatchObject([{ kind: "face", body: "Slab", index: faceAt(await v.snapshot(), 12) }]);
+  });
+
+  it("does not say the agent has a pick the client refused", async () => {
+    const v = await open({ view: "top" }, { refuse: true });
+    await v.drawn();
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(() => v.page.evaluate(`document.getElementById("app").contentDocument.querySelector("#sel span")?.textContent`)).toMatch(/^Plate · .* · not sent/);
+  });
+
+  it("returns to the standard view the user turned away from", async () => {
+    const v = await preview(plate(), "iso");
+    expect(await v.shownView()).toBe("iso");
+    await v.page.drag([300, 200], [420, 260]);
+    await expect.poll(v.shownView).toBe("");
+    await v.turnTo("iso");
+    expect(await v.shownView()).toBe("iso");
+    expect(v.page.errors).toEqual([]);
+  });
+
+  it("picks the corner and the edge in front of the ones behind them, beside the outline where no face is hit", async () => {
+    const v = await preview(plate(), "front");
+    const b = v.scene.bodies[0]!, m = v.scene.meshes[b.meshId]!, lines = float32Of(m.lines);
+    for (const [view, from] of [["front", [0, -1, 0]], ["back", [0, 1, 0]], ["left", [-1, 0, 0]], ["right", [1, 0, 0]]] as const) {
+      await v.turnTo(view);
+      const y = from[1] !== 0, near = y ? (from[1] < 0 ? 0 : 30) : from[0] < 0 ? 0 : 40;
+      const corner: V3 = y ? [40, near, 12] : [near, 30, 12], middle: V3 = y ? [20, near, 12] : [near, 15, 12];
+      const [x0, y0] = pixel(v.scene, from, corner), side = x0 > WIDTH / 2 ? 2 : -2;
+      expect(await v.pick([x0 + side, y0 - 2]), `the corner from the ${view}`).toBe(b.vertices.find((c) => Math.hypot(c.point[0] - corner[0], c.point[1] - corner[1], c.point[2] - corner[2]) < 1e-6)!.label);
+      // The top edge on the near side: every point of it at that depth and 12 mm up.
+      const edge = m.edges.findIndex(([start, count]) => Array.from({ length: count }, (_, i) => start + i).every((i) => Math.abs(lines[3 * i + (y ? 1 : 0)]! - near) < 1e-6 && Math.abs(lines[3 * i + 2]! - 12) < 1e-6));
+      const [x1, y1] = pixel(v.scene, from, middle);
+      expect(await v.pick([x1, y1 - 2]), `the edge from the ${view}`).toBe(b.edges[edge]!.label);
+    }
+  });
+
+  it("frames the sketches it draws, 3D curves too, and calls no design with a plane in it empty", async () => {
+    const ISO: V3 = [1, -1, 1];
+    const beside = plate();
+    await run(beside, ["sketch.create", { plane: "XY" }], ["sketch.line", { points: [[400, 0], [440, 0]] }], ["sketch.finish", {}]);
+    const a = await preview(beside, "iso");
+    expect(await a.pick(pixel(a.scene, ISO, [420, 0, 0]))).toMatch(/^sketch /);
+    const wire = designIn(new CadRuntime(kernel, solver));
+    await run(wire, ["sketch.create3d", {}], ["sketch.line3d", { points: [[0, 0, 0], [500, 0, 300]] }], ["sketch.finish", {}]);
+    const b = await preview(wire, "iso");
+    expect(await b.pick(pixel(b.scene, ISO, [400, 0, 240]))).toMatch(/^sketch /);
+    const plane = designIn(new CadRuntime(kernel, solver));
+    const says = (p: Page) => p.evaluate<string>(`document.querySelector("#msg.on")?.textContent ?? ""`);
+    expect(await says((await preview(plane, "iso")).page)).toContain("empty");
+    await run(plane, ["construct.plane.offset", { base: "XY", offset: 40 }]);
+    expect(await says((await preview(plane, "iso")).page)).toBe("");
+  });
+
+  it("picks what the user sees at the point: the nearest corner, no curve or edge a body covers there", async () => {
+    const design = plate();
+    // A post so thin that its corners stand within one click's reach of each other.
+    await run(design, ...box("Post", [50, 10], [50.6, 10.6], 12));
+    await run(design, ["sketch.create", { plane: "XY" }], ["sketch.line", { points: [[5, 15], [35, 15]] }], ["sketch.finish", {}]);
+    const above = await preview(design, "top"), TOP: V3 = [0, -1e-4, 1];
+    for (const [x, y] of [[50, 10], [50.6, 10], [50.6, 10.6], [50, 10.6]] as const) {
+      const post = above.scene.bodies.find((b) => b.name === "Post")!;
+      const corner = post.vertices.find((c) => Math.hypot(c.point[0] - x, c.point[1] - y, c.point[2] - 12) < 1e-6)!;
+      expect(await above.pick(pixel(above.scene, TOP, [x, y, 12]))).toBe(corner.label);
+    }
+    // The finished sketch lies under the plate; the open one is drawn over it.
+    expect(await above.pick(pixel(above.scene, TOP, [20, 15, 12]))).toMatch(/^Plate · /);
+    await run(design, ["sketch.create", { plane: "XY" }], ["sketch.line", { points: [[5, 20], [35, 20]] }]);
+    const editing = await preview(design, "top");
+    expect(await editing.pick(pixel(editing.scene, TOP, [20, 20, 12]))).toMatch(/^sketch /);
+    expect(await editing.pick(pixel(editing.scene, TOP, [20, 15, 12]))).toMatch(/^Plate · /);
+
+    // A rail whose near end shows and whose middle a wall in front of it covers.
+    const other = designIn(new CadRuntime(kernel, solver));
+    await run(other, ...box("Rail", [0, 0], [100, 4], 4), ...box("Wall", [40, -14], [60, -10], 30));
+    const v = await preview(other, "iso"), ISO: V3 = [1, -1, 1];
+    expect(await v.pick(pixel(v.scene, ISO, [80, 0, 4]))).toMatch(/^Rail · /);
+    expect(await v.pick(pixel(v.scene, ISO, [40, 0, 4]))).toMatch(/^Wall · /);
+  });
+});

@@ -17,6 +17,9 @@ export interface ResourceDef {
   readonly title?: string;
   readonly description?: string;
   readonly mimeType?: string;
+  /** MCP's `_meta` of the resource, listed and read as it is: an MCP App's HTML (apps.ts) carries `ui` here, the
+   *  sandbox it asks the host for (`csp`, `prefersBorder`, the display modes it supports). */
+  readonly _meta?: Readonly<Record<string, unknown>>;
   /** Reads it: `vars` holds a template's segments by name (empty for a fixed URI). A throw is the client's error. */
   readonly read: (uri: string, vars: Readonly<Record<string, string>>, ctx: ToolContext) => Promise<ResourceContent>;
   /** Which pushes of the runtime change it, so a client that subscribed is told: `revision` (another client changed

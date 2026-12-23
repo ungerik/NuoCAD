@@ -22,7 +22,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { assetsOf, readDesignFile, type Project } from "../project/container.js";
-import { nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";
+import { FILE_INSTRUCTIONS, nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";
 import { linkHandlers } from "./links.js";
 import { loadCadRuntime } from "../runtime/load.js";
 import { toolContext } from "./context.js";
@@ -34,8 +34,9 @@ import { localLongCallTools } from "./longCalls.js";
 import { uiTools } from "./ui.js";
 import type { ToolAnnotations } from "./tool.js";
 import { bridgeStateFile } from "../bridge/config.js";
-import { DEFAULT_TOOLS, defaultInstructions, nuocadTools } from "./tools.js";
-import { HEADLESS_VIEW_INSTRUCTIONS, viewResources, viewTools } from "./view.js";
+import { commandServed, DEFAULT_TOOLS, defaultInstructions, nuocadTools } from "./tools.js";
+import { HEADLESS_CANVAS_INSTRUCTIONS, HEADLESS_VIEW_INSTRUCTIONS, SCENE_TOOL, SHOW_TOOL, viewResources, viewTools } from "./view.js";
+import { viewerResource } from "./app/resource.js";
 import { headlessViewEndpoint } from "../view/headless.js";
 import { errorText } from "../util/error.js";
 import { version } from "../version.js";
@@ -44,8 +45,9 @@ export { bridgeStateFile };
 
 export const USAGE = "usage: nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless] [--version]";
 
-/** The tools the command serves: the default tools and the view tools. */
-export const SERVED_TOOLS = [...DEFAULT_TOOLS, "screenshot", "view"] as const;
+/** The tools the command serves: the default tools, the view tools, and the live 3D view (its app-only scene tool goes
+ *  with show_design). */
+export const SERVED_TOOLS = [...DEFAULT_TOOLS, "screenshot", "view", SHOW_TOOL] as const;
 export type ServedToolName = (typeof SERVED_TOOLS)[number];
 
 export interface CliArgs {
@@ -136,13 +138,16 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     }
     const exclude = tools ? DEFAULT_TOOLS.filter((t) => !tools.includes(t)) : [];
     const context = toolContext(runtime);
+    /** The revision a file holds (a new design, which has no changes, counts as saved). */
+    let savedRevision = runtime.ops.revision;
     // Pictures of the design as the runtime holds it, every mesh in each snapshot.
     const viewEndpoint = headlessViewEndpoint(async () => {
       const r = await context.request({ kind: "snapshot" });
       if (r.kind !== "snapshot") throw new Error(`the runtime answered ${r.kind} to a snapshot`);
       return r.snapshot;
-    });
-    const views = viewTools(viewEndpoint).filter((t) => !tools || tools.includes(t.name as ServedToolName));
+    }, { unsaved: () => runtime.ops.revision !== savedRevision });
+    const views = viewTools(viewEndpoint).filter((t) => !tools || tools.includes(t.name as ServedToolName) || (t.name === SCENE_TOOL && tools.includes(SHOW_TOOL)));
+    const liveView = views.some((t) => t.name === SHOW_TOOL);
     // Resolved here, against the working directory it was typed in: the handlers resolve a relative file against root.
     const own = file !== null ? path.resolve(file) : null;
     const root = own !== null ? path.dirname(own) : process.cwd();
@@ -152,7 +157,9 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     const stepFiles = nodeStepReader({ root, projectDir });
     // Linked STEP files (step A3a) are looked for below root too: `relative` against the open design file's folder.
     const linkFiles = nodeLinkFiles({ root, projectDir });
-    const files = { ...nodeFileHandlers({ root, file: own, project, onFile: (f) => { currentFile = f; } }), ...linkHandlers(linkFiles, stepFiles) };
+    const files = { ...nodeFileHandlers({ root, file: own, project, onFile: (f, revision) => { currentFile = f; savedRevision = revision; } }), ...linkHandlers(linkFiles, stepFiles) };
+    /** Whether an agent can save here: the file tool is served, and takes file.save. */
+    const saves = !exclude.includes("file") && commandServed({ ...(commands ? { commands } : {}), files }, "file.save", "file-io");
     // A canvas.insert names an image file by its path, read there too.
     const images = nodeImageReader({ root });
     // A file.insert_mesh names a mesh file by its path, read there too.
@@ -165,8 +172,9 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       // In auto mode the list names the tab's tools and view resources too (ui, pending, cancel, running,
       // nuocad://selection), so a move changes no name.
       tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images, stepFiles, meshFiles, linkFiles }), ...views, ...(auto ? [...uiTools(null), ...localLongCallTools()] : [])],
-      resources: [...nuocadResources({ ...(commands ? { commands } : {}), files }), ...(auto ? viewResources(viewEndpoint) : [])],
-      instructions: views.length ? `${defaultInstructions()}\n${HEADLESS_VIEW_INSTRUCTIONS}` : defaultInstructions(),
+      // The live 3D view's HTML (V11) beside the design's resources, when show_design is served.
+      resources: [...nuocadResources({ ...(commands ? { commands } : {}), files }), ...(liveView ? [viewerResource()] : []), ...(auto ? viewResources(viewEndpoint) : [])],
+      instructions: [defaultInstructions(), ...(saves ? [FILE_INSTRUCTIONS] : []), ...(views.length ? [liveView ? HEADLESS_VIEW_INSTRUCTIONS : HEADLESS_CANVAS_INSTRUCTIONS] : [])].join("\n"),
     };
   };
   if (auto) {

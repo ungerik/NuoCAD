@@ -1,0 +1,83 @@
+// What nuocad-mcp says of changes no file holds (src/mcp/cli.ts): its design is in the server's memory, so an agent is told
+// to save, and the live 3D view and show_design's reply say "not saved" from the first change to the next file.save. The
+// server is the command's own, taken where it would be served over stdio.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import type { SceneAnswer } from "../src/mcp/app/scene.js";
+import { main } from "../src/mcp/cli.js";
+import { FILE_INSTRUCTIONS } from "../src/mcp/files.js";
+import type { ServerOptions } from "../src/mcp/server.js";
+import { callTool } from "../src/mcp/tool.js";
+import { SCENE_TOOL, SHOW_TOOL } from "../src/mcp/view.js";
+
+const serve = vi.hoisted(() => ({ options: null as unknown }));
+vi.mock("../src/mcp/server.js", async (original) => ({ ...(await original<object>()), serveStdio: async (o: unknown) => void (serve.options = o) }));
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-saves-"));
+afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+/** The server `nuocad-mcp <args>` serves, with its tools called as an agent calls them. */
+async function started(...args: string[]) {
+  expect(await main(args)).toBeNull(); // it goes on serving
+  const o = serve.options as ServerOptions;
+  const call = async (name: string, a: Record<string, unknown>) => {
+    const r = await callTool(o.tools!, name, a, o.context);
+    if (r.isError) throw new Error(r.text);
+    return r;
+  };
+  const revision = async () => ((await call("get_state", {})).structured as { revision: number }).revision;
+  return {
+    instructions: o.instructions!,
+    change: async () => call("execute", { id: "construct.plane.offset", params: { base: "XY", offset: 40 }, intent: "a plane", expected_revision: await revision() }),
+    save: (params: Record<string, unknown>) => call("file", { id: "file.save", params }),
+    open: (file: string) => call("file", { id: "doc.open", params: { path: file } }),
+    unsaved: async () => ((await call(SCENE_TOOL, {})).structured as SceneAnswer).unsaved,
+    show: () => call(SHOW_TOOL, {}),
+  };
+}
+
+describe("nuocad-mcp's unsaved changes", () => {
+  it("are said from the first change to the save, and again after the next change", async () => {
+    const file = path.join(dir, "part.jsonl");
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(dir);
+    try {
+      const fresh = await started("--headless");
+      expect(await fresh.unsaved()).toBe(false);
+      await fresh.change();
+      expect(await fresh.unsaved()).toBe(true);
+      const shown = await fresh.show();
+      expect(shown.structured).toMatchObject({ unsaved: true });
+      expect(shown.text).toContain("no file holds");
+      await fresh.save({ path: "part.jsonl" });
+      expect(await fresh.unsaved()).toBe(false);
+      expect((await fresh.show()).structured).not.toHaveProperty("unsaved");
+    } finally {
+      cwd.mockRestore();
+    }
+
+    const opened = await started(file);
+    expect(await opened.unsaved()).toBe(false);
+    await opened.change();
+    expect(await opened.unsaved()).toBe(true);
+    await opened.open("part.jsonl");
+    expect(await opened.unsaved()).toBe(false);
+  });
+
+  it("come with the instruction to save, where the server can save", async () => {
+    expect((await started("--headless")).instructions).toContain(FILE_INSTRUCTIONS);
+    expect((await started("--tools", "read,execute,show_design")).instructions).not.toContain(FILE_INSTRUCTIONS);
+    expect((await started("--commands", "sketch.*,solid.*")).instructions).not.toContain(FILE_INSTRUCTIONS);
+  });
+});
+
+describe("nuocad-mcp's view instructions", () => {
+  it("name show_design only where it is served", async () => {
+    expect((await started("--headless")).instructions).toContain(`call ${SHOW_TOOL}`);
+    const pictures = (await started("--tools", "read,screenshot")).instructions;
+    expect(pictures).toContain("take a screenshot");
+    expect(pictures).not.toContain(SHOW_TOOL);
+  });
+});

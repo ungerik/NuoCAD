@@ -22,7 +22,7 @@ export async function headlessSurface(): Promise<McpSurface> {
     const r = await context.request({ kind: "snapshot" });
     if (r.kind !== "snapshot") throw new Error(`the runtime answered ${r.kind} to a snapshot`);
     return r.snapshot;
-  });
+  }, { unsaved: () => runtime.ops.revision > 0 }); // no file holds any of it
   // The view resources too (the selection), as the relay lists them: none goes unanswered for want of a tab.
   return { tools: [...nuocadTools(), ...viewTools(endpoint), ...uiTools(null)], resources: [...nuocadResources(), ...viewResources(endpoint)], context };
 }

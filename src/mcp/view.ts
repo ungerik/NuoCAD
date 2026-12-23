@@ -11,6 +11,8 @@
 
 import type { ErrorBase, ErrorCode } from "../ops/errors.js";
 import type { ToolContext } from "./context.js";
+import { appOnly, uiMeta } from "./apps.js";
+import { resolveInScene, type SceneAnswer } from "./app/scene.js";
 import { renderCompact } from "./render.js";
 import { defineResource, type Resource } from "./resources.js";
 import { defineTool, refusal, type Tool, type ToolResult, type Wrapper } from "./tool.js";
@@ -199,6 +201,8 @@ export interface HighlightAnswer {
   /** How many entities are lit now (0 after a clear). */
   readonly lit: number;
   readonly missing: readonly unknown[];
+  /** Where the marks show, when not in the open app (a runtime with no tab: the live 3D view of show_design only). */
+  readonly shownIn?: string;
 }
 
 /** Where the bodies a change created or rebuilt lie for the user: in their frame, outside it, behind other bodies. */
@@ -224,11 +228,24 @@ export interface ViewEndpoint {
   move(r: MoveRequest): Promise<MoveAnswer>;
   /** What pixels or rays meet (refused with ViewRefused when there is no picture yet to pick in). */
   pick(r: PickRequest): Promise<PickAnswer>;
-  /** Lights entities for the user in the agent's colour, with a note beside them (null `refs`: clears them). */
-  highlight(refs: readonly unknown[] | null, note: string | null): Promise<HighlightAnswer>;
+  /** Lights entities for the user in the agent's colour, with a note beside them (null `refs`: clears them), once the
+   *  view shows `revision`, the caller's last change (absent: as it is). */
+  highlight(refs: readonly unknown[] | null, note: string | null, revision?: number): Promise<HighlightAnswer>;
   /** Watches a change about to be made, for the userView its reply carries (absent: replies carry none). */
   watch?(): ChangeWatch;
+  /** The design as the live 3D view draws it, and what the agent lit (step V11): without the scene when `since` is
+   *  the key it has now, and once the view shows `revision` when one is given. Absent: no live view here (show_design and
+   *  design_scene answer Unavailable). */
+  scene?(since: string | null, revision?: number): Promise<SceneAnswer>;
+  /** Whether the design has changes no file holds (absent: it cannot say). */
+  unsaved?(): boolean;
 }
+
+/** The live 3D view's MCP App (step V11): the HTML a client that shows MCP Apps renders below show_design's call. */
+export const VIEWER_URI = "ui://nuocad/viewer.html";
+/** The tool that shows it, for the model; the tool only the view calls, for the scene. */
+export const SHOW_TOOL = "show_design";
+export const SCENE_TOOL = "design_scene";
 
 export const DEFAULT_WIDTH = 960;
 export const DEFAULT_HEIGHT = 600;
@@ -324,12 +341,20 @@ export const VIEW_INSTRUCTIONS = [
   "Look before you claim: after a change you describe to the user, take a screenshot and check it shows what you say. screenshot draws your own canvas, from your own camera (view or camera turn it; it keeps where you left it), and never moves the user's view; source \"viewport\" shows exactly what the user sees.",
   "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit, view.highlight and the commands take. view.pick says what a pixel of your last picture shows.",
   "Move the user's view only to show the user your work (a body you built beside the old one, a feature on the back): view.fit with target \"user\", the refs you made and a short why. A reply says what the user has selected while something is: \"this edge\" is the one listed there.",
+  `${SHOW_TOOL} shows the design as a live 3D view in the chat too, where the client shows MCP Apps: it follows every change and shows what view.highlight lights.`,
 ].join("\n");
 
-/** The view instructions where no one is looking (src/view/headless.ts): the agent's own canvas only. */
-export const HEADLESS_VIEW_INSTRUCTIONS = [
-  "Look before you claim: after a change, take a screenshot and check it shows what you meant. screenshot draws your own canvas from your own camera (view or camera turn it; it keeps where you left it). No one is looking at this server's design: there is no user's view, selection or highlight.",
+/** The headless view instructions of the agent's own canvas, for a server without show_design (nuocad-mcp --tools). */
+export const HEADLESS_CANVAS_INSTRUCTIONS = [
+  "Look before you claim: after a change, take a screenshot and check it shows what you meant. screenshot draws your own canvas from your own camera (view or camera turn it; it keeps where you left it). No NuoCAD app is open on this server's design: there is no user's view or selection to read.",
   "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit and the commands take. view.pick says what a pixel of your last picture shows.",
+].join("\n");
+
+/** The view instructions where no one is looking (src/view/headless.ts): the agent's own canvas only, and the live 3D
+ *  view a client with MCP Apps shows. */
+export const HEADLESS_VIEW_INSTRUCTIONS = [
+  HEADLESS_CANVAS_INSTRUCTIONS,
+  `To show the user the design, call ${SHOW_TOOL}: a client that shows MCP Apps draws a live 3D view in the chat, which follows every change, shows what view.highlight lights, and lets the user click entities, whose refs reach you with their next message. A client without MCP Apps shows only its text.`,
 ].join("\n");
 
 const KIND_HEADINGS: Readonly<Record<string, string>> = {
@@ -364,7 +389,7 @@ const refText = (r: NonNullable<SelectionItem["ref"]>) => `{step: ${r.step}${r.r
 export function selectionBlock(a: SelectionAnswer): string | null {
   if (a.count === 0) return null;
   const lines = [
-    `[Selected in NuoCAD right now: ${a.count} item(s)${a.dialog ? `, while the ${a.dialog} dialog is open` : ""}. A face's or edge's ref stays the same when the model is edited; indices are as they were then (selection.get, through view, gives the items as JSON).]`,
+    `[Selected in NuoCAD right now: ${a.count} item(s)${a.dialog ? `, while the ${a.dialog} dialog is open` : ""}. A ref goes on naming its face, edge or corner when the model is edited, though the edited model may give it a newer one; indices are as they were then (selection.get, through view, gives the items as JSON).]`,
   ];
   const kinds = [...new Set(a.items.map((i) => i.kind))].sort((x, y) => Object.keys(KIND_HEADINGS).indexOf(x) - Object.keys(KIND_HEADINGS).indexOf(y));
   for (const k of kinds) {
@@ -385,7 +410,7 @@ export function withSelection(endpoint: ViewEndpoint): Wrapper {
   return async (call, next) => {
     if (call.tool.name === "read" && call.args["id"] === "selection.get") return selectionResult(endpoint);
     const r = await next(call);
-    if (r.isError || asksSelection(call)) return r;
+    if (r.isError || asksSelection(call) || appOnly(call.tool._meta)) return r;
     try {
       const block = selectionBlock(await endpoint.selection());
       return block ? { ...r, notes: [...(r.notes ?? []), block] } : r;
@@ -560,7 +585,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
     {
       id: "view.highlight",
       does: "lights entities for the user in the agent's colour, with a short note beside them, until replaced, cleared or the user clicks: {refs: [as view.fit takes them], note?} or {clear: true}; the user's selection stays as it is",
-      run: async (p, _ctx, e) => {
+      run: async (p, ctx, e) => {
         const extra = Object.keys(p).find((k) => !["refs", "note", "clear"].includes(k));
         if (extra !== undefined) return bad("view.highlight takes refs and note, or clear", `/params/${extra}`, p[extra]);
         if (p["clear"] !== undefined) {
@@ -571,8 +596,8 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
         if (!(Array.isArray(refs) && refs.length > 0 && refs.length <= 200)) return bad("refs is a list of 1 to 200 entities (as view.fit takes them), or give {clear: true} alone", "/params/refs", refs);
         if (note !== null && !(typeof note === "string" && note.length <= 200)) return bad("note is a short text shown beside the entities (at most 200 characters)", "/params/note", note);
         return guarded("view.highlight", async () => {
-          const a = await e.highlight(refs, note as string | null);
-          return { structured: a, text: `Lit ${a.lit} for the user${a.missing.length ? `; not found: ${a.missing.map((m) => JSON.stringify(m)).join(", ")}` : ""}.` };
+          const a = await e.highlight(refs, note as string | null, ctx.revision);
+          return { structured: a, text: `Lit ${a.lit} for the user${a.shownIn ? ` (${a.shownIn})` : ""}${a.missing.length ? `; not found: ${a.missing.map((m) => JSON.stringify(m)).join(", ")}` : ""}.` };
         });
       },
     },
@@ -628,6 +653,83 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
         if (c.id === "view.render") return c.run(params, ctx, endpoint as ViewEndpoint);
         if (!endpoint) return noTab();
         return c.run(params, ctx, endpoint);
+      },
+    }),
+    ...appTools(endpoint),
+  ];
+}
+
+/** show_design's params checked: a standard view to open with, and entities to frame. */
+function showRequest(args: Record<string, unknown>): { view: ViewName | null; refs: unknown[] | null } | ToolResult {
+  const extra = Object.keys(args).find((k) => k !== "view" && k !== "refs");
+  if (extra !== undefined) return bad(`${SHOW_TOOL} takes view and refs`, `/${extra}`, args[extra]);
+  const view = args["view"];
+  if (view !== undefined && !(VIEW_NAMES as readonly unknown[]).includes(view)) return bad(`view must be one of ${VIEW_NAMES.join(", ")}`, "/view", view);
+  const refs = args["refs"];
+  if (refs !== undefined && !(Array.isArray(refs) && refs.length > 0 && refs.length <= 200)) return bad("refs is a list of 1 to 200 entities to frame (as view.fit takes them)", "/refs", refs);
+  return { view: (view as ViewName | undefined) ?? null, refs: (refs as unknown[] | undefined) ?? null };
+}
+
+/** The live 3D view's tools (step V11): `show_design`, which the model calls and a client with MCP Apps draws the view
+ *  below, and `design_scene`, which only the view calls (its meshes would fill a model's context for nothing). Both are
+ *  read-only, so a host runs the view's calls without asking. */
+function appTools(endpoint: ViewEndpoint | null): Tool[] {
+  const none = () => unavailable("there is no live 3D view here: no view of the design is reachable", "take a screenshot instead, or ask the user to open NuoCAD and turn on Agent access");
+  return [
+    defineTool({
+      name: SHOW_TOOL,
+      title: "Show the design in 3D",
+      description:
+        "Show the user the design as a live, interactive 3D view in the chat (clients that show MCP Apps draw it below this call; others show only this reply's text). The view follows every change to the design, shows what view.highlight lights with its note, and lets the user turn it, toggle bodies, and click bodies, faces, edges, corners and sketch curves, whose refs reach you with the user's next message. view: the standard view it opens with (default iso); refs: entities to frame (as view.fit takes them). It never moves the user's view in the app, and is no way for you to look: take a screenshot for that.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          view: { type: "string", enum: [...VIEW_NAMES], description: "The standard view it opens with (default iso)" },
+          refs: { type: "array", minItems: 1, maxItems: 200, description: "Entities to frame: a body's name, {step, role} of a face, edge or corner, {sketch: step id} or {plane: step id or name}" },
+        },
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      _meta: uiMeta({ resourceUri: VIEWER_URI }),
+      handler: async (args, ctx) => {
+        if (!endpoint?.scene) return none();
+        const r = showRequest(args);
+        if ("structured" in r) return r;
+        const st = await ctx.state();
+        if (!st.ok) return refusal(st.error);
+        const bodies = st.value.bodies.map((b) => b.name);
+        // The refs the view cannot frame, found as the view finds them, so the agent does not take them for framed.
+        const scene = r.refs ? (await endpoint.scene(null, st.value.revision)).scene : null;
+        const missing = scene ? r.refs!.filter((ref) => !resolveInScene(ref, scene).length) : [];
+        const unsaved = endpoint.unsaved?.() === true;
+        const structured = { viewer: VIEWER_URI, revision: st.value.revision, bodies, view: r.view ?? "iso", ...(r.refs ? { refs: r.refs } : {}), ...(missing.length ? { missing } : {}), ...(unsaved ? { unsaved } : {}) };
+        const text = [
+          `A live 3D view of the design (revision ${st.value.revision}, ${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}${bodies.length ? `: ${bodies.slice(0, 12).join(", ")}${bodies.length > 12 ? ", …" : ""}` : ""}) is shown to the user below this call where the client shows MCP Apps. It follows the design as it changes and shows view.highlight's marks; what the user clicks in it reaches you with their next message.`,
+          ...(missing.length ? [`Not framed, since the view shows nothing by these refs: ${missing.map((m) => JSON.stringify(m)).join(", ")}.`] : []),
+          ...(unsaved ? ["The design has changes no file holds, and the view says \"not saved\": they are gone when the session ends."] : []),
+          "A client without MCP Apps shows only this text: take a screenshot to see the design, and describe it to the user.",
+        ].join("\n");
+        return { structured, text };
+      },
+    }),
+    defineTool({
+      name: SCENE_TOOL,
+      title: "The 3D view's scene",
+      description: `For the live 3D view of show_design alone. Do not call it: its answer is meshes, megabytes of them, and nothing you can read; use get_state or screenshot. The design as the view draws it, and what the agent lit. since: the key of the scene the view holds; while it holds, the answer leaves the scene out.`,
+      inputSchema: { type: "object", properties: { since: { type: "string", maxLength: 512, description: "The key of the scene the view holds" } }, additionalProperties: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      _meta: uiMeta({ resourceUri: VIEWER_URI, visibility: ["app"] }),
+      handler: async (args) => {
+        if (!endpoint?.scene) return none();
+        const since = args["since"] ?? null;
+        if (since !== null && !(typeof since === "string" && since.length <= 512)) return bad("since is the key a scene answer gave", "/since", since);
+        try {
+          const a = await endpoint.scene(since as string | null);
+          const n = a.scene?.bodies.length;
+          return { structured: a, text: `Scene ${a.key}${a.scene ? `: ${n} ${n === 1 ? "body" : "bodies"}` : ": unchanged"}${a.marks ? `; ${a.marks.found.length} lit` : ""}.` };
+        } catch (err) {
+          return unavailable(`the scene could not be read: ${errorText(err)}`, "try again");
+        }
       },
     }),
   ];

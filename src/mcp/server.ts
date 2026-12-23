@@ -58,6 +58,7 @@ export function createServer(options: ServerOptions): Server {
   };
   const server = new Server({ name: options.name, version: options.version }, { capabilities, ...(options.instructions !== undefined ? { instructions: options.instructions } : {}) });
 
+  // Every client is listed the tools only an app calls too: which tools its model sees is the client's (apps.ts modelTools).
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: await listTools(tools, ctx) }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => callToolResult(await callTool(tools, req.params.name, req.params.arguments ?? {}, ctx)));
 

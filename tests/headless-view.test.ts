@@ -247,7 +247,10 @@ describe("the view tools without a browser", () => {
     expect(code(viewport)).toBe("Unavailable");
     expect(viewport.text).toContain("no one is looking");
     expect(code(await call("view", { id: "view.fit", params: { target: "user" } }))).toBe("Unavailable");
-    expect(code(await call("view", { id: "view.highlight", params: { refs: ["Plate"] } }))).toBe("Unavailable");
+    // view.highlight lights for the live 3D view (show_design, V11), the one place a headless design is seen.
+    const lit = await call("view", { id: "view.highlight", params: { refs: ["Plate"] } });
+    expect(code(lit)).toBeUndefined();
+    expect(lit.text).toContain("live 3D view");
     const early = await call("view", { id: "view.pick", params: { pixels: [[10, 10]] } }, "fresh");
     expect(code(early)).toBe("Disabled");
     expect(early.text).not.toContain("viewport");
