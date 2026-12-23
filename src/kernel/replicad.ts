@@ -2237,7 +2237,10 @@ export class ReplicadKernel implements GeometryKernel {
     try {
       // Mitred, and where OCCT's mitre crosses itself (a corner into an arc, as a drag that broke a tangency leaves)
       // carried round the corner as transformed, as surface.sweep is (mitredOrTransformed).
-      for (const loop of loops) swept.push(turn && !turnsOntoItself(pieces, turn.frame, loop) ? this.twistLoop(loop, turn, summary) : mitredOrTransformed((transition) => this.sweepLoop(loop, world, n, pieces, closed, orientation, frame, wallRole, summary, transition)));
+      // In a twisted sweep a circle about the path is swept without the twist, but square to the path as the twisted loops
+      // are: OCCT's sweep toward a direction leans the section where the path runs partly along it, and narrows a bore.
+      const plain = turn && typeof orientation === "object" ? "perpendicular" : orientation;
+      for (const loop of loops) swept.push(turn && !turnsOntoItself(pieces, turn.frame, loop) ? this.twistLoop(loop, turn, summary) : mitredOrTransformed((transition) => this.sweepLoop(loop, world, n, pieces, closed, plain, frame, wallRole, summary, transition)));
       let made: RoledBody = swept[0]!;
       if (swept.length > 1) {
         const cut = this.boolean("cut", swept[0]!, swept.slice(1));

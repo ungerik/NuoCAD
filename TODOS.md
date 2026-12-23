@@ -506,6 +506,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Done 2026-12-23: `twist` on `solid.sweep`** (`src/kernel/twist.ts`), with the dialog's Twist field. **Left:**
   - A twist along a path with corners is refused (but for `orientation: "parallel"`); upstream mitres the twisted walls at
     the corner. It needs each wall carried on to the mitre plane and cut there.
+    A circle about the path, which no twist changes, is swept round corners, but refused too when it is drawn part-way
+    along the path past a corner: `atPathStart` carries it back before the circle is recognised.
   - With a direction as `orientation`, a twisted sweep follows upstream (the section stays square to the path), and the
     untwisted one OCCT's binormal mode (above). Along a path that runs partly along the direction, putting on even a tiny
     twist therefore changes the shape: a section swept along one Bézier curve measured 1677 mm³ without and 2100 with it.

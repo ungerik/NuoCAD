@@ -394,8 +394,9 @@ interface Slice {
  * other when the hulls of their middle sections are further apart than the sections of each move from its middle.
  */
 export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): string | null {
-  const polygon = sectionPolygon(sectionCurves(outer)), step = Math.max(1, Math.floor(polygon.length / 256));
-  const corners = hull(polygon.filter((_, i) => i % step === 0)).map((p) => toStart(m, frame, p));
+  // Fewer points along the curves, but always where each starts: the outline's sharp corners reach furthest.
+  const outline = sectionCurves(outer).map((c) => sectionPolygon([c])), step = Math.max(1, Math.floor(outline.reduce((n, c) => n + c.length, 0) / 256));
+  const corners = hull(outline.flatMap((c) => c.filter((_, i) => i % step === 0))).map((p) => toStart(m, frame, p));
   const normal = sectionNormal(m, frame);
   for (const s of m.pieces.flatMap((x) => x.states)) {
     const n = normalAt(s, normal), slow = 1e-9 * len3(s.p[1]);

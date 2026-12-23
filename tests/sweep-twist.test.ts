@@ -239,6 +239,13 @@ describe("solid.sweep with a twist", () => {
     must(sweep({ twist: 90, name: "Gear" }));
     no(ops, () => sweep({ twist: 1440, operation: "cut", targets: ["Gear"] }), "120 walls over 4 turns");
   });
+
+  it("counts a spline's walls by its pieces, not as one curve", () => {
+    const { ops, up } = setup();
+    const points = Array.from({ length: 240 }, (_, i): [number, number] => { const a = (i * Math.PI) / 120; return [(5 + (i % 2)) * Math.cos(a), (5 + (i % 2)) * Math.sin(a)]; });
+    sketch(ops, "Wavy", "XY", () => ops.sketch.splineFitPoint({ points, periodic: true }, meta(ops, "a wavy round")));
+    no(ops, () => ops.solid.sweep({ sketch: "Wavy", path_sketch: "P", path: [up], twist: 1440 }, meta(ops, "a wavy bar")), "240 walls over 4 turns");
+  });
 });
 
 describe("twistMotion's paths in the kernel", () => {
@@ -258,6 +265,27 @@ describe("twistMotion's paths in the kernel", () => {
       expect(made.topology.faces.map((f) => f.role).sort()).toEqual(["end", "side:c0", "side:c1", "side:c2", "side:c3", "start"]);
     }
   });
+
+  /** A quarter bend of radius `r` towards +x. */
+  const bend = (r: number): SpacePiece[] => [{ kind: "arc", center: [r, 0, 0], x: [-1, 0, 0], y: [0, 0, 1], radius: r, start: 0, end: 90, curveId: "p" }];
+
+  it("sees sharp corners that reach past the bend's centre on a profile that also has a large round side", () => {
+    const arch = { segments: [
+      { kind: "line" as const, from: [0, -8] as const, to: [12, -8] as const, curveId: "a" },
+      { kind: "line" as const, from: [12, -8] as const, to: [12, 8] as const, curveId: "b" },
+      { kind: "line" as const, from: [12, 8] as const, to: [0, 8] as const, curveId: "c" },
+      { kind: "arc" as const, from: [0, 8] as const, mid: [-8, 0] as const, to: [0, -8] as const, center: [0, 0] as const, ccw: true, curveId: "d" },
+    ] };
+    expect(() => kernel.sweepPath({ frame, outer: arch, holes: [] }, { pieces: bend(10.5) }, "perpendicular", 10)).toThrow(/crosses itself/);
+    expect(kernel.sweepPath({ frame, outer: arch, holes: [] }, { pieces: bend(30) }, "perpendicular", 10).topology.faces).toHaveLength(6);
+  });
+
+  it("keeps a bore about the path round and square to it where the profile follows a direction the path partly runs along", () => {
+    const pieces: SpacePiece[] = [{ kind: "bezier", points: [[0, 0, 0], [0, 0, 20], [20, 10, 30], [30, 30, 30]], curveId: "b" }];
+    const bore = { segments: [{ kind: "circle" as const, center: [0, 0] as const, r: 1, curveId: "h" }] };
+    const volume = (holes: (typeof bore)[], orientation: "perpendicular" | { direction: Vec3 }) => kernel.measure(kernel.sweepPath({ frame, outer, holes }, { pieces }, orientation, 90).body).volume_mm3!;
+    near(volume([bore], { direction: [0, 1, 0] }), volume([], "perpendicular") * (1 - Math.PI / 16), 1e-5);
+  });
 });
 
 describe("booleanMismatch", () => {
@@ -276,6 +304,17 @@ describe("booleanMismatch", () => {
     expect(booleanMismatch("common", [a], [b], none, 0.1)).toBeCloseTo(0.4, 1);
     expect(booleanMismatch("cut", [a], [b], a, 0.1)).toBeCloseTo(0.4, 1);
     expect(booleanMismatch("fuse", [a], [b], a, 0.1)).toBeCloseTo(0.6, 1);
+  });
+
+  it("sees a small tool in a large body that no line over them both meets", () => {
+    const cube = (at: number, w: number, d: number): Triangles => {
+      const { points, corners } = box(0, 10);
+      return { points: Array.from(points, (x, i) => (i % 3 === 2 ? (x / 10) * d : at + (x / 10) * w)), corners };
+    };
+    const plate = cube(0, 1000, 10), pin = cube(300, 2, 10);
+    expect(booleanMismatch("cut", [plate], [pin], plate, 0.01)).toBeCloseTo(1, 1);
+    expect(booleanMismatch("common", [plate], [pin], none, 0.01)).toBeCloseTo(1, 1);
+    expect(booleanMismatch("common", [plate], [pin], pin, 0.01)).toBe(0);
   });
 
   it("leaves out a stretch shorter than the triangles are true to", () => {

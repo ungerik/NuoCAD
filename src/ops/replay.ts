@@ -4951,7 +4951,7 @@ export class Replayer {
       // as listed); a 3D wire's path is followed as chained.
       const onePlane = used.size === 1 && curves.every((c) => !c.wire);
       const pieces = onePlane ? fromProfileOnClosedPath(chained, profileFrame, start) : chained;
-      const tooMany = twistWallsError(profiles.flatMap((prof) => [prof.outer, ...prof.holes].map((l) => l.segments.length)), pieces.length, twist, operation);
+      const tooMany = twistWallsError(profiles.flatMap((prof) => [prof.outer, ...prof.holes].map((l) => sectionCurves(l).length)), pieces.length, twist, operation);
       if (tooMany) throw new RangeError(tooMany);
       const swept = profiles.map((prof) => this.kernel.sweepPath({ frame: profileFrame, outer: prof.outer, holes: prof.holes }, { pieces }, orientation as SweepOrientation, twist));
       if (swept.length === 1) return swept[0]!;
