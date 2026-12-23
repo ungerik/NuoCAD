@@ -43,7 +43,7 @@ import { findDragSnap, movingPoints, releaseConstraint } from "../src/ui/sketch/
 import { applyDimensionEdit, dimensionAmend, dofLine, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
-import { mergeMeshes, picksEdge, previewKey, UNTITLED, unsaved, useStore, type Dialog } from "../src/ui/store.js";
+import { designNow, mergeMeshes, picksEdge, previewKey, UNTITLED, unsaved, useStore, type Dialog } from "../src/ui/store.js";
 import { pickAt, type PickInput } from "../src/ui/viewport/pick.js";
 import { hoverLit } from "../src/ui/viewport/hover.js";
 import { pixelSize, project, syncCamera, view } from "../src/ui/viewport/view.js";
@@ -916,7 +916,7 @@ describe("app state and sketch tools", () => {
      *  the snap the move found). */
     const previewed = async (entity: string, from: readonly [number, number], to: readonly [number, number]) => {
       const g = { entity, from: [from[0], from[1]] as [number, number], with: [], sketch: sk.stepId };
-      const key = previewKey(dragCall(g, [to[0], to[1]], dragSnapAt(g, [to[0], to[1]], pixelSize(camera.get()), { ctrl: false, alt: false })), rev());
+      const key = previewKey(dragCall(g, [to[0], to[1]], dragSnapAt(g, [to[0], to[1]], pixelSize(camera.get()), { ctrl: false, alt: false })), designNow(useStore.getState().snapshot!.state));
       for (let i = 0; i < 50 && useStore.getState().previewFor !== key; i++) await new Promise((r) => setTimeout(r, 2));
       expect(useStore.getState().previewFor).toBe(key);
     };
@@ -1015,7 +1015,7 @@ describe("app state and sketch tools", () => {
     useStore.getState().requestPreview(dialogCall);
     await landingUnderDialog;
     // A preview asked while an edit is in flight waits for it to land and is built on the design as it then stands.
-    const asked = previewKey(dialogCall, useStore.getState().snapshot?.state.revision);
+    const asked = previewKey(dialogCall, designNow(useStore.getState().snapshot?.state));
     // A reset after the landing (the bug) runs in the same callback that answers this preview, so it never shows as asked.
     for (let i = 0; i < 50 && useStore.getState().previewFor !== asked; i++) await new Promise((r) => setTimeout(r, 2));
     expect(useStore.getState().previewFor).toBe(asked);
@@ -1943,7 +1943,7 @@ describe("app state and sketch tools", () => {
     const call: OpCall = { op: "solid.fillet", params: { edges: [{ step: e.feature, role: "side:l1|side:l2" }], radius: 3 } };
     s.openDialog({ kind: "fillet", edges: [{ body: "X", index: corner, ref: { step: e.feature, role: "side:l1|side:l2" }, label: "side:l1|side:l2" }], radius: "3 mm" });
     s.requestPreview(call);
-    const key = previewKey(call, s.snapshot!.state.revision);
+    const key = previewKey(call, designNow(s.snapshot!.state));
     for (let i = 0; i < 100 && useStore.getState().previewFor !== key; i++) await new Promise((r) => setTimeout(r, 5));
     const preview = useStore.getState().preview!;
     expect(preview.snapshot.bodies[0]!.meshId).not.toBe(committed[0]!.meshId);
@@ -2197,7 +2197,7 @@ describe("app state and sketch tools", () => {
     expect(dragPress(at.x, at.y)).toBe(true);
     dragMove(to.x, to.y);
     const call = dragCall({ entity: "p1", from: toSketch(sk, at.x, at.y)!, with: ["p2"], sketch: sk.stepId }, toSketch(sk, to.x, to.y)!);
-    const key0 = previewKey(call, rt.ops.getState().revision);
+    const key0 = previewKey(call, designNow(rt.ops.getState()));
     for (let i = 0; i < 50 && useStore.getState().previewFor !== key0; i++) await new Promise((r) => setTimeout(r, 2));
     expect(useStore.getState().previewFor).toBe(key0); // the preview is of the selection drag
     await dragRelease();
@@ -3017,21 +3017,21 @@ describe("app state and sketch tools", () => {
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     const a: OpCall = { op: "sketch.edit", command: "sketch.point", params: { point: [1, 1] } };
     const b: OpCall = { op: "sketch.edit", command: "sketch.point", params: { point: [2, 2] } };
-    const rev = () => useStore.getState().snapshot!.state.revision;
+    const now = () => designNow(useStore.getState().snapshot!.state);
     useStore.getState().requestPreview(a);
     useStore.getState().requestPreview(b); // waits behind a
     await new Promise((r) => setTimeout(r, 0));
     expect(useStore.getState().preview).not.toBeNull();
-    expect(useStore.getState().previewFor).toBe(previewKey(a, rev()));
-    expect(okState(previewKey(b, rev()), useStore.getState().previewFor, true, null)).toEqual({ enabled: true, current: false });
-    for (let i = 0; i < 20 && useStore.getState().previewFor !== previewKey(b, rev()); i++) await new Promise((r) => setTimeout(r, 2));
-    expect(useStore.getState().previewFor).toBe(previewKey(b, rev()));
+    expect(useStore.getState().previewFor).toBe(previewKey(a, now()));
+    expect(okState(previewKey(b, now()), useStore.getState().previewFor, true, null)).toEqual({ enabled: true, current: false });
+    for (let i = 0; i < 20 && useStore.getState().previewFor !== previewKey(b, now()); i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useStore.getState().previewFor).toBe(previewKey(b, now()));
     await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [5, 5] } }, "another edit underneath");
-    expect(useStore.getState().previewFor).not.toBe(previewKey(b, rev())); // the earlier design's preview
-    expect(okState(previewKey(b, rev()), previewKey(b, rev()), true, "too large")).toEqual({ enabled: false, current: true });
+    expect(useStore.getState().previewFor).not.toBe(previewKey(b, now())); // the earlier design's preview
+    expect(okState(previewKey(b, now()), previewKey(b, now()), true, "too large")).toEqual({ enabled: false, current: true });
     expect(okState(null, null, false, null).enabled).toBe(false);
-    expect(okState(previewKey(b, rev()), previewKey(b, rev()), true, null)).toEqual({ enabled: true, current: true }); // the clean preview of these fields
-    expect(okState(previewKey(b, rev()), previewKey(b, rev()), false, null)).toEqual({ enabled: false, current: true }); // answered without a preview
+    expect(okState(previewKey(b, now()), previewKey(b, now()), true, null)).toEqual({ enabled: true, current: true }); // the clean preview of these fields
+    expect(okState(previewKey(b, now()), previewKey(b, now()), false, null)).toEqual({ enabled: false, current: true }); // answered without a preview
     useStore.getState().requestPreview(null);
     expect(useStore.getState().previewFor).toBeNull();
   });

@@ -14,8 +14,9 @@ import { pickBody, takesBodies } from "../src/ui/dialogs/bodyPicks.js";
 import { PrimitiveDialog } from "../src/ui/dialogs/PrimitiveDialogs.js";
 import { faceMiddle, facePlane, flatNormal, newPrimitiveDialog, placedOn, placeTexts, primitiveCall, sizedBy, type PrimitiveDialogState } from "../src/ui/dialogs/primitiveCalls.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
+import { okState } from "../src/ui/dialogs/Dialogs.js";
 import { featureList } from "../src/ui/shell/features.js";
-import { useStore } from "../src/ui/store.js";
+import { designNow, previewKey, useStore } from "../src/ui/store.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { dialogFields, dialogTitle, eventShapeOk } from "../src/ui/track.js";
 import type { OpCall } from "../src/runtime/protocol.js";
@@ -351,6 +352,37 @@ describe("the basic solids' dialogs", () => {
     await apply();
     await mutated({ op: "retract", stepId: joined }, "apart again");
     near(["A", "X", "B"].map((n) => body(n).volume_mm3!), [1000, 1000 - Math.PI * 10, 1000]);
+  });
+
+  // The same call lands in the active component. Activating one leaves the revision, so OK would commit another cut than
+  // the one shown.
+  it("asks for a new preview when another component or placement is made active under an open dialog", async () => {
+    await connected();
+    await make("solid.box", { length: 20, width: 20, height: 20, name: "RootBox" });
+    const part = (await make("component.create", { name: "Part" })).component!;
+    await make("solid.box", { length: 20, width: 20, height: 20, name: "PartBox" });
+    await make("occurrence.copy", { component: part, translate: [0, 50, 0] });
+    await start("solid.sphere");
+    patch({ operation: "cut", targets: [] });
+    const call = primitiveCall(dialog()) as OpCall;
+    const ok = () => {
+      const s = useStore.getState();
+      return okState(previewKey(call, designNow(s.snapshot!.state)), s.previewFor, s.preview !== null, s.previewError);
+    };
+    const previewed = async () => {
+      useStore.getState().requestPreview(call);
+      for (let i = 0; i < 100 && !ok().current; i++) await new Promise((done) => setTimeout(done, 5));
+      expect(ok()).toEqual({ enabled: true, current: true });
+    };
+    const revision = snapshot().state.revision;
+    await previewed();
+    const second = snapshot().state.occurrences!.filter((o) => o.component === part)[1]!.id;
+    for (const params of [{ component: "root" }, { component: part }, { component: part, occurrence: second }]) {
+      await make("component.activate", params);
+      expect(ok().current).toBe(false);
+      await previewed();
+    }
+    expect(snapshot().state.revision).toBe(revision);
   });
 
   it("edits the size of a solid moved to another component", async () => {

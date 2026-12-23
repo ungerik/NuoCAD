@@ -4,7 +4,7 @@
 
 import { useEffect } from "react";
 import { Button, Input } from "../components/ui/index.js";
-import { useStore } from "../store";
+import { designNow, useStore } from "../store";
 import { appearanceCall, appearanceIntent, chooseLook, libraryByCategory, parseOpacity, removeOverrideCall, removeOverrideIntent, unchanged, type AppearanceState } from "../appearanceDialog";
 import { Chip, Frame, useApply } from "./Dialogs";
 
@@ -13,12 +13,12 @@ const CUSTOM = "";
 export function AppearanceDialog({ d }: { d: AppearanceState }) {
   const s = useStore.getState();
   const call = appearanceCall(d);
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   const picked = d.faces ? d.picks.length > 0 : d.bodies.length > 0;
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(typeof call === "string" && picked ? call : null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const run = async (c: typeof call, intent: string) => {
     if (typeof c === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;

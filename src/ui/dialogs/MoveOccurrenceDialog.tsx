@@ -2,18 +2,18 @@
 
 import { useEffect } from "react";
 import { Input } from "../components/ui/index.js";
-import { useStore } from "../store";
+import { designNow, useStore } from "../store";
 import { Frame, useApply } from "./Dialogs";
 import { moveOccurrenceCall, type MoveOccurrenceState } from "./occurrenceMove";
 
 export function MoveOccurrenceDialog({ d }: { d: MoveOccurrenceState }) {
   const s = useStore.getState();
   const call = moveOccurrenceCall(d);
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(null);
-  }, [d.occurrence, d.space, d.x, d.y, d.z, d.axis, d.angle, d.grounded, d.path?.join("/"), revision]);
+  }, [d.occurrence, d.space, d.x, d.y, d.z, d.axis, d.angle, d.grounded, d.path?.join("/"), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;

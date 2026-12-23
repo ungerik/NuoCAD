@@ -993,14 +993,20 @@ export class ReplicadKernel implements GeometryKernel {
         const facing = (at: Vec3) => (dot(tuple(f.normalAt(at as never)), tuple(g.normalAt(at as never))) < 0 ? "opposite" : "same");
         const common = faceBoolean("common", f, g, (faces) => (faces[0] ? facing(insidePoint(faces[0])) : null));
         if (common) return common;
-        // The kernel can miss that parts of two closed faces (a torus's, a cone's) lie on one another. It still cuts the
-        // one along the other's edges, so each part of the cut lies on the other face or off it as a point inside it does.
+        // Flat faces are told by that alone. Of two closed faces (a torus's, a cone's) the kernel can miss that parts lie on
+        // one another. It still cuts the one along the other's edges, so a part of the cut lies on the other face with all
+        // its edges, or off it: an edge clearly off it tells, else a point inside the part.
+        if (f.geomType === "PLANE" || g.geomType === "PLANE") return null;
+        const offBy = (at: Vec3) => pointDistance(g.wrapped as unknown as Occ, at);
         return faceBoolean("cut", f, g, (faces) => {
           let unsure = false;
           for (const x of faces) {
+            // An edge can run beside its surface by the kernel's tolerance for it, never by this much.
+            const edgesOff = readAndFree(x.edges, (edges) => edges.map((e) => offBy(tuple(e.pointAt(0.5)))));
+            if (edgesOff.some((d) => d > 0.01 && d < Infinity)) continue;
             const at = strictInsidePoint(x) ?? thinInsidePoint(x);
-            const off = at ? pointDistance(g.wrapped as unknown as Occ, at) : Infinity;
-            if (at && off <= 1e-6) return facing(at);
+            const off = at ? offBy(at) : Infinity;
+            if (at && off <= 2e-7) return facing(at);
             unsure ||= off === Infinity;
           }
           if (unsure) throw new KernelFailure("facesShare", "the kernel finds no point inside a part of the face, or not where it lies", summary);
@@ -4073,7 +4079,7 @@ function strictInsidePoint(f: ReplicadFace): Vec3 | null {
 
 /** The first of `points` that lies on face `f`, off its boundary. */
 function firstInside(f: ReplicadFace, points: (margin: () => number) => Iterable<Vec3>): Vec3 | null {
-  let edges: Occ[] | null = null;
+  const edges: Occ[] = [];
   let margin: number | null = null;
   const marginOf = () => {
     if (margin === null) {
@@ -4084,20 +4090,18 @@ function firstInside(f: ReplicadFace, points: (margin: () => number) => Iterable
     }
     return margin;
   };
-  try {
+  return readAndFree(edges, () => {
     for (const p of points(marginOf)) {
       // A finder run on a face frees it (replicad): it runs on a copy. What it finds is freed here.
       const found = new FaceFinder().containsPoint([...p]).find(f.clone() as never) as unknown[];
       free(...found);
       if (!found.length) continue;
-      edges ??= explore(f.wrapped as unknown as Occ, "TopAbs_EDGE");
+      if (!edges.length) edges.push(...explore(f.wrapped as unknown as Occ, "TopAbs_EDGE"));
       const off = marginOf();
       if (edges.every((e) => pointDistance(e, p) > off)) return p;
     }
     return null;
-  } finally {
-    if (edges) freeAll(edges);
-  }
+  });
 }
 
 /** A point on a face too thin for strictInsidePoint (a cup's rim, a strip along a thread): its centre where that is on it,
@@ -8043,11 +8047,7 @@ function pointDistance(shape: Occ, p: Vec3): number {
   const mk = new o.BRepBuilderAPI_MakeVertex(pnt);
   const v = mk.Vertex();
   const d = new o.BRepExtrema_DistShapeShape(v, shape);
-  try {
-    return d.IsDone() ? Number(d.Value()) : Infinity;
-  } finally {
-    d.delete(), v.delete(), mk.delete(), pnt.delete();
-  }
+  return readAndFree([d, v, mk, pnt], () => (d.IsDone() ? Number(d.Value()) : Infinity));
 }
 
 /** How far apart two shapes lie (OCCT BRepExtrema); infinite when OCCT finds no answer. */

@@ -102,6 +102,8 @@ describe("two faces of which one may be a part of the other", () => {
     const pin = (z: number) => kernel.primitive({ kind: "cylinder", radius: 3, height: 10 }, at(0, 0, z));
     expect(share(pin(0), "side", pin(7), "side")).toBe("same");
     expect(share(pin(0), "side", pin(10), "side")).toBeNull();
+    // A disc too thin for a point well inside its wall: its edges say that it is elsewhere.
+    expect(share(kernel.primitive({ kind: "cylinder", radius: 300, height: 0.01 }, at(0, 0, 20)), "side", kernel.primitive({ kind: "cylinder", radius: 300, height: 10 }, XY), "side")).toBeNull();
   });
   it("share one on a ring and a ball that a box cut, on whatever side", () => {
     for (const shape of [{ kind: "torus", major: 6, minor: 1 }, { kind: "sphere", radius: 7 }] as const) {

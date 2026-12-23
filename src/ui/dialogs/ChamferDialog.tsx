@@ -4,7 +4,7 @@
 
 import { useEffect } from "react";
 import { Input } from "../components/ui/index.js";
-import { useStore, type Dialog } from "../store";
+import { designNow, useStore, type Dialog } from "../store";
 import { CHAMFER_TYPES, chamferCall } from "./calls";
 import { Chip, Frame, useApply } from "./Dialogs";
 
@@ -16,12 +16,12 @@ const sizeText = (d: ChamferDialogState): string => (d.size === "two" ? `${d.dis
 export function ChamferDialog({ d }: { d: ChamferDialogState }) {
   const s = useStore.getState();
   const call = chamferCall(d);
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     // As Fillet's: an {all} chamfer lists no edges, so a bad size is said there too.
     s.setDialogError(typeof call === "string" && (d.edges.length || d.all !== undefined) ? call : null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;

@@ -9,7 +9,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { PlaneView, SketchView } from "../../ops/cadops";
 import { createSketchOn, finishSketch } from "../actions";
 import { Button, Input } from "../components/ui/index.js";
-import { previewKey, useStore, type Dialog } from "../store";
+import { designNow, previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
 import { ROOT_COMPONENT } from "../../log/document";
 import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, offsetCall, pipeCall, shownScope, sweepCall } from "./calls";
@@ -48,11 +48,11 @@ export function okState(key: string | null, previewFor: string | null, hasPrevie
 /** OK for a dialog: pressed (or Enter) while the preview of the current fields is still out, it applies once that preview
  *  lands without an error, so an Enter typed straight after a field is neither lost nor commits what nothing previewed. */
 export function useApply(call: OpCall | string, apply: () => void): { enabled: boolean; current: boolean; waiting: boolean; run: () => void } {
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   const previewFor = useStore((x) => x.previewFor);
   const previewError = useStore((x) => x.previewError);
   const hasPreview = useStore((x) => x.preview !== null);
-  const key = typeof call === "string" ? null : previewKey(call, revision);
+  const key = typeof call === "string" ? null : previewKey(call, design);
   const state = okState(key, previewFor, hasPreview, previewError);
   const [waiting, setWaiting] = useState<string | null>(null);
   useEffect(() => {
@@ -217,11 +217,11 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
   const extent = d.extent ?? "distance";
   const targets = d.targets ?? [];
   // A preview of the design as it is now: an undo or another edit while the dialog is open asks again.
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     if (typeof call === "string") s.setDialogError(call);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
@@ -354,11 +354,11 @@ const OPS = [["new", "New Body"], ["join", "Join"], ["cut", "Cut"], ["intersect"
 function CombineDialog({ d }: { d: Extract<Dialog, { kind: "combine" }> }) {
   const s = useStore.getState();
   const call = combineCall(d);
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(typeof call === "string" && d.target && d.tools.length ? call : null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
@@ -401,11 +401,11 @@ function EmbossDialog({ d }: { d: Extract<Dialog, { kind: "emboss" }> }) {
   const hidden = useStore((x) => x.hiddenBodies);
   const compBodies = (bodies ?? []).filter((b) => (b.component ?? ROOT_COMPONENT) === activeComp);
   const call = embossCall(d, d.editing ? null : shownScope(compBodies, hidden));
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(typeof call === "string" && (d.profiles.length || d.all) ? call : null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
@@ -503,13 +503,13 @@ export function ToolSectionPicture({ tool }: { tool: EngraveTool | null }) {
 function EngraveDialog({ d }: { d: Extract<Dialog, { kind: "engrave" }> }) {
   const s = useStore.getState();
   const call = engraveCall(d);
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   // Any finished sketch, whatever its component (step A2 of the extensions plan).
   const sketches = useStore((x) => x.snapshot?.sketches ?? []).filter((k) => k.finished);
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(typeof call === "string" && d.sketch ? call : null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const tool = engraveTool(call);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
@@ -619,12 +619,12 @@ export function OperationRows({ d, what }: { d: SolidDialog; what: string }) {
 /** Runs a Pipe's, a Sweep's, a Coil's or a Thread's call; the dialog closes when the step built. */
 export function useSolidApply(d: { readonly editing?: string }, call: ReturnType<typeof pipeCall>, label: string) {
   const s = useStore.getState();
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     // "select…" while nothing is picked is the hint the field shows, not an error (dialogs.rs:6418-6462).
     s.setDialogError(typeof call === "string" && !call.startsWith("select") ? call : null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
@@ -708,12 +708,12 @@ function SweepDialog({ d }: { d: Extract<Dialog, { kind: "sweep" }> }) {
 function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
   const s = useStore.getState();
   const call = filletCall(d);
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     // An {all} fillet lists no edges, so a bad radius is said there too.
     s.setDialogError(typeof call === "string" && (d.edges.length || d.all !== undefined) ? call : null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
@@ -754,11 +754,11 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
 function OffsetDialog({ d }: { d: Extract<Dialog, { kind: "offset" }> }) {
   const s = useStore.getState();
   const call = offsetCall(d);
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(typeof call === "string" && d.curves.length ? call : null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
@@ -852,11 +852,11 @@ function IntersectDialog({ d }: { d: Extract<Dialog, { kind: "intersect" }> }) {
   const s = useStore.getState();
   useDrawingLineType(); // the call follows the drawing mode switched while the dialog is open
   const call = intersectCall(d);
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
@@ -905,12 +905,12 @@ export function planeDescription(plane: unknown, flip: unknown, planes?: readonl
 function RedefineDialog({ d }: { d: Extract<Dialog, { kind: "redefine" }> }) {
   const s = useStore.getState();
   const call = redefineCall(d);
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   const step = useStore((x) => x.snapshot?.steps.find((k) => k.stepId === d.sketch));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;

@@ -7,7 +7,7 @@
 import { useEffect } from "react";
 import { Button, Input as UiInput } from "../components/ui/index.js";
 import { Icon } from "../icons/Icon";
-import { useStore } from "../store";
+import { designNow, useStore } from "../store";
 import { Frame, useApply } from "./Dialogs";
 import { patternCall, quantityLimit, stepCount, type PatternDialogState } from "./pattern";
 import { MAX_PATTERN_INSTANCES } from "../../sketch/pattern";
@@ -95,11 +95,11 @@ function Section({ title }: { title: string }) {
 export function PatternDialog({ d }: { d: PatternDialogState }) {
   const s = useStore.getState();
   const call = patternCall(d);
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(typeof call === "string" && d.entities.length ? call : null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const circular = d.command === "sketch.pattern.circular";
   const what = circular ? "circular pattern" : "rectangular pattern";
   const apply = async () => {

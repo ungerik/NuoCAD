@@ -6,7 +6,7 @@
 import { create } from "zustand";
 import type { DisplayTessellation } from "../kernel/types";
 import { ROOT_COMPONENT, type EntityRef } from "../log/document";
-import type { OpResult } from "../ops/cadops";
+import type { OpResult, State as DesignState } from "../ops/cadops";
 import type { PrimitiveCommand } from "../ops/primitives";
 import type { ThreadSeriesKey } from "../ops/threads";
 import type { ProfilePick } from "../sketch/profiles";
@@ -78,9 +78,15 @@ export interface EdgePick {
   readonly match?: EntityRef;
 }
 
-/** What a preview answers: the call on the design at one revision (an undo while a dialog is open asks again). */
-export function previewKey(call: OpCall, revision: number | undefined): string {
-  return JSON.stringify([call, revision ?? 0]);
+/** What a call acts on, as a key: the design at one revision, the component made active and its placement. Activating a
+ *  component leaves the revision, and the same call then lands in another component, on other bodies. */
+export function designNow(state: Pick<DesignState, "revision" | "activeComponent" | "activePath"> | undefined): string {
+  return JSON.stringify([state?.revision ?? 0, state?.activeComponent ?? null, state?.activePath ?? null]);
+}
+
+/** What a preview answers: the call on the design as designNow tells it (an undo while a dialog is open asks again). */
+export function previewKey(call: OpCall, design: string): string {
+  return JSON.stringify([call, design]);
 }
 
 /** Whether a dialog's edge pick names the body edge `ref` (by the edge it means now, when that differs from its ref). */
@@ -753,7 +759,7 @@ export const useStore = create<AppState>()((set, get) => {
       set({ preview: null, previewError: null, previewFor: null });
       return;
     }
-    const answers = previewKey(call, get().snapshot?.state.revision);
+    const answers = previewKey(call, designNow(get().snapshot?.state));
     // Once the current inputs make the feature fail, nothing is previewed: the last good geometry would contradict them
     // (a 1 mm extrusion still drawn at 0 mm). It stays up only while a newer request is out (preview.rs #3254).
     const failed = (what: string) => set({ previewError: what, previewFor: answers, ...(previewPending === undefined ? { preview: null } : {}) });

@@ -362,6 +362,27 @@ describe("inspect.gap", () => {
     }
   });
 
+  // Parallel faces: the floor of a narrow groove says nothing about the bottom, and a pocket's floor is not the top,
+  // however shallow the pocket is.
+  it("tells a face from the floor of a groove or a pocket", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+    const long = run("solid.box", { length: 1000, width: 300, height: 10, corner: [0, 0, 0], name: "Long" }).feature;
+    run("solid.box", { length: 1, width: 1, height: 1, corner: [500, 150, -4], name: "Below" });
+    run("solid.box", { length: 1000, width: 0.1, height: 5, corner: [0, 150, 5], operation: "cut", targets: ["Long"] });
+    expectClose(gap(ops, { a: "Long", b: "Below", a_faces: [{ step: long, role: "-z" }] }).gap_mm!, 3);
+    // The shoulder of a press-fit seat is a ring 0.01 mm wide, 40 mm below the shaft's top.
+    const shaft = run("solid.cylinder", { radius: 25, height: 60, base: [1500, 0, 0], name: "Shaft" }).feature;
+    run("solid.box", { length: 10, width: 10, height: 10, corner: [1495, -5, 61], name: "Over" });
+    run("solid.cylinder", { radius: 25.01, height: 20, base: [1500, 0, 0], operation: "join", targets: ["Shaft"] });
+    expectClose(gap(ops, { a: "Shaft", b: "Over", a_faces: [{ step: shaft, role: "top" }] }).gap_mm!, 1);
+    const plate = run("solid.box", { length: 100, width: 100, height: 10, corner: [2000, 0, 0], name: "Plate" }).feature;
+    run("solid.box", { length: 10, width: 10, height: 10, corner: [2045, 45, 11], name: "Above" });
+    run("solid.box", { length: 80, width: 80, height: 5, corner: [2010, 10, 10 - 8e-7], operation: "cut", targets: ["Plate"] });
+    // From the rim, 35 mm to the side and 1 mm down.
+    expectClose(gap(ops, { a: "Plate", b: "Above", a_faces: [{ step: plate, role: "+z" }] }).gap_mm!, Math.hypot(35, 1), 1e-6);
+  });
+
   // The hole's wall runs through where the covered top was, and is not it.
   it("does not take the wall of a hole for a face a join covered", () => {
     const ops = new PilotCadOps(kernel, solver);

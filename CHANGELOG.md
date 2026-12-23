@@ -32,6 +32,9 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   them.
 - **Fixed, a preview of definitions that read one another:** `len = 10` in one field and `wide = len / 2` in the next was
   refused by the preview, so a dialog could not be confirmed, though the command took it.
+- **Fixed, OK could land another change than the preview showed** when another component, or another placement of one, was
+  made active while a dialog was open: a cut shown on one component's body went to another's. The preview is now made
+  again first, in every dialog.
 - **Fixed, a parameter defined in a direction or a count** (`slope = 1` in a cylinder's axis) became a length in mm, which
   the field then refused.
 - **Fixed, an edit in the dialog of a step moved to another component** was refused when the step names its operation,
