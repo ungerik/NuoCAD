@@ -189,6 +189,9 @@ describe("inspect.gap", () => {
 
   // A groove in a puck's top leaves a ring and a disc level with it: one centre, one normal, two faces. A ring read as its
   // disc let a requirement of 2 mm pass where the gap is 1.
+  /** The names of the flat faces of `body` that face up at the height `z`. */
+  const facingUp = (ops: PilotCadOps, body: string, z: number) => ops.displayBodies().find((b) => b.name === body)!.topology!.faces.filter((f) => f.normal[2] > 0.9 && Math.abs(f.center[2] - z) < 1e-6).map((f) => f.role);
+
   /** The puck with its groove and the probe over the ring: `from` measures from the ring and from the disc. The disc ends
    *  at a radius of 5, 3 mm beside the probe and 1 mm below it. */
   const grooved = () => {
@@ -199,7 +202,7 @@ describe("inspect.gap", () => {
     run("solid.box", { length: 1, width: 1, height: 1, corner: [8, -0.5, 6], name: "Probe" });
     const over = gap(ops, { a: "Puck", b: "Probe" }).a_side!.faces[0]!;
     expect(over.step).toBe(step);
-    const level = ops.displayBodies().find((b) => b.name === "Puck")!.topology!.faces.filter((f) => f.normal[2] > 0.9 && Math.abs(f.center[2] - 5) < 1e-6).map((f) => f.role);
+    const level = facingUp(ops, "Puck", 5);
     expect(level).toHaveLength(2);
     const disc = level.find((r) => r !== over.role)!;
     const from = (role: string) => gap(ops, { a: "Puck", b: "Probe", a_faces: [{ step, role }] }).gap_mm!;
@@ -250,9 +253,9 @@ describe("inspect.gap", () => {
     run("solid.cylinder", { radius: 20, height: 10, name: "Cup" });
     const bore = run("solid.cylinder", { radius: 19.8, height: 10, base: [0, 0, 1], operation: "cut", targets: ["Cup"] }).feature;
     run("solid.box", { length: 1, width: 1, height: 1, corner: [19, -0.5, 13], name: "Probe" });
-    const rim = gap(ops, { a: "Cup", b: "Probe" }).a_side!.faces[0]!;
-    expect(rim.step).toBe(bore);
-    const from = () => gap(ops, { a: "Cup", b: "Probe", a_faces: [rim] }).gap_mm!;
+    const [rim, ...others] = facingUp(ops, "Cup", 10);
+    expect(others).toEqual([]);
+    const from = () => gap(ops, { a: "Cup", b: "Probe", a_faces: [{ step: bore, role: rim }] }).gap_mm!;
     expectClose(from(), 3);
     run("solid.box", { length: 2, width: 2, height: 1, center: [0, 0, 0], operation: "cut", targets: ["Cup"] });
     expectClose(from(), 3);
@@ -264,10 +267,12 @@ describe("inspect.gap", () => {
     const ops = new PilotCadOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     run("solid.cylinder", { radius: 10, height: 5, name: "Puck" });
-    run("solid.torus", { major: 9, minor: 0.9, center: [0, 0, 5], operation: "cut", targets: ["Puck"] });
+    const step = run("solid.torus", { major: 9, minor: 0.9, center: [0, 0, 5], operation: "cut", targets: ["Puck"] }).feature;
     run("solid.box", { length: 1, width: 1, height: 1, corner: [9.5, -0.5, 6], name: "Probe" });
-    const ring = gap(ops, { a: "Puck", b: "Probe" }).a_side!.faces[0]!;
-    const from = () => gap(ops, { a: "Puck", b: "Probe", a_faces: [ring] });
+    const to = (role: string) => gap(ops, { a: "Puck", b: "Probe", a_faces: [{ step, role }] });
+    const ring = facingUp(ops, "Puck", 5).filter((role) => to(role).gap_mm! < 1.1);
+    expect(ring).toHaveLength(1);
+    const from = () => to(ring[0]!);
     expectClose(from().gap_mm!, 1);
     run("solid.box", { length: 2, width: 2, height: 1, center: [0, 0, 0], operation: "cut", targets: ["Puck"] });
     expectClose(from().gap_mm!, 1);
