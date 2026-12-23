@@ -489,19 +489,23 @@ function plausibleBoolean(kind: "fuse" | "cut" | "common", args: readonly Shape3
   return v >= least - off && v <= most + off;
 }
 
-/** How far the triangles mismatchOf compares lie off the bodies at most: as a share of the smaller body's size, and of the
- *  thinnest one's volume by area (a bar's is a quarter of its width), which its length does not change. */
-const CHECK_DEFLECTION = 1e-3, CHECK_THICKNESS = 0.02;
+/** The triangles compared (lostMaterial) lie off the bodies by at most CHECK_DEFLECTION of the smallest body's size. After
+ *  that they are as fine as CHECK_TRIANGLES of them allow, down to CHECK_FINEST_MM, where the kernel's own edges are no
+ *  truer. A body thinner than that shows (CHECK_ROUGHEST by its volume by area, a quarter of a square bar's width
+ *  whatever its length) gets up to CHECK_MOST times as many; one a hundredth as wide as another goes unchecked, where
+ *  only minutes of meshing would show it. */
+const CHECK_DEFLECTION = 1e-3, CHECK_TRIANGLES = 12_000, CHECK_FINEST_MM = 2e-4, CHECK_ROUGHEST = 0.1, CHECK_MOST = 5;
 
-/** The most of the bodies a right result can seem to have wrong (mismatchOf). Measured 2026-12-23 over 270 booleans of
- *  twisted prisms, their overlaps known from their slices: at most 0.0015 for the right ones, at least 0.03 for the wrong;
- *  48 more, 10 to 400 mm long, with the triangles as fine as they are now: at most 0.001, all of them right. */
-const MOST_MISMATCH = 0.01;
+/** The most of the bodies a right result can seem to have wrong, and the same by how far the triangles are off, as a share
+ *  of the thinnest body's volume by area. Measured 2026-12-23 over 330 booleans of twisted and plain prisms, their overlaps
+ *  known from their slices: a right one shows at most a fifth of it, and a wrong one that passes is off by less than 0.1%
+ *  of a body (two bars within a quarter of a degree of each other). */
+const MOST_MISMATCH = 0.01, MISMATCH_BY_DEFLECTION = 0.5;
 const LOST_AT_HELIX = "the kernel lost part of a body at the helical or twisted faces; make one of the bodies a little larger or smaller, or move it a little sideways";
 
-/** How much of the bodies a boolean of helical ones has wrong (booleanMismatch), by the triangles of throwaway copies:
- *  triangles left on the bodies themselves would show in their boxes and pictures. */
-function mismatchOf(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D): number {
+/** Whether a boolean of helical or twisted bodies has more of them wrong than the triangles of throwaway copies can be off
+ *  (booleanMismatch): triangles left on the bodies themselves would show in their boxes and pictures. */
+function lostMaterial(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D): boolean {
   const size = (s: Shape3D) => { const [min, max] = s.boundingBox.bounds; return Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]); };
   const o = getOC() as unknown as OcTransform;
   const triangles = (s: Shape3D, tolerance: number): Triangles => {
@@ -518,10 +522,19 @@ function mismatchOf(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], t
   };
   const bodies = [...args, ...tools], coarse = CHECK_DEFLECTION * Math.min(...bodies.map(size));
   let seen = bodies.map((s) => triangles(s, coarse));
-  const tolerance = Math.min(coarse, CHECK_THICKNESS * Math.min(...seen.map(thickness)));
-  if (!(tolerance > 0)) return 1;
-  if (tolerance < coarse) seen = bodies.map((s) => triangles(s, tolerance));
-  return booleanMismatch(kind, seen.slice(0, args.length), seen.slice(args.length), triangles(made, tolerance), 10 * tolerance);
+  const thin = Math.min(...seen.map(thickness));
+  if (!(thin > 0)) return true;
+  // A curved wall takes as many more triangles as they are finer.
+  const affordable = Math.max(CHECK_FINEST_MM, (coarse * seen.reduce((n, m) => n + m.corners.length / 3, 0)) / CHECK_TRIANGLES);
+  const finest = Math.min(coarse, affordable, Math.max(CHECK_ROUGHEST * thin, affordable / CHECK_MOST));
+  // Now and then the mesh of a helical wall has a fault at one tolerance, and none a little to its side (2 of 48 threads,
+  // 1 to 3% of the body): only what every one of them shows is wrong.
+  return [1, 1.5, 2].every((times) => {
+    const tolerance = finest * times;
+    if (tolerance !== coarse) seen = bodies.map((s) => triangles(s, tolerance));
+    const wrong = booleanMismatch(kind, seen.slice(0, args.length), seen.slice(args.length), triangles(made, tolerance), 10 * tolerance);
+    return wrong > Math.min(MOST_MISMATCH, (MISMATCH_BY_DEFLECTION * tolerance) / thin);
+  });
 }
 
 /** The surfaces OCCT's fixed-order integration measures exactly. */
@@ -2298,11 +2311,12 @@ export class ReplicadKernel implements GeometryKernel {
     const reach = sectionReach(loops, frame, start);
     if ((reach * Math.abs(twist) * Math.PI) / 180 < LEAST_TWIST_MM) return null;
     // Every loop a circle about the path: the twist changes nothing, on a path with corners neither.
-    if (loops.every((l) => turnsOntoItself(pieces, frame, l))) return "round";
-    const motion = twistMotion(pieces, orientation, twist, reach);
-    if (typeof motion === "string") return refuse(motion);
+    const round = loops.every((l) => turnsOntoItself(pieces, frame, l));
+    const motion = twistMotion(pieces, round && typeof orientation === "object" ? "perpendicular" : orientation, twist, reach);
+    if (typeof motion === "string") return round ? "round" : refuse(motion);
     const crosses = twistCrosses(motion, frame, section.outer);
     if (crosses) return refuse(crosses);
+    if (round) return "round";
     return { motion, frame, roles: this.twistRoles(section, pieces, orientation, motion, frame) };
   }
 
@@ -3450,7 +3464,32 @@ function curveOf(e: ReplicadEdge): EdgeCurve {
     const center = circumcenter(a, q, mid);
     return { kind: "arc", center, normal: unit(cross(sub(a, center), sub(mid, center))), a, b, mid };
   }
-  return { kind: "other", type: e.geomType, points: Array.from({ length: OTHER_SAMPLES + 1 }, (_, i) => at(i / OTHER_SAMPLES)) };
+  const points = Array.from({ length: OTHER_SAMPLES + 1 }, (_, i) => at(i / OTHER_SAMPLES));
+  return (e.geomType === "BSPLINE_CURVE" && namedCurve(points)) || { kind: "other", type: e.geomType, points };
+}
+
+/** How near the points of a spline have to lie to a line or a circle to be one: the caps of a coil and of a twisted sweep
+ *  are sewn to their walls within this, and keep the walls' splines as their edges. */
+const NAMED_CURVE_MM = 1e-6;
+
+/** The line, circle or arc a spline runs along, by points in order along it, or null. */
+function namedCurve(points: readonly Vec3[]): EdgeCurve | null {
+  const a = points[0]!, b = points[points.length - 1]!, along = unit(sub(b, a)), closed = dist(a, b) < NAMED_CURVE_MM;
+  if (!closed && points.every((p, i) => { const q = sub(p, a); return dist(q, scale3(along, dot(q, along))) < NAMED_CURVE_MM && (i === 0 || dot(sub(p, points[i - 1]!), along) > 0); })) return { kind: "line", a, b };
+  const third = Math.floor(points.length / 3), p = points[third]!, q = points[2 * third]!;
+  if (!(Math.hypot(...cross(sub(p, a), sub(q, a))) > 0)) return null;
+  const center = circumcenter(a, p, q), r = dist(center, a), x = unit(sub(a, center)), normal = unit(cross(sub(p, a), sub(q, p))), y = cross(normal, x);
+  if (!(r <= MODELLING_RANGE_MM)) return null;
+  let turned = 0;
+  for (let i = 1; i < points.length; i++) {
+    const v = sub(points[i]!, center);
+    if (Math.abs(dot(v, normal)) > NAMED_CURVE_MM || Math.abs(Math.hypot(...v) - r) > NAMED_CURVE_MM) return null;
+    const angle = Math.atan2(dot(v, y), dot(v, x)), next = angle < -1e-9 || (closed && i === points.length - 1) ? angle + 2 * Math.PI : angle;
+    if (!(next > turned)) return null;
+    turned = next;
+  }
+  if (closed) return { kind: "circle", center, normal, r };
+  return { kind: "arc", center, normal, a, b, mid: add(add(center, x, r * Math.cos(turned / 2)), y, r * Math.sin(turned / 2)) };
 }
 
 /** `c` with its points mapped by `lift`; a circle's or arc's normal turned onto `normal` (times `sign`). */
@@ -4470,8 +4509,7 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     builder.SetTools(t);
     // The WASM module runs one thread.
     builder.SetRunParallel(false);
-    const [turned, turning] = [args, tools].map((side) => side.some((x) => hasScrewWall(x.shape))) as [boolean, boolean];
-    const helical = turned || turning;
+    const helical = [...args, ...tools].some((x) => hasScrewWall(x.shape));
     if (helical) builder.SetFuzzyValue(SCREW_FUZZY_MM);
     builder.Build();
     if (builder.HasErrors()) throw new Error(`the ${kind} did not build (OCCT reported errors)`);
@@ -4485,8 +4523,8 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     const shape = cast(answer as never) as unknown as Shape3D;
     if (helical) {
       const [a, b] = [args, tools].map((side) => side.map((x) => x.shape)) as [Shape3D[], Shape3D[]];
-      // Between two bodies with such walls the volume is not enough: see booleanCheck.ts.
-      if (!plausibleBoolean(kind, a, b, shape) || (turned && turning && mismatchOf(kind, a, b, shape) > MOST_MISMATCH)) {
+      // The volume is not enough: see booleanCheck.ts.
+      if (!plausibleBoolean(kind, a, b, shape) || lostMaterial(kind, a, b, shape)) {
         free(shape);
         throw new KernelFailure("boolean", LOST_AT_HELIX, `a ${kind} with a helical body`);
       }

@@ -4953,9 +4953,12 @@ export class Replayer {
       const pieces = onePlane ? fromProfileOnClosedPath(chained, profileFrame, start) : chained;
       const tooMany = twistWallsError(profiles.flatMap((prof) => [prof.outer, ...prof.holes].map((l) => sectionCurves(l).length)), pieces.length, twist, operation);
       if (tooMany) throw new RangeError(tooMany);
-      const swept = profiles.map((prof) => this.kernel.sweepPath({ frame: profileFrame, outer: prof.outer, holes: prof.holes }, { pieces }, orientation as SweepOrientation, twist));
+      const sweep = (turn: number) => profiles.map((prof) => this.kernel.sweepPath({ frame: profileFrame, outer: prof.outer, holes: prof.holes }, { pieces }, orientation as SweepOrientation, turn));
+      const swept = sweep(twist);
       if (swept.length === 1) return swept[0]!;
-      const [first, ...rest] = swept.map((x) => ({ body: x.body, faceRoles: rolesOf(x.topology) }));
+      const parts = swept.map((x) => ({ body: x.body, faceRoles: rolesOf(x.topology) }));
+      if (twist) keepCapNames(parts, () => sweep(0));
+      const [first, ...rest] = parts;
       const joined = this.kernel.boolean("join", first!, rest);
       if (!joined.body) throw new RangeError("the swept profiles leave no body");
       return { body: joined.body, topology: joined.topology };
@@ -6944,6 +6947,24 @@ function rolesOf(t: Topology): string[] {
   const out: string[] = [];
   for (const f of t.faces) out[f.index] = f.role;
   return out;
+}
+
+/** The ends of several profiles swept with a twist, named as they are without it. The join numbers faces of one name by
+ *  where they lie, and the twist carries the far ends round the path: they would change places. */
+function keepCapNames(parts: readonly { faceRoles: string[] }[], plain: () => readonly { topology: Topology }[]): void {
+  let untwisted: readonly { topology: Topology }[];
+  try {
+    untwisted = plain();
+  } catch (e) {
+    if (e instanceof KernelFailure) return; // The profiles sweep only with the twist: there are no names to keep.
+    throw e;
+  }
+  for (const cap of ["start", "end"]) {
+    const at = untwisted.map((x, k) => ({ k, center: x.topology.faces.find((f) => f.role === cap)?.center }));
+    if (at.some((x) => !x.center)) continue;
+    at.sort(({ center: a }, { center: b }) => a![0] - b![0] || a![1] - b![1] || a![2] - b![2]);
+    at.forEach(({ k }, n) => { if (n > 0) parts[k]!.faceRoles = parts[k]!.faceRoles.map((r) => (r === cap ? `${cap}#${n + 1}` : r)); });
+  }
 }
 
 function piecesWarning(name: string, pieces: number): string {

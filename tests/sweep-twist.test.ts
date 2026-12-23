@@ -274,6 +274,58 @@ describe("solid.sweep with a twist", () => {
     no(ops, () => bar({ twist: -90, operation: "intersect", targets: ["LongBar"] }), "one of the bodies a little larger");
   });
 
+  it("refuses a boolean that loses the sliver between two nearly equal bars, and lets a tool take a whole bar", () => {
+    const { ops, up, sweep } = setup();
+    // The kernel answers an empty intersection for a bar and the same bar twisted by 0.2 deg, and all of it for the cut.
+    must(sweep({ name: "Plain" }));
+    for (const operation of ["intersect", "cut"]) no(ops, () => sweep({ twist: 0.2, operation, targets: ["Plain"] }), "one of the bodies a little larger");
+    // Joined, two bars 0.2 deg apart are 0.09% more than one; the kernel answers one of them.
+    must(sweep({ twist: 0.1, name: "Turned" }));
+    no(ops, () => sweep({ twist: -0.1, operation: "join", targets: ["Turned"] }), "one of the bodies a little larger");
+    // Nothing is left of a bar inside a larger one, 0.01 mm under its walls.
+    must(sweep({ twist: 90, name: "Inner" }));
+    sketch(ops, "Outer", "XY", square(ops, 5.01));
+    must(ops.solid.sweep({ sketch: "Outer", path_sketch: "P", path: [up], twist: 90, operation: "cut", targets: ["Inner"] }, meta(ops, "cut all of it away")));
+    expect(state(ops).bodies.has("Inner")).toBe(false);
+  });
+
+  it("keeps the names of two profiles' far ends when half a turn makes them change places", () => {
+    const ops = fresh();
+    sketch(ops, "Two", "XY", circle(ops, 1, -5), circle(ops, 2, 5));
+    const [up] = sketch(ops, "P", XZ_UP, line(ops, [[0, 0], [0, 40]])) as [string];
+    const two = must(ops.solid.sweep({ sketch: "Two", path_sketch: "P", path: [up], name: "Strands" } as never, meta(ops, "two rods")));
+    /** Which wall each end belongs to. */
+    const ends = () => topology(ops, "Strands").edges.map((e) => e.role).filter((r) => /\b(start|end)\b/.test(r)).sort();
+    const plain = ends(), [left] = topology(ops, "Strands").faces.filter((f) => f.role === "end");
+    expect(plain).toHaveLength(4);
+    must(ops.amend(two.feature, { twist: 180 }, meta(ops, "round each other")));
+    expect(ends()).toEqual(plain);
+    const [now] = topology(ops, "Strands").faces.filter((f) => f.role === "end");
+    expectClose(now!.center[0], -left!.center[0], 1e-6);
+  });
+
+  it("has straight and round edges at its ends, which a sketch can project, with a twist as without", () => {
+    const { ops, sweep, up } = setup();
+    const bar = must(sweep({ name: "Bar" }));
+    sketch(ops, "Seen", { origin: [0, 0, 60], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, () => ops.sketch.project({ refs: [{ face: { step: bar.feature, role: "end" } }] }, meta(ops, "the bar's end")));
+    must(ops.solid.extrude({ distance: 5, operation: "new", name: "Over" } as never, meta(ops, "over it")));
+    must(ops.amend(bar.feature, { twist: 30 }, meta(ops, "twisted")));
+    near(volume(ops, "Over"), 500);
+    expect(outlineAt(ops, "Over", 62).map((p) => Math.round(((Math.atan2(p[1], p[0]) * 180) / Math.PI + 360) % 90))).toEqual(Array(8).fill(75));
+    // A half round profile: its end has a line and an arc.
+    const half = () => ops.sketch.arcCenterPoint({ center: [30, 0], start: [33, 0], end: [27, 0] } as never, meta(ops, "a half round"));
+    sketch(ops, "Half", "XY", half, line(ops, [[27, 0], [33, 0]]));
+    const d = must(ops.solid.sweep({ sketch: "Half", path_sketch: "P", path: [up], twist: 40, name: "Half" }, meta(ops, "half a rod")));
+    const curves = topology(ops, "Half").edges.filter((e) => e.role.startsWith("end|")).map((e) => kernel.edgeCurve(built(ops, "Half"), e.midpoint)!);
+    expect(curves.map((c) => c.kind).sort()).toEqual(["arc", "line"]);
+    for (const c of curves) if (c.kind === "arc") {
+      expectClose(Math.hypot(c.a[0] - c.center[0], c.a[1] - c.center[1]), 3, 1e-6);
+      expectClose(Math.hypot(c.mid[0] - c.a[0], c.mid[1] - c.a[1]), 3 * Math.SQRT2, 1e-6);
+      expectClose(Math.hypot(c.center[0], c.center[1]), 30, 1e-6);
+    }
+    expect(d.feature).toBeTruthy();
+  });
+
   it("refuses more walls than the kernel's booleans get through", () => {
     const { ops, up } = setup();
     const points = Array.from({ length: 120 }, (_, i): [number, number] => { const a = (i * Math.PI) / 60, r = i % 2 ? 8 : 10; return [r * Math.cos(a), r * Math.sin(a)]; });
@@ -331,6 +383,9 @@ describe("twistMotion's paths in the kernel", () => {
       { kind: "line", from: [15, 0, 45], to: [x, 0, 45], curveId: "p3" },
     ];
     expect(() => kernel.sweepPath({ frame, outer, holes: [] }, { pieces: loop(-20) }, "perpendicular", 90)).toThrow(/two stretches/);
+    // A round profile about the path too, which the twist does not change.
+    const rod = { segments: [{ kind: "circle" as const, center: [0, 0] as const, r: 2, curveId: "c" }] };
+    expect(() => kernel.sweepPath({ frame, outer: rod, holes: [] }, { pieces: loop(-20) }, "perpendicular", 90)).toThrow(/two stretches/);
     near(kernel.measure(kernel.sweepPath({ frame, outer, holes: [] }, { pieces: loop(5) }, "perpendicular", 90).body).volume_mm3!, 16 * (70 + 22.5 * Math.PI));
   });
 
@@ -345,6 +400,13 @@ describe("twistMotion's paths in the kernel", () => {
       ...last,
     ];
     expect(() => kernel.sweepPath({ frame, outer, holes: [] }, { pieces }, "perpendicular", 90)).toThrow(/two stretches/);
+  });
+
+  it("finds a path of six hundred pieces clear, for a round profile beside it", () => {
+    const pieces = Array.from({ length: 600 }, (_, i): SpacePiece => ({ kind: "line", from: [0, 0, i], to: [0, 0, i + 1], curveId: `u${i}` }));
+    const motion = twistMotion(pieces, "perpendicular", 90, 4);
+    if (typeof motion === "string") throw new Error(motion);
+    expect(twistCrosses(motion, frame, { segments: [{ kind: "circle", center: [3, 0], r: 1, curveId: "c" }] })).toBeNull();
   });
 
   it("tells close strands of a round profile apart, in a flat spiral with 0.05 mm between them", () => {
@@ -424,7 +486,8 @@ describe("booleanMismatch", () => {
     expect(booleanMismatch("common", [a], [b], box(6, 4), 0.1)).toBe(0);
     expect(booleanMismatch("cut", [a], [b], box(0, 6), 0.1)).toBe(0);
     expect(booleanMismatch("fuse", [a], [b], box(0, 16), 0.1)).toBe(0);
-    expect(booleanMismatch("common", [a], [b], none, 0.1)).toBe(1);
+    // What the smaller side has in the other, here four tenths, by the lines that meet it.
+    expect(booleanMismatch("common", [a], [b], none, 0.1)).toBeCloseTo(0.4, 1);
     expect(booleanMismatch("common", [a], [b], box(6, 2), 0.1)).toBeCloseTo(0.2, 1);
     expect(booleanMismatch("cut", [a], [b], a, 0.1)).toBeCloseTo(0.4, 1);
     expect(booleanMismatch("fuse", [a], [b], a, 0.1)).toBeCloseTo(0.6, 1);

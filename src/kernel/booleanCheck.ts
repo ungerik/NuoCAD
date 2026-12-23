@@ -1,7 +1,8 @@
 // Whether a boolean's result is the solid the operation names. OCCT can answer a valid, closed solid that is a wrong one,
-// with no error: two profiles twisted about one axis in opposite hands meet along edges that lie on each other, and there
-// (measured 2026-12-23) an intersection came back empty and a cut left the target whole. The volume alone can't tell: a cut
-// may leave anything from nothing to all of its target.
+// with no error: two profiles twisted about one axis in opposite hands meet along edges that lie on each other, and the
+// walls of a bar and of the same bar twisted by a fraction of a degree nearly do. There (measured 2026-12-23) an
+// intersection came back empty and a cut left the target whole. The volume alone can't tell: a cut may leave anything from
+// nothing to all of its target.
 //
 // So the bodies are looked through along lines spread evenly over them: on each line the result has to be solid just where
 // the operands say. Pure arithmetic on triangles; a stretch shorter than the triangles are true to is not counted.
@@ -116,9 +117,8 @@ const SMALL = 0.1;
  * How much of the bodies the result has wrong: the length along the lines where it is solid and should not be, or the other
  * way round, as a share of the length that lies in the smaller of the target and the tools together. A body much smaller
  * than all of them together is looked through along lines of its own as well, no further than it reaches, and what is wrong
- * there is a share of that body; the worst share counts. A result with nothing in it is wholly wrong where the lines show
- * that something is left, and so is any where they show nothing at all. A stretch shorter than `blur` is left out: the triangles lie that
- * far off the surfaces, seen along a line.
+ * there is a share of that body; the worst share counts. A result is wholly wrong where the lines show nothing at all. A
+ * stretch shorter than `blur` is left out: the triangles lie that far off the surfaces, seen along a line.
  */
 export function booleanMismatch(kind: "fuse" | "cut" | "common", targets: readonly Triangles[], tools: readonly Triangles[], made: Triangles, blur: number): number {
   const u = unit(cross(ALONG, [1, 0, 0])), v = cross(ALONG, u);
@@ -151,8 +151,6 @@ export function booleanMismatch(kind: "fuse" | "cut" | "common", targets: readon
       }
       end();
     });
-    // Nothing left of bodies that the lines show something of.
-    if (made.corners.length === 0 && wrong > 0) return 1;
     const least = own !== null ? body : Math.min(target, tool);
     // No line met the smaller side: nothing is known, so the result is not taken for right.
     return least > 0 ? wrong / least : 1;

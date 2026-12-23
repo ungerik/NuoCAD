@@ -448,11 +448,11 @@ export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): 
   /** Whether every section from `a` to `b` lies ahead of those before it. */
   const ahead = (a: number, b: number): boolean => {
     const all = inside(a, b), mid = slice((a + b) / 2).normal;
-    const tilt = Math.max(...all.map((s) => Math.acos(Math.min(1, dot(s.normal, mid)))));
+    const tilt = all.reduce((most, s) => Math.max(most, Math.acos(Math.min(1, dot(s.normal, mid)))), 0);
     if (!(tilt < Math.PI / 3)) return false;
-    const lean = Math.min(...all.flatMap((s) => s.speed().map((v) => dot(v, mid))));
     // A little more than the tilt seen, for the sections between those looked at.
-    return lean > Math.sin(1.5 * tilt) + 1e-12;
+    const least = Math.sin(1.5 * tilt) + 1e-12;
+    return all.every((s) => s.speed().every((v) => dot(v, mid) > least));
   };
   const spreads = new Map<string, number>();
   /** How far the sections from `a` to `b` are from the middle one, at the most: by the coarse outline, since no point of a
@@ -461,7 +461,7 @@ export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): 
     const key = `${a},${b}`, seen = spreads.get(key);
     if (seen !== undefined) return seen;
     const mid = slice((a + b) / 2).round;
-    const most = 1.1 * Math.max(...inside(a, b).flatMap((s) => s.round.map((q, i) => len3(sub(q, mid[i]!)))));
+    const most = 1.1 * inside(a, b).reduce((far, s) => s.round.reduce((f, q, i) => Math.max(f, len3(sub(q, mid[i]!))), far), 0);
     spreads.set(key, most);
     return most;
   };

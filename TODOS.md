@@ -514,8 +514,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     Building the untwisted sweep with the twist's walls would settle both.
   - Two bodies twisted about one axis by the same angle, in the same or in opposite hands (a knurl): OCCT returns a wrong
     solid without an error, at every fuzzy value tried. It is found (`src/kernel/booleanCheck.ts`) and refused; one body
-    about 1% larger, or 0.05 mm to the side, works. The search costs about a quarter of the boolean's time, up to 26 s
-    before the refusal for two bars of four turns.
+    about 1% larger, or 0.05 mm to the side, works. The same goes for a bar and the same bar twisted by less than about
+    half a degree. The check costs about a third of the boolean's time and lets a result pass that is off by less than
+    0.1% of a body. One such pair in several hundred random ones (two 10 mm squares over 10 mm, twisted 224 and
+    -112 deg) kept OCCT's boolean busy for more than eight minutes; nothing can stop it.
   - `measure` of a plain sweep round a single circle takes about 9 s (not the twisted one's); not looked into.
 - **Open from the pre-landing review (2026-12-20):** the volume of a body is integrated at a fixed order when any face is
   a rational B-spline (the pipe's walls, where adaptive integration takes about 10 s a face), so a body that also has

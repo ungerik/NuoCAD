@@ -13,16 +13,20 @@ A sweep's profile can turn about the path on the way: twisted bars, drill flutes
   most four turns (1440 deg) either way. The profile turns evenly over the path's length, right-handed about the way the
   path runs: counter-clockwise seen from above for a path going up. It works along lines, arcs, circles and 3D curves and
   with every orientation. Round a closed path the profile has to come back onto itself.
-- **Faces keep their names** when a twist is put on, changed or taken off, so sketches and features on them stay. One case
-  differs: a flat side that runs over several path curves as one face becomes one face for each with a twist.
+- **Faces keep their names** when a twist is put on, changed or taken off, so sketches and features on them stay, also
+  where several profiles turn round each other. One case differs: a flat side that runs over several path curves as one face becomes one face for each with a twist.
 - **Exact walls:** the walls are B-splines of the motion itself, within 1e-6 mm, as a coil's are. A twisted sweep is
   accepted only if it is closed and valid and has the volume its section sweeps.
 - **Refused, with the reason:** a path with corners (unless the profile is kept as drawn), a sweep that would cross itself,
   and more than 800 walls times turns, or 400 when the sweep has holes or several profiles or joins, cuts or intersects a
   body. The kernel needs about 45 ms for each and cannot be stopped.
-- **Fixed: booleans between two bodies with twisted or helical walls are checked against their operands.** Two bars twisted
-  about one axis in opposite hands gave an empty intersection or an uncut body without any error. Such a result is now
-  refused. For a knurl, make one of the two bodies about 1% larger or move it a little sideways: then the result is right.
+- **Fixed: a join, cut or intersect with a twisted or helical body is checked against its operands.** Two bars twisted
+  about one axis in opposite hands, or a bar and the same bar twisted by a fraction of a degree, gave an empty intersection
+  or an uncut body without any error. Such a result is now refused. For a knurl, make one of the two bodies about 1% larger
+  or move it a little sideways: then the result is right. The check adds about a third to the time of such a step, a screw
+  thread's too.
+- **Straight and round edges at the ends of twisted sweeps and coils can be projected into a sketch.** They were splines to
+  the kernel, and a linked projection refused them.
 - **Not ported yet:** a twist round the corners of a path, and `surface.sweep`'s twist. `TODOS.md` has the list.
 
 ## CI without the Node.js 20 warnings (2026-12-22)
