@@ -131,6 +131,26 @@ describe("solid.shell on other shapes", () => {
     }
   });
 
+  it("a cylinder whose rim is rounded as much as its walls are thick, and next to it", () => {
+    const ops = newOps(), base = extruded(ops, circle(ops, [0, 0], 20), { distance: 30, name: "Box" });
+    must(ops.solid.fillet({ edges: [edge(ops, base, "side:c1", "top")], radius: 2 }, meta(ops, "round the rim")));
+    const whole = volume(ops);
+    for (const [faces, up] of [[[{ step: base, role: "bottom" }], 0], [[], 1]] as const) for (const t of [2, 2.0005]) {
+      must(shell(ops, { body: "Box", faces: [...faces], thickness: t }));
+      expectClose(volume(ops), whole - PI * (20 - t) ** 2 * (30 - t - up * t), 1e-5);
+      must(ops.undo(meta(ops, "back")));
+    }
+  });
+
+  it("a cylinder bored down its axis, the wall round the bore just touching its own", () => {
+    const ops = newOps();
+    extruded(ops, circle(ops, [0, 0], 8), { distance: 30, name: "Box" });
+    must(ops.execute("solid.hole", { position: [0, 0, 30], diameter: 4, depth: 21, tip_angle: 180 }, meta(ops, "a blind bore")));
+    must(shell(ops, { thickness: 3 }));
+    // Only below the bore is there room: 5 mm round the axis, from 3 to 6 mm up.
+    expectClose(volume(ops), PI * (64 * 30 - 4 * 21 - 25 * 3), 1e-5);
+  });
+
   it("a box rounded all round, closed, as it is and mirrored", () => {
     // Its corners are spheres about one centre, whose distance OCCT throws on.
     const { ops, base } = boxed();
@@ -338,7 +358,7 @@ describe("solid.shell refusals", () => {
   it("names the round as thick as the walls, and the opened face too narrow for them", () => {
     const { ops, base } = boxed();
     must(ops.solid.fillet({ edges: topologyOf(ops, base).edges.map((e) => ({ step: base, role: e.role })), radius: 5 }, meta(ops, "rounded all over")));
-    no(shell(ops, { thickness: 5, direction: "inside" }), /exactly as thick as the radius of/);
+    no(shell(ops, { thickness: 5, direction: "inside" }), /as thick as the radius of .*, whose far side shrinks/);
     const ribbed = newOps();
     box(ribbed, { p1: [40, 30], distance: 10 });
     must(ribbed.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ribbed, "on the plate")));
@@ -358,17 +378,19 @@ describe("solid.shell refusals", () => {
     no(shell(s, { faces: [{ step: e, role: "top" }], thickness: 2 }), /a face whose curvature jumps/);
   });
 
-  /** A plate with flat-bottomed (or pointed) 6 mm holes, 40 mm apart, 8 deep from the top; its extrude's step. */
-  const drilled = (ops: PilotCadOps, along: number, across: number, tip_angle: number) => {
-    const base = box(ops, { p0: [0, 0], p1: [40 * along, 40 * across], distance: 20 }).extrude.feature!;
-    for (let i = 0; i < along; i++) for (let j = 0; j < across; j++) must(ops.execute("solid.hole", { position: [20 + 40 * i, 20 + 40 * j, 20], diameter: 6, depth: 8, tip_angle }, meta(ops, "a hole")));
+  /** A plate with flat-bottomed (or pointed) 6 mm holes from the top, 40 mm apart and 2/5 of its height deep; its
+   *  extrude's step. */
+  const drilled = (ops: PilotCadOps, along: number, across: number, tip_angle: number, height = 20) => {
+    const base = box(ops, { p0: [0, 0], p1: [40 * along, 40 * across], distance: height }).extrude.feature!;
+    for (let i = 0; i < along; i++) for (let j = 0; j < across; j++) must(ops.execute("solid.hole", { position: [20 + 40 * i, 20 + 40 * j, height], diameter: 6, depth: 0.4 * height, tip_angle }, meta(ops, "a hole")));
     return base;
   };
 
   it("refuses walls too thick for a plate with holes, and the kernel goes on working", () => {
     // Offsets that have no answer trap OCCT's module, and nothing can be built in the process after that.
-    for (const [along, across, open, thickness] of [[2, 2, true, 20], [2, 2, false, 10], [3, 3, false, 9], [3, 3, false, 12]] as const) {
-      const ops = newOps(), base = drilled(ops, along, across, 180);
+    // The last is only half a millimetre thicker than its plate, wide and thin.
+    for (const [along, across, open, thickness, height] of [[2, 2, true, 20, 20], [2, 2, false, 10, 20], [3, 3, false, 9, 20], [3, 3, false, 12, 20], [4, 3, true, 10.5, 10]] as const) {
+      const ops = newOps(), base = drilled(ops, along, across, 180, height);
       no(shell(ops, { ...(open ? { faces: [{ step: base, role: "bottom" }] } : { body: "Box" }), thickness }), /leave nothing to hollow out|cannot build walls/);
       box(ops, { p0: [200, 0], p1: [210, 10], name: "Next" });
     }

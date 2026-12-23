@@ -953,7 +953,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **How a wrong result is found:** `checkedShell` tries points all over the walls (`src/kernel/shellSamples.ts`, up to 3000),
   since OCCT can leave a whole room solid and report success. On a very large body with very thin walls the points lie
   farther apart, so a room smaller than that could be missed.
-- **OCCT can still trap on a crowded plate:** in 1 of 488 random plates (five holes almost touching, 5 mm walls), and the
+- **OCCT can still trap on a crowded plate:** in about 1 of 300 random plates (five holes almost touching), and the
   process then builds nothing more until it is restarted: "One document's WebAssembly trap stops every document" below.
   `shellWays` leaves out the offsets known to trap: with no room for a cavity, and without intersections where cavities meet.
 - **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the

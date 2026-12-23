@@ -7556,6 +7556,14 @@ interface ShellPart {
   readonly faces: readonly ShellFace[];
 }
 
+/** An offset exactly as deep as a round's radius, or to where two walls' far sides coincide, leaves nothing there, or two
+ *  faces in one place, and OCCT fails on it. One that goes farther, by these parts of the thickness, and back does not. */
+const SHELL_DETOURS = [0.1, 0.5] as const;
+
+/** How near (mm) the walls' thickness is to a round's radius where OCCT's plain offset can fail on what is left of its far
+ *  side: seen up to 0.0005 mm. */
+const SHELL_NEAR_ROUND = 0.002;
+
 type ShellOffset = readonly [join: "GeomAbs_Intersection" | "GeomAbs_Arc", intersection: boolean];
 /** How OCCT's offset is asked, in the order tried: its faces meet at their intersections, sharp, as upstream's do. The
  *  second finds the cavity of a wall thicker than a round, whose inner side is gone. The last rounds what it grows apart
@@ -7766,10 +7774,10 @@ interface ShellWay {
 
 /** The ways one side of a solid's walls is built, tried in order until one passes checkedShell: OCCT's thick solid, which
  *  opens a face itself, then the cavity (or the grown body) made apart and cut. `side` is −1 for walls inside the body, 1
- *  for walls grown out of it; `smooth`: an opened face runs smoothly into a wall; `shrinks`: a wall is a round of just the
- *  radius `t` (shrinksAway), which only an offset too far and back gets past. OCCT traps on some offsets that have no answer,
- *  and its module is lost then, so a way is left out where it cannot be right. */
-function shellWays(src: ShellSource, t: number, side: 1 | -1, smooth: boolean, shrinks: boolean): ShellWay[] {
+ *  for walls grown out of it; `smooth`: an opened face runs smoothly into a wall; `pasts`: by how much more than `t`, as
+ *  parts of it, an offset into the body goes before it comes back (SHELL_DETOURS), 0 for straight there. OCCT traps on some
+ *  offsets that have no answer, and its module is lost then, so a way is left out where it cannot be right. */
+function shellWays(src: ShellSource, t: number, side: 1 | -1, smooth: boolean, pasts: readonly number[]): ShellWay[] {
   const o = occ();
   const flat = src.open.every((k) => surfaceKind(src.faces[k]!) === "plane");
   const outward = src.open.map((k) => src.samples(k)[0]?.normal ?? faceNormalNear(src.faces[k]!, faceCenter(src.faces[k]!)));
@@ -7785,7 +7793,7 @@ function shellWays(src: ShellSource, t: number, side: 1 | -1, smooth: boolean, s
   // On a free-form wall each way takes seconds, and the others fail where the first does.
   const offsets = src.walls.some((k) => surfaceKind(src.faces[k]!) === "free") ? SHELL_OFFSETS.slice(0, 1) : SHELL_OFFSETS;
   // A flat opened face that runs smoothly into a wall comes back from OCCT's own operation without a cavity.
-  if (src.open.length && !shrinks && !(side === -1 && flat && smooth)) {
+  if (src.open.length && pasts.includes(0) && !(side === -1 && flat && smooth)) {
     for (const [join, intersection] of offsets) way(false, (temps) => {
       const { solid, open } = own(temps);
       const list = new o.NCollection_List_TopoDS_Shape();
@@ -7804,7 +7812,7 @@ function shellWays(src: ShellSource, t: number, side: 1 | -1, smooth: boolean, s
     if (!flat) return ways;
     // Cavities that run into each other need their faces' intersections worked out; without, OCCT finds none, or traps.
     const meet = wallsMeet(src, t);
-    for (const past of shrinks && offsets.length > 1 ? [0.1, 0.5] : [0]) {
+    for (const past of pasts) {
       const hows = past || (meet && offsets.length > 1) ? offsets.slice(1) : offsets;
       // The whole body's inset, the open faces' own insets carried straight out: where the closed body has room for one.
       if (roomBehind(src, src.faces.map((_, k) => k), t * (1 + past))) for (const how of hows) way(true, (temps) => {
@@ -7850,8 +7858,18 @@ function shellWays(src: ShellSource, t: number, side: 1 | -1, smooth: boolean, s
   return ways;
 }
 
-/** Whether some point inside a solid lies `t` from all of the faces `from`. Only a sure no is false. */
-const roomBehind = (src: ShellSource, from: readonly number[], t: number): boolean => hasRoom(src.triangles(t), from, t - 2 * shellMeshTolerance(t, src.size));
+/** Whether some point inside a solid lies farther than `t` from all of the faces `from` (hasRoom), each point the
+ *  triangles offer measured on the shapes. */
+function roomBehind(src: ShellSource, from: readonly number[], t: number): boolean {
+  const own = [src.solid.wrapped as unknown as Occ], temps: Occ[] = [];
+  const flat = src.faces.every((f) => surfaceKind(f) === "plane");
+  const wall = from.length === src.walls.length ? src.wallShape : compoundOf(from.map((k) => src.faces[k]!), temps);
+  try {
+    return hasRoom(src.triangles(t), from, t, SHELL_TOL * 10, flat ? 0 : 2 * shellMeshTolerance(t, src.size), (q) => pointDistance(wall, q) > t + SHELL_TOL && insideSolids(own, q));
+  } finally {
+    freeAfterFailure(...temps.reverse());
+  }
+}
 
 /** Whether two walls without a common edge lie nearer to each other than two thicknesses, so that their far sides may meet. */
 function wallsMeet(src: ShellSource, t: number): boolean {
@@ -7871,6 +7889,23 @@ function wallsMeet(src: ShellSource, t: number): boolean {
   } finally {
     freeAfterFailure(...temps.reverse());
   }
+}
+
+/** Two walls whose far sides only just touch at a thickness of `t`, or null: over the whole of the first (`whole`, as of a
+ *  bore and the cylinder round it), or else only somewhere, as along a line. */
+function wallsTouch(src: ShellSource, t: number, side: 1 | -1): { walls: readonly [number, number]; whole: boolean } | null {
+  let somewhere: readonly [number, number] | null = null;
+  for (const k of src.walls) {
+    const touched = src.samples(k).map(({ at, normal }) => {
+      const q = add(at, normal, side * t);
+      return src.walls.find((m) => m !== k && Math.abs(pointDistance(src.faces[m]!, q) - t) < SHELL_TOL && dot(normal, faceNormalNear(src.faces[m]!, q)) < 0);
+    });
+    const other = touched.find((m) => m !== undefined);
+    if (other === undefined) continue;
+    if (touched.every((m) => m === other)) return { walls: [k, other], whole: true };
+    somewhere ??= [k, other];
+  }
+  return somewhere && { walls: somewhere, whole: false };
 }
 
 /** Whether a corner of a shape, or the middle of an edge of it, lies past the plane through `p` with normal `n`. */
@@ -8017,30 +8052,16 @@ function smoothPairs(faces: readonly Occ[], edges: ShellSource["edges"]): (reado
   });
 }
 
-/** Whether a face is a round whose far side at a distance `t` to `side` is only a line or a point: a cylinder or a sphere
- *  of that radius, bent toward that side. */
-function shrinksAway(src: ShellSource, k: number, t: number, side: 1 | -1): boolean {
-  const o = occ();
-  const asFace = o.TopoDS.Face(src.faces[k]!);
-  const adaptor = new o.BRepAdaptor_Surface(asFace, true);
-  const temps: Occ[] = [asFace, adaptor];
-  const held = (x: Occ): Occ => (temps.push(x), x);
-  try {
-    const type = adaptor.GetType();
-    const cylinder = type === o.GeomAbs_SurfaceType.GeomAbs_Cylinder;
-    if (!cylinder && type !== o.GeomAbs_SurfaceType.GeomAbs_Sphere) return false;
-    const round = held(cylinder ? adaptor.Cylinder() : adaptor.Sphere());
-    if (Math.abs(Number(round.Radius()) - t) > SHELL_TOL) return false;
-    // Whether the far side of a point of the face is on the axis, or at the centre.
-    const sample = src.samples(k)[0];
-    if (!sample) return false;
-    const line = cylinder ? held(round.Axis()) : round, centre = vec(held(line.Location()));
-    const off = sub(add(sample.at, sample.normal, side * t), centre);
-    const axis = cylinder ? vec(held(line.Direction())) : null;
-    return Math.hypot(...(axis ? add(off, axis, -dot(off, axis)) : off)) < SHELL_TOL;
-  } finally {
-    freeAll(temps.reverse());
-  }
+/** The radius of a face that is a round bent toward `side`: a cylinder's, a sphere's, or the small one of a torus (a
+ *  filleted rim). Infinity for any other face. Read from how its normal turns: this OCCT build has no gp_Torus. */
+function roundRadius(face: Occ, side: 1 | -1): number {
+  const f = cast(face as never) as unknown as ReplicadFace;
+  const type = f.geomType;
+  if (type !== "CYLINDRE" && type !== "SPHERE" && type !== "TORUS") return Infinity;
+  // Two points of the round's own circle, at most half a turn apart.
+  const [p, q] = [0.25, 0.75].map((x) => tuple(type === "CYLINDRE" ? f.pointOnSurface(x, 0.5) : f.pointOnSurface(0.5, x))) as [Vec3, Vec3];
+  const across = sub(q, p), turn = (-side * dot(sub(faceNormalNear(face, q), faceNormalNear(face, p)), across)) / dot(across, across);
+  return turn > 0 ? 1 / turn : Infinity;
 }
 
 /** Whether a face's surface is pieced together without a common derivative across its joints, which OCCT refuses to
@@ -8089,29 +8110,40 @@ function solidWalls(src: ShellSource, t: number, side: 1 | -1, roleOf: (face: nu
   const pointed = src.walls.find((k) => isDrilledTip(src, k));
   if (pointed !== undefined) throw new KernelFailure(operation, `the kernel cannot build the wall round the point of the cone ${text(pointed)}; shell the body before it (a drilled hole's flat bottom, tip_angle 180, can stay)`, summary);
   if (side === -1 && !roomBehind(src, src.walls, t)) throw new KernelFailure(operation, `walls of ${size}${half} leave nothing to hollow out: they fill the body, which is nowhere thick enough for two of them and a cavity between; make them thinner`, summary);
-  for (const way of shellWays(src, t, side, smooth.size > 0, src.walls.some((k) => shrinksAway(src, k, t, side)))) {
-    const made = attempt(way.build);
-    if (!made) continue;
-    let part: ShellPart | null = null;
-    try {
-      part = checkedShell(src, made, t, side, smooth, way.inset);
-    } catch (e) {
-      latchTrap(e);
-      if (trapped) throw e;
+  const gap = (k: number) => Math.abs(roundRadius(src.faces[k]!, side) - t), least = Math.min(...src.walls.map(gap));
+  const built = (pasts: readonly number[]): ShellPart | null => {
+    for (const way of shellWays(src, t, side, smooth.size > 0, pasts)) {
+      const made = attempt(way.build);
+      if (!made) continue;
+      let part: ShellPart | null = null;
+      try {
+        part = checkedShell(src, made, t, side, smooth, way.inset);
+      } catch (e) {
+        latchTrap(e);
+        if (trapped) throw e;
+      }
+      if (part) {
+        temps.push(made as unknown as Occ);
+        return part;
+      }
+      freeAfterFailure(made);
     }
-    if (part) {
-      temps.push(made as unknown as Occ);
-      return part;
-    }
-    freeAfterFailure(made);
-  }
+    return null;
+  };
+  const free = src.walls.some((k) => surfaceKind(src.faces[k]!) === "free");
+  const pasts = free || least > SHELL_NEAR_ROUND ? [0] : least > SHELL_TOL ? [0, ...SHELL_DETOURS] : SHELL_DETOURS;
+  const straight = built(pasts);
+  if (straight) return straight;
+  const touching = least > SHELL_NEAR_ROUND ? wallsTouch(src, t, side) : null;
+  const detour = touching?.whole && side === -1 && !free ? built(SHELL_DETOURS) : null;
+  if (detour) return detour;
   // The cause, from the body: OCCT answers none.
   const own = [src.solid.wrapped as unknown as Occ];
   const past = (k: number): number[] => src.samples(k).map(({ at, normal }) => { const q = add(at, normal, side * (t + SHELL_TOL * 10)); return insideSolids(own, q) === (side === -1) ? pointDistance(src.wallShape, q) : 0; });
   const deepest = Math.max(0, ...src.faces.flatMap((_, k) => past(k)));
   if (side === -1 && deepest <= t) throw new KernelFailure(operation, `walls of ${size}${half} leave nothing to hollow out: they fill the body, which is nowhere thick enough for two of them and a cavity between; make them thinner`, summary);
-  const round = src.walls.find((k) => shrinksAway(src, k, t, side));
-  if (round !== undefined) throw new KernelFailure(operation, `walls of ${size}${half} are exactly as thick as the radius of ${text(round)}, whose far side shrinks to a line the kernel cannot build; make them a little thinner or thicker, or change the round`, summary);
+  const round = src.walls.find((k) => gap(k) <= SHELL_NEAR_ROUND);
+  if (round !== undefined) throw new KernelFailure(operation, `walls of ${size}${half} are as thick as the radius of ${text(round)}, whose far side shrinks to a line the kernel cannot build; make them a little thinner or thicker, or change the round`, summary);
   const kinked = src.walls.find((k) => isKinked(src.faces[k]!));
   if (kinked !== undefined) throw new KernelFailure(operation, `the kernel cannot build the wall on ${text(kinked)}, a face whose curvature jumps along it, as a spline's through fitted points does; draw it with control points (sketch.spline.control_point), arcs or lines`, summary);
   const tip = src.walls.find((k) => hasTip(src.faces[k]!));
@@ -8122,11 +8154,7 @@ function solidWalls(src: ShellSource, t: number, side: 1 | -1, roleOf: (face: nu
     if (src.samples(k).every(({ at, normal }) => pointDistance(src.wallShape, add(at, normal, -SHELL_TOL * 10)) < t))
       throw new KernelFailure(operation, `the opened face ${text(k)} is too narrow to open between walls of ${size}${half}: they close over it; make them thinner or open a wider face`, summary);
   }
-  for (const k of src.walls) for (const { at, normal } of src.samples(k)) {
-    const q = add(at, normal, side * t);
-    const other = src.walls.find((m) => m !== k && Math.abs(pointDistance(src.faces[m]!, q) - t) < SHELL_TOL && dot(normal, faceNormalNear(src.faces[m]!, q)) < 0);
-    if (other !== undefined) throw new KernelFailure(operation, `walls of ${size}${half} on ${text(k)} and ${text(other)} would only just touch, along a line or a face the kernel cannot build; make them a little thinner or thicker`, summary);
-  }
+  if (touching) throw new KernelFailure(operation, `walls of ${size}${half} on ${text(touching.walls[0])} and ${text(touching.walls[1])} would only just touch, along a line or a face the kernel cannot build; make them a little thinner or thicker`, summary);
   const shells = explore(src.solid.wrapped as unknown as Occ, "TopAbs_SHELL");
   temps.push(...shells);
   if (shells.length > 1) throw new KernelFailure(operation, `the kernel cannot build walls of ${size}${half} on a body with a closed cavity inside; open the cavity first (a shell that made it: name a face to open), or shell the body before the cavity is made`, summary);
@@ -8580,7 +8608,8 @@ type OccMember =
   | "BRepFilletAPI_MakeChamfer" | "ChFi3d_FilletShape" | "ChFi3d_Rational" | "IsDeleted" | "AddDA" | "Geom_BSplineSurface" | "NbUPoles" | "NbVPoles"
   | "NbContours" | "Contour" | "NbEdges" | "UDegree" | "VDegree" | "UKnotSequence" | "VKnotSequence" | "Pole" | "SetPole" | "Lower" | "Upper" | "SameParameter" | "LowerDistance"
   | "NbFreeEdges" | "ModifiedSubShape" | "OrientClosedSolid" | "BRepCheck_Analyzer" | "IsValid" | "NbSolution" | "PointOnShape1" | "ParOnEdgeS1" | "t" | "BRepAdaptor_Curve"
-  | "InnerSolution" | "Inverted" | "GeomAbs_Arc" | "BRepOffsetAPI_MakeThickSolid" | "MakeThickSolidByJoin" | "GeomAbs_Sphere" | "Sphere" | "GeomAbs_Cone" | "UContinuity" | "VContinuity";
+  | "InnerSolution" | "Inverted" | "GeomAbs_Arc" | "BRepOffsetAPI_MakeThickSolid" | "MakeThickSolidByJoin" | "GeomAbs_Sphere" | "Sphere" | "GeomAbs_Cone" | "UContinuity" | "VContinuity"
+  | ;
 type Occ = { readonly [K in OccMember]: Occ } & {
   (...args: unknown[]): Occ;
   new (...args: unknown[]): Occ;

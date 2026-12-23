@@ -8,7 +8,7 @@ import type { Vec3 } from "./types.js";
 /** A face's triangles, nine coordinates each, wound so that their normals point out of the solid. */
 export type FaceTriangles = Float64Array;
 
-/** The most points taken on the walls together. */
+/** The most points taken on the walls together, about. */
 const MOST_SAMPLES = 3000;
 /** The most suspects answered: each costs the caller some exact distances. */
 const MOST_SUSPECTS = 400;
@@ -80,6 +80,18 @@ class Faces {
     });
   }
 
+  /** How far the point lies from the nearest triangle. */
+  distance([x, y, z]: Vec3): number {
+    let least = Infinity;
+    const near = this.boxes.map((b, k) => ({ k, d: Math.max(0, b[0] - x, x - b[3]) ** 2 + Math.max(0, b[1] - y, y - b[4]) ** 2 + Math.max(0, b[2] - z, z - b[5]) ** 2 })).sort((p, q) => p.d - q.d);
+    for (const { k, d } of near) {
+      if (d >= least) break;
+      const f = this.faces[k]!;
+      for (let i = 0; i < f.length; i += 9) least = Math.min(least, squaredDistance(f, i, x, y, z));
+    }
+    return Math.sqrt(least);
+  }
+
   /** Whether the point lies inside the solid the faces close: a ray from it crosses them an odd number of times. */
   holds([x, y, z]: Vec3): boolean {
     const [dx, dy, dz] = RAY;
@@ -106,13 +118,8 @@ class Faces {
   }
 }
 
-/**
- * Points deeper behind the walls than `t` that the shell still holds: `depth` (a little more than `t`) behind points spread
- * over the walls by area, to the `side` the walls grow (−1 into the body), nowhere nearer to a wall than `least`, and
- * inside the shell.
- */
-export function solidBehindWalls(body: readonly FaceTriangles[], walls: readonly number[], shell: readonly FaceTriangles[], side: 1 | -1, t: number, depth: number, least: number): Vec3[] {
-  const whole = new Faces(body), wallFaces = new Faces(walls.map((k) => body[k]!)), made = new Faces(shell);
+/** Points spread evenly over some of a body's faces, half a thickness apart, or as near as the budget goes on a large body. */
+function* spreadOver(body: readonly FaceTriangles[], walls: readonly number[], t: number): Generator<{ at: Vec3; normal: Vec3 }> {
   const triangles: { a: Vec3; ab: Vec3; ac: Vec3; normal: Vec3; area: number }[] = [];
   for (const k of walls) {
     const f = body[k]!;
@@ -125,9 +132,7 @@ export function solidBehindWalls(body: readonly FaceTriangles[], walls: readonly
     }
   }
   const area = triangles.reduce((s, x) => s + x.area, 0);
-  // Half a thickness apart, or as near as the budget goes on a large body.
   const each = Math.max((t * t) / 4, area / MOST_SAMPLES);
-  const out: Vec3[] = [];
   let owed = 0.5, n = 0;
   for (const { a, ab, ac, normal, area: own } of triangles) {
     for (owed += own / each; owed >= 1; owed--) {
@@ -135,42 +140,88 @@ export function solidBehindWalls(body: readonly FaceTriangles[], walls: readonly
       n++;
       let u = (0.5 + n * 0.7548776662466927) % 1, v = (0.5 + n * 0.5698402909980532) % 1;
       if (u + v > 1) (u = 1 - u), (v = 1 - v);
-      const q = [0, 1, 2].map((i) => a[i]! + u * ab[i]! + v * ac[i]! + side * depth * normal[i]!) as unknown as Vec3;
-      if (!wallFaces.within(q, least) && made.holds(q) && whole.holds(q) === (side === -1)) out.push(q);
+      yield { at: [0, 1, 2].map((i) => a[i]! + u * ab[i]! + v * ac[i]!) as unknown as Vec3, normal };
     }
+  }
+}
+
+/** `at`, moved `by` along `normal`. */
+const moved = (at: Vec3, normal: Vec3, by: number): Vec3 => [at[0] + by * normal[0], at[1] + by * normal[1], at[2] + by * normal[2]];
+
+/**
+ * Points deeper behind the walls than `t` that the shell still holds: `depth` (a little more than `t`) behind points spread
+ * over the walls by area, to the `side` the walls grow (−1 into the body), nowhere nearer to a wall than `least`, and
+ * inside the shell.
+ */
+export function solidBehindWalls(body: readonly FaceTriangles[], walls: readonly number[], shell: readonly FaceTriangles[], side: 1 | -1, t: number, depth: number, least: number): Vec3[] {
+  const whole = new Faces(body), wallFaces = new Faces(walls.map((k) => body[k]!)), made = new Faces(shell);
+  const out: Vec3[] = [];
+  for (const { at, normal } of spreadOver(body, walls, t)) {
+    const q = moved(at, normal, side * depth);
+    if (!wallFaces.within(q, least) && made.holds(q) && whole.holds(q) === (side === -1)) out.push(q);
   }
   // Spread over the walls, not the first of them.
   const every = Math.ceil(out.length / MOST_SUSPECTS);
   return out.filter((_, k) => k % every === 0);
 }
 
-/** The most cells hasRoom looks at: past them it answers true. */
-const MOST_CELLS = 20000;
+/** The most cells hasRoom cuts a box into, and the most points it has the caller measure. */
+const MOST_CELLS = 10000, MOST_MEASURED = 200;
 
-/** Whether some point inside the solid lies `t` or farther from all of `walls`, so that walls of `t` leave a cavity. False
- *  is certain, but for the triangles' own distance from the faces, which the caller takes off `t`: a box is cut into cells,
- *  and one is dropped only when all of it lies nearer to a wall or outside. True may only mean that no cell settled it. */
-export function hasRoom(body: readonly FaceTriangles[], walls: readonly number[], t: number): boolean {
+/** Whether walls of `t` leave a cavity inside the solid: a point deeper than `t` behind all of `walls`, which `measured`
+ *  confirms on the shapes themselves, as the triangles lie up to `off` from them. True is certain. False may miss a
+ *  cavity thinner than `step`, or one so small beside the body that neither search comes upon it. */
+export function hasRoom(body: readonly FaceTriangles[], walls: readonly number[], t: number, step: number, off: number, measured: (q: Vec3) => boolean): boolean {
   const whole = new Faces(body), wallFaces = new Faces(walls.map((k) => body[k]!));
+  // A cavity's skin lies `t` behind the walls, and a flat one is all skin: look right behind it first.
+  const behind = [...spreadOver(body, walls, t)].map(({ at, normal }) => moved(at, normal, -t - step)).filter((q) => !wallFaces.within(q, t - off) && whole.holds(q));
+  const every = Math.ceil((2 * behind.length) / MOST_MEASURED);
+  if (behind.some((q, k) => k % every === 0 && measured(q))) return true;
+  // Then anywhere: the box in cells, the one that may reach deepest halved first, until none can reach `t`.
   const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
   for (const f of body) for (let i = 0; i < f.length; i++) (low[i % 3] = Math.min(low[i % 3]!, f[i]!)), (high[i % 3] = Math.max(high[i % 3]!, f[i]!));
-  let cells: { at: Vec3; half: Vec3 }[] = [{ at: [0, 1, 2].map((i) => (low[i]! + high[i]!) / 2) as unknown as Vec3, half: [0, 1, 2].map((i) => (high[i]! - low[i]!) / 2) as unknown as Vec3 }];
-  for (let seen = 0; cells.length; ) {
-    const next: typeof cells = [];
-    for (const { at, half } of cells) {
-      if (++seen > MOST_CELLS) return true;
-      const r = Math.hypot(...half);
-      if (r < t && wallFaces.within(at, t - r)) continue;
-      const inside = whole.holds(at);
-      if (!inside && !whole.within(at, r)) continue;
-      if (inside && !wallFaces.within(at, t)) return true;
-      if (r < t / 100) return true;
-      // Halved along its longest side.
-      const axis = half.indexOf(Math.max(...half));
-      const h = half.map((x, i) => (i === axis ? x / 2 : x)) as unknown as Vec3;
-      for (const s of [-1, 1]) next.push({ at: at.map((x, i) => (i === axis ? x + s * h[i]! : x)) as unknown as Vec3, half: h });
-    }
-    cells = next;
+  type Cell = { at: Vec3; half: Vec3; depth: number; inside: boolean; reach: number };
+  const cells = new Heap<Cell>((c) => c.reach);
+  const add = (at: Vec3, half: Vec3) => {
+    const r = Math.hypot(...half), inside = whole.holds(at);
+    if (!inside && !whole.within(at, r)) return;
+    const depth = wallFaces.distance(at);
+    if (depth + r >= t - off) cells.push({ at, half, depth, inside, reach: depth + r });
+  };
+  add([0, 1, 2].map((i) => (low[i]! + high[i]!) / 2) as unknown as Vec3, [0, 1, 2].map((i) => (high[i]! - low[i]!) / 2) as unknown as Vec3);
+  for (let seen = 0, asked = 0; seen < MOST_CELLS; seen++) {
+    const cell = cells.pop();
+    if (!cell) return false;
+    if (cell.inside && cell.depth >= t - off && asked++ < MOST_MEASURED / 2 && measured(cell.at)) return true;
+    const axis = cell.half.indexOf(Math.max(...cell.half));
+    const half = cell.half.map((x, i) => (i === axis ? x / 2 : x)) as unknown as Vec3;
+    for (const s of [-1, 1]) add(cell.at.map((x, i) => (i === axis ? x + s * half[i]! : x)) as unknown as Vec3, half);
   }
   return false;
+}
+
+/** What was pushed, the greatest by `key` first. */
+class Heap<T> {
+  private readonly items: T[] = [];
+  constructor(private readonly key: (x: T) => number) {}
+
+  push(x: T): void {
+    const a = this.items;
+    let i = a.push(x) - 1;
+    for (let up = (i - 1) >> 1; i > 0 && this.key(a[up]!) < this.key(x); i = up, up = (i - 1) >> 1) a[i] = a[up]!;
+    a[i] = x;
+  }
+
+  pop(): T | undefined {
+    const a = this.items, top = a[0], x = a.pop();
+    if (x === undefined || !a.length) return top;
+    let i = 0;
+    for (let c = 1; c < a.length; i = c, c = 2 * i + 1) {
+      if (c + 1 < a.length && this.key(a[c + 1]!) > this.key(a[c]!)) c++;
+      if (this.key(a[c]!) <= this.key(x)) break;
+      a[i] = a[c]!;
+    }
+    a[i] = x;
+    return top;
+  }
 }
