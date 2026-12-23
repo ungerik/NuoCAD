@@ -517,7 +517,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     half a degree. The check asks the kernel's own point search wherever
     the triangles of the result and its operands disagree, and usually takes under two seconds. A result it lets pass is
     off by less than about 0.1% of a body, or only by slivers thinner than 0.003 mm; of a body some thousand times as long as
-    thick, few lines meet a short stretch, and a loss of a few percent can pass.
+    thick, few lines meet a short stretch, and a loss of a few percent can pass. Such slivers are 2% of a strip 0.02 mm
+    thick. A body thinner than about 0.006 mm is refused for that reason.
     The same profile twisted in opposite hands by more than 270 deg together is refused before the boolean, which hung
     for minutes in 5 of 33 such pairs (`woundAgainst`; along a straight path only, by what is left of the walls,
     added up over the pieces of a path).

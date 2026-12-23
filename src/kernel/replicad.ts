@@ -536,15 +536,15 @@ function windings(shape: Shape3D): Winding[] {
         if (dot(axis, sub(a[n]!, a[0]!)) < 0) axis = scale3(axis, -1);
         if (change.some((c) => Math.abs(dot(c, axis)) > 1e-6 * (1 + Math.hypot(...c)))) return [];
         const flat = (p: Vec3) => add(p, axis, -dot(p, axis)), angle = (p: Vec3, q: Vec3) => Math.atan2(dot(cross(p, q), axis), dot(p, q));
-        const turn = chord.slice(1).reduce((sum, c, i) => sum + angle(flat(chord[i]!), flat(c)), 0);
-        // The point the corners turn about, from the first step of one.
-        const p = flat(a[0]!), q = flat(a[1]!), on = add(scale3(add(p, q), 0.5), cross(axis, sub(q, p)), 0.5 / Math.tan(turn / n / 2));
-        const [pa, pb] = [sub(p, on), sub(flat(b[0]!), on)], u0 = wall.FirstUParameter(), du = (wall.LastUParameter() - u0) / WALL_STEPS;
+        // The point the corners turn about, from the step that turns most: along a curve drawn straight the steps differ.
+        const steps = chord.slice(1).map((c, i) => angle(flat(chord[i]!), flat(c))), most = steps.reduce((k, t, i) => (Math.abs(t) > Math.abs(steps[k]!) ? i : k), 0);
+        const p = flat(a[most]!), q = flat(a[most + 1]!), on = add(scale3(add(p, q), 0.5), cross(axis, sub(q, p)), 0.5 / Math.tan(steps[most]! / 2)), turn = steps.reduce((sum, t) => sum + t, 0);
+        const [pa, pb] = [sub(flat(a[0]!), on), sub(flat(b[0]!), on)], u0 = wall.FirstUParameter(), du = (wall.LastUParameter() - u0) / WALL_STEPS;
         // Step by step: an arc can take up more than half a turn.
         const seen = Array.from({ length: WALL_STEPS + 1 }, (_, i) => { const at = wall.Value(u0 + i * du, v0); try { return sub(flat([at.X(), at.Y(), at.Z()]), on); } finally { at.delete(); } });
         const [low, high] = [dot(a[0]!, axis), dot(a[n]!, axis)];
         // A cut leaves the wall's surface whole: what is left of it, and no further than the body's own corners reach.
-        const along = (v: number) => low + ((high - low) * (v - v0)) / (n * dv), heights = ends.map((e) => dot(e, axis));
+        const along = (v: number) => { const at = wall.Value(u0, v); try { return dot([at.X(), at.Y(), at.Z()], axis); } finally { at.delete(); } }, heights = ends.map((e) => dot(e, axis));
         const from = Math.max(along(left.FirstVParameter()), Math.min(...heights)), to = Math.min(along(left.LastVParameter()), Math.max(...heights));
         const rate = turn / (high - low), back = (p: Vec3) => add(scale3(p, Math.cos(-rate * low)), cross(axis, p), Math.sin(-rate * low));
         return [{ on, axis, reaches: [Math.hypot(...pa), Math.hypot(...pb)], corners: [back(pa), back(pb)], rate, from, to, wide: seen.slice(1).reduce((sum, c, i) => sum + angle(seen[i]!, c), 0) }];
@@ -632,6 +632,10 @@ const ON_WALL_MM = 1.2e-3;
 /** How far off its volume a sound body's triangles are at most, by how far they lie off its walls and its area. Now and then
  *  OCCT's mesh of a helical wall has a fault: over 480 booleans the others came to 0.32, and those to 0.50 to 0.69. */
 const MESH_FAULT = 0.4;
+/** The thinnest body, by its volume by area, whose boolean can be told right from wrong: a strip 0.006 mm thick, a wire of
+ *  0.012 mm. The kernel's own point search leaves 0.001 mm on either side of a wall open. */
+const THINNEST_MM = 3e-3;
+const TOO_THIN = "one of the bodies is too thin (a few thousandths of a millimetre) to join, cut or intersect with a helical or twisted one: the kernel loses parts that size unnoticed";
 const LOST_AT_HELIX = "the kernel lost part of a body at the helical or twisted faces; make one of the bodies a little larger or smaller, or move it a little sideways";
 
 /** Whether a boolean of helical or twisted bodies has part of them wrong: where the triangles of throwaway copies disagree
@@ -677,16 +681,18 @@ function lostSolid(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], to
   // How thick a solid is, whatever its length.
   const thin = least(bodies.map((s) => volumeBy("fixed", s).volume / measureArea(s))), coarse = least(own);
   if (!(thin > 0)) return true;
-  // A curved wall takes as many more triangles as they are finer, and fewer where its bend sets them already: so a body that
-  // would seem to take too many is looked at once more, finer.
+  if (thin < THINNEST_MM) throw new KernelFailure("boolean", TOO_THIN, `a ${kind} with a helical body`);
+  // A wall curved one way takes about as many more triangles as they are finer, others fewer or more: so they are made finer
+  // in steps, and counted again after each.
   const fits = (at: readonly number[]) => {
     const affordable = Math.max(CHECK_FINEST_MM, seen.reduce((n, m, i) => n + (at[i]! * m.corners.length) / 3, 0) / CHECK_TRIANGLES);
     return Math.max(affordable / CHECK_MOST, Math.min(coarse, affordable, CHECK_ROUGHEST * thin));
   };
-  let finest = fits(own);
-  if (finest > CHECK_ROUGHEST * thin) {
-    seen = bodies.map((s) => triangles(s, finest));
-    finest = Math.min(finest, fits(bodies.map(() => finest)));
+  let step = coarse, finest = fits(own);
+  while (3 * finest < step) {
+    step = Math.max(finest, step / 3);
+    seen = bodies.map((s) => triangles(s, step));
+    finest = Math.min(step, fits(bodies.map(() => step)));
   }
   seen = bodies.map((s) => triangles(s, finest));
   // Shorter stretches are the triangles' own, or have their middle too near a wall to be asked about.
@@ -707,8 +713,9 @@ function lostSolid(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], to
     if (crossed && sound) return apart(p);
     const a = insideAny(targets, p), stays = kind === "fuse" ? a || insideAny(others, p) : a && insideAny(others, p) === (kind === "common");
     if (stays === insideAny(result, p)) return false;
-    // A point this near a wall counts as outside on either side of it: there the triangles' word stands, if they are finer.
-    return ![...targets, ...others, ...result].some((x) => { const far = pointDistance(x, p); return far > 0 && far <= ON_WALL_MM; }) || apart(p) || null;
+    // A point this near a wall counts as outside on either side of it: there the triangles' word stands that the result lacks
+    // it, if they are finer. Not that it has too much: two bodies that share a round wall have a gap between their triangles.
+    return ![...targets, ...others, ...result].some((x) => { const far = pointDistance(x, p); return far > 0 && far <= ON_WALL_MM; }) || (stays && apart(p)) || null;
   };
   try {
     return doubted.some(({ doubts, share }) => {

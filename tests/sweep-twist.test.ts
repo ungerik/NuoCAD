@@ -446,6 +446,26 @@ describe("solid.sweep with a twist", () => {
     expect(ops.getState().steps.at(-1)).toMatchObject({ status: "failed", error: expect.stringContaining("the kernel lost part of a body") });
   }, 60_000);
 
+  it("refuses opposite hands along a straight Bézier curve before the boolean, however unevenly its points lie", () => {
+    // The kernel runs for minutes on such a pair, or for ever. Uneven points turn the bar unevenly along the curve's parameter.
+    const corners: [number, number][] = [[-5, -5], [5, -5], [5, 5], [-5, 5]], outer = { segments: corners.map((from, i) => ({ kind: "line" as const, from, to: corners[(i + 1) % 4]!, curveId: `c${i}` })) };
+    const bar = (twist: number) => {
+      const made = kernel.sweepPath({ frame: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, outer, holes: [] }, { pieces: [{ kind: "bezier", points: [[0, 0, 0], [0, 0, 5], [0, 0, 18], [0, 0, 40]], curveId: "b" }] }, "perpendicular", twist);
+      return { body: made.body, faceRoles: made.topology.faces.map((f) => f.role) };
+    };
+    expect(() => kernel.boolean("intersect", bar(224), [bar(-112)])).toThrow(/opposite hands/);
+  });
+
+  it("joins a coil wound flush on a rod, which share a round wall", () => {
+    // The triangles of the wall they share leave a gap of micrometres between the two, which is no loss.
+    const ops = fresh();
+    sketch(ops, "Rod", "XY", circle(ops, 30));
+    must(ops.solid.extrude({ distance: 2.4, name: "Core" } as never, meta(ops, "a rod")));
+    const before = volume(ops, "Core");
+    must(ops.solid.coil({ base: [0, 0, 0.3], diameter: 60, section: "square", section_size: 0.3, section_position: "outside", revolutions: 2, pitch: 0.9, operation: "join", targets: ["Core"] } as never, meta(ops, "wire round it")));
+    near(volume(ops, "Core") - before, 34.0988, 1e-4);
+  });
+
   it("joins two shafts end to end that are threaded in opposite hands", () => {
     const ops = fresh();
     const half = (z: number, hand: string, name: string) => {
@@ -512,6 +532,11 @@ describe("solid.sweep with a twist", () => {
     const strip = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Strip", path_sketch: "Short", path: [short], ...params } as never, meta(ops, "a strip"));
     must(strip({ name: "FlatStrip" }));
     no(ops, () => strip({ twist: 0.3, operation: "join", targets: ["FlatStrip"] }), "one of the bodies a little larger");
+    // A strip 0.005 mm thick: the kernel loses 2% of it, all of it nearer the walls than its point search can tell.
+    sketch(ops, "Foil", "XY", () => ops.sketch.line({ points: [[-0.5, -0.0025], [0.5, -0.0025], [0.5, 0.0025], [-0.5, 0.0025]], closed: true }, meta(ops, "a foil")));
+    const foil = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Foil", path_sketch: "Short", path: [short], ...params } as never, meta(ops, "a foil"));
+    must(foil({ name: "FlatFoil" }));
+    no(ops, () => foil({ twist: 0.05, operation: "join", targets: ["FlatFoil"] }), "one of the bodies is too thin");
     // Nothing is left of a bar inside a larger one, 0.01 mm under its walls.
     must(sweep({ twist: 90, name: "Inner" }));
     sketch(ops, "Outer", "XY", square(ops, 5.01));
