@@ -96,6 +96,57 @@ describe("nuocad/viewer", () => {
     }
   });
 
+  it("fits the latest visible bodies on request while preserving the host camera across updates", () => {
+    const snapshot = design();
+    const { ref, render } = mount({ snapshot, hiddenBodies: new Set(["Box"]), initialCamera: DEFAULT_CAMERA });
+    render({ snapshot });
+    expect(ref.current!.getCamera()).toEqual(DEFAULT_CAMERA);
+    const next = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+    act(() => ref.current!.fitView());
+    act(() => next.mock.calls[0]![0](performance.now() + 2000));
+    expect(ref.current!.getCamera().target).toEqual([20, 15, 10]);
+  });
+
+  it("ends sticky pan on Escape and ignores movement after pointer cancellation", () => {
+    const { ref, host, click } = mount({ snapshot: design() });
+    const viewport = host.querySelector<HTMLElement>('[role="group"]')!;
+    const pointer = (type: string, clientX: number) => act(() => {
+      viewport.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX, clientY: 10, bubbles: true }));
+    });
+    const start = ref.current!.getCamera();
+    click("Pan (middle drag)");
+    pointer("pointerdown", 10);
+    pointer("pointermove", 40);
+    const panned = ref.current!.getCamera();
+    expect(panned.target).not.toEqual(start.target);
+    expect(panned.yaw).toBe(start.yaw);
+    pointer("pointercancel", 40);
+    pointer("pointermove", 60);
+    expect(ref.current!.getCamera()).toEqual(panned);
+    act(() => { viewport.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    pointer("pointerdown", 10);
+    pointer("pointermove", 40);
+    pointer("pointerup", 40);
+    expect(ref.current!.getCamera().yaw).not.toBe(start.yaw);
+  });
+
+  it("honors always-zoom for small wheel steps while Shift still orbits", () => {
+    const { host, ref } = mount({ snapshot: design(), navigation: { browser_scroll_wheel: "always_zoom" } });
+    const wheel = (shiftKey: boolean) => act(() => {
+      // happy-dom's WheelEvent omits mouse modifiers from the initializer.
+      const event = new WheelEvent("wheel", { deltaY: 8 });
+      Object.defineProperty(event, "shiftKey", { value: shiftKey });
+      host.querySelector("canvas")!.dispatchEvent(event);
+    });
+    const start = ref.current!.getCamera();
+    wheel(false);
+    const zoomed = ref.current!.getCamera();
+    expect(zoomed.distance).toBeGreaterThan(start.distance);
+    expect(zoomed.target).toEqual(start.target);
+    wheel(true);
+    expect(ref.current!.getCamera().pitch).not.toBe(zoomed.pitch);
+  });
+
   it("looks at the active sketch and switches to orthographic on a standard view", () => {
     const runtime = new CadRuntime(kernel, solver);
     must(runtime.ops.sketch.create({ plane: "XY" }, meta(runtime.ops, "look at the XY plane")));
@@ -138,6 +189,10 @@ describe("nuocad/viewer", () => {
     const hidden = decodePng((await ref.current!.capturePng(90, 60))!);
     expect(hidden.width).toBe(90);
     expect(new Set(new Uint32Array(hidden.rgba.buffer)).size).toBe(1);
+    const origin = host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]!;
+    act(() => origin.click());
+    const axes = decodePng((await ref.current!.capturePng(90, 60))!);
+    expect(new Set(new Uint32Array(axes.rgba.buffer)).size).toBeGreaterThan(1);
     expect(host.querySelector(".timeline, .toolbar, .sketch-palette")).toBeNull();
   });
 });
