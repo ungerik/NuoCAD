@@ -388,9 +388,11 @@ function tsc(...args: string[]): Promise<{ code: number; lines: string[] }> {
 // nodenext a relative import in a reached declaration also needs its `.js` extension, which src/ui mostly leaves out.
 describe("the declarations a host type-checks", () => {
   it("check without skipLibCheck through package.json's exports, and read no package but the listed ones", async () => {
-    // The script's own host, which imports every entry by its public name.
+    // Check the React example separately so a React type imported by the core still fails here.
     const host = /\ncat >"\$HOST\/src\/host\.ts" <<'EOF'\n([\s\S]*?\n)EOF\n/.exec(fs.readFileSync(path.join(ROOT, "scripts/package-check.sh"), "utf8"))?.[1];
     if (!host) throw new Error("scripts/package-check.sh writes no src/host.ts");
+    const viewer = /\ncat >"\$HOST\/src\/viewer\.ts" <<'EOF'\n([\s\S]*?\n)EOF\n/.exec(fs.readFileSync(path.join(ROOT, "scripts/package-check.sh"), "utf8"))?.[1];
+    if (!viewer) throw new Error("scripts/package-check.sh writes no src/viewer.ts");
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-declarations-"));
     try {
       const emitted = await tsc("-p", "tsconfig.lib.json", "--outDir", path.join(dir, "dist/types"));
@@ -399,20 +401,26 @@ describe("the declarations a host type-checks", () => {
       fs.copyFileSync(path.join(ROOT, "package.json"), path.join(dir, "package.json"));
       fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(dir, "node_modules"), "dir");
       fs.writeFileSync(path.join(dir, "host.ts"), host);
-      const check = async (moduleResolution: string, module: string): Promise<void> => {
-        const config = path.join(dir, `tsconfig.${moduleResolution}.json`);
+      fs.writeFileSync(path.join(dir, "viewer.ts"), viewer);
+      const check = async (moduleResolution: string, module: string, entry: string, expected: string[]): Promise<void> => {
+        const config = path.join(dir, `tsconfig.${entry}.${moduleResolution}.json`);
         const compilerOptions = { target: "es2022", module, moduleResolution, strict: true, noEmit: true, skipLibCheck: false, lib: ["es2022", "dom"], types: [] };
-        fs.writeFileSync(config, JSON.stringify({ compilerOptions, files: ["host.ts"] }));
+        fs.writeFileSync(config, JSON.stringify({ compilerOptions, files: [entry] }));
         const { code, lines } = await tsc("-p", config, "--listFiles");
         // Before the errors, as it names the cause of the many a leaked package brings. The whole list, as the linked
         // node_modules also holds development packages, which a host does not have. The MCP SDK brings zod and
         // json-schema-typed; @typescript holds the compiler's own lib files.
         const packages = new Set(lines.flatMap((l) => /^\/.*\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(l)?.[1] ?? []));
-        expect([...packages].filter((p) => !p.startsWith("@typescript/")).sort(), moduleResolution).toEqual(["@modelcontextprotocol/sdk", "json-schema-typed", "zod", "zustand"]);
+        expect([...packages].filter((p) => !p.startsWith("@typescript/")).sort(), `${entry} ${moduleResolution}`).toEqual(expected);
         expect(lines.filter((l) => l.includes("error TS")).slice(0, 5), moduleResolution).toEqual([]);
         expect(code, moduleResolution).toBe(0);
       };
-      await Promise.all([check("bundler", "esnext"), check("nodenext", "nodenext")]);
+      for (const [resolution, module] of [["bundler", "esnext"], ["nodenext", "nodenext"]] as const) {
+        await Promise.all([
+          check(resolution, module, "host.ts", ["@modelcontextprotocol/sdk", "json-schema-typed", "zod", "zustand"]),
+          check(resolution, module, "viewer.ts", ["@types/react", "csstype"]),
+        ]);
+      }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -18,7 +18,7 @@
 // Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
-import { DEFAULT_NAVIGATION } from "./viewport/navigationDefaults.js";
+import { DEFAULT_NAVIGATION, type ViewerNavigation } from "./viewport/navigationDefaults.js";
 import { isThemeId } from "./theme/importers.js";
 import { DEFAULT_THEME_ID } from "./theme/palettes.js";
 
@@ -50,7 +50,7 @@ export type ThemePref = "dark" | "light" | "system";
 export type SketchExitView = "previous" | "keep" | "unless_rotated";
 export type Rgb = readonly [number, number, number];
 
-export interface Prefs {
+export interface Prefs extends ViewerNavigation {
   readonly theme: ThemePref;
   /** Active UI theme id (built-in, host-provided, or custom imported). Default `"nuocad"`. */
   readonly theme_id: string;
@@ -80,14 +80,7 @@ export interface Prefs {
   readonly dimension_colour: Rgb | null;
   readonly extrude_view_isometric: boolean;
   readonly extrude_view_return: boolean;
-  readonly arcball_orbit: boolean;
-  readonly arcball_sensitivity: number;
-  readonly free_orbit: boolean;
-  readonly free_orbit_key: FreeOrbitKey;
-  readonly free_orbit_upright: boolean;
   readonly nav_drag_keeps_mode: boolean;
-  readonly upright_orbit_unrolls: boolean;
-  readonly browser_scroll_wheel: BrowserScrollWheel;
   readonly browser_wheel_hint_dismissed: boolean;
   readonly sketch_keys_only: boolean;
   readonly frame_images_in_sketch: boolean;
@@ -136,14 +129,7 @@ const combo: Check<ModifierCombo> = (v): v is ModifierCombo => {
 };
 const rgbOrNull: Check<Rgb | null> = (v): v is Rgb | null => v === null || (Array.isArray(v) && v.length === 3 && v.every((c) => wholeIn(0, 255)(c)));
 
-/** What a small vertical scroll does in the browser (schema/ui_prefs.rs BrowserScrollWheel, upstream 0efc31d7 #16464):
- *  `automatic` tells a trackpad swipe (pan) from a wheel notch (zoom) by gestures.ts's rule and offers once to make a
- *  smooth-scrolling mouse wheel zoom (wheelHint.ts); `always_zoom` takes every unmodified vertical step as a notch;
- *  `always_pan` routes as automatic and is never asked. */
-export type BrowserScrollWheel = "automatic" | "always_zoom" | "always_pan";
-
-/** The key that, held at an orbit drag's press, flips its orbit style (prefs.rs FreeOrbitKey; navigation.ts). */
-export type FreeOrbitKey = "none" | "alt" | "ctrl";
+export type { BrowserScrollWheel, FreeOrbitKey } from "./viewport/navigationDefaults.js";
 /** The Rounded Arcball's angle multiplier range (prefs/fields/navigation.rs arcball_sensitivity). */
 export const ARCBALL_SENSITIVITY = { min: 0.25, max: 4 } as const;
 

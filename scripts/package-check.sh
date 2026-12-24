@@ -66,9 +66,8 @@ cd "$HOST"
 printf '{ "name": "nuocad-host", "private": true, "type": "module" }\n' >package.json
 # shellcheck disable=SC2086  # PEERS is a list of package specs
 npm install --silent --no-audit --no-fund "$TARBALL" $PEERS
-# Strict hosts also need replicad's optional Manifold declarations and OCCT's Symbol.dispose.
 # The host's bundler is its own: the repository's Vite version, installed into the host.
-npm install --silent --no-audit --no-fund --save-dev "manifold-3d@^3.0.1" \
+npm install --silent --no-audit --no-fund --save-dev \
   "@types/react@$(node -p 'require(process.argv[1]).version' "$ROOT/node_modules/@types/react/package.json")" \
   "vite@$(node -p 'require(process.argv[1]).version' "$ROOT/node_modules/vite/package.json")"
 
@@ -176,8 +175,6 @@ step "type-check a host against the declarations"
 cat >"$HOST/src/host.ts" <<'EOF'
 import { loadCadRuntime, type CadRuntime } from "nuocad";
 import type { Request, Response, Snapshot } from "nuocad/sdk";
-import { createElement, createRef } from "react";
-import { DesignViewer, type DesignViewerHandle, type DesignViewerProps } from "nuocad/viewer";
 import { mountNuoCAD, type MountOptions } from "nuocad/ui";
 import { serveRuntime, type WasmLocations } from "nuocad/worker";
 import { nuocadTools, toolContext, type Tool, type ToolContext } from "nuocad/mcp";
@@ -195,10 +192,6 @@ export async function volumes(): Promise<(number | null)[]> {
   const r: Response = runtime.handle(request);
   return r.kind === "measured" && r.ok ? r.bodies.map((b) => b.measures.volume_mm3) : [];
 }
-export const viewer = (snapshot: Snapshot) => {
-  const props: DesignViewerProps = { snapshot, initialSettings: { visualStyle: 2 } };
-  return createElement(DesignViewer, { ...props, ref: createRef<DesignViewerHandle>() });
-};
 export const bodies = (s: Snapshot): string[] => s.bodies.map((b) => b.name);
 export const serve = (wasm: WasmLocations): Promise<void> => serveRuntime(wasm);
 export const mount = (el: HTMLElement, runtime: Worker): void => {
@@ -206,11 +199,21 @@ export const mount = (el: HTMLElement, runtime: Worker): void => {
   void mountNuoCAD(el, options).ready;
 };
 EOF
+cat >"$HOST/src/viewer.ts" <<'EOF'
+import type { Snapshot } from "nuocad/sdk";
+import { createElement, createRef } from "react";
+import { DesignViewer, type DesignViewerHandle, type DesignViewerProps } from "nuocad/viewer";
+
+export const viewer = (snapshot: Snapshot) => {
+  const props: DesignViewerProps = { snapshot, initialSettings: { visualStyle: 2 } };
+  return createElement(DesignViewer, { ...props, ref: createRef<DesignViewerHandle>() });
+};
+EOF
 for resolution in bundler nodenext; do
   module=$([ "$resolution" = nodenext ] && echo nodenext || echo esnext)
   cat >"$HOST/tsconfig.$resolution.json" <<EOF
 { "compilerOptions": { "target": "es2022", "module": "$module", "moduleResolution": "$resolution", "strict": true,
-  "noEmit": true, "skipLibCheck": false, "lib": ["es2022", "esnext.disposable", "dom"], "types": [] }, "files": ["src/host.ts"] }
+  "noEmit": true, "skipLibCheck": false, "lib": ["es2022", "dom"], "types": [] }, "files": ["src/host.ts", "src/viewer.ts"] }
 EOF
   "$ROOT/node_modules/.bin/tsc" -p "$HOST/tsconfig.$resolution.json" || { echo "the declarations do not check under moduleResolution $resolution" >&2; exit 1; }
 done

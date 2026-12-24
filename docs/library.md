@@ -31,8 +31,6 @@ the 23 MB OCCT WebAssembly loads once. The two `.wasm` files come with those pee
 Keep each shared package at the same range in both `package.json` files. A host that only runs the core (a server, a
 script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`; React and react-dom are optional peers for `nuocad/viewer` and `nuocad/ui`.
 Only the full editor needs `@react-three/fiber` and three. For TypeScript install the matching React types.
-Strict declaration checks of the core also need `manifold-3d` 3.x for replicad's type imports and
-`esnext.disposable` in the TypeScript libraries for OCCT's `Symbol.dispose`.
 
 ## Entries
 
