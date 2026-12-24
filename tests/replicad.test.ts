@@ -135,6 +135,20 @@ describe("a WebAssembly trap", () => {
     expect(failure(() => k.sweepPath({ frame: XY, outer: rect(4, 4)[0]!.outer, holes: [] }, { pieces }, "perpendicular", 30)).detail).toContain("signature");
     refusesEverything(k);
   });
+  it("while the solids of a body are freed", async () => {
+    const k = await fresh(), { body } = k.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" });
+    // Every solid it finds traps when it is deleted.
+    const { getOC } = await import("replicad"), explorer = (getOC() as unknown as { TopExp_Explorer: { prototype: { Current(): { delete(): void } } } }).TopExp_Explorer.prototype;
+    const current = explorer.Current;
+    // With the bindings' own properties: they look their overloads up there.
+    explorer.Current = Object.assign(function (this: never) { return Object.assign(current.call(this), { delete: () => { throw trap(); } }); }, current);
+    try {
+      expect(failure(() => k.lumps(body)).detail).toContain("signature");
+    } finally {
+      explorer.Current = current;
+    }
+    refusesEverything(k);
+  });
   it("leaves the shared kernel alone", () => {
     expect(kernel.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" }).topology.faces).toHaveLength(6);
   });

@@ -11,8 +11,20 @@ import type { TriMesh } from "./trimesh.js";
 /** Sides bent more than this (degrees) are drawn as edges and break the shading (upstream's crease default). */
 export const CREASE_DEGREES = 30;
 
-export function displayMesh(mesh: TriMesh, creaseDegrees = CREASE_DEGREES): DisplayTessellation {
-  const { positions: p, indices } = mesh;
+/** A mesh's faces: its smooth regions, in order of their first triangle. */
+export interface MeshFaces {
+  /** Per face: its triangles' numbers, in the mesh's order. */
+  readonly triangles: readonly (readonly number[])[];
+  /** Per triangle: its face. */
+  readonly faceOf: Int32Array;
+  /** Per triangle: its unit normal (0, 0, 0 when it is collapsed). */
+  readonly normals: Float64Array;
+  /** Per side (the lower corner's number times `corners`, plus the higher one's): the triangles that use it. */
+  readonly sides: ReadonlyMap<number, readonly number[]>;
+  readonly corners: number;
+}
+
+export function meshFaces({ positions: p, indices }: TriMesh, creaseDegrees = CREASE_DEGREES): MeshFaces {
   const count = indices.length / 3;
   const normals = new Float64Array(3 * count);
   for (let t = 0; t < count; t++) {
@@ -68,6 +80,12 @@ export function displayMesh(mesh: TriMesh, creaseDegrees = CREASE_DEGREES): Disp
     regionOf[t] = k;
     regionTriangles[k]!.push(t);
   }
+  return { triangles: regionTriangles, faceOf: regionOf, normals, sides, corners: n };
+}
+
+export function displayMesh(mesh: TriMesh, creaseDegrees = CREASE_DEGREES): DisplayTessellation {
+  const { positions: p, indices } = mesh;
+  const { triangles: regionTriangles, faceOf: regionOf, normals, sides, corners: n } = meshFaces(mesh, creaseDegrees);
   // A vertex of its own per (region, mesh vertex), with the angle-weighted normal of the region's triangles there.
   const outPositions: number[] = [];
   const outNormals: number[] = [];

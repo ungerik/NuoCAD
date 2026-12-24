@@ -78,6 +78,7 @@ import { add, dot, normalize, sub, unit } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
 import { directionalGap, type DirectionalGap } from "./clearance.js";
+import { compareBodies, type BodyComparison, type CompareBodiesOptions } from "./compareBodies.js";
 import { isMeshBody, meshBody } from "../kernel/meshbody.js";
 import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, meshWarning, readMeshFile, type MeshImport, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
 import type { TriMesh } from "../mesh/trimesh.js";
@@ -6150,6 +6151,15 @@ export class Replayer {
     });
   }
 
+  /** Where two bodies differ and by how much (compareBodies.ts, inspect.compare). A pair's last comparison is kept, not one
+   *  for every set of options: it can hold the triangles of all its regions. */
+  compareBodies(a: Body, b: Body, options: CompareBodiesOptions): BodyComparison {
+    const key = `compare\u0000${JSON.stringify(options)}`;
+    const held = this.pairCache.get(a)?.get(b);
+    for (const k of held?.keys() ?? []) if (k.startsWith("compare\u0000") && k !== key) held!.delete(k);
+    return this.pairRead(a, b, key, () => compareBodies(this.kernel, a, b, options));
+  }
+
   /** How far `a` (or its faces) moves along the unit vector `dir` before it touches `b` (or its faces): the directional
    *  gap (clearance.ts directionalGap), cached per pair of bodies, direction and faces. */
   gapAlong(a: Body, b: Body, dir: Vec3, aFaces?: readonly number[], bFaces?: readonly number[]): DirectionalGap {
@@ -6323,6 +6333,27 @@ export class Replayer {
       const face = faces[index];
       const named = face && topology?.faces.find((f) => sameFace(f, face));
       return named ? [{ step: b.step, role: named.role }] : [];
+    });
+  }
+
+  /** The faces of body `name` with these indices, in its face order, by {step, role}: only names that faceIndexOn takes
+   *  back to the same face. It takes one of two faces that share centre and normal (a ring and the island in its middle)
+   *  for the other, so one of them has no name here. */
+  facesNamed(state: ReplayState, name: string, indices: readonly number[]): { step: string; role: string }[] {
+    const b = state.bodies.get(name);
+    if (!b || !indices.length || isMeshBody(b.body)) return [];
+    const s = state.steps.find((x) => x.stepId === b.step);
+    const topology = s?.bodies?.find((x) => x.name === (b.own?.name ?? name))?.topology ?? s?.topology;
+    const faces = this.topologyOf(b.own?.body ?? b.body).faces;
+    return indices.flatMap((index) => {
+      const face = faces[index];
+      const same = face && topology ? topology.faces.filter((f) => sameFace(f, face)) : [];
+      // Of faces that look the same, the one at the same place of the same face order.
+      const there = topology?.faces.length === faces.length ? topology.faces[index] : undefined;
+      const named = same.length > 1 ? same.find((f) => f === there) : same[0];
+      if (!named) return [];
+      const ref = { step: b.step, role: named.role }, back = this.faceIndexOn(state, name, ref);
+      return "index" in back && back.index === index ? [ref] : [];
     });
   }
 

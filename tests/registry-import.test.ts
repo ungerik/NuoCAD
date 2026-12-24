@@ -57,6 +57,7 @@ describe("the command definitions", () => {
       "appearance.favorite",
       "inspect.silhouette",
       "inspect.compare_picture",
+      "inspect.compare",
       "sketch.picture",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);

@@ -709,7 +709,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Decided 2026-12-22:** the BenchCAD files live in this repository, under `tests/fixtures/benchcad/` with an
   attribution notice (the plan's decision 1); a core set of at most 40 cases (2 s each, 60 s together) runs every
   time, the rest only with `scripts/test.sh --bench` (the plan's "Run time"); no BenchCAD 2.x (decision 2); a
-  comparison command as a port (decision 3: "Compare Bodies" below); no paid agent runs for now (decision 4).
+  comparison command as a port (decision 3: `inspect.compare`, ported 2026-12-22); no paid agent runs for now (decision 4).
 
 ## P1 — Features BenchCAD's parts need, each with the BenchCAD tests it lands with (2026-12-21)
 
@@ -828,19 +828,36 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** S to M per item. **Priority:** P3. **Depends on:** construction axes and points for `leave`; `carry` can take
   the planes now.
 
-## P2 — Compare Bodies: `inspect.compare`, after chamfer and move (2026-12-22)
+## P3 — Compare Bodies: what the port left out (2026-12-22)
 
-- **What:** port upstream's `inspect.compare` (Compare Bodies; `crates/engine/src/cmd/compare.rs` at the pin, its tests in
-  `compare_tests.rs`): two bodies where they stand, with the difference in volume, area and centre of mass, the largest
-  and mean distance between their surfaces, and each place where only one has material (volume, centre, faces). To check
-  a part against a supplier's STEP file, import the file first (`file.insert_step`).
-- **Why:** a person sees how far a remodelled part is from the one it copies, or what changed between two versions; an
-  agent gets numbers to correct its own work by, which a picture does not give.
-- **Watch:** OCCT's booleans failed or answered wrongly on 14 of 348 BenchCAD records and cannot be interrupted, so the
-  places come from the sampled surfaces, as upstream finds them, and the exact cuts only measure them. Colouring the
-  places (`color`, which upstream makes an undo step) may follow separately.
-- **Priority:** P2 (owner, 2026-12-22: the BenchCAD plan's decision 3). **Depends on:** `solid.chamfer` and `solid.move`,
-  both ported 2026-12-22; the move lines up an imported part, since the command does no aligning. Its own pull request.
+- **What:** `inspect.compare` and its dialog (SOLID › INSPECT › Compare Bodies) are built, without:
+  - **`color`** (upstream: the faces that differ painted red and green, one undo step), refused by name. NuoCAD's reads
+    never change the design, so it would be a command of its own or an "Apply colors" button that sends
+    `appearance.assign` for the faces the reply names (`faces_a_named`, `faces_b_named`).
+  - **A further place of a component's body in the dialog.** A pick names the body, not the place, so the dialog
+    compares first places only, says so, and refuses a click on a further one; an agent names any place ("Block (Bracket:2)").
+  - **Exact volumes for very detailed bodies:** above 300 faces together, or with very detailed free-form faces, the
+    volumes come from the meshes (within about 1 %) and the reply says so, because OCCT's cut can take minutes there and
+    cannot be stopped.
+  - **A name for one of two faces that share centre and direction** (a ring and the island in its middle): the reply
+    gives its index only, because the lookup below takes its name for the other face.
+- **Effort:** human S / CC S each. **Priority:** P3. **Depends on:** nothing.
+
+## P2 — A named face can be taken for another after a later step (2026-12-23)
+
+- **What:** `inspect.gap` and clearance requirements find a face named by step and role with `Replayer.faceIndexOn`: the
+  one face with the old centre and normal, else the one face at the old centre. Three cases go wrong, and a clearance
+  requirement that is violated can then pass:
+  - A ring and the island in its middle share both, so the ring's name gives the island.
+  - A pocket is cut in the middle of a named top and a post joined in it, flush with the top: the name gives the post
+    (block 40 × 30 × 10, pocket 24 × 20 × 5 at [5, 5, 5], post 8 × 8 × 5 at [16, 11, 5], probe 2 mm over the top's
+    corner: `inspect.gap` gives 18.138 mm).
+  - A face cut in two gives the part that holds the old centre, or is lost when the cut ran through it.
+- **Tried in the Compare Bodies pull request and taken out again:** the face that covers most of the old one's surface,
+  by points spread over it. Material joined later can cover more than what is left of the old face, thin rims fall between
+  the points, and the lookup then needs meshes, which can fail. What should hold is to follow the face through every
+  shape its body had (`ReplayState.history`) and to say that it is lost when that is not sure.
+- **Effort:** human M / CC M. **Priority:** P2. **Depends on:** nothing.
 
 ## P3 — Coils and threads: what is left (2026-12-22)
 
@@ -887,7 +904,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `b01cd951`, 2026-12-17) marks `not_started`, grouped by feature. The
-  table lists all 401 units once each: 365 commands and 36 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 400 units once each: 364 commands and 36 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -907,7 +924,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Shell | `solid.shell`, `Shell` (feature) | 2 | 330 (2); 12 edits | P2 |
 | Construction planes, axes and points | `construct.plane`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 25 | —. The offset and angled planes BenchCAD uses (8,283 parts, 62 families) are ported | — |
 | Primitives | `solid.box`, `Box` (feature), `solid.cylinder`, `Cylinder` (feature), `solid.sphere`, `Sphere` (feature), `solid.torus`, `Torus` (feature), `solid.cone`, `Cone` (feature), `solid.wedge` | 11 | 11,431 (74), 463 edits use one; none blocked (sketch + extrude or revolve builds each). BenchCAD uses no cone or wedge | P3 |
-| Compare two designs | `inspect.compare` | 1 | none blocked; next after `solid.chamfer` and `solid.move`, both ported (owner, 2026-12-22; the section "Compare Bodies") | P2 |
 | **Solid features** | | | | |
 | Patterns of bodies or features | `solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`, `Pattern` (feature) | 4 | none blocked: BenchCAD's `rarray` (1,242 parts) and `polarArray` (519) place sketch points, which `sketch.pattern.*` covers | — |
 | Draft | `solid.draft`, `Draft` (feature) | 2 | — | — |

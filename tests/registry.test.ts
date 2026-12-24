@@ -175,7 +175,7 @@ describe("read(id, params)", () => {
       // file.save_mesh, file.export_step and inspect.silhouette need a body, and sketch.drawing_bounds / sketch.sweep /
       // inspect.gap / file.stl_to_step, component.metadata (its component, required upstream), occurrence.properties,
       // parameters.users / expr.evaluate, inspect.compare_picture and the appearance reads that take a target or a look
-      // have required params: each refuses {} as absent.
+      // have required params, and inspect.compare needs a design of two bodies to go without: each refuses {} as absent.
       if (![
         "sketch.drawing_bounds",
         "file.save_mesh",
@@ -193,6 +193,7 @@ describe("read(id, params)", () => {
         "appearance.favorite",
         "inspect.silhouette",
         "inspect.compare_picture",
+        "inspect.compare",
       ].includes(d.id)) must(empty);
     }
   });
