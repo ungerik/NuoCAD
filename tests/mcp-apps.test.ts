@@ -10,7 +10,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { APP_MIME, appOnly, modelTools, uiMeta } from "../src/mcp/apps.js";
-import { float32Of, followPicks, holdPick, pickBody, picksOf, pickPart, repick, resolveInScene, togglePick, uint32Of, type Picked, type SceneAnswer, type SceneBody, type ScenePayload, type SceneRef } from "../src/mcp/app/scene.js";
+import { float32Of, followPicks, holdPick, pickBody, picksOf, pickPart, repick, resolveInScene, togglePick, uint32Of, type HeldPick, type Picked, type SceneAnswer, type SceneBody, type ScenePayload, type SceneRef } from "../src/mcp/app/scene.js";
 import { viewerResource } from "../src/mcp/app/resource.js";
 import { contextOf, MAX_LISTED } from "../src/mcp/app/viewer/context.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
@@ -746,6 +746,40 @@ describe("what the user picked, after a change", () => {
     const after = await d.scene();
     expect(after.bodies[0]!.path).toHaveLength(2);
     expect(picks.flatMap((p) => repick(p, before, after))).toEqual(picks);
+  });
+
+  it("goes with the copy of an assembly it was made in, and with the assembly into another one, but never to another copy", async () => {
+    // The motor stands in a rig, and the rig twice: the motor's occurrence is the same one in both.
+    const d = await motor();
+    await d.run("component.activate", { component: "root" });
+    const rig = await d.run("component.create", { name: "Rig" });
+    await d.run("component.activate", { component: "root" });
+    const [motorIn] = (await d.scene()).bodies[0]!.path!;
+    await d.run("occurrence.reparent", { occurrence: motorIn, parent: rig });
+    const once = await d.scene(), early = [holdPick(pickBody(once.bodies[0]!), once)];
+    const copy = await d.run("occurrence.copy", { component: "Rig", translate: [200, 0, 0] });
+    const twice = await d.scene(), [first, second] = twice.bodies as [SceneBody, SceneBody];
+    expect(second.path).toEqual([copy, motorIn]);
+    const held = [first, second].map((b) => [holdPick(pickBody(b), twice), holdPick(pickPart(b, "face", 2), twice)]) as [HeldPick[], HeldPick[]];
+    const paths = (picks: readonly HeldPick[], s: ScenePayload) => picksOf(followPicks(picks, s)).map((p) => p.kind !== "sketch_curve" && p.path);
+
+    // The copy goes into a third component: its picks follow it there, the others stay.
+    const stand = await d.run("component.create", { name: "Stand" });
+    await d.run("component.activate", { component: "root" });
+    await d.run("occurrence.reparent", { occurrence: copy, parent: stand });
+    const moved = await d.scene(), standing = moved.bodies.map((b) => b.path!).find((p) => p.includes(copy))!;
+    expect(standing).toHaveLength(3);
+    expect(paths(held[1], moved)).toEqual([standing, standing]);
+    expect(paths(held[0], moved)).toEqual([first.path, first.path]);
+    for (const _ of ["the reparent", "Stand"]) await d.mutate({ op: "undo" });
+
+    // The copy is undone: what was picked on it goes, and what was picked on the first rig stays.
+    await d.mutate({ op: "retract", stepId: copy });
+    const left = await d.scene();
+    expect(left.bodies.map((b) => b.path)).toEqual([first.path]);
+    expect(followPicks(held[1], left)).toEqual([]);
+    expect(picksOf(followPicks(held[0], left)).map((p) => p.kind)).toEqual(["body", "face"]);
+    expect(picksOf(followPicks(early, left))).toEqual(early[0]!.now);
   });
 
   it("follows a body that was renamed", async () => {

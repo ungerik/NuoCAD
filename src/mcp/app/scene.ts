@@ -85,6 +85,8 @@ export interface ScenePayload {
   /** The box of what is drawn, the sketches' curves too; null for an empty design. */
   readonly bounds: { readonly min: Vec3; readonly max: Vec3 } | null;
   readonly bodies: readonly SceneBody[];
+  /** The component each occurrence in the bodies' paths is placed in: whether one went into another, or its place went. */
+  readonly placedIn?: Readonly<Record<string, string>>;
   readonly meshes: Readonly<Record<string, SceneMesh>>;
   readonly sketches: readonly SceneSketch[];
   /** The sketches a feature used up, which the viewport does not show: drawn only as the agent's mark on one. */
@@ -189,14 +191,24 @@ export function togglePick(held: readonly HeldPick[], p: Picked, scene: ScenePay
   return held.flatMap((h) => (h.now.some(is) ? h.now.filter((x) => !is(x)).map((x) => holdPick(x, scene)) : [h]));
 }
 
-/** Of `places`, where a body stands now, the one that is the place `was`: the same path, or the only one that may be it,
- *  when its component went into another (the path ends as it did) or the body did. None when that place is gone. */
-function placeOf(was: SceneBody, places: readonly SceneBody[]): SceneBody | undefined {
+/** Of `places`, where a body stands in `after`, the one that is the place `was` in `before`: the same path; else, when an
+ *  occurrence on the path went into another component or the body did, the only one that may be it. None when that place is
+ *  gone: the other copies of an assembly have the same occurrences in them, and so paths that end alike. */
+function placeOf(was: SceneBody, places: readonly SceneBody[], before: ScenePayload, after: ScenePayload): SceneBody | undefined {
   const same = places.find((b) => samePath(b.path, was.path));
   if (same) return same;
-  const moved = places.filter((b) => b.component !== was.component || b.path?.at(-1) === was.path?.at(-1));
+  const path = was.path ?? [];
+  // An occurrence that goes into another component takes along what is in it: from the last such on, the path is as it was.
+  let from = path.length - 1;
+  while (from >= 0 && [undefined, before.placedIn?.[path[from]!]].includes(after.placedIn?.[path[from]!])) from--;
+  const kept = from < 0 ? null : path.slice(from);
+  const moved = places.filter((b) => b.component !== was.component || (kept !== null && samePath(b.path?.slice(-kept.length), kept)));
   return moved.length === 1 ? moved[0] : undefined;
 }
+
+/** Where the body `b` of `before` stands in `after`, by the step that made it: in the same place, when its component
+ *  stands in several. */
+export const bodyIn = (b: SceneBody, before: ScenePayload, after: ScenePayload): SceneBody | undefined => placeOf(b, after.bodies.filter((x) => x.maker === b.maker), before, after);
 
 /** The pick `p`, made on the design `before`, in the same design `after` a change, with its index, label and ref as they
  *  are there: none when nothing there is it, and every piece of a face that a change cut apart, as a highlight has it,
@@ -215,7 +227,7 @@ export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Pi
   const sameMesh = (a: SceneBody, b: SceneBody) => a.meshId === b.meshId && before.meshes[a.meshId]?.positions === after.meshes[b.meshId]?.positions;
   const was = before.bodies.find((b) => pickedOn(p, b));
   if (!was) return [];
-  const now = placeOf(was, after.bodies.filter((b) => b.maker === was.maker));
+  const now = bodyIn(was, before, after);
   if (p.kind === "body") return now ? [pickBody(now)] : [];
   const { kind, ref } = p;
   if (now && sameMesh(was, now)) return partsOf(now, kind)[p.index] ? [pickPart(now, kind, p.index)] : [];
@@ -223,7 +235,7 @@ export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Pi
   const is = ref?.role !== undefined ? followFrom(was, ref, kind, before.built, after.bodies, after.built) : null;
   if (!is) return [];
   return [...new Set(after.bodies.map((b) => b.maker))].flatMap((maker) => {
-    const b = placeOf(was, after.bodies.filter((x) => x.maker === maker));
+    const b = placeOf(was, after.bodies.filter((x) => x.maker === maker), before, after);
     return b ? partsOf(b, kind).flatMap((e, index) => (e.ref !== null && is(b, e.ref, kind) ? [pickPart(b, kind, index)] : [])) : [];
   });
 }

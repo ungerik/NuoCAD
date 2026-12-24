@@ -678,6 +678,23 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     await expect.poll(async () => (await picked(v.page))?.items.map((i) => i.path?.[0] === copy.id)).toEqual([false]);
   });
 
+  it("keeps the place that was switched off out of sight when another copy is made before it, and in another assembly", async () => {
+    const runtime = new CadRuntime(kernel, solver);
+    runtime.handle({ kind: "new" });
+    const design = designIn(runtime);
+    // A wheel in an axle: a copy of the wheel beside the axle is listed before it.
+    await run(design, ["component.create", { name: "Wheel" }], ...box("Tyre", [0, 0], [30, 30], 12), ["component.activate", { component: "root" }], ["component.create", { name: "Axle" }], ["component.activate", { component: "root" }], ["occurrence.reparent", { occurrence: "Wheel:1", parent: "Axle" }]);
+    const v = await open({ view: "iso" }, { design, refuse: true });
+    await v.drawn();
+    const list = () => v.page.evaluate<[string, boolean][]>(`[...document.getElementById("app").contentDocument.querySelectorAll("#bodies label")].map((l) => [l.textContent, l.querySelector("input").checked])`);
+    await v.page.evaluate(`document.getElementById("app").contentDocument.querySelector("#bodies input").click()`);
+    expect(await list()).toEqual([["Tyre", false]]);
+    await run(v, ["occurrence.copy", { component: "Wheel", parent: "root", translate: [60, 0, 0] }]);
+    await expect.poll(list, { timeout: 5000 }).toEqual([["Tyre (Wheel:2)", true], ["Tyre (Axle:1/Wheel:1)", false]]);
+    await run(v, ["component.create", { name: "Cart" }], ["component.activate", { component: "root" }], ["occurrence.reparent", { occurrence: "Axle:1", parent: "Cart" }]);
+    await expect.poll(list, { timeout: 5000 }).toEqual([["Tyre (Wheel:2)", true], ["Tyre (Cart:1/Axle:1/Wheel:1)", false]]);
+  });
+
   it("gives the model a ref a command takes as it stands", async () => {
     const v = await open({ view: "top" });
     await v.drawn();

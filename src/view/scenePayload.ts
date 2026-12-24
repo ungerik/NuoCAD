@@ -144,11 +144,11 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
     hidden: hiddenPlanes.has(p.id),
   }));
   const built = builtWithin(snap.built ?? {}, max / 4);
+  const occurrences = new Map((snap.state.occurrences ?? []).map((o) => [o.id, o]));
   /** Where the body stands (SceneBody.path), and what that place is called where there are several. */
   const placeOf = (b: (typeof snap.bodies)[number]): Pick<SceneBody, "path" | "place"> => {
     const places = b.component !== undefined ? (snap.state.instances?.[b.component] ?? []) : [], path = places[b.placement ?? 0]?.path;
-    const name = (id: string) => snap.state.occurrences?.find((o) => o.id === id)?.name ?? id;
-    return path ? { path, ...(places.length > 1 ? { place: path.map(name).join("/") } : {}) } : {};
+    return path ? { path, ...(places.length > 1 ? { place: path.map((id) => occurrences.get(id)?.name ?? id).join("/") } : {}) } : {};
   };
   const drawnBodies = snap.bodies.filter((b) => s.meshes.has(b.meshId)).map((b): SceneBody => {
     const look = b.looks?.body ?? null, at = placeOf(b);
@@ -177,7 +177,8 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
   const fit = new Set<SceneBody | SceneSketch>();
   const fits = (x: SceneBody | SceneSketch) => fit.has(x);
   const take = (list: readonly (SceneBody | SceneSketch)[]) => {
-    const sized = list.map((x) => [x, JSON.stringify(x).length + ("meshId" in x ? meshChars(s.meshes.get(x.meshId)!) : 0)] as const);
+    // A body's path twice more, for what `placedIn` says of it.
+    const sized = list.map((x) => [x, JSON.stringify(x).length + ("meshId" in x ? meshChars(s.meshes.get(x.meshId)!) + 2 * JSON.stringify(x.path ?? []).length : 0)] as const);
     for (const [x, chars] of sized.sort((a, b) => a[1] - b[1])) if (chars <= room) (fit.add(x), (room -= chars));
   };
   take([...drawnBodies, ...sketches]);
@@ -202,6 +203,7 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
     ...(snap.design !== undefined ? { design: snap.design } : {}),
     bounds: drawnBounds(s, [...sketches, ...usedSketches]),
     bodies,
+    placedIn: Object.fromEntries(bodies.flatMap((b) => b.path ?? []).flatMap((id) => (occurrences.has(id) ? [[id, occurrences.get(id)!.parent]] : []))),
     meshes,
     sketches: sketches.filter(fits),
     usedSketches: usedSketches.filter(fits),

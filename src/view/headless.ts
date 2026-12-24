@@ -112,10 +112,12 @@ export interface HeadlessViewOptions {
   /** Whether the design has changes no file holds, for the live 3D view and show_design's reply to say so. Absent: they
    *  say nothing of it. */
   readonly unsaved?: () => boolean;
+  /** Whether the server gives the live 3D view (default true). Without it a highlight would show nowhere and is refused. */
+  readonly liveView?: boolean;
 }
 
 /** A view endpoint over the design `design` gives (the runtime's snapshot, every mesh in it). */
-export function headlessViewEndpoint(design: () => Promise<Snapshot>, { unsaved }: HeadlessViewOptions = {}): ViewEndpoint {
+export function headlessViewEndpoint(design: () => Promise<Snapshot>, { unsaved, liveView = true }: HeadlessViewOptions = {}): ViewEndpoint {
   const view = new HeadlessView();
   return {
     render: async (r) => view.render(await design(), r),
@@ -123,7 +125,10 @@ export function headlessViewEndpoint(design: () => Promise<Snapshot>, { unsaved 
     selection: async (): Promise<SelectionAnswer> => ({ count: 0, items: [], dialog: null }),
     move: async (r) => view.move(await design(), r),
     pick: async (r) => view.pick(await design(), r),
-    highlight: async (refs, note): Promise<HighlightAnswer> => view.highlight(await design(), refs, note),
+    highlight: async (refs, note): Promise<HighlightAnswer> => {
+      if (!liveView) throw noUser("there is no one to light entities for", "take a screenshot with labels to see where they are");
+      return view.highlight(await design(), refs, note);
+    },
     scene: async (since) => view.sceneAnswer(await design(), since, unsaved?.()),
     ...(unsaved ? { unsaved } : {}),
   };

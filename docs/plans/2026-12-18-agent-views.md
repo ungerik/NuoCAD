@@ -770,7 +770,8 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   resolves them. A `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
   (`src/ui/agent/view.ts`), a headless runtime's from its snapshot (`src/view/headless.ts`).
 - **Highlights without a tab**: `HeadlessView` keeps the refs `view.highlight` lit (resolved again whenever the scene's
-  key changes, so they follow the design, next) and the reply says they show in the live view only. This departs from
+  key changes, so they follow the design, next) and the reply says they show in the live view only. A server that does
+  not give that view (`nuocad-mcp --tools` without `show_design`) refuses `view.highlight`, as before. This departs from
   V4's "no one is looking: nothing to light": with V11 someone may be.
 - **An older ref finds its entity** (`src/view/names.ts`; the app's marks and `view.fit` too). A face's ref names its
   body's latest step, so a chamfer made `{extrude, top}` `{chamfer, top}`, and a face lit before it went dark (found in
@@ -860,9 +861,12 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   was clicked in (`HeldPick`) and follows it from there every time. Followed from change to change, it took in the face
   that a join made one with it, and kept that one after the join was undone. A pick on a component that stands in
   several places is one in the place that was clicked: lit there alone, followed there, and told to the model with its
-  `path`, which a sketch's plane and a projection take beside the ref. A sketch's curve is held with the step that drew
-  it (`SceneSketch.curves[].by`), as an undo gives its id to the next curve. A pick that names nothing any more goes.
-  The model gets a ref as a command takes it (`commandRef`): the role, or the number where there is no role, never both.
+  `path`, which a sketch's plane and a projection take beside the ref. It goes along when an occurrence on the path goes
+  into another component (`ScenePayload.placedIn` says which component each is placed in), and goes when its place does,
+  though the other copies of an assembly have the same occurrences in them. What the user switched off is held by the
+  path too, as another copy may take the number of its place. A sketch's curve is held with the step that drew it
+  (`SceneSketch.curves[].by`), as an undo gives its id to the next curve. A pick that names nothing any more goes. The
+  model gets a ref as a command takes it (`commandRef`): the role, or the number where there is no role, never both.
   What no command can name (a pipe's seam, which has only a number by its place) comes without a ref and says so. It
   gets how many entities are picked and a line for each of the first 200 (`src/mcp/app/viewer/context.ts`), as a grid of
   slots may leave hundreds of pieces; the view keeps them all. When the client does not take the clearing of a pick, the

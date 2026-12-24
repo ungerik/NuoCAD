@@ -35,7 +35,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { float32Of, pickBody, pickedKey, pickedOn, pickPart, uint32Of, type SceneBody, type SceneFound, type Picked, type SceneMarks, type ScenePayload, type SceneSketch } from "../scene.js";
+import { bodyIn, float32Of, pickBody, pickedKey, pickedOn, pickPart, uint32Of, type SceneBody, type SceneFound, type Picked, type SceneMarks, type ScenePayload, type SceneSketch } from "../scene.js";
 
 type V3 = readonly [number, number, number];
 
@@ -146,8 +146,15 @@ export class View3D {
   /** Draws `data` in place of what was drawn; `refit`: frames it (the first scene), else the camera stays. The marks and
    *  the picks name entities by index: the caller sets them again for the new meshes. */
   load(data: ScenePayload, refit: boolean): void {
-    // What the user switched on and off was said of the bodies of that design.
-    if (this.data && this.data.design !== data.design) this.shown.clear();
+    const before = this.data;
+    // What the user switched on and off was said of the bodies of that design, and goes along with one that another
+    // component takes in.
+    if (before && before.design !== data.design) this.shown.clear();
+    else if (before)
+      for (const b of before.bodies) {
+        const shown = this.shown.get(placeKey(b)), now = shown !== undefined && bodyIn(b, before, data);
+        if (now) this.shown.set(placeKey(now), shown);
+      }
     this.data = data;
     this.clear(this.model);
     this.clear(this.overlays);
@@ -573,8 +580,9 @@ export class View3D {
   }
 }
 
-/** A body in one place: the step that made it, which a rename leaves alone, and which place of its component it stands in. */
-const placeKey = (b: SceneBody): string => `${b.maker}#${b.placement ?? 0}`;
+/** A body in one place: the step that made it, which a rename leaves alone, and the path to where it stands. Not the
+ *  number of the place, which another copy may take. */
+const placeKey = (b: SceneBody): string => JSON.stringify([b.maker, b.path]);
 
 function bodyMaterial(color: string, opacity: number): MeshStandardMaterial {
   const see = opacity < 1;

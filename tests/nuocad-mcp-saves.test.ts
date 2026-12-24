@@ -48,6 +48,7 @@ async function started(...args: string[]) {
     open: (file: string) => call("file", { id: "doc.open", params: { path: file } }),
     unsaved: async () => ((await call(SCENE_TOOL, {})).structured as SceneAnswer).unsaved,
     show: () => call(SHOW_TOOL, {}),
+    highlight: (ref: string) => call("view", { id: "view.highlight", params: { refs: [ref] } }),
   };
 }
 
@@ -117,6 +118,16 @@ describe("nuocad-mcp --tools", () => {
     const without = await started("--tools", "read,screenshot");
     expect([...without.tools].sort()).toEqual(["read", "screenshot"]);
     expect(without.resources).not.toContain(VIEWER_URI);
+  });
+
+  it("lights nothing where the live 3D view is not served, and says so", async () => {
+    const highlight = async (tools: string) => {
+      const s = await started("--tools", tools);
+      await s.plate();
+      return s.highlight("Plate");
+    };
+    expect((await highlight("execute,get_state,view,show_design")).structured).toMatchObject({ lit: 1 });
+    await expect(highlight("execute,get_state,view")).rejects.toThrow("there is no one to light entities for");
   });
 });
 

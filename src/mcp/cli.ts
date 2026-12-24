@@ -142,14 +142,14 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     let savedRevision = runtime.ops.revision;
     /** Whether the design has export records no file holds: they make no new revision. */
     let unsavedRecord = false;
+    const liveView = !tools || tools.includes(SHOW_TOOL);
     // Pictures of the design as the runtime holds it, every mesh in each snapshot.
     const viewEndpoint = headlessViewEndpoint(async () => {
       const r = await context.request({ kind: "snapshot" });
       if (r.kind !== "snapshot") throw new Error(`the runtime answered ${r.kind} to a snapshot`);
       return r.snapshot;
-    }, { unsaved: () => runtime.ops.revision !== savedRevision || unsavedRecord });
-    const views = viewTools(viewEndpoint).filter((t) => !tools || tools.includes(t.name as ServedToolName) || (t.name === SCENE_TOOL && tools.includes(SHOW_TOOL)));
-    const liveView = views.some((t) => t.name === SHOW_TOOL);
+    }, { unsaved: () => runtime.ops.revision !== savedRevision || unsavedRecord, liveView });
+    const views = viewTools(viewEndpoint).filter((t) => !tools || tools.includes(t.name as ServedToolName) || (t.name === SCENE_TOOL && liveView));
     // Resolved here, against the working directory it was typed in: the handlers resolve a relative file against root.
     const own = file !== null ? path.resolve(file) : null;
     const root = own !== null ? path.dirname(own) : process.cwd();
