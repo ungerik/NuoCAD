@@ -896,7 +896,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     halves of a cylinder's wall cut across, extruded or basic, the ring and the disc beside a round groove) are numbered by
     X, then Y, then Z, and X and Y differ by rounding alone.
     A step that refers to one of them (an extrude up to a pole, a modelled thread on the upper half) then goes to the
-    other: a cylinder of 20 mm made 23 mm high has its thread at the other end. A requirement does not: it records how
+    other: a cylinder of 20 mm made 23 mm high has its thread at the other end. A requirement does not, but for the grooved ball below: it records how
     the one picked lay among them at the step that numbered them (`PickedFace`, `src/ops/sources.ts`), which the steps'
     references could do too. A whole `solid.sphere` is right. A tolerant order would swap the names in designs saved before, so it needs a version in the
     file or a migration (`numberDuplicateRoles`, `src/kernel/replicad.ts`).
@@ -1566,7 +1566,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   (2) `QUIET_MS` (250 ms of still inputs before a new check starts while one runs) is not ported: NuoCAD's preview is
   also the live feedback of the handle drags (the extrude arrow, the emboss marker, ring and depth arrow), which a quiet
   time would hold still for the whole drag; it needs a cheap tool-only preview beside the boolean, as upstream draws.
-  (3) Revolve, Loft, Sweep and the primitives, which upstream also evaluates ahead, are not ported.
+  (3) Revolve, Loft, Sweep and the basic solids, which upstream also builds ahead, are not built ahead here (`AHEAD_COMMANDS`).
 - **Why:** A Join on a heavy body costs seconds; OK should not pay for it twice, and typing a value should not queue
   builds nobody sees.
 - **Context:** 2026-12-13, the plan-scans P8 follow-up. `tests/emboss.test.ts` ("lands under the build its preview
