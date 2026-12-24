@@ -11,13 +11,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { float32Of, uint32Of, type SceneAnswer, type ScenePayload } from "../src/mcp/app/scene.js";
 import { viewerHtml } from "../src/mcp/app/viewerHtml.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
+import { POLL_MS } from "../src/mcp/app/viewer/pace.js";
 import { callToolResult } from "../src/mcp/dispatch.js";
 import { callTool, listTools, type Tool } from "../src/mcp/tool.js";
 import { SCENE_TOOL, viewTools } from "../src/mcp/view.js";
 import { recordCalls } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import type { OpCall, Snapshot } from "../src/runtime/protocol.js";
-import { headlessViewEndpoint } from "../src/view/headless.js";
+import { headlessViewEndpoint, snapshotOf } from "../src/view/headless.js";
 import type { V3 } from "../src/view/orbit.js";
 import { sceneOfSnapshot } from "../src/view/scene.js";
 import { sceneAnswer } from "../src/view/scenePayload.js";
@@ -110,14 +111,13 @@ function plate(): Design {
   return designIn(runtime);
 }
 
+/** Makes the view ask ten times a second instead of once (pace.ts), as each test waits for several answers. */
+const HURRY = `<script>{ const wait = window.setTimeout; window.setTimeout = (f, ms, ...a) => wait(f, ms === ${POLL_MS} ? 100 : ms, ...a); }</script>`;
+
 /** The design of `runtime`, with the view tools over it. */
 function designIn(runtime: CadRuntime): Design {
   const ctx = toolContext(runtime);
-  const snapshot = async () => {
-    const s = await ctx.request({ kind: "snapshot" });
-    if (s.kind !== "snapshot") throw new Error(s.kind);
-    return s.snapshot;
-  };
+  const snapshot = () => snapshotOf(ctx);
   const design: Design = { ctx, tools: [], snapshot, saved: runtime.ops.revision };
   design.tools.push(...viewTools(headlessViewEndpoint(snapshot, { unsaved: () => runtime.ops.revision !== design.saved })));
   return design;
@@ -175,7 +175,7 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
 
   /** The view of a new plate, opened as show_design with `input` opens it, once it drew the first scene. */
   async function open(input: Record<string, unknown> | ((s: Snapshot) => Record<string, unknown>), { design = plate(), ...client }: { design?: Design } & Client = {}) {
-    const html = (await viewerHtml()).replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="${POLICY}">`);
+    const html = (await viewerHtml()).replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="${POLICY}">${HURRY}`);
     const page = hostPage(html, typeof input === "function" ? input(await design.snapshot()) : input, client);
     const server = http.createServer((req, res) => {
       if (req.url !== "/call") return void res.setHeader("content-type", "text/html").end(req.url === "/" ? page : "");

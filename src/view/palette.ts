@@ -18,4 +18,16 @@ export const PALETTE = {
   origin_plane: "rgba(249,184,134,0.369)",
   origin_plane_edge: "rgba(214,140,84,0.784)",
   construction_plane: "rgba(249,184,134,0.275)",
+  /** What the agent lit, and the rim round it. */
+  agent: "#b84cf0",
+  agent_rim: "#ffffff",
+} as const;
+
+/** The light theme's, where they differ: the live 3D view in the chat (mcp/app/viewer) follows its client's theme. */
+export const PALETTE_LIGHT = {
+  body_edge: "#282c34",
+  sketch: "#1e5ac8",
+  sketch_fixed: "#141414",
+  grid: "#c4cad4",
+  grid_major: "#aab2be",
 } as const;

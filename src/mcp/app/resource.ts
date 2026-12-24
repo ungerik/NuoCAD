@@ -9,7 +9,7 @@ import { VIEWER_URI } from "../view.js";
 import { viewerHtml } from "./viewerHtml.js";
 
 /** The resource's `_meta.ui`: the sandbox and display the view asks the host for. */
-export const VIEWER_RESOURCE_META = {
+const VIEWER_RESOURCE_META = {
   ui: {
     csp: { connectDomains: [], resourceDomains: [] },
     prefersBorder: false,
@@ -30,6 +30,3 @@ export function viewerResource(): Resource {
     read: () => viewerHtml(),
   });
 }
-
-/** Whether a resource read names a resource of the live view (the bridge answers these itself). */
-export const isViewerUri = (uri: string): boolean => uri === VIEWER_URI;

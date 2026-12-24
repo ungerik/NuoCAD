@@ -12,7 +12,7 @@
 import type { ErrorBase, ErrorCode } from "../ops/errors.js";
 import type { ToolContext } from "./context.js";
 import { appOnly, uiMeta } from "./apps.js";
-import { resolveInScene, type SceneAnswer } from "./app/scene.js";
+import { refText, resolveInScene, SCENE_TOOL, type SceneAnswer } from "./app/scene.js";
 import { renderCompact } from "./render.js";
 import { defineResource, type Resource } from "./resources.js";
 import { defineTool, refusal, type Tool, type ToolResult, type Wrapper } from "./tool.js";
@@ -239,15 +239,15 @@ export interface ViewEndpoint {
    *  the key it has now, and once the view shows `revision` when one is given. Absent: no live view here (show_design and
    *  design_scene answer Unavailable). */
   scene?(since: string | null, revision?: number): Promise<SceneAnswer>;
-  /** Whether the design has changes no file holds (absent: it cannot say). */
-  unsaved?(): boolean;
 }
 
-/** The live 3D view's MCP App (step V11): the HTML a client that shows MCP Apps renders below show_design's call. */
+/** The live 3D view's MCP App (step V11): the HTML a client that shows MCP Apps renders below show_design's call. The page
+ *  comes with the server and the scene from the tab, which may be of another release: a scene that an older page would
+ *  misread (ScenePayload, Built) takes a new address, and the tab then offers show_design only where that page is served. */
 export const VIEWER_URI = "ui://nuocad/viewer.html";
 /** The tool that shows it, for the model; the tool only the view calls, for the scene. */
 export const SHOW_TOOL = "show_design";
-export const SCENE_TOOL = "design_scene";
+export { SCENE_TOOL };
 
 export const DEFAULT_WIDTH = 960;
 export const DEFAULT_HEIGHT = 600;
@@ -384,8 +384,6 @@ function entityText(e: PictureEntity): string {
   // The ref, not the index, when there is one: the index is the display's numbering, which get_state's need not share.
   return `${e.body} ${e.kind} ${e.ref ? refText(e.ref) : e.index}`;
 }
-
-const refText = (r: NonNullable<SelectionItem["ref"]>) => `{step: ${r.step}${r.role !== undefined ? `, role: ${r.role}` : ""}${r.index !== undefined ? `, index: ${r.index}` : ""}}`;
 
 /** The block a reply carries while something is selected (upstream's reply_block, selection_context.rs), or null. */
 export function selectionBlock(a: SelectionAnswer): string | null {
@@ -701,13 +699,14 @@ function appTools(endpoint: ViewEndpoint | null): Tool[] {
         if (!st.ok) return refusal(st.error);
         const bodies = st.value.bodies.map((b) => b.name);
         // What the view does not show or cannot frame, found as the view finds it, so the agent does not take it for shown.
-        const { scene, revision: shows, replaying } = await endpoint.scene(null, st.value.revision);
+        const { scene, revision: shows, replaying, ...at } = await endpoint.scene(null, st.value.revision);
         // An app that is behind, or plays a replay (of another file, maybe), shows another design: that one says nothing of
         // what this one lacks.
         const behind = replaying === true || shows < st.value.revision;
         const omitted = behind ? [] : (scene?.omitted ?? []);
         const missing = scene && !behind ? (r.refs ?? []).filter((ref) => !resolveInScene(ref, scene, st.value.steps).length) : [];
-        const unsaved = endpoint.unsaved?.() === true;
+        // The open app's design is its user's to save: the view says it there, this reply does not.
+        const unsaved = at.where === "headless" && at.unsaved === true;
         const structured = { viewer: VIEWER_URI, revision: st.value.revision, bodies, view: r.view ?? "iso", ...(r.refs ? { refs: r.refs } : {}), ...(behind ? { shows_revision: shows } : {}), ...(omitted.length ? { omitted } : {}), ...(missing.length ? { missing } : {}), ...(unsaved ? { unsaved } : {}) };
         const text = [
           `A live 3D view of the design (revision ${st.value.revision}, ${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}${bodies.length ? `: ${bodies.slice(0, 12).join(", ")}${bodies.length > 12 ? ", …" : ""}` : ""}) is shown to the user below this call where the client shows MCP Apps. It follows the design as it changes and shows view.highlight's marks; what the user clicks in it reaches you with their next message.`,

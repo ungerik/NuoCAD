@@ -10,18 +10,15 @@ import path from "node:path";
 import { build, type Plugin, type Rolldown } from "vite";
 import { parseVersion, VERSION_FILE } from "./viteVersion.js";
 
-export const VIEWER_MODULE = "virtual:nuocad-mcp-viewer";
+const VIEWER_MODULE = "virtual:nuocad-mcp-viewer";
 const ROOT = path.resolve(import.meta.dirname, "../..");
-export const VIEWER_DIR = path.join(ROOT, "src/mcp/app/viewer");
+const VIEWER_DIR = path.join(ROOT, "src/mcp/app/viewer");
 /** three.js's licence, which asks to go with every copy: the page holds one, and the minifier drops its comments. */
 const THREE_LICENSE = path.join(ROOT, "node_modules/three/LICENSE");
 
-/** The files the page is built from: the viewer's folder, and the scene it shares with the server with what that imports. */
-const viewerFiles = (): string[] => [...fs.readdirSync(VIEWER_DIR).map((f) => path.join(VIEWER_DIR, f)), ...["src/mcp/app/scene.ts", "src/view/names.ts", "src/ops/roles.ts"].map((f) => path.join(ROOT, f))];
-
 /** The page around the bundle: the script last in the body, which it fills. A `</script` inside the code is broken up
  *  so the HTML parser does not end the script there. `notice`: the licence of what is bundled, as a comment. */
-export function viewerPage(code: string, notice: string): string {
+function viewerPage(code: string, notice: string): string {
   return [
     "<!doctype html>",
     `<!--\n${notice.trim().replace(/--/g, "- -")}\n-->`,
@@ -39,8 +36,8 @@ export function viewerPage(code: string, notice: string): string {
   ].join("\n");
 }
 
-/** Builds the viewer: one IIFE, minified, three.js inlined, wrapped in its page. */
-export async function buildViewerHtml(): Promise<string> {
+/** Builds the viewer: one IIFE, minified, three.js inlined, wrapped in its page. `onFile` is told each file it reads. */
+export async function buildViewerHtml(onFile: (file: string) => void = () => {}): Promise<string> {
   const version = parseVersion(fs.readFileSync(VERSION_FILE, "utf8"));
   const out = await build({
     configFile: false,
@@ -48,6 +45,7 @@ export async function buildViewerHtml(): Promise<string> {
     logLevel: "silent",
     publicDir: false,
     define: { __NUOCAD_VERSION__: JSON.stringify(version) },
+    plugins: [{ name: "nuocad-viewer-files", load: (id) => void onFile(path.normalize(id)) }],
     build: {
       write: false,
       target: "es2022",
@@ -69,6 +67,8 @@ export async function buildViewerHtml(): Promise<string> {
 export function mcpAppViewer(): Plugin {
   const resolved = `\0${VIEWER_MODULE}`;
   let html: Promise<string> | null = null;
+  /** What the page was built from, also by a build that failed. */
+  const files = new Set<string>();
   return {
     name: "nuocad-mcp-app-viewer",
     resolveId(id) {
@@ -76,12 +76,15 @@ export function mcpAppViewer(): Plugin {
     },
     async load(id) {
       if (id !== resolved) return null;
-      for (const f of viewerFiles()) this.addWatchFile(f);
-      html ??= buildViewerHtml().catch((e: unknown) => ((html = null), Promise.reject(e)));
-      return { code: `export default ${JSON.stringify(await html)};`, moduleType: "js" };
+      html ??= buildViewerHtml((f) => files.add(f)).catch((e: unknown) => ((html = null), Promise.reject(e)));
+      try {
+        return { code: `export default ${JSON.stringify(await html)};`, moduleType: "js" };
+      } finally {
+        for (const f of files) this.addWatchFile(f);
+      }
     },
     watchChange(id) {
-      if (viewerFiles().includes(path.normalize(id))) html = null;
+      if (files.has(path.normalize(id))) html = null;
     },
   };
 }

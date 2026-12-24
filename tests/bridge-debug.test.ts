@@ -12,7 +12,7 @@ import { sseEvents } from "../src/compute/net.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
 import { nuocadTools } from "../src/mcp/tools.js";
 import { SCENE_TOOL, viewTools } from "../src/mcp/view.js";
-import { headlessViewEndpoint } from "../src/view/headless.js";
+import { headlessViewEndpoint, snapshotOf } from "../src/view/headless.js";
 import { agent, bridge, cad, cleanUp, closers, tab } from "./bridge-support.js";
 
 afterEach(cleanUp);
@@ -66,11 +66,7 @@ const get = (url: string, token: string) => fetch(url, { headers: { Authorizatio
 const withViewTools = (ctx: ToolContext) => [
   ...nuocadTools(),
   ...viewTools(
-    headlessViewEndpoint(async () => {
-      const r = await ctx.request({ kind: "snapshot" });
-      if (r.kind !== "snapshot") throw new Error(r.kind);
-      return r.snapshot;
-    }),
+    headlessViewEndpoint(() => snapshotOf(ctx)),
   ),
 ];
 

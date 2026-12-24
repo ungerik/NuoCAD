@@ -68,9 +68,9 @@ import { appendNote, BATCH_WAIT_MS, busyRefusal, CALL_WAIT_MS, CANCEL_METHOD, ch
 import { listTools, refusal, type ToolAnnotations } from "../mcp/tool.js";
 import { defaultInstructions, nuocadTools } from "../mcp/tools.js";
 import { uiTools } from "../mcp/ui.js";
-import { SCENE_TOOL, VIEW_INSTRUCTIONS, VIEWER_URI, viewResources, viewTools } from "../mcp/view.js";
+import { SCENE_TOOL, VIEW_INSTRUCTIONS, viewResources, viewTools } from "../mcp/view.js";
 import { modelTools } from "../mcp/apps.js";
-import { isViewerUri, viewerResource } from "../mcp/app/resource.js";
+import { viewerResource } from "../mcp/app/resource.js";
 import { errorText } from "../util/error.js";
 import { isRecord } from "../util/json.js";
 import type { Tap, TapCall } from "./tap.js";
@@ -358,6 +358,7 @@ export function createRelay(options: RelayOptions): Relay {
   const resources: readonly Resource[] = [...nuocadResources(), ...viewResources(null)];
   // The live 3D view's HTML (V11) is the relay's own to serve, tab or none: the tab's bundle does not carry it.
   const appResources: readonly Resource[] = [viewerResource()];
+  const ownPage = (uri: string) => appResources.some((r) => r.uri === uri);
   const instructions = RELAY_INSTRUCTIONS;
   let lastTools: unknown[] | null = readToolsFile(options.toolsFile);
   let tab: Tab | null = null;
@@ -769,7 +770,7 @@ export function createRelay(options: RelayOptions): Relay {
     server.setRequestHandler(ReadResourceRequestSchema, async (req, extra) => {
       try {
         // The live view's HTML is answered here, without the tab (its reads are no design reads: not tapped).
-        if (isViewerUri(req.params.uri)) return (await readResource(appResources, req.params.uri, undefined as unknown as ToolContext)) as { contents: [] };
+        if (ownPage(req.params.uri)) return (await readResource(appResources, req.params.uri, undefined as unknown as ToolContext)) as { contents: [] };
         const s = extra.sessionId !== undefined ? sessions.get(extra.sessionId) : undefined;
         const read = async (): Promise<Answer> => {
           if (headlessFor(s)) return { result: await answerMcp(await headlessNow(), "resources/read", req.params, extra.sessionId), revision: null };
@@ -781,7 +782,7 @@ export function createRelay(options: RelayOptions): Relay {
         throw asMcpError(e);
       }
     });
-    const known = (uri: string) => isViewerUri(uri) || resources.some((r) => r.uri === uri || (r.uriTemplate !== undefined && matchTemplate(r.uriTemplate, uri) !== null));
+    const known = (uri: string) => ownPage(uri) || resources.some((r) => r.uri === uri || (r.uriTemplate !== undefined && matchTemplate(r.uriTemplate, uri) !== null));
     server.setRequestHandler(SubscribeRequestSchema, async (req, extra) => {
       if (!known(req.params.uri)) throw new McpError(ErrorCode.InvalidParams, `no resource ${req.params.uri}`);
       if (extra.sessionId) sessions.get(extra.sessionId)?.subscribed.add(req.params.uri);
@@ -838,8 +839,8 @@ export function createRelay(options: RelayOptions): Relay {
     tab = t;
     log(`agent access: a ${peer} linked`);
     statusChanged();
-    // The pages this relay serves itself (isViewerUri): the tab lists the tools that show one only where it is served.
-    port.send("hello", { tabId: t.id, pages: [VIEWER_URI] });
+    // The pages this relay serves itself: the tab lists the tools that show one only where it is served.
+    port.send("hello", { tabId: t.id, pages: appResources.map((r) => r.uri) });
     toolsChanged();
     return {
       id: t.id,

@@ -23,14 +23,15 @@ import { SCENE_TOOL, SHOW_TOOL, VIEWER_URI, viewTools } from "../src/mcp/view.js
 import { createAutoServer, headlessUpstream } from "../src/mcp/auto.js";
 import { recordCalls } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import type { OpCall, Snapshot } from "../src/runtime/protocol.js";
-import { headlessViewEndpoint } from "../src/view/headless.js";
+import type { Snapshot } from "../src/runtime/protocol.js";
+import { lightRefs } from "../src/view/answers.js";
+import { headlessViewEndpoint, snapshotOf } from "../src/view/headless.js";
 import type { Built, BuiltBody } from "../src/view/names.js";
 import { resolveRef } from "../src/view/refs.js";
 import { sceneOfSnapshot } from "../src/view/scene.js";
 import { sceneAnswer, sceneKey, scenePayload } from "../src/view/scenePayload.js";
 import { agent, bridge, cleanUp, structured, tab, text } from "./bridge-support.js";
-import { kernel, solver } from "./support.js";
+import { driven, kernel, solver } from "./support.js";
 
 afterEach(cleanUp);
 
@@ -63,11 +64,7 @@ function served() {
   const opened = runtime.handle({ kind: "open", log });
   if (opened.kind !== "opened" || !opened.ok) throw new Error("the design did not open");
   const ctx = toolContext(runtime);
-  const snapshot = async (): Promise<Snapshot> => {
-    const r = await ctx.request({ kind: "snapshot" });
-    if (r.kind !== "snapshot") throw new Error(r.kind);
-    return r.snapshot;
-  };
+  const snapshot = () => snapshotOf(ctx);
   const endpoint = headlessViewEndpoint(snapshot);
   const tools = viewTools(endpoint);
   const call = (name: string, args: Record<string, unknown>) => callTool(tools, name, args, ctx);
@@ -79,19 +76,8 @@ async function motor() {
   const ops = new CadRuntime(kernel, solver);
   ops.handle({ kind: "new" });
   const ctx = toolContext(ops);
-  const change = async (f: () => ReturnType<typeof ctx.execute>): Promise<string> => {
-    await ctx.state(); // the revision the change is decided on
-    const r = await f();
-    if (!r.ok) throw new Error(r.error.what);
-    return r.value.feature ?? "";
-  };
-  const run = (id: string, params: Record<string, unknown>) => change(() => ctx.execute(id, params, ctx.meta(id)));
-  const mutate = (call: OpCall) => change(() => ctx.mutate(call, ctx.meta(call.op)));
-  const snapshot = async (): Promise<Snapshot> => {
-    const r = await ctx.request({ kind: "snapshot" });
-    if (r.kind !== "snapshot") throw new Error(r.kind);
-    return r.snapshot;
-  };
+  const { run, mutate } = driven(ctx);
+  const snapshot = () => snapshotOf(ctx);
   const component = await run("component.create", { name: "Motor" });
   await run("sketch.create", { plane: "XY" });
   await run("sketch.rectangle.two_point", { p0: [0, 0], p1: [20, 20] });
@@ -258,6 +244,54 @@ describe("the live 3D view's tools", () => {
     expect(resolveInScene(top, scene)).toEqual(resolveRef(top, s));
   });
 
+  it("design_scene asks for no snapshot while nothing it draws changed, and sends the meshes a change left alone as they were", async () => {
+    const runtime = new CadRuntime(kernel, solver), ctx = toolContext(runtime), { run, mutate } = driven(ctx);
+    runtime.handle({ kind: "open", log });
+    let built = 0;
+    const endpoint = headlessViewEndpoint(() => (built++, snapshotOf(ctx)), { drawn: () => runtime.drawnKey });
+    let since: string | null = null;
+    /** One poll as the view makes it: the scene it was sent, if any, and how many snapshots that took. */
+    const poll = async () => {
+      const before = built, a = await endpoint.scene!(since);
+      since = a.key;
+      return { scene: a.scene, asked: built - before };
+    };
+    const first = (await poll()).scene!;
+    expect(await poll()).toEqual({ scene: null, asked: 0 });
+    await run("sketch.create", { plane: "XY" });
+    const next = await poll();
+    expect(next.asked).toBe(1);
+    const [plate] = first.bodies;
+    expect(next.scene!.meshes[plate!.meshId]).toBe(first.meshes[plate!.meshId]);
+    await run("sketch.rectangle.two_point", { p0: [100, 0], p1: [120, 20] });
+    await run("sketch.finish", {});
+    await run("solid.extrude", { distance: 5, name: "Third", operation: "new" });
+    expect((await poll()).scene!.bodies.map((b) => b.name)).toEqual(["Plate", "Pin", "Third"]);
+    await mutate({ op: "undo" });
+    expect((await poll()).scene!.bodies.map((b) => b.name)).toEqual(["Plate", "Pin"]);
+    // The active component is no revision, and decides which sketches and places are drawn.
+    await run("component.create", { name: "Motor" });
+    await poll();
+    const { revision } = runtime.ops;
+    await run("component.activate", { component: "root" });
+    expect(runtime.ops.revision).toBe(revision);
+    expect((await poll()).asked).toBe(1);
+    runtime.handle({ kind: "new" });
+    expect((await poll()).scene!.bodies).toEqual([]);
+    expect(await poll()).toEqual({ scene: null, asked: 0 });
+  });
+
+  it("holds of the design a pick was made in the body it is on alone", async () => {
+    const { snapshot } = served();
+    const scene = scenePayload(sceneOfSnapshot(await snapshot())), [plate, pin] = scene.bodies;
+    const held = holdPick(pickPart(pin!, "face", 0), scene);
+    expect(held.from.bodies).toEqual([pin]);
+    expect(Object.keys(held.from.meshes)).toEqual([pin!.meshId]);
+    expect(held.from.sketches).toEqual([]);
+    expect(holdPick(pickCurve(scene.sketches[0]!, scene.sketches[0]!.curves[0]!.id), scene).from).toMatchObject({ bodies: [], meshes: {}, sketches: [scene.sketches[0]] });
+    expect(plate!.meshId).not.toBe(pin!.meshId);
+  });
+
   it("design_scene's key moves when the design changes", async () => {
     const { call, ctx } = served();
     const a = (await call(SCENE_TOOL, {})).structured as SceneAnswer;
@@ -272,11 +306,7 @@ describe("the live 3D view's tools", () => {
 
   it("looks up what is lit once for each state of the design, not on every poll", async () => {
     const { ctx } = served();
-    const scene = async () => {
-      const r = await ctx.request({ kind: "snapshot" });
-      if (r.kind !== "snapshot") throw new Error(r.kind);
-      return sceneOfSnapshot(r.snapshot);
-    };
+    const scene = async () => sceneOfSnapshot(await snapshotOf(ctx));
     const s = await scene(), body = s.snapshot!.bodies[0]!.name;
     let reads = 0;
     const marks = { get refs() { return (reads++, [body]); }, note: "here" };
@@ -501,11 +531,7 @@ describe("a design opened in place of another", () => {
 describe("which design a scene is of", () => {
   it("is the same through changes and undos, and another after New Design and Open, in another runtime and in a replay of a file", async () => {
     const runtime = new CadRuntime(kernel, solver), ctx = toolContext(runtime);
-    const now = async () => {
-      const r = await ctx.request({ kind: "snapshot" });
-      if (r.kind !== "snapshot") throw new Error(r.kind);
-      return scenePayload(sceneOfSnapshot(r.snapshot)).design;
-    };
+    const now = async () => scenePayload(sceneOfSnapshot(await snapshotOf(ctx))).design;
     const change = async (f: () => Promise<{ ok: boolean }>) => {
       await ctx.state(); // the revision the change is decided on
       expect((await f()).ok).toBe(true);
@@ -1008,13 +1034,15 @@ describe("view.highlight without a tab", () => {
     const plate = snap.bodies.find((b) => b.name === "Plate")!;
     const k = plate.faces.findIndex((f) => f.ref?.role);
     const face = plate.faces[k]!.ref!;
-    const lit = await call("view", { id: "view.highlight", params: { refs: [{ face: { step: face.step, role: face.role } }, "Pin", { step: "nope", role: "x" }], note: "these two" } });
+    const refs = [{ face: { step: face.step, role: face.role } }, "Pin", { step: "nope", role: "x" }];
+    const lit = await call("view", { id: "view.highlight", params: { refs, note: "these two" } });
     expect(lit.isError).toBeUndefined();
     expect(lit.structured).toMatchObject({ lit: 2, missing: [{ step: "nope", role: "x" }] });
     expect(lit.text).toContain("live 3D view");
     const a = (await call(SCENE_TOOL, {})).structured as SceneAnswer;
     // Held with the body it is on, so it stays on the face when the design changes (view/refs.ts heldRefs).
-    expect(a.marks).toEqual({ refs: [{ face: { step: face.step, maker: plate.maker, role: face.role } }, { body: "Pin", maker: snap.bodies.find((b) => b.name === "Pin")!.maker }], note: "these two", found: [{ kind: "face", body: "Plate", index: k }, { kind: "body", body: "Pin" }] });
+    expect(lightRefs(refs, sceneOfSnapshot(snap)).kept).toEqual([{ face: { step: face.step, maker: plate.maker, role: face.role } }, { body: "Pin", maker: snap.bodies.find((b) => b.name === "Pin")!.maker }]);
+    expect(a.marks).toEqual({ note: "these two", found: [{ kind: "face", body: "Plate", index: k }, { kind: "body", body: "Pin" }] });
     // The marks come with every answer, the unchanged ones too, so a highlight shows at the next poll.
     expect(((await call(SCENE_TOOL, { since: a.key })).structured as SceneAnswer).marks?.found).toHaveLength(2);
     expect(code(await call("view", { id: "view.highlight", params: { refs: ["Nothing"] } }))).toBe("UnresolvedReference");

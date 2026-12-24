@@ -10,7 +10,7 @@ import { userGesture, view } from "../viewport/view.js";
 import { useCompute } from "../compute.js";
 import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "../../view/cameras.js";
 import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays } from "../../view/answers.js";
-import { resolveRef } from "../../view/refs.js";
+import { marksIn, resolveRef } from "../../view/refs.js";
 import { screenFor } from "../../view/project.js";
 import { setAgentMarks, useAgentMarks } from "./marks.js";
 import { storeAt, WAIT_MS, watchChange } from "./userView.js";
@@ -113,7 +113,7 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       const s = useStore.getState();
       if (s.replay && !refs.some((r) => resolveRef(r, s).length)) throw new ViewRefused("Busy", "the app plays a replay, and none of the refs names anything in the step it shows", "call again when the replay has ended");
       const { kept, lit, missing } = lightRefs(refs, s);
-      setAgentMarks({ refs: kept, note, ...(s.snapshot?.design !== undefined ? { design: s.snapshot.design } : {}), ...(s.snapshot?.built ? { built: s.snapshot.built } : {}) });
+      setAgentMarks(marksIn(s, kept, note));
       return { lit, missing, ...(s.replay ? { replaying: true as const } : {}) };
     },
 

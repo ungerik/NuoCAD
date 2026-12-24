@@ -15,14 +15,11 @@ export interface HostContext {
   styles?: { variables?: Record<string, string | undefined>; css?: { fonts?: string } };
   displayMode?: DisplayMode;
   availableDisplayModes?: DisplayMode[];
-  containerDimensions?: { height?: number; maxHeight?: number; width?: number; maxWidth?: number };
-  platform?: "web" | "desktop" | "mobile";
   [k: string]: unknown;
 }
 
 /** What the host can do for the view (McpUiHostCapabilities), the parts the view reads. */
 export interface HostCapabilities {
-  serverTools?: object;
   updateModelContext?: { text?: object; structuredContent?: object };
   [k: string]: unknown;
 }
@@ -33,7 +30,7 @@ export interface CallToolResult {
   isError?: boolean;
 }
 
-export const PROTOCOL_VERSION = "2026-01-26";
+const PROTOCOL_VERSION = "2026-01-26";
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
 
@@ -41,10 +38,10 @@ type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; time
 export class HostRefused extends Error {}
 
 export interface HostHandlers {
-  onToolInput?(args: Record<string, unknown>): void;
-  onToolResult?(r: CallToolResult): void;
-  onContext?(ctx: HostContext): void;
-  onTeardown?(): void;
+  onToolInput(args: Record<string, unknown>): void;
+  onToolResult(r: CallToolResult): void;
+  onContext(ctx: HostContext): void;
+  onTeardown(): void;
 }
 
 /** The host link: requests with replies, notifications both ways. Only messages from the parent window count. */
@@ -55,18 +52,14 @@ export class Host {
   capabilities: HostCapabilities = {};
   connected = false;
 
-  constructor(
-    private readonly handlers: HostHandlers,
-    private readonly target: Window = window.parent,
-  ) {
+  constructor(private readonly handlers: HostHandlers) {
     window.addEventListener("message", (e) => {
-      if (e.source !== this.target) return;
-      this.receive(e.data);
+      if (e.source === window.parent) this.receive(e.data);
     });
   }
 
   private post(msg: Record<string, unknown>): void {
-    this.target.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+    window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
   }
 
   request<T = unknown>(method: string, params: unknown, timeoutMs = 30_000): Promise<T> {
@@ -101,17 +94,17 @@ export class Host {
     const params = (m.params ?? {}) as Record<string, unknown>;
     switch (m.method) {
       case "ui/notifications/tool-input":
-        this.handlers.onToolInput?.((params["arguments"] as Record<string, unknown> | undefined) ?? {});
+        this.handlers.onToolInput((params["arguments"] as Record<string, unknown> | undefined) ?? {});
         break;
       case "ui/notifications/tool-result":
-        this.handlers.onToolResult?.(params as CallToolResult);
+        this.handlers.onToolResult(params as CallToolResult);
         break;
       case "ui/notifications/host-context-changed":
         this.context = { ...this.context, ...(params as HostContext) };
-        this.handlers.onContext?.(this.context);
+        this.handlers.onContext(this.context);
         break;
       case "ui/resource-teardown":
-        this.handlers.onTeardown?.();
+        this.handlers.onTeardown();
         if (m.id !== undefined) this.post({ id: m.id, result: {} });
         break;
       case "ping":
@@ -134,7 +127,7 @@ export class Host {
     this.capabilities = r?.hostCapabilities ?? {};
     this.connected = true;
     this.notify("ui/notifications/initialized");
-    this.handlers.onContext?.(this.context);
+    this.handlers.onContext(this.context);
   }
 
   callTool(name: string, args: Record<string, unknown>): Promise<CallToolResult> {
@@ -152,7 +145,7 @@ export class Host {
     const r = await this.request<{ mode?: DisplayMode } | undefined>("ui/request-display-mode", { mode });
     if (!r?.mode || r.mode === this.context.displayMode) return;
     this.context = { ...this.context, displayMode: r.mode };
-    this.handlers.onContext?.(this.context);
+    this.handlers.onContext(this.context);
   }
 
   sizeChanged(height: number): void {

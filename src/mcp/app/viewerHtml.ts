@@ -4,6 +4,8 @@
 // it, src/bridge/relay.ts), so the app's bundle does not carry three.js twice.
 /// <reference path="./virtual.d.ts" />
 
+import { errorText } from "../../util/error.js";
+
 let html: Promise<string> | null = null;
 
 /** The viewer's HTML; refused with why when this NuoCAD holds no build of it. */
@@ -20,7 +22,7 @@ async function load(): Promise<string> {
     // no bundler follows it into a package.
     const here = import.meta.url;
     const at = here.lastIndexOf("/src/mcp/app/");
-    if (at < 0) throw new Error(`the 3D viewer is not built into this NuoCAD (${built instanceof Error ? built.message : String(built)})`);
+    if (at < 0) throw new Error(`the 3D viewer is not built into this NuoCAD (${errorText(built)})`);
     const script = `${here.slice(0, at)}/scripts/lib/mcpAppViewer.ts`;
     const m = (await import(/* @vite-ignore */ script)) as { buildViewerHtml: () => Promise<string> };
     return m.buildViewerHtml();

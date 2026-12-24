@@ -4,17 +4,9 @@
 // design when it changes. The viewport draws them (viewport/AgentMarks.tsx); they never touch the selection.
 
 import { create } from "zustand";
-import type { Built } from "../../view/names.js";
+import type { Marks } from "../../view/refs.js";
 
-export interface AgentMarks {
-  readonly refs: readonly unknown[];
-  readonly note: string | null;
-  /** The design they were lit in (Snapshot.design), where alone they show (view/refs.ts litHere). */
-  readonly design?: string;
-  /** What the steps had built then (Snapshot.built), so the refs keep their meaning when an earlier step is edited
-   *  (view/refs.ts resolveRef). */
-  readonly built?: Built;
-}
+export type AgentMarks = Marks;
 
 export const useAgentMarks = create<{ readonly marks: AgentMarks | null }>(() => ({ marks: null }));
 

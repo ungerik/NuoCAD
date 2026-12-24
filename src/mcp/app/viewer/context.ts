@@ -1,7 +1,7 @@
 // What the client passes to the model with the user's next message: the picks as text, as the app's selection block has
 // them (src/mcp/view.ts selectionBlock), and as values.
 
-import { commandRef, type Picked } from "../scene.js";
+import { commandRef, refText, type Picked } from "../scene.js";
 
 /** How many picks the model is sent, a line each: a face cut into a grid of pieces may be thousands. */
 export const MAX_LISTED = 200;
@@ -21,8 +21,6 @@ function item(p: Picked): Record<string, unknown> {
   return { kind: p.kind, body: p.body, index: p.index, label: p.label, ref, ...at, ...(ref ? {} : { note: UNNAMED }) };
 }
 
-const refText = (r: { step: string; role?: string; index?: number } | null) => (r ? ` {step: ${r.step}${r.role !== undefined ? `, role: ${r.role}` : ""}${r.index !== undefined ? `, index: ${r.index}` : ""}}` : ` (${UNNAMED})`);
-
 const HEADS: Readonly<Record<Picked["kind"], string>> = { body: "Bodies", face: "Faces", edge: "Edges", vertex: "Corners", sketch_curve: "Sketch curves" };
 
 /** `picks` for the model: the first MAX_LISTED of them, with how many there are. */
@@ -33,7 +31,11 @@ export function contextOf(picks: readonly Picked[]): { readonly text: string; re
     const of = listed.filter((p) => p.kind === kind);
     if (!of.length) continue;
     lines.push(`${HEADS[kind]}:`);
-    for (const p of of) lines.push(`- ${p.label}${p.kind === "sketch_curve" ? ` {sketch: ${p.sketch}, curve: ${p.id}}` : p.kind === "body" ? "" : refText(commandRef(p))}${p.path ? ` path: ${JSON.stringify(p.path)}` : ""}`);
+    for (const p of of) {
+      const ref = p.kind === "face" || p.kind === "edge" || p.kind === "vertex" ? commandRef(p) : null;
+      const named = p.kind === "body" ? "" : p.kind === "sketch_curve" ? ` {sketch: ${p.sketch}, curve: ${p.id}}` : ref ? ` ${refText(ref)}` : ` (${UNNAMED})`;
+      lines.push(`- ${p.label}${named}${p.path ? ` path: ${JSON.stringify(p.path)}` : ""}`);
+    }
   }
   if (picks.length > listed.length) lines.push(`(and ${picks.length - listed.length} more the user picked, not listed)`);
   return { text: lines.join("\n"), selection: { count: picks.length, items: listed.map(item) } };

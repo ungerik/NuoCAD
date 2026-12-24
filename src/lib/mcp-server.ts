@@ -8,4 +8,4 @@ export { findLinkFile, linkHandlers, withLinkStates, type LinkEntry, type LinkFi
 // A view endpoint over a runtime with no tab, its pictures drawn in software (docs/plans/2026-12-18-agent-views.md V4).
 export { headlessViewEndpoint, type HeadlessViewOptions } from "../view/headless.js";
 // The live 3D view's MCP App resource (V11): its HTML with three.js inlined, for a server that serves show_design.
-export { viewerResource, VIEWER_RESOURCE_META } from "../mcp/app/resource.js";
+export { viewerResource } from "../mcp/app/resource.js";

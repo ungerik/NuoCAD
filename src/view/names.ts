@@ -371,9 +371,6 @@ export function namesBefore(now: Topology, maker: string, before: readonly { rea
   return Object.keys(was).length ? was : undefined;
 }
 
-/** A body as a view shows it (BodyView, SceneBody): its name, the step that changed it last and the one that made it. */
-export type LiveBody = BodyStep & { readonly name: string };
-
 const keyOf = (b: BodyStep): string => `${b.step} ${b.maker}`;
 const partsOf = (built: Built, step: string): readonly BuiltBody[] => (Object.hasOwn(built, step) ? built[step]! : []);
 const partOf = (built: Built, b: BodyStep): BuiltBody | undefined => partsOf(built, b.step).find((p) => p.maker === b.maker);
@@ -413,6 +410,20 @@ const isPart = (then: Before | undefined): then is { readonly part: readonly str
 /** The names that BuiltBody.was gives as one name's. */
 const thenOf = (then: Before): readonly string[] => (then === null ? [] : typeof then === "string" ? [then] : isPart(then) ? then.part : then);
 
+/** By what BuiltBody.was gives, each name an entity had before the step (or `on` a body it had it on) with those it has
+ *  since: kept, as a body of some hundred cut edges is asked for every one of them. */
+const namesSince = new WeakMap<NonNullable<BuiltBody["was"]>, ReadonlyMap<string, readonly string[]>>();
+/** The names that have `then` as what they were, by `was`. */
+function namesOf(was: NonNullable<BuiltBody["was"]>, then: string): readonly string[] {
+  let since = namesSince.get(was);
+  if (!since) {
+    const of = new Map<string, string[]>();
+    for (const [name, before] of Object.entries(was)) for (const t of thenOf(before)) void (of.get(t)?.push(name) ?? of.set(t, [name]));
+    namesSince.set(was, (since = of));
+  }
+  return since.get(then) ?? [];
+}
+
 /** The full names that `names` have after `steps`: every piece of what one of them cut apart. Null when a step is unsure. */
 function after(names: ReadonlySet<string>, steps: readonly Taken[]): ReadonlySet<string> | null {
   let now = names;
@@ -420,20 +431,31 @@ function after(names: ReadonlySet<string>, steps: readonly Taken[]): ReadonlySet
     const { was, unsure } = part;
     if (unsure) return null;
     if (!was) continue;
-    const had = (then: string) => {
-      const on = ON_BODY.exec(then);
-      return on ? on[1] === of && now.has(on[2]!) : now.has(then);
-    };
-    const next = new Set([...now].filter((n) => !Object.hasOwn(was, n)));
-    for (const [name, then] of Object.entries(was)) if (thenOf(then).some(had)) next.add(name);
+    const next = new Set<string>();
+    for (const n of now) {
+      if (!Object.hasOwn(was, n)) next.add(n);
+      for (const then of [n, onBody(of, n)]) for (const name of namesOf(was, then)) next.add(name);
+    }
     now = next;
   }
   return now;
 }
 
+/** nameNow's answers, by the reference object: a view gives each entity one of its own, and every reference looked up asks
+ *  for all of them. */
+const namesNow = new WeakMap<Built, WeakMap<Ref, string | null>>();
+
 /** The full name `now`, a reference the view gives an entity of `body`, has on the body as it stands. The view may name an
  *  edge or a corner by an earlier step, under the role it has now (runtime.ts edgeRefs). */
-function nameNow(now: Ref, kind: EntityKind, body: LiveBody, built: Built): string | null {
+function nameNow(now: Ref, kind: EntityKind, body: BodyStep, built: Built): string | null {
+  let known = namesNow.get(built);
+  if (!known) namesNow.set(built, (known = new WeakMap()));
+  let name = known.get(now);
+  if (name === undefined) known.set(now, (name = findNameNow(now, kind, body, built)));
+  return name;
+}
+
+function findNameNow(now: Ref, kind: EntityKind, body: BodyStep, built: Built): string | null {
   const nameOn = (maker: string) => {
     const name = now.role === undefined ? null : fullName(now.role, maker, (id) => Object.hasOwn(built, id));
     return name !== null && kind === "vertex" ? cornerName(name) : name;
@@ -452,14 +474,14 @@ function nameNow(now: Ref, kind: EntityKind, body: LiveBody, built: Built): stri
 }
 
 /** The reference `now` that the view gives an entity of `body`, by the body and its full name there. Null when no name says. */
-export function fullRef(now: Ref, kind: EntityKind, body: LiveBody, built: Built): (BodyStep & { readonly role: string }) | null {
+export function fullRef(now: Ref, kind: EntityKind, body: BodyStep, built: Built): (BodyStep & { readonly role: string }) | null {
   const name = nameNow(now, kind, body, built);
   return name === null ? null : { step: body.step, maker: body.maker, role: name.replace(CORNER, "") };
 }
 
 /** Finds an entity on the bodies as they stand: whether `now`, the reference the view gives an entity of `body`, is one it
  *  was followed to. */
-export type Followed = (body: LiveBody, now: Ref, kind: EntityKind) => boolean;
+export type Followed = (body: BodyStep, now: Ref, kind: EntityKind) => boolean;
 
 /** Whether the body `b` may have had something of the name `name`: it, or a body it was built from, had names with the
  *  steps that are in front of each of its parts. */
@@ -495,7 +517,7 @@ function backFrom({ at, name, ...now }: Was, built: Built): readonly Was[] | nul
   return thens.flatMap((then) => {
     const on = ON_BODY.exec(then), before = on ? on[2]! : then;
     // One of several is there whole, unless another name was a piece of it too or the step left it a part.
-    const piece = now.piece || (thens.length === 1 && before !== name) || Object.entries(was).some(([other, of]) => other !== name && thenOf(of).includes(then));
+    const piece = now.piece || (thens.length === 1 && before !== name) || namesOf(was, then).some((other) => other !== name);
     const part = now.part || piece || isPart(was[name]) || (thens.length === 1 && Object.hasOwn(was, name));
     return step.from.filter((f) => (on ? f.maker === on[1] : mayHave(f, before, built))).map((f) => ({ at: f, name: before, piece, part }));
   });
@@ -509,7 +531,7 @@ type Names = Map<string, Set<string>>;
  *  to a neighbour, a copy or another body's. The whole of a piece is it only on the body as `at` left it: a later step may
  *  have cut the piece away, and no name says what is left of which. False when that or anything else leaves a part of it
  *  untold: what is found of the rest may be what it never was. */
-function followOn(was: Was, bodies: readonly LiveBody[], built: Built, found: Names, seen = new Set<string>()): boolean {
+function followOn(was: Was, bodies: readonly BodyStep[], built: Built, found: Names, seen = new Set<string>()): boolean {
   const { at, name, piece, part } = was, k = `${keyOf(at)} ${piece} ${part} ${name}`;
   if (!partOf(built, at)) return false;
   if (seen.has(k)) return true;
@@ -569,7 +591,7 @@ function stands(b: BodyStep, before: Built, built: Built): boolean {
 
 /** Follows the entity `name` that `at` had by the record `before` (followOn). Where a step has other names since, what the
  *  entity was before that step is followed, through the steps as they are now. */
-function followSince(at: BodyStep, name: string, before: Built, bodies: readonly LiveBody[], built: Built): Followed {
+function followSince(at: BodyStep, name: string, before: Built, bodies: readonly BodyStep[], built: Built): Followed {
   const found: Names = new Map();
   const go = (was: Was): boolean => {
     if (stands(was.at, before, built)) return followOn(was, bodies, built, found);
@@ -600,7 +622,7 @@ export const makersAt = (step: string, built: Built): readonly string[] => parts
 /** Follows the entity the reference `ref` named in the record `before` to the `bodies` there are now (followSince). A step
  *  that changed several bodies may have named one on each; `maker` says whose is meant. Null when no name says: a place in
  *  a list, or a step the design does not know. */
-export function followRef(ref: Ref & { readonly maker?: string | undefined }, bodies: readonly LiveBody[], built: Built, before: Built = built): Followed | null {
+export function followRef(ref: Ref & { readonly maker?: string | undefined }, bodies: readonly BodyStep[], built: Built, before: Built = built): Followed | null {
   if (ref.role === undefined) return null;
   const all = partsOf(before, ref.step).filter((p) => ref.maker === undefined || p.maker === ref.maker).flatMap((p) => {
     const name = fullName(ref.role!, p.maker, (id) => Object.hasOwn(before, id));
@@ -613,7 +635,72 @@ export function followRef(ref: Ref & { readonly maker?: string | undefined }, bo
 
 /** Follows an entity of `body`, which a view named `ref` when it stood so, to the `bodies` there are now (followSince).
  *  `before`: what the steps built as that view had it. Null when no name says. */
-export function followFrom(body: LiveBody, ref: Ref, kind: EntityKind, before: Built, bodies: readonly LiveBody[], built: Built): Followed | null {
+export function followFrom(body: BodyStep, ref: Ref, kind: EntityKind, before: Built, bodies: readonly BodyStep[], built: Built): Followed | null {
   const name = nameNow(ref, kind, body, before);
   return name === null ? null : followSince(body, name, before, bodies, built);
+}
+
+/** An entity a reference names: as the viewport selects it (the store's `Sel` of these kinds). */
+export type Found =
+  | { readonly kind: "body"; readonly body: string }
+  | { readonly kind: EntityKind; readonly body: string; readonly index: number }
+  | { readonly kind: "sketch"; readonly step: string }
+  | { readonly kind: "cplane"; readonly step: string };
+
+type Entities = readonly { readonly ref: (Ref & { readonly index?: number | undefined }) | null }[];
+/** A design a reference is looked up in: the app's snapshot (refs.ts), or the scene the chat's view was sent
+ *  (mcp/app/scene.ts), which has only what it draws. `sketches`: their step ids. */
+export interface Named {
+  readonly bodies: readonly (BodyStep & { readonly name: string; readonly placement?: number; readonly faces: Entities; readonly edges: Entities; readonly vertices?: Entities })[];
+  readonly sketches: readonly string[];
+  readonly planes: readonly { readonly id: string; readonly name: string }[];
+  readonly built?: Built | undefined;
+  readonly steps: Parameters<typeof roleGiven>[2];
+}
+
+export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** What `ref` names in `d` (refs.ts resolveRef says what of an older reference, and what `before` and `only` are). */
+export function resolveIn(ref: unknown, d: Named, before?: Built, only?: EntityKind): Found[] {
+  const { bodies, built } = d;
+  /** The construction planes `name` is the step id of, else those called it (each component names its own). */
+  const planesNamed = (name: string): Found[] => {
+    const own = d.planes.filter((p) => p.id === name);
+    return (own.length ? own : d.planes.filter((p) => p.name === name)).map((p) => ({ kind: "cplane", step: p.id }));
+  };
+  if (typeof ref === "string") {
+    if (bodies.some((b) => b.name === ref)) return [{ kind: "body", body: ref }];
+    return d.sketches.includes(ref) ? [{ kind: "sketch", step: ref }] : planesNamed(ref);
+  }
+  if (!isObj(ref)) return [];
+  if (typeof ref["body"] === "string" && typeof ref["maker"] === "string") return bodies.filter((b) => b.maker === ref["maker"] && b.placement === undefined).map((b) => ({ kind: "body", body: b.name }));
+  if (typeof ref["body"] === "string" && Object.keys(ref).length === 1) return resolveIn(ref["body"], d).filter((f) => f.kind === "body");
+  if (typeof ref["sketch"] === "string") return d.sketches.includes(ref["sketch"]) ? [{ kind: "sketch", step: ref["sketch"] }] : [];
+  if (typeof ref["plane"] === "string" && Object.keys(ref).length === 1) return planesNamed(ref["plane"]);
+  for (const kind of ["face", "edge", "vertex"] as const) if (isObj(ref[kind])) return resolveIn(ref[kind], d, before, kind).filter((f) => f.kind === kind);
+  const { step, role, index } = ref;
+  if (typeof step !== "string") return [];
+  // The ref of a construction plane (src/log/document.ts PLANE_ROLE), as the app's selection gives it.
+  if (role === "plane") return d.planes.filter((p) => p.id === step).map((p) => ({ kind: "cplane", step: p.id }));
+  type Body = Named["bodies"][number];
+  type NamedRef = NonNullable<Entities[number]["ref"]>;
+  // A component placed more than once lists its bodies once per place (step A1), each copy naming the same faces and
+  // edges: a reference names them once, from the first place.
+  const scan = (is: (r: NamedRef, b: Body, kind: EntityKind) => boolean): Found[] =>
+    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices ?? []]] as const).flatMap(([kind, list]) => list.flatMap(({ ref: r }, i) => ((only === undefined || kind === only) && r && is(r, b, kind) ? [{ kind, body: b.name, index: i }] : []))));
+  // Of a step that changed several bodies, the one meant (refs.ts heldRefs), by the step that made it.
+  const maker = typeof ref["maker"] === "string" ? ref["maker"] : undefined;
+  const then = before ?? built;
+  const makers = (then ? makersAt(step, then) : []).filter((m) => maker === undefined || m === maker);
+  // Named by the last step of its body, or by the first that made it so: found as it is, by its role or, without one, its
+  // number. Not where the names of that step have come to mean something else, nor on a body it did not change then.
+  const same = !before || !built || refStands(step, before, built);
+  const as = (r: NamedRef, b: Body) => r.step === step && (role !== undefined ? r.role === role : index !== undefined && r.index === index) && (maker === undefined || b.maker === maker) && (!before || !makers.length || makers.includes(b.maker));
+  const exact = same ? scan(as) : [];
+  // Of a step that changed several bodies, the reference may be of any: each is looked for.
+  if ((exact.length && makers.length <= 1) || !built || typeof role !== "string") return exact;
+  // A role its step never gave names nothing. (What an undone step gave is not known any more.)
+  if (same && maker === undefined && !roleGiven(step, role, d.steps)) return [];
+  const is = followRef({ step, role, maker }, bodies, built, then);
+  return is ? scan((r, b, kind) => (same && as(r, b)) || is(b, r, kind)) : exact;
 }

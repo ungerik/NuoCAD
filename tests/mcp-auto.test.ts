@@ -21,7 +21,7 @@ import { nuocadTools } from "../src/mcp/tools.js";
 import { uiTools } from "../src/mcp/ui.js";
 import { viewTools } from "../src/mcp/view.js";
 import { loadCadRuntime } from "../src/runtime/load.js";
-import { headlessViewEndpoint } from "../src/view/headless.js";
+import { headlessViewEndpoint, snapshotOf } from "../src/view/headless.js";
 import { agent, bridge, cad, cleanUp, closers, CREDENTIAL, structured, tab, text } from "./bridge-support.js";
 
 afterEach(cleanUp);
@@ -33,11 +33,7 @@ const annotations = new Map<string, ToolAnnotations>([...nuocadTools(), ...viewT
 /** Pictures of the design `context` holds, drawn in software. */
 const viewsOf = (context: ToolContext) =>
   viewTools(
-    headlessViewEndpoint(async () => {
-      const r = await context.request({ kind: "snapshot" });
-      if (r.kind !== "snapshot") throw new Error(r.kind);
-      return r.snapshot;
-    }),
+    headlessViewEndpoint(() => snapshotOf(context)),
   );
 
 /** A tab with the surface the app links: the package tools, views and the ui tool. */

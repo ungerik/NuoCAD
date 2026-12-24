@@ -9,7 +9,7 @@ import { recordCalls } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import tokens from "../src/ui/generated/theme-tokens.json";
 import * as theme from "../src/ui/theme.js";
-import { PALETTE } from "../src/view/palette.js";
+import { PALETTE, PALETTE_LIGHT } from "../src/view/palette.js";
 import { DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
 import { labelAnswer, pickPixels } from "../src/view/answers.js";
 import { turned } from "../src/view/cameras.js";
@@ -20,7 +20,7 @@ import { sceneBounds, sceneOfSnapshot, type ViewScene } from "../src/view/scene.
 import { SCENE_TOOL, SHOW_TOOL, viewTools, type LabelKind } from "../src/mcp/view.js";
 import { toolContext } from "../src/mcp/context.js";
 import { callTool, type ToolResult } from "../src/mcp/tool.js";
-import { headlessViewEndpoint, type HeadlessViewOptions } from "../src/view/headless.js";
+import { headlessViewEndpoint, snapshotOf, type HeadlessViewOptions } from "../src/view/headless.js";
 import type { Snapshot } from "../src/runtime/protocol.js";
 import { kernel, solver } from "./support.js";
 
@@ -162,7 +162,11 @@ describe("the colours of a picture without a browser", () => {
   it("are the dark theme's, as the viewport draws them", () => {
     const { THEMES, FIXED } = theme;
     for (const k of ["viewport_top", "body", "body_edge", "sketch", "sketch_fixed", "grid", "grid_major"] as const) expect(PALETTE[k], k).toBe(THEMES.dark[k]);
-    for (const k of ["axis_x", "axis_y", "axis_z", "origin_plane", "origin_plane_edge", "construction_plane"] as const) expect(PALETTE[k], k).toBe(FIXED[k]);
+    for (const k of ["axis_x", "axis_y", "axis_z", "origin_plane", "origin_plane_edge", "construction_plane", "agent", "agent_rim"] as const) expect(PALETTE[k], k).toBe(FIXED[k]);
+  });
+
+  it("are the light theme's for a live 3D view in a light client", () => {
+    for (const [k, color] of Object.entries(PALETTE_LIGHT)) expect(color, k).toBe(theme.THEMES.light[k as keyof typeof PALETTE_LIGHT]);
   });
 });
 
@@ -206,11 +210,7 @@ describe("the view tools without a browser", () => {
     const opened = runtime.handle({ kind: "open", log: recordedLog });
     if (opened.kind !== "opened" || !opened.ok) throw new Error("the design did not open");
     const base = toolContext(runtime);
-    const endpoint = headlessViewEndpoint(async () => {
-      const r = await base.request({ kind: "snapshot" });
-      if (r.kind !== "snapshot") throw new Error(r.kind);
-      return r.snapshot;
-    }, options);
+    const endpoint = headlessViewEndpoint(() => snapshotOf(base), options);
     const tools = viewTools(endpoint);
     const call = (name: string, args: Record<string, unknown>, session = "a") => callTool(tools, name, args, { ...base, session });
     return { call, base };

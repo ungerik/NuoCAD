@@ -6,14 +6,14 @@
 import { describe, expect, it } from "vitest";
 import { followPicks, holdPick, pickPart, picksOf, resolveInScene, type Picked } from "../src/mcp/app/scene.js";
 import { toolContext } from "../src/mcp/context.js";
-import type { OpCall, Snapshot } from "../src/runtime/protocol.js";
+import type { Snapshot } from "../src/runtime/protocol.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { lightRefs } from "../src/view/answers.js";
 import { fullName, namesBefore } from "../src/view/names.js";
 import { resolveRef, type Found } from "../src/view/refs.js";
 import { sceneOfSnapshot } from "../src/view/scene.js";
 import { scenePayload } from "../src/view/scenePayload.js";
-import { kernel, solver } from "./support.js";
+import { driven, kernel, solver } from "./support.js";
 
 type Ref = { step: string; role?: string; index?: number };
 
@@ -22,14 +22,7 @@ async function plate() {
   const runtime = new CadRuntime(kernel, solver);
   runtime.handle({ kind: "new" });
   const ctx = toolContext(runtime);
-  const change = async (f: () => ReturnType<typeof ctx.execute>): Promise<string> => {
-    await ctx.state(); // the revision the change is decided on
-    const r = await f();
-    if (!r.ok) throw new Error(r.error.what);
-    return r.value.feature ?? "";
-  };
-  const run = (id: string, params: Record<string, unknown>) => change(() => ctx.execute(id, params, ctx.meta(id)));
-  const mutate = (call: OpCall) => change(() => ctx.mutate(call, ctx.meta(call.op)));
+  const { run, mutate } = driven(ctx);
   const box = async (p0: number[], p1: number[], extrude: Record<string, unknown>) => {
     await run("sketch.create", { plane: "XY" });
     await run("sketch.rectangle.two_point", { p0, p1 });

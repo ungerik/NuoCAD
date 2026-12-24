@@ -9,19 +9,20 @@
 import { contextOf } from "./context.js";
 import { Host, HostRefused, type CallToolResult, type DisplayMode, type HostContext } from "./host.js";
 import { Pace } from "./pace.js";
-import { View3D, VIEWS } from "./view3d.js";
-import { followPicks, holdPick, picksOf, resolveInScene, togglePick, type HeldPick, type Picked, type SceneAnswer, type ScenePayload } from "../scene.js";
+import { SELECTED, View3D, VIEWS } from "./view3d.js";
+import { followPicks, holdPick, picksOf, resolveInScene, SCENE_TOOL, togglePick, type HeldPick, type Picked, type SceneAnswer, type ScenePayload } from "../scene.js";
+import { errorText } from "../../../util/error.js";
+import { PALETTE } from "../../../view/palette.js";
 
 declare const __NUOCAD_VERSION__: string;
 const VERSION = typeof __NUOCAD_VERSION__ === "string" ? __NUOCAD_VERSION__ : "dev";
-const SCENE_TOOL = "design_scene";
 const INLINE_HEIGHT = 460;
 const MODES: DisplayMode[] = ["inline", "fullscreen", "pip"];
 
 const CSS = /*css*/ `
 :root { color-scheme: dark; --bg: var(--color-background-secondary, #23272f); --panel: var(--color-background-primary, #1b1e24);
   --fg: var(--color-text-primary, #e8eaee); --muted: var(--color-text-secondary, #9aa1ad); --border: var(--color-border-primary, #3a404b);
-  --accent: var(--color-ring-primary, #3d8bff); --radius: var(--border-radius-md, 8px); --font: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+  --accent: var(--color-ring-primary, ${SELECTED}); --radius: var(--border-radius-md, 8px); --font: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
   --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
 :root[data-theme="light"] { color-scheme: light; --bg: var(--color-background-secondary, #f3f4f6); --panel: var(--color-background-primary, #ffffff);
   --fg: var(--color-text-primary, #1d2026); --muted: var(--color-text-secondary, #5d6470); --border: var(--color-border-primary, #d5d9e0); }
@@ -47,11 +48,11 @@ button.on { border-color: var(--accent); color: var(--accent); }
 #live.off::before { background: #c0763e; }
 #unsaved { display: none; color: var(--fg); background: var(--panel); border: 1px solid #c0763e; border-radius: 6px; padding: 1px 7px; cursor: help; }
 #unsaved.on { display: inline; }
-#sel { display: none; background: var(--panel); border: 1px solid #3d8bff; color: var(--fg); border-radius: 6px; padding: 2px 4px 2px 8px; max-width: 60%; }
+#sel { display: none; background: var(--panel); border: 1px solid ${SELECTED}; color: var(--fg); border-radius: 6px; padding: 2px 4px 2px 8px; max-width: 60%; }
 #sel.on { display: inline-flex; gap: 6px; align-items: center; }
 #sel span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sel button { padding: 0 6px; }
-#note { position: absolute; display: none; background: #b84cf0; color: #fff; padding: 4px 8px; border-radius: 6px; max-width: 260px; pointer-events: none;
+#note { position: absolute; display: none; background: ${PALETTE.agent}; color: #fff; padding: 4px 8px; border-radius: 6px; max-width: 260px; pointer-events: none;
   box-shadow: 0 2px 8px rgba(0,0,0,.35); font-weight: 500; transform: translate(14px, -50%); }
 #msg { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 24px; color: var(--muted); pointer-events: none; }
 #msg.on { display: flex; }
@@ -134,7 +135,7 @@ class ViewerApp {
     try {
       this.view = new View3D(this.canvas);
     } catch (e) {
-      this.message(`This view needs WebGL, which this client's frame does not give (${e instanceof Error ? e.message : String(e)}).`);
+      this.message(`This view needs WebGL, which this client's frame does not give (${errorText(e)}).`);
       return;
     }
     // The list names the standard view shown, or none once the user turned away from it, so any of them can be chosen.
@@ -183,7 +184,7 @@ class ViewerApp {
       .catch((e: unknown) => {
         this.live.classList.add("off");
         this.live.textContent = "No host";
-        this.message(`The client did not answer: ${e instanceof Error ? e.message : String(e)}`);
+        this.message(`The client did not answer: ${errorText(e)}`);
       });
   }
 
@@ -236,7 +237,7 @@ class ViewerApp {
       } catch (e) {
         if (this.stopped) return;
         this.live.classList.add("off");
-        this.live.textContent = `Not live: ${e instanceof Error ? e.message : String(e)}`.slice(0, 120);
+        this.live.textContent = `Not live: ${errorText(e)}`.slice(0, 120);
       }
     }
     this.polling = setTimeout(() => void this.poll(), wait);

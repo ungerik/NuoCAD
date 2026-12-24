@@ -1196,9 +1196,8 @@ export function commandKeys(id: string): readonly string[] | undefined {
  *  topology included: editing what it returns corrupts the memo, so it stays out of the library's API (src/lib/index.ts
  *  does not export it) and a caller that must edit calls getState. */
 export function replaySteps(ops: PilotCadOps): readonly StepResult[] {
-  return replayStepsOf(ops);
+  return replayStateOf(ops).steps;
 }
-let replayStepsOf: (ops: PilotCadOps) => readonly StepResult[];
 
 /** A body as a step left it (bodySteps): the step that made it, its shape and names, what it was built from (the body
  *  before the step and each body the step used up, as the steps before left them; for the faces an Unstitch took out, the
@@ -5724,7 +5723,6 @@ export class PilotCadOps implements CadOps {
   }
 
   static {
-    replayStepsOf = (ops) => ops.state.steps;
     replayStateOf = (ops) => ops.state;
     foldedOf = (ops) => ops.folded;
   }

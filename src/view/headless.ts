@@ -7,6 +7,7 @@
 import { moveRequest, pickRequest, renderRequest, renderResult, VIEW_NAMES, ViewRefused, type HighlightAnswer, type MoveAnswer, type MoveRequest, type PickAnswer, type PickRequest, type RenderAnswer, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../mcp/view.js";
 import type { ToolResult } from "../mcp/tool.js";
 import { encodePng } from "../project/png.js";
+import type { ToolContext } from "../mcp/context.js";
 import type { Snapshot } from "../runtime/protocol.js";
 import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays } from "./answers.js";
 import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "./cameras.js";
@@ -15,7 +16,8 @@ import { DEFAULT_CAMERA } from "./orbit.js";
 import { screenFor } from "./project.js";
 import { renderScene } from "./render.js";
 import { sceneBounds, sceneOfSnapshot, type Bounds, type ViewScene } from "./scene.js";
-import { sceneAnswer, type MarksState } from "./scenePayload.js";
+import { marksIn, type Marks } from "./refs.js";
+import { sceneAnswer } from "./scenePayload.js";
 import type { SceneAnswer } from "../mcp/app/scene.js";
 
 /** The refusal of what needs someone looking at the app. */
@@ -31,7 +33,7 @@ export class HeadlessView {
   private bounds: Bounds | null = null;
   private readonly cameras = new AgentCameras(() => turned(DEFAULT_CAMERA, "home", 960 / 600, this.bounds));
   /** What the agent lit, kept as refs so the marks follow the design as it changes (src/ui/agent/marks.ts). */
-  private marks: MarksState | null = null;
+  private marks: Marks | null = null;
 
   private scene(snapshot: Snapshot): ViewScene {
     const s = sceneOfSnapshot(snapshot);
@@ -94,8 +96,8 @@ export class HeadlessView {
       this.marks = null;
       return { lit: 0, missing: [], shownIn: SHOWN_IN };
     }
-    const { kept, lit, missing } = lightRefs(refs, this.scene(snapshot));
-    this.marks = { refs: kept, note, ...(snapshot.design !== undefined ? { design: snapshot.design } : {}), ...(snapshot.built ? { built: snapshot.built } : {}) };
+    const s = this.scene(snapshot), { kept, lit, missing } = lightRefs(refs, s);
+    this.marks = marksIn(s, kept, note);
     return { lit, missing, shownIn: SHOWN_IN };
   }
 
@@ -108,7 +110,18 @@ export class HeadlessView {
 /** Where a headless highlight shows: no app is open on the design. */
 const SHOWN_IN = "in the live 3D view show_design draws, where the client shows MCP Apps; no NuoCAD app is open on this design";
 
+/** The design `context` holds, every mesh in it. */
+export async function snapshotOf(context: Pick<ToolContext, "request">): Promise<Snapshot> {
+  const r = await context.request({ kind: "snapshot" });
+  if (r.kind !== "snapshot") throw new Error(`the runtime answered ${r.kind} to a snapshot`);
+  return r.snapshot;
+}
+
 export interface HeadlessViewOptions {
+  /** A key that changes with what the design draws (CadRuntime.drawnKey), null when nothing says: while it holds, the live
+   *  3D view's polls ask for no snapshot, which takes tens of milliseconds in a design of some hundred steps. Absent: each
+   *  asks for one. */
+  readonly drawn?: () => string | null;
   /** Whether the design has changes no file holds, for the live 3D view and show_design's reply to say so. Absent: they
    *  say nothing of it. */
   readonly unsaved?: () => boolean;
@@ -118,8 +131,14 @@ export interface HeadlessViewOptions {
 }
 
 /** A view endpoint over the design `design` gives (the runtime's snapshot, every mesh in it). */
-export function headlessViewEndpoint(design: () => Promise<Snapshot>, { unsaved, liveView = true }: HeadlessViewOptions = {}): ViewEndpoint {
+export function headlessViewEndpoint(design: () => Promise<Snapshot>, { drawn, unsaved, liveView = true }: HeadlessViewOptions = {}): ViewEndpoint {
   const view = new HeadlessView();
+  let last: { readonly key: string | null; readonly snapshot: Snapshot } | null = null;
+  const polled = async (): Promise<Snapshot> => {
+    const key = drawn?.() ?? null;
+    if (key === null || last?.key !== key) last = { key, snapshot: await design() };
+    return last.snapshot;
+  };
   return {
     render: async (r) => view.render(await design(), r),
     state: async (session) => view.state(await design(), session),
@@ -130,8 +149,7 @@ export function headlessViewEndpoint(design: () => Promise<Snapshot>, { unsaved,
       if (!liveView) throw noUser("there is no one to light entities for", "take a screenshot with labels to see where they are");
       return view.highlight(await design(), refs, note);
     },
-    ...(liveView ? { scene: async (since: string | null) => view.sceneAnswer(await design(), since, unsaved?.()) } : {}),
-    ...(unsaved ? { unsaved } : {}),
+    ...(liveView ? { scene: async (since: string | null) => view.sceneAnswer(await polled(), since, unsaved?.()) } : {}),
   };
 }
 

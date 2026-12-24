@@ -36,16 +36,15 @@ import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { bodyIn, float32Of, pickBody, pickCurve, pickedKey, pickedOn, pickPart, uint32Of, type SceneBody, type SceneFound, type Picked, type SceneMarks, type ScenePayload, type SceneSketch } from "../scene.js";
+import { PALETTE, PALETTE_LIGHT } from "../../../view/palette.js";
 
 type V3 = readonly [number, number, number];
 
-/** The colours of the app's dark and light themes (ui/theme.ts; FIXED.agent and agent_rim for the marks). */
-export const THEME = {
-  dark: { edge: "#101012", sketch: "#5c96ff", sketchFixed: "#e8eaee", grid: "#3b414c", gridMajor: "#494f5a", plane: "#f9b886", planeEdge: "#d68c54" },
-  light: { edge: "#1d2026", sketch: "#2f6fe0", sketchFixed: "#2a2f38", grid: "#d3d7de", gridMajor: "#b9bec8", plane: "#f9b886", planeEdge: "#c0763e" },
-} as const;
-export const AGENT = "#b84cf0";
-export const AGENT_RIM = "#ffffff";
+/** The app's colours by its client's theme. */
+const THEME = { dark: PALETTE, light: { ...PALETTE, ...PALETTE_LIGHT } } as const;
+/** Those of the planes (PALETTE.construction_plane, origin_plane_edge) without their opacity, which three.js takes apart. */
+const PLANE = "#f9b886";
+const PLANE_EDGE = "#d68c54";
 export const SELECTED = "#3d8bff";
 
 interface DrawnBody {
@@ -62,7 +61,6 @@ interface DrawnBody {
 
 const STANDARD: Record<string, V3> = {
   iso: [1, -1, 1],
-  home: [1, -1, 1],
   front: [0, -1, 0],
   back: [0, 1, 0],
   left: [-1, 0, 0],
@@ -98,7 +96,7 @@ export class View3D {
   /** Whether what is on the canvas is out of date (render). */
   private stale = true;
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: false });
     this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio ?? 1, 2));
     this.camera = new OrthographicCamera(-1, 1, 1, -1, -1e6, 1e6);
@@ -171,12 +169,16 @@ export class View3D {
       const materials: Material[] = [bodyMaterial(b.color, b.opacity)];
       const looks = new Map<number, number>();
       for (const [k, color, opacity] of b.faceLooks ?? []) looks.set(k, materials.push(bodyMaterial(color, opacity)) - 1);
-      m.faces.forEach(([start, count], k) => g.addGroup(start, count, looks.get(k) ?? 0));
+      // Faces side by side with one look are one group: each group is a draw of its own, on every frame.
+      m.faces.forEach(([start, count], k) => {
+        const look = looks.get(k) ?? 0, last = g.groups.at(-1);
+        if (last && last.materialIndex === look && last.start + last.count === start) last.count += count;
+        else g.addGroup(start, count, look);
+      });
       const mesh = new Mesh(g, materials);
-      mesh.userData["body"] = b.name;
       const eg = new BufferGeometry();
       eg.setAttribute("position", new BufferAttribute(lines, 3));
-      const edges = new LineSegments(eg, new LineBasicMaterial({ color: t.edge }));
+      const edges = new LineSegments(eg, new LineBasicMaterial({ color: t.body_edge }));
       const visible = switched.get(placeKey(b)) ?? !b.hidden;
       mesh.visible = edges.visible = visible;
       this.model.add(mesh, edges);
@@ -184,13 +186,12 @@ export class View3D {
     }
     for (const k of data.sketches) {
       for (const c of k.curves) {
-        const pos: number[] = [];
-        for (let i = 0; i + 1 < c.points.length; i++) pos.push(...c.points[i]!, ...c.points[i + 1]!);
+        const pos = segmentsOf(c.points);
         if (!pos.length) continue;
         const g = new BufferGeometry();
         g.setAttribute("position", new Float32BufferAttribute(pos, 3));
         // The open sketch is drawn over the model, a finished one behind what covers it (scene.tsx Sketch).
-        const look = { color: k.open ? t.sketch : t.sketchFixed, depthTest: !k.open, transparent: k.open };
+        const look = { color: k.open ? t.sketch : t.sketch_fixed, depthTest: !k.open, transparent: k.open };
         const line = new LineSegments(g, c.construction ? new LineDashedMaterial({ ...look, dashSize: 2, gapSize: 1.5 }) : new LineBasicMaterial(look));
         if (c.construction) line.computeLineDistances();
         line.renderOrder = k.open ? 7 : 2;
@@ -203,10 +204,10 @@ export class View3D {
       const g = new BufferGeometry();
       g.setAttribute("position", new Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3));
       g.computeVertexNormals();
-      const fill = new Mesh(g, new MeshStandardMaterial({ color: t.plane, transparent: true, opacity: 0.28, side: DoubleSide, depthWrite: false }));
+      const fill = new Mesh(g, new MeshStandardMaterial({ color: PLANE, transparent: true, opacity: 0.28, side: DoubleSide, depthWrite: false }));
       const og = new BufferGeometry();
-      og.setAttribute("position", new Float32BufferAttribute([...a, ...b, ...b, ...c, ...c, ...d, ...d, ...a], 3));
-      this.overlays.add(fill, new LineSegments(og, new LineBasicMaterial({ color: t.planeEdge })));
+      og.setAttribute("position", new Float32BufferAttribute(segmentsOf([a, b, c, d, a]), 3));
+      this.overlays.add(fill, new LineSegments(og, new LineBasicMaterial({ color: PLANE_EDGE })));
     }
     this.overlays.add(this.grid(data), this.axes(data));
     this.clear(this.marksGroup);
@@ -323,18 +324,16 @@ export class View3D {
     return (mark ? (first ? [first] : []) : this.bodies.filter((x) => pickedOn(f, x.body))).filter((x) => x.mesh.visible);
   }
 
-  /** The sketch a mark or a pick names, one a feature used up too: the agent lights those as well, as in the app. */
-  private sketch(step: string): SceneSketch | undefined {
-    return this.data?.sketches.find((x) => x.step === step) ?? this.data?.usedSketches.find((x) => x.step === step);
+  /** The curves a mark or a pick names, of a sketch a feature used up too: the agent lights those as well, as in the app. */
+  private curvesOf(f: Extract<SceneFound | Picked, { readonly kind: "sketch" | "sketch_curve" }>): SceneSketch["curves"] {
+    const step = f.kind === "sketch" ? f.step : f.sketch, is = (k: SceneSketch) => k.step === step;
+    const k = this.data?.sketches.find(is) ?? this.data?.usedSketches.find(is);
+    return (k?.curves ?? []).filter((c) => f.kind === "sketch" || c.id === f.id);
   }
 
   /** The points of what a mark or a pick names, in the world (refs.ts pointsOf); of a body's part, in the place `at`. */
   pointsOf(f: SceneFound | Picked, at?: DrawnBody): V3[] {
-    if (f.kind === "sketch" || f.kind === "sketch_curve") {
-      const k = this.sketch(f.kind === "sketch" ? f.step : f.sketch);
-      if (!k) return [];
-      return (f.kind === "sketch" ? k.curves : k.curves.filter((c) => c.id === f.id)).flatMap((c) => c.points);
-    }
+    if (f.kind === "sketch" || f.kind === "sketch_curve") return this.curvesOf(f).flatMap((c) => c.points);
     if (f.kind === "cplane") return [...(this.data?.planes.find((p) => p.id === f.step)?.quad ?? [])];
     const d = at ?? this.firstPlace(f.body);
     if (!d) return [];
@@ -368,7 +367,7 @@ export class View3D {
     this.clear(this.marksGroup);
     this.noteAt = null;
     if (!marks?.found.length) return;
-    this.drawLit(this.marksGroup, marks.found, AGENT, true);
+    this.drawLit(marks.found, true);
     const first = marks.found.find((f) => !("body" in f) || this.litOn(f, true).length), pts = first ? this.pointsOf(first) : [];
     if (marks.note && pts.length) this.noteAt = new Vector3(...[0, 1, 2].map((i) => pts.reduce((n, p) => n + p[i]!, 0) / pts.length) as [number, number, number]);
   }
@@ -381,7 +380,7 @@ export class View3D {
     this.selectionKey = key;
     this.stale = true;
     this.clear(this.selectionGroup);
-    this.drawLit(this.selectionGroup, picks, SELECTED, false);
+    this.drawLit(picks, false);
   }
 
   /** Where the note goes on the canvas (CSS pixels), or null when there is none or it is behind the camera. */
@@ -389,19 +388,25 @@ export class View3D {
     if (!this.noteAt) return null;
     const p = this.noteAt.clone().project(this.camera);
     if (p.z < -1 || p.z > 1) return null;
+    return this.toPixel(p);
+  }
+
+  /** Where on the canvas (CSS pixels) the point `p` is, projected by the camera. */
+  private toPixel(p: Vector3): { x: number; y: number } {
     return { x: ((p.x + 1) / 2) * this.width, y: ((1 - p.y) / 2) * this.height };
   }
 
   /** Draws `lit`: the agent's marks (`rim`) or the picks. The faces of one body are one mesh, as each has the vertices of
    *  the whole body, and a pick on a face that slots cut apart is some hundred pieces. */
-  private drawLit(into: Group, lit: readonly (SceneFound | Picked)[], color: string, rim: boolean): void {
+  private drawLit(lit: readonly (SceneFound | Picked)[], mark: boolean): void {
+    const into = mark ? this.marksGroup : this.selectionGroup, color = mark ? PALETTE.agent : SELECTED;
     const faces = new Map<DrawnBody, Set<number>>();
     for (const f of lit) {
       if (f.kind !== "face" && f.kind !== "body") {
-        this.drawEntity(into, f, color, rim);
+        this.drawEntity(into, f, color, mark);
         continue;
       }
-      for (const d of this.litOn(f, rim)) {
+      for (const d of this.litOn(f, mark)) {
         let of = faces.get(d);
         if (!of) faces.set(d, (of = new Set()));
         for (const k of f.kind === "face" ? [f.index] : d.faceRanges.keys()) of.add(k);
@@ -412,23 +417,17 @@ export class View3D {
 
   private drawEntity(into: Group, f: Exclude<SceneFound | Picked, { readonly kind: "face" | "body" }>, color: string, rim: boolean): void {
     const line = (pos: number[]) => {
-      if (rim) into.add(this.fatLine(pos, AGENT_RIM, 6, 8));
+      if (rim) into.add(this.fatLine(pos, PALETTE.agent_rim, 6, 8));
       into.add(this.fatLine(pos, color, rim ? 3 : 4, 9));
     };
     if (f.kind === "sketch" || f.kind === "sketch_curve") {
-      const step = f.kind === "sketch" ? f.step : f.sketch;
-      const only = f.kind === "sketch_curve" ? f.id : null;
-      const pos: number[] = [];
-      for (const c of this.sketch(step)?.curves ?? []) {
-        if (only !== null && c.id !== only) continue;
-        for (let i = 0; i + 1 < c.points.length; i++) pos.push(...c.points[i]!, ...c.points[i + 1]!);
-      }
+      const pos = this.curvesOf(f).flatMap((c) => segmentsOf(c.points));
       if (pos.length) line(pos);
       return;
     }
     if (f.kind === "cplane") {
       const q = this.pointsOf(f);
-      if (q.length === 4) line([q[0]!, q[1]!, q[1]!, q[2]!, q[2]!, q[3]!, q[3]!, q[0]!].flat());
+      if (q.length) line(segmentsOf([...q, q[0]!]));
       return;
     }
     const places = this.litOn(f, rim);
@@ -442,7 +441,7 @@ export class View3D {
     const g = new BufferGeometry();
     g.setAttribute("position", new Float32BufferAttribute(pts.flat(), 3));
     if (rim) {
-      const halo = new Points(g, new PointsMaterial({ color: AGENT_RIM, size: 15, sizeAttenuation: false, depthTest: false }));
+      const halo = new Points(g, new PointsMaterial({ color: PALETTE.agent_rim, size: 15, sizeAttenuation: false, depthTest: false }));
       halo.renderOrder = 10;
       into.add(halo);
     }
@@ -484,7 +483,7 @@ export class View3D {
     const step = 10 ** Math.floor(Math.log10(span / 4));
     const size = Math.ceil((span * 2) / step) * step;
     const t = THEME[this.theme];
-    const grid = new GridHelper(size, Math.round(size / step), new Color(t.gridMajor), new Color(t.grid));
+    const grid = new GridHelper(size, Math.round(size / step), new Color(t.grid_major), new Color(t.grid));
     grid.rotation.x = Math.PI / 2;
     if (b) grid.position.set(Math.round((b.min[0] + b.max[0]) / 2 / step) * step, Math.round((b.min[1] + b.max[1]) / 2 / step) * step, Math.min(0, b.min[2]));
     (grid.material as Material).depthWrite = false;
@@ -496,7 +495,7 @@ export class View3D {
     const b = data.bounds;
     const l = b ? Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) * 0.15 : 15;
     const g = new Group();
-    for (const [dir, color] of [[[l, 0, 0], "#dc3c3c"], [[0, l, 0], "#3caa3c"], [[0, 0, l], "#3c64e6"]] as const) {
+    for (const [dir, color] of [[[l, 0, 0], PALETTE.axis_x], [[0, l, 0], PALETTE.axis_y], [[0, 0, l], PALETTE.axis_z]] as const) {
       const lg = new BufferGeometry();
       lg.setAttribute("position", new Float32BufferAttribute([0, 0, 0, ...dir], 3));
       g.add(new LineSegments(lg, new LineBasicMaterial({ color })));
@@ -517,8 +516,7 @@ export class View3D {
     const meshes = visible.map((d) => d.mesh);
     const hit = ray.intersectObjects(meshes, false)[0];
     const screen = (p: V3): OnScreen => {
-      const v = new Vector3(...p).project(this.camera);
-      return { x: ((v.x + 1) / 2) * this.width, y: ((1 - v.y) / 2) * this.height, depth: new Vector3(...p).sub(ray.ray.origin).dot(ray.ray.direction), at: p };
+      return { ...this.toPixel(new Vector3(...p).project(this.camera)), depth: new Vector3(...p).sub(ray.ray.origin).dot(ray.ray.direction), at: p };
     };
     // What lies far behind the face at the click is left out at once: a little of the model's size is far, since the click
     // is a few pixels beside what it means, where a face that leans away may be nearer.
@@ -609,13 +607,16 @@ export class View3D {
   }
 }
 
+/** The segments of a polyline, as LineSegments takes them. */
+const segmentsOf = (points: readonly V3[]): number[] => points.slice(1).flatMap((p, i) => [...points[i]!, ...p]);
+
 /** A body in one place: the step that made it, which a rename leaves alone, and the path to where it stands. Not the
  *  number of the place, which another copy may take. */
 const placeKey = (b: SceneBody): string => JSON.stringify([b.maker, b.path]);
 
 function bodyMaterial(color: string, opacity: number): MeshStandardMaterial {
   const see = opacity < 1;
-  return new MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.06, transparent: see, opacity: see ? Math.max(0.08, opacity) : 1, depthWrite: !see, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  return new MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.06, transparent: see, opacity, depthWrite: !see, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 }
 
 /** A point on the canvas (CSS pixels), its depth along the sight line, and where it is in the world. */

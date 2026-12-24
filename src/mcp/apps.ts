@@ -21,7 +21,7 @@ export interface ToolUiMeta {
 
 /** The `_meta` of a tool with a UI, or of a tool only its UI calls. */
 export function uiMeta(ui: ToolUiMeta): { readonly ui: ToolUiMeta } {
-  return { ui: { ...ui, ...(ui.visibility ? { visibility: [...ui.visibility] } : {}) } };
+  return { ui };
 }
 
 /** Whether a tool's `_meta` keeps it from the model: its visibility names the app and not the model. */

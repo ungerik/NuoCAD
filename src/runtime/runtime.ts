@@ -133,6 +133,12 @@ export class CadRuntime {
     return { revision: this._ops.revision, document: this.documents };
   }
 
+  /** Changes with what a snapshot draws, so that a view which asks every second need not have one built to learn that
+   *  nothing changed. Null while a replay runs, whose steps are no revisions. */
+  get drawnKey(): string | null {
+    return this.replay ? null : JSON.stringify([this.changeKey, this._ops.activeComponent, this._ops.activePath]);
+  }
+
   /** Answers a request of `session` (the primary one when absent); a defect anywhere (the ops, a snapshot, a malformed
    *  request) comes back as `failed`. When the request changed or replaced the document, every other connected session
    *  is pushed the new revision. */
@@ -349,7 +355,7 @@ export class CadRuntime {
     // Last, so the held set changes only once everything else in the snapshot is built.
     const { bodies, meshes } = this.views(shown.displayBodies(), session, true, placements);
     const moved = [...placements.bodies].filter(([, worlds]) => !worlds.every((w) => isIdentityMat(w)));
-    return { state, steps, sketches, ...planes, bodies, meshes, undoRedo, built: this.builtOf(shown), design: this.designOf(session), ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
+    return { state, steps, sketches, ...planes, bodies, meshes, undoRedo, built: this.builtOf(shown, steps), design: this.designOf(session), ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
   }
 
   /** Snapshot.design: what `session` is shown, the open document or a file it watches a replay of. */
@@ -359,9 +365,9 @@ export class CadRuntime {
   }
 
   /** Snapshot.built of `shown`. */
-  private builtOf(shown: PilotCadOps): Built {
+  private builtOf(shown: PilotCadOps, folded: Snapshot["steps"]): Built {
     const steps = bodySteps(shown);
-    const sources = new Map(shown.foldedSteps().flatMap((s) => [importSource(s)].flatMap((file) => (file === null ? [] : [[s.stepId, file] as const]))));
+    const sources = new Map(folded.map((s) => [s.stepId, importSource(s)]));
     // A replay may show another file's steps: those are not this document's.
     const known = shown === this._ops ? this.built : new Map(this.built);
     const isStep = (id: string) => steps.has(id) || known.has(id);
@@ -383,8 +389,8 @@ export class CadRuntime {
           this.wasOf.set(body, (names = { key, told: toldBy(topology, maker, isStep), ...(had ? { was: had } : {}) }));
         }
         const others = besides({ step, maker }, names.told, from.flatMap((b) => last.get(b.maker) ?? []), read, [...last.values()]);
-        const source = sources.get(step);
-        return { built: { maker, from, ...others, ...withTwice(names.was, names.told), ...(source !== undefined ? { source } : {}) }, told: names.told };
+        const source = sources.get(step) ?? null;
+        return { built: { maker, from, ...others, ...withTwice(names.was, names.told), ...(source !== null ? { source } : {}) }, told: names.told };
       });
       known.set(step, now.map((x) => x.built));
       for (const { built, told } of now) last.set(built.maker, { step, maker: built.maker, told });

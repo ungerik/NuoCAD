@@ -4,11 +4,19 @@
 // Shared by the server side (src/view/scenePayload.ts builds it) and the viewer (which decodes it); no DOM, no SDK.
 
 import type { Vec3 } from "../../kernel/types.js";
+import type { EntityRef } from "../../log/document.js";
 import { POSITIONAL_ROLE } from "../../ops/roles.js";
-import { followFrom, followRef, makersAt, roleGiven, type Built, type EntityKind } from "../../view/names.js";
+import { fromBase64, toBase64 } from "../../util/base64.js";
+import { followFrom, resolveIn, type Built, type EntityKind, type Found, type Named } from "../../view/names.js";
+
+/** The tool the view asks for the scene with, which no model is offered (src/mcp/view.ts). */
+export const SCENE_TOOL = "design_scene";
 
 /** A stable reference as the commands take it: `{step, role}` (or `{step, index}`), null where the step names none. */
-export type SceneRef = { readonly step: string; readonly role?: string; readonly index?: number } | null;
+export type SceneRef = EntityRef | null;
+
+/** `r` as an agent reads it in a line of text. */
+export const refText = (r: EntityRef): string => `{step: ${r.step}${r.role !== undefined ? `, role: ${r.role}` : ""}${r.index !== undefined ? `, index: ${r.index}` : ""}}`;
 
 /** What a face, an edge or a corner is named: its ref and the app's label ("Plate · face 3"). */
 export interface SceneName {
@@ -119,16 +127,11 @@ export interface ScenePayload {
  *  app's marks draw it (AgentMarks.tsx): a body's or a face's faces tinted, an edge rimmed, a corner a dot, a sketch's
  *  curves, a plane's outline; and the agent's note. */
 export interface SceneMarks {
-  readonly refs: readonly unknown[];
   readonly note: string | null;
   readonly found: readonly SceneFound[];
 }
 
-export type SceneFound =
-  | { readonly kind: "body"; readonly body: string }
-  | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number }
-  | { readonly kind: "sketch"; readonly step: string }
-  | { readonly kind: "cplane"; readonly step: string };
+export type SceneFound = Found;
 
 /** The answer of `design_scene`. */
 export interface SceneAnswer {
@@ -183,20 +186,37 @@ export function pickPart(b: SceneBody, kind: EntityKind, index: number): Picked 
   return { kind, body: b.name, index, label: e?.label ?? `${pickBody(b).label} · ${kind} ${index + 1}`, ref: e?.ref ?? null, ...(e?.shared ? { shared: true as const } : {}), ...standing(b) };
 }
 
+/** What repick reads of the design a pick was made in. */
+export type PickedIn = Pick<ScenePayload, "design" | "placedIn" | "bodies" | "meshes" | "sketches" | "built">;
+
 /** A pick as the view holds it: what was clicked and the design it was clicked in. It is always followed from there, as a
  *  highlight is from the reference the agent gave. Followed from change to change, it would take in what a join made one
  *  with it, and keep that once the join is undone. `now`: what it is in the design as it stands. */
 export interface HeldPick {
   readonly pick: Picked;
-  readonly from: ScenePayload;
+  readonly from: PickedIn;
   readonly now: readonly Picked[];
 }
 
 /** What `held` picks in the design as it stands, each entity once: two picks may have become one. */
 export const picksOf = (held: readonly HeldPick[]): Picked[] => [...new Map(held.flatMap((h) => h.now).map((p) => [pickedKey(p), p])).values()];
 
-/** `p`, clicked in the design `scene`. */
-export const holdPick = (p: Picked, scene: ScenePayload): HeldPick => ({ pick: p, from: scene, now: [p] });
+/** `p`, clicked in the design `scene`. Of that it holds the one body or sketch the pick is on: a pick outlives many scenes,
+ *  whose meshes take megabytes. */
+export function holdPick(p: Picked, scene: ScenePayload): HeldPick {
+  const bodies = p.kind === "sketch_curve" ? [] : scene.bodies.filter((b) => pickedOn(p, b));
+  const sketches = p.kind === "sketch_curve" ? scene.sketches.filter((k) => k.step === p.sketch) : [];
+  const { [bodies[0]?.meshId ?? ""]: mesh } = scene.meshes;
+  const from: PickedIn = {
+    ...(scene.design !== undefined ? { design: scene.design } : {}),
+    ...(scene.placedIn ? { placedIn: scene.placedIn } : {}),
+    bodies,
+    meshes: mesh ? { [bodies[0]!.meshId]: mesh } : {},
+    sketches,
+    built: scene.built,
+  };
+  return { pick: p, from, now: [p] };
+}
 
 /** The picks in the design `after` a change: one that names nothing there goes, and all of them in another design, whose
  *  steps may have the same ids. */
@@ -219,7 +239,7 @@ export function togglePick(held: readonly HeldPick[], p: Picked, scene: ScenePay
  *  path; else, when an occurrence on the path went into another component or the body did, the only one that may be it.
  *  None when that place is gone: the other copies of an assembly have the same occurrences in them, and so paths that end
  *  alike. */
-function placeOf<T extends ScenePlace>(was: ScenePlace, places: readonly T[], before: ScenePayload, after: ScenePayload): T | undefined {
+function placeOf<T extends ScenePlace>(was: ScenePlace, places: readonly T[], before: Pick<ScenePayload, "placedIn">, after: ScenePayload): T | undefined {
   const same = places.find((b) => samePath(b.path, was.path));
   if (same) return same;
   const path = was.path ?? [];
@@ -233,7 +253,7 @@ function placeOf<T extends ScenePlace>(was: ScenePlace, places: readonly T[], be
 
 /** Where the body `b` of `before` stands in `after`, by the step that made it: in the same place, when its component
  *  stands in several. */
-export const bodyIn = (b: SceneBody, before: ScenePayload, after: ScenePayload): SceneBody | undefined => placeOf(b, after.bodies.filter((x) => x.maker === b.maker), before, after);
+export const bodyIn = (b: SceneBody, before: Pick<ScenePayload, "placedIn">, after: ScenePayload): SceneBody | undefined => placeOf(b, after.bodies.filter((x) => x.maker === b.maker), before, after);
 
 /** The pick `p`, made on the design `before`, in the same design `after` a change, with its index, label and ref as they
  *  are there: none when nothing there is it, and every piece of a face that a change cut apart, as a highlight has it,
@@ -243,9 +263,9 @@ export const bodyIn = (b: SceneBody, before: ScenePayload, after: ScenePayload):
  *  (names.ts). A body is known by the step that made it, whatever it is called, in the place it was picked at, and a
  *  sketch's curve by the step that drew it, as an undo frees its id for another: it goes when its sketch is drawn at
  *  another place of its component. */
-export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Picked[] {
+export function repick(p: Picked, before: PickedIn, after: ScenePayload): Picked[] {
   if (p.kind === "sketch_curve") {
-    const sketch = (s: ScenePayload) => s.sketches.find((k) => k.step === p.sketch), curve = (k: SceneSketch | undefined) => k?.curves.find((c) => c.id === p.id);
+    const sketch = (s: PickedIn) => s.sketches.find((k) => k.step === p.sketch), curve = (k: SceneSketch | undefined) => k?.curves.find((c) => c.id === p.id);
     const from = sketch(before), to = sketch(after), was = curve(from), now = curve(to);
     return was && now && was.by === now.by && placeOf(from!, [to!], before, after) ? [pickCurve(to!, p.id)] : [];
   }
@@ -266,87 +286,13 @@ export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Pi
   });
 }
 
-/** What `ref` (as view.fit takes it) names in the scene: refs.ts resolveRef on the scene's own data, so it finds what the
- *  view draws alone (no sketch a feature used up). `steps`: the design's, whose topology says which roles each gave; the
- *  scene does not hold them, so the view leaves out what the reply of show_design calls missing. */
-export function resolveInScene(ref: unknown, s: ScenePayload, steps: Parameters<typeof roleGiven>[2] = [], only?: EntityKind): SceneFound[] {
-  const obj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-  /** The construction planes `name` is the step id of, else those called it (each component names its own). */
-  const planesNamed = (name: string): SceneFound[] => {
-    const own = s.planes.filter((p) => p.id === name);
-    return (own.length ? own : s.planes.filter((p) => p.name === name)).map((p) => ({ kind: "cplane", step: p.id }));
-  };
-  if (typeof ref === "string") {
-    if (s.bodies.some((b) => b.name === ref)) return [{ kind: "body", body: ref }];
-    return s.sketches.some((k) => k.step === ref) ? [{ kind: "sketch", step: ref }] : planesNamed(ref);
-  }
-  if (!obj(ref)) return [];
-  if (typeof ref["body"] === "string" && Object.keys(ref).length === 1) return resolveInScene(ref["body"], s).filter((f) => f.kind === "body");
-  if (typeof ref["sketch"] === "string") return s.sketches.some((k) => k.step === ref["sketch"]) ? [{ kind: "sketch", step: ref["sketch"] }] : [];
-  if (typeof ref["plane"] === "string" && Object.keys(ref).length === 1) return planesNamed(ref["plane"]);
-  for (const kind of ["face", "edge", "vertex"] as const) if (obj(ref[kind])) return resolveInScene(ref[kind], s, steps, kind).filter((f) => f.kind === kind);
-  if (typeof ref["step"] !== "string") return [];
-  // The ref of a construction plane (src/log/document.ts PLANE_ROLE), as the app's selection gives it.
-  if (ref["role"] === "plane") return s.planes.filter((p) => p.id === ref["step"]).map((p) => ({ kind: "cplane" as const, step: p.id }));
-  const scan = (bodies: readonly SceneBody[], is: (r: NonNullable<SceneRef>, b: SceneBody, kind: EntityKind) => boolean): SceneFound[] =>
-    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices]] as const).flatMap(([kind, list]) => list.flatMap((e, index) => ((only === undefined || kind === only) && e.ref !== null && is(e.ref, b, kind) ? [{ kind, body: b.name, index }] : []))));
-  const same = (r: NonNullable<SceneRef>) => r.step === ref["step"] && (ref["role"] !== undefined ? r.role === ref["role"] : ref["index"] !== undefined && r.index === ref["index"]);
-  const exact = scan(s.bodies, same);
-  // Of a step that changed several bodies, the reference may be of any: each is looked for.
-  if ((exact.length && makersAt(ref["step"], s.built).length <= 1) || typeof ref["role"] !== "string") return exact;
-  if (!roleGiven(ref["step"], ref["role"], steps)) return [];
-  const is = followRef({ step: ref["step"], role: ref["role"] }, s.bodies, s.built);
-  return is ? scan(s.bodies, (r, b, kind) => same(r) || is(b, r, kind)) : exact;
-}
+/** What `ref` (as view.fit takes it) names in the scene: as refs.ts resolveRef finds it, among what the view draws alone (no
+ *  sketch a feature used up). `steps`: the design's, whose topology says which roles each gave; the scene does not hold
+ *  them, so the view leaves out what the reply of show_design calls missing. */
+export const resolveInScene = (ref: unknown, s: ScenePayload, steps: Named["steps"] = []): SceneFound[] =>
+  resolveIn(ref, { bodies: s.bodies, sketches: s.sketches.map((k) => k.step), planes: s.planes, built: s.built, steps });
 
-const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/** A typed array's bytes as base64 (no Buffer: the tab and Node both run it). */
-export function arrayToBase64(a: Float32Array | Uint32Array): string {
-  const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
-  const parts: string[] = [];
-  let out = "";
-  let i = 0;
-  for (; i + 2 < b.length; i += 3) {
-    const n = (b[i]! << 16) | (b[i + 1]! << 8) | b[i + 2]!;
-    out += B64[(n >> 18) & 63]! + B64[(n >> 12) & 63]! + B64[(n >> 6) & 63]! + B64[n & 63]!;
-    if (out.length >= 65536) (parts.push(out), (out = ""));
-  }
-  if (i < b.length) {
-    const n = (b[i]! << 16) | ((b[i + 1] ?? 0) << 8);
-    out += B64[(n >> 18) & 63]! + B64[(n >> 12) & 63]! + (i + 1 < b.length ? B64[(n >> 6) & 63]! : "=") + "=";
-  }
-  parts.push(out);
-  return parts.join("");
-}
-
-const LOOKUP = (() => {
-  const t = new Int16Array(128).fill(-1);
-  for (let i = 0; i < B64.length; i++) t[B64.charCodeAt(i)] = i;
-  return t;
-})();
-
-/** The bytes base64 holds (arrayToBase64's inverse). */
-export function base64ToBytes(s: string): Uint8Array {
-  const clean = s.replace(/[^A-Za-z0-9+/]/g, "");
-  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
-  let o = 0;
-  for (let i = 0; i + 1 < clean.length; i += 4) {
-    const a = LOOKUP[clean.charCodeAt(i)]!, b = LOOKUP[clean.charCodeAt(i + 1)]!;
-    const c = i + 2 < clean.length ? LOOKUP[clean.charCodeAt(i + 2)]! : 0, d = i + 3 < clean.length ? LOOKUP[clean.charCodeAt(i + 3)]! : 0;
-    const n = (a << 18) | (b << 12) | (c << 6) | d;
-    out[o++] = (n >> 16) & 255;
-    if (i + 2 < clean.length) out[o++] = (n >> 8) & 255;
-    if (i + 3 < clean.length) out[o++] = n & 255;
-  }
-  return out.subarray(0, o);
-}
-
-export const float32Of = (s: string): Float32Array => {
-  const b = base64ToBytes(s);
-  return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
-};
-export const uint32Of = (s: string): Uint32Array => {
-  const b = base64ToBytes(s);
-  return new Uint32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
-};
+/** A typed array's bytes as base64. */
+export const arrayToBase64 = (a: Float32Array | Uint32Array): string => toBase64(new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
+export const float32Of = (s: string): Float32Array => new Float32Array(fromBase64(s).buffer);
+export const uint32Of = (s: string): Uint32Array => new Uint32Array(fromBase64(s).buffer);

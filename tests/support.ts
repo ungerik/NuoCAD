@@ -8,6 +8,8 @@ import { getOC } from "replicad";
 import type { Meta, OpResult, PilotCadOps } from "../src/ops/cadops.js";
 import type { ErrorBase, ErrorCode, Result } from "../src/ops/errors.js";
 import type { ReplayState } from "../src/ops/replay.js";
+import type { ToolContext } from "../src/mcp/context.js";
+import type { OpCall } from "../src/runtime/protocol.js";
 
 export let kernel: Awaited<ReturnType<typeof initReplicadKernel>>;
 export let solver: Awaited<ReturnType<typeof initPlanegcsSolver>>;
@@ -16,6 +18,18 @@ beforeAll(async () => {
   kernel = await initReplicadKernel();
   solver = await initPlanegcsSolver();
 });
+
+/** Changes to the design of `ctx`, each on the revision it has then: the feature the change made, or an error with what
+ *  refused it. */
+export function driven(ctx: ToolContext): { run(id: string, params: Record<string, unknown>): Promise<string>; mutate(call: OpCall): Promise<string> } {
+  const change = async (f: () => ReturnType<typeof ctx.execute>): Promise<string> => {
+    await ctx.state(); // the revision the change is decided on
+    const r = await f();
+    if (!r.ok) throw new Error(r.error.what);
+    return r.value.feature ?? "";
+  };
+  return { run: (id, params) => change(() => ctx.execute(id, params, ctx.meta(id))), mutate: (call) => change(() => ctx.mutate(call, ctx.meta(call.op))) };
+}
 
 let opCounter = 0;
 /** Meta at the document's current revision with a fresh operationId. */

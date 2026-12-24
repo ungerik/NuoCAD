@@ -258,10 +258,11 @@ session of its own; the bridge only forwards while a tab is linked (without one 
 - **The live 3D view** (2026-12-23, V11 of the agent-views plan). The bridge answers `ui://nuocad/viewer.html` itself,
   tab or none, so the app does not carry the page. Its `hello` to the tab names the pages it serves
   (`{tabId, pages: ["ui://nuocad/viewer.html"]}`); through a bridge that names none (v0.7.0 and every release before it)
-  the tab lists no tool that shows one. The page asks for the design once a second (`design_scene`; every five seconds
-  after a quiet minute) in the agent's session. These calls are not the agent's: they do not move the session to a tab,
-  take none of the notes above, are kept for no `pending`, and show neither in the debug window nor in the tab's status
-  chip.
+  the tab lists no tool that shows one. The page and the tab may be of two releases, so a scene that an older page would
+  misread takes a new address: the tab then offers the view only where the page that can read it is served. The page asks
+  for the design once a second (`design_scene`; every five seconds after a quiet minute) in the agent's session. These
+  calls are not the agent's: they do not move the session to a tab, take none of the notes above, are kept for no
+  `pending`, and show neither in the debug window nor in the tab's status chip.
 - **Timeouts.** A tool call the tab does not answer in 60 s (an hour for `batch`) answers the refusal `Running` and
   goes on: the relay keeps its reply for the session's `pending`, refuses the session's design changes `Busy` until it
   lands, and passes `cancel` (and a client's `notifications/cancelled`) to the tab, which removes a change still

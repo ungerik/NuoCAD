@@ -3,10 +3,11 @@
 // and the agent's marks resolved as the app's AgentMarks.tsx resolves them. No DOM and no three.js, so the tab and a
 // runtime with no tab answer with the same code.
 
-import { arrayToBase64, placeLabel, type SceneAnswer, type SceneBody, type SceneFound, type SceneMarks, type SceneName, type ScenePayload, type ScenePlace, type ScenePlane, type SceneRef, type SceneSketch } from "../mcp/app/scene.js";
+import { arrayToBase64, placeLabel, type SceneAnswer, type SceneBody, type SceneMarks, type SceneMesh, type SceneName, type ScenePayload, type ScenePlace, type ScenePlane, type SceneSketch } from "../mcp/app/scene.js";
 import { toWorld } from "../geom/frame.js";
 import { applyPoint } from "../geom/placement.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
+import { drawnOpacity } from "../ops/appearance.js";
 import type { PickRef, Snapshot } from "../runtime/protocol.js";
 import { consumedSketches } from "../ops/views.js";
 import { curvePolyline } from "../sketch/geom.js";
@@ -14,22 +15,9 @@ import { turned } from "./cameras.js";
 import { digest, namesDigest, type Built, type BuiltBody } from "./names.js";
 import { DEFAULT_CAMERA, originSize } from "./orbit.js";
 import { PALETTE } from "./palette.js";
-import { planeQuad, planesInScene } from "./planes.js";
-import { litHere, resolveRef } from "./refs.js";
+import { meshBox, planeQuad, planesInScene } from "./planes.js";
+import { litNow, type Marks } from "./refs.js";
 import { sceneBounds, type ViewScene } from "./scene.js";
-
-/** What the agent lit: the refs it named, as answers.ts lightRefs keeps them, and its note (the tab's useAgentMarks; a headless runtime's own). */
-export interface MarksState {
-  readonly refs: readonly unknown[];
-  readonly note: string | null;
-  /** The design they were lit in (Snapshot.design), where alone they show (refs.ts litHere). */
-  readonly design?: string;
-  /** What the steps had built then (Snapshot.built), so the refs keep their meaning when an earlier step is edited
-   *  (refs.ts resolveRef). */
-  readonly built?: Built;
-}
-
-const refOf = (p: PickRef | undefined): SceneRef => (p?.ref ? { step: p.ref.step, ...(p.ref.role !== undefined ? { role: p.ref.role } : {}), ...(p.ref.index !== undefined ? { index: p.ref.index } : {}) } : null);
 
 /** A key that changes whenever what the scene draws does: the revision, every mesh and look, the sketches and planes, what
  *  is hidden, the open sketch. A revision and mesh ids alone do not tell two designs apart (each runtime counts its own
@@ -94,10 +82,13 @@ function builtWithin(built: Built, max: number): Built {
  *  to it when the first curve comes. */
 function drawnBounds(s: ViewScene, sketches: readonly SceneSketch[]): ScenePayload["bounds"] {
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-  const add = (p: ArrayLike<number>, at = 0) => {
-    for (let i = 0; i < 3; i++) (min[i] = Math.min(min[i]!, p[at + i]!)), (max[i] = Math.max(max[i]!, p[at + i]!));
+  const add = (p: Vec3) => {
+    for (let i = 0; i < 3; i++) (min[i] = Math.min(min[i]!, p[i]!)), (max[i] = Math.max(max[i]!, p[i]!));
   };
-  for (const { positions } of new Set(s.snapshot!.bodies.flatMap((b) => (s.hiddenBodies.has(b.name) ? [] : (s.meshes.get(b.meshId) ?? []))))) for (let i = 0; i < positions.length; i += 3) add(positions, i);
+  for (const b of s.snapshot!.bodies) {
+    const mesh = s.hiddenBodies.has(b.name) ? undefined : s.meshes.get(b.meshId), box = mesh && meshBox(mesh);
+    if (box) add(box.min), add(box.max);
+  }
   for (const k of sketches) for (const c of k.curves) for (const p of c.points) add(p);
   return max.some((x, i) => x > min[i]!) ? { min: min as unknown as Vec3, max: max as unknown as Vec3 } : null;
 }
@@ -132,6 +123,19 @@ function curveSteps(snap: Pick<Snapshot, "steps" | "state">): Map<string, Map<st
   }
   return out;
 }
+
+const sceneMesh = (m: DisplayTessellation): SceneMesh => ({
+  positions: arrayToBase64(m.positions),
+  normals: arrayToBase64(m.normals),
+  indices: arrayToBase64(m.indices),
+  faces: m.faces.map((f) => [f.start, f.count] as const),
+  lines: arrayToBase64(m.lines),
+  edges: m.edges.map((e) => [e.start, e.count] as const),
+});
+
+/** The meshes of the last scene as it has them: a change leaves most of them alone, and encoding them is most of the work.
+ *  Of the last scene only, as an undo keeps the meshes of earlier ones alive. */
+let sent = new WeakMap<DisplayTessellation, SceneMesh>();
 
 /** The scene `s` draws: its bodies with their looks and refs, their meshes, the sketches the viewport shows and the
  *  construction planes, sized as the Home view of the design shows them. It takes about `max` characters: the bodies and
@@ -185,9 +189,9 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
   const built = builtWithin(snap.built ?? {}, max / 4), taken = rolesTaken(snap);
   const drawnBodies = snap.bodies.filter((b) => s.meshes.has(b.meshId)).map((b): SceneBody => {
     const look = b.looks?.body ?? null, at = placeOf(b.component, b.placement ?? 0);
-    const name = (p: PickRef, kind: "faces" | "edges" | "vertices"): SceneName => {
-      const ref = refOf(p), by = ref?.role !== undefined ? taken(ref.step, kind).get(ref.role) : undefined;
-      return { ref, label: placeLabel(p.label, at), ...(by !== undefined && by !== b.maker ? { shared: true as const } : {}) };
+    const name = ({ ref, label }: PickRef, kind: "faces" | "edges" | "vertices"): SceneName => {
+      const by = ref?.role !== undefined ? taken(ref.step, kind).get(ref.role) : undefined;
+      return { ref, label: placeLabel(label, at), ...(by !== undefined && by !== b.maker ? { shared: true as const } : {}) };
     };
     return {
       name: b.name,
@@ -195,8 +199,8 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
       maker: b.maker,
       meshId: b.meshId,
       color: look?.color ?? PALETTE.body,
-      opacity: look?.opacity ?? 1,
-      ...(b.looks?.faces.length ? { faceLooks: b.looks.faces.map(([k, l]) => [k, l.color, l.opacity] as const) } : {}),
+      opacity: drawnOpacity(look?.opacity ?? 1),
+      ...(b.looks?.faces.length ? { faceLooks: b.looks.faces.map(([k, l]) => [k, l.color, drawnOpacity(l.opacity)] as const) } : {}),
       hidden: s.hiddenBodies.has(b.name),
       ...(b.placement !== undefined ? { placement: b.placement } : {}),
       ...at,
@@ -220,17 +224,11 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
   take(usedSketches);
 
   const bodies = drawnBodies.filter(fits), shownSketches = sketches.filter(fits);
-  const meshes: Record<string, ScenePayload["meshes"][string]> = {};
+  const meshes: Record<string, SceneMesh> = {}, before = sent;
+  sent = new WeakMap();
   for (const { meshId } of bodies) {
     const m = s.meshes.get(meshId)!;
-    meshes[meshId] ??= {
-      positions: arrayToBase64(m.positions),
-      normals: arrayToBase64(m.normals),
-      indices: arrayToBase64(m.indices),
-      faces: m.faces.map((f) => [f.start, f.count] as const),
-      lines: arrayToBase64(m.lines),
-      edges: m.edges.map((e) => [e.start, e.count] as const),
-    };
+    sent.set(m, (meshes[meshId] ??= before.get(m) ?? sceneMesh(m)));
   }
   const omitted = [...new Set([...drawnBodies.filter((b) => !fits(b)).map((b) => b.name), ...[...sketches, ...usedSketches].filter((k) => !fits(k)).map((k) => `sketch ${k.step}`)])];
   return {
@@ -250,18 +248,17 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
 
 /** The marks as the view draws them: each ref resolved in the design as it is now (one that names nothing now draws
  *  nothing, as in the app). Null when nothing is lit, or it was lit in another design. */
-export function sceneMarks(m: MarksState | null, s: ViewScene): SceneMarks | null {
-  if (!m || !litHere(m, s)) return null;
-  const found: SceneFound[] = m.refs.flatMap((r) => resolveRef(r, s, m.built));
-  return { refs: m.refs, note: m.note, found };
+export function sceneMarks(m: Marks | null, s: ViewScene): SceneMarks | null {
+  const found = litNow(m, s);
+  return m && found && { note: m.note, found };
 }
 
 /** The marks last answered, by the scene's key: a poll that finds nothing changed looks no ref up again, which takes a
  *  millisecond or two for each on a body of some hundred faces, on the main thread of the user's open app. */
-const answered = new WeakMap<MarksState, { readonly key: string; readonly marks: SceneMarks | null }>();
+const answered = new WeakMap<Marks, { readonly key: string; readonly marks: SceneMarks | null }>();
 
 /** design_scene's answer for `s`: the scene unless `since` is its key, the marks, and whether changes are `unsaved`. */
-export function sceneAnswer(s: ViewScene, marks: MarksState | null, since: string | null, where: SceneAnswer["where"], unsaved?: boolean): SceneAnswer {
+export function sceneAnswer(s: ViewScene, marks: Marks | null, since: string | null, where: SceneAnswer["where"], unsaved?: boolean): SceneAnswer {
   const key = sceneKey(s, where);
   let lit = marks && answered.get(marks);
   if (marks && lit?.key !== key) answered.set(marks, (lit = { key, marks: sceneMarks(marks, s) }));

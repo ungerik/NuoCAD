@@ -33,7 +33,8 @@ export function shownPlanes(planes: readonly PlaneView[] | undefined, hidden: Re
 
 const boxes = new WeakMap<DisplayTessellation, Bounds | null>();
 
-function boxOf(mesh: DisplayTessellation): Bounds | null {
+/** The box of a mesh, kept with it. */
+export function meshBox(mesh: DisplayTessellation): Bounds | null {
   let b = boxes.get(mesh);
   if (b === undefined) {
     const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
@@ -71,7 +72,7 @@ export function drawnPlanes(planes: readonly PlaneView[], size: number, bodies: 
   const h = 1.2 * size;
   const around = bodies.flatMap((b) => {
     const mesh = meshOf(b.meshId);
-    return (mesh && boxOf(mesh)) ?? [];
+    return (mesh && meshBox(mesh)) ?? [];
   });
   return planes.map(({ id, frame, face }) => {
     let extent: PlaneExtent = [-h, -h, h, h];

@@ -37,7 +37,7 @@ import { bridgeStateFile } from "../bridge/config.js";
 import { commandServed, DEFAULT_TOOLS, defaultInstructions, nuocadTools } from "./tools.js";
 import { HEADLESS_CANVAS_INSTRUCTIONS, HEADLESS_VIEW_INSTRUCTIONS, SCENE_TOOL, SHOW_TOOL, viewResources, viewTools } from "./view.js";
 import { viewerResource } from "./app/resource.js";
-import { headlessViewEndpoint } from "../view/headless.js";
+import { headlessViewEndpoint, snapshotOf } from "../view/headless.js";
 import { errorText } from "../util/error.js";
 import { version } from "../version.js";
 
@@ -144,11 +144,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     let unsavedRecord = false;
     const liveView = !tools || tools.includes(SHOW_TOOL);
     // Pictures of the design as the runtime holds it, every mesh in each snapshot.
-    const viewEndpoint = headlessViewEndpoint(async () => {
-      const r = await context.request({ kind: "snapshot" });
-      if (r.kind !== "snapshot") throw new Error(`the runtime answered ${r.kind} to a snapshot`);
-      return r.snapshot;
-    }, { unsaved: () => runtime.ops.revision !== savedRevision || unsavedRecord, liveView });
+    const viewEndpoint = headlessViewEndpoint(() => snapshotOf(context), { drawn: () => runtime.drawnKey, unsaved: () => runtime.ops.revision !== savedRevision || unsavedRecord, liveView });
     const views = viewTools(viewEndpoint).filter((t) => !tools || tools.includes(t.name as ServedToolName) || (t.name === SCENE_TOOL && liveView));
     // Resolved here, against the working directory it was typed in: the handlers resolve a relative file against root.
     const own = file !== null ? path.resolve(file) : null;
