@@ -66,8 +66,10 @@ until it is. So the release is tagged and published from its pull request's bran
 
    When `main` moved meanwhile, merge it into the branch first; its new changelog sections go above the
    release's heading. The tag stays where it is.
-7. **Move the agent plugin to the release**, in a pull request of its own: run `scripts/plugin-runtime-lock.sh 0.2.0`, and
-   update the released version named in `README.md`, `plugins/nuocad/README.md` and `plugins/nuocad/PRIVACY.md`.
+7. **Move the agent plugin to the release**, in a pull request of its own: run `scripts/plugin-runtime-lock.sh 0.2.0` with
+   Node 20 first on `PATH`, and update the released version named in `README.md`, `plugins/nuocad/README.md` and
+   `plugins/nuocad/PRIVACY.md`. Node 20 is the oldest the plugin supports: under a newer one npm may lock a package that
+   no longer runs on it.
 
 **When the workflow fails before it publishes,** `main` and nuocad.com are as they were. For a fault outside the commit,
 re-run the failed jobs. Otherwise delete the tag (`git push --delete origin v0.2.0 && git tag -d v0.2.0`) and the draft

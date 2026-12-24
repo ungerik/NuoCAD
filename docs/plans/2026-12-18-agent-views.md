@@ -699,7 +699,8 @@ two bridges apart); the tab looks only from the agent link, not from a compute j
   program learns whether a tab is linked without starting an MCP session.
 - **`nuocad-mcp`'s auto mode** (`src/mcp/auto.ts`, wired in `src/mcp/cli.ts`): with no design file and no
   `--commands`, `--tools` or `--headless`, it reads `bridge-current.port` and `bridge-mcp-token` beside the bridge's
-  state file (the bridge's config's `stateFile`), asks `/mcp/status`, and relays stdio to the bridge's `/mcp` when a
+  state file (the bridge's config's `stateFile`), asks `/v1/health` who listens there (no credential; since 2026-12-24)
+  and then `/mcp/status`, and relays stdio to the bridge's `/mcp` when a
   tab is linked; otherwise it serves a headless runtime of its own and, before a later request (at most every 2 s),
   looks again and moves while no design change landed. The move closes the headless upstream, subscribes the same
   resources again, sends `tools/list_changed`, and its next reply says where it went. In the tab, a lost bridge session

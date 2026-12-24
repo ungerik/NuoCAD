@@ -13,6 +13,31 @@ Tests only: nothing in the app changes, and this is no port iteration, so it nam
   `scripts/test.sh --bench`; on a busy machine they need `--limit 300`.
 - **File size:** a twisted drill's two STEP files may take up to 500 kB together, as a part with a screw thread may.
 
+## The agent plugin installs v0.10.0 (2026-12-24)
+
+This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity still
+installed `v0.1.0`; it now installs `v0.10.0`.
+
+- **New for agents that use the plugin:** everything the releases since `v0.1.0` brought, among it STEP import and export,
+  exports written to files, revolves, lofts, sweeps, coils and threads, parameters, assemblies, Compare Bodies, Shell, Box,
+  Cylinder, Sphere and Torus, and a full description of every command.
+- **It works in your open NuoCAD** when you turned on "Let a local agent work in this tab (MCP)" there: the agent changes
+  the design you have open instead of one of its own.
+- **`PRIVACY.md` and the README say what the server does now:** which settings files of `nuocad-bridge` or the desktop app
+  it reads to find an open NuoCAD, and that a design records the full path of a STEP file the agent imports, unless it
+  imports with `link: false`. They also say that an agent you allow the mouse and keyboard in the open app can save the
+  design there.
+- **The skills:** `verify-design` said an export cannot be written to disk, and `design-part` that the server always starts
+  with an empty design. Both are corrected.
+- **The first start** installs about 180 MB instead of 90: the package also names the user interface's libraries, which
+  the server does not load. `TODOS.md` has the way out.
+- **Node 20 stays supported:** the lockfile is written under Node 20, and its test refuses a package that asks for a newer
+  one.
+- **Fixed in `nuocad-mcp`:** when `nuocad-bridge` crashed and another program took its port, the server sent that program
+  the bridge's access token while it looked for an open NuoCAD. It asks the port first now whether NuoCAD is there. The
+  `v0.10.0` that the plugin installs does not have this yet: the plugin gets it when it moves to the next release, and
+  `PRIVACY.md` says so until then.
+
 ## A live 3D view of the design in the chat (2026-12-23)
 
 An agent can show the design as a 3D view inside the conversation, in clients that show MCP Apps (Claude, VS Code, T3 Code
