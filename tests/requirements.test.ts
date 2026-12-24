@@ -2,14 +2,14 @@
 // (upstream assembly.intended_contact.*, #32248, at b01cd9515700fedc2f2bc2051b472dc93859d65e), called through
 // PilotCadOps as an agent calls them. The oracle values are exact for boxes: a gap is the distance between parallel faces.
 
-import { describe, expect, it } from "vitest";
-import type { Vec3 } from "../src/kernel/types.js";
+import { describe, expect, it, vi } from "vitest";
+import { KernelFailure, type Vec3 } from "../src/kernel/types.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
 import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
 import type { InterferenceResult } from "../src/ops/commands/inspect.interference.js";
 import { loosens, type RequirementVerdict } from "../src/ops/requirements.js";
-import type { Replayer, ReplayState } from "../src/ops/replay.js";
+import { Replayer, type ReplayState } from "../src/ops/replay.js";
 import { MAX_PROSE } from "../src/ops/requirement-params.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -698,7 +698,7 @@ describe("a requirement on one of several faces of one name", () => {
   });
 
   // A hole in the middle of one strip leaves no point of it near its centre, as a ring's: that says nothing of the other strip.
-  it("stays on one of two strips side by side when a hole moves from the one to the other", () => {
+  it("asks which of two strips side by side it is while a hole of the one is in the other", () => {
     const ops = new PilotCadOps(kernel, solver);
     must(ops.execute("solid.box", { corner: [0, 0, 0], length: 40, width: 14, height: 5, name: "C" }, meta(ops, "a plate")));
     const hole = must(ops.execute("solid.cylinder", { radius: 1, height: 10, base: [20, 2.5, -1], operation: "cut", targets: ["C"] }, meta(ops, "a hole"))) as OpResult;
@@ -706,10 +706,10 @@ describe("a requirement on one of several faces of one name", () => {
     must(ops.execute("solid.box", { corner: [5, 1, 6], length: 1, width: 1, height: 1, name: "P" }, meta(ops, "a probe")));
     const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
     const r = clearanceReq(ops, { a: "C", b: "P", a_faces: [inner.replayer.facesNamedAt(inner.state, "C", [5, 1, 5])[0]!], min_mm: 2 }).feature;
-    for (const base of [[20, 11.5, -1], [23, 2.5, -1], [20, 2.5, -1]]) {
+    for (const [base, status] of [[[23, 2.5, -1], "fail"], [[20, 11.5, -1], "conflict"], [[20, 2.5, -1], "fail"]] as const) {
       must(ops.amend(hole.feature, { base }, meta(ops, "the hole elsewhere")));
-      expect(statusOf(ops, r)).toMatchObject({ status: "fail" });
-      expectClose(statusOf(ops, r).nominal_mm!, 1);
+      expect(statusOf(ops, r)).toMatchObject({ status });
+      if (status === "fail") expectClose(statusOf(ops, r).nominal_mm!, 1);
     }
   });
 
@@ -729,6 +729,55 @@ describe("a requirement on one of several faces of one name", () => {
     expectClose(statusOf(ops, r).nominal_mm!, 1);
     must(ops.amend(first!.feature, { corner: [30, -1, 3] }, meta(ops, "the cut at the other end")));
     expect(statusOf(ops, r)).toMatchObject({ status: "conflict", nominal_mm: null });
+  });
+
+  /** A plate with its first body's top cut across at each `[x, length]`, one step a cut. */
+  const strips = (long: number, cuts: readonly (readonly [number, number])[]) => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.execute("solid.box", { corner: [0, 0, 0], length: long, width: 10, height: 5, name: "C" }, meta(ops, "a plate")));
+    return { ops, cuts: cuts.map(([x, length]) => must(ops.execute("solid.box", { corner: [x, -1, 3], length, width: 12, height: 5, operation: "cut", targets: ["C"] }, meta(ops, "a cut"))) as OpResult) };
+  };
+
+  // Two steps split the top both before and after, but not the same two.
+  it("does not pass on another strip when another step is the one that splits the face", () => {
+    const { ops, cuts } = strips(100, [[30, 5], [50, 5], [70, 5]]);
+    const r = pickedAt(ops, [40, 5, 5], [40.5, 4.5, 6.5], "P");
+    expectClose(statusOf(ops, r).nominal_mm!, 1);
+    for (const x of [55, 52, 60]) {
+      must(ops.amend(cuts[0]!.feature, { corner: [x, -1, 3] }, meta(ops, "the first cut elsewhere")));
+      expect(statusOf(ops, r)).toMatchObject({ status: "conflict", nominal_mm: null });
+    }
+    must(ops.amend(cuts[0]!.feature, { corner: [29, -1, 3] }, meta(ops, "the first cut back")));
+    expect(statusOf(ops, r)).toMatchObject({ status: "fail" });
+  });
+
+  // One step makes all the cuts, so their number stays: the strip picked is cut in two, and the last one is whole again.
+  it("does not pass on one half of the strip when another tool of the same cut splits it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.execute("solid.box", { corner: [0, 0, 0], length: 100, width: 10, height: 5, name: "C" }, meta(ops, "a plate")));
+    const tools = [30, 50, 70].map((x, i) => must(ops.execute("solid.box", { corner: [x, -1, 3], length: 5, width: 12, height: 5, name: `T${i}` }, meta(ops, "a tool"))) as OpResult);
+    must(ops.execute("solid.combine", { target: "C", tools: ["T0", "T1", "T2"], operation: "cut" }, meta(ops, "the cuts")));
+    const r = pickedAt(ops, [40, 5, 5], [48, 5, 6.5], "P");
+    expectClose(statusOf(ops, r).nominal_mm!, 1);
+    must(ops.amend(tools[2]!.feature, { corner: [40, -1, 3] }, meta(ops, "the last cut through the strip")));
+    expect(statusOf(ops, r)).toMatchObject({ status: "conflict", nominal_mm: null });
+  });
+
+  // The strip picked, with a hole in it, stays; the end that was cut away comes free and gets the hole, the other end goes.
+  it("does not follow a hole to a strip that comes free", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.execute("parameters.add", { name: "s", expression: "0 mm" }, meta(ops, "a switch")));
+    must(ops.execute("solid.box", { corner: [0, 0, 0], length: 40, width: 10, height: 5, name: "C" }, meta(ops, "a plate")));
+    const cut = (corner: readonly unknown[], length: number) => must(ops.execute("solid.box", { corner, length, width: 12, height: 5, operation: "cut", targets: ["C"] }, meta(ops, "a cut")));
+    cut(["30 * s", -1, 3], 10);
+    must(ops.execute("solid.cylinder", { radius: 1, height: 10, base: ["20 mm - 15 * s", 5, -1], operation: "cut", targets: ["C"] }, meta(ops, "a hole")));
+    cut([10, -1, 3], 5);
+    cut([25, -1, 3], 5);
+    const r = pickedAt(ops, [17, 5, 5], [17, 5, 6.5], "P");
+    expectClose(statusOf(ops, r).nominal_mm!, 1);
+    must(ops.execute("parameters.change", { name: "s", expression: "1 mm" }, meta(ops, "the other way")));
+    expect(["fail", "conflict"]).toContain(statusOf(ops, r).status);
+    if (statusOf(ops, r).status === "fail") expectClose(statusOf(ops, r).nominal_mm!, 1);
   });
 
   // On +X a cylinder's wall has its seam, which a groove there cuts through: no hole of the wall holds the disc then.
@@ -843,30 +892,63 @@ describe("a requirement on one of several faces of one name", () => {
     expect(statusOf(ops, r.feature).status).toBe("conflict");
   });
 
-  it("is a conflict when an edit leaves fewer faces of the name, and when it was saved without which one it meant", () => {
+  it("is a conflict when an edit leaves fewer faces of the name", () => {
     const { ops, cut, r } = split();
-    const text = serializeLog(ops.entries(), "2026-12-24T00:00:00.000Z");
-    const unrecorded = withoutPicked(text);
-    expect(unrecorded).not.toBe(text);
-    for (const [log, status] of [[text, "fail"], [unrecorded, "conflict"]] as const) {
-      const parsed = parseLog(log, loadableCommands(), loadedParamsError);
-      if (!parsed.ok) throw new Error(parsed.error.what);
-      const opened = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
-      expect(statusOf(opened, r.feature).status).toBe(status);
-      if (status === "conflict") expect(statusOf(opened, r.feature).why).toMatch(/may be another face than the one picked.*Pick the face again/);
-    }
-    // Two faces clearly beside each other are no different: a slot that is turned a little can have swapped them.
-    const plate = new PilotCadOps(kernel, solver);
-    must(plate.execute("solid.box", { corner: [0, 0, 0], length: 30, width: 10, height: 5, name: "A" }, meta(plate, "a plate")));
-    must(plate.execute("solid.box", { corner: [10, -1, 3], length: 5, width: 12, height: 5, operation: "cut", targets: ["A"] }, meta(plate, "a slot")));
-    must(plate.execute("solid.box", { corner: [2, 2, 6], length: 1, width: 1, height: 1, name: "B" }, meta(plate, "a probe")));
-    const inner = plate as unknown as { state: ReplayState; replayer: Replayer };
-    const top = clearanceReq(plate, { a_faces: [inner.replayer.facesNamedAt(inner.state, "A", [5, 5, 5])[0]!], min_mm: 0.5 });
-    expect(verdict(top).status).toBe("pass");
-    const old = parseLog(withoutPicked(serializeLog(plate.entries(), "2026-12-24T00:00:00.000Z")), loadableCommands(), loadedParamsError);
-    if (!old.ok) throw new Error(old.error.what);
-    expect(statusOf(PilotCadOps.fromEntries(kernel, solver, old.log.entries.map((e) => e.entry)), top.feature).status).toBe("conflict");
     must(ops.amend(cut.feature, { corner: [-6, -6, -1] }, meta(ops, "the cut takes the lower end")));
     expect(statusOf(ops, r.feature)).toMatchObject({ status: "conflict", nominal_mm: null });
+  });
+
+  /** A design as 0.4.0 saved it, without which face a requirement picked, opened. */
+  const openedOld = (ops: PilotCadOps) => {
+    const text = serializeLog(ops.entries(), "2026-12-24T00:00:00.000Z"), old = withoutPicked(text);
+    expect(old).not.toBe(text);
+    const parsed = parseLog(old, loadableCommands(), loadedParamsError);
+    if (!parsed.ok) throw new Error(parsed.error.what);
+    return PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
+  };
+
+  it("reads which face it picked from the design as it stood, when it was saved without that", () => {
+    const { ops, c, r, wall } = split();
+    const was = wall(15).role;
+    expect(statusOf(openedOld(ops), r.feature)).toMatchObject({ status: "fail" });
+    // The names trade in 0.4.0 too, before the design is saved: the face is the one picked, not the one of that name now.
+    const height = [23, 26, 31, 40].find((h) => {
+      must(ops.amend(c.feature, { height: h }, meta(ops, "another height")));
+      return wall(15).role !== was;
+    });
+    expect(height, "no height swapped the names: the test shows nothing").toBeDefined();
+    const opened = openedOld(ops);
+    expect(statusOf(opened, r.feature)).toMatchObject({ status: "fail" });
+    expectClose(statusOf(opened, r.feature).nominal_mm!, 1);
+    // An amend that sends no face records the one that was found.
+    must(opened.amend(r.feature, { min_mm: 4 }, meta(opened, "more room")));
+    expect(statusOf(opened, r.feature)).toMatchObject({ status: "fail" });
+    expect(opened.entries().at(-1)!.entry).toMatchObject({ decided: { picked: [{ role: was }] } });
+  });
+
+  // The one piece left has the name of the one picked: only what stood when it was picked says that there were two.
+  it("does not pass on the piece left of a face, when it was saved without which one it picked", () => {
+    const { ops, cuts } = strips(40, [[10, 5]]);
+    const r = pickedAt(ops, [5, 5, 5], [5, 5, 6.5], "P");
+    expectClose(statusOf(ops, r).nominal_mm!, 1);
+    const before = openedOld(ops);
+    expect(statusOf(before, r)).toMatchObject({ status: "fail" });
+    must(before.amend(cuts[0]!.feature, { corner: [-1, -1, 3], length: 16 }, meta(before, "the cut through the end")));
+    must(ops.amend(cuts[0]!.feature, { corner: [-1, -1, 3], length: 16 }, meta(ops, "the cut through the end")));
+    for (const x of [ops, before, openedOld(ops)]) expect(statusOf(x, r)).toMatchObject({ status: "conflict", nominal_mm: null });
+  });
+
+  it("opens a design saved without which face was picked, when the kernel can't read that face", () => {
+    const { ops, cuts } = strips(40, [[10, 5]]);
+    const r = pickedAt(ops, [5, 5, 5], [5, 5, 6.5], "P");
+    must(ops.amend(cuts[0]!.feature, { corner: [12, -1, 3] }, meta(ops, "the cut elsewhere")));
+    const read = vi.spyOn(Replayer.prototype, "pickedFace").mockImplementation(() => {
+      throw new KernelFailure("facesAmong", "the kernel gave up", "");
+    });
+    try {
+      expect(statusOf(openedOld(ops), r)).toMatchObject({ status: "conflict", nominal_mm: null });
+    } finally {
+      read.mockRestore();
+    }
   });
 });

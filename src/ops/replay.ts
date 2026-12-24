@@ -6324,18 +6324,18 @@ export class Replayer {
    *  name with. Null where it names no face of the body `maker` made. */
   pickedFace(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }): PickedPlaces | null {
     const part = state.parts.get(ref.step)?.find((x) => x.maker === maker);
-    return part && namesOf(part.topology).has(ref.role) ? this.numbered(state, maker, ref).map((x) => ({ of: x.faces.length, way: lies(x, x.at), ...besides(x, x.at) })) : null;
+    return part && namesOf(part.topology).has(ref.role) ? this.numbered(state, maker, ref).map((x) => ({ step: x.step, of: x.faces.length, way: lies(x, x.at), ...besides(x, x.at) })) : null;
   }
 
-  /** The name now of the face a reference to `ref` meant when it was `picked`; null when that can't be told: a step cuts
-   *  the face into more or fewer pieces now, the pieces lie another way round one another, or `picked` is null (a requirement
-   *  saved before it was recorded) and the face is one of several of its name, which any edit can have numbered anew. */
+  /** The name now of the face a reference to `ref` meant when it was `picked`; null when that can't be told: another
+   *  step cuts the face now, or one cuts it into more or fewer pieces, the pieces lie another way round one another, or
+   *  `picked` is null: which face it was is not known. */
   pickedRole(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }, picked: PickedPlaces | null): string | null {
     const part = state.parts.get(ref.step)?.find((x) => x.maker === maker);
     if (!part || !namesOf(part.topology).has(ref.role)) return picked ? null : ref.role;
+    if (!picked) return null;
     const now = this.numbered(state, maker, ref);
-    if (!picked) return now.length ? null : ref.role;
-    const meant = (xs: readonly Numbered[]) => xs.length === picked.length && xs.every((x, i) => x.at === placeOf(picked[i]!, x));
+    const meant = (xs: readonly Numbered[]) => xs.length === picked.length && xs.every((x, i) => x.step === picked[i]!.step && x.at === placeOf(picked[i]!, x));
     if (meant(now)) return ref.role;
     // A copy only carries the names it was given.
     if (now.some((x) => x.carried)) return null;
@@ -6365,7 +6365,7 @@ export class Replayer {
           const { center } = mates[k]!;
           return { center, area, reach: inside ? dist3(center, inside) : 0, round, beside: new Set(beside.flatMap((i) => nameAt.get(i) ?? [])) };
         });
-        out.push({ faces, at: mates.findIndex((f) => f.role === name), carried: own === null && state.copied.has(step) });
+        out.push({ step, faces, at: mates.findIndex((f) => f.role === name), carried: own === null && state.copied.has(step) });
       }
       if (!own) break;
       ({ at, maker, role } = own);
@@ -6670,9 +6670,10 @@ interface Mate {
   readonly beside: ReadonlySet<string>;
 }
 
-/** A step that numbered a face among others of its name: the faces, which of them it is, and whether the step is a copy whose
- *  names come from a body that is not known. */
+/** A step that numbered a face among others of its name: its id, the faces, which of them it is, and whether the step is a
+ *  copy whose names come from a body that is not known. */
 interface Numbered {
+  readonly step: string;
   readonly faces: readonly Mate[];
   readonly at: number;
   readonly carried: boolean;
@@ -6721,17 +6722,18 @@ function least(off: readonly number[], clearly: number): number | null {
 }
 
 /** Which of the faces is the one picked (PickedPlace), whichever comes first by a coordinate: the one that lies among the
- *  others as it did, and beside the same faces. Null when there are more or fewer, when no face is left beside it of those
- *  that told it apart, or when the two disagree: with one strip of a plate gone and another there, the one picked lies on
- *  the other side of its fellow, and turned about, a slot has its other wall beside it. Null too when the small one of two
+ *  others as it did, and beside the same faces. Null when there are more or fewer, or when a face that told it apart is no
+ *  longer beside it, or one that told the others apart is: a strip cut in two has one wall at each piece, with one strip of
+ *  a plate gone and another there the one picked lies on the other side of its fellow, and turned about, a slot has its
+ *  other wall beside it. Null too when the small one of two
  *  would be the large one now, and nothing else tells them apart: a groove moved across a ball. */
 function placeOf({ of, way, by, not, size }: PickedPlace, numbered: Numbered): number | null {
   const { faces } = numbered;
   if (of !== faces.length) return null;
   const lying = least(faces.map((_, at) => Math.hypot(...lies(numbered, at).map((x, i) => x - way[i]!))), CLEARLY);
   const changed = faces.map(({ beside }) => by.filter((x) => !beside.has(x)).length + not.filter((x) => beside.has(x)).length), beside = least(changed, 1);
-  const at = lying ?? (beside !== null && !changed[beside] ? beside : null);
-  if (at === null || (beside !== null && beside !== at) || (by.length && !by.some((x) => faces[at]!.beside.has(x)))) return null;
+  const at = lying ?? beside;
+  if (at === null || changed[at]) return null;
   return size * larger(faces, at) < 0 ? null : at;
 }
 

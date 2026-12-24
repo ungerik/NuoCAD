@@ -236,10 +236,11 @@ export class DocumentLog {
     return this.undone.at(-1);
   }
 
-  /** Entries on the ancestor path root→head, in log order, `head` entries excluded (they are cursor moves). */
-  path(): LogEntry[] {
+  /** Entries on the ancestor path root→head, in log order, `head` entries excluded (they are cursor moves). `head`: an
+   *  earlier one, for the design as it stood there. */
+  path(head = this._head): LogEntry[] {
     const out: LogEntry[] = [];
-    let i = this._head;
+    let i = head;
     while (i >= 0) {
       const e = this.entries[i]!;
       if (e.entry.kind !== "head") out.push(e);
@@ -282,7 +283,7 @@ export class DocumentLog {
     return this.entries.filter((e) => e.revision > revision);
   }
 
-  fold(): Folded {
+  fold(head = this._head): Folded {
     const steps: FoldedStep[] = [];
     const byStep = new Map<string, number>();
     const retracted = new Set<string>();
@@ -291,7 +292,7 @@ export class DocumentLog {
     const resolutionMatch = new Map<string, "moved">();
     const requirements: FoldedRequirement[] = [];
     const byRequirement = new Map<string, number>();
-    for (const rec of this.path()) {
+    for (const rec of this.path(head)) {
       const e = rec.entry;
       switch (e.kind) {
         case "op":

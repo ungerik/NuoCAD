@@ -1,0 +1,199 @@
+{
+  "description": "A requirement on one strip of a plate's top, between the first two of three cuts. The first cut moves past the second: the top is split by two steps as before, but by the second no longer and by the third instead. The requirement asks for the face again and never measures from the strip between the first cut and the third, 19 mm away; with the cut back it is on the strip picked.",
+  "calls": [
+    {
+      "intent": "a plate",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            0,
+            0,
+            0
+          ],
+          "length": 100,
+          "width": 10,
+          "height": 5,
+          "name": "Plate"
+        }
+      }
+    },
+    {
+      "intent": "the first cut",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            30,
+            -1,
+            3
+          ],
+          "length": 5,
+          "width": 12,
+          "height": 5,
+          "operation": "cut",
+          "targets": [
+            "Plate"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the second cut",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            50,
+            -1,
+            3
+          ],
+          "length": 5,
+          "width": 12,
+          "height": 5,
+          "operation": "cut",
+          "targets": [
+            "Plate"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the third cut",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            70,
+            -1,
+            3
+          ],
+          "length": 5,
+          "width": 12,
+          "height": 5,
+          "operation": "cut",
+          "targets": [
+            "Plate"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a cube over the strip between the first two",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            40,
+            4,
+            6
+          ],
+          "length": 1,
+          "width": 1,
+          "height": 1,
+          "name": "Cube"
+        }
+      }
+    },
+    {
+      "intent": "the strip clears the cube",
+      "call": {
+        "op": "execute",
+        "id": "requirement.clearance",
+        "params": {
+          "prose": "the cube slides over the strip",
+          "a": "Plate",
+          "b": "Cube",
+          "a_faces": [
+            {
+              "step": "$3",
+              "role": "01KDVDNAZ89HZNGVX2Z66Z1C02:+z#2"
+            }
+          ],
+          "min_mm": 3
+        }
+      }
+    },
+    {
+      "intent": "the strip is 1 mm away",
+      "read": "requirement.list",
+      "params": {},
+      "expect": {
+        "counts": {
+          "fail": 1
+        },
+        "requirements": [
+          {
+            "status": "fail",
+            "nominal_mm": 1
+          }
+        ]
+      }
+    },
+    {
+      "intent": "the first cut past the second",
+      "call": {
+        "op": "amend",
+        "stepId": "$1",
+        "params": {
+          "corner": [
+            55,
+            -1,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the face is asked for again",
+      "read": "requirement.list",
+      "params": {},
+      "expect": {
+        "counts": {
+          "conflict": 1
+        },
+        "requirements": [
+          {
+            "status": "conflict",
+            "nominal_mm": null
+          }
+        ]
+      }
+    },
+    {
+      "intent": "the first cut back",
+      "call": {
+        "op": "amend",
+        "stepId": "$1",
+        "params": {
+          "corner": [
+            30,
+            -1,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the strip is still 1 mm away",
+      "read": "requirement.list",
+      "params": {},
+      "expect": {
+        "counts": {
+          "fail": 1
+        },
+        "requirements": [
+          {
+            "status": "fail",
+            "nominal_mm": 1
+          }
+        ]
+      }
+    }
+  ]
+}

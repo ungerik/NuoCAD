@@ -62,9 +62,9 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   (a cylinder's wall that a cut has split) can trade names when a size or a lean changes, and a clearance asked of the
   upper one was then measured from the lower. A requirement now records which of them was picked, by how it lies among them
   and by the faces beside it, and stays on it, also when the body is turned, copied or mirrored and when a linked STEP
-  file in the design is updated. Where that can't be told it is a
-  conflict that asks for the face again. So is, once, a requirement saved by 0.4.0 or before on any face that shares its
-  name with others, the two sides of a slot for one, as nothing says which of them was picked.
+  file in the design is updated. Where an edit changes that, as when another cut splits the face or a hole moves from the
+  strip picked to its fellow, it is a conflict that asks for the face again. For a requirement saved by 0.4.0 or before,
+  the face is found in the design as it stood when it was picked.
 - **Fixed, a cut or a join could leave a wrong solid without a word:** once in about 1,600 cuts and joins of a
   cylinder by halves and quarters the kernel put material back, left the body whole or took all of it. Such a result is now
   refused with the reason and a way round it. A design saved with one shows the step as failed.

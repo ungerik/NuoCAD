@@ -182,6 +182,8 @@ export const PICKED = "picked";
 
 /** How a face lay among those it shares a name with (`side`, `side#2`), at one step that numbered them. */
 export interface PickedPlace {
+  /** That step: where another one numbers them now, they are not the same faces. */
+  readonly step: string;
   /** How many they are. */
   readonly of: number;
   /** The mean direction from it to the others (replay.ts lies). */
@@ -205,7 +207,7 @@ export interface PickedFace {
 }
 
 const isPlace = (x: Partial<PickedPlace> | null): boolean =>
-  Number.isInteger(x?.of) && Array.isArray(x?.way) && x.way.length === 4 && x.way.every(Number.isFinite) && Number.isFinite(x.size) && [x.by, x.not].every((v) => Array.isArray(v) && v.every((name) => typeof name === "string"));
+  typeof x?.step === "string" && Number.isInteger(x.of) && Array.isArray(x?.way) && x.way.length === 4 && x.way.every(Number.isFinite) && Number.isFinite(x.size) && [x.by, x.not].every((v) => Array.isArray(v) && v.every((name) => typeof name === "string"));
 
 /** The picked faces recorded with a requirement, by refKey; a hand-written record of another shape is none. */
 export function recordedPicked(step: { readonly decided?: Readonly<Record<string, unknown>> | undefined }): Map<string, PickedFace> {

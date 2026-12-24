@@ -33,7 +33,7 @@ import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/in
 import type { DxfExport } from "../sketch/dxf.js";
 import { serializeLog } from "../log/file.js";
 import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
-import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { KernelFailure, MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchLink, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
@@ -1216,6 +1216,12 @@ const AHEAD_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.emb
 /** Each state's component places in the world (componentInstances), worked out once per state. */
 const INSTANCES = new WeakMap<ReplayState, Map<string, Instance[]>>();
 
+/** The faces a requirement's entry sent, by refKey: a link update sends every face, and picked those it `matched`. */
+function sentFaces(e: Extract<Entry, { kind: "requirement" | "amend" }>): ReadonlySet<string> {
+  const matched = e.decided?.["matched"];
+  return new Set((Array.isArray(matched) ? (matched as { step: string; to: string }[]).map((x) => ({ step: x.step, role: x.to })) : entityRefsIn(e.params)).map(refKey));
+}
+
 export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
@@ -1287,7 +1293,7 @@ export class PilotCadOps implements CadOps {
   static fromEntries(kernel: GeometryKernel, solver: SketchSolver, entries: readonly Entry[], options: OpsOptions = {}): PilotCadOps {
     const ops = new PilotCadOps(kernel, solver, options);
     for (const e of entries) ops.log.append(e);
-    ops.folded = ops.log.fold();
+    ops.folded = ops.foldOf(ops.log);
     ops.state = ops.replayer.replay(ops.folded);
     return ops;
   }
@@ -7034,6 +7040,58 @@ export class PilotCadOps implements CadOps {
     return bare;
   }
 
+  /** What `recalled` found, by the entry that sent the face. */
+  private readonly recalls = new WeakMap<Entry, Map<string, PickedFace | null>>();
+
+  /** The log folded, with which face each requirement picked (PickedFace) where it was saved without that, by 0.4.0 or
+   *  before: read from the design as it stood when the face was sent, since any edit after it can have numbered the faces
+   *  anew. The log itself is left as it is. */
+  private foldOf(log: DocumentLog): Folded {
+    const folded = log.fold();
+    const missing = (req: FoldedRequirement) => {
+      const have = recordedPicked(req);
+      return folded.retracted.has(req.stepId) ? [] : entityRefsIn(req.params).filter((ref) => ref.role !== undefined && !have.has(refKey(ref)));
+    };
+    if (!folded.requirements?.some((req) => missing(req).length)) return folded;
+    const path = log.path();
+    return {
+      ...folded,
+      requirements: folded.requirements.map((req) => {
+        const found = missing(req).flatMap((ref) => this.recalled(log, path, req, ref) ?? []);
+        return found.length ? { ...req, decided: { ...req.decided, [PICKED]: [...recordedPicked(req).values(), ...found] } } : req;
+      }),
+    };
+  }
+
+  /** Which face `ref` of a requirement was when the last entry that sent it landed; null where that can't be read. */
+  private recalled(log: DocumentLog, path: readonly LogEntry[], req: FoldedRequirement, ref: EntityRef): PickedFace | null {
+    const key = refKey(ref), role = ref.role!;
+    const sent = path.filter(({ entry: e }) => (e.kind === "requirement" || e.kind === "amend") && e.stepId === req.stepId && sentFaces(e).has(key)).at(-1);
+    if (!sent) return null;
+    const known = this.recalls.get(sent.entry) ?? new Map<string, PickedFace | null>();
+    this.recalls.set(sent.entry, known);
+    if (!known.has(key)) {
+      let face: PickedFace | null = null;
+      try {
+        face = this.pickedNow(this.replayer.replay(log.fold(sent.parent), []), [req.decided?.["a"], req.decided?.["b"]], { step: ref.step, role });
+      } catch (e) {
+        // The design opens all the same: the requirement is a conflict then.
+        if (!(e instanceof KernelFailure)) throw e;
+      }
+      known.set(key, face);
+    }
+    return known.get(key)!;
+  }
+
+  /** Face `ref` of one of the bodies `makers` made, as it lies in `state` (PickedFace); null where none of them has it. */
+  private pickedNow(state: ReplayState, makers: readonly unknown[], ref: { readonly step: string; readonly role: string }): PickedFace | null {
+    for (const m of makers) {
+      const among = typeof m === "string" ? this.replayer.pickedFace(state, m, ref) : null;
+      if (among) return { ...ref, among };
+    }
+    return null;
+  }
+
   /** A requirement, or an amend of one, with which of several faces of one name each of its faces is (PickedFace): a face
    *  the amend leaves as it was keeps what was recorded, one it sends is picked again. A link update sends every face, and
    *  picked those it `matched`. */
@@ -7042,15 +7100,12 @@ export class PilotCadOps implements CadOps {
     const held = entry.kind === "amend" ? this.folded.requirements?.find((r) => r.stepId === entry.stepId) : undefined;
     if (entry.kind === "amend" && !held) return entry;
     const params: Record<string, unknown> = { ...(held?.params ?? {}), ...entry.params };
-    const before = held ? recordedPicked(held) : new Map<string, PickedFace>(), matched = entry.decided?.["matched"];
-    const sent = new Set((Array.isArray(matched) ? (matched as { step: string; to: string }[]).map((x) => ({ step: x.step, role: x.to })) : entityRefsIn(entry.params)).map(refKey));
-    const makers = (["a", "b"] as const).map((k) => entry.decided?.[k] ?? held?.decided?.[k]).filter((m): m is string => typeof m === "string");
+    const before = held ? recordedPicked(held) : new Map<string, PickedFace>(), sent = sentFaces(entry);
+    const makers = (["a", "b"] as const).map((k) => entry.decided?.[k] ?? held?.decided?.[k]);
     const picked = entityRefsIn(params).flatMap((ref): PickedFace[] => {
       const role = ref.role;
       if (role === undefined) return [];
-      if (!sent.has(refKey(ref))) return [before.get(refKey(ref)) ?? []].flat();
-      const now = makers.map((m) => this.replayer.pickedFace(this.state, m, { step: ref.step, role })).find((x) => x !== null);
-      return now ? [{ step: ref.step, role, among: now }] : [];
+      return [(sent.has(refKey(ref)) ? this.pickedNow(this.state, makers, { step: ref.step, role }) : before.get(refKey(ref))) ?? []].flat();
     });
     const { [PICKED]: _old, ...rest } = entry.decided ?? {};
     void _old;
@@ -9723,7 +9778,7 @@ export class PilotCadOps implements CadOps {
     if (this.draft?.log) this.draft.log = log;
     const prior = this.state;
     const rec = log.append(entry);
-    const folded = log.fold();
+    const folded = this.foldOf(log);
     // A draft (a preview, or a commit's trial) keeps the committed requirement verdicts, so a drag does not measure them per
     // frame: they are evaluated when the change lands. A draft that adds, amends or retracts a requirement evaluates them, so
     // its preview answers with the verdict it would land with.
