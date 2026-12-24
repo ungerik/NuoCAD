@@ -85,7 +85,8 @@ export class View3D {
   private data: ScenePayload | null = null;
   private theme: "dark" | "light" = "dark";
   private readonly fatMaterials = new Set<LineMaterial>();
-  private readonly shown = new Map<string, boolean>();
+  /** What the user switched on and off, by the design (its steps' ids may be another's too): a replay may show another. */
+  private readonly switched = new Map<string | undefined, Map<string, boolean>>();
   private noteAt: Vector3 | null = null;
   private width = 1;
   private height = 1;
@@ -147,15 +148,13 @@ export class View3D {
    *  the picks name entities by index: the caller sets them again for the new meshes. */
   load(data: ScenePayload, refit: boolean): void {
     const before = this.data;
-    // What the user switched on and off was said of the bodies of that design, and goes along with one that another
-    // component takes in.
-    if (before && before.design !== data.design) this.shown.clear();
-    else if (before)
-      for (const b of before.bodies) {
-        const shown = this.shown.get(placeKey(b)), now = shown !== undefined && bodyIn(b, before, data);
-        if (now) this.shown.set(placeKey(now), shown);
-      }
     this.data = data;
+    const switched = this.shown();
+    // It goes along with a body that another component takes in.
+    for (const b of before && before.design === data.design ? before.bodies : []) {
+      const shown = switched.get(placeKey(b)), now = shown !== undefined && bodyIn(b, before!, data);
+      if (now) switched.set(placeKey(now), shown);
+    }
     this.clear(this.model);
     this.clear(this.overlays);
     this.bodies = [];
@@ -178,7 +177,7 @@ export class View3D {
       const eg = new BufferGeometry();
       eg.setAttribute("position", new BufferAttribute(lines, 3));
       const edges = new LineSegments(eg, new LineBasicMaterial({ color: t.edge }));
-      const visible = this.shown.get(placeKey(b)) ?? !b.hidden;
+      const visible = switched.get(placeKey(b)) ?? !b.hidden;
       mesh.visible = edges.visible = visible;
       this.model.add(mesh, edges);
       this.bodies.push({ body: b, mesh, edges, positions, normals, indices, lines, faceRanges: m.faces, edgeRanges: m.edges });
@@ -218,6 +217,13 @@ export class View3D {
     this.stale = true;
   }
 
+  /** What the user switched on and off in the design drawn. */
+  private shown(): Map<string, boolean> {
+    let of = this.switched.get(this.data?.design);
+    if (!of) this.switched.set(this.data?.design, (of = new Map()));
+    return of;
+  }
+
   /** The bodies, for the list, with whether each is shown. */
   bodyList(): { name: string; color: string; shown: boolean; hiddenInApp: boolean }[] {
     return this.bodies.map((d) => ({ name: pickBody(d.body).label, color: d.body.color, shown: d.mesh.visible, hiddenInApp: d.body.hidden }));
@@ -226,11 +232,12 @@ export class View3D {
   setShown(index: number, shown: boolean): void {
     const d = this.bodies[index];
     if (!d) return;
-    this.shown.set(placeKey(d.body), shown);
+    this.shown().set(placeKey(d.body), shown);
     d.mesh.visible = d.edges.visible = shown;
     this.stale = true;
-    // A pick on a hidden body is not drawn.
-    this.selectionKey = "";
+    // Neither a mark nor a pick on a hidden body is drawn: a click there meets what lies behind it.
+    this.marksKey = this.selectionKey = "";
+    this.setMarks(this.marks);
     this.setSelection(this.picks);
   }
 
@@ -301,9 +308,17 @@ export class View3D {
     this.camera.updateProjectionMatrix();
   }
 
-  /** The body `name` where a mark names it: in the first place its component stands. */
+  /** The body `name` where a mark names it: in the first place its component stands, of those the user did not hide. */
   private firstPlace(name: string): DrawnBody | undefined {
-    return this.bodies.find((x) => x.body.name === name && x.body.placement === undefined) ?? this.bodies.find((x) => x.body.name === name);
+    const places = this.bodies.filter((x) => x.body.name === name).sort((a, b) => (a.body.placement ?? 0) - (b.body.placement ?? 0));
+    return places.find((x) => x.mesh.visible) ?? places[0];
+  }
+
+  /** Where `f` is drawn lit: a mark of the agent's (`mark`) in one place, as the app draws it, a pick in the place it was
+   *  made at; nowhere on a body that is hidden. */
+  private litOn(f: { readonly body: string; readonly path?: readonly string[] }, mark: boolean): DrawnBody[] {
+    const first = mark ? this.firstPlace(f.body) : undefined;
+    return (mark ? (first ? [first] : []) : this.bodies.filter((x) => pickedOn(f, x.body))).filter((x) => x.mesh.visible);
   }
 
   /** The sketch a mark or a pick names, one a feature used up too: the agent lights those as well, as in the app. */
@@ -351,8 +366,8 @@ export class View3D {
     this.clear(this.marksGroup);
     this.noteAt = null;
     if (!marks?.found.length) return;
-    for (const f of marks.found) this.drawEntity(this.marksGroup, f, AGENT, true);
-    const pts = this.pointsOf(marks.found[0]!);
+    this.drawLit(this.marksGroup, marks.found, AGENT, true);
+    const first = marks.found.find((f) => !("body" in f) || this.litOn(f, true).length), pts = first ? this.pointsOf(first) : [];
     if (marks.note && pts.length) this.noteAt = new Vector3(...[0, 1, 2].map((i) => pts.reduce((n, p) => n + p[i]!, 0) / pts.length) as [number, number, number]);
   }
 
@@ -364,7 +379,7 @@ export class View3D {
     this.selectionKey = key;
     this.stale = true;
     this.clear(this.selectionGroup);
-    for (const p of picks) this.drawEntity(this.selectionGroup, p, SELECTED, false);
+    this.drawLit(this.selectionGroup, picks, SELECTED, false);
   }
 
   /** Where the note goes on the canvas (CSS pixels), or null when there is none or it is behind the camera. */
@@ -375,9 +390,25 @@ export class View3D {
     return { x: ((p.x + 1) / 2) * this.width, y: ((1 - p.y) / 2) * this.height };
   }
 
-  /** Draws `f` lit: the agent's mark (`rim`) in the first place of its body, as the app draws it, a pick in the place it was
-   *  made at. */
-  private drawEntity(into: Group, f: SceneFound | Picked, color: string, rim: boolean): void {
+  /** Draws `lit`: the agent's marks (`rim`) or the picks. The faces of one body are one mesh, as each has the vertices of
+   *  the whole body, and a pick on a face that slots cut apart is some hundred pieces. */
+  private drawLit(into: Group, lit: readonly (SceneFound | Picked)[], color: string, rim: boolean): void {
+    const faces = new Map<DrawnBody, Set<number>>();
+    for (const f of lit) {
+      if (f.kind !== "face" && f.kind !== "body") {
+        this.drawEntity(into, f, color, rim);
+        continue;
+      }
+      for (const d of this.litOn(f, rim)) {
+        let of = faces.get(d);
+        if (!of) faces.set(d, (of = new Set()));
+        for (const k of f.kind === "face" ? [f.index] : d.faceRanges.keys()) of.add(k);
+      }
+    }
+    for (const [d, of] of faces) into.add(this.tint(d, [...of], color));
+  }
+
+  private drawEntity(into: Group, f: Exclude<SceneFound | Picked, { readonly kind: "face" | "body" }>, color: string, rim: boolean): void {
     const line = (pos: number[]) => {
       if (rim) into.add(this.fatLine(pos, AGENT_RIM, 6, 8));
       into.add(this.fatLine(pos, color, rim ? 3 : 4, 9));
@@ -398,29 +429,24 @@ export class View3D {
       if (q.length === 4) line([q[0]!, q[1]!, q[1]!, q[2]!, q[2]!, q[3]!, q[3]!, q[0]!].flat());
       return;
     }
-    const first = this.firstPlace(f.body);
-    const places = rim ? (first ? [first] : []) : this.bodies.filter((x) => pickedOn(f, x.body) && x.mesh.visible);
+    const places = this.litOn(f, rim);
     if (f.kind === "edge") {
       const pos = places.flatMap((d) => this.pointsOf(f, d)).flat();
       if (pos.length) line(pos);
       return;
     }
-    if (f.kind === "vertex") {
-      const pts = places.flatMap((d) => this.pointsOf(f, d));
-      if (!pts.length) return;
-      const g = new BufferGeometry();
-      g.setAttribute("position", new Float32BufferAttribute(pts.flat(), 3));
-      if (rim) {
-        const halo = new Points(g, new PointsMaterial({ color: AGENT_RIM, size: 15, sizeAttenuation: false, depthTest: false }));
-        halo.renderOrder = 10;
-        into.add(halo);
-      }
-      const dot = new Points(g, new PointsMaterial({ color, size: 11, sizeAttenuation: false, depthTest: false }));
-      dot.renderOrder = 11;
-      into.add(dot);
-      return;
+    const pts = places.flatMap((d) => this.pointsOf(f, d));
+    if (!pts.length) return;
+    const g = new BufferGeometry();
+    g.setAttribute("position", new Float32BufferAttribute(pts.flat(), 3));
+    if (rim) {
+      const halo = new Points(g, new PointsMaterial({ color: AGENT_RIM, size: 15, sizeAttenuation: false, depthTest: false }));
+      halo.renderOrder = 10;
+      into.add(halo);
     }
-    for (const d of places) into.add(this.tint(d, f.kind === "face" ? [f.index] : d.faceRanges.map((_, k) => k), color));
+    const dot = new Points(g, new PointsMaterial({ color, size: 11, sizeAttenuation: false, depthTest: false }));
+    dot.renderOrder = 11;
+    into.add(dot);
   }
 
   /** The faces `faces` of a body in `color`. */
@@ -497,9 +523,10 @@ export class View3D {
     const slack = this.data?.bounds ? Math.hypot(...[0, 1, 2].map((i) => this.data!.bounds!.max[i]! - this.data!.bounds!.min[i]!)) * 0.004 + 1e-3 : 0.5;
     const seen = (depth: number) => !hit || depth <= hit.distance + slack;
     /** Whether a body covers the point `f` itself, which a sheet a millimetre thick does too. A body's edge runs within
-     *  0.01 mm of its mesh (kernel tessellate); a sketch's curve is hidden by the thinnest cover, as it is drawn. */
+     *  0.01 mm of its mesh (kernel tessellate); a sketch's curve is hidden by the thinnest cover, as it is drawn. Far from
+     *  the origin the mesh is as fine as its 32-bit numbers: 0.03 mm at a kilometre. */
     const covered = (f: Near): boolean => {
-      const eps = (f.p.kind === "sketch_curve" ? 1e-3 : 0.02) + 1e-6 * Math.max(...f.at.map(Math.abs));
+      const eps = (f.p.kind === "sketch_curve" ? 1e-3 : 0.02) + 2e-7 * Math.max(...f.at.map(Math.abs));
       const origin = new Vector3(...f.at).addScaledVector(ray.ray.direction, -f.depth);
       return new Raycaster(origin, ray.ray.direction, 0, Math.max(0, f.depth - eps)).intersectObjects(meshes, false).length > 0;
     };

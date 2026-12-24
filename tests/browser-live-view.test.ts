@@ -414,6 +414,16 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     expect(context.content[0]!.text).toContain("81 item(s)");
     expect(context.structuredContent.nuocad_selection.items).toHaveLength(81);
     expect(await v.inView<string>(`document.querySelector("#sel span").textContent`)).toBe("81 picked · sent to the agent");
+
+    // Lit again, they send the body's vertices to the graphics card once, not once for each piece.
+    await v.drawn();
+    await v.inView(`(() => { const p = window.WebGL2RenderingContext.prototype, f = p.bufferData; window.sent = 0; p.bufferData = function (at, data, ...more) { window.sent += data.byteLength ?? 0; return f.call(this, at, data, ...more); }; })()`);
+    for (let i = 0; i < 2; i++) await v.inView(`document.querySelector("#bodies input").click()`);
+    const s = await v.snapshot(), mesh = s.meshes[s.bodies[0]!.meshId]!, whole = mesh.positions.byteLength + mesh.normals.byteLength + mesh.indices.byteLength;
+    const sent = () => v.inView<number>("window.sent");
+    await expect.poll(sent).toBeGreaterThan(0);
+    await v.drawn();
+    expect(await sent()).toBeLessThanOrEqual(whole);
   }, 60_000);
 
   it("picks nothing while the open app plays a replay, and has the user's pick again after it", async () => {
@@ -825,6 +835,54 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     expect(await shown()).toEqual([true]);
   });
 
+  it("keeps what the user switched off through a replay of another design in the open app", async () => {
+    const v = await open({ view: "top" }, { readable: true });
+    await v.drawn();
+    const shown = () => v.inView<boolean[]>(`[...document.querySelectorAll("#bodies input")].map((x) => x.checked)`);
+    await v.inView(`document.querySelector("#bodies input").click()`);
+    expect(await shown()).toEqual([false]);
+    const demo = plate();
+    await run(demo, ...box("Slab", [60, 0], [80, 20], 5));
+    const played = { ...sceneAnswer(sceneOfSnapshot(await demo.snapshot()), null, null, "tab"), replaying: true };
+    const at = v.tools.findIndex((t) => t.name === SCENE_TOOL), tool = v.tools[at]!;
+    v.tools[at] = { ...tool, handler: async () => ({ structured: played, text: "" }) };
+    await expect.poll(shown, { timeout: 5000 }).toEqual([true, true]);
+    v.tools[at] = tool;
+    await expect.poll(shown, { timeout: 5000 }).toEqual([false]);
+  });
+
+  it("draws no mark on a body the user switched off, where a click picks what lies behind", async () => {
+    const design = plate();
+    await run(design, ["sketch.create", { plane: { origin: [0, 0, 20], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }], ["sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 30] }], ["sketch.finish", {}], ["solid.extrude", { distance: 5, name: "Lid", operation: "new" }]);
+    const v = await open({ view: "top" }, { design, readable: true });
+    await callTool(v.tools, "view", { id: "view.highlight", params: { refs: ["Lid", "Plate"], note: "these two" } }, v.ctx);
+    await v.drawn();
+    const note = () => v.inView<boolean>(`document.querySelector("#note").style.display !== "none"`);
+    const pick = async () => {
+      await v.page.click(WIDTH / 2, HEIGHT / 2);
+      return (await picked(v.page))?.items.map((i) => i.body);
+    };
+    const nothing = async () => {
+      await v.page.click(WIDTH / 2, HEIGHT - 40); // beside the design: the picks' colour would lie over the marks'
+      await expect.poll(() => v.page.evaluate("window.context")).toEqual({});
+    };
+    const flip = (name: string) => v.inView(`[...document.querySelectorAll("#bodies label")].find((l) => l.textContent === "${name}").querySelector("input").click()`);
+    expect(await note()).toBe(true);
+    await expect.poll(pick).toEqual(["Lid"]);
+    // The note goes to the one that still shows, and with that one too.
+    await flip("Lid");
+    await expect.poll(pick).toEqual(["Plate"]);
+    await nothing();
+    expect(await note()).toBe(true);
+    expect(await purple(v.page, "one of two lit bodies switched off")).toBeGreaterThan(0.02);
+    await flip("Plate");
+    await expect.poll(note).toBe(false);
+    expect(await purple(v.page, "both lit bodies switched off")).toBe(0);
+    await flip("Lid");
+    await expect.poll(note).toBe(true);
+    expect(await purple(v.page, "a lit body switched on again")).toBeGreaterThan(0.02);
+  });
+
   it("returns to the standard view the user turned away from", async () => {
     const v = await preview(plate(), "iso");
     expect(await v.shownView()).toBe("iso");
@@ -917,6 +975,17 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     // From below the sketch lies on the sheet's face, where nothing covers it.
     await v.turnTo("bottom");
     expect(await v.pick([WIDTH / 2, HEIGHT / 2])).toMatch(/^sketch /);
+
+    // A kilometre from the origin too, where the mesh is good to 0.03 mm.
+    const FAR = 995_000, away = designIn(new CadRuntime(kernel, solver));
+    await run(away, ...box("Under", [FAR + 100, 100], [FAR + 200, 200], 10));
+    await run(away, ["sketch.create", { plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }], ["sketch.rectangle.two_point", { p0: [FAR, 0], p1: [FAR + 400, 300] }], ["sketch.finish", {}], ["solid.extrude", { distance: 1, name: "Cover", operation: "new" }]);
+    const far = await preview(away, "top"), farAt = (from: V3, p: V3) => pixel({ ...far.scene, bounds: { min: [FAR, 0, 0], max: [FAR + 400, 300, 11] } }, from, p);
+    expect(await far.pick(farAt(TOP, [FAR + 100, 100, 11]))).toMatch(/^Cover · face /);
+    expect(await far.pick(farAt(TOP, [FAR, 0, 11]))).toMatch(/^Cover · (?!face)/);
+    await far.turnTo("bottom");
+    const corner = far.scene.bodies.find((b) => b.name === "Under")!.vertices.find((c) => Math.hypot(c.point[0] - FAR - 100, c.point[1] - 100, c.point[2]) < 1e-6)!;
+    expect(await far.pick(farAt([0, -1e-4, -1], [FAR + 100, 100, 0]))).toBe(corner.label);
   });
 
   it("picks what the user sees at the point: the nearest corner, no curve or edge a body covers there", async () => {

@@ -17,10 +17,10 @@ import { textWidth, writeLabel, type Box, type Rgba } from "../src/view/font.js"
 import { screenFor } from "../src/view/project.js";
 import { renderScene } from "../src/view/render.js";
 import { sceneBounds, sceneOfSnapshot, type ViewScene } from "../src/view/scene.js";
-import { viewTools, type LabelKind } from "../src/mcp/view.js";
+import { SCENE_TOOL, SHOW_TOOL, viewTools, type LabelKind } from "../src/mcp/view.js";
 import { toolContext } from "../src/mcp/context.js";
 import { callTool, type ToolResult } from "../src/mcp/tool.js";
-import { headlessViewEndpoint } from "../src/view/headless.js";
+import { headlessViewEndpoint, type HeadlessViewOptions } from "../src/view/headless.js";
 import type { Snapshot } from "../src/runtime/protocol.js";
 import { kernel, solver } from "./support.js";
 
@@ -201,7 +201,7 @@ describe("the label font", () => {
 
 describe("the view tools without a browser", () => {
   /** The tools over a runtime holding the design, as nuocad-mcp serves them; `session` names the MCP session. */
-  function served() {
+  function served(options: HeadlessViewOptions = {}) {
     const runtime = new CadRuntime(kernel, solver);
     const opened = runtime.handle({ kind: "open", log: recordedLog });
     if (opened.kind !== "opened" || !opened.ok) throw new Error("the design did not open");
@@ -210,7 +210,7 @@ describe("the view tools without a browser", () => {
       const r = await base.request({ kind: "snapshot" });
       if (r.kind !== "snapshot") throw new Error(r.kind);
       return r.snapshot;
-    });
+    }, options);
     const tools = viewTools(endpoint);
     const call = (name: string, args: Record<string, unknown>, session = "a") => callTool(tools, name, args, { ...base, session });
     return { call, base };
@@ -257,5 +257,11 @@ describe("the view tools without a browser", () => {
     const state = (await call("view", { id: "view.state" })).structured as { user: unknown; bodies: string[] };
     expect(state.user).toBeNull();
     expect(state.bodies).toEqual(["Plate", "Pin"]);
+  });
+
+  it("give no scene and light nothing where the live 3D view is off, and still take pictures", async () => {
+    const { call } = served({ liveView: false });
+    for (const [name, args] of [[SHOW_TOOL, {}], [SCENE_TOOL, {}], ["view", { id: "view.highlight", params: { refs: ["Plate"] } }]] as const) expect(code(await call(name, args)), name).toBe("Unavailable");
+    expect((await call("screenshot", { view: "iso" })).isError).toBeUndefined();
   });
 });

@@ -112,7 +112,8 @@ export interface HeadlessViewOptions {
   /** Whether the design has changes no file holds, for the live 3D view and show_design's reply to say so. Absent: they
    *  say nothing of it. */
   readonly unsaved?: () => boolean;
-  /** Whether the server gives the live 3D view (default true). Without it a highlight would show nowhere and is refused. */
+  /** Whether the server gives the live 3D view (default true). Without it there is no scene for one, and a highlight, which
+   *  would show nowhere, is refused. */
   readonly liveView?: boolean;
 }
 
@@ -129,7 +130,7 @@ export function headlessViewEndpoint(design: () => Promise<Snapshot>, { unsaved,
       if (!liveView) throw noUser("there is no one to light entities for", "take a screenshot with labels to see where they are");
       return view.highlight(await design(), refs, note);
     },
-    scene: async (since) => view.sceneAnswer(await design(), since, unsaved?.()),
+    ...(liveView ? { scene: async (since: string | null) => view.sceneAnswer(await design(), since, unsaved?.()) } : {}),
     ...(unsaved ? { unsaved } : {}),
   };
 }

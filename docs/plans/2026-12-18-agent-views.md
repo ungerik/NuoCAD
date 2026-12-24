@@ -771,8 +771,9 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   (`src/ui/agent/view.ts`), a headless runtime's from its snapshot (`src/view/headless.ts`).
 - **Highlights without a tab**: `HeadlessView` keeps the refs `view.highlight` lit (resolved again whenever the scene's
   key changes, so they follow the design, next) and the reply says they show in the live view only. A server that does
-  not give that view (`nuocad-mcp --tools` without `show_design`) refuses `view.highlight`, as before. This departs from
-  V4's "no one is looking: nothing to light": with V11 someone may be.
+  not give that view (`nuocad-mcp --tools` without `show_design`, `headlessViewEndpoint` with `liveView: false`) refuses
+  `view.highlight`, as before. On a body that is hidden in the view no mark is drawn: a click there picks what lies
+  behind. This departs from V4's "no one is looking: nothing to light": with V11 someone may be.
 - **An older ref finds its entity** (`src/view/names.ts`; the app's marks and `view.fit` too). A face's ref names its
   body's latest step, so a chamfer made `{extrude, top}` `{chamfer, top}`, and a face lit before it went dark (found in
   the first run in T3 Code). Commands find an older ref's entity by its place on the body; a view has the names alone,
@@ -783,23 +784,25 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   (`BuiltBody.was`). So a face a later step split is every piece of it, through further cuts and moves too, and never
   the piece of another face that took its number. The place tells which edge or corner between the same faces is which:
   the same midpoint, or for straight edges a stretch in common, so an edge that a flush join makes longer is still that
-  edge, and the one the join brings beside it is not. Where neither tells, none is found: a view never lights a
-  neighbour. Two faces in one plane that a join merges are one face from then on, under the name the kernel keeps; it
-  notes the other (`FaceInfo.also`), so either is found as the one they became, and that one as both when the join is
-  undone. A piece of it, or what a later step left of it, may have been of either body, and no name says of which, so it
-  is not found once the join is gone. An intersect with several tools joins those first, and nothing says which tool's
-  part of such a face it kept, so there it notes none. A corner may have the role of an edge or a face (where a hole's
-  rim closes, or where an open sheet's one face ends), so the record keeps the names of corners apart, and a ref that
-  says which of the two it means (`{vertex: …}`) finds that one alone. An open edge has one face, whose corners say how
-  far it reaches. Where a second Unstitch opens another edge beside the same face, both have one full name: the record
-  says so (`Told.twice`, an empty list in `was`), and neither is found by it. A face that an Unstitch takes out is found
-  on the body it made. A role that its step never gave names nothing, though a body joined later may have it
-  (`roleGiven`). A wall that a tool cut and was kept has the name of the tool's own wall, and is not taken for it. Where
-  a tool is used on a body a second time, both have the name before the step: the face in the same place is the one, and
-  the record says whose it was. Compared with the commands' own search (`faceIndexOn`) at up to 22 revisions of each of
-  the 131 designs in `tests/sessions/`, on 2026-12-23: 18,722 faces both found, each the same one. Compared with the
-  geometry through random slots, pockets, bosses, chamfers, moves and undos the same day: about 50,000 lookups of faces
-  in 66 designs, every one the pieces of its face.
+  edge, and the one the join brings beside it is not. Of a curve there is the midpoint alone, so a new edge that goes on
+  along a picked arc, between the same faces, is taken for a piece of it (a fillet of the edge where a boss meets a
+  plate's side makes one); without that rule the second half of a hole's rim that a slot cuts in two would be lost.
+  Where neither tells, none is found: a view never lights a neighbour. Two faces in one plane that a join merges are one
+  face from then on, under the name the kernel keeps; it notes the other (`FaceInfo.also`), so either is found as the
+  one they became, and that one as both when the join is undone. A piece of it, or what a later step left of it, may
+  have been of either body, and no name says of which, so it is not found once the join is gone. An intersect with
+  several tools joins those first, and nothing says which tool's part of such a face it kept, so there it notes none. A
+  corner may have the role of an edge or a face (where a hole's rim closes, or where an open sheet's one face ends), so
+  the record keeps the names of corners apart, and a ref that says which of the two it means (`{vertex: …}`) finds that
+  one alone. An open edge has one face, whose corners say how far it reaches. Where a second Unstitch opens another edge
+  beside the same face, both have one full name: the record says so (`Told.twice`, an empty list in `was`), and neither
+  is found by it. A face that an Unstitch takes out is found on the body it made. A role that its step never gave names
+  nothing, though a body joined later may have it (`roleGiven`). A wall that a tool cut and was kept has the name of the
+  tool's own wall, and is not taken for it. Where a tool is used on a body a second time, both have the name before the
+  step: the face in the same place is the one, and the record says whose it was. Compared with the commands' own search
+  (`faceIndexOn`) at up to 22 revisions of each of the 131 designs in `tests/sessions/`, on 2026-12-23: 18,722 faces
+  both found, each the same one. Compared with the geometry through random slots, pockets, bosses, chamfers, moves and
+  undos the same day: about 50,000 lookups of faces in 66 designs, every one the pieces of its face.
 - **Edits of earlier steps.** Deleting or editing a step makes the steps after it number the pieces of a cut face anew,
   so `top#2` may be another piece than before. A highlight and a pick therefore keep what the steps had built when they
   were made (`Snapshot.built` of then), and each step's record of then is compared with the one of now (`names.ts`
@@ -836,7 +839,8 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   picks, hold the same step.
 - **All of that holds within one design** (`Snapshot.design`: another after Open, New Design, or in another runtime). A
   copy of a file has the same step ids, and so has every recording, so ids alone would carry a pick, a highlight or a
-  switched-off body over to something the user never meant. In another design they go, and the view frames it anew.
+  switched-off body over to something the user never meant. In another design they go, and the view frames it anew. What
+  the user switched off is kept by the design, and is off again when the app has played a replay of another file.
 - **The viewer** (`src/mcp/app/viewer/`): three.js with `OrbitControls` and fat lines, an orthographic camera as the
   app's default, the host protocol written out (`host.ts`: `ui/initialize`, `tools/call`, `ui/update-model-context`,
   `ui/request-display-mode`, size changes, theme variables) rather than `@modelcontextprotocol/ext-apps`, whose `App`
