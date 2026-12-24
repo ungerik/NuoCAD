@@ -2,10 +2,10 @@
 // buttons with their states, and the history marker. Double-click edits a feature in its dialog (an amend), right-click
 // opens its menu; Delete retracts the selected feature. A plain vertical wheel scrolls the strip sideways (upstream #3356).
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
-import { useStore } from "../store";
+import { onDesignLeft, useStore } from "../store";
 import { editFeature } from "./Browser";
 import { featureList, type FeatureItem } from "./features";
 import { exportSketchDxf } from "../dxfExport";
@@ -51,6 +51,7 @@ export function Timeline() {
   const snap = useStore((s) => s.snapshot);
   const selection = useStore((s) => s.selection);
   const [menu, setMenu] = useState<{ x: number; y: number; f: FeatureItem } | null>(null);
+  useEffect(() => onDesignLeft(() => setMenu(null)), []);
   const features = snap ? featureList(snap) : [];
   const s = useStore.getState();
 

@@ -8,7 +8,8 @@
 //   is taken too.
 // - `bodies` defaults to every body: which bodies the user hid is the open tab's, which the runtime does not know
 //   (upstream's default is the visible bodies).
-// - The outline is of the display meshes the runtime draws (a chord of 0.01 mm), as upstream's is of its body meshes.
+// - The outline is of the display meshes the runtime draws (a chord of 0.01 mm, or 1/20,000 of a larger
+//   body's size: displayTolerance, src/ops/replay.ts), as upstream's is of its body meshes.
 
 import type { ErrorBase, Result } from "../errors.js";
 import { clip, fail, ok, preview, unresolvedReference } from "../errors.js";

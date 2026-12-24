@@ -4,7 +4,7 @@
 import { useEffect } from "react";
 import type { OpCall } from "../../runtime/protocol";
 import { Input } from "../components/ui/index.js";
-import { previewKey, useStore } from "../store";
+import { designNow, previewKey, useStore } from "../store";
 import { keptAxisName, mirrorBodiesCall, moveBodiesCall, operationOpen, withOperation, type MirrorBodiesState, type MoveBodiesState } from "./bodyMotion";
 import { Chip, Frame, useApply } from "./Dialogs";
 
@@ -12,11 +12,11 @@ import { Chip, Frame, useApply } from "./Dialogs";
  *  `decided` of it. */
 function useMotionCall(call: OpCall | string, picked: boolean, intent: string, decided: (previewed: OpCall) => OpCall = (c) => c): ReturnType<typeof useApply> {
   const s = useStore.getState();
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(typeof call === "string" && picked ? call : null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
@@ -80,7 +80,7 @@ export function MirrorBodiesDialog({ d }: { d: MirrorBodiesState }) {
   // preview has said it is set by the same answer.
   const open = operationOpen(d);
   const call = mirrorBodiesCall(open ? { ...d, combine: false } : d);
-  const meets = useStore((x) => (typeof call !== "string" && x.previewFor === previewKey(call, x.snapshot?.state.revision) ? x.preview?.snapshot.mirrorMeets : undefined));
+  const meets = useStore((x) => (typeof call !== "string" && x.previewFor === previewKey(call, designNow(x.snapshot?.state)) ? x.preview?.snapshot.mirrorMeets : undefined));
   const ok = useMotionCall(call, d.bodies.length > 0, `${d.editing ? "edit the mirror of" : "mirror"} ${d.bodies.join(", ")}`, (c) => {
     const set = open && meets !== undefined ? mirrorBodiesCall(withOperation(d, meets)) : c;
     return typeof set === "string" ? c : set;

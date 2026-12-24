@@ -19,6 +19,8 @@ import { newInterferenceDialog } from "./interference";
 import { newHoleDialog } from "./dialogs/calls";
 import { dialogComponent, pickFrames } from "./dialogs/frames";
 import { coilFromWall, newCoilDialog, newThreadDialog } from "./dialogs/helixCalls";
+import { primitiveOnSelection } from "./dialogs/primitiveCalls";
+import { PRIMITIVES, type PrimitiveCommand } from "../ops/primitives";
 import { newShellDialog, shellPreselection } from "./dialogs/shellCalls";
 import { newMirrorBodies, newMoveBodies } from "./dialogs/bodyMotion";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
@@ -36,7 +38,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.move", "solid.mirror", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.move", "solid.mirror", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -374,26 +376,26 @@ export async function start(id: string): Promise<void> {
       return;
     case "solid.extrude": {
       // Extrude goes back to the view it was clicked in, not to where the sketch's end turned it (viewTurns.ts).
-      if (sketching) noteCommandView(), await finishSketch();
+      if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const snap = useStore.getState().snapshot!;
       const sketch = defaultProfileSketch(snap);
       s.openDialog({ kind: "extrude", sketch, profiles: defaultProfiles(snap, sketch), defaults: defaultRegions(snap, sketch), distance: "10 mm", direction: "one", reverse: false });
       return;
     }
     case "solid.fillet": {
-      if (sketching) await finishSketch();
+      if (sketching && !(await finishSketch())) return;
       const edges = preselectedEdges();
       s.openDialog({ kind: "fillet", edges, radius: "2 mm" }, true);
       return;
     }
     case "solid.chamfer": {
-      if (sketching) await finishSketch();
+      if (sketching && !(await finishSketch())) return;
       s.openDialog({ kind: "chamfer", edges: preselectedEdges(), size: "equal", distance: "1 mm", distance2: "1 mm", angle: "45 deg", flip: false }, true);
       return;
     }
     case "solid.emboss": {
       // As Extrude: the last sketch no feature uses yet, its only profile picked (dialogs.rs default_profiles).
-      if (sketching) noteCommandView(), await finishSketch();
+      if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const snap = useStore.getState().snapshot!;
       const sketch = defaultProfileSketch(snap);
       s.openDialog({ kind: "emboss", sketch, profiles: defaultProfiles(snap, sketch), defaults: defaultRegions(snap, sketch), face: null, depth: "1 mm", mode: "emboss", offsetX: "", offsetY: "", angle: "" });
@@ -401,7 +403,7 @@ export async function start(id: string): Promise<void> {
     }
     case "solid.engrave": {
       // The last sketch in the active component no feature uses yet (else the last finished one there), every drawn curve, a 90° V bit 0.5 mm deep.
-      if (sketching) noteCommandView(), await finishSketch();
+      if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const snap = useStore.getState().snapshot!;
       const active = snap.state.activeComponent ?? ROOT_COMPONENT;
       const sketch = defaultProfileSketch(snap) ?? snap.sketches.filter((k) => k.finished && (k.component ?? ROOT_COMPONENT) === active).at(-1)?.stepId ?? null;
@@ -410,14 +412,14 @@ export async function start(id: string): Promise<void> {
     }
     case "solid.pipe": {
       // Nothing picked (upstream preselects only what is selected); a 5 mm solid pipe, a new body (tool_definitions.rs:22-25).
-      if (sketching) noteCommandView(), await finishSketch();
+      if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       s.openDialog({ kind: "pipe", path: [], diameter: "5 mm", hollow: false, wall: "" });
       return;
     }
     case "solid.sweep": {
       // Nothing picked (dialogs.rs:2240: the automatic profile pick is Extrude's and Revolve's); Join while the active
       // component has a body, else New Body (dialogs.rs:1809, op_auto.rs).
-      if (sketching) noteCommandView(), await finishSketch();
+      if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const snap = useStore.getState().snapshot!;
       const comp = snap.state.activeComponent ?? ROOT_COMPONENT;
       const join = snap.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp);
@@ -428,7 +430,7 @@ export async function start(id: string): Promise<void> {
       // A new body unless Operation says otherwise (upstream's Coil starts at New Body); a round face selected gives the
       // axis and the diameter. A sketch no feature has used up may hold the profile, so Profile is then the input a click
       // goes to; none is picked (upstream preselects only what is selected).
-      if (sketching) noteCommandView(), await finishSketch();
+      if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const face = s.selection.find((x) => x.kind === "face");
       const snap = useStore.getState().snapshot!;
       const body = face?.kind === "face" ? snap.bodies.find((b) => b.name === face.body) : undefined;
@@ -437,8 +439,18 @@ export async function start(id: string): Promise<void> {
       s.openDialog(newCoilDialog({ ...(body && wall ? coilFromWall(body.name, wall, pickFrames(snap, body, dialogComponent(snap, undefined))) : {}), ...(drawn ? { pickProfile: true } : {}) }));
       return;
     }
+    case "solid.box":
+    case "solid.cylinder":
+    case "solid.sphere":
+    case "solid.torus": {
+      // A new body at the origin, or on the flat face selected (upstream: a preselected face places it).
+      if (sketching && (noteCommandView(), !(await finishSketch()))) return;
+      const face = s.selection.find((x) => x.kind === "face");
+      s.openDialog(primitiveOnSelection(id satisfies PrimitiveCommand, useStore.getState().snapshot!, s.meshes, face?.kind === "face" ? face : undefined));
+      return;
+    }
     case "solid.thread": {
-      if (sketching) noteCommandView(), await finishSketch();
+      if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const face = s.selection.find((x) => x.kind === "face");
       const f = face?.kind === "face" ? useStore.getState().snapshot!.bodies.find((b) => b.name === face.body)?.faces[face.index] : undefined;
       s.openDialog(newThreadDialog(f?.wall && f.ref?.role !== undefined ? { face: { ref: { step: f.ref.step, role: f.ref.role }, label: `${f.label} (${f.ref.role})` } } : {}));
@@ -450,7 +462,7 @@ export async function start(id: string): Promise<void> {
       return;
     }
     case "solid.hole": {
-      if (sketching) noteCommandView(), await finishSketch();
+      if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const snap = useStore.getState().snapshot!;
       const faceSel = s.selection.find((x) => x.kind === "face");
       if (faceSel && faceSel.kind === "face") {
@@ -543,7 +555,7 @@ export async function start(id: string): Promise<void> {
       return;
     }
     case "solid.combine": {
-      if (sketching) await finishSketch();
+      if (sketching && !(await finishSketch())) return;
       // The bodies selected fill the inputs (dialogs.rs preselection): the first is the target, the rest are tools.
       const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
       const [target = null, ...tools] = picked;
@@ -574,7 +586,7 @@ export async function start(id: string): Promise<void> {
     case "construct.plane.offset":
     case "construct.plane.at_angle": {
       // The plane, face or sketch selected becomes the plane, a selected edge or axis the axis (dialogs.rs take_preselection).
-      if (sketching) await finishSketch();
+      if (sketching && !(await finishSketch())) return;
       s.openDialog(planePreselection(id === "construct.plane.offset" ? "offsetPlane" : "anglePlane", s.selection), true);
       return;
     }
@@ -586,8 +598,8 @@ export async function start(id: string): Promise<void> {
     case "appearance.assign": {
       // Appearance (dialogs_appearance.rs start): faces when only faces are selected, else the bodies selected; a click
       // in the view adds more. A look lands in no sketch: a sketch being edited is finished first, as Combine does.
-      if (sketching) await finishSketch();
       const { newAppearanceDialog } = await import("./appearanceDialog");
+      if (sketching && !(await finishSketch())) return;
       const now = useStore.getState();
       s.openDialog(newAppearanceDialog(now.selection, now.snapshot?.bodies ?? [], (id) => now.meshes.get(id)), true);
       return;
@@ -718,7 +730,7 @@ export async function start(id: string): Promise<void> {
     }
     case "solid.move":
     case "solid.mirror": {
-      if (sketching) await finishSketch();
+      if (sketching && !(await finishSketch())) return;
       // The bodies selected fill the input (dialogs.rs preselection), a lone body of the design by itself.
       const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
       const own = useStore.getState().snapshot!.bodies.filter((b) => b.placement === undefined);
@@ -860,14 +872,17 @@ export async function breakLinks(entities: readonly string[]): Promise<void> {
 }
 
 /** Finish Sketch. Leaving a sketch, however it is left, keeps the camera where it is (upstream #4909); entering one
- *  still turns the view to face it. */
-export async function finishSketch(): Promise<void> {
+ *  still turns the view to face it. False when what was to follow must not: the finish was refused (the status line says
+ *  why), or another client opened another design meanwhile. */
+export async function finishSketch(): Promise<boolean> {
   const s = useStore.getState();
   const id = s.snapshot?.state.activeSketch;
   endTool();
   const r = await s.mutate({ op: "sketch.finish", params: {} }, "finish the sketch");
   // The view goes where Preferences › Sketch › "When a sketch ends" says (viewTurns.ts).
   if (r.ok && id) sketchEnded(id);
+  const now = useStore.getState();
+  return now.designs === s.designs && now.snapshot?.state.activeSketch == null;
 }
 
 /** Cancel Sketch (upstream #3838): leaves the sketch without keeping it, as one step Undo brings back. When the core
@@ -918,7 +933,7 @@ export function escapeSketch(): Promise<void> {
       const id = s.snapshot?.state.activeSketch;
       const sk = s.snapshot?.sketches.find((k) => k.stepId === id);
       if (!id || !sk) return;
-      if (!isBlankSketch(sk)) return await finishSketch();
+      if (!isBlankSketch(sk)) return void (await finishSketch());
       endTool();
       const r = await s.mutate({ op: "retract", stepId: id }, "discard the blank sketch");
       if (r.ok) sketchEnded(id);

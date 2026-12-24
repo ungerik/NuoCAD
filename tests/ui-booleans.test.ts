@@ -102,6 +102,42 @@ describe("the Combine dialog", () => {
     await mutated(combineCall(dialog("combine")) as OpCall, "add C");
     expect(names()).toEqual(["Base"]);
   });
+
+  it("keeps its tool while an agent has the combine take another, which gives the first one back", async () => {
+    await twoBoxes();
+    const other = (await mutated({ op: "execute", id: "solid.box", params: { length: 5, width: 5, height: 5, corner: [-2, -2, 0], name: "U" } }, "U")).feature;
+    const cut = (await mutated({ op: "solid.combine", params: { target: "A", tools: ["B"], operation: "cut" } }, "cut")).feature;
+    expect(other).toBeTruthy();
+    await editFeature(cut);
+    await mutated({ op: "amend", stepId: cut, params: { tools: ["U"] } }, "the agent takes U");
+    expect(useStore.getState().dialog).toMatchObject({ target: "A", tools: ["B"] });
+  });
+
+  it("follows its target and tools when they are renamed while it is open", async () => {
+    const { a, b } = await twoBoxes();
+    const c = await mutated({ op: "solid.combine", params: { target: "A", tools: ["B"], operation: "cut", keep_tools: true } }, "cut, keeping B");
+    await editFeature(c.feature);
+    await mutated({ op: "amend", stepId: a, params: { name: "Base" } }, "rename A");
+    await mutated({ op: "amend", stepId: b, params: { name: "A" } }, "rename B");
+    expect(dialog("combine")).toMatchObject({ target: "Base", tools: ["A"], editing: c.feature });
+    expect(pickedBodies(dialog("combine"))).toEqual([{ kind: "body", body: "Base" }, { kind: "body", body: "A" }]);
+  });
+
+  it("follows a tool the combine used up, whose name another body takes", async () => {
+    await connected();
+    const box = async (x: number, name: string) => (await mutated({ op: "execute", id: "solid.box", params: { length: 10, width: 10, height: 10, corner: [x, 0, 0], name } }, name)).feature;
+    await box(0, "A");
+    const b = await box(5, "B"), e = await box(8, "E");
+    const c = await mutated({ op: "solid.combine", params: { target: "A", tools: ["B"], operation: "cut" } }, "cut");
+    await editFeature(c.feature);
+    await mutated({ op: "amend", stepId: b, params: { name: "X" } }, "the tool is X");
+    await mutated({ op: "amend", stepId: e, params: { name: "B" } }, "another B");
+    expect(dialog("combine").tools).toEqual(["X"]);
+    useStore.getState().patchDialog({ keepTools: true });
+    await mutated(combineCall(dialog("combine")) as OpCall, "keep the tool");
+    expect(volume("A")).toBeCloseTo(500, 6);
+    expect(names().sort()).toEqual(["A", "B", "X"]);
+  });
 });
 
 describe("the Extrude dialog's Operation and Target Bodies", () => {

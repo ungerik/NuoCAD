@@ -107,7 +107,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   plane (`sketch.move` `spatial` and `z`, the 3D Manipulator in the Move/Copy dialog).
 - **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade WASM via `replicad` with extrude (including
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
-  (`solid.combine` and the extrude's join, cut and intersect), fillet, chamfer (equal, two distances, or a distance and an angle), shell (`solid.shell`: walls inward, outward or to both sides, with the picked faces open), revolve and loft (`solid.revolve`, `solid.loft`),
+  (`solid.combine` and the extrude's join, cut and intersect), basic solids in one step (`solid.box`, `solid.cylinder`,
+  `solid.sphere`, `solid.torus`, with their dialogs), fillet, chamfer (equal, two distances, or a distance and an angle), shell (`solid.shell`: walls inward, outward or to both sides, with the picked faces open), revolve and loft (`solid.revolve`, `solid.loft`),
   holes (`solid.hole`: simple,
   drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, tapped with a
   cosmetic or modelled thread, and sketch-point placement), springs, worms and helical grooves (`solid.coil`, of a wire or a sketched shape), screw threads on
@@ -135,7 +136,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   design's user and text parameters (`parameters.*` and `expr.evaluate`: add, change, rename, delete, groups,
   favourites, import and export as text), each change a log step that replay applies before any other step, so a
   change re-evaluates every step that reads it; expressions with units and functions, or a definition such as
-  `w = 80`, in the extrude's, fillet's, chamfer's, shell's, hole's, coil's, thread's, move's, thicken's, construction
+  `w = 80`, in the extrude's, fillet's, chamfer's, shell's, hole's, coil's, thread's, basic solid's, move's, thicken's, construction
   plane's and sketch dimension's values, in extension steps and in the registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
   Change Parameters, File › Change Parameters…).
 - **Surface bodies and surface tools** (`src/ops/surfacetools.ts`, `src/ops/surfaceshape.ts`, `src/kernel/fair.ts`,
@@ -220,7 +221,7 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: eighteen scripted demos that together show every construction command but the plan-scan ones (SVG and
+- **Feature demos**: nineteen scripted demos that together show every construction command but the plan-scan ones (SVG and
   DXF import, canvases, emboss, engrave; their demo is still to come) and the parameters (their demo is still to come too),
   watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the

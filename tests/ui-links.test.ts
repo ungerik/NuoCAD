@@ -233,6 +233,20 @@ describe("Update Links, Relink and Break Link", () => {
     expect(stepParams(two.step)["path"]).toBe(two.asset);
   });
 
+  // The files were read while another design took the place of the one they are linked in.
+  it("leaves the design opened meanwhile alone, and does not name the other one's files in it", async () => {
+    await connected();
+    const kept = handleStore();
+    kept.set("b", handle(() => (void useStore.getState().replaceDocument({ kind: "new" }), SECOND)));
+    kept.set("c", handle(() => FIRST, { gone: "NotFoundError" }));
+    await linkedImport("Bracket", FIRST, { file: "bracket.step", handle: "b" });
+    await linkedImport("Base", FIRST, { file: "base.step", handle: "c" });
+    const links = await states();
+    const out = await updateLinks(links);
+    expect(out).toEqual({ text: "Update Links: another design was opened meanwhile", error: true, report: [], failed: [], unchanged: [], warnings: [] });
+    expect(useStore.getState().snapshot!.steps).toEqual([]);
+  });
+
   // Value: protects=a file that cannot be read keeps its bodies and is named in failed while the others update, as
   // upstream's; an unchanged file is not sent to the kernel; fails_when=one missing file stops the whole update or the
   // unchanged copy is matched again; seam=updateLinks; no_claim=none.

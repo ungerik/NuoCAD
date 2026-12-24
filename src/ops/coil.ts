@@ -77,7 +77,8 @@ export function coilWallsError(pieces: number, turns: number, operation: string)
 
 const AXES: Readonly<Record<string, Vec3>> = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
 
-function vec(v: unknown): Vec3 | null {
+/** A point or a direction in numbers, given as [x, y, z] or as {x, y, z}, or null. */
+export function pointOf(v: unknown): Vec3 | null {
   const xyz = Array.isArray(v) ? v : v !== null && typeof v === "object" && Object.keys(v).length === 3 ? ["x", "y", "z"].map((k) => (v as Record<string, unknown>)[k]) : [];
   return xyz.length === 3 && xyz.every((x) => typeof x === "number" && Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM) ? (xyz as unknown as Vec3) : null;
 }
@@ -86,7 +87,7 @@ function vec(v: unknown): Vec3 | null {
 export function coilAxis(v: unknown): Vec3 | null {
   if (v === undefined) return AXES["Z"]!;
   if (typeof v === "string") return AXES[v.toUpperCase()] ?? null;
-  const d = vec(v);
+  const d = pointOf(v);
   return d && Math.hypot(...d) > 1e-12 ? normalize(d) : null;
 }
 
@@ -132,7 +133,7 @@ export function coilParamsError(p: Readonly<Record<string, unknown>>): [string, 
     if (p["height_measure"] === "overall") return ["/height_measure", "center_line with `sketch`: height is how far the profile climbs", "overall"];
   }
   const bad =
-    (p["base"] === undefined || vec(p["base"]) ? null : (["/base", "a point [x, y, z] in mm (the coil starts there, on its axis)", p["base"]] as [string, string, unknown])) ??
+    (p["base"] === undefined || pointOf(p["base"]) ? null : (["/base", "a point [x, y, z] in mm (the coil starts there, on its axis)", p["base"]] as [string, string, unknown])) ??
     (coilAxis(p["axis"]) ? null : (["/axis", "X, Y, Z or a direction [x, y, z] (an axis taken from an edge or a face is not ported yet; give base and axis)", p["axis"]] as [string, string, unknown])) ??
     (drawn ? null : (length("diameter", "the coil's diameter") ?? length("section_size", "the section's diameter or side"))) ??
     one("section", ["circular", "square", "triangle"]) ??
@@ -159,7 +160,7 @@ export function coilParamsError(p: Readonly<Record<string, unknown>>): [string, 
 }
 
 /** Where a coil about the unit axis `k` starts at angle 0: the direction of X seen along the axis (upstream). */
-const startOf = (k: Vec3): Vec3 => (Math.hypot(...cross(k, [1, 0, 0])) > 1e-6 ? normalize(add([1, 0, 0], k, -k[0])) : [0, 1, 0]);
+export const startOf = (k: Vec3): Vec3 => (Math.hypot(...cross(k, [1, 0, 0])) > 1e-6 ? normalize(add([1, 0, 0], k, -k[0])) : [0, 1, 0]);
 
 /** A coil's `base`, `axis` and `start_angle` in a frame its own is moved to by `point` and `dir`: angle 0 is taken from
  *  the frame's X, so the start angle makes up for a turn. A coil of a sketch's profile starts where the profile lies, so
@@ -169,14 +170,14 @@ export function movedCoil(p: Readonly<Record<string, unknown>>, point: (v: Vec3)
   const x = dir(startOf(k)), x0 = startOf(to);
   const turn = (Math.atan2(dot(cross(to, x0), x), dot(x0, x)) * 180) / Math.PI;
   const start = ((p["start_angle"] as number | undefined) ?? 0) + turn;
-  return { base: point(p["base"] === undefined ? [0, 0, 0] : (vec(p["base"]) ?? [0, 0, 0])), axis: scale(to, p["reversed"] === true ? -1 : 1), ...(Math.abs(turn) > 1e-9 && p["sketch"] === undefined ? { start_angle: +start.toFixed(9) } : {}) };
+  return { base: point(p["base"] === undefined ? [0, 0, 0] : (pointOf(p["base"]) ?? [0, 0, 0])), axis: scale(to, p["reversed"] === true ? -1 : 1), ...(Math.abs(turn) > 1e-9 && p["sketch"] === undefined ? { start_angle: +start.toFixed(9) } : {}) };
 }
 
 /** The axis and the motion of a coil whose params passed coilParamsError: a left-handed one turns about −axis and climbs
  *  along +axis. */
 export function coilMotion(p: Readonly<Record<string, unknown>>): { axis: { origin: Vec3; direction: Vec3 }; pitch: number; turns: number } {
   const { turns, pitch: rise } = motionOf(p) as { turns: number; pitch: number };
-  const origin = p["base"] === undefined ? ([0, 0, 0] as Vec3) : vec(p["base"])!;
+  const origin = p["base"] === undefined ? ([0, 0, 0] as Vec3) : pointOf(p["base"])!;
   // Reversed turns about the reversed axis as well as climbing along it, so the coil keeps its hand.
   const left = p["clockwise"] === true, along = p["reversed"] === true ? -1 : 1;
   return { axis: { origin, direction: scale(coilAxis(p["axis"])!, left ? -along : along) }, pitch: left ? -rise : rise, turns };

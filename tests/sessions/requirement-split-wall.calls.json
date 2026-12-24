@@ -1,0 +1,11 @@
+{
+  "description": "A requirement on one of two faces of one name: a post cut across at half its height, so that its wall is two faces straight above one another, a cube 1 mm beside the upper one, and a clearance of 3 mm on that face (fails at 1 mm). The post is then made 23 mm and 26 mm high, where the two faces trade names: the requirement stays on the upper one and still fails at 1 mm.",
+  "calls": [
+    { "intent": "a post", "call": { "op": "execute", "id": "solid.cylinder", "params": { "radius": 5, "height": 20, "name": "Post" } } },
+    { "intent": "cut across", "call": { "op": "execute", "id": "solid.box", "params": { "corner": [-6, -6, 9], "length": 12, "width": 12, "height": 2, "operation": "cut", "targets": ["Post"] } } },
+    { "intent": "a cube beside the upper half", "call": { "op": "execute", "id": "solid.box", "params": { "corner": [6, -0.5, 18], "length": 1, "width": 1, "height": 1, "name": "Cube" } } },
+    { "intent": "the upper wall clears the cube", "call": { "op": "execute", "id": "requirement.clearance", "params": { "prose": "the cube slides past the post", "a": "Post", "b": "Cube", "a_faces": [{ "step": "$1", "role": "01KDVDNAZ89HZNGVX2Z66Z1C02:side#2" }], "min_mm": 3 } } },
+    { "intent": "a higher post", "call": { "op": "amend", "stepId": "$0", "params": { "height": 23 } } },
+    { "intent": "higher still", "call": { "op": "amend", "stepId": "$0", "params": { "height": 26 } } }
+  ]
+}

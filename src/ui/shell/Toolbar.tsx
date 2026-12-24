@@ -6,6 +6,7 @@
 
 import { prefs } from "../prefs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { PRIMITIVES } from "../../ops/primitives";
 import { disabledReason, start } from "../actions";
 import { COMMAND_HELP, IMPLEMENTED, panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
 import { Button as UiButton } from "../components/ui/button.js";
@@ -36,6 +37,8 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   pipe: "solid.pipe",
   sweep: "solid.sweep",
   coil: "solid.coil",
+  // Its own command: activeCommand reads it from the dialog.
+  primitive: "solid.box",
   thread: "solid.thread",
   hole: "solid.hole",
   measure: "inspect.measure",
@@ -65,13 +68,13 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
 
 /** The commands whose button a dialog presses: every dialog kind's, Insert DXF's (Insert SVG's dialog with a DXF) and
  *  Decal's (Insert Canvas's card placing a decal). */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set([...Object.values(DIALOG_COMMAND), "sketch.insert_dxf", "canvas.decal"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set([...Object.values(DIALOG_COMMAND), ...PRIMITIVES, "sketch.insert_dxf", "canvas.decal"]);
 
 function activeCommand(): string | null {
   const s = useStore.getState();
   if (s.tool) return s.tool;
   const d = s.dialog;
-  if (d?.kind === "sketchPattern") return d.command;
+  if (d?.kind === "sketchPattern" || d?.kind === "primitive") return d.command;
   if (d?.kind === "insertSvg" && d.format === "dxf") return "sketch.insert_dxf";
   if (d?.kind === "insertCanvas" && d.decal) return "canvas.decal";
   return d ? DIALOG_COMMAND[d.kind] : null;

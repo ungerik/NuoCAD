@@ -1,0 +1,175 @@
+{
+  "description": "Two faults of the kernel in a cut and a join. A box cut from a tube with a wall of 1 mm would lose the whole tube: it is refused, and taken in two halves. A ring joined to another that the kernel gets wrong is refused too; the first ring is as it was, and the same one cut from it leaves what it leaves of a new ring.",
+  "calls": [
+    {
+      "intent": "a pipe",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "radius": 10,
+          "height": 6,
+          "name": "Tube"
+        }
+      }
+    },
+    {
+      "intent": "its bore",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "radius": 9,
+          "height": 6,
+          "operation": "cut",
+          "targets": [
+            "Tube"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a quarter off",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            0,
+            0,
+            0
+          ],
+          "length": 11,
+          "width": 11,
+          "height": 4,
+          "operation": "cut",
+          "targets": [
+            "Tube"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "half of the top, which the kernel answers with nothing",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            -11,
+            -11,
+            2
+          ],
+          "length": 22,
+          "width": 11,
+          "height": 4,
+          "operation": "cut",
+          "targets": [
+            "Tube"
+          ]
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "the one half of it",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            -11,
+            -11,
+            2
+          ],
+          "length": 11,
+          "width": 11,
+          "height": 4,
+          "operation": "cut",
+          "targets": [
+            "Tube"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the other",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            0,
+            -11,
+            2
+          ],
+          "length": 11,
+          "width": 11,
+          "height": 4,
+          "operation": "cut",
+          "targets": [
+            "Tube"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a ring beside it",
+      "call": {
+        "op": "execute",
+        "id": "solid.torus",
+        "params": {
+          "major": 5,
+          "minor": 0.919945912165542,
+          "center": [
+            40,
+            0,
+            0
+          ],
+          "name": "Ring"
+        }
+      }
+    },
+    {
+      "intent": "a thicker one joined to it, which the kernel gets wrong",
+      "call": {
+        "op": "execute",
+        "id": "solid.torus",
+        "params": {
+          "major": 5,
+          "minor": 2.8351691185194854,
+          "center": [
+            42.04673845532664,
+            -1.88802292774805,
+            -1.7547453261235475
+          ],
+          "operation": "join",
+          "targets": [
+            "Ring"
+          ]
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "the thicker one cut from it",
+      "call": {
+        "op": "execute",
+        "id": "solid.torus",
+        "params": {
+          "major": 5,
+          "minor": 2.8351691185194854,
+          "center": [
+            42.04673845532664,
+            -1.88802292774805,
+            -1.7547453261235475
+          ],
+          "operation": "cut",
+          "targets": [
+            "Ring"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -96,7 +96,7 @@ export async function placeCanvas(target: PlacementTarget): Promise<void> {
   forgetMissingAssets();
   const decal = d.decal === true;
   const params = insertCanvasParams(target, d.frame, s.snapshot?.state.activeSketch != null, decal);
-  const r = await s.mutate(insertCanvasCall(params, added.value.asset, decal), insertCanvasIntent(d.file, target.label, decal));
+  const r = await s.mutate(insertCanvasCall(params, added.value.asset, decal), insertCanvasIntent(d.file, target.label, decal), s.designs);
   if (!r.ok) await s.dropAsset(added.value.asset);
   if (useStore.getState().dialogGen !== gen) return;
   if (!r.ok) return s.setDialogError(r.error.what);

@@ -12,7 +12,7 @@ import { canvasById, canvasList } from "../canvasActions";
 import { ANCHORED_TIP, canvasHit, canvasUnder, draggedCenter, LOCKED_TIP, PICK_MARGIN, placedCorners, placementRefusal, pointsOnPlane, rayOnPlane, roundTo, snapNear, stateOf, useCanvasGhost, useCanvasPointer, type CanvasHit, type Ray3 } from "../canvases";
 import { dropTracePicks, traceRegionPick } from "../canvasTracePreview";
 import { editCardCenter, editCardMoved, editPreview, placementOpen, replaceTraceRegion, takePoint, type EditCanvasState } from "../dialogs/canvas";
-import { useStore } from "../store";
+import { onDesignLeft, useStore } from "../store";
 import { camera } from "./camera";
 import { pixelSize, rayAt, toScreen } from "./view";
 import { reloadOnHotUpdate } from "../hot";
@@ -237,6 +237,8 @@ useStore.subscribe((s, prev) => {
   // A tool or dialog opening mid-drag takes the gesture over, as does the Edit card closing on a card drag.
   if (grab && ((s.tool && !prev.tool) || (s.dialog && !prev.dialog) || (grab.card && s.dialog?.kind !== "editCanvas"))) canvasDragCancel();
 });
+
+onDesignLeft(() => void canvasDragCancel());
 
 // It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
 reloadOnHotUpdate(import.meta.hot);

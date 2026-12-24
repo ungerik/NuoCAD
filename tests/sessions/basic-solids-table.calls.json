@@ -1,0 +1,13 @@
+{
+  "description": "BenchCAD's t2med_table built from basic solids: a box for the top and four joined under it, and its edit, the legs half as high as the top is long. tests/basic-solids-benchcad.test.ts holds it to the same files as the sketched recording benchcad-t2med_table (tests/fixtures/benchcad/t2med_table/); the edit is the last call.",
+  "calls": [
+    { "intent": "the top's length", "call": { "op": "execute", "id": "parameters.add", "params": { "name": "length", "value": 206.2 } } },
+    { "intent": "the legs' height", "call": { "op": "execute", "id": "parameters.add", "params": { "name": "leg", "value": 143.1 } } },
+    { "intent": "the top", "call": { "op": "execute", "id": "solid.box", "params": { "length": "length", "width": 133.9, "height": 13.4, "center": [0, 0, 0], "name": "Table" } } },
+    { "intent": "a leg, 18.7 square", "call": { "op": "execute", "id": "solid.box", "params": { "length": 18.7, "width": 18.7, "height": "leg", "corner": ["length / 2 - 18.7 mm", 48.25, "-6.7 mm - leg"], "operation": "join" } } },
+    { "intent": "a leg, 18.7 square", "call": { "op": "execute", "id": "solid.box", "params": { "length": 18.7, "width": 18.7, "height": "leg", "corner": ["length / 2 - 18.7 mm", -66.95, "-6.7 mm - leg"], "operation": "join" } } },
+    { "intent": "a leg, 18.7 square", "call": { "op": "execute", "id": "solid.box", "params": { "length": 18.7, "width": 18.7, "height": "leg", "corner": ["-length / 2", 48.25, "-6.7 mm - leg"], "operation": "join" } } },
+    { "intent": "a leg, 18.7 square", "call": { "op": "execute", "id": "solid.box", "params": { "length": 18.7, "width": 18.7, "height": "leg", "corner": ["-length / 2", -66.95, "-6.7 mm - leg"], "operation": "join" } } },
+    { "intent": "legs half as high as the top is long", "call": { "op": "execute", "id": "parameters.change", "params": { "name": "leg", "expression": "length / 2" } } }
+  ]
+}

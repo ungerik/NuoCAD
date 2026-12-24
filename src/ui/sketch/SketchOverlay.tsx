@@ -12,9 +12,10 @@ import type { SketchView } from "../../ops/cadops";
 import type { OpCall } from "../../runtime/protocol";
 import { isDimension, measureDimension, ORIGIN } from "../../sketch/model";
 import { flipsWhenNegative } from "../../sketch/negativeDimension";
+import { reloadOnHotUpdate } from "../hot";
 import { Icon } from "../icons/Icon";
 import { prefs, usePrefs, type Prefs } from "../prefs";
-import { useStore, type Sel } from "../store";
+import { onDesignLeft, useStore, type Sel } from "../store";
 import { FIXED } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
 import { toScreen, view } from "../viewport/view";
@@ -258,6 +259,13 @@ async function startFreedEdit(id: string): Promise<void> {
   // value sent back), and a switch to another dimension leaves it driven.
   useDimEdit.setState({ id, text, opened: text, freed: true });
 }
+
+onDesignLeft(() => {
+  dropPendingDimensionEdit();
+  useDimEdit.setState({ id: null });
+});
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);
 
 /** Another dimension double-clicked while one is edited (upstream ce5d2733a, #15792): the typed value applies first, as
  *  Enter does, then the other opens with its value selected; a value that does not apply keeps the editor where it is,

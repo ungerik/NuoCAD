@@ -3,9 +3,15 @@
 // Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
+import { reloadOnHotUpdate } from "../hot";
+import { onDesignLeft } from "../store";
 import { Menu, type MenuItem } from "./Menu";
 
 export const useChoiceMenu = create<{ at: { x: number; y: number }; items: readonly MenuItem[] } | null>()(() => null);
+
+onDesignLeft(() => useChoiceMenu.setState(null, true));
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);
 
 export function ChoiceMenu() {
   const menu = useChoiceMenu();

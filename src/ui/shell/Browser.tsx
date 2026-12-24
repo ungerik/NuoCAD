@@ -21,7 +21,7 @@ import { ROOT_COMPONENT } from "../../log/document";
 import { referenceBrowserPick } from "../sketch/reference";
 import { axisBrowserPick } from "../sketch/tools";
 import { Icon } from "../icons/Icon";
-import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
+import { onDesignLeft, useStore, type EdgePick, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
 import { lookAtOpenedSketch } from "../viewTurns";
 import { featureFolder, sketchNames } from "./features";
@@ -33,6 +33,8 @@ import { focusRequirement, removeRequirement, requirementTitle, statusText } fro
 import { isUnmet } from "../../ops/requirements";
 import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
 import { coilDialogFromParams, threadDialogFromParams } from "../dialogs/helixCalls";
+import { primitiveDialogFromParams } from "../dialogs/primitiveCalls";
+import { isPrimitive } from "../../ops/primitives";
 import { shellDialogFromParams } from "../dialogs/shellCalls";
 import { SHOW_UNPORTED, unported } from "../unported";
 import { BADGE_TEXT, BADGE_TIP, breakLink, openUpdateLinks, relinkLink, useLinks, watchLinks } from "../links";
@@ -163,6 +165,12 @@ export function Browser() {
   // Linked STEP imports (step A3a): each one's badge, kept current while the tree is shown (links.ts watchLinks).
   const links = useLinks((l) => l.links);
   useEffect(() => watchLinks(), []);
+  useEffect(() => onDesignLeft(() => {
+    setMenu(null);
+    setRenamingComp(null);
+    useCanvasRename.setState({ id: null });
+    usePlaneRename.setState({ id: null });
+  }), []);
   const linkOf = new Map(links.filter((l) => l.component !== ROOT_COMPONENT).map((l) => [l.component, l]));
   const fold = (k: string, def = false) => setOpen((o) => ({ ...o, [k]: !(o[k] ?? def) }));
   const isOpen = (k: string, def = false) => open[k] ?? def;
@@ -733,9 +741,8 @@ export async function editFeature(step: string): Promise<void> {
   const found = s.snapshot?.steps.find((x) => x.stepId === step);
   if (!found) return;
   if (open !== null) {
-    await finishSketch();
+    if (!(await finishSketch())) return;
     s = useStore.getState();
-    if (s.snapshot?.state.activeSketch != null) return; // the finish was refused: the status line says why
   }
   const params = s.snapshot?.steps.find((x) => x.stepId === step);
   if (!params) return;
@@ -811,6 +818,10 @@ export async function editFeature(step: string): Promise<void> {
   }
   if (params.command === "solid.coil") {
     s.openDialog(coilDialogFromParams(step, params.params, Array.isArray(params.params["targets"]) ? (params.bodyNames?.targets ?? params.params["targets"].map(String)) : undefined, typeof params.params["sketch"] === "string" ? stepProfiles(params) : undefined));
+    return;
+  }
+  if (isPrimitive(params.command)) {
+    s.openDialog(primitiveDialogFromParams(params.command, step, params.params, Array.isArray(params.params["targets"]) ? (params.bodyNames?.targets ?? params.params["targets"].map(String)) : undefined));
     return;
   }
   if (params.command === "solid.thread") {

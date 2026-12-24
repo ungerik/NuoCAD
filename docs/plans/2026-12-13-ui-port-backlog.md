@@ -896,6 +896,11 @@ Examples: 3c806394b0, 674ef84b53, 6ebfe91661, 82b38f5bae.
 
 ### Primitives (box, cylinder, sphere, torus, cone dialogs): 18
 
+**Since 2026-12-23:** the Box, Cylinder, Sphere and Torus dialogs are ported as they are at `b01cd951`, which holds these
+commits. Left of the 18: the cone and the wedge (56bcd872cb, 5902811454, 9c3569435a, 33ec01fbd2, 552f0589b8), a sketch's
+point as the place (bf625dff05, 48b4857a84), and the placement marker with its snap points and preference (1df54142f7,
+02afa23329); `TODOS.md`, "Basic solids: what is left".
+
 Examples: 56bcd872cb, 8962ae10e7, e59decda95, 4a7a8f31f8.
 
 <details><summary>All 18</summary>

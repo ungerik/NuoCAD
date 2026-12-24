@@ -51,7 +51,7 @@ describe("a session exported as a calls file", () => {
     await run("sketch.finish", { sketch }, "done");
     const plate = (await run("solid.extrude", { distance: 12, name: "Plate" }, "the plate"))["feature"] as string;
     await a.call("screenshot", { view: "iso", labels: "faces" });
-    await a.call("amend", { step_id: plate, params: { distance: 20 }, intent: "thicker", expected_revision: a.ctx.revision });
+    await a.call("amend", { step_id: plate, params: { distance: 20 }, current_names: true, intent: "thicker", expected_revision: a.ctx.revision });
     await a.call("get_state", {});
     await a.call("view", { id: "view.fit", params: { refs: [{ step: plate, role: "top" }] } });
     await a.call("screenshot", { labels: "faces" });
@@ -63,7 +63,7 @@ describe("a session exported as a calls file", () => {
     const calls = file.calls as readonly (RecordedCall & RecordedRead)[];
     // The step ids the agent got are references to the calls that made them.
     expect(calls[1]!.call).toEqual({ op: "execute", id: "sketch.rectangle.two_point", params: { sketch: "$0", p0: [0, 0], p1: [40, 30] } });
-    expect(calls[5]!.call).toEqual({ op: "amend", stepId: "$3", params: { distance: 20 } });
+    expect(calls[5]!.call).toEqual({ op: "amend", stepId: "$3", params: { distance: 20 }, current_names: true });
     expect(calls[6]!.params).toEqual({ refs: [{ step: "$3", role: "top" }] });
     // A picture's expect names its faces by tag and ref, not by pixel; every picture is given the camera it was taken
     // from, a standard view's too (it starts from the session's camera, the user's in a tab).

@@ -81,6 +81,10 @@ const JOINS: Record<string, (ops: PilotCadOps, to: Join) => Result<OpResult>> = 
     return ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, ...to }, meta(ops, "join"));
   },
   "solid.emboss": (ops, to) => { const s = square(ops, 0); return ops.solid.emboss({ sketch: s, depth: 12, targets: to.targets }, meta(ops, "join")); },
+  "solid.box": (ops, to) => ops.solid.box({ corner: [5, 5, 4], length: 15, width: 15, height: 8, ...to }, meta(ops, "join")),
+  "solid.cylinder": (ops, to) => ops.solid.cylinder({ base: [12, 12, 0], radius: 5, height: 12, ...to }, meta(ops, "join")),
+  "solid.sphere": (ops, to) => ops.solid.sphere({ center: [12, 12, 6], radius: 5, ...to }, meta(ops, "join")),
+  "solid.torus": (ops, to) => ops.solid.torus({ center: [12, 12, 6], major: 6, minor: 4, ...to }, meta(ops, "join")),
 };
 
 describe("a join that would use up a body placed more than once", () => {
@@ -334,6 +338,7 @@ describe("a join that would use up a body placed more than once", () => {
     ["a deboss", (ops, targets) => { const s = over(ops); return ops.solid.emboss({ sketch: s, depth: 45, mode: "deboss", targets }, meta(ops, "cut")); }],
     ["a hole", (ops, targets) => ops.solid.hole({ position: [50, 20, 0], direction: [0, 0, 1], diameter: 320, depth: 70, targets }, meta(ops, "cut"))],
     ["an extrude", (ops, targets) => { const s = over(ops); return ops.solid.extrude({ sketch: s, distance: 45, direction: "negative", operation: "cut", targets }, meta(ops, "cut")); }],
+    ["a box", (ops, targets) => ops.solid.box({ corner: [-5, -5, -10], length: 215, width: 50, height: 45, operation: "cut", targets }, meta(ops, "cut"))],
   ])("refuses an earlier join the pin when %s has cut the plate away and left another body", (_, cut) => {
     const ops = besidePin("Kit");
     must(block(ops, { corner: [200, 0, 0], length: 20, width: 40, height: 5, name: "Other" }, "another body of the kit"));

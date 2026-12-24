@@ -880,10 +880,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     part across the YZ plane and union it"), since BenchCAD mirrors in the sketch (`mirrorY`, which
     `sketch.mirror` covers). In the core: `t3med_parallel_key`. The other two
     (`t3medplus_waffle_plate_mirror_pair_yz`, 224 kB, and `t3med_coil_spring`, 2.6 MB) are over the corpus's 200 kB.
-  - **P3 the primitives `solid.box`, `solid.cylinder`, `solid.sphere`, `solid.torus`**: **11,431 parts (64%)** use
-    one, but each is a sketch and an extrude or revolve already, so nothing waits. They would shorten an agent's build
-    (B4 of the plan counts calls) and the hand-written calls files. Lands with: two originals rebuilt from primitives,
-    whose measures must not move.
+  - **The primitives `solid.box`, `solid.cylinder`, `solid.sphere`, `solid.torus`: ported 2026-12-23** (what is left is in
+    "Basic solids: what is left"): **11,431 parts (64%)** use one; each was a sketch and an extrude or revolve already, so
+    nothing waited, but they shorten an agent's build (B4, the agent eval of the plan, counts calls). Two core parts are
+    built again from them, with their edits: `battery_holder_cylinder_radius_f130` (5 calls for 12) and `t2med_table` (8
+    for 15), whose measures did not move (`tests/basic-solids-benchcad.test.ts`). The other calls files stay as they are.
 - **To confirm, not a gap:** CadQuery's `sweep(isFrenet=True)` (986 parts, 7 families) against NuoCAD's
   `orientation: "perpendicular"` on a non-planar path other than a helix (a helix is `solid.coil` with `end_cut: square`,
   confirmed 2026-12-22). Partial revolves (`revolve(180)`, 545 parts), `both=True` (symmetric extrude), `taper=`, counterbored and
@@ -1031,6 +1032,69 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   shape its body had (`ReplayState.history`) and to say that it is lost when that is not sure.
 - **Effort:** human M / CC M. **Priority:** P2. **Depends on:** nothing.
 
+## P3 — Basic solids: what is left (2026-12-23)
+
+- **What:** `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` are ported from `b01cd951`. Left out, each
+  refused by name where a call can ask for it:
+  - **`solid.cone` and `solid.wedge`** are not started. They join `src/ops/primitives.ts` (its first comment says where) and
+    the one dialog (`src/ui/dialogs/primitiveCalls.ts`); a wedge keeps a `turn` as a box does.
+  - **A cylinder's `references`** (a cylinder that stands at typed distances from two straight edges of a face, or on a
+    circle's centre, and follows them). `solid.hole` refuses the same input, so one resolver should serve both.
+  - `keep_removed`, `new_component` with `component_name`, `participants`, and `touching: separate` (upstream's default for
+    a join), as the other solid commands refuse them. A box's `turn` is refused in a call: only Paste New writes it.
+  - **In the dialogs:** the Point input takes a flat face, a corner or a spot on a curved face. Upstream's also takes a point
+    on an edge, a sketch's point and the origin, and its placement marker can be dragged in the view.
+  - **Edit Feature on a solid moved since** (`solid.move`): a face picked for its place is read where the body is now.
+  - **A face selected before the command starts**, on a component that stands in several places: the dialog opens without a
+    place, as a selection does not say which of them was clicked. A click with the dialog open does.
+  - **A cylinder's axis typed as expressions** is replaced by numbers when a face is picked, also when it already points
+    that way: the dialog has no parameter values to compare with.
+  - **A file edited by hand so that a cut records another body's step** opens without a warning and cuts that body. A number
+    of bodies that does not match, or a record that is no list of steps, is refused (`targetsDamaged`,
+    `src/ops/replay.ts`).
+- **As upstream has it** (`box_corner`, `crates/ui-egui/src/dialogs.rs`; owner, 2026-12-23): a box lies along the design's
+  axes, so one placed on a sloped face is centred on the spot clicked and sinks into the body by half. `solid.move` turns
+  it. A face that leans by less than 0.0026° counts as flat, so the box stands on it.
+- **An agent's save can overwrite its file with another client's design** (`file.save` without a path, `src/mcp/files.ts`):
+  the file commands do not notice a design that another client of the same runtime opened. The app does
+  (`leaveDocument`, `src/ui/store.ts`). It needs a program that embeds NuoCAD and lets the app and `nodeFileHandlers`
+  share a runtime: the `nuocad-mcp` server has one of its own. P3; `Snapshot.document` and the log's `document` tell
+  the designs apart.
+- **Three older faults that basic solids share with an extrude and a revolve** (found in review, 2026-12-23 and 2026-12-24;
+  all on `main` before, P2):
+  - **OCCT now and then answers a cut or a join with a wrong solid:** 28 of 45,000 steps in chains of half and quarter cuts
+    through a cylinder's axis, an extruded circle's as well as a `solid.cylinder`'s. Cut y > 0 up to z = 4 from a cylinder
+    of radius 10 and height 6, then x > 0 and y < 0 from 2 to 6: the whole body is gone. `BRepAlgoAPI_Cut` itself answers
+    so, before the faces are merged, with any fuzzy value and option. Such a step is refused (`wrongPlainBoolean`,
+    `src/kernel/replicad.ts`), where a right solid would be better: the same tool in two halves mostly gives it. Pairs of
+    random boxes, cylinders, balls and rings give a wrong or no solid 2 to 3 times in 100. Not checked are bodies with a
+    free-form face, whose volume takes OCCT seconds, an overlap under a ten-thousandth of the bodies, about as far as
+    OCCT's volumes can be off, and a solid of which only a part is wrong: its volume is one such bodies can leave. Seen
+    once, and one right cut refused, in 1,900 steps of tubes with walls of 0.002 to 0.1 mm, both at 0.002 mm.
+    A ball cut open and joined whole again is refused about 1 in 20 of the cuts a new ball takes ("not a valid solid");
+    a ring is made anew then (`withSeams`), which could be done for a ball too.
+  - **Names numbered by position can swap when a body moves or changes size:** two faces, edges or corners of one name
+    straight above one another or round one centre (a ball slotted through its middle, the poles of a revolved ball, the two
+    halves of a cylinder's wall cut across, extruded or basic, the ring and the disc beside a round groove) are numbered by
+    X, then Y, then Z, and X and Y differ by rounding alone.
+    A step that refers to one of them (an extrude up to a pole, a modelled thread on the upper half) then goes to the
+    other: a cylinder of 20 mm made 23 mm high has its thread at the other end. A requirement does not: it records how
+    the one picked lay among them at the step that numbered them (`PickedFace`, `src/ops/sources.ts`), which the steps'
+    references could do too. A whole `solid.sphere` is right. A tolerant order would swap the names in designs saved before, so it needs a version in the
+    file or a migration (`numberDuplicateRoles`, `src/kernel/replicad.ts`).
+  - **A cut on a mirrored component's body can be lost:** the mirrored body waits for every step of the component it
+    mirrors, so a step added there later puts it after the cut in the replay. A cut that names it fails; one that cuts
+    every body passes it over without a word (`bodyStepsBefore`, which cannot simply list `component.mirror.body`: a cut in
+    the source would wait for itself, `src/ops/replay.ts`). To see it: mirror a component, draw a second box in the
+    mirrored one, cut all of its bodies with one box that names none, then add a ball to the component mirrored: the
+    mirrored body is whole again.
+- **Differences to know:** a size that defines a parameter (`h = 20`) places the box by the parameter, where upstream
+  places it by the value and the box leaves the face when `h` changes (owner, 2026-12-23);
+  a radius and a diameter together, or a corner and a centre, are refused, where upstream takes
+  the radius and the centre.
+- **Where to start:** upstream `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/primitive_placement.rs`.
+- **Effort:** S for cone and wedge, M for `references`. **Priority:** P3. **Depends on:** nothing.
+
 ## P3 — Coils and threads: what is left (2026-12-22)
 
 - **What:** `solid.coil`, `solid.thread` and `solid.hole` with `modeled: true` are ported from `b01cd951`. Each option
@@ -1076,7 +1140,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `b01cd951`, 2026-12-17) marks `not_started`, grouped by feature. The
-  table lists all 400 units once each: 364 commands and 36 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 390 units once each: 359 commands and 31 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1094,7 +1158,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Chamfer of a solid's corner | `solid.vertex_chamfer` | 1 | not counted apart (`solid.chamfer`, ported 2026-12-22, covered the 5,010 parts) | P3 |
 | Align a body | `solid.align`, `Align` (feature) | 2 | — (BenchCAD's 115 whole-part edits need `solid.move`, ported 2026-12-22) | — |
 | Construction planes, axes and points | `construct.plane`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 25 | —. The offset and angled planes BenchCAD uses (8,283 parts, 62 families) are ported | — |
-| Primitives | `solid.box`, `Box` (feature), `solid.cylinder`, `Cylinder` (feature), `solid.sphere`, `Sphere` (feature), `solid.torus`, `Torus` (feature), `solid.cone`, `Cone` (feature), `solid.wedge` | 11 | 11,431 (74), 463 edits use one; none blocked (sketch + extrude or revolve builds each). BenchCAD uses no cone or wedge | P3 |
+| Cone and wedge | `solid.cone`, `Cone` (feature), `solid.wedge` | 3 | — (BenchCAD uses neither; the box, cylinder, sphere and torus, ported 2026-12-23, covered the 11,431 parts) | P3 |
 | **Solid features** | | | | |
 | Patterns of bodies or features | `solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`, `Pattern` (feature) | 4 | none blocked: BenchCAD's `rarray` (1,242 parts) and `polarArray` (519) place sketch points, which `sketch.pattern.*` covers | — |
 | Draft | `solid.draft`, `Draft` (feature) | 2 | — | — |
@@ -1674,7 +1738,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   (2) `QUIET_MS` (250 ms of still inputs before a new check starts while one runs) is not ported: NuoCAD's preview is
   also the live feedback of the handle drags (the extrude arrow, the emboss marker, ring and depth arrow), which a quiet
   time would hold still for the whole drag; it needs a cheap tool-only preview beside the boolean, as upstream draws.
-  (3) Revolve, Loft, Sweep and the primitives, which upstream also evaluates ahead, are not ported.
+  (3) Revolve, Loft, Sweep and the basic solids, which upstream also builds ahead, are not built ahead here (`AHEAD_COMMANDS`).
 - **Why:** A Join on a heavy body costs seconds; OK should not pay for it twice, and typing a value should not queue
   builds nobody sees.
 - **Context:** 2026-12-13, the plan-scans P8 follow-up. `tests/emboss.test.ts` ("lands under the build its preview

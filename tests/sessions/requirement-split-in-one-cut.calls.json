@@ -1,0 +1,220 @@
+{
+  "description": "A requirement on a wall that has the name another wall had before the step: of a post cut across, one cut with two boxes takes the upper wall away and splits the lower one, whose upper half is given the name of the wall that went. A clearance of 3 mm on that half (fails at 1 mm) stays on it when a wider groove makes the two halves trade names.",
+  "calls": [
+    {
+      "intent": "a post",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "radius": 5,
+          "height": 20,
+          "name": "Post"
+        }
+      }
+    },
+    {
+      "intent": "cut across",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            -6,
+            -6,
+            9
+          ],
+          "length": 12,
+          "width": 12,
+          "height": 2,
+          "operation": "cut",
+          "targets": [
+            "Post"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "what takes the upper half away",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            -6,
+            -6,
+            10
+          ],
+          "length": 12,
+          "width": 12,
+          "height": 50,
+          "name": "Top"
+        }
+      }
+    },
+    {
+      "intent": "what splits the lower half",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            -6,
+            -6,
+            4
+          ],
+          "length": 12,
+          "width": 12,
+          "height": 1,
+          "name": "Groove"
+        }
+      }
+    },
+    {
+      "intent": "both in one cut",
+      "call": {
+        "op": "execute",
+        "id": "solid.combine",
+        "params": {
+          "target": "Post",
+          "tools": [
+            "Top",
+            "Groove"
+          ],
+          "operation": "cut"
+        }
+      }
+    },
+    {
+      "intent": "a cube beside the wall",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            6,
+            -0.5,
+            7.5
+          ],
+          "length": 1,
+          "width": 1,
+          "height": 1,
+          "name": "Cube"
+        }
+      }
+    },
+    {
+      "intent": "the wall clears the cube",
+      "call": {
+        "op": "execute",
+        "id": "requirement.clearance",
+        "params": {
+          "prose": "the cube slides past the post",
+          "a": "Post",
+          "b": "Cube",
+          "a_faces": [
+            {
+              "step": "$4",
+              "role": "01KDVDNAZ89HZNGVX2Z66Z1C02:side#2"
+            }
+          ],
+          "min_mm": 3
+        }
+      }
+    },
+    {
+      "intent": "it is 1 mm away",
+      "read": "requirement.list",
+      "params": {},
+      "expect": {
+        "counts": {
+          "fail": 1
+        },
+        "requirements": [
+          {
+            "status": "fail",
+            "nominal_mm": 1
+          }
+        ]
+      }
+    },
+    {
+      "intent": "a groove of 1.2 mm",
+      "call": {
+        "op": "amend",
+        "stepId": "$3",
+        "params": {
+          "height": 1.2
+        }
+      }
+    },
+    {
+      "intent": "still 1 mm",
+      "read": "requirement.list",
+      "params": {},
+      "expect": {
+        "counts": {
+          "fail": 1
+        },
+        "requirements": [
+          {
+            "status": "fail",
+            "nominal_mm": 1
+          }
+        ]
+      }
+    },
+    {
+      "intent": "a groove of 1.8 mm",
+      "call": {
+        "op": "amend",
+        "stepId": "$3",
+        "params": {
+          "height": 1.8
+        }
+      }
+    },
+    {
+      "intent": "still 1 mm",
+      "read": "requirement.list",
+      "params": {},
+      "expect": {
+        "counts": {
+          "fail": 1
+        },
+        "requirements": [
+          {
+            "status": "fail",
+            "nominal_mm": 1
+          }
+        ]
+      }
+    },
+    {
+      "intent": "a groove of 2.2 mm",
+      "call": {
+        "op": "amend",
+        "stepId": "$3",
+        "params": {
+          "height": 2.2
+        }
+      }
+    },
+    {
+      "intent": "still 1 mm",
+      "read": "requirement.list",
+      "params": {},
+      "expect": {
+        "counts": {
+          "fail": 1
+        },
+        "requirements": [
+          {
+            "status": "fail",
+            "nominal_mm": 1
+          }
+        ]
+      }
+    }
+  ]
+}

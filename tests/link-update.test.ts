@@ -12,6 +12,7 @@ import { loadCadRuntime } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { linkHandlers, nodeLinkFiles, nodeStepReader } from "../src/lib/mcp-server.js";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import type { Replayer, ReplayState } from "../src/ops/replay.js";
 import { AssetStore } from "../src/ops/assets.js";
 import { MAX_PART_BYTES } from "../src/project/container.js";
 import { mapReference, mapRole } from "../src/ops/linkUpdate.js";
@@ -319,6 +320,33 @@ describe("component.apply_link_update of a clearance on imported faces", () => {
     const side = ops.getState().steps.find((s) => s.stepId === block)!.topology!.faces.find((f) => f.normal?.[0] === 1)!.role;
     must(ops.amend(req.step, { a_faces: [{ step: block, role: side }], weaken: { reason: "the supplier's box grew toward the peg" } }, meta(ops, "the box's side again")));
     expect(verdict(ops, req.step)).toMatchObject({ status: "pass", nominal_mm: 5 });
+  });
+});
+
+describe("component.apply_link_update of a clearance whose other face traded its name", () => {
+  // The update sends every face of the clearance again. A post beside the import has a wall in two pieces of one name, which
+  // some heights number the other way round; the piece picked is recorded, and the update must not take the name for it.
+  it("keeps the other body's face as it was picked", () => {
+    const first = stepOf((ops) => must(ops.execute("solid.box", { corner: [6, -0.5, 14], length: 1, width: 1, height: 1, name: "Peg" }, meta(ops, "a peg"))));
+    const turned = first.replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    let traded = 0;
+    for (const height of [23, 26, 31]) {
+      const { ops, other, r } = linked(first, turned);
+      const post = must(ops.execute("solid.cylinder", { radius: 5, height: 20, name: "Post" }, meta(ops, "a post beside the peg")));
+      must(ops.execute("solid.box", { corner: [-6, -6, 9], length: 12, width: 12, height: 2, operation: "cut", targets: ["Post"] }, meta(ops, "cut across")));
+      const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
+      const upper = () => inner.replayer.facesNamedAt(inner.state, "Post", [0, 5, 15])[0]!;
+      const peg = r.generated!["body-1"]!, side = ops.getState().steps.find((s) => s.stepId === peg)!.topology!.faces.find((f) => f.normal?.[0] === -1)!.role;
+      const picked = upper();
+      const req = must(ops.requirement.clearance({ prose: "the post clears the peg", a: "Peg", b: "Post", min_mm: 3, a_faces: [{ step: peg, role: side }], b_faces: [picked] }, meta(ops, "keep them apart"))).feature;
+      const now = () => ops.getState().requirement_rows!.find((x) => x.step === req)!;
+      must(ops.amend(post.feature, { height }, meta(ops, "another height")));
+      expect([now().status, now().nominal_mm]).toEqual(["fail", expect.closeTo(1, 6)]);
+      traded += Number(upper().role !== picked.role);
+      must(ops.execute("component.apply_link_update", { updates: [{ step: r.feature, path: other, link: LINK }] }, meta(ops, "the supplier's new file")));
+      expect([now().status, now().nominal_mm], `at a height of ${height} mm`).toEqual(["fail", expect.closeTo(1, 6)]);
+    }
+    expect(traded, "no height swapped the names: the test shows nothing").toBeGreaterThan(0);
   });
 });
 

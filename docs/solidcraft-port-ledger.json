@@ -4511,11 +4511,11 @@
       "id": "solid.box",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:165",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.box",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: length, width, height along X, Y, Z from corner (default the origin) or about center; operation new/join/cut/intersect with targets, touching one_body, name; every size and coordinate a number or an expression. Differs: corner and center together are refused (upstream takes center). Not ported (refused by name, TODOS.md): keep_removed, new_component, touching separate"
     },
     {
       "id": "solid.cam",
@@ -4581,11 +4581,11 @@
       "id": "solid.cylinder",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:175",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.cylinder",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: radius or diameter, height, base (default the origin), axis X, Y, Z or a direction (default Z); operation new/join/cut/intersect with targets, touching one_body, name; every size and coordinate a number or an expression. Differs: radius and diameter together are refused (upstream takes radius). Not ported (refused by name, TODOS.md): keep_removed, new_component, touching separate, references"
     },
     {
       "id": "solid.dogbone",
@@ -4841,11 +4841,11 @@
       "id": "solid.sphere",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:187",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.sphere",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: radius or diameter, center (default the origin); operation new/join/cut/intersect with targets, touching one_body, name; every size and coordinate a number or an expression. Differs: radius and diameter together are refused (upstream takes radius). Not ported (refused by name, TODOS.md): keep_removed, new_component, touching separate"
     },
     {
       "id": "solid.split_body",
@@ -4901,11 +4901,11 @@
       "id": "solid.torus",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:193",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.torus",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: major, minor (less than major), center (default the origin), about Z; operation new/join/cut/intersect with targets, touching one_body, name; every size and coordinate a number or an expression. Not ported (refused by name, TODOS.md): keep_removed, new_component, touching separate"
     },
     {
       "id": "solid.transform_face",
@@ -6011,11 +6011,11 @@
       "id": "Box",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.box",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: GeometryKernel.primitive (BRepPrimAPI_MakeBox), then new body or applyTool; roles +x, -x, +y, -y, +z, -z as upstream's; turn (a box brought into a component placed turned) is decided.turn, written by Paste New and kept by amends"
     },
     {
       "id": "CapturePosition",
@@ -6111,11 +6111,11 @@
       "id": "Cylinder",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.cylinder",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: GeometryKernel.primitive (BRepPrimAPI_MakeCylinder), then new body or applyTool; roles side, bottom, top; no references"
     },
     {
       "id": "DeleteFace",
@@ -6421,11 +6421,11 @@
       "id": "Sphere",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.sphere",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: GeometryKernel.primitive (BRepPrimAPI_MakeSphere), then new body or applyTool; role side, its seam seam:side, no edge at the poles"
     },
     {
       "id": "Split",
@@ -6691,11 +6691,11 @@
       "id": "Torus",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.torus",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: GeometryKernel.primitive (BRepPrimAPI_MakeTorus), then new body or applyTool; role side, its seams seam:side and seam:side#2; a torus brought into a component placed turned keeps its turn as a box does (decided.turn)"
     },
     {
       "id": "TransformFace",

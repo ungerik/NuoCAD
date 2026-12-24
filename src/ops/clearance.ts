@@ -11,6 +11,7 @@
 import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type Vec3 } from "../kernel/types.js";
 import type { ReadContext } from "./registry.js";
 import type { ReplayState, SharedVolume } from "./replay.js";
+import type { PickedPlaces } from "./sources.js";
 
 /** Why a pair with an open body is not checked (upstream interference.rs OPEN_BODY_NOT_CHECKED). */
 export const OPEN_BODY_NOT_CHECKED = "open body: not checked (a surface or open shell encloses no volume, so an overlap cannot be measured)";
@@ -109,7 +110,7 @@ export function sideOf(state: ReplayState, rp: Pick<ReadContext["replayer"], "fa
 }
 
 /** A direction as a requirement or inspect.gap gives it: a world axis, a vector, or a planar face's outward normal. */
-export type Along = "x" | "y" | "z" | "-x" | "-y" | "-z" | readonly [number, number, number] | { readonly normal: { readonly step: string; readonly role: string } };
+export type Along = "x" | "y" | "z" | "-x" | "-y" | "-z" | readonly [number, number, number] | { readonly normal: GapFace };
 
 const AXES: Record<string, Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1], "-x": [-1, 0, 0], "-y": [0, -1, 0], "-z": [0, 0, -1] };
 
@@ -211,7 +212,15 @@ function shadowsMeet(a: { readonly min: Vec3; readonly max: Vec3 }, b: { readonl
 /** One side of a gap: a body by name, narrowed to some of its faces by `{step, role}`. */
 export interface GapOperand {
   readonly name: string;
-  readonly faces?: readonly { readonly step: string; readonly role: string }[];
+  readonly faces?: readonly GapFace[];
+}
+
+/** A face a gap names; a requirement also gives which of several of that name it `picked` (sources.ts PickedFace), null when
+ *  it was saved without. */
+export interface GapFace {
+  readonly step: string;
+  readonly role: string;
+  readonly picked?: PickedPlaces | null;
 }
 
 /** A face a gap names that the design no longer has: which one, why, and the roles its step exposes now. */
@@ -257,7 +266,8 @@ export function measureGap(state: ReplayState, rp: GapReads, a: GapOperand, b: G
     for (const ref of op.faces) {
       const r = rp.faceIndexOn(state, op.name, ref);
       if ("error" in r) return { side, ref: { step: ref.step, role: ref.role }, error: r.error, candidates: r.candidates };
-      if (!got.includes(r.index)) got.push(r.index);
+      // Every piece later steps left of the face: the nearest one counts.
+      for (const k of r.pieces) if (!got.includes(k)) got.push(k);
     }
     return got;
   };

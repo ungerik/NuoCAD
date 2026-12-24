@@ -4,6 +4,114 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.10.0 (2026-12-24): Box, Cylinder, Sphere and Torus
+
+- **Basic solids:** a block, a pin, a ball or a ring in one step, without a sketch, by an agent and in SOLID › CREATE. Each
+  is a body of its own, or joins, cuts or intersects others, and stands on the face you click.
+- **An edit in a dialog changes the body you see under that name,** also after bodies swapped their names; an agent can ask
+  for the same (`current_names`).
+- **A requirement stays on the face it was given** when another cut splits that face or the design changes, or asks for it
+  again.
+- **Cuts and joins are checked:** where the geometry kernel is found to answer a wrong solid, the step is refused with the
+  reason.
+- **Known limits:** the check does not find every wrong solid: in random tests of basic solids 2 to 3 in 100 cuts and joins
+  still gave a wrong one or were refused. The faces of a body that a cut splits are numbered by their position, so a large
+  edit can swap the names a thread, an extrude to a face or a fillet goes by. `TODOS.md` has the list.
+
+Everything between this heading and `v0.9.0` is in this release.
+
+### Basic solids: Box, Cylinder, Sphere and Torus (2026-12-23)
+
+A block, a pin, a ball or a ring in one step, without a sketch. Ported from solidcraft
+`b01cd9515700fedc2f2bc2051b472dc93859d65e` (`features.rs` box, cylinder, sphere and torus, `eval.rs`, `lineage.rs`,
+`dialogs.rs`).
+
+- **Four commands** (`solid.box`, `solid.cylinder`, `solid.sphere`, `solid.torus`, SOLID › CREATE): a box by its corner or
+  its centre, a cylinder from a base point along X, Y, Z or any direction, a sphere and a torus about their centre.
+  Cylinders and spheres take a radius or a diameter. Each is a body of its own, or it joins, cuts or intersects others as
+  an extrude does. Every size and coordinate takes an expression.
+- **Their faces have lasting names:** `+x`, `-x`, `+y`, `-y`, `+z`, `-z` on a box, `side`, `bottom` and `top` on a cylinder,
+  `side` on a sphere and a torus. A fillet, a chamfer, a hole or a sketch on them stays when the size or the place
+  changes. The pieces of a face that a cut has split are still numbered by their position, as on every other body, so an
+  edit that moves them past each other can swap their names (`TODOS.md`).
+- **The dialogs** place a solid on a face picked in the view: a box stands on it and a cylinder rises from it, also when
+  its size changes afterwards, through a parameter typed as the size (`h = 20`) as well (upstream places such a box by the
+  value). On a sloped face a box is centred on the point picked, as upstream. A corner fills X, Y and Z.
+- **Paste New** brings a box or a torus that cuts another component along, turned as the copy stands.
+- **Refused where upstream picks one:** a radius and a diameter together, a corner and a centre together.
+- **Not ported yet,** each refused by name: a cylinder that follows the edges of the face it stands on (`references`),
+  keeping what a cut removes, a new component in the same step. Cone and Wedge are still to come. `TODOS.md` has the list.
+- **Fixed, for every command that names bodies:** an edit that picks a body whose name the step's old body had before
+  changes the body picked. Cut A, rename A to C and B to A, then pick the new A as the target: the cut stayed on C and
+  the edit reported success. The dialogs now say that their names are the current ones (`current_names` of `amend`). An
+  agent can say so too; without it a recorded name keeps its body, as before, and the reply warns when another body has
+  that name now. Requirements read their bodies the same way, and an open dialog follows its bodies when an agent renames
+  them.
+- **Changed, Shell follows the same rule:** since v0.9.0 an agent's edit of a shell that sent its recorded `body` moved the
+  shell to another body when that one had taken the name. It now keeps its body and says so, and `current_names` picks
+  the other. The dialog works as before.
+- **Compare Bodies names more faces:** a face that shares its centre and its direction with another, such as the ring round
+  a groove and the island in it, had no name in the result, only its index. Both are named now.
+- **Fixed, a preview of definitions that read one another:** `len = 10` in one field and `wide = len / 2` in the next was
+  refused by the preview, so a dialog could not be confirmed, though the command took it.
+- **Fixed, OK could land another change than the preview showed** when another component, or another placement of one, was
+  made active while a dialog was open: a cut shown on one component's body went to another's. The preview is now made
+  again first, in every dialog.
+- **Fixed, a dialog stayed open when an agent opened another design** in the same app, and its OK could change the new
+  design on the strength of a preview of the old one. The dialog now closes, and a change meant for the design before is
+  refused.
+- **Fixed, a ring cut open and joined whole again** could not be seen or printed, and the next cut could make it disappear
+  without a word. It is now the same as a new ring.
+- **Fixed, Save could overwrite a design's file with another design:** when an agent that shares the app's design opened
+  another one, the app kept the file of the design it had shown, and the next Save wrote the agent's design over it, this
+  sitting's session included. The app now lets go of the file, and Save asks where the design goes. What was under way
+  (a drag, a sketch tool, a menu, a value being typed, a file being picked or read for an insert) ends with its design
+  too, instead of changing the other one, and a command that finishes the open sketch first no longer opens its dialog on
+  the other design.
+- **Fixed, a parameter defined in a direction or a count** (`slope = 1` in a cylinder's axis) became a length in mm, which
+  the field then refused.
+- **Fixed, an edit in the dialog of a step moved to another component** was refused when the step names its operation,
+  `new`, itself.
+- **Fixed, a large body no longer blocks the app:** a sphere of 2 m took over 100 s to draw, also as `2 m` on the way to
+  `2 mm` being typed. A body larger than 200 mm is drawn as finely as its size needs, to 1/20,000 of it.
+- **Fixed, a click on the bore of a tube named its outside,** as the two walls have the same centre: a thread picked for the
+  bore was cut on the outside.
+- **Fixed, a gap measured from the wrong face or from a part of it:** a ring and a flat disc level inside it share their
+  centre, and a requirement that named the ring measured from the disc; one that named a face a slot had cut in two measured
+  from one piece. Either could pass where the gap was too small. It is now measured from all that is left of the face named.
+- **Fixed, a requirement could pass on another face than the one picked:** two faces of one name straight above one another
+  (a cylinder's wall that a cut has split) can trade names when a size or a lean changes, and a clearance asked of the
+  upper one was then measured from the lower. A requirement now records which of them was picked, by how it lies among them
+  and by the faces beside it, and stays on it, also when the body is turned, copied or mirrored and when a linked STEP
+  file in the design is updated. Where an edit changes that, as when another cut splits the face or a hole moves from the
+  strip picked to its fellow, it is a conflict that asks for the face again. So is a turn of more than 25° before the
+  cut where nothing but the way the faces lie tells them apart, as with the halves of a ball with a groove round its
+  middle. For a requirement saved by 0.9.0 or before, the face is found in the design as it stood when it was picked.
+- **Fixed, a cut or a join could leave a wrong solid without a word:** once in about 1,600 cuts and joins of a
+  cylinder by halves and quarters the kernel put material back, left the body whole or took all of it. Such a result is now
+  refused with the reason and a way round it. A design saved with one shows the step as failed.
+- **Fixed, a join could change a ring that it only read:** now and then the kernel altered the ring itself, and a later cut
+  of it, after an undo or a refused join, answered a wrong solid that a new ring did not.
+- **Fixed, an update of a linked STEP file** failed when the file had a cone or a torus in it, as a chamfered or rounded rim
+  has.
+- **Fixed, a damaged file** whose cut records more or fewer bodies than it names, or no list of them, opened and cut
+  without a word, also where the cut names none and so means every body. The step now fails and says so.
+- **Fixed, a saved design that did not open again:** renaming a parameter to a much longer name could make an expression
+  longer than a design file may hold, and Paste New could give a copy a name too long for it, or a cut that names one body
+  twice. Every change is now held to what a file can hold before it lands: the rename is refused with the reason, and
+  copies and mirror images get names that fit.
+- **Fixed, Paste New gave a copy the name of a used-up body:** a body that a combine used up or a step removed keeps its
+  name, but the copy of it got the same one. Bringing the original back then left two bodies of one name. The copy is
+  now called `B (2)`, as beside any other body.
+  A used-up body of a mirrored component keeps its name in the same way.
+- **Fixed, a mirrored component could lack a body** when two long names differ only by a space in front and by their ends,
+  and the command reported success. Each image now gets a name of its own, and a mirror that can't make one of its bodies
+  is refused with the reason.
+- **Fixed, a body named `null`** kept any other body from becoming a cut in its dialog.
+- **BenchCAD:** the battery holder and the table are built a second time from basic solids and measure the same against
+  BenchCAD's files, before and after their edits.
+- **A demo**, Basic solids: a drawer knob.
+
 ## v0.9.0 (2026-12-24): Shell, a body hollowed out
 
 - **Shell:** a body becomes a box, tray, cover or enclosure with walls of a given thickness, open at the faces you pick, by

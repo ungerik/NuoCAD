@@ -8,7 +8,7 @@ import { clearanceDiameter, clearanceSizes, HEAD_GAP_MM, headCounterbore, headCo
 import { defaultTappedClass, parseTappedThread, tappedSizes } from "../../ops/threads";
 import { Input } from "../components/ui/index.js";
 import { parseLength } from "../sketch/snap";
-import { useStore } from "../store";
+import { designNow, useStore } from "../store";
 import { holeCall, shownScope, type HoleDialogState } from "./calls";
 import { Chip, Frame, useApply } from "./Dialogs";
 
@@ -56,13 +56,13 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
     );
   })();
   const call = holeCall(d, d.editing ? null : shownScope(solidBodies, hidden), sketchFaceBody);
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
 
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     const hasPlacement = d.placement === "sketch" ? Boolean(d.sketch) : d.position !== null;
     s.setDialogError(typeof call === "string" && hasPlacement ? call : null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
 
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;

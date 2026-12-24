@@ -11,7 +11,7 @@
 import { useEffect } from "react";
 import { Input as UiInput } from "../components/ui/index.js";
 import { activeSketch } from "../sketch/tools";
-import { useStore } from "../store";
+import { designNow, useStore } from "../store";
 import { Frame, useApply } from "./Dialogs";
 import { Input } from "./PatternDialog";
 import { formatLength } from "../sketch/snap";
@@ -26,11 +26,11 @@ export function SketchMoveDialog({ d }: { d: SketchMoveDialogState }) {
   useStore((x) => x.snapshot);
   const sk = activeSketch();
   const call = sk ? moveCall(d, sk) : "Move: no sketch is being edited";
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(typeof call === "string" && d.entities.length ? call : null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;

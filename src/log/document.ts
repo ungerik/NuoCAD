@@ -236,7 +236,8 @@ export class DocumentLog {
     return this.undone.at(-1);
   }
 
-  /** Entries on the ancestor path root→`head`, in log order, `head` entries excluded (they are cursor moves). */
+  /** Entries on the ancestor path root→head, in log order, `head` entries excluded (they are cursor moves). `head`: an
+   *  earlier one, for the design as it stood there. */
   path(head = this._head): LogEntry[] {
     const out: LogEntry[] = [];
     let i = head;
