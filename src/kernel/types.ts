@@ -494,8 +494,11 @@ export interface GeometryKernel {
    *  edge it replaced and a corner patch `names.blend(<corner role>)` (upstream `F<feature>:blend(<edge>)`); a face the
    *  history does not explain is numbered `face:<k>`. Without `names`, the body's own topology (topology) and `blend(…)`.
    *  Midpoint `i` is of an edge of `namedOn[i]`, the body as an earlier step made it (default: `body`): what is left of
-   *  such an edge now is rounded, every piece of it. A KernelFailure for a surface body, and when a given edge is gone or
-   *  takes no fillet (a seam, faces that meet smoothly). */
+   *  such an edge now is rounded, every piece of it. A hole or pocket the round runs over stays, open on the round; one that
+   *  lies wholly in the material the round takes goes with it. A KernelFailure for a surface body, when a given edge is
+   *  gone or takes no fillet (a seam, faces that meet smoothly), and, naming the edge, when the round does not fit: it would
+   *  drop a boss or fill a hole, or runs into another part of the body or another round. A round OCCT gives up on fails
+   *  with OCCT's own error, which names no edge. */
   fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology };
   /** A flat bevel on the edges whose midpoints are given and on each one's whole tangent chain (every edge that takes one
    *  when `edgeMidpoints` is "all"). Faces are named as a fillet's are, each edge of a chain giving its bevel its own

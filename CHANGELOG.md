@@ -4,6 +4,36 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.7.0 (2026-12-24): fillets keep the holes they run over
+
+- **Fixed:** a fillet no longer loses a hole or pocket that its round runs over. The hole stays, open on the round.
+- **Fixed:** a fillet that would lose a boss or another part of the body now fails and names the edge, where it could say ok
+  before. A saved design with such a fillet still opens and shows the error at that step.
+
+Everything between this heading and `v0.6.0` is in this release.
+
+### Fillets over holes and bosses (2026-12-23)
+
+A fillet no longer loses a hole its round runs over, and no longer lands a wrong shape as if it were right. This is no port
+iteration; it was checked against solidcraft at `b01cd9515700fedc2f2bc2051b472dc93859d65e`, where the last one stands.
+
+- **Fixed: a round over a hole keeps the hole** (`solid.fillet`), open on the round, whether it is blind, through, stepped,
+  threaded or a pocket. Before, a blind hole vanished and a through hole left a body without a volume, while the step said
+  ok. A hole, notch or slot that lies wholly in the material the round takes away still goes with it.
+- **A fillet that does not fit now fails and says why**, naming the edge: a round that would swallow a boss standing beside
+  it, run on into one at the body's corner, cover a hole beside an inside edge, fill what should stay of a notch open at
+  the body's side, break into a hollow behind the wall, or run into another round.
+- **Your saved designs:** they open as before. A fillet over a hole gets its hole back, so the body's volume changes. A
+  fillet that had been wrong all along may now show an error; steps that use its faces or edges wait until it is repaired,
+  the others still build. To repair it, make the radius smaller, or remove the hole or boss and make it
+  again after the fillet. Fillets that were right keep their shape and their names.
+- **Time:** a few thousandths of a second more on an ordinary fillet. A round over a hole takes about three times as
+  long as before (0.35 s instead of 0.11 s on a plate with 60 holes), one that takes a notch whole on a free-form rim
+  up to 3 s longer, one that cuts into ball-shaped bumps about 0.1 s for each, one that cuts into a free-form bore up to
+  2 s, and one that only touches the wall of such a bore about 0.3 s. One that is refused is tried
+  again on fewer edges to find the one at fault. That takes up to about 2 s on most parts, 4 s for the rims of 100 holes
+  picked at once and most of a minute for 400.
+
 ## v0.6.0 (2026-12-24): Compare Bodies
 
 - **Inspect:** what is different between two bodies where they stand: the volume, area and centre of mass, how far apart

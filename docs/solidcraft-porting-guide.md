@@ -411,7 +411,13 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   where rounds meet is `<filletStep>:blend(<cornerRole>)` after its corner (upstream names it after one of the edges
   it joins, with the others as aliases; NuoCAD has no aliases). A face the history does not explain is `face:<k>`, which
   references refuse. The round's role is qualified by the fillet's step, so a later boolean keeps it as it is. Faces,
-  edges and corners of a `solid.fillet` step are references as an extrude's are. **A chamfer** (2026-12-22;
+  edges and corners of a `solid.fillet` step are references as an extrude's are. Since 2026-12-23 OCCT's answer is checked
+  (`filletedShape` in `src/kernel/replicad.ts`), because it reports success on a body with a hole dropped or with no
+  volume: a hole or pocket the round runs over is taken out, the body rounded and the hole cut again, its names kept; what
+  would lose a boss or run a round through something else fails, naming the edge. What is left of a round on top of an
+  island in a pocket, and each piece of a pocket's face the round cuts in several, adds the faces it ends at to its name,
+  `<role>@<faceRole>+<faceRole>`; where several pieces end at the same faces it is `<role>@face:<k>`, which references
+  refuse (2026-12-24). **A chamfer** (2026-12-22;
   `GeometryKernel.chamfer`, `BRepFilletAPI_MakeChamfer`) names its bevels and corner patches the same way, and gives
   every edge of a picked edge's tangent chain a bevel named after that edge. Upstream's `inner:<face>` (a shell's
   inner wall) waits for shell.
