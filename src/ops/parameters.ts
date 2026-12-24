@@ -22,8 +22,8 @@
 // - A text parameter may be moved among the user parameters (upstream moves number parameters only).
 // - No configurations: parameters.change switches no features (`switched` is always empty).
 
-import { defaultUnit, evaluate, evaluateDef, evaluateParams, kindOf, paramNameProblem, references, renameReference, roundReported, unitInfo, unitProblem, valueInUnit, type Kind, type Lookup, type ParamDef, type Value } from "./expr.js";
-import { evaluateWords, exported, isBuilt, isTextUnit, renameWordsReference, unquote, wordsReferences, TEXT_UNIT } from "./words.js";
+import { defaultUnit, evaluate, evaluateDef, evaluateParams, kindOf, paramNameProblem, references, renameReferences, roundReported, unitInfo, unitProblem, valueInUnit, type Kind, type Lookup, type ParamDef, type Value } from "./expr.js";
+import { evaluateWords, exported, isBuilt, isTextUnit, renameWordsReferences, unquote, wordsReferences, TEXT_UNIT } from "./words.js";
 
 /** Most parameters, and most groups, one design holds (upstream MAX_PARAMS). */
 export const MAX_PARAMS = 100_000;
@@ -98,6 +98,38 @@ export type ParameterCommand = keyof typeof PARAMETER_KEYS;
 
 export function isParameterCommand(id: string): id is ParameterCommand {
   return Object.hasOwn(PARAMETER_KEYS, id);
+}
+
+const TEXT = { fits: (v: unknown) => typeof v === "string", words: "text" };
+/** The name of a parameter there is: no limit of length, since renaming a namespace can take a name past a new one's. */
+const NAME = { fits: (v: unknown) => trimmedName(v) !== null, words: "text: a parameter's name" };
+const NEW_NAME = { fits: (v: unknown) => bytes(trimmedName(v) ?? "") > 0 && bytes(trimmedName(v) ?? "") <= MAX_NAME_BYTES, words: `text of 1 to ${MAX_NAME_BYTES} bytes` };
+const FLAG = { fits: (v: unknown) => typeof v === "boolean", words: "true or false" };
+const NUMBER_OR_TEXT = { fits: (v: unknown) => exprArg(v) !== undefined, words: "a number or text" };
+/** The optional keys whose value applyParameterCall skips when it is of another type, and what each takes. */
+const OPTIONAL_KEYS: Partial<Record<ParameterCommand, Readonly<Record<string, { readonly fits: (v: unknown) => boolean; readonly words: string }>>>> = {
+  "parameters.add": { expression: NUMBER_OR_TEXT, value: NUMBER_OR_TEXT, unit: TEXT, comment: TEXT, favorite: FLAG },
+  "parameters.change": { name: NAME, expression: NUMBER_OR_TEXT, value: NUMBER_OR_TEXT, unit: TEXT, comment: TEXT, favorite: FLAG, new_name: NEW_NAME, delete: { ...NAME, words: "text: the name of the parameter to delete" } },
+  "parameters.favorite": { favorite: FLAG },
+  "parameters.move": { before: TEXT, after: TEXT },
+  "parameters.group.create": { namespace: FLAG },
+};
+
+/** A live call's params with the optional keys set to null left out, or why one can't be read (upstream's strict
+ *  parameter check, schema/parameters.rs, in its words): without this the call would land and skip the value. NuoCAD
+ *  checks every key given, also those a call with `changes`, `delete` or `expression` does not read. A step in a log is
+ *  not held to it, so a design saved with such a value still opens. */
+export function givenParams(command: ParameterCommand, p: Record<string, unknown>): { readonly given: Record<string, unknown> } | { readonly error: string } {
+  const given = { ...p };
+  for (const [key, takes] of Object.entries(OPTIONAL_KEYS[command] ?? {})) {
+    if (given[key] === null) delete given[key];
+    else if (given[key] !== undefined && !takes.fits(given[key])) return { error: `\`${key}\` must be ${takes.words}` };
+  }
+  for (const [key, what] of [["expression", "expression"], ["value", "expression"], ["comment", "comment"]] as const) {
+    const text = given[key];
+    if (typeof text === "string" && bytes(text) > MAX_EXPRESSION_BYTES) return { error: `${what} too long` };
+  }
+  return { given };
 }
 
 /** Something that reads a parameter (upstream ParamUser): another parameter, or a step's value. */
@@ -407,6 +439,8 @@ export function recordedCall(command: ParameterCommand, p: Record<string, unknow
   if (command === "parameters.add" || command === "parameters.change") {
     // Only a text unit is a unit the call gave (setParam reads `unit: null` as none, and works one out).
     if (typeof p["unit"] === "string" || p["changes"] !== undefined || typeof p["name"] !== "string") return p;
+    // Without a value nothing was worked out: a parameter that is new here was only renamed, and keeps its unit.
+    if (p["expression"] === undefined && p["value"] === undefined) return p;
     const created = after.params.filter((x) => !findParam(before, x.name));
     const unit = created.length === 1 ? settled(created[0]!.name) : undefined;
     return unit === undefined ? p : { ...p, unit };
@@ -541,7 +575,9 @@ function paramFor(t: ParamTable, name: string, expression: string, unit: string 
   if (unit !== undefined && !isTextUnit(unit) && isText(existing)) return { error: `\`${name}\` is a text parameter` };
   if (text && existing && !isText(existing)) return { error: `\`${name}\` is a number parameter` };
   if (drivenOf(t, name)) return { error: `\`${name}\` is a read-only driven dimension parameter and cannot be edited` };
-  const ns = userNamespace(t, name);
+  // The name of a parameter there is was checked when it was made, and renaming its namespace can have made it longer than
+  // a new one may be: it stays in its group.
+  const ns = existing ? { group: null } : userNamespace(t, name);
   if ("error" in ns) return ns;
   if (bytes(expression) > MAX_EXPRESSION_BYTES) return { error: "expression too long" };
   if (comment !== undefined && bytes(comment) > MAX_EXPRESSION_BYTES) return { error: "comment too long" };
@@ -560,6 +596,11 @@ function paramFor(t: ParamTable, name: string, expression: string, unit: string 
 }
 
 function change(p: Record<string, unknown>, t: ParamTable, mode: "call" | "replay", env?: CallEnv): Outcome {
+  const hasExpr = p["expression"] !== undefined || p["value"] !== undefined;
+  // NuoCAD deviates: upstream lands what else the call asks for and skips the unit. A step in a log is not held to it, so
+  // a design saved with such a unit still opens.
+  const unitAlone = mode === "call" && !hasExpr && p["unit"] !== undefined ? { error: "`unit` is read only with `expression` or `value`: give the parameter's value too" } : null;
+  if (unitAlone && (p["changes"] !== undefined || p["delete"] !== undefined)) return unitAlone;
   if (p["changes"] !== undefined) return changeMany(p["changes"], t, mode, env);
   if (typeof p["delete"] === "string") return remove(t, p["delete"].trim(), mode, env);
   let name = trimmedName(p["name"]);
@@ -573,8 +614,8 @@ function change(p: Record<string, unknown>, t: ParamTable, mode: "call" | "repla
     table = r.table;
     name = p["new_name"].trim();
   }
-  const hasExpr = p["expression"] !== undefined || p["value"] !== undefined;
   if ((hasExpr || typeof p["unit"] === "string") && drivenOf(table, name)) return { error: `\`${name}\` is a read-only driven dimension parameter and cannot be edited` };
+  if (unitAlone) return unitAlone;
   let e: string | undefined;
   if (hasExpr) {
     e = exprArg(p["expression"]) ?? exprArg(p["value"]);
@@ -736,20 +777,10 @@ function renameMany(t: ParamTable, pairs: readonly (readonly [string, string])[]
   };
 }
 
-/** `e` with every name of `map` renamed at once (a swap stays a swap): each through a placeholder no name can be. */
+/** `e` with every name of `map` renamed at once (a swap stays a swap). */
 export function renameAll(e: string, map: ReadonlyMap<string, string>, numeric = true): string {
-  const rn = numeric ? renameReference : renameWordsReference;
-  let out = e;
-  const holds: [string, string][] = [];
-  let i = 0;
-  for (const [from, to] of map) {
-    const hold = `__nuocad_rename_${i++}__`;
-    const next = rn(out, from, hold);
-    if (next !== out) holds.push([hold, to]);
-    out = next;
-  }
-  for (const [hold, to] of holds) out = rn(out, hold, to);
-  return out;
+  const to = (name: string) => map.get(name) ?? null;
+  return numeric ? renameReferences(e, to) : renameWordsReferences(e, to);
 }
 
 function groupCreate(p: Record<string, unknown>, t: ParamTable): Outcome {
@@ -970,7 +1001,7 @@ export function importOrder(rows: readonly { name: string; expression: string; t
 }
 
 function importParams(p: Record<string, unknown>, t: ParamTable, mode: "call" | "replay", env?: CallEnv): Outcome {
-  if (p["path"] !== undefined && p["text"] === undefined) return { error: "`path` is not read by the design: the host reads the file and passes its `text`" };
+  if ((p["path"] ?? undefined) !== undefined && (mode === "call" || p["text"] === undefined)) return { error: "`path` is not read by the design: the host reads the file and passes its `text`" };
   const text = str(p["text"]);
   if (text === undefined) return { error: "`text` must be text" };
   if (bytes(text) > MAX_IMPORT_BYTES) return { error: `an import of at most ${MAX_IMPORT_BYTES} bytes` };

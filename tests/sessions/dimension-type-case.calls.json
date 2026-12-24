@@ -1,0 +1,20 @@
+{
+  "description": "A sketch.dimension's `type` in another letter case (2026-12-23): the distance between two points made with type `Auto`, its text above them (along x) and its value negative (the point turned over); its value amended with the text moved to the right (along y), which puts the point above as with `auto`, undone and redone; the type sent back as `AUTO` with a new value, which keeps the side; then along x by `orientation` and turned over, and along y again by `orientation`, which puts the point above, not over the other side of the new axis. The log records the words in lower case.",
+  "calls": [
+    {"intent": "a sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "a point at the origin", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [0, 0]}}},
+    {"intent": "a point up and to the right", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [20, 12]}}},
+    {"intent": "their distance along x, turned over", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$1.created.points.0", "$2.created.points.0"], "type": "Auto", "text_at": [10, 30], "value": -20}}},
+    {"intent": "their distance along y instead", "call": {"op": "amend", "stepId": "$3", "params": {"value": 15, "text_at": [40, 6]}}},
+    {"intent": "the point is above", "read": "sketch.inspect", "params": {"sketch": "$0"}, "expect": {"points": [{}, {}, {"at": [20, 15]}]}},
+    {"intent": "undo it", "call": {"op": "undo"}},
+    {"intent": "redo it", "call": {"op": "redo"}},
+    {"intent": "farther, on the same side", "call": {"op": "amend", "stepId": "$3", "params": {"type": "AUTO", "value": 18}}},
+    {"intent": "still above", "read": "sketch.inspect", "params": {"sketch": "$0"}, "expect": {"points": [{}, {}, {"at": [20, 18]}]}},
+    {"intent": "along x again, turned over", "call": {"op": "amend", "stepId": "$3", "params": {"orientation": "Horizontal", "value": -25}}},
+    {"intent": "the point is on the left", "read": "sketch.inspect", "params": {"sketch": "$0"}, "expect": {"points": [{}, {}, {"at": [-25, 12]}]}},
+    {"intent": "along y again", "call": {"op": "amend", "stepId": "$3", "params": {"orientation": "Vertical", "value": 15}}},
+    {"intent": "above, not below", "read": "sketch.inspect", "params": {"sketch": "$0"}, "expect": {"points": [{}, {}, {"at": [20, 15]}]}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}}
+  ]
+}

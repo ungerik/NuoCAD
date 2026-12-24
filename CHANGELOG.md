@@ -4,6 +4,95 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.8.0 (2026-12-24): every command described to agents
+
+- **For agents:** `describe_command` answers in full for every command: a sentence, each parameter's type, unit, range and
+  default, which ones go together, and what is refused. 157 commands came back as a bare list of parameter names before.
+- **Wrong values are refused** where some calls ignored or misread them, for example a misspelled `type` of a sketch
+  dimension. The message names the parameter. Saved designs open as they were.
+- **Fixed:** changing a sketch dimension keeps the point on its side, and moving only its text no longer changes the
+  drawing.
+- **Fixed:** renaming a parameter can no longer leave a design that does not open again.
+
+Everything between this heading and `v0.7.1` is in this release.
+
+### Every command described in full to agents (2026-12-23)
+
+`describe_command` gave 157 of the commands, `solid.chamfer` and `solid.extrude` among them, as a list of param names
+without a sentence, types or units. Every command is described in full now. This is no port iteration, so it names no
+solidcraft commit.
+
+- **What an agent reads:** a sentence on what the command does; each param's type, unit, range and default; which params
+  are required and which go together (a chamfer's `distance2` or `angle`, not both); the forms a reference may take; and
+  the variants the command takes and refuses. The result is described for 54 of the 157; for the others `result` stays
+  null. `list_commands` shows the sentence and marks optional params.
+- **One source:** the catalogue overlay (`docs/cad-catalogue.overlay.json`) holds it, `scripts/gen-catalogue.ts` writes
+  `src/runtime/generated/command-docs.json` from it, and the doc checks fail while that is stale or a command has no
+  sentence or schema.
+- **`registered: false`** now says only that the command is still implemented by hand, so its schema describes the call
+  and other code checks it. It no longer means that types are missing.
+- **Tests** send every such command calls its description excludes and expect a refusal. They found ten commands that
+  took some of them; the next point is what became of those.
+- **Wrong values refused:** these calls landed and left the value out, or read it as another one. Now they are refused
+  with the param's name. Designs saved with such a value still open as they were: only calls and amends are checked.
+  - `parameters.add`, `.change`, `.favorite`, `.move` and `.group.create`: an optional param of another type, such as
+    `delete: true` beside an expression, which deleted nothing. The words are upstream's strict check's. Null leaves a
+    param out, so `parameters.favorite` with `favorite: null` marks the parameter, where it unmarked it.
+  - `parameters.change`: a `unit` without `expression` or `value`. Beside a comment, a favourite or a new name the call
+    landed and the unit stayed as it was. This departs from upstream, which skips the unit there. So a rename no longer
+    records the parameter's unit, and its step can be sent again as it is recorded. Beside `delete` and `changes`, which
+    read no other param, such a unit is refused too, and so are an empty `name` or `delete` and a text past its limit.
+  - `parameters.import`: `path` beside `text`.
+  - `sketch.dimension`: a `type` or `orientation` that is no known word. `type: "raduis"` on a circle set its diameter.
+    This departs from upstream, which NuoCAD followed here since 2026-11-22. An expression for an angle is read in
+    degrees with `type: "Angle"` as with `angle`; `45 deg` was refused there as no length.
+    The log now records both words in lower case; a design saved with another case opens as it was.
+  - `sketch.insert_svg` and `sketch.insert_dxf`: with a sketch open, a `plane` or `name` that could be neither. A good
+    one is still left unused there, as upstream does.
+  - `component.metadata.set` was right and its description wrong: a number, true or false in `properties` is kept as text.
+    So were its limit of 4096 characters a property, the description of `document.metadata.set`, which left out the list
+    `also_export` takes, and those of the parameters commands, which allowed no name past 64 characters. Only a new name
+    is held to that, without the blanks around it; one that a renamed namespace made longer takes a new value again. The
+    limit counts bytes (an ä takes two), as a comment's 4096 does, and the descriptions say so.
+    `all_bodies_touched` of `solid.extrude` said it narrows a cut or an intersect to the bodies they touch, but it only
+    widens a join. `solid.move` takes expressions of 4096 bytes, as every command does, where its description said 2000
+    characters. `solid.extrude`, `surface.patch` and a network of `surface.boundary` take a sketch by its step id only.
+- **Fixed on the way:** these gave a wrong design without an error.
+  - An amend of a distance that can be turned over keeps the point on the side it stands on now, whatever it measures from
+    then on: only a negative value turns it over, as upstream's value edits do. The value's sign was read against the
+    first drawing before, so the text moved a little, a distance that is zero for now, a formula, `type: "Auto"`, an
+    entity named otherwise or a later step that had turned the line round could put the point on the wrong side.
+    A distance made much smaller could go past zero to the other side too, and one taken to zero by a formula or a value
+    lost its side; the point starts at its new size on its side now, and a free line goes along with its middle. An amend
+    is refused only where the solver finds no place for the point on that side from there either; the point went to the
+    other side without a word.
+  - An amend that names nothing else to measure leaves what a dimension with a value measures, and moves nothing but by its
+    value: moving the text of a dimension that had scaled the drawing scaled it again, the text of an angle opened to 120
+    degrees turned it to 60, and the text of a distance between two lines that no step held parallel any more made its
+    15 mm an angle of 15 degrees. With type `auto` the text's place still says which way two points are measured, by
+    where they stand now too, not only by where they were drawn.
+  - A dimension that fails since an earlier step joined its point to another is mended by an amend: by a new value alone,
+    or by anything else on the side its step records.
+  - The middle of a line turned over opens there again: the saved design opened with it on its old side. It is measured from
+    where its line is, also once an earlier step has moved the line, and keeps its id when an amend names the two lines in
+    the other order, so a later step does not go to the other line. A new straight distance, or one to a line, can still
+    leave a point that its shape holds, such as that middle or a rectangle's corner, on its old side, as upstream's can;
+    the description of `value` says so.
+  - A straight distance turned over can be amended to zero, which was refused. With `if_redundant: "driven"` it became a
+    reference there; it drives now.
+  - A dimension of a design saved before that was turned over, or measures to a line's middle, opens as it was, and goes on
+    by the rules of then until an amend makes it measure something else or takes its value away.
+  - An angle keeps the sign of its expression: a line dimensioned with `-45 deg`, or with a parameter that is negative,
+    stood at 45, while the number -45 was right. A design saved with one opens as it was, until its value is typed again or
+    the dimension is made to measure something else.
+  - An amend that leaves a value of another kind behind, such as `type: "auto"` on an angle of `45 deg`, is refused. It
+    landed as a step that failed.
+  - `parameters.rename` and the other renames are refused when the new name makes a step's expression longer than 4096
+    bytes. They landed, and the saved design did not open again. One that fits is no longer refused because another
+    parameter's expression reads the renamed one many times.
+  - The preview of an amend that types a definition such as `w = 10` into a dimension turned over was refused, though the
+    amend itself lands.
+
 ## v0.7.1 (2026-12-24): a join no longer deletes parts placed elsewhere
 
 - **Fixed:** joining bodies no longer deletes a part that stands in the design more than once from all of its places. Such
