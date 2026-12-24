@@ -4,7 +4,18 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Shells, ported from b01cd951 (2026-12-23)
+## v0.9.0 (2026-12-24): Shell, a body hollowed out
+
+- **Shell:** a body becomes a box, tray, cover or enclosure with walls of a given thickness, open at the faces you pick, by
+  an agent and in the Shell dialog. The faces it makes can be used by later steps, and follow when the design changes.
+- **Walls that cannot be built are refused** with the reason.
+- **Fixed:** a sketch, a plane or an offset on a narrow ring-shaped face, such as a rim, finds that face.
+- **Known limits:** a plate with holes and round bosses closer together than two walls can crash the geometry kernel;
+  nothing can be built then until NuoCAD restarts. Some parts turned by less than a full turn take a minute or longer.
+
+Everything between this heading and `v0.8.0` is in this release.
+
+### Shells, ported from b01cd951 (2026-12-23)
 
 A body hollowed out, with walls of a given thickness and the faces you pick left open: boxes, trays, covers and
 enclosures. Ported from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`features.rs` shell, `eval.rs`, `dialogs.rs`), and
