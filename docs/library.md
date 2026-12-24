@@ -100,7 +100,8 @@ Pass a new snapshot or `hiddenBodies` set of body names to update the scene whil
 `key` per project to start over. Multiple viewers can share a page and a snapshot. Each owns its navigation and
 display settings. There are no editing tools, design commands or global keyboard listeners.
 
-- Drag to orbit, middle-drag to pan, scroll to zoom, or use the compass and toolbar. Focus the viewer for arrow
+- Drag to orbit, middle-drag to pan, or zoom with the mouse wheel or a pinch. By default a trackpad swipe pans
+  and Shift+swipe orbits. You can also use the compass and toolbar. Focus the viewer for arrow
   keys, Ctrl+arrows to pan, Ctrl+1 through Ctrl+7 for standard views, F6 to fit and Home for the isometric direction.
   The optional `navigation` prop overrides individual `DEFAULT_NAVIGATION` preferences, for example
   `navigation={{ free_orbit: true, browser_scroll_wheel: "always_zoom" }}`.
@@ -435,8 +436,9 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   `tests/sessions/plate.nuocad` there and checks its volume, builds a box through `nuocad/mcp`, checks that
   `nuocad-mcp --version` and `nuocad-bridge --version` say the `VERSION` file's version, measures the plate,
   takes a labelled screenshot of it (drawn in software) and reads the live 3D view's page through `nuocad-mcp` with an
-  MCP client, type-checks a host against the declarations under
-  `moduleResolution` bundler and nodenext, and bundles a host page with Vite, checking both `.wasm` files are emitted.
+  MCP client, and type-checks the host and viewer examples under `moduleResolution` bundler and nodenext.
+  It renders `DesignViewer` to static HTML without three, React Three Fiber, the CAD kernel or the sketch solver,
+  then bundles a host page with the viewer and editor in Vite, checking both `.wasm` files are emitted.
   The release workflow runs it on every tag, and a manual run of that workflow (`workflow_dispatch`) checks the
   package of a branch without publishing; `scripts/test.sh` does not run it, since it needs the network.
   `tests/library.test.ts` type-checks the script's host offline in the normal check lane and lists the packages the
