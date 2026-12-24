@@ -56,7 +56,8 @@ export interface Case {
     /** The IoU by sample points (gridIou, at least POINTS_IOU or the number given), where the kernel's booleans fail on
      *  the pair. */
     readonly iou?: "points" | number;
-    /** NuoCAD's own [faces, edges] of the two parts, where it splits a wall the reference holds in one. */
+    /** NuoCAD's own [faces, edges] of the two parts, where it splits a wall the reference holds in one, or the reference
+     *  holds slivers NuoCAD's part does not. */
     readonly counts?: { readonly orig: readonly [number, number]; readonly gt: readonly [number, number] };
   };
 }

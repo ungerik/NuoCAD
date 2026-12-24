@@ -875,8 +875,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     `twistExtrude`, **every part of `twisted_drill` (156)**; 6 edit records. All six are over the corpus's 200 kB: the STEP
     files of `twisted_drill_circle_radius_f130` (T1) are 336 kB and those of `t2med_twisted_drill` (T3, the twist from the
     depth) 258 kB. NuoCAD built and edited both on 2026-12-23: volume within 5e-6 and area within 1e-5 of BenchCAD's
-    files. They take 37 and 52 s, so they are in the optional set (`scripts/test.sh --bench`). *(Decided 2026-12-24)* This
-    family may take up to 500 kB, as screw threads may (2026-12-22).
+    files. They take 37 and 52 s, so they are in the optional set (`scripts/test.sh --bench`, with `--limit 300` on a
+    busy machine). *(Decided 2026-12-24)* This family may take up to 500 kB, as screw threads may (2026-12-22).
   - **P3 `solid.mirror`** (step K2 of the extensions plan; **ported 2026-12-22, with its BenchCAD
     record**): only 3 edit records (T2 "Mirror the entire
     part across the YZ plane and union it"), since BenchCAD mirrors in the sketch (`mirrorY`, which

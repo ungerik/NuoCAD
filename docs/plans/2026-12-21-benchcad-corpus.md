@@ -224,7 +224,7 @@ the original's and the edit's and the recorded-session ones:
 So the core at its 40 cases would add about 36 s of test work, inside its 60 s, and the 349 kept and candidate records
 about 5 minutes, which is why they stay optional. `scripts/test.sh --bench --core` holds the core to its budget; it is
 not part of `--all`, since a busy machine would fail it. The optional lane gives each case a process of its own and
-stops it after 60 s (a busy machine needs `--limit 300` for the worm screws): the kernel cannot be interrupted inside a boolean, and 18 of 348 records (bevel and helical gears,
+stops it after 60 s (a busy machine needs `--limit 300` for the worm screws and the twisted drills: at a load average of 29 the drills took 124 and 160 s): the kernel cannot be interrupted inside a boolean, and 18 of 348 records (bevel and helical gears,
 coil springs, a spline hub, a propeller, a cotter pin) did not finish one within 10 s.
 
 ## What B1 found

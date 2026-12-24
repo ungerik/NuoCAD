@@ -8,7 +8,7 @@
   "iou": 0.384281,
   "edit_from": 23,
   "loosened": {
-    "why": "CadQuery's twisted walls are approximated (the reference's box reaches 1e-5 mm past its own rod); a boolean of the two nearly equal twisted parts takes over a minute, so their place is compared by sample points, which read coarse triangles here and give 0.9998 with fine ones",
+    "why": "CadQuery's twisted walls are approximated (the reference's box reaches 1e-5 mm past its own rod); a boolean of the two nearly equal twisted parts takes over a minute, so their place is compared by sample points, which read coarse triangles here and give 0.9998 with fine ones. The edited reference has two faces more: slivers in the plane where the point starts, left of a rod wall that reaches past the point's cut",
     "relative": 2e-05,
     "mm": 5e-05,
     "iou": 0.96,
