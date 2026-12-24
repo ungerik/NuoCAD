@@ -1017,6 +1017,21 @@ describe("another client of the runtime", () => {
     }
   });
 
+  it("leaves a design once when the app opens another one itself", async () => {
+    const { onDesignLeft } = await import("../src/ui/store.js");
+    await shared();
+    const before = useStore.getState().designs;
+    let left = 0;
+    const stop = onDesignLeft(() => void left++);
+    try {
+      expect((await useStore.getState().replaceDocument({ kind: "open", log: design(10) })).ok).toBe(true);
+      await useStore.getState().settled();
+      expect([left, useStore.getState().designs - before]).toEqual([1, 1]);
+    } finally {
+      stop();
+    }
+  });
+
   // The app kept the file of the design it showed before: Save wrote the agent's design over it.
   it("does not save another client's design over the file of the one before, nor this sitting's session into it", async () => {
     const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");

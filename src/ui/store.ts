@@ -1137,7 +1137,8 @@ export const useStore = create<AppState>()((set, get) => {
           }
           return { ok: false, error };
         }
-        leaveDocument();
+        // adopt leaves the design before, where the snapshots tell one design from the next.
+        if (get().snapshot?.document === undefined || snap.document === undefined || snap.document === get().snapshot?.document) leaveDocument();
         set({ meshes: new Map() });
         adopt(snap);
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };

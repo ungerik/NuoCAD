@@ -3,6 +3,7 @@
 // PilotCadOps as an agent calls them. The oracle values are exact for boxes: a gap is the distance between parallel faces.
 
 import { describe, expect, it } from "vitest";
+import type { Vec3 } from "../src/kernel/types.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
 import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
@@ -575,6 +576,9 @@ describe("requirements, after the second review", () => {
   });
 });
 
+/** A saved design as 0.4.0 wrote it: its requirements do not say which of several faces of one name they meant. */
+const withoutPicked = (log: string) => log.split("\n").map((line) => (line ? JSON.stringify(JSON.parse(line, (key, value: unknown) => (key === "picked" ? undefined : value))) : line)).join("\n");
+
 describe("a requirement on one of several faces of one name", () => {
   /** A cylinder of radius 5 cut across at half its height, so that its wall is two faces straight above one another, and a
    *  1 mm cube 1 mm beside the upper one, which a clearance of 3 mm names. */
@@ -709,6 +713,52 @@ describe("a requirement on one of several faces of one name", () => {
     }
   });
 
+  /** The first body's face `C` has at a point, and a 1 mm cube beside it. */
+  const pickedAt = (ops: PilotCadOps, at: Vec3, probe: Vec3, name: string) => {
+    must(ops.execute("solid.box", { center: probe, length: 1, width: 1, height: 1, name }, meta(ops, "a probe")));
+    const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
+    return clearanceReq(ops, { a: "C", b: name, a_faces: [inner.replayer.facesNamedAt(inner.state, "C", at)[0]!], min_mm: 3 }).feature;
+  };
+
+  // The strip picked stays as it was, but its fellow lies on its other side now: only the cuts beside it tell.
+  it("does not pass on another strip when one is cut away and one comes free on the other side", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.execute("solid.box", { corner: [0, 0, 0], length: 40, width: 10, height: 5, name: "C" }, meta(ops, "a plate")));
+    const [first] = [[0, 10], [10, 5], [25, 5]].map(([x, length]) => must(ops.execute("solid.box", { corner: [x!, -1, 3], length, width: 12, height: 5, operation: "cut", targets: ["C"] }, meta(ops, "a cut"))) as OpResult);
+    const r = pickedAt(ops, [20, 5, 5], [20, 5, 6.5], "P");
+    expectClose(statusOf(ops, r).nominal_mm!, 1);
+    must(ops.amend(first!.feature, { corner: [30, -1, 3] }, meta(ops, "the cut at the other end")));
+    expect(statusOf(ops, r)).toMatchObject({ status: "conflict", nominal_mm: null });
+  });
+
+  // On +X a cylinder's wall has its seam, which a groove there cuts through: no hole of the wall holds the disc then.
+  it.each([["on the seam of the wall", 0], ["elsewhere", 1]] as const)("never passes on the wall round a disc whose groove moves along a post, %s", (_where, side) => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.execute("solid.cylinder", { radius: 15, height: 200, name: "C" }, meta(ops, "a post")));
+    must(ops.execute("solid.torus", { major: 2.5, minor: 0.5, center: [0, 0, 0], name: "Ring" }, meta(ops, "a ring")));
+    const moved = must(ops.execute("solid.move", { bodies: ["Ring"], axis: side ? [1, 0, 0] : [0, 1, 0], angle: 90, translate: side ? [0, 15, 20] : [15, 0, 20] }, meta(ops, "against the wall"))) as OpResult;
+    must(ops.execute("solid.combine", { target: "C", tools: ["Ring"], operation: "cut" }, meta(ops, "a groove")));
+    const out = (r: number, z: number): Vec3 => (side ? [0, r, z] : [r, 0, z]);
+    const r = pickedAt(ops, out(15, 20), out(16.5, 180), "P");
+    expect(statusOf(ops, r)).toMatchObject({ status: "pass" });
+    must(ops.amend(moved.feature, { translate: side ? [0, 15, 180] : [15, 0, 180] }, meta(ops, "the groove higher up")));
+    expect(["fail", "conflict"]).toContain(statusOf(ops, r).status);
+    if (statusOf(ops, r).status === "fail") expectClose(statusOf(ops, r).nominal_mm!, 1);
+  });
+
+  // The cap a groove cuts off a ball and the rest of the ball lie beside the same groove; their sizes tell them apart.
+  it("does not pass on the rest of a ball when the groove round its cap moves to the other side", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.execute("solid.sphere", { radius: 20, name: "C" }, meta(ops, "a ball")));
+    const groove = must(ops.execute("solid.torus", { major: 6, minor: 1, center: [0, 0, 19], operation: "cut", targets: ["C"] }, meta(ops, "a groove"))) as OpResult;
+    const r = pickedAt(ops, [0, 0, 20], [0, 0, -21.5], "P");
+    expect(statusOf(ops, r)).toMatchObject({ status: "pass" });
+    must(ops.amend(groove.feature, { center: [0, 0, -19] }, meta(ops, "the groove below")));
+    expect(statusOf(ops, r)).toMatchObject({ status: "conflict" });
+    must(ops.amend(groove.feature, { center: [0, 0, 18.8] }, meta(ops, "above again, a little lower")));
+    expect(statusOf(ops, r)).toMatchObject({ status: "pass" });
+  });
+
   // The names are given where the post is cut, and stay with their faces however it is turned: which of the two lies higher
   // after a half turn says nothing of which one was picked.
   it.each([
@@ -796,7 +846,7 @@ describe("a requirement on one of several faces of one name", () => {
   it("is a conflict when an edit leaves fewer faces of the name, and when it was saved without which one it meant", () => {
     const { ops, cut, r } = split();
     const text = serializeLog(ops.entries(), "2026-12-24T00:00:00.000Z");
-    const unrecorded = text.replace(/,"picked":\[\{[^}]*\}\]/u, "");
+    const unrecorded = withoutPicked(text);
     expect(unrecorded).not.toBe(text);
     for (const [log, status] of [[text, "fail"], [unrecorded, "conflict"]] as const) {
       const parsed = parseLog(log, loadableCommands(), loadedParamsError);
@@ -813,7 +863,7 @@ describe("a requirement on one of several faces of one name", () => {
     const inner = plate as unknown as { state: ReplayState; replayer: Replayer };
     const top = clearanceReq(plate, { a_faces: [inner.replayer.facesNamedAt(inner.state, "A", [5, 5, 5])[0]!], min_mm: 0.5 });
     expect(verdict(top).status).toBe("pass");
-    const old = parseLog(serializeLog(plate.entries(), "2026-12-24T00:00:00.000Z").replace(/,"picked":\[\{[^}]*\}\]/u, ""), loadableCommands(), loadedParamsError);
+    const old = parseLog(withoutPicked(serializeLog(plate.entries(), "2026-12-24T00:00:00.000Z")), loadableCommands(), loadedParamsError);
     if (!old.ok) throw new Error(old.error.what);
     expect(statusOf(PilotCadOps.fromEntries(kernel, solver, old.log.entries.map((e) => e.entry)), top.feature).status).toBe("conflict");
     must(ops.amend(cut.feature, { corner: [-6, -6, -1] }, meta(ops, "the cut takes the lower end")));

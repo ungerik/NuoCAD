@@ -67,7 +67,7 @@ import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearanc
 import { canonical } from "../util/json.js";
 import { readStepText, stepPaints, stepPartProperties, type StepPaint, type StepProduct as StepFileProduct, type StepText } from "./step.js";
 import { readStepAssembly, stepAssemblyPlan, type StepPlan } from "./stepAssembly.js";
-import { heldRefs, parseSources, type PickedPlaces, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
+import { heldRefs, parseSources, type PickedPlace, type PickedPlaces, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
@@ -590,7 +590,7 @@ export class Replayer {
     const reads: Partial<Record<keyof GeometryKernel, unknown>> = {
       edgeCurve: cached("edge", kernel.edgeCurve.bind(kernel)),
       faceInside: cached("inside", kernel.faceInside.bind(kernel)),
-      withinFace: cached("within", kernel.withinFace.bind(kernel)),
+      facesAmong: cached("among", kernel.facesAmong.bind(kernel)),
       faceGeometry: cached("face", kernel.faceGeometry.bind(kernel)),
       section: cached("section", kernel.section.bind(kernel)),
       silhouette: cached("outline", kernel.silhouette.bind(kernel)),
@@ -6324,7 +6324,7 @@ export class Replayer {
    *  name with. Null where it names no face of the body `maker` made. */
   pickedFace(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }): PickedPlaces | null {
     const part = state.parts.get(ref.step)?.find((x) => x.maker === maker);
-    return part && namesOf(part.topology).has(ref.role) ? this.numbered(state, maker, ref).map((x) => [x.faces.length, ...lies(x, x.at)]) : null;
+    return part && namesOf(part.topology).has(ref.role) ? this.numbered(state, maker, ref).map((x) => ({ of: x.faces.length, way: lies(x, x.at), ...besides(x, x.at) })) : null;
   }
 
   /** The name now of the face a reference to `ref` meant when it was `picked`; null when that can't be told: a step cuts
@@ -6360,10 +6360,10 @@ export class Replayer {
         return own === null ? x === null : x !== null && x.at === own.at && x.maker === own.maker && x.role === own.role;
       });
       if (mates.length > 1) {
-        const name = role, inside = mates.map((f) => this.reads.faceInside(part.body, f.index - part.faceOffset) ?? f.center);
-        const faces = mates.map((f, k) => {
-          const within = this.reads.withinFace(part.body, f.index - part.faceOffset, inside);
-          return { center: f.center, reach: dist3(f.center, inside[k]!), round: within.flatMap((yes, i) => (yes && i !== k ? [i] : [])) };
+        const name = role, nameAt = new Map(part.topology.faces.map((f) => [f.index - part.faceOffset, rootRole(f.role)]));
+        const faces = this.reads.facesAmong(part.body, mates.map((f) => f.index - part.faceOffset)).map(({ inside, area, round, beside }, k): Mate => {
+          const { center } = mates[k]!;
+          return { center, area, reach: inside ? dist3(center, inside) : 0, round, beside: new Set(beside.flatMap((i) => nameAt.get(i) ?? [])) };
         });
         out.push({ faces, at: mates.findIndex((f) => f.role === name), carried: own === null && state.copied.has(step) });
       }
@@ -6660,12 +6660,14 @@ type StepChange = { readonly name: string; readonly maker: string; readonly body
 /** Two places nearer than this are one, whatever rounding left between them (mm). */
 const LEVEL_MM = 1e-6;
 
-/** A face among others of its name: its centre, how far from it a point of the face lies (none of a ring's is near), and
- *  which of the others lie in its holes. */
+/** A face among others of its name: its centre, how far from it a point of the face lies (none of a ring's is near),
+ *  which of the others lie in its holes, and the names, without their numbers, of the faces it shares an edge with. */
 interface Mate {
   readonly center: Vec3;
+  readonly area: number;
   readonly reach: number;
   readonly round: readonly number[];
+  readonly beside: ReadonlySet<string>;
 }
 
 /** A step that numbered a face among others of its name: the faces, which of them it is, and whether the step is a copy whose
@@ -6697,13 +6699,40 @@ function lies({ faces }: Numbered, at: number): readonly number[] {
   return sum.map((x) => Math.round((x / (faces.length - 1)) * 1e5) / 1e5 || 0);
 }
 
-/** Which of `faces` lies among the others as the face picked did (PickedPlaces), whichever comes first by a coordinate. Null
- *  when there are more or fewer, or no one fits clearly better than the rest. */
-function placeOf([of, ...way]: PickedPlaces[number], numbered: Numbered): number | null {
-  if (of !== numbered.faces.length) return null;
-  const off = numbered.faces.map((_, at) => Math.hypot(...lies(numbered, at).map((x, i) => x - way[i]!)));
+/** How many names of the faces beside a face are recorded: enough to tell it apart, whatever the number of holes in it. */
+const BESIDE_KEPT = 24;
+
+/** What tells face `at` from the others by the faces beside it (PickedPlace). */
+function besides({ faces }: Numbered, at: number): Pick<PickedPlace, "by" | "not" | "size"> {
+  const me = faces[at]!.beside, others = faces.filter((_, k) => k !== at);
+  const by = [...me].filter((x) => others.some((f) => !f.beside.has(x))), not = [...new Set(others.flatMap((f) => [...f.beside]))].filter((x) => !me.has(x));
+  return { by: by.sort().slice(0, BESIDE_KEPT), not: not.sort().slice(0, BESIDE_KEPT), size: by.length || not.length ? 0 : larger(faces, at) };
+}
+
+/** How much larger one of two faces is before that tells them apart. */
+const CLEARLY_LARGER = 1.05;
+/** How many of the others are clearly smaller than face `at`, less how many are larger. */
+const larger = (faces: readonly Mate[], at: number) => faces.reduce((n, f) => n + Number(faces[at]!.area > CLEARLY_LARGER * f.area) - Number(f.area > CLEARLY_LARGER * faces[at]!.area), 0);
+
+/** The least of `off`, where it is clearly less than every other; else null. */
+function least(off: readonly number[], clearly: number): number | null {
   const best = off.indexOf(Math.min(...off));
-  return off.every((x, k) => k === best || off[best]! < CLEARLY * x) ? best : null;
+  return off.every((x, k) => k === best || off[best]! < clearly * x) ? best : null;
+}
+
+/** Which of the faces is the one picked (PickedPlace), whichever comes first by a coordinate: the one that lies among the
+ *  others as it did, and beside the same faces. Null when there are more or fewer, when no face is left beside it of those
+ *  that told it apart, or when the two disagree: with one strip of a plate gone and another there, the one picked lies on
+ *  the other side of its fellow, and turned about, a slot has its other wall beside it. Null too when the small one of two
+ *  would be the large one now, and nothing else tells them apart: a groove moved across a ball. */
+function placeOf({ of, way, by, not, size }: PickedPlace, numbered: Numbered): number | null {
+  const { faces } = numbered;
+  if (of !== faces.length) return null;
+  const lying = least(faces.map((_, at) => Math.hypot(...lies(numbered, at).map((x, i) => x - way[i]!))), CLEARLY);
+  const changed = faces.map(({ beside }) => by.filter((x) => !beside.has(x)).length + not.filter((x) => beside.has(x)).length), beside = least(changed, 1);
+  const at = lying ?? (beside !== null && !changed[beside] ? beside : null);
+  if (at === null || (beside !== null && beside !== at) || (by.length && !by.some((x) => faces[at]!.beside.has(x)))) return null;
+  return size * larger(faces, at) < 0 ? null : at;
 }
 
 /** A face's name without the numbers after it (`side#2` is one of the `side`s). */

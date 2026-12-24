@@ -60,8 +60,9 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   from one piece. Either could pass where the gap was too small. It is now measured from all that is left of the face named.
 - **Fixed, a requirement could pass on another face than the one picked:** two faces of one name straight above one another
   (a cylinder's wall that a cut has split) can trade names when a size or a lean changes, and a clearance asked of the
-  upper one was then measured from the lower. A requirement now records which of them was picked and stays on it, also when the body is
-  turned, copied or mirrored and when a linked STEP file in the design is updated. Where that can't be told it is a
+  upper one was then measured from the lower. A requirement now records which of them was picked, by how it lies among them
+  and by the faces beside it, and stays on it, also when the body is turned, copied or mirrored and when a linked STEP
+  file in the design is updated. Where that can't be told it is a
   conflict that asks for the face again. So is, once, a requirement saved by 0.4.0 or before on any face that shares its
   name with others, the two sides of a slot for one, as nothing says which of them was picked.
 - **Fixed, a cut or a join could leave a wrong solid without a word:** once in about 1,600 cuts and joins of a

@@ -70,7 +70,7 @@ export function kernelReads(k: typeof kernel): Pick<
   typeof kernel,
   | "edgeCurve"
   | "faceInside"
-  | "withinFace"
+  | "facesAmong"
   | "faceGeometry"
   | "section"
   | "silhouette"
@@ -123,7 +123,7 @@ export function kernelReads(k: typeof kernel): Pick<
   return {
     edgeCurve: k.edgeCurve.bind(k),
     faceInside: k.faceInside.bind(k),
-    withinFace: k.withinFace.bind(k),
+    facesAmong: k.facesAmong.bind(k),
     faceGeometry: k.faceGeometry.bind(k),
     section: k.section.bind(k),
     silhouette: k.silhouette.bind(k),

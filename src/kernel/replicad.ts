@@ -69,6 +69,7 @@ import {
   type EdgeCurve,
   type EdgeInfo,
   type FaceGeometry,
+  type FaceAmong,
   type FaceDescriptor,
   type FaceSurface,
   type Extent,
@@ -2323,25 +2324,52 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  withinFace(body: Body, index: number, points: readonly Vec3[]): boolean[] {
-    refuseIfTrapped("withinFace");
-    const shape = brep(body, "withinFace");
-    const temps: Occ[] = [];
+  facesAmong(body: Body, indices: readonly number[]): FaceAmong[] {
+    refuseIfTrapped("facesAmong");
+    const shape = brep(body, "facesAmong");
+    const temps: Occ[] = [], summary = `faces ${indices.join(", ")}`;
     try {
-      const o = occ(), faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
-      temps.push(...faces);
-      if (!faces[index]) return points.map(() => false);
-      const keep = (x: Occ) => (temps.push(x), x);
-      const face = keep(o.TopoDS.Face(faces[index]!));
-      const kind = readAndFree(shape.faces, (all) => (all[index]!.geomType === "TORUS" ? all[index]!.boundingBox.bounds : null));
-      // The two halves of a ring slit round about, or a piece of it and the rest, lie in no hole of one another.
-      if (kind) return points.map((p) => p.every((x, k) => x >= kind[0][k]! - ON_FACE_MM && x <= kind[1][k]! + ON_FACE_MM));
-      const maker = keep(new o.BRepBuilderAPI_MakeFace(keep(o.BRep_Tool.Surface(face)), keep(o.TopoDS.Wire(keep(o.BRepTools.OuterWire(face)))), true));
-      if (!maker.IsDone()) return points.map(() => false);
-      const whole = keep(maker.Face());
-      return points.map((p) => pointDistance(whole, p) <= ON_FACE_MM);
+      const o = occ(), all = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE"), keep = (x: Occ) => (temps.push(x), x);
+      temps.push(...all);
+      if (indices.some((k) => !all[k])) throw new KernelFailure("facesAmong", `the body has ${all.length} faces`, summary);
+      const buckets = new Map<number, { edge: Occ; at: number[] }[]>(), beside = all.map(() => new Set<number>());
+      all.forEach((f, k) => {
+        for (const edge of explore(f, "TopAbs_EDGE")) {
+          keep(edge);
+          const h = Number(o.ReplicadShapeHasher.HashCode(edge, HASH_CODE_MAX)), bucket = buckets.get(h) ?? [], known = bucket.find((x) => x.edge.IsSame(edge));
+          if (known) known.at.push(k);
+          else bucket.push({ edge, at: [k] }), buckets.set(h, bucket);
+        }
+      });
+      for (const bucket of buckets.values()) for (const { at } of bucket) for (const a of at) for (const b of at) if (a !== b) beside[a]!.add(b);
+      return readAndFree(shape.faces, (faces) => {
+        const inside = indices.map((k) => insidePoint(faces[k]!));
+        return indices.map((k, i) => {
+          const f = faces[k]!, others = (on: (p: Vec3) => boolean) => inside.flatMap((p, j) => (j !== i && p && on(p) ? [j] : []));
+          let round: number[] = [];
+          if (f.geomType === "TORUS") {
+            // The two halves of a ring slit round about, or a piece of it and the rest, lie in no hole of one another.
+            const box = f.boundingBox, [min, max] = box.bounds;
+            box.delete();
+            round = others((p) => p.every((x, d) => x >= min[d]! - ON_FACE_MM && x <= max[d]! + ON_FACE_MM));
+          } else {
+            const wires = explore(all[k]!, "TopAbs_WIRE");
+            temps.push(...wires);
+            if (wires.length > 1) {
+              const face = keep(o.TopoDS.Face(all[k]!));
+              const maker = keep(new o.BRepBuilderAPI_MakeFace(keep(o.BRep_Tool.Surface(face)), keep(o.TopoDS.Wire(keep(o.BRepTools.OuterWire(face)))), true));
+              if (maker.IsDone()) {
+                const whole = keep(maker.Face());
+                round = others((p) => pointDistance(whole, p) <= ON_FACE_MM);
+              }
+            }
+          }
+          return { inside: inside[i]!, area: measureArea(f as never), round, beside: [...beside[k]!].sort((a, b) => a - b) };
+        });
+      });
     } catch (e) {
-      throw explain("withinFace", e, `face ${index}`);
+      if (e instanceof KernelFailure) throw e;
+      throw explain("facesAmong", e, summary);
     } finally {
       for (const t of temps.reverse()) t.delete();
     }
