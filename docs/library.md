@@ -244,8 +244,12 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   template's `{name}` segments reach `read`, each one segment decoded: a `/` in it matches nothing),
   `definePrompt({name, arguments, render})` a prompt; NuoCAD ships none.
 
-Until stage 2 of the agent-interface plan moves NuoCAD's mutating commands into the registry, `describe_command` gives
-their param names without types (`registered: false`); an extension's commands are described in full.
+`describe_command` answers every command in full: a sentence, its params as JSON Schema (types, units, defaults, which
+are required and which go together) and the forms it takes and refuses, and its result where that is described: `result` is
+null for most commands implemented by hand. `registered: true` says the params are the schema that checks the call, as an
+extension's commands' are. `registered: false` says the command is still implemented by hand (stage 2 of the
+agent-interface plan moves these into the registry): its schema is written beside the code that checks the call, tests
+hold the two together, and the runtime's `check` tests the param names only.
 
 ## Extensions: commands of your own
 

@@ -259,7 +259,7 @@ describe("nuocad/worker: further clients over a MessagePort", () => {
 describe("the runtime's commands, describe and check messages", () => {
   // Value: protects=what a server in another process learns of the commands (list_commands, describe_command and an
   // external command's check answered through the protocol): the registry's reads with their summaries and schemas,
-  // the implemented commands not in the registry yet listed as mutating with their keys, the filter's patterns, and
+  // the commands implemented by hand with the schema the overlay holds, the filter's patterns, and
   // refusals with the nearest id; fails_when=a command is missing or listed twice, a schema is not the registry's, or
   // check runs nothing of the definition's validation; why_new=the messages are new (docs/plans/2026-11-22-mcp-library.md,
   // "Commands listed across processes"); seam=CadRuntime.handle; no_claim=commands registered at run time (step E2).
@@ -271,7 +271,7 @@ describe("the runtime's commands, describe and check messages", () => {
     const ids = all.list.map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(all.list.find((c) => c.id === "sketch.inspect")).toMatchObject({ effects: "read-only", signature: "sketch.inspect(sketch?)" });
-    expect(all.list.find((c) => c.id === "solid.extrude")).toMatchObject({ effects: "mutating", summary: "" });
+    expect(all.list.find((c) => c.id === "solid.extrude")).toMatchObject({ effects: "mutating", summary: expect.stringMatching(/^Extrudes /), signature: expect.stringMatching(/^solid\.extrude\(distance\?/) });
     const sketch = runtime.handle({ kind: "commands", filter: ["sketch.*", "inspect.measure"] });
     if (sketch.kind !== "commands") throw new Error(JSON.stringify(sketch));
     expect(sketch.list.every((c) => c.id.startsWith("sketch.") || c.id === "inspect.measure")).toBe(true);
@@ -284,8 +284,9 @@ describe("the runtime's commands, describe and check messages", () => {
     expect(d.command.result).not.toBeNull();
     const e = runtime.handle({ kind: "describe", id: "solid.extrude" });
     if (e.kind !== "described" || !e.ok) throw new Error(JSON.stringify(e));
-    expect(e.command).toMatchObject({ registered: false, result: null });
-    expect(Object.keys(e.command.params["properties"] as object)).toContain("distance");
+    expect(e.command).toMatchObject({ registered: false, params: { type: "object", properties: { extent: { enum: ["distance", "symmetric", "through_all"] } } } });
+    expect(e.command.supported.length).toBeGreaterThan(0);
+    expect(e.command.rejected.length).toBeGreaterThan(0);
     expect(runtime.handle({ kind: "describe", id: "sketch.inspekt" })).toMatchObject({ ok: false, error: { code: "UnknownCommand", fix: "did you mean sketch.inspect?" } });
 
     expect(runtime.handle({ kind: "check", id: "inspect.measure", params: { body: "Plate" } })).toEqual({ kind: "checked", ok: true, params: { body: "Plate" } });

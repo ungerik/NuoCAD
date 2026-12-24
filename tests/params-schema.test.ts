@@ -91,6 +91,23 @@ describe("the overlay's paramsSchema", () => {
     expect(ops, "the recording holds the session's calls").toBeGreaterThan(0);
   });
 
+  // A value the command takes in a shape it does not record (a list of formats in any case, recorded in lower case; an
+  // empty list, recorded as null) is allowed by its schema.
+  it("takes every call as the recorded sessions send it", () => {
+    let calls = 0;
+    const misfits = callsFiles.flatMap((f) => {
+      const file = readJson(`tests/sessions/${f}`) as { calls: { call?: { op: string; id?: string; command?: string; params?: unknown }; refused?: string }[] };
+      return file.calls.flatMap(({ call, refused }) => {
+        if (!call?.params || refused || call.op === "amend" || /"\$\d/.test(JSON.stringify(call.params))) return [];
+        calls++;
+        const bad = misfit(call.id ?? call.command ?? call.op, call.params);
+        return bad ? [`${f}: ${bad}`] : [];
+      });
+    });
+    expect(misfits).toEqual([]);
+    expect(calls).toBeGreaterThan(1000);
+  });
+
   it("takes every call the oracle cases make", () => {
     const sent: { id: string; params: unknown }[] = [];
     for (const name of ["19-l-bracket-constrained", "20-slot-constrained", "25-sketch-triangle", "26-sketch-belt", "27-sketch-trapezoid", "64-sketch-tangent-arc-chain", "65-sketch-gear-tooth", "66-sketch-linkage", "03-box-through-hole", "13-combine-join", "18-hole-features", "57-hole-pattern-sketch-points"]) {

@@ -796,6 +796,8 @@ describe("sketch.insert_svg", () => {
     expect(refused(insert(ops, { text: PLATE, path: "plate.svg" }), "BadParams").what).toContain("/path");
     expect(refused(insert(ops, { path: "plate.svg" }), "BadParams").what).toContain("/text");
     must(insert(ops, { text: PLATE, path: null, plane: null, name: null }));
+    // With a sketch open `plane` and `name` are not used (below); a value that could be neither is refused all the same.
+    for (const [key, wrong] of [["plane", true], ["plane", { zz: 1 }], ["plane", { face: { step: "s".repeat(201), role: "top" } }], ["name", 5], ["name", ""]] as const) expect(refused(insert(ops, { text: PLATE, [key]: wrong }), "BadParams").what).toContain(`/${key}`);
   });
 
   // Value: protects=upstream's insert with no sketch open (insert: `s.active_sketch.is_none()` makes one on `plane`,

@@ -1,0 +1,28 @@
+{
+  "description": "An angle keeps the sign of its expression (2026-12-24): a line's angle set to the parameter `heading`, which is -45 deg (the line points down); `heading` changed to 30 deg and to -120 deg; only the text moved; the angle amended to `heading / 2`, undone and redone; to -20 as a number; to the line's run, by the plain number `slope`, which is -20; and back to its angle, which is -20 deg again.",
+  "calls": [
+    {"intent": "a heading, below the horizontal", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "heading", "expression": "-45 deg"}}},
+    {"intent": "a sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "a line", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 0], [30, 20]], "infer": false}}},
+    {"intent": "its length", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["l1"], "type": "length", "value": 40}}},
+    {"intent": "it points along the heading", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["l1"], "type": "angle", "value": "heading"}}},
+    {"intent": "the end is below", "read": "sketch.inspect", "params": {"sketch": "$1"}, "expect": {"points": [{}, {}, {"at": [28.284271, -28.284271]}]}, "tolerance": 1e-6},
+    {"intent": "above the horizontal", "call": {"op": "execute", "id": "parameters.change", "params": {"name": "heading", "expression": "30 deg"}}},
+    {"intent": "the end is above", "read": "sketch.inspect", "params": {"sketch": "$1"}, "expect": {"points": [{}, {}, {"at": [34.641016, 20]}]}, "tolerance": 1e-6},
+    {"intent": "down and to the left", "call": {"op": "execute", "id": "parameters.change", "params": {"name": "heading", "expression": "-120 deg"}}},
+    {"intent": "only its text", "call": {"op": "amend", "stepId": "$4", "params": {"text_at": [12, -4]}}},
+    {"intent": "the end stays where it was", "read": "sketch.inspect", "params": {"sketch": "$1"}, "expect": {"points": [{}, {}, {"at": [-20, -34.641016]}]}, "tolerance": 1e-6},
+    {"intent": "half the heading", "call": {"op": "amend", "stepId": "$4", "params": {"value": "heading / 2"}}},
+    {"intent": "undo it", "call": {"op": "undo"}},
+    {"intent": "redo it", "call": {"op": "redo"}},
+    {"intent": "the end is at half the angle", "read": "sketch.inspect", "params": {"sketch": "$1"}, "expect": {"points": [{}, {}, {"at": [20, -34.641016]}]}, "tolerance": 1e-6},
+    {"intent": "a number", "call": {"op": "amend", "stepId": "$4", "params": {"value": -20}}},
+    {"intent": "the end is a little below", "read": "sketch.inspect", "params": {"sketch": "$1"}, "expect": {"points": [{}, {}, {"at": [37.587705, -13.680806]}]}, "tolerance": 1e-6},
+    {"intent": "a slope as a plain number", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "slope", "expression": "-20", "unit": ""}}},
+    {"intent": "the line's run instead of its angle, by that number", "call": {"op": "amend", "stepId": "$4", "params": {"type": "horizontal", "value": "slope"}}},
+    {"intent": "the end is on the left", "read": "sketch.inspect", "params": {"sketch": "$1"}, "expect": {"points": [{}, {}, {"at": [-20, 34.641016]}]}, "tolerance": 1e-06},
+    {"intent": "its angle again", "call": {"op": "amend", "stepId": "$4", "params": {"type": "angle"}}},
+    {"intent": "the end is a little below again", "read": "sketch.inspect", "params": {"sketch": "$1"}, "expect": {"points": [{}, {}, {"at": [37.587705, -13.680806]}]}, "tolerance": 1e-06},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}}
+  ]
+}

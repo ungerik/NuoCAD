@@ -47,7 +47,7 @@ export const componentMetadata = defineCommand({
   effects: "read-only",
   summary: "A component's part properties (part number, description, revision, material, finish, bill of materials type and quantity, virtual) and free properties; for the root, the design's own.",
   params: object({
-    component: union([string(), integer()], "a component id or name (0 or \"root\": the design's own properties)"),
+    component: union([string(), integer()], "a component id or name (0 or \"root\": the design's own properties)", "a component id or name (0 or \"root\": the design's own properties)"),
   }),
   result: componentMetadataResult,
   supported: ["component: id or name, or 0/\"root\" for the design"],

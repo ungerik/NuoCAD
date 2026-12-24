@@ -184,6 +184,13 @@ expect "gen-catalogue: the carried entry keeps its schema and notes the rename" 
 # no_claim=that the definitions themselves are right (tests/registry.test.ts).
 D=$(scratch registry); jq '.entries["sketch.solve"].paramsSchema.properties.sketch.maxLength = 7' "$D/docs/cad-catalogue.overlay.json" > "$D/o.json" && mv "$D/o.json" "$D/docs/cad-catalogue.overlay.json"
 expect "gen-catalogue: a hand edit of a registry entry's schema is stale" 1 "stale: docs/cad-catalogue.overlay.json" -- bun "$D/scripts/gen-catalogue.ts" --check
+# No command implemented by hand reaches describe_command without a summary or a params schema, and a changed one
+# reaches it.
+D=$(scratch nosummary); jq 'del(.entries["solid.hole"].summary)' "$D/docs/cad-catalogue.overlay.json" > "$D/o.json" && mv "$D/o.json" "$D/docs/cad-catalogue.overlay.json"
+bun "$D/scripts/gen-catalogue.ts" 2>/dev/null
+expect "gen-catalogue: a command implemented by hand without a summary fails the check" 1 "solid.hole is implemented by hand, but its entry in docs/cad-catalogue.overlay.json has no summary" -- bun "$D/scripts/gen-catalogue.ts" --check
+D=$(scratch docstale); jq '.entries["solid.hole"].summary = "Drills."' "$D/docs/cad-catalogue.overlay.json" > "$D/o.json" && mv "$D/o.json" "$D/docs/cad-catalogue.overlay.json"
+expect "gen-catalogue: a changed summary makes describe_command's file stale" 1 "stale: src/runtime/generated/command-docs.json" -- bun "$D/scripts/gen-catalogue.ts" --check
 # A row's source line follows the pin when its file is the pin's; a source a human pointed at another file stays.
 D=$(scratch srcline); jq '(.units[] | select(.id == "body.rename") | .source) |= sub(":[0-9]+$"; ":1")' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
 expect "gen-ledger-units: a stale source line makes the ledger stale" 1 "ledger is stale" -- bun "$D/scripts/gen-ledger-units.ts" --check

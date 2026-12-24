@@ -311,7 +311,7 @@ describe("NuoCAD's own commands", () => {
       expect(allowed).toContain(c.id);
       const d = describeCommand(c.id);
       expect(d.ok && d.value.summary).toBe(c.summary);
-      expect(d.ok && d.value.params).toBe(c.paramsSchema);
+      expect(d.ok && d.value.params).toEqual(c.paramsSchema);
     }
   });
 });
