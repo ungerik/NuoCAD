@@ -774,7 +774,8 @@ describe("view.highlight without a tab", () => {
     expect(lit.structured).toMatchObject({ lit: 2, missing: [{ step: "nope", role: "x" }] });
     expect(lit.text).toContain("live 3D view");
     const a = (await call(SCENE_TOOL, {})).structured as SceneAnswer;
-    expect(a.marks).toEqual({ refs: [{ face: { step: face.step, role: face.role } }, { body: "Pin", maker: snap.bodies.find((b) => b.name === "Pin")!.maker }], note: "these two", found: [{ kind: "face", body: "Plate", index: k }, { kind: "body", body: "Pin" }] });
+    // Held by its body and its full name there, so it stays on the face when the design changes (view/refs.ts heldRefs).
+    expect(a.marks).toEqual({ refs: [{ face: { step: face.step, maker: plate.maker, role: `${plate.maker}:${face.role}` } }, { body: "Pin", maker: snap.bodies.find((b) => b.name === "Pin")!.maker }], note: "these two", found: [{ kind: "face", body: "Plate", index: k }, { kind: "body", body: "Pin" }] });
     // The marks come with every answer, the unchanged ones too, so a highlight shows at the next poll.
     expect(((await call(SCENE_TOOL, { since: a.key })).structured as SceneAnswer).marks?.found).toHaveLength(2);
     expect(code(await call("view", { id: "view.highlight", params: { refs: ["Nothing"] } }))).toBe("UnresolvedReference");

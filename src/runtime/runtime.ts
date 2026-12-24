@@ -15,7 +15,7 @@ import { AssetStore, MESH_ASSET, STEP_ASSET } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
-import { besides, namesBefore, toldBy, type Built, type BuiltBody } from "../view/names.js";
+import { besides, namesBefore, toldBy, type Built, type BuiltBody, type Told } from "../view/names.js";
 import type { StepResult } from "../ops/replay.js";
 import { EDGE_BLENDS } from "../ops/edgeRefs.js";
 import { POSITIONAL_ROLE } from "../ops/roles.js";
@@ -62,7 +62,7 @@ export class CadRuntime {
   private readonly built = new Map<string, readonly BuiltBody[]>();
   /** Per body a step left, which of its names had another before the step (names.ts namesBefore), read once per `key`: the
    *  step and what it built the body from. */
-  private readonly wasOf = new WeakMap<Body, { readonly key: string; readonly told: ReadonlySet<string>; readonly was?: NonNullable<BuiltBody["was"]> }>();
+  private readonly wasOf = new WeakMap<Body, { readonly key: string; readonly told: Told; readonly was?: NonNullable<BuiltBody["was"]> }>();
   private nextMesh = 0;
   private nextOp = 0;
   /** Prefixes the operationIds the UI's mutations get (from the options' randomness, so a recording is reproducible). */
@@ -367,21 +367,24 @@ export class CadRuntime {
     const isStep = (id: string) => steps.has(id) || known.has(id);
     const left = (b: { readonly step: string; readonly maker: string }) => steps.get(b.step)?.find((p) => p.maker === b.maker);
     // Each body as the steps so far left it, by its maker, with the steps its names tell of.
-    const last = new Map<string, { readonly step: string; readonly maker: string; readonly told: ReadonlySet<string> }>();
+    const last = new Map<string, { readonly step: string; readonly maker: string; readonly told: Told }>();
     for (const [step, parts] of steps) {
-      const now = parts.map(({ maker, body, topology, from, moved }): { readonly built: BuiltBody; readonly told: ReadonlySet<string> } => {
+      const now = parts.map(({ maker, body, topology, from, read: kept, moved }): { readonly built: BuiltBody; readonly told: Told } => {
         const was = last.get(maker);
         if (moved && was) return { built: { maker, from }, told: was.told };
         // The same Body from the same steps has the same names.
-        const key = JSON.stringify([step, from]);
-        let read = this.wasOf.get(body);
-        if (read?.key !== key) {
-          const names = namesBefore(topology, maker, from.flatMap((b) => left(b) ?? []), isStep);
-          this.wasOf.set(body, (read = { key, told: toldBy(topology, maker, isStep), ...(names ? { was: names } : {}) }));
+        const read = kept.flatMap((m) => last.get(m) ?? []);
+        const before = [...from, ...(from.length ? read : [])];
+        const key = JSON.stringify([step, before.map((b) => [b.step, b.maker])]);
+        let names = this.wasOf.get(body);
+        if (names?.key !== key) {
+          // The tools a combine kept count among what the body was built from: their names may be the body's already.
+          const had = namesBefore(topology, maker, before.flatMap((b) => left(b) ?? []), isStep);
+          this.wasOf.set(body, (names = { key, told: toldBy(topology, maker, isStep), ...(had ? { was: had } : {}) }));
         }
-        const beside = besides({ step, maker }, read.told, from.flatMap((b) => last.get(b.maker) ?? []), [...last.values()]).map((b) => ({ step: b.step, maker: b.maker }));
+        const others = besides({ step, maker }, names.told, from.flatMap((b) => last.get(b.maker) ?? []), read, [...last.values()]);
         const source = sources.get(step);
-        return { built: { maker, from, ...(beside.length ? { beside } : {}), ...(read.was ? { was: read.was } : {}), ...(source !== undefined ? { source } : {}) }, told: read.told };
+        return { built: { maker, from, ...others, ...(names.was ? { was: names.was } : {}), ...(source !== undefined ? { source } : {}) }, told: names.told };
       });
       known.set(step, now.map((x) => x.built));
       for (const { built, told } of now) last.set(built.maker, { step, maker: built.maker, told });

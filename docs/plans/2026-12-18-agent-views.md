@@ -743,11 +743,12 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
 2 mm" needs no picture and no label table. The app's own selection is never changed.
 
 **How it is built.**
-- **`_meta` through every layer** (`src/mcp/apps.ts`, SDK-free): `ToolDef._meta` and `ResourceDef._meta` are listed
-  as they are (`listTools`, `resourceList`, and each `resources/read` content, where a client reads an app's sandbox);
-  `defineTool` and `wrapTools` keep them. Every client is listed every tool, those whose `_meta.ui.visibility` leaves out
-  the model too: keeping them from the model is the client's part in the extension. The first build listed them only to a
-  client naming the extension in `capabilities.extensions`, and the view stayed empty in T3 Code (2026-12-23): Claude Code
+- **`_meta` through every layer** (`src/mcp/apps.ts`, SDK-free): `ToolDef._meta` and `ResourceDef._meta` are listed as
+  they are (`listTools`, `resourceList`, and each `resources/read` content, where a client reads an app's sandbox);
+  `defineTool` and `wrapTools` keep them. Every client is listed every tool, those whose `_meta.ui.visibility` leaves
+  out the model too: keeping them from the model is the client's part in the extension. The first build listed them only
+  to a client naming the extension in `capabilities.extensions`, and the view stayed empty in T3 Code (2026-12-23):
+  Claude Code
   2.1.354 names no extension, yet keeps app-only tools from its model and hands them to T3 Code, which refuses a
   view the call of a tool that was not listed. `modelTools` leaves them out for a caller that gives a list to a model
   itself (the debug window's "as a model sees them"). Everything else in a reply (text, `structuredContent`, the
@@ -758,17 +759,18 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   (`visibility: ["app"]`; the scene as JSON, its meshes as base64 of their bytes; `since: <key>` leaves the scene out
   while the key holds, so a poll is a few hundred bytes). `show_design` is a tool of its own rather than `_meta` on
   `screenshot` or `view`: an agent takes many screenshots to check its work, and each would open a view in the chat.
-- **The scene** (`src/view/scenePayload.ts`, the view core, wire format in `src/mcp/app/scene.ts`): the bodies with their
-  looks (appearance.*), hidden-in-the-app flags and each face's, edge's and corner's `{step, role}` and label; the
+- **The scene** (`src/view/scenePayload.ts`, the view core, wire format in `src/mcp/app/scene.ts`): the bodies with
+  their looks (appearance.*), hidden-in-the-app flags and each face's, edge's and corner's `{step, role}` and label; the
   display meshes; the sketches the viewport shows (the open one, and the finished ones no feature used up) as world
   polylines, 3D curves included; apart from them the used-up ones (`usedSketches`), which the view draws only as the
-  agent's mark, as the app does; the construction planes as the Home view sizes them; which design it is (`Snapshot.design`); the key (that, the
-  revision, meshes and looks, the bodies' measures, the sketches' planes, points and curves, what is hidden, the open sketch); and the marks, resolved with `resolveRef` as the app
-  resolves them. A `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
+  agent's mark, as the app does; the construction planes as the Home view sizes them; which design it is
+  (`Snapshot.design`); the key (that, the revision, meshes and looks, the bodies' measures, the sketches' planes, points
+  and curves, what is hidden, the open sketch); and the marks, resolved with `resolveRef` as the app resolves them. A
+  `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
   (`src/ui/agent/view.ts`), a headless runtime's from its snapshot (`src/view/headless.ts`).
 - **Highlights without a tab**: `HeadlessView` keeps the refs `view.highlight` lit (resolved again whenever the scene's
-  key changes, so they follow the design, next) and the reply says they show in the live view only. This departs from V4's "no one is
-  looking: nothing to light": with V11 someone may be.
+  key changes, so they follow the design, next) and the reply says they show in the live view only. This departs from
+  V4's "no one is looking: nothing to light": with V11 someone may be.
 - **An older ref finds its entity** (`src/view/names.ts`; the app's marks and `view.fit` too). A face's ref names its
   body's latest step, so a chamfer made `{extrude, top}` `{chamfer, top}`, and a face lit before it went dark (found in
   the first run in T3 Code). Commands find an older ref's entity by its place on the body; a view has the names alone,
@@ -782,13 +784,16 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   edge, and the one the join brings beside it is not. Where neither tells, none is found: a view never lights a
   neighbour. Two faces in one plane that a join merges are one face from then on, under the name the kernel keeps; it
   notes the other (`FaceInfo.also`), so either is found as the one they became, and that one as both when the join is
-  undone. A corner may have the role of an edge or a face (where a hole's rim closes, or where an open sheet's one face
-  ends), so the record keeps the names of corners apart. A face that an Unstitch takes out is found on the body it made.
-  A role that its step never gave names nothing, though a body joined later may have it (`roleGiven`). A wall that a
-  tool cut and was kept has the name of the tool's own wall, and is not taken for it. Compared with the commands' own
-  search (`faceIndexOn`) at up to 22 revisions of each of the 131 designs in `tests/sessions/`, on 2026-12-23: 18,722
-  faces both found, each the same one. Compared with the geometry through random slots, pockets, bosses, chamfers, moves
-  and undos the same day: about 50,000 lookups of faces in 66 designs, every one the pieces of its face.
+  undone. A piece of it, or what a later step left of it, may have been of either body, and no name says of which, so it
+  is not found once the join is gone. A corner may have the role of an edge or a face (where a hole's rim closes, or
+  where an open sheet's one face ends), so the record keeps the names of corners apart. A face that an Unstitch takes
+  out is found on the body it made. A role that its step never gave names nothing, though a body joined later may have
+  it (`roleGiven`). A wall that a tool cut and was kept has the name of the tool's own wall, and is not taken for it.
+  Where a tool is used on a body a second time, both have the name before the step: the face in the same place is the
+  one, and the record says whose it was. Compared with the commands' own search (`faceIndexOn`) at up to 22 revisions of
+  each of the 131 designs in `tests/sessions/`, on 2026-12-23: 18,722 faces both found, each the same one. Compared with
+  the geometry through random slots, pockets, bosses, chamfers, moves and undos the same day: about 50,000 lookups of
+  faces in 66 designs, every one the pieces of its face.
 - **Edits of earlier steps.** Deleting or editing a step makes the steps after it number the pieces of a cut face anew,
   so `top#2` may be another piece than before. A highlight and a pick therefore keep what the steps had built when they
   were made (`Snapshot.built` of then), and each step's record of then is compared with the one of now (`names.ts`
@@ -797,22 +802,28 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   Where a later step is left, or the cut is there again another way, nothing is found, though one piece may be left:
   that one may be the neighbour, with the piece itself cut away, and no name says so. For this the record names the
   whole of what a step itself makes in pieces too, as a slot's wall across an earlier slot. The bodies whose names a
-  step took without using them up are in the record too (`BuiltBody.beside`: the original of a copy, a tool that a cut
-  kept), as an edit of those numbers the pieces of this one anew, and so is the file an import reads
-  (`BuiltBody.source`), whose faces are named by their numbers in it: after an update of a linked file they are other
-  faces, and a pick or a highlight on the import goes. A highlight or pick also stays on the bodies its step had changed
-  when that step is edited to change others. A ref an agent sends later has no record of then, and means what its step
-  names now. With earlier steps edited and deleted at random as well (311 designs, 184,000 lookups of faces), none was
-  found as another face. Repeated on 2026-12-24 with picked edges, flush joins, joins with the mirror image and kept
-  tools (about 400 designs, 245,000 lookups of faces, 310,000 of edges): none was found as another face or edge.
-- **A `view.highlight` that waited gives way** (`src/ui/agent/view.ts`): it waits up to 3 s for the app to show the caller's
-  last change, and when a newer call came meanwhile, or the app opened another design, it lights nothing and answers `Busy`.
-- **A body or a plane lit by its name is held by its step** (`src/view/refs.ts` `heldRefs`). An agent names a body by its
-  name, which a rename changes and another body may take, so `view.highlight` keeps the step that made the body
-  (`BodyView.maker`, the engine's own identity of a body) and a construction plane's step. The body stays lit through a
-  rename, goes dark when a join takes it in, and is lit again when that is undone. A plane named like a step's id is not
-  taken for that step's. The view's own memory of which bodies
-  the user switched off, and its picks, hold the same step.
+  step took without using them up are in the record too (`BuiltBody.beside`: the original of a copy, the body whose
+  faces a surface was offset or thickened from, a tool that a cut kept), as an edit of those numbers the pieces of this
+  one anew, and so is the file an import reads (`BuiltBody.source`), whose faces are named by their numbers in it: after
+  an update of a linked file they are other faces, and a pick or a highlight on the import, or on a copy of it, goes. A
+  highlight or pick also stays on the bodies its step had changed when that step is edited to change others. A ref an
+  agent sends later has no record of then, and means what its step names now. With earlier steps edited and deleted at
+  random as well (311 designs, 184,000 lookups of faces), none was found as another face. Repeated on 2026-12-24 with
+  picked edges, flush joins, joins with the mirror image and kept tools (about 400 designs, 245,000 lookups of faces,
+  310,000 of edges): none was found as another face or edge. And once more the same day with two and three bodies at a
+  time, their joins and mirror images deleted again and tools used twice (550 designs, 82,000 lookups of faces and
+  edges): all that was found lay on the face or edge that was picked, or was a piece of one it had become part of.
+- **A `view.highlight` that waited gives way** (`src/ui/agent/view.ts`): it waits up to 3 s for the app to show the
+  caller's last change, and when a newer call came meanwhile, or the app opened another design, it lights nothing and
+  answers `Busy`.
+- **What is lit is held by names that last** (`src/view/refs.ts` `heldRefs`). A face, an edge or a corner is held as a
+  pick is, by its body and its full name there: the agent may have given a face by its number, which another face takes
+  when the step is edited, or by a name that two bodies have. A body or a plane lit by its name is held by its step. An
+  agent names a body by its name, which a rename changes and another body may take, so `view.highlight` keeps the step
+  that made the body (`BodyView.maker`, the engine's own identity of a body) and a construction plane's step. The body
+  stays lit through a rename, goes dark when a join takes it in, and is lit again when that is undone. A plane named
+  like a step's id is not taken for that step's. The view's own memory of which bodies the user switched off, and its
+  picks, hold the same step.
 - **All of that holds within one design** (`Snapshot.design`: another after Open, New Design, or in another runtime). A
   copy of a file has the same step ids, and so has every recording, so ids alone would carry a pick, a highlight or a
   switched-off body over to something the user never meant. In another design they go, and the view frames it anew.
@@ -823,13 +834,13 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   server to view (`pace.ts`): every second, every five once a minute passed without a change or the user at the view,
   four seconds after an error. It draws only when something changed (`view3d.ts` `render`), so an open chat costs no
   graphics power.
-- **Bodies and sketches too large to send** (`scenePayload.ts` `MAX_SCENE_CHARS`, 9 million characters, below Claude Code's
-  10,485,760): the largest are left out and named (`ScenePayload.omitted`), in the view and in `show_design`'s reply; the
-  used-up sketches go first. Without that the answer never arrived, and the open app encoded the whole scene again every few
-  seconds. Each body and sketch is measured as it is sent, its refs and labels too. `built` takes at most a quarter (the
-  last of 40 slots across a plate adds 2,600 characters): past that the names that the older steps' pieces had are left out,
-  with a digest in their place (`BuiltBody.unsure`) that tells when an edit changed them, and the view follows no ref
-  through those.
+- **Bodies and sketches too large to send** (`scenePayload.ts` `MAX_SCENE_CHARS`, 9 million characters, below Claude
+  Code's 10,485,760): the largest are left out and named (`ScenePayload.omitted`), in the view and in `show_design`'s
+  reply; the used-up sketches go first. Without that the answer never arrived, and the open app encoded the whole scene
+  again every few seconds. Each body and sketch is measured as it is sent, its refs and labels too. `built` takes at
+  most a quarter (the last of 40 slots across a plate adds 2,600 characters): past that the names that the older steps'
+  pieces had are left out, with a digest in their place (`BuiltBody.unsure`) that tells when an edit changed them, and
+  the view follows no ref through those.
 - **A pick follows its entity** (`src/mcp/app/scene.ts` `repick`). A change numbers a body's faces anew, so after each
   change the view finds a pick by its ref, as a highlight is found (on the body that took it in, and back again after an
   undo), and a body by the step that made it, and tells the model its new ref. A face that a cut splits is every piece
@@ -844,16 +855,17 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   slots may leave hundreds of pieces; the view keeps them all. When the client does not take the clearing of a pick, the
   view says that the agent may still have it, and the next click beside the design tries again.
 - **A click picks only what shows there** (`view3d.ts` `pick`): a corner, an edge or a curve counts where no body covers
-  its own point, looked up along the sight line, so a sheet of 1 mm covers what lies under it. (The app allows 2 % of the
-  design's size, as upstream does.)
+  its own point, looked up along the sight line, so a sheet of 1 mm covers what lies under it. (The app allows 2 % of
+  the design's size, as upstream does.)
 - **Changes no file holds** (`SceneAnswer.unsaved`). `nuocad-mcp`'s design is in the server's memory, and a client may
-  start the server anew at any message (T3 Code does after a change to its settings), which in the first run lost two changes
-  without a word. The view says "Not saved" from the first change to the next `file.save`, and "Changes lost: revision N was
-  not saved" when a design with a lower revision takes the place of an unsaved one (not while the tab plays a replay,
-  `SceneAnswer.replaying`, whose steps are earlier revisions; a file with as many revisions or more is not noticed, since
-  the page can't tell it from a file opened after a save between two polls: `TODOS.md`). For a design no app shows, `show_design`'s reply says it too, and
-  the server instructions tell the agent to save each finished piece of work (`FILE_INSTRUCTIONS`, where the server can
-  save). Nothing is saved by itself (the owner's decision, 2026-12-23): the agent or the user names the file.
+  start the server anew at any message (T3 Code does after a change to its settings), which in the first run lost two
+  changes without a word. The view says "Not saved" from the first change to the next `file.save`, and "Changes lost:
+  revision N was not saved" when a design with a lower revision takes the place of an unsaved one (not while the tab
+  plays a replay, `SceneAnswer.replaying`, whose steps are earlier revisions; a file with as many revisions or more is
+  not noticed, since the page can't tell it from a file opened after a save between two polls: `TODOS.md`). For a design
+  no app shows, `show_design`'s reply says it too, and the server instructions tell the agent to save each finished
+  piece of work (`FILE_INSTRUCTIONS`, where the server can save). Nothing is saved by itself (the owner's decision,
+  2026-12-23): the agent or the user names the file.
 - **The polls are not the agent's calls.** They go through the agent's session, so the relay (`sceneCall`) and
   `nuocad-mcp`'s auto front answer them apart: they never move the session to a tab, never take a note meant for the
   agent ("This session moved to the NuoCAD tab"), are kept for no `pending`, and stay out of the debug window and the
@@ -871,13 +883,13 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
 - Tested in `tests/mcp-apps.test.ts`: `_meta` on tools and resources through the value layer, the SDK server, the auto
   front and the relay; the app-only tool listed to a client that names no extension, and answered; the HTML served,
   self-contained; the scene's meshes decoding to the runtime's, its refs, its key, what the user hid; highlights without
-  a tab, resolved, cleared, a refused one keeping the old; the relay forwarding the scene to a linked tab; a pick after a
-  join and a cut. `tests/mcp-auto.test.ts` and `tests/bridge-headless.test.ts` hold that a poll takes no note.
+  a tab, resolved, cleared, a refused one keeping the old; the relay forwarding the scene to a linked tab; a pick after
+  a join and a cut. `tests/mcp-auto.test.ts` and `tests/bridge-headless.test.ts` hold that a poll takes no note.
   `tests/browser-live-view.test.ts` runs the page in a headless Chrome, framed by a stand-in client in a sandbox that
   allows no network: it draws, polls, shows and clears a highlight, sends the clicked face to the model and keeps to it
-  after a fillet, keeps a highlight through a chamfer and a join, says what is not saved, slows down when idle, and picks
-  what the user sees. `tests/view-names.test.ts` holds what an older ref finds, `tests/nuocad-mcp-saves.test.ts` what the
-  server says of unsaved changes, `tests/live-view-pace.test.ts` the polling.
+  after a fillet, keeps a highlight through a chamfer and a join, says what is not saved, slows down when idle, and
+  picks what the user sees. `tests/view-names.test.ts` holds what an older ref finds, `tests/nuocad-mcp-saves.test.ts`
+  what the server says of unsaved changes, `tests/live-view-pace.test.ts` the polling.
 
 **Beside `DesignViewer`** (`nuocad/viewer`, the read-only React component built 2026-12-22 on the branch
 `feat/read-only-viewport-panel`, on top of PR #89; neither is in `main` yet). Both show a design without editing it, for

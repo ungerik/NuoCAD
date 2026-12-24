@@ -489,10 +489,10 @@ export class View3D {
     // is a few pixels beside what it means, where a face that leans away may be nearer.
     const slack = this.data?.bounds ? Math.hypot(...[0, 1, 2].map((i) => this.data!.bounds!.max[i]! - this.data!.bounds!.min[i]!)) * 0.004 + 1e-3 : 0.5;
     const seen = (depth: number) => !hit || depth <= hit.distance + slack;
-    /** Whether a body covers the point `f` itself, which a sheet a millimetre thick does too. A body's edges are sides of
-     *  its mesh's own triangles, and the mesh runs within 0.01 mm of the surface a curve is drawn on (kernel tessellate). */
+    /** Whether a body covers the point `f` itself, which a sheet a millimetre thick does too. A body's edge runs within
+     *  0.01 mm of its mesh (kernel tessellate); a sketch's curve is hidden by the thinnest cover, as it is drawn. */
     const covered = (f: Near): boolean => {
-      const eps = 0.02 + 1e-6 * Math.max(...f.at.map(Math.abs));
+      const eps = (f.p.kind === "sketch_curve" ? 1e-3 : 0.02) + 1e-6 * Math.max(...f.at.map(Math.abs));
       const origin = new Vector3(...f.at).addScaledVector(ray.ray.direction, -f.depth);
       return new Raycaster(origin, ray.ray.direction, 0, Math.max(0, f.depth - eps)).intersectObjects(meshes, false).length > 0;
     };

@@ -1199,12 +1199,14 @@ let replayStepsOf: (ops: PilotCadOps) => readonly StepResult[];
 
 /** A body as a step left it (bodySteps): the step that made it, its shape and names, what it was built from (the body
  *  before the step and each body the step used up, as the steps before left them; for the faces an Unstitch took out, the
- *  body it took them out of), and whether the step only moved it, which keeps every name. */
+ *  body it took them out of), the makers of the bodies the step read for it and kept (the tools a combine kept, the body
+ *  it is a copy of or whose faces it was made from), and whether the step only moved it, which keeps every name. */
 export interface BodyMade {
   readonly maker: string;
   readonly body: Body;
   readonly topology: Topology;
   readonly from: readonly { readonly step: string; readonly maker: string }[];
+  readonly read: readonly string[];
   readonly moved: boolean;
 }
 
@@ -1212,6 +1214,7 @@ export interface BodyMade {
  *  the path that built bodies, each body it changed. As `replaySteps`, the replay state's own objects. */
 export function bodySteps(ops: PilotCadOps): ReadonlyMap<string, readonly BodyMade[]> {
   const { parts, history, motions, steps } = replayStateOf(ops);
+  const read = bodiesRead(foldedOf(ops), parts);
   const unstitched = new Set(steps.filter((s) => s.command === "surface.unstitch").map((s) => s.stepId));
   // Per step, each body it changed or used up as the step before it left that.
   const before = new Map<string, { step: string; maker: string }[]>();
@@ -1235,12 +1238,30 @@ export function bodySteps(ops: PilotCadOps): ReadonlyMap<string, readonly BodyMa
         body,
         topology,
         from: (before.get(step) ?? []).filter((b) => b.maker === maker || usedUp.get(step)?.has(b.maker) || (maker === step && unstitched.has(step))),
+        read: read.get(step)?.filter((m) => m !== maker && !usedUp.get(step)?.has(m)) ?? [],
         moved: motions.get(maker)?.some((m) => m.step === step) ?? false,
       })),
     ]),
   );
 }
 let replayStateOf: (ops: PilotCadOps) => ReplayState;
+let foldedOf: (ops: PilotCadOps) => Folded;
+
+/** BodyMade.read by the step, some of them used up by it. */
+function bodiesRead(folded: Folded, parts: ReplayState["parts"]): Map<string, readonly string[]> {
+  const out = new Map<string, readonly string[]>();
+  for (const { stepId, command, params, decided } of folded.steps) {
+    const made = parts.get(stepId);
+    if (!made) continue;
+    // The steps that made or changed them: as the entry holds a body, or in the reference of a face or an edge.
+    let ids: readonly unknown[] = [];
+    if (command === "solid.combine") ids = [decided?.["tools"]].flat();
+    else if (command === "surface.thicken" || ((MOTION_COMMANDS.has(command) || SURFACE_TOOLS.has(command)) && made.some((p) => p.maker === stepId))) ids = [...Object.values(decided ?? {}).flat(), ...entityRefsIn(params).map((r) => r.step)];
+    const makers = new Set(ids.flatMap((id) => (typeof id === "string" && id !== stepId ? (parts.get(id) ?? []).map((p) => p.maker) : [])));
+    if (makers.size) out.set(stepId, [...makers]);
+  }
+  return out;
+}
 
 /** The commands whose dialog's preview builds the step OK lands (upstream T-4536 evaluates a window's Join ahead; NuoCAD's
  *  preview already runs it): Extrude, the one upstream window with an Operation that NuoCAD has, and Emboss. */
@@ -5690,6 +5711,7 @@ export class PilotCadOps implements CadOps {
   static {
     replayStepsOf = (ops) => ops.state.steps;
     replayStateOf = (ops) => ops.state;
+    foldedOf = (ops) => ops.folded;
   }
 
   getState(): State {

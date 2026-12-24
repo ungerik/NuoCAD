@@ -876,6 +876,14 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     // The finished sketch lies under the plate; the open one is drawn over it.
     expect(await above.pick(pixel(above.scene, TOP, [20, 15, 12]))).toMatch(/^Plate · /);
     await run(design, ["sketch.create", { plane: "XY" }], ["sketch.line", { points: [[5, 20], [35, 20]] }]);
+    // So does one just under the plate's top.
+    const under = plate();
+    await run(under, ["sketch.create", { plane: { origin: [0, 0, 11.99], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }], ["sketch.line", { points: [[5, 15], [35, 15]] }], ["sketch.finish", {}]);
+    const sunk = await preview(under, "top");
+    expect(await sunk.pick(pixel(sunk.scene, TOP, [20, 15, 12]))).toMatch(/^Plate · /);
+    await run(under, ["sketch.create", { plane: { origin: [0, 0, 12], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }], ["sketch.line", { points: [[5, 20], [35, 20]] }], ["sketch.finish", {}]);
+    const flush = await preview(under, "top");
+    expect(await flush.pick(pixel(flush.scene, TOP, [20, 20, 12]))).toMatch(/^sketch /);
     const editing = await preview(design, "top");
     expect(await editing.pick(pixel(editing.scene, TOP, [20, 20, 12]))).toMatch(/^sketch /);
     expect(await editing.pick(pixel(editing.scene, TOP, [20, 15, 12]))).toMatch(/^Plate · /);

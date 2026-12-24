@@ -6,7 +6,7 @@
 import type { Vec3 } from "../kernel/types.js";
 import type { BodyView, PickRef } from "../runtime/protocol.js";
 import { PLANE_ROLE } from "../ops/constructplane.js";
-import { followRef, makersAt, refStands, roleGiven, type Built, type EntityKind } from "./names.js";
+import { followRef, fullRef, makersAt, refStands, roleGiven, type Built, type EntityKind } from "./names.js";
 import { originSize, type OrbitCamera } from "./orbit.js";
 import { planeQuad, planesInScene } from "./planes.js";
 import type { ViewScene } from "./scene.js";
@@ -48,7 +48,7 @@ export function resolveRef(ref: unknown, s: ViewScene, before?: Built): Found[] 
     return snap.sketches.some((k) => k.stepId === ref) ? [{ kind: "sketch", step: ref }] : planesNamed(ref, s);
   }
   if (!isObj(ref)) return [];
-  if (typeof ref["maker"] === "string") return snap.bodies.filter((b) => b.maker === ref["maker"] && b.placement === undefined).map((b) => ({ kind: "body", body: b.name }));
+  if (typeof ref["body"] === "string" && typeof ref["maker"] === "string") return snap.bodies.filter((b) => b.maker === ref["maker"] && b.placement === undefined).map((b) => ({ kind: "body", body: b.name }));
   if (typeof ref["body"] === "string" && Object.keys(ref).length === 1) return resolveRef(ref["body"], s).filter((f) => f.kind === "body");
   if (typeof ref["sketch"] === "string") return snap.sketches.some((k) => k.stepId === ref["sketch"]) ? [{ kind: "sketch", step: ref["sketch"] }] : [];
   if (typeof ref["plane"] === "string" && Object.keys(ref).length === 1) return planesNamed(ref["plane"], s);
@@ -60,18 +60,20 @@ export function resolveRef(ref: unknown, s: ViewScene, before?: Built): Found[] 
   const scan = (bodies: readonly BodyView[], is: (p: PickRef, b: BodyView, kind: EntityKind) => boolean): Found[] =>
     bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices ?? []]] as const).flatMap(([kind, list]) => list.flatMap((p, index) => (is(p, b, kind) ? [{ kind, body: b.name, index }] : []))));
   const { step, role } = ref as { readonly step: string; readonly role?: unknown };
+  // Of a step that changed several bodies, the one meant (heldRefs), by the step that made it.
+  const maker = typeof ref["maker"] === "string" ? ref["maker"] : undefined;
   const then = before ?? snap.built;
-  const makers = then ? makersAt(step, then) : [];
+  const makers = (then ? makersAt(step, then) : []).filter((m) => maker === undefined || m === maker);
   // Named by the last step of its body, or by the first that made it so: found as it is. Not where the names of that step
   // have come to mean something else, nor on a body it did not change then.
   const same = !before || !snap.built || refStands(step, before, snap.built);
-  const as = (p: PickRef | undefined, b: BodyView) => names(p, ref) && (!before || !makers.length || makers.includes(b.maker));
+  const as = (p: PickRef | undefined, b: BodyView) => names(p, ref) && (maker === undefined || b.maker === maker) && (!before || !makers.length || makers.includes(b.maker));
   const exact = same ? scan(snap.bodies, as) : [];
   // Of a step that changed several bodies, the reference may be of any: each is looked for.
   if ((exact.length && makers.length <= 1) || !snap.built || typeof role !== "string") return exact;
   // A role its step never gave names nothing. (What an undone step gave is not known any more.)
-  if (same && !roleGiven(step, role, snap.state.steps)) return [];
-  const is = followRef({ step, role }, snap.bodies, snap.built, then);
+  if (same && maker === undefined && !roleGiven(step, role, snap.state.steps)) return [];
+  const is = followRef({ step, role, maker }, snap.bodies, snap.built, then);
   return is ? scan(snap.bodies, (p, b, kind) => (same && as(p, b)) || (p.ref !== null && is(b, p.ref, kind))) : exact;
 }
 
@@ -81,9 +83,19 @@ export const litHere = (m: { readonly design?: string }, s: ViewScene): boolean 
 
 /** `ref`, which names `found` now, as a highlight holds it: a body by the step that made it, and a sketch and a construction
  *  plane by theirs, so it stays on them when they are renamed, and never moves to another that takes the name or is called
- *  as the step was. A face, edge or corner is named by a step already. */
+ *  as the step was. A face, edge or corner by its full name on the body it is on now, as a pick is followed: what `ref` says
+ *  may come to be another's when a step is edited (its number there), or be on another body that the step changed too. */
 export function heldRefs(ref: unknown, found: readonly Found[], s: ViewScene): unknown[] {
-  const held = found.flatMap((f): unknown[] => (f.kind === "cplane" ? [{ step: f.step, role: PLANE_ROLE }] : f.kind === "sketch" ? [{ sketch: f.step }] : f.kind === "body" ? [{ body: f.body, maker: s.snapshot!.bodies.find((b) => b.name === f.body)!.maker }] : []));
+  const snap = s.snapshot!;
+  const held = found.flatMap((f): unknown[] => {
+    if (f.kind === "cplane") return [{ step: f.step, role: PLANE_ROLE }];
+    if (f.kind === "sketch") return [{ sketch: f.step }];
+    const b = snap.bodies.find((x) => x.name === f.body)!;
+    if (f.kind === "body") return [{ body: f.body, maker: b.maker }];
+    const at = (f.kind === "face" ? b.faces : f.kind === "edge" ? b.edges : (b.vertices ?? []))[f.index]?.ref;
+    const full = at && snap.built ? fullRef(at, f.kind, b, snap.built) : null;
+    return full ? [{ [f.kind]: full }] : [];
+  });
   return held.length < found.length ? [ref] : held;
 }
 
