@@ -20,7 +20,7 @@ What the pre-submission checklist (claude.com/docs/plugins/pre-submission-checkl
 stands:
 
 - **Blocks if missing:** `.claude-plugin/plugin.json` with a valid name (yes); a README of at least 40 words outside
-  code blocks (about 800); a `LICENSE` or `license` (both).
+  code blocks (about 1,600); a `LICENSE` or `license` (both).
 - **Launchers:** "Start each local MCP server by running a file in the plugin with plain arguments, such as
   `node ${CLAUDE_PLUGIN_ROOT}/server.js`". `.mcp.json` does exactly that. The launcher used to run a pinned `npx`,
   which the directory holds for a reviewer even when pinned. It now installs from the lockfile instead, which the
@@ -32,7 +32,7 @@ stands:
 - **Limits:** at most 512 files, text files under 256 KiB, images the only binaries. The security tests in
   `community-plugins/tests/nuocad/security/` check these too.
 - **README:** "Describe in the README everything the plugin runs, sends, or fetches". See its sections "What it runs
-  and fetches", "Where files go" and "When something fails", and `PRIVACY.md`.
+  and fetches", "Where files go", "Working in the open app" and "When something fails", and `PRIVACY.md`.
 
 ## `openai/community-plugins`
 

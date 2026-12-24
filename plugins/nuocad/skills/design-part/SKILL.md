@@ -16,7 +16,7 @@ user's own NuoCAD when they let agents in there. Its instructions explain the to
 
 - Read `get_state`. At revision 0 with no steps the design is empty. Otherwise it is the user's: add to it, take the
   revision from there, and count the steps from there too. A reply says so when the server moves to the user's open
-  NuoCAD, which it does only before your first change.
+  NuoCAD, which it does only before you change the design or open, save or export a file.
 - Find commands with `list_commands` and a filter (`sketch.*`, `solid.*`, `inspect.*`), and call `describe_command`
   for a command before its first use: it gives each param's type, unit and default, and which params go together. NuoCAD
   0.4.0 and older list some commands' params by name only: the worked example below shows the common ones. A refusal

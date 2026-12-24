@@ -30,7 +30,8 @@ sends nothing to its author or to anyone else.
   beyond this computer: no telemetry, no analytics, no crash reports, no account.
 - **When NuoCAD is open:** the server asks `nuocad-bridge` or the desktop app, on `127.0.0.1`, whether a NuoCAD tab or
   window is linked. One is linked only while "Let a local agent work in this tab (MCP)" is on in NuoCAD (Preferences ›
-  Compute & MCP). Then the agent's calls go to it, and the design you have open is what the agent reads and changes.
+  Compute & MCP; in the desktop app it reads "in this window"). Then the agent's calls go to it, and the design you
+  have open is what the agent reads and changes.
   Its commands save, open and import no files there. They can only read a STEP file again that you inserted as a
   linked file, where NuoCAD may still read it without asking you. Only if you also turn on "Let the agent use the
   mouse and keyboard" on the same page (off by default) can it click and type in NuoCAD as you do, and so save the

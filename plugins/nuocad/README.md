@@ -127,11 +127,13 @@ desktop app. There, set `NUOCAD_WORKSPACE`.
 The server starts on an empty design of its own, which nobody sees. When a NuoCAD on this machine lets agents in, it
 works there instead, in the design you have open: you see each step as it lands, and Undo takes it back.
 
-- **Letting it in:** turn on "Let a local agent work in this tab (MCP)" in NuoCAD under Preferences › Compute & MCP. A
-  browser tab also needs `nuocad-bridge` running and paired; the desktop app needs nothing else. Help › MCP Tutorial in
-  the app has the steps. Turned off, the agent keeps to a design of its own.
+- **Letting it in:** turn on "Let a local agent work in this tab (MCP)" in NuoCAD under Preferences › Compute & MCP (in
+  the desktop app it reads "in this window"). A browser tab also needs `nuocad-bridge` running and paired; the desktop
+  app needs nothing else. Help › MCP Tutorial in the app has the steps. Turned off, the agent keeps to a design of its
+  own.
 - **When it moves:** at the start, or later when a tab links, as long as the agent has changed nothing in its own design
-  yet. After a change it stays with its own design and says so once. The reply after a move says that it moved.
+  and has opened, saved or exported no file yet. After that it stays with its own design and says so once. The reply
+  after a move says that it moved.
 - **Files:** in the open app the agent's commands save no files and open or import none: you do that in the app. An
   export answers the agent with the file's contents, and linked STEP files can be read again where the browser already
   lets the page read them.
