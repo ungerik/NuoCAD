@@ -45,7 +45,7 @@ export const totalPropsSchema = object({
 export { bodyPropsSchema, bboxSchema };
 
 export const componentPropertiesParams = object({
-  component: optional(union([text(), literal(0)], "component id or name (`\"root\"` or `0` for the design); default the active component")),
+  component: optional(union([text(), literal(0)], "component id or name (`\"root\"` or `0` for the design); default the active component", "component id or name (`\"root\"` or `0` for the design); default the active component")),
   descendants: optional(flag("include child components and their descendants (default true)")),
   about: optional(point3("point [x, y, z] in mm for inertia calculation (not ported yet)")),
 });

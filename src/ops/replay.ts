@@ -31,7 +31,7 @@ import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMateri
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
-import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
+import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
@@ -73,7 +73,7 @@ import { composeFrame, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
 import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, type Mat34 } from "../geom/placement.js";
-import { capturedProfileRel, commonAncestor, pickedPlacement, recordedFrame, sourceWorld, transformIn } from "./frames.js";
+import { capturedProfileRel, commonAncestor, losesPlacements, losesPlacementsText, pickedPlacement, placementChains, recordedFrame, sourceWorld, transformIn } from "./frames.js";
 import { add, dot, normalize, sub, unit } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
@@ -308,6 +308,12 @@ interface Memo {
   gen: number;
 }
 
+/** Where the free side of an amended dimension starts from in a trial run (cadops.ts trial), for the step it decides afresh. */
+export interface TrialStart {
+  readonly stepId: string;
+  readonly start: DimensionStart;
+}
+
 interface Ctx {
   sketches: Map<string, SketchState>;
   /** Per step that built a body, its primary body (name, shape), the topology its references name (every body it changed,
@@ -330,6 +336,7 @@ interface Ctx {
   /** Where each mirrored placement stands while this pass runs: where the pass before put it (none on the first pass:
    *  the identity), as upstream's occurrence holds the transform its last follow_mirrors gave it. */
   mirrorSeeds: ReadonlyMap<string, Mat34>;
+  readonly trialStart: TrialStart | undefined;
   /** Whether a step of this pass read one component's geometry from another's frame (relativeFrame, a recorded profile
    *  frame): only then can a mirrored placement that moved at the end change what the pass built. */
   placementsRead: boolean;
@@ -607,15 +614,15 @@ export class Replayer {
   }
 
   /** `keep`: the requirements' verdicts to carry instead of evaluating them (a preview or a trial keeps the committed
-   *  ones, so requirements settle when the change lands, never per frame of a drag). */
-  replay(folded: Folded, keep?: readonly RequirementVerdict[]): ReplayState {
+   *  ones, so requirements settle when the change lands, never per frame of a drag). `trialStart`: a trial's (TrialStart). */
+  replay(folded: Folded, keep?: readonly RequirementVerdict[], trialStart?: TrialStart): ReplayState {
     // Upstream follows the mirrors after an evaluation and evaluates again while one moved (component_mirror.rs place,
     // up to one more time than there are mirrors), so a feature that reads where a mirrored part stands sees where the
     // mirror puts it. NuoCAD replays again with each mirrored placement where the pass before resolved it, when a step
     // read across components and a mirrored placement moved.
     let seeds: ReadonlyMap<string, Mat34> = new Map();
     for (let pass = 0; ; pass++) {
-      const { state, resolved } = this.replayPass(folded, seeds);
+      const { state, resolved } = this.replayPass(folded, seeds, trialStart);
       const moved = resolved !== null && [...resolved].some(([id, m]) => !sameMat(m, seeds.get(id) ?? IDENTITY_MAT));
       if (!moved || pass > resolved.size) {
         // Requirements are evaluated against the end of the path, after every step (requirements.ts).
@@ -629,10 +636,10 @@ export class Replayer {
   /** One pass of replay with the mirrored placements standing at `seeds` while it runs; `resolved`, where the mirrors put
    *  them at its end, only when a step of the pass read across components (else null: nothing it built can depend on
    *  them). */
-  private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null } {
+  private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>, trialStart: TrialStart | undefined): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null } {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
     const results = new Map<string, StepResult>();
     // The parameter steps on the path are folded first, in their order (parameters.ts): the table is design-wide, so a
     // change appended at the end is what every step before it reads too. A step that no longer applies fails at its place.
@@ -2036,13 +2043,14 @@ export class Replayer {
         const open = operation === "join" ? [target, ...toolBodies].find((b) => this.isSurface(b.body)) : toolBodies.find((b) => this.isSurface(b.body)) ?? (this.isSurface(target.body) ? target : undefined);
         if (open) return stepFailed(base, open === target || operation === "join" || isMeshBody(open.body) ? surfaceRefusal(open, operation) : `"${open.name}" isn't a closed solid (it has open edges), so it can't ${operation}. Thicken it first, or use a closed body as the tool`);
         const keep = p["keep_tools"] === true;
-        // Upstream (eval.rs Combine): consuming a part's first placement would delete every other placement silently.
+        // Upstream (eval.rs Combine): consuming a part's first placement would delete every other placement silently. It
+        // counts the part's own placements alone; one placed once in a part placed twice is lost the same way.
         if (!keep) {
           for (const t of toolBodies) {
             if (t.component === target.component) continue;
             let placed = 0;
             for (const o of ctx.occurrences.values()) if (o.component === t.component) placed++;
-            if (placed > 1) return stepFailed(base, `\`${t.name}\` is placed more than once, and combining it would remove all of its placements: keep the tools`);
+            if (placed > 1 || losesPlacements(ctx.occurrences, t.component, target.component)) return stepFailed(base, losesPlacementsText(step.command, t.name));
           }
         }
         const key = hash([step.stepId, operation, keep, [target, ...toolBodies].map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, target.component, toolBodies)]);
@@ -3323,6 +3331,7 @@ export class Replayer {
     // The decision an amend replaced, whose ids the re-run keeps: one of another shape (a log written by hand) is ignored.
     const was = decided ? undefined : step.prior?.["sketch"];
     const prior = isSketchDecision(was) ? was : undefined;
+    const start = !decided && ctx.trialStart?.stepId === step.stepId ? ctx.trialStart.start : undefined;
     const input = ctx.stepHash.get(target.stepId) ?? "";
     // A step decided on this pass mints above the floor, so the floor is part of its key: the same amend after an undo and a
     // new op must not reuse ids that op has taken since.
@@ -3337,7 +3346,7 @@ export class Replayer {
     const placed = THREE_D_PLACED.has(command) ? [target.frame, target.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, target.component)] : null;
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
       const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : [])];
-      return hash([...base, ...(sources ? [sources] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : [])]);
+      return hash([...base, ...(sources ? [sources] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : []), ...(start && !d ? [start] : [])]);
     };
     const key = keyOf(decided, prior);
     // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,
@@ -3404,7 +3413,7 @@ export class Replayer {
       const counters = { ...target.model.counters };
       // The 3D drawing commands take world points and keep them in the sketch's component's coordinates.
       const owner = target.component === ROOT_COMPONENT ? undefined : componentFrame(ctx.components, target.component);
-      const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : params, target.model, solve, read, redundant, owner, target.frame);
+      const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : start ? { ...params, start } : params, target.model, solve, read, redundant, owner, target.frame);
       const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
       // An amended constraint's or dimension's links count as they did when it landed: in a design saved before they were
       // marked, as drawn. A sketch.project says it in its params.
@@ -4449,11 +4458,12 @@ export class Replayer {
 
   /** Upstream's join, cut and intersect of an extruded tool with its targets. A join joins the targets the tool meets into
    *  the first of them (the first target when it meets none: the tool joins as a separate piece, as upstream, which says
-   *  so) and removes the others; a cut cuts each target the tool meets and removes one it cuts away whole; an intersect
-   *  keeps of each target what lies in the tool, and removes a body it does not meet, except a named target, whose empty
-   *  intersection is an error. The tool's faces are named `<body maker>:<extrude step>:<role>` on each body they land on
-   *  (upstream `F<feature>:<role>`, with the body: a cut across two bodies names each pocket's faces apart), so no face
-   *  of the result takes the name of one of the body's own faces. */
+   *  so) and removes the others, refusing one that would go from other placements too (losesPlacements); a cut cuts each
+   *  target the tool meets and removes one it cuts away whole; an intersect keeps of each target what lies in the tool,
+   *  and removes a body it does not meet, except a named target, whose empty intersection is an error. The
+   *  tool's faces are named `<body maker>:<extrude step>:<role>` on each body they land on (upstream `F<feature>:<role>`,
+   *  with the body: a cut across two bodies names each pocket's faces apart), so no face of the result takes the name of
+   *  one of the body's own faces. */
   private applyTool(ctx: Ctx, step: FoldedStep, operation: BooleanOperation, tool: { body: Body; topology: Topology }, targets: readonly ResolvedBody[], named: boolean, emboss?: "emboss" | "deboss" | "engrave", toolFrame: string = readerOf(ctx, step)): Outcome {
     const thicken = step.command === "surface.thicken";
     // The tool is built in component `toolFrame`'s coordinates (the step's own unless the caller says): a target of
@@ -4471,6 +4481,9 @@ export class Replayer {
       const met = targets.filter((t) => this.kernel.meets(t.body, toolIn(t)));
       const first = met[0] ?? targets[0]!;
       const others = met.filter((t) => t !== first);
+      // Upstream refuses this in Combine alone; here every join does (owner, 2026-12-23).
+      const lost = others.find((t) => losesPlacements(ctx.occurrences, t.component, first.component));
+      if (lost) throw new Error(losesPlacementsText(step.command, lost.name));
       const made = this.kernel.boolean("join", this.roled(ctx, first), [toolOn(first), ...others.map((t) => this.roledIn(ctx, t, first.component))]);
       // Upstream note_join_apart (#4434): a join that meets nothing still joins, to the first target as a separate piece.
       const apart = !met.length && made.pieces > 1;
@@ -7707,18 +7720,22 @@ function parameterLookup(ctx: Ctx): Lookup {
 
 /** A dimension step's decision with its value as its expression comes to now: a value edit records the decided
  *  constraint with the number of its time, and the step's expression is what the design keeps ("parameters are never
- *  frozen"). The side it recorded (`flip`) stays; the dimension holds the magnitude. */
+ *  frozen"). The side it recorded (`flip`) stays; a distance holds the magnitude, an angle its sign when the step says so
+ *  (`signedAngle`), and a reference measures it. */
 function dimensionValued(step: FoldedStep, params: Record<string, unknown>): Decided {
   const decided = step.decided!;
-  const d = decided["sketch"] as { primary?: string; constraints?: readonly SketchConstraint[] } | undefined;
+  const d = decided["sketch"] as { primary?: string; constraints?: readonly SketchConstraint[]; signedAngle?: true } | undefined;
   const v = params["value"];
   if (step.command !== "sketch.dimension" || typeof step.params["value"] !== "string" || typeof v !== "number" || !d?.primary || !Array.isArray(d.constraints)) return decided;
   const constraints = d.constraints.map((c) => {
     if (c.id !== d.primary || !isDimension(c.kind) || !("value" in c.kind)) return c;
-    const value = isAngle(c.kind) ? (Math.abs(v) * Math.PI) / 180 : Math.abs(v);
+    const value = isAngle(c.kind) ? ((d.signedAngle && !c.driven ? v : Math.abs(v)) * Math.PI) / 180 : Math.abs(v);
     return { ...c, kind: { ...c.kind, value } } as SketchConstraint;
   });
-  return { ...decided, sketch: { ...d, constraints } };
+  // Read here and left out, so the step is keyed as the run that decided it (its memo entry).
+  const { signedAngle: _read, ...rest } = d;
+  void _read;
+  return { ...decided, sketch: { ...rest, constraints } };
 }
 /** The component a step builds in and reads for (`"root"` or a component's stepId), after component.move_features. */
 function readerOf(ctx: Ctx, step: FoldedStep): string {
@@ -7763,15 +7780,17 @@ function placementKey(m: Mat34): number[] {
 }
 
 /** What a step's memo key adds for the bodies it works on in other components than `from` (the frame its tool is built
- *  in): each such body's maker with the placement between the two (placementKey); none when every body is in `from`'s
- *  frame, so the key of a step within one component is what it was. */
+ *  in): each such body's maker with the placement between the two (placementKey), and where their components are placed
+ *  more than once (placementChains: placing one again moves nothing, but changes which a join may merge); none when every
+ *  body is in `from`'s frame, so the key of a step within one component is what it was. */
 function crossKeys(ctx: Ctx, from: string, bodies: readonly ResolvedBody[]): unknown[] {
   const out: unknown[] = [];
   for (const b of bodies) {
     const m = relativeFrame(ctx, from, b.component);
     if (m) out.push([b.maker, placementKey(m)]);
   }
-  return out.length ? [["frames", out]] : [];
+  const chains = placementChains(ctx.occurrences, bodies.map((b) => b.component));
+  return [...(out.length ? [["frames", out]] : []), ...(chains ? [["placed", bodies.map((b) => [b.maker, b.component]), [...chains]]] : [])];
 }
 
 /** Whether two placements are the same, as upstream's follow_mirrors judges a mirrored placement unmoved (1e-12). */

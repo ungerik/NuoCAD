@@ -3,7 +3,7 @@
 // only), so the UI's command list and describe_command read them without the kernel.
 
 import { faceRef } from "./requirement-params.js";
-import { array, bodyRef, count, flag, nullable, number, object, optional, point3, string, text, tuple, union, type Infer } from "./schema.js";
+import { array, bodyRef, count, describe, flag, nullable, number, object, optional, point3, string, text, tuple, union, type Infer } from "./schema.js";
 import { MAX_FACE_SPOTS, MAX_LOOK_NAME } from "./appearance.js";
 
 /** A colour as color_param reads it: `"#rrggbb"` (the `#` optional) or `[r, g, b]` of numbers 0–255. */
@@ -40,8 +40,8 @@ export const lookSchema = union(
 );
 
 export const replaceParams = object({
-  from: lookSchema,
-  to: lookSchema,
+  from: describe(lookSchema, "the look to replace: a library name, or {name, color, opacity} as appearance.list reports it"),
+  to: describe(lookSchema, "the look it becomes: a library name, or {name, color, opacity}"),
   scope: optional(nullable(object({ bodies: optional(nullable(array(bodyRef(), { max: MAX_FACE_SPOTS }))), components: optional(nullable(array(text(200), { max: MAX_FACE_SPOTS }))) }, "only these bodies (with their faces) and components (default: every override)"))),
 });
 
@@ -49,6 +49,7 @@ export const replaceParams = object({
 export const chainTarget = union(
   [object({ body: bodyRef() }), object({ body: bodyRef(), face: count(0, 1_000_000, "the face's zero-based index") }), object({ component: text(200, "a component by name or id") })],
   "{body}, {body, face} or {component}",
+  "what the look is taken from: {body}, one face of it by index as {body, face}, or {component}",
 );
 
 export const libraryParams = object({});
@@ -57,13 +58,13 @@ export const chainParams = object({ target: chainTarget });
 export const copyParams = object({ target: chainTarget });
 export const pickUpParams = object({ target: optional(nullable(chainTarget)) });
 export const paintParams = object({
-  appearance: optional(nullable(text(MAX_LOOK_NAME * 4))),
+  appearance: optional(nullable(text(MAX_LOOK_NAME * 4, "a library appearance's name to paint with (appearance.library)"))),
   color: optional(nullable(colorSchema)),
   opacity: optional(nullable(number())),
-  name: optional(nullable(text(MAX_LOOK_NAME * 4))),
+  name: optional(nullable(text(MAX_LOOK_NAME * 4, "a label for the look: needs `color`, not with `appearance`"))),
   done: optional(nullable(flag("true ends the paint tool"))),
 });
-export const favoriteParams = object({ look: object({ appearance: optional(nullable(text(MAX_LOOK_NAME * 4))), color: optional(nullable(colorSchema)), opacity: optional(nullable(number())), name: optional(nullable(text(MAX_LOOK_NAME * 4))) }), favorite: flag("true to mark, false to unmark") });
+export const favoriteParams = object({ look: object({ appearance: optional(nullable(text(MAX_LOOK_NAME * 4))), color: optional(nullable(colorSchema)), opacity: optional(nullable(number())), name: optional(nullable(text(MAX_LOOK_NAME * 4))) }, "a look: a library `appearance`, or `color` with `opacity` and `name`"), favorite: flag("true to mark, false to unmark") });
 
 export const APPEARANCE_PARAMS = {
   "appearance.assign": assignParams,

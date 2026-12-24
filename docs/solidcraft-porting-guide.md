@@ -203,14 +203,22 @@ means an asset.
    naming the case folder and commit; `source` fields in `expected.json` left intact.
 4. If the unit is a command: its entry in `docs/cad-catalogue.overlay.json` gets an authored `paramsSchema`
    (and `"authored": true`, which `gen-catalogue.ts` keeps) naming exactly the keys the command takes, with
-   their types, ranges and defaults; then `bun scripts/gen-catalogue.ts` re-renders `docs/generated/cad-tools.md`.
+   their types, units, ranges, defaults and which go together, each with a `description`, and a `summary` (one
+   sentence): `describe_command` shows both to agents. Then `bun scripts/gen-catalogue.ts` re-renders
+   `docs/generated/cad-tools.md` and `src/runtime/generated/command-docs.json`, and its `--check` fails while either is missing.
    A command defined in the registry (§4 rule 4) gets no authored schema: `gen-catalogue.ts` writes its entry from the
-   definition (`"registry": true`, `"authored": false`).
+   definition (`"registry": true`, `"authored": false`). One implemented by hand whose params `src/ops` checks with the
+   schema builder (`CODE_SCHEMAS` in `gen-catalogue.ts`: three `appearance.*` commands and the two that change intended
+   contacts) gets its `paramsSchema` from there and needs only the `summary`.
    `tests/params-schema.test.ts` fails a sketch command the ledger shows `ported` or `reconciled` without one,
    checks the schema's keys against the command's, and validates every call the recorded sessions and oracle
    cases make; `tests/hostile-params.test.ts` sends upstream's hostile values to every command with a schema. A
    sketch command also adds a call that lands to `SEEDS` in `tests/hostile-params.test.ts`, so the hostile
    values reach its own checks.
+   `tests/command-docs.test.ts` fails a command with a param of no type or no explanation.
+   `tests/command-docs-recorded.test.ts` sends a recorded call of every command implemented by hand again, one param
+   changed at a time, and fails where the command takes what its schema excludes; a command no recorded log holds goes
+   into `tests/command-docs-unrecorded.ts`, with calls of its own in `CASES` of `tests/command-docs.test.ts`.
 5. No file from the §2.6 list.
 
 ## 3. Layer map
@@ -257,8 +265,8 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
    `measure` tool is `inspect_measure`, its `screenshot` is `view_screenshot` when that unit lands.
 4. **Params keep upstream's names and become typed objects.** `p0`, `p1`, `distance`, `radius`,
    `edges`, `sketch`, `name`, `expected_revision`… Expression strings stay strings (`Expr = number |
-   string`). The contract is the overlay's `paramsSchema`; upstream's one-line `params` doc is
-   documentation and the source of the draft schema until a unit authors the real one. A command
+   string`). The contract is the overlay's `paramsSchema`, which `describe_command` answers with; upstream's
+   one-line `params` doc is documentation and the source of the draft schema until a unit authors the real one. A command
    defined in the registry (`src/ops/commands/`, one file per command: id, effects, params and result
    schemas, variants, and the function that answers it) has its schemas, `effects` and variants
    generated into the overlay from that definition (`"registry": true`); a new definition's params
@@ -730,7 +738,8 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
   command's own live parameter check (`loadedParamsError` in `src/ops/cadops.ts`), and refuses a file that fails it
   (owner decision, 2026-11-18). A port that tightens that check (a key, a range, `MODEL_RANGE_MM`, a `MAX_*` bound)
   ships a log migration with it, so designs saved under the looser rule still open; the recorded sessions under
-  `tests/sessions/` fail first when one is missing.
+  `tests/sessions/` fail first when one is missing. The stricter checks of 2026-12-23 needed none: they are held
+  against calls and amends only, outside `loadedParamsError` (`docs/cad-api.md` §1, "Commands implemented by hand").
 - **A test before a port.** No unit's ledger row moves to `ported` without a vitest case that
   pins its behaviour against an oracle value or an upstream test's expectation (§14).
 - **Amend and replay when a port changes what a step records.** A port that changes a step's params or
@@ -1117,8 +1126,9 @@ The list, with receipts, is `docs/solidcraft-investigation.md` §16; filing them
 2. **A retry that may apply a mutation twice** (`Remote::call`): NuoCAD's `operationId` makes every
    retry idempotent; the recipe in §12 replaces upstream's "inspect the design before sending it
    again".
-3. **Unvalidated command params**: the overlay's `paramsSchema` is the contract; `execute` validates
-   against it; `BadParams` names the JSON pointer.
+3. **Unvalidated command params**: the overlay's `paramsSchema` is the contract; `execute` refuses what it
+   excludes (a registry command by the schema itself, one implemented by hand by its own checks, which the tests of
+   §2.7 step 4 hold to it); `BadParams` names the JSON pointer.
 4. **Stale skill text** (edge picks "no distance limit" while the code refuses far picks): skills
    are tested against the catalogue and the implementation; picks do not exist (references do).
 5. **Two batch caps** (1,000 JSON-RPC messages vs 10,000 steps): one cap, declared in the overlay.

@@ -24,9 +24,10 @@ filtered by the ledger's `scope` block (565 ids), with the overlay on top. From 
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
 - the MCP tool list: `toolName` per entry (`sketch_rectangle_two_point`), looked up in the overlay
   and never parsed back into an id;
-- the generic `execute(id, params, meta)` for every id without a typed method, validated against
-  the overlay's `paramsSchema` once authored (`null` until its port unit authors it; upstream's
-  prose `params` doc is documentation, never the contract);
+- the generic `execute(id, params, meta)` for every id without a typed method. The overlay's `paramsSchema`
+  describes its params (`null` until its port unit authors it; upstream's prose `params` doc is documentation,
+  never the contract). A registry command's params are checked against its schema, those of one implemented by hand
+  by `src/ops/cadops.ts` ("Commands implemented by hand" below);
 - the generic `read(id, params)` for the read-only commands of the registry;
 - `batch(steps)` for batchable commands only.
 
@@ -48,6 +49,15 @@ schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resol
 `sketch.export_dxf`), and all four keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
 are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The mutating commands move there in
 stage 2.
+
+**Commands implemented by hand** (every mutating command the registry does not hold yet) have their `summary`,
+`paramsSchema`, `resultSchema`, `supportedVariants` and `rejectedModes` in the overlay. `gen-catalogue.ts` writes them to
+`src/runtime/generated/command-docs.json`, which `list_commands` and `describe_command` answer from (2026-12-23), and
+`--check` fails while that file is stale or a command lacks a summary or a schema. The schema describes the call and
+`src/ops/cadops.ts` checks it: `tests/command-docs.test.ts` and `tests/command-docs-recorded.test.ts` fail when the two
+part. What a schema excludes is refused on a call, except a null some commands read as the key left out and a word
+`sketch.dimension` takes in another letter case. A check newer than the designs already saved is held against calls and
+amends only, never against a loaded log (`givenParams` in `src/ops/parameters.ts`, `dimensionWordError` in `cadops.ts`).
 
 **NuoCAD's own commands** (`solid.engrave`, 2026-12-13; `requirement.clearance`, `requirement.no_overlap` and
 `requirement.rationale`, 2026-12-18; `file.import_body`, the step `file.insert_step` makes per body,
@@ -156,7 +166,7 @@ never thrown across the interface or the MCP boundary:
 | `BadParams` | params fail the schema or a rule | none | `pointer` (JSON pointer), `expected`, `got`, `schema`; a refused sketch edit has `reason` instead, and an over-constraining one `conflicting`: a row per constraint it conflicts with, as `sketch.inspect` shows them |
 | `Conflict` | stale `expected_revision` | none | `expectedRevision`, `currentRevision`, `changelog`, `omitted` |
 | `UnresolvedReference` | a reference names no entity of that step, no sketch, no body or no step that built one at call time | none | `ref`, `step`, `candidates` (the roles, sketches, bodies or steps that exist; `fix` lists them only up to five; a body's name where a step belongs names the step that last built it) |
-| `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read) | none | `operation`, `inputSummary`, `detail`, `traceId` |
+| `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read), or a change would make an earlier join or Combine use up a body whose component was placed again since, or join it to a target placed less often (2026-12-23) | none | `operation`, `inputSummary`, `detail`, `traceId`; for such a change `id` alone |
 | `EvaluationFailed` | the entry landed and the step is unbuildable on replay | committed | `stepId`, `command`, `detail`; recovery `amend | retract` |
 | `Internal` | anything else | unknown | `correlationId`; reconcile by `operationId` |
 | `Busy` | not now, because of something under way that ends soon: the user is moving the view while an agent's `view.apply`, `view.fit` or `view.home` targets it, or the session's own earlier call answered `Running` and has not landed (a design change is not sent behind it) (2026-12-20) | none | recovery: call again in a moment; `pending` for the call still running |
@@ -291,11 +301,13 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-22 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-24 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 189 params schemas (authored or registry), 376 of 565 fell
-back to a draft from the params doc (569 params were opaque and carry only a description; every draft
-validates as JSON Schema), 738,934 bytes of serialised tool definitions (725,370 on 2026-12-21 with 182 params
++ 6 non-catalogue), 197 params schemas (authored, code or registry), 368 of 565 fell
+back to a draft from the params doc (554 params were opaque and carry only a description; every draft
+validates as JSON Schema), 767,853 bytes of serialised tool definitions (739,579 on 2026-12-23 with 189 params
+schemas, before every command implemented by hand was described in full; 738,934 on 2026-12-22, before
+`solid.sweep`'s twist; 725,370 on 2026-12-21 with 182 params
 schemas, before the schemas of `solid.chamfer`, `solid.move`, `solid.mirror`, `solid.coil`, `solid.thread`, `construct.plane.offset` and
 `construct.plane.at_angle` and the face-outline options of `sketch.create` and `sketch.project`; 717,518 on
 2026-12-20 with 177 params schemas before linked STEP files A3a; 686,869 earlier that day, with 146 params
@@ -471,11 +483,11 @@ changes neither.
 
 Settled by `tests/pilot.test.ts`, `tests/cadops-edges.test.ts`, `tests/replay.test.ts` and
 `tests/replicad.test.ts`: the `Meta` triad, results as values, six of the eight error codes with their
-`sideEffects` (`KernelFailed` and `Internal` have no pilot path: a kernel exception in a committed step
-is `EvaluationFailed`), strict params on the typed methods and on `amend` (an unknown key, an unknown
+`sideEffects` (`Internal` has no pilot path, and `KernelFailed` only the refused change in §3's table:
+a kernel exception in a committed step is `EvaluationFailed`), strict params on the typed methods and on `amend` (an unknown key, an unknown
 enum value, a non-number, a coordinate outside ±1,000,000 mm, a length or radius outside
-0.000001–1,000,000 mm, or a rectangle side under 0.000001 mm is `BadParams`; the pilot checks its own key sets, and validation against
-the overlay's `paramsSchema` arrives with the runtime), `amend` checked against the merged params (a
+0.000001–1,000,000 mm, or a rectangle side under 0.000001 mm is `BadParams`; a command implemented by hand keeps its own
+checks, which the overlay's `paramsSchema` describes, §1), `amend` checked against the merged params (a
 key set to `null` is removed, so an extrude's `direction` can give way to a symmetric extent; a body
 name cannot be removed, and a fillet cannot be amended to build on itself), idempotent retries answered
 before any guard (an `operationId` reused for another request is refused), the open sketch read from
@@ -504,6 +516,12 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 `distance` as the total thickness, split evenly about the sketch plane (upstream's default `total_distance`).
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
+
+- 2026-12-23 (NuoCAD's own rule, stricter than solidcraft `b01cd951`, which guards Combine alone; the owner's decision,
+  recorded in `docs/plans/2026-11-18-extensions-mesh-assemblies.md` under "Combine" instead of the ledger): a join that
+  would take a body it uses up out of other placements of its component, or of a component that holds it, fails with the
+  reason; before, the body went from every placement without a word. A saved design that holds such a join opens with
+  that step failed; an `amend` with other `targets` (for a Combine, `keep_tools: true`) repairs it.
 
 - 2026-12-18, solidcraft `b01cd951` (following upstream 082ddf5740, e0e562c8c2, 3680647ea1 and c7ffca3d2a; the owner's
   decision to port all of `far`, breaks allowed): `sketch.dimension` of a point and a circle or arc with `type` or
@@ -592,13 +610,15 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   later steps keep what they named (a step on an entity that is gone fails loudly; a tie to it goes with
   it; a fix pins its points where they are then); fix and construction steps record the value they took
   (`fixed`, `value`); a value-only amend of a driving dimension, or of a dimensioned shape's typed values, keeps
-  what it recorded (keys sent back unchanged, or with their default, change nothing), and one of a reference is refused (a dimension step's
-  lands when it sets `driven: false`); an amend may not remove `fixed` or `value`; geometry steps report the sketch's
-  solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
+  what it recorded (keys sent back unchanged, or with their default, change nothing), as does any amend that leaves what a
+  driving dimension measures, and one of a reference is refused (a dimension step's
+  lands when it sets `driven: false`); since 2026-12-24 an amended distance stays on the side it stands on, whatever it
+  measures from then on, a negative value turns it over, and one with no place on that side is refused; an amend
+  may not remove `fixed` or `value`; geometry steps report the sketch's solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 376 of 565 commands in the overlay;
-189 have authored or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+Draft until their units are ported: every `paramsSchema: null` entry (currently 368 of 565 commands in the overlay;
+197 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,

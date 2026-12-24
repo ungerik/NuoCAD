@@ -68,6 +68,34 @@ export function commonAncestor(occurrences: Occurrences, a: string, b: string): 
   return ancestors(occurrences, b).find((c) => above.includes(c)) ?? ROOT_COMPONENT;
 }
 
+/** Whether a body of component `from` that becomes part of a body of `into` goes from places the result does not reach:
+ *  `from`, or a component that holds it below their lowest common component, is placed more than once, and the result
+ *  stands where the first of those placements is. */
+export function losesPlacements(occurrences: Occurrences, from: string, into: string): boolean {
+  if (from === into) return false;
+  const top = commonAncestor(occurrences, into, from);
+  const chain = ancestors(occurrences, from);
+  const below = chain.slice(0, Math.max(0, chain.indexOf(top)));
+  return below.some((c) => [...occurrences.values()].filter((o) => o.component === c).length > 1);
+}
+
+/** What losesPlacements reads of `components`: each one's chain up to the root, with the components placed more than once
+ *  marked. Null when it holds for no two of them, as none, nor any that holds one, is placed twice. */
+export function placementChains(occurrences: Occurrences, components: Iterable<string>): Map<string, [string, boolean][]> | null {
+  const placed = new Map<string, number>();
+  for (const o of occurrences.values()) placed.set(o.component, (placed.get(o.component) ?? 0) + 1);
+  const chains = new Map([...new Set(components)].map((c) => [c, ancestors(occurrences, c).map((a): [string, boolean] => [a, (placed.get(a) ?? 0) > 1])]));
+  return chains.size > 1 && [...chains.values()].some((chain) => chain.some(([, twice]) => twice)) ? chains : null;
+}
+
+/** Why a step of `command` may not use up body `name` there (losesPlacements): solid.combine in upstream's words (eval.rs
+ *  Combine), any other join in NuoCAD's own, as upstream lets those through. */
+export function losesPlacementsText(command: string, name: string): string {
+  const what = `\`${name}\` is placed more than once, and`;
+  if (command === "solid.combine") return `${what} combining it would remove all of its placements: keep the tools`;
+  return `${what} this join would remove all of its placements: name the target bodies without it${command === "solid.emboss" ? "" : ", or make a new body"}`;
+}
+
 /** Component `c`'s transform in its ancestor `ancestor` (upstream component_transform_in): inv(W(ancestor)) · W(c). */
 export function transformIn(occurrences: Occurrences, c: string, ancestor: string): Mat34 {
   if (c === ancestor) return IDENTITY_MAT;

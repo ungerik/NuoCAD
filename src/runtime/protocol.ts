@@ -232,22 +232,23 @@ export type Request =
 export interface CommandSummary {
   readonly id: string;
   readonly effects: Effects;
-  /** One sentence; empty for a command not in the registry yet (stage 2 of the agent-interface plan moves them). */
+  /** One sentence. */
   readonly summary: string;
-  /** `id(key, key?)`: the params' keys, `?` marking an optional one (unmarked for a command not in the registry yet). */
+  /** `id(key, key?)`: the params' keys, `?` marking an optional one. */
   readonly signature: string;
 }
 
 /** A command as describe_command shows it. */
 export interface CommandDescription extends CommandSummary {
-  /** JSON Schema 2020-12 of the params. A command not in the registry yet has only its keys, without types. */
+  /** JSON Schema 2020-12 of the params. */
   readonly params: Readonly<Record<string, unknown>>;
   /** JSON Schema 2020-12 of the result, or null where it is not described yet. */
   readonly result: Readonly<Record<string, unknown>> | null;
   /** What the port covers and refuses of the upstream command. */
   readonly supported: readonly string[];
   readonly rejected: readonly string[];
-  /** Whether a definition in the registry describes it: false for an implemented command stage 2 has not moved yet. */
+  /** Whether `params` is the very schema that checks a call (a definition in the registry). False for a command
+   *  implemented by hand, whose description is written beside the code that checks it: `check` then tests only the keys. */
   readonly registered: boolean;
 }
 

@@ -5,7 +5,8 @@ import { beforeAll, expect } from "vitest";
 import { initReplicadKernel } from "../src/kernel/replicad.js";
 import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
 import { getOC } from "replicad";
-import type { Meta, OpResult, PilotCadOps } from "../src/ops/cadops.js";
+import { parseLog, serializeLog } from "../src/log/file.js";
+import { loadableCommands, loadedParamsError, PilotCadOps, type Meta, type OpResult } from "../src/ops/cadops.js";
 import type { ErrorBase, ErrorCode, Result } from "../src/ops/errors.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import type { ToolContext } from "../src/mcp/context.js";
@@ -48,6 +49,14 @@ export function refused<T>(r: Result<T>, code: ErrorCode): ErrorBase {
   expect(r.error.code).toBe(code);
   expect(r.error.sideEffects).toBe("none");
   return r.error;
+}
+
+/** The design as it opens from its saved log: with other `entries` than it holds, or its text changed by `edit`, as an
+ *  older version saved it. */
+export function reopened(ops: PilotCadOps, { entries = ops.entries(), edit = (text) => text }: { entries?: ReturnType<PilotCadOps["entries"]>; edit?: (text: string) => string } = {}): PilotCadOps {
+  const saved = parseLog(edit(serializeLog(entries, "2026-12-23T00:00:00.000Z")), loadableCommands(), loadedParamsError);
+  if (!saved.ok) throw new Error(saved.error.what);
+  return PilotCadOps.fromEntries(kernel, solver, saved.log.entries.map((e) => e.entry));
 }
 
 /** `actual` within `tol` (relative past 1) of `expected`, element by element. A null `actual` (a surface body's volume

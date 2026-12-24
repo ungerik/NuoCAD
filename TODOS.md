@@ -275,6 +275,28 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - Upstream's `sketch.toggle_driven` `name` (name a dimension as it is switched), S.
   - A dimension whose expression comes to a negative value keeps the side its step recorded: a value edit typed negative
     flips, an expression changing sign later does not (replay.ts `dimensionValued`), S-M.
+  - A new dimension with a negative value on a line's middle moves the middle alone before the solve, as upstream does, so
+    the solver may pull it back to its line: a straight distance or one to a line often leaves it on the old side, bent out
+    of its length and direction (now and then a rectangle's corner too); `horizontal` and `vertical` turn it over. An amend
+    tries taking the line along when that happens (`placeFreeSide` in `src/sketch/negativeDimension.ts`) and is refused
+    where the shape still holds the point. As the first try of a new dimension that (tried 2026-12-24) refuses valid
+    values on a polygon's or slot's side and turns lines with a shared end the wrong way, M.
+  - A new straight distance or one to a line, a formula or a parameter that makes one much smaller than it was drawn can
+    take the point past zero to the other side, as upstream's can. A point at (60, 45) dimensioned `distance` 3 from the
+    origin lands at (-1.7, -2.5), and one at `w` = 75 does when `w` becomes 3. Only an amend of the dimension checks the
+    side and starts the point at its size there (`onKeptSide` in `src/ops/dimensionAmend.ts`), S-M.
+  - A straight distance turned over by an amend can land across the way it stood instead of straight back, where a shape
+    holds the point: a rectangle from (10, 10) to (40, 30), `distance` 20 from the origin to its first corner, amended to
+    -20 puts that corner at (10.8, -16.9), as in v0.4.0. It counts as turned over as soon as it runs back at all
+    (`wayKept` in `src/ops/dimensionAmend.ts`), S.
+  - A parameter name past 64 bytes is refused with "parameter names are at most 64 characters"
+    (`src/ops/expr.ts`, upstream's words), though an ä counts as two, S.
+  - An angle dimension saved before 2026-12-24 with `type: "Angle"` refuses an amend to `60 deg` with "expected a length,
+    got an angle", without saying what helps: `{value: 60}` or `{type: "angle", value: "60 deg"}` lands. The recorded word
+    is read as it was typed (`HAND_FIELDS` in `src/ops/exprFields.ts`), so that saved designs open as they were; the amend
+    could record it in lower case beside a new value, S.
+  - `parameters.group.rename` on a namespace can make its parameters' names longer than the 64 bytes a new name may have,
+    as before; they go on working and take new values, S.
   - `ops.parameters.preview` runs no extension builder, so extension steps keep what they generated in a preview, S-M.
   - A read that looks up another step's values in `doc.folded` gets an extension or registry step's expression as its
     text (`evaluatedView` in `src/ops/cadops.ts` evaluates only the hand-written tools' fields, `HAND_FIELDS`), so a
@@ -1799,6 +1821,32 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Cons:** The trial state must be provably the state the append would build (same revision, same step id).
 - **Context:** /ship pre-landing review 2026-10-20 (performance, deferred item 14), and the 2026-10-21 re-run (D1 item 12, deferred). The memo keeps solves down; the walk and the second replay remain. Related: "Incremental replay".
 - **Effort:** human M / CC M. **Priority:** P2. **Depends on:** nothing.
+
+## P3 — The app loads every command's description at its start
+
+- **What:** the app's worker carries `src/runtime/generated/command-docs.json` (399 kB), which only `list_commands` and
+  `describe_command` read. Load it when an agent first asks for one of them.
+- **Why:** measured 2026-12-24 on the app build: 61 kB of the worker's 754 kB compressed, so about 25 ms of a first visit at
+  20 Mbit/s, and about 5 ms of every start to parse it. A visitor without an agent never uses it.
+- **Pros:** the start loses nothing to a file it does not need.
+- **Cons:** `CadRuntime.handle` answers at once, and `nuocad` exports `CadRuntime`: an app that makes one itself would have
+  to load the descriptions first, which changes the package's interface.
+- **Context:** tried in the 2026-12-24 clean-up with `import()` in `src/runtime/commands.ts`, awaited in `answer.ts` before the
+  `commands` and `describe` requests and in `loadCadRuntime`, and taken out again for that reason.
+- **Effort:** S. **Priority:** P3. **Depends on:** the owner's word on the interface.
+
+## P3 — An amended dimension's further trials rebuild the solids after its sketch
+
+- **What:** where the solver leaves a point on the wrong side, an amend of `sketch.dimension` is tried from up to three other
+  starts (`src/ops/dimensionAmend.ts`). Each trial replays the whole design, though it reads only the sketch. End a trial's
+  replay once the last step of that sketch has its result.
+- **Why:** a triangle's extrude with 8 holes, its distance amended from 75 to 10, was built 4 times where once is enough
+  (2026-12-24). In a design whose rebuild takes seconds the amend takes several times that. It is rare: 75 to 40 needs no
+  second trial.
+- **Pros:** refused sketch amends get cheaper too.
+- **Cons:** a replay that stops early must not drop the later steps' memo entries (`evictStale`), and has to run whole where a
+  sketch reads across mirrored components.
+- **Effort:** S-M. **Priority:** P3. **Depends on:** nothing.
 
 ## P2 — planegcs runs out of memory far below MAX_ENTITIES
 

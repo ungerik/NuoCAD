@@ -625,10 +625,9 @@ function internal(what: string): ErrorBase {
 }
 
 
-function describeText(d: { id: string; effects: string; summary: string; signature: string; params: unknown; result: unknown; supported: readonly string[]; rejected: readonly string[]; registered: boolean }, tool: string): string {
+function describeText(d: { id: string; effects: string; summary: string; signature: string; params: unknown; result: unknown; supported: readonly string[]; rejected: readonly string[] }, tool: string): string {
   const lines = [`${d.signature} — ${d.effects}, call through ${tool}`];
   if (d.summary) lines.push(d.summary);
-  if (!d.registered) lines.push("Its params are listed by name only: their types are not described yet.");
   lines.push(`params: ${JSON.stringify(d.params)}`);
   if (d.result) lines.push(`result: ${JSON.stringify(d.result)}`);
   if (d.supported.length) lines.push(`supported: ${d.supported.join("; ")}`);

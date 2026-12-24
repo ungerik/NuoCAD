@@ -3,13 +3,16 @@
 // parameters.* called through PilotCadOps as an agent calls them, and expressions in the values of the tools that take
 // them. Values are mm and degrees (porting guide §5).
 
+import fs from "node:fs";
+import path from "node:path";
+import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
 import { cycleNames, EMPTY_TABLE, importOrder, MAX_IMPORT_BYTES, type ParamTable } from "../src/ops/parameters.js";
 import { withExpressionsJson } from "../src/ops/exprFields.js";
-import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 import { PLATE, registerFixture } from "./extension-fixture.js";
 
 registerFixture();
@@ -798,5 +801,203 @@ describe("pre-landing review findings", () => {
     expect(row(ops, "c")).toMatchObject({ unit: "deg", value: 60 });
     expect(list(ops).parameters.map((r) => r["name"])).toEqual(["keep", "first", "x", "ang", "later", "c"]);
     expect(reason(call(ops, "parameters.import", { text: JSON.stringify([{ name: "p", expression: "q" }, { name: "q", expression: "p" }]) }))).toContain("circular parameter references in import");
+  });
+});
+
+describe("a param whose value is of another type", () => {
+  const list = (ops: PilotCadOps) => (must(ops.read("parameters.list")) as { parameters: Record<string, unknown>[] }).parameters;
+  const row = (ops: PilotCadOps, name: string) => list(ops).find((r) => r["name"] === name);
+  /** `w` (a favourite) and `h`, both 10 mm. */
+  const two = (): PilotCadOps => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.add", { name: "w", expression: "10 mm", favorite: true }));
+    must(call(ops, "parameters.add", { name: "h", expression: "10 mm" }));
+    return ops;
+  };
+
+  // A call that sends a value the command can't read is refused with the key's name, where it used to land without it
+  // (`delete: true` beside an expression deleted nothing and reported success).
+  it("is refused by its key, and nothing changes", () => {
+    const ops = two();
+    const before = ops.getState().revision;
+    const cases: [string, Record<string, unknown>, string][] = [
+      ["parameters.add", { name: "n", expression: 5, value: { v: 5 } }, "`value` must be a number or text"],
+      ["parameters.add", { name: "n", expression: true, value: 5 }, "`expression` must be a number or text"],
+      ["parameters.add", { name: "n", value: 5, unit: 1 }, "`unit` must be text"],
+      ["parameters.add", { name: "n", value: 5, comment: ["a"] }, "`comment` must be text"],
+      ["parameters.add", { name: "n", value: 5, favorite: "yes" }, "`favorite` must be true or false"],
+      ["parameters.change", { name: "w", expression: "20 mm", delete: true }, "`delete` must be text"],
+      ["parameters.change", { name: "w", expression: "20 mm", new_name: 5 }, "`new_name` must be text"],
+      ["parameters.change", { name: "w", expression: "20 mm", unit: true }, "`unit` must be text"],
+      ["parameters.change", { name: "w", comment: 5 }, "`comment` must be text"],
+      ["parameters.change", { name: "w", comment: "the width", unit: "deg" }, "`unit` is read only with `expression` or `value`"],
+      ["parameters.change", { name: "w", new_name: "width", expression: null, unit: "mm" }, "`unit` is read only with `expression` or `value`"],
+      ["parameters.change", { name: "w", favorite: "false" }, "`favorite` must be true or false"],
+      ["parameters.change", { changes: { w: 20 }, favorite: 1 }, "`favorite` must be true or false"],
+      ["parameters.change", { changes: { w: 20 }, name: false }, "`name` must be text"],
+      ["parameters.change", { name: ["w"], delete: "h" }, "`name` must be text"],
+      ["parameters.change", { name: "", delete: "h" }, "`name` must be text"],
+      ["parameters.change", { new_name: " ", delete: "h" }, "`new_name` must be text of 1 to 64 bytes"],
+      ["parameters.change", { new_name: "n".repeat(65), delete: "h" }, "`new_name` must be text of 1 to 64 bytes"],
+      ["parameters.change", { new_name: "ä".repeat(33), delete: "h" }, "`new_name` must be text of 1 to 64 bytes"],
+      ["parameters.change", { changes: { w: 20 }, delete: "" }, "`delete` must be text"],
+      ["parameters.change", { delete: "h", unit: "mm" }, "`unit` is read only with `expression` or `value`"],
+      ["parameters.change", { changes: { w: 20 }, unit: "mm" }, "`unit` is read only with `expression` or `value`"],
+      ["parameters.change", { delete: "h", comment: "c".repeat(4097) }, "comment too long"],
+      ["parameters.change", { changes: { w: 20 }, value: "1".repeat(4097) }, "expression too long"],
+      ["parameters.favorite", { name: "h", favorite: "true" }, "`favorite` must be true or false"],
+      ["parameters.move", { name: "h", before: "w", after: 5 }, "`after` must be text"],
+      ["parameters.group.create", { name: "motor", namespace: "yes" }, "`namespace` must be true or false"],
+      ["parameters.import", { text: "name,expression\nx,5 mm\n", path: "/tmp/table.csv" }, "`path` is not read by the design"],
+    ];
+    for (const [id, params, words] of cases) expect(reason(call(ops, id, params)), JSON.stringify(params)).toContain(words);
+    expect(ops.getState().revision).toBe(before);
+  });
+
+  // The schema an agent reads never refuses what the command takes: each key of every parameters command is set to
+  // values that do not belong there, one key and then two at once beside a call that lands, and a call the schema
+  // excludes is refused.
+  it("is excluded by the schema only where the command refuses it", () => {
+    const overlay = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../docs/cad-catalogue.overlay.json"), "utf8")) as { entries: Record<string, { paramsSchema: { properties: object } }> };
+    const ajv = new Ajv2020({ strict: false });
+    const values: unknown[] = [null, true, 5, "", "zz", "w", "mm", "n".repeat(65), "v".padEnd(130), "1".repeat(4097), ["w"], { w: 5 }];
+    const bases: [string, Record<string, unknown>][] = [
+      ["parameters.add", { name: "n", value: 5 }],
+      ["parameters.change", { name: "w", expression: "20 mm" }],
+      ["parameters.change", { name: "w", comment: "the width" }],
+      ["parameters.change", { delete: "h" }],
+      ["parameters.change", { changes: { w: 20 } }],
+      ["parameters.comment", { name: "w", comment: "the width" }],
+      ["parameters.delete", { name: "h" }],
+      ["parameters.favorite", { name: "h" }],
+      ["parameters.move", { name: "h", before: "w" }],
+      ["parameters.rename", { name: "w", new_name: "width" }],
+      ["parameters.group.create", { name: "motor" }],
+    ];
+    const taken: string[] = [];
+    let excluded = 0;
+    for (const [id, base] of bases) {
+      const schema = overlay.entries[id]!.paramsSchema;
+      const fits = ajv.compile(schema);
+      expect(fits(base), id).toBe(true);
+      must(call(two(), id, base));
+      let ops = two();
+      const send = (params: Record<string, unknown>): void => {
+        if (fits(params)) return;
+        excluded++;
+        if (!call(ops, id, params).ok) return;
+        taken.push(`${id} ${JSON.stringify(params).slice(0, 200)}: ${ajv.errorsText(fits.errors)}`);
+        ops = two();
+      };
+      const sets = Object.keys(schema.properties).flatMap((key) => values.map((v) => ({ [key]: v })));
+      for (const one of sets) {
+        send({ ...base, ...one });
+        for (const other of sets) if (Object.keys(one)[0]! < Object.keys(other)[0]!) send({ ...base, ...one, ...other });
+      }
+    }
+    expect(taken).toEqual([]);
+    expect(excluded).toBeGreaterThan(10_000);
+    // The one rule across params that the refusals above do not show in the schema when it is missing there.
+    const change = ajv.compile(overlay.entries["parameters.change"]!.paramsSchema);
+    for (const rest of [{ name: "w", comment: "the width" }, { delete: "h" }, { changes: { w: 20 } }]) expect(change({ ...rest, unit: "mm" }), JSON.stringify(rest)).toBe(false);
+  });
+
+  // A parameter stays editable when renaming its namespace has made its name longer than a new name may be (the name is
+  // looked up, not made).
+  it("takes the name of a parameter that a longer namespace made longer than 64 characters", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.group.create", { name: "shaft", namespace: true }));
+    const leaf = "a".repeat(56);
+    must(call(ops, "parameters.add", { name: `shaft.${leaf}`, expression: "10 mm" }));
+    must(call(ops, "parameters.group.rename", { group: 1, name: "drive_shaft" }));
+    const name = `drive_shaft.${leaf}`;
+    expect(name.length).toBeGreaterThan(64);
+    must(call(ops, "parameters.change", { name, comment: "its length" }));
+    must(call(ops, "parameters.change", { name, expression: "11 mm" }));
+    expect(row(ops, name)).toMatchObject({ value: 11, comment: "its length" });
+    must(call(ops, "parameters.change", { changes: { [name]: "12 mm" }, name }));
+    expect(row(ops, name)).toMatchObject({ value: 12, comment: "its length" });
+    must(call(ops, "parameters.change", { delete: name }));
+    expect(row(ops, name)).toBeUndefined();
+  });
+
+  // A call read back from the log can be sent again: a rename records no unit, which a call without a value is refused
+  // for, and a new parameter's value still records the unit it was given.
+  it("a rename records only what was sent, so it can be sent again", () => {
+    const ops = two();
+    must(call(ops, "parameters.change", { name: "w", new_name: "width" }));
+    const recorded = ops.foldedSteps().at(-1)!.params;
+    expect(recorded).toEqual({ name: "w", new_name: "width" });
+    must(call(two(), "parameters.change", recorded));
+    expect(row(ops, "width")).toMatchObject({ unit: "mm", value: 10 });
+    must(call(ops, "parameters.add", { name: "turn", expression: "15 deg" }));
+    expect(ops.foldedSteps().at(-1)!.params).toMatchObject({ unit: "deg" });
+  });
+
+  // A design opens again after a rename: a step's expression that the new name makes too long refuses the rename, as a
+  // parameter's own does, and one that only just fits is rewritten whole.
+  it("refuses a rename that makes a step's expression too long", () => {
+    const long = (names: number, name: string) => `(${Array(names).fill(name).join("+")}) / ${names}`;
+    const ops = two();
+    must(call(ops, "parameters.add", { name: "k", expression: "10 mm" }));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.line({ points: [[0, 0], [20, 0]], infer: false }, meta(ops, "a line")));
+    must(ops.sketch.dimension({ entities: ["l1"], value: long(500, "k") }, meta(ops, "its length")));
+    const step = () => ops.foldedSteps().find((x) => x.command === "sketch.dimension")!.params["value"];
+    const before = ops.getState().revision;
+    expect(reason(call(ops, "parameters.rename", { name: "k", new_name: "a_longer_name" }))).toMatch(/renaming makes value of step \S+ \(sketch\.dimension\) longer than 4096 bytes/);
+    expect(ops.getState().revision).toBe(before);
+    expect(step()).toBe(long(500, "k"));
+    must(call(ops, "parameters.rename", { name: "k", new_name: "height" })); // 3,507 bytes
+    expect(step()).toBe(long(500, "height"));
+    const saved = parseLog(serializeLog(ops.entries(), "2026-12-24T00:00:00.000Z"), loadableCommands(), loadedParamsError);
+    expect(saved.ok).toBe(true);
+  });
+
+  // Renaming swaps the names in one pass, so a text that only just fits after it is not refused for what it is meanwhile.
+  it("renames a parameter that a long expression reads many times", () => {
+    const long = (name: string) => `(${Array(250).fill(`${name} * 1.0`).join(" + ")}) / 250`;
+    const ops = two();
+    must(call(ops, "parameters.add", { name: "k", expression: "10 mm" }));
+    must(call(ops, "parameters.add", { name: "total", expression: long("k") }));
+    must(call(ops, "parameters.rename", { name: "k", new_name: "c" }));
+    expect(row(ops, "total")).toMatchObject({ expression: long("c") });
+  });
+
+  // Null is the key left out (upstream's readers), so a favourite asked for with null is marked, a change of nothing is
+  // refused, and no step records a null.
+  it("null leaves a key out", () => {
+    const ops = two();
+    must(call(ops, "parameters.favorite", { name: "h", favorite: null }));
+    expect(ops.foldedSteps().at(-1)!.params).toEqual({ name: "h" });
+    expect(row(ops, "h")).toMatchObject({ favorite: true });
+    must(call(ops, "parameters.move", { name: "h", before: "w", after: null }));
+    expect(ops.foldedSteps().at(-1)!.params).toEqual({ name: "h", before: "w" });
+    must(call(ops, "parameters.import", { text: "name,expression\nx,5 mm\n", path: null }));
+    expect(row(ops, "x")).toMatchObject({ value: 5 });
+    expect(reason(call(ops, "parameters.change", { name: "w", comment: null }))).toContain("`expression` must be a number or text");
+  });
+
+  // A design saved while such calls still landed opens and comes to the same table.
+  it("in a saved design still opens as it was", () => {
+    const ops = two();
+    must(call(ops, "parameters.change", { name: "w", expression: "20 mm" }));
+    must(call(ops, "parameters.change", { name: "h", comment: "the height" }));
+    must(call(ops, "parameters.favorite", { name: "w", favorite: false }));
+    must(call(ops, "parameters.import", { text: "name,expression\nx,5 mm\n" }));
+    const old: Record<string, object> = { "parameters.change": { delete: true, unit: 1 }, "parameters.favorite": { favorite: "no" }, "parameters.import": { path: "/tmp/table.csv" } };
+    const added = (e: { command: string; params: Record<string, unknown> }) => (e.params["comment"] === "the height" ? { unit: "deg" } : old[e.command]);
+    const entries = ops.entries().map((e) => (e.entry.kind === "op" && added(e.entry) ? { ...e, entry: { ...e.entry, params: { ...e.entry.params, ...added(e.entry) } } } : e)) as ReturnType<PilotCadOps["entries"]>;
+    const again = reopened(ops, {
+      entries,
+      edit: (saved) => {
+        expect(saved).toContain('"delete":true');
+        expect(saved).toContain('"unit":"deg"');
+        return saved;
+      },
+    });
+    expect(list(again)).toEqual(list(ops));
+    expect(row(again, "w")).toMatchObject({ value: 20, favorite: false });
+    expect(row(again, "h")).toMatchObject({ unit: "mm", comment: "the height" });
   });
 });
