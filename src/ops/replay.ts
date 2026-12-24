@@ -606,6 +606,7 @@ export class Replayer {
       faceDescriptors: cached("descriptors", kernel.faceDescriptors.bind(kernel)),
       facesAt: cached("at", kernel.facesAt.bind(kernel)),
       faceNormal: cached("normal", kernel.faceNormal.bind(kernel)),
+      openEdges: cached("open", kernel.openEdges.bind(kernel)),
     };
     // Every other member is the kernel's own, bound to it: a method added to GeometryKernel later is there too (a spread of
     // the class instance would miss its prototype's methods).
@@ -3278,7 +3279,7 @@ export class Replayer {
     if (was === now || isMeshBody(was) || isMeshBody(now)) return false;
     const n = this.reads.faceNormal(was, index, at), there = this.facesHolding(now, at).map((k) => this.reads.faceNormal(now, k, at));
     if (!n || !there.length || !there.every((m) => m && dot(m, n) < 0)) return false;
-    return this.kernel.openEdges(was) === 0 && this.kernel.openEdges(now) === 0;
+    return this.reads.openEdges(was) === 0 && this.reads.openEdges(now) === 0;
   }
 
   private faceOnBody(step: FoldedStep, folded: Folded, ctx: Ctx, ref: EntityRef, bodyOf: (maker: unknown, name: unknown, what: string) => ResolvedBody | { result: StepResult }): { body: ResolvedBody; index: number } | { result: StepResult } | { retracted: true } {
@@ -4915,7 +4916,7 @@ export class Replayer {
     const failed = (error: string) => stepFailed(base, error);
     const read = shellOptions(p);
     if (!read.ok) return failed(`${read.pointer.slice(1)} must be ${read.expected}`);
-    const located: { at: Vec3; maker: string; name: string; role: string; on: Body; index: number; what: string; surface: FaceSurface | undefined }[] = [];
+    const located: { at: Vec3; maker: string; name: string; role: string; on: Body; index: number; what: string }[] = [];
     for (const ref of read.faces) {
       const face = this.locateFace(step, ref, folded, ctx);
       if ("retracted" in face) {
@@ -4923,7 +4924,7 @@ export class Replayer {
         return stepRetracted(base);
       }
       if ("result" in face) return face;
-      located.push({ at: face.at, maker: face.part.maker, name: face.part.name, role: face.info.role, on: face.part.body, index: face.info.index - face.part.faceOffset, what: `face ${face.info.role} of step ${face.ref.step}`, surface: this.reads.faceSurfaces(face.part.body)[face.info.index - face.part.faceOffset] });
+      located.push({ at: face.at, maker: face.part.maker, name: face.part.name, role: face.info.role, on: face.part.body, index: face.info.index - face.part.faceOffset, what: `face ${face.info.role} of step ${face.ref.step}` });
     }
     const first = located[0];
     const other = located.find((f) => f.maker !== first!.maker);
@@ -4933,36 +4934,39 @@ export class Replayer {
     const body = p["body"] === undefined ? this.namedBody(ctx, first!.maker, first!.name, step.stepId) : this.namedBody(ctx, maker, p["body"], step.stepId);
     if ("error" in body) return failed(`body: ${body.error}`);
     if (first && first.maker !== body.maker) return failed(`${first.what} is on body ${first.name}, not ${body.name}: the faces must be on one body`);
-    if (body.component !== (ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT)) return failed(`body ${body.name} belongs to another component; cross-component references wait for step A2`);
+    if (body.component !== readerOf(ctx, step)) return failed(`body ${body.name} belongs to another component; cross-component references wait for step A2`);
     const topology = ctx.topologyOf.get(body.body) ?? this.kernel.topology(body.body), prefix = `${body.maker}:`;
     /** A role without the maker's id before it and without the numbers of its pieces. */
     const line = (role: string) => (role.startsWith(prefix) ? role.slice(prefix.length) : role).replace(/(#\d+)+$/, "");
-    const open: number[] = [];
+    const opened = new Set<number>();
     for (const f of located) {
-      let k = f.on === body.body ? [f.index] : this.facesHolding(body.body, f.at);
+      if (f.on === body.body) {
+        opened.add(f.index);
+        continue;
+      }
+      let k = this.facesHolding(body.body, f.at);
       // A hole made since may have its edge just there: of the faces that meet at it, the one in the picked face's plane.
-      const { surface } = f;
-      if (k.length > 1 && surface?.kind === "plane") {
+      const surface = k.length > 1 ? this.reads.faceSurfaces(f.on)[f.index] : undefined;
+      if (surface?.kind === "plane") {
         const now = this.reads.faceSurfaces(body.body);
         k = k.filter((i) => { const x = now[i]; return x?.kind === "plane" && dot(x.normal, surface.normal) > 1 - 1e-9; });
       }
       // A face that is gone, found again as the only one level with it, may be another, as the second of two bosses.
-      if (f.on !== body.body && !this.reads.facesAt(f.on, f.at, 1e-5).includes(f.index)) return failed(`${f.what} is no longer on ${body.name}, which has another face level with it: name the face to open`);
+      if (!this.reads.facesAt(f.on, f.at, 1e-5).includes(f.index)) return failed(`${f.what} is no longer on ${body.name}, which has another face level with it: name the face to open`);
       // What is left of the face: those of its name that lie on it, or it on them where it grew. Cut apart since, it is no
       // longer one to open, and its middle does not say which piece is meant. What a later step put just there instead, as
       // a post level with the face round it, is another face.
-      if (f.on !== body.body) {
-        const left = topology.faces.filter((x) => {
-          if (line(x.role) !== line(f.role)) return false;
-          const inside = k.length === 1 && k[0] === x.index ? null : this.reads.faceInside(body.body, x.index);
-          return !inside || this.reads.facesAt(f.on, inside, 1e-5).includes(f.index);
-        });
-        if (left.length > 1) return failed(`${f.what} is in ${left.length} pieces on ${body.name}: name those to open as step ${body.step} does (${left.map((x) => x.role).join(", ")})`);
-        if (left.length === 1) k = [left[0]!.index];
-      }
+      const left = topology.faces.filter((x) => {
+        if (line(x.role) !== line(f.role)) return false;
+        const inside = k.length === 1 && k[0] === x.index ? null : this.reads.faceInside(body.body, x.index);
+        return !inside || this.reads.facesAt(f.on, inside, 1e-5).includes(f.index);
+      });
+      if (left.length > 1) return failed(`${f.what} is in ${left.length} pieces on ${body.name}: name those to open as step ${body.step} does (${left.map((x) => x.role).join(", ")})`);
+      if (left.length === 1) k = [left[0]!.index];
       if (k.length !== 1) return failed(`${f.what} is not one face of ${body.name} as it stands`);
-      if (!open.includes(k[0]!)) open.push(k[0]!);
+      opened.add(k[0]!);
     }
+    const open = [...opened];
     const { options } = read;
     const prefixed = topology.faces.flatMap((f) => (f.role.startsWith(prefix) ? [f.role.slice(prefix.length)] : []));
     const key = hash([step.stepId, open, options.thickness, options.direction, options.tangentChain, body.maker, ctx.stepHash.get(body.step) ?? ""]);

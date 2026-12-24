@@ -5813,7 +5813,7 @@ export class PilotCadOps implements CadOps {
       return String(fallback);
     };
     return this.folded.steps.map((s) => {
-      const picks = s.command === "solid.shell" ? reboundFaces(s, this.folded.resolutions) : recordedPicks(s, this.folded.resolutions);
+      const picks = recordedPicks(s, this.folded.resolutions);
       const nested = (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.revolve" || s.command === "solid.sweep" || s.command === "solid.coil") && s.decided?.["profiles"] === NESTED;
       let bodyNames: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } | undefined;
       if (s.command === "solid.combine") {
@@ -7799,15 +7799,13 @@ export class PilotCadOps implements CadOps {
       if ((command === "surface.offset" || command === "surface.extend" || command === "surface.ruled" || command === "surface.blend") && key !== "up_to" && new Set(named.value.makers).size > 1) return badParams("amend", `/${key}`, `${kind}s of one body`, merged[key]);
       const off = bodyMaker === undefined || key !== "faces" ? -1 : named.value.makers.findIndex((m) => m !== bodyMaker);
       if (off >= 0) return badParams("amend", `/faces/${off}`, `a face of ${String(merged["body"])}`, (merged["faces"] as unknown[])[off]);
+      if (command === "solid.shell" && new Set(named.value.makers).size > 1) return this.shellBodyError("amend", merged, named.value.makers, comp);
       const offEdge = targetMaker === undefined || key !== "edges" ? -1 : named.value.makers.findIndex((m) => m !== targetMaker);
       if (offEdge >= 0) return badParams("amend", `/edges/${offEdge}`, `an edge of ${String(merged["target"])}`, (merged["edges"] as unknown[])[offEdge]);
       if (command === "surface.match" && key === "faces" && new Set(named.value.refs.map((r) => `${r.step}\u0000${r.role}`)).size > 1) return badParams("amend", "/faces", "faces that name one face: match one face", merged["faces"]);
     }
-    if (command === "solid.shell") {
-      if (merged["faces"] === undefined && merged["body"] === undefined) return badParams("amend", "/body", "the body to hollow, by name: a shell that opens no face needs it", undefined);
-      const named = this.surfaceRefs("amend", "/faces", "face", changed("faces") ? this.shellFacesMeant(step, (merged["faces"] ?? []) as unknown[]) : [], comp);
-      const makers = named.ok ? [...new Set(named.value.makers)] : [];
-      if (makers.length > 1) return this.shellBodyError("amend", merged, makers, comp);
+    if (command === "solid.shell" && merged["faces"] === undefined && merged["body"] === undefined) {
+      return badParams("amend", "/body", "the body to hollow, by name: a shell that opens no face needs it", undefined);
     }
     if ((command === "surface.fillet" || command === "surface.chamfer") && (changed("a") || changed("b"))) {
       // A side whose body did not change stands as the step found it: at the head of the log a trim-both corner has
@@ -7892,7 +7890,7 @@ export class PilotCadOps implements CadOps {
   /** What is wrong with the body a shell hollows: none named without faces, one not in component `comp`, or faces
    *  (`makers`: the bodies they are on) of several bodies or of another than `body`. */
   private shellBodyError(id: string, p: Record<string, unknown>, makers: readonly string[], comp: string): ErrorBase | null {
-    const called = (maker: string) => [...this.state.bodies].find(([, b]) => b.maker === maker)?.[0] ?? maker;
+    const called = (maker: string) => nameOfMaker(this.state, maker) ?? maker;
     const on = [...new Set(makers)];
     if (on.length > 1) return badParams(id, "/faces", "faces of one body: shell one body at a time", `faces of ${on.map(called).join(" and ")}`);
     if (p["body"] === undefined) return on.length ? null : badParams(id, "/body", `the body to hollow, by name: a shell that opens no face needs it unless the component has one solid (${this.solidsOf(comp).join(", ") || "it has none"})`, undefined);
@@ -7917,11 +7915,7 @@ export class PilotCadOps implements CadOps {
   /** The faces an amend of a shell sends as they are looked up: one a rebind of this shell answers is the face that names,
    *  so that a kept face whose own step no longer has it is not refused. Other steps' lists stay as they are. */
   private shellFacesMeant(step: FoldedStep, faces: readonly unknown[]): readonly unknown[] {
-    if (step.command !== "solid.shell") return faces;
-    return faces.map((f) => {
-      const res = this.folded.resolutions.get(conflictKey(step.stepId, f as EntityRef));
-      return res && "rebind" in res ? res.rebind : f;
-    });
+    return (step.command === "solid.shell" && reboundRefs(step.stepId, faces as EntityRef[], this.folded.resolutions)) || faces;
   }
 
   /** An amend's faces and edges of a surface tool recorded by role, as the call records them. A face of a shell that a
@@ -11073,29 +11067,25 @@ function oneOf(id: string, params: object, key: string, values: readonly string[
 
 /** The regions an extrude recorded (for its index picks or its default) or the edges a fillet's index picks recorded,
  *  when they have the shape replay applies (a log written by hand may carry anything); with `resolutions`, a fillet's
- *  pick a rebind answers stands for the rebound edge. */
+ *  pick a rebind answers stands for the rebound edge. A shell records none: its faces, where a rebind answers one. */
 export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]): unknown[] | undefined {
+  if (s.command === "solid.shell") return resolutions && reboundRefs(s.stepId, surfaceRefList(s).map(({ ref }) => ref), resolutions);
   const regions = s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.sweep" || s.command === "solid.coil" || s.command === "surface.extrude" || REVOLVES.has(s.command) || SWEEPS.has(s.command);
   const picks = regions ? s.decided?.["profiles"] : EDGE_BLENDS.has(s.command) ? s.decided?.["edges"] : undefined;
   const refs = EDGE_BLENDS.has(s.command) ? parseFilletEdges(s.params["edges"]) : null;
   const recorded = Array.isArray(picks) && (regions ? picks.every(isCurvesPick) : picks.every(isEdgeRef) && picks.length === refs?.refs.length) ? picks : undefined;
   if (!refs || refs.all || !resolutions) return recorded;
-  let rebound = false;
-  const meant = refs.refs.map((r, i) => {
-    const res = resolutions.get(conflictKey(s.stepId, r));
-    if (res && "rebind" in res) return (rebound = true), res.rebind;
-    return recorded?.[i] ?? r;
-  });
-  return rebound ? meant : recorded;
+  return reboundRefs(s.stepId, refs.refs, resolutions, recorded as EntityRef[] | undefined) ?? recorded;
 }
 
-/** What a shell's faces mean, per face, where a rebind answers one of them: the face it names, else the face as picked. */
-function reboundFaces(s: FoldedStep, resolutions: Folded["resolutions"]): EntityRef[] | undefined {
+/** What the picks `refs` of step `stepId` mean where a rebind answers one of them: the reference it names, else what the
+ *  step `recorded` for the pick, else the pick. Undefined where none is answered. */
+function reboundRefs(stepId: string, refs: readonly EntityRef[], resolutions: Folded["resolutions"], recorded?: readonly EntityRef[]): EntityRef[] | undefined {
   let rebound = false;
-  const meant = surfaceRefList(s).map(({ ref }) => {
-    const res = resolutions.get(conflictKey(s.stepId, ref));
+  const meant = refs.map((r, i) => {
+    const res = resolutions.get(conflictKey(stepId, r));
     if (res && "rebind" in res) return (rebound = true), res.rebind;
-    return ref;
+    return recorded?.[i] ?? r;
   });
   return rebound ? meant : undefined;
 }

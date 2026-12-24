@@ -3,6 +3,7 @@
 // that a room OCCT left solid holds some. Worked out on triangles, in plain arithmetic: asking OCCT for as many distances
 // takes seconds. What it answers are suspects, which the caller confirms on the shapes themselves.
 
+import { add, cross, sub } from "../geom/vec3.js";
 import type { Vec3 } from "./types.js";
 
 /** A face's triangles, nine coordinates each, wound so that their normals point out of the solid. */
@@ -125,8 +126,7 @@ function* spreadOver(body: readonly FaceTriangles[], walls: readonly number[], t
     const f = body[k]!;
     for (let i = 0; i < f.length; i += 9) {
       const a: Vec3 = [f[i]!, f[i + 1]!, f[i + 2]!];
-      const ab: Vec3 = [f[i + 3]! - a[0], f[i + 4]! - a[1], f[i + 5]! - a[2]], ac: Vec3 = [f[i + 6]! - a[0], f[i + 7]! - a[1], f[i + 8]! - a[2]];
-      const n: Vec3 = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+      const ab = sub([f[i + 3]!, f[i + 4]!, f[i + 5]!], a), ac = sub([f[i + 6]!, f[i + 7]!, f[i + 8]!], a), n = cross(ab, ac);
       const twice = Math.hypot(...n);
       if (twice > 0) triangles.push({ a, ab, ac, normal: [n[0] / twice, n[1] / twice, n[2] / twice], area: twice / 2 });
     }
@@ -145,20 +145,17 @@ function* spreadOver(body: readonly FaceTriangles[], walls: readonly number[], t
   }
 }
 
-/** `at`, moved `by` along `normal`. */
-const moved = (at: Vec3, normal: Vec3, by: number): Vec3 => [at[0] + by * normal[0], at[1] + by * normal[1], at[2] + by * normal[2]];
-
 /**
- * Points deeper behind the walls than `t` that the shell still holds: `depth` (a little more than `t`) behind points spread
- * over the walls by area, to the `side` the walls grow (−1 into the body), nowhere nearer to a wall than `least`, and
- * inside the shell.
+ * Points deeper behind the walls than `t` that the shell still holds: `more` than `t` behind points spread over the walls by
+ * area, to the `side` the walls grow (−1 into the body), nowhere nearer to a wall than `t` and half of `more`, and inside the
+ * shell.
  */
-export function solidBehindWalls(body: readonly FaceTriangles[], walls: readonly number[], shell: readonly FaceTriangles[], side: 1 | -1, t: number, depth: number, least: number): Vec3[] {
+export function solidBehindWalls(body: readonly FaceTriangles[], walls: readonly number[], shell: readonly FaceTriangles[], side: 1 | -1, t: number, more: number): Vec3[] {
   const whole = new Faces(body), wallFaces = new Faces(walls.map((k) => body[k]!)), made = new Faces(shell);
   const out: Vec3[] = [];
   for (const { at, normal } of spreadOver(body, walls, t)) {
-    const q = moved(at, normal, side * depth);
-    if (!wallFaces.within(q, least) && made.holds(q) && whole.holds(q) === (side === -1)) out.push(q);
+    const q = add(at, normal, side * (t + more));
+    if (!wallFaces.within(q, t + more / 2) && made.holds(q) && whole.holds(q) === (side === -1)) out.push(q);
   }
   // Spread over the walls, not the first of them.
   const every = Math.ceil(out.length / MOST_SUSPECTS);
@@ -174,7 +171,7 @@ const MOST_CELLS = 10000, MOST_MEASURED = 200;
 export function hasRoom(body: readonly FaceTriangles[], walls: readonly number[], t: number, step: number, off: number, measured: (q: Vec3) => boolean): boolean {
   const whole = new Faces(body), wallFaces = new Faces(walls.map((k) => body[k]!));
   // A cavity's skin lies `t` behind the walls, and a flat one is all skin: look right behind it first.
-  const behind = [...spreadOver(body, walls, t)].map(({ at, normal }) => moved(at, normal, -t - step)).filter((q) => !wallFaces.within(q, t - off) && whole.holds(q));
+  const behind = [...spreadOver(body, walls, t)].map(({ at, normal }) => add(at, normal, -t - step)).filter((q) => !wallFaces.within(q, t - off) && whole.holds(q));
   const every = Math.ceil((2 * behind.length) / MOST_MEASURED);
   if (behind.some((q, k) => k % every === 0 && measured(q))) return true;
   // Then anywhere: the box in cells, the one that may reach deepest halved first, until none can reach `t`.
@@ -182,20 +179,20 @@ export function hasRoom(body: readonly FaceTriangles[], walls: readonly number[]
   for (const f of body) for (let i = 0; i < f.length; i++) (low[i % 3] = Math.min(low[i % 3]!, f[i]!)), (high[i % 3] = Math.max(high[i % 3]!, f[i]!));
   type Cell = { at: Vec3; half: Vec3; depth: number; inside: boolean; reach: number };
   const cells = new Heap<Cell>((c) => c.reach);
-  const add = (at: Vec3, half: Vec3) => {
+  const search = (at: Vec3, half: Vec3) => {
     const r = Math.hypot(...half), inside = whole.holds(at);
     if (!inside && !whole.within(at, r)) return;
     const depth = wallFaces.distance(at);
     if (depth + r >= t - off) cells.push({ at, half, depth, inside, reach: depth + r });
   };
-  add([0, 1, 2].map((i) => (low[i]! + high[i]!) / 2) as unknown as Vec3, [0, 1, 2].map((i) => (high[i]! - low[i]!) / 2) as unknown as Vec3);
+  search([0, 1, 2].map((i) => (low[i]! + high[i]!) / 2) as unknown as Vec3, [0, 1, 2].map((i) => (high[i]! - low[i]!) / 2) as unknown as Vec3);
   for (let seen = 0, asked = 0; seen < MOST_CELLS; seen++) {
     const cell = cells.pop();
     if (!cell) return false;
     if (cell.inside && cell.depth >= t - off && asked++ < MOST_MEASURED / 2 && measured(cell.at)) return true;
     const axis = cell.half.indexOf(Math.max(...cell.half));
     const half = cell.half.map((x, i) => (i === axis ? x / 2 : x)) as unknown as Vec3;
-    for (const s of [-1, 1]) add(cell.at.map((x, i) => (i === axis ? x + s * half[i]! : x)) as unknown as Vec3, half);
+    for (const s of [-1, 1]) search(cell.at.map((x, i) => (i === axis ? x + s * half[i]! : x)) as unknown as Vec3, half);
   }
   return false;
 }

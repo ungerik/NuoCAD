@@ -30,6 +30,9 @@ function boxed() {
   return { ops, base: box(ops).extrude.feature! };
 }
 
+/** The plane parallel to XY at height `z`. */
+const level = (z: number) => ({ origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }) satisfies Parameters<PilotCadOps["sketch"]["create"]>[0]["plane"];
+
 /** An extrude of what `draw` sketches on XY; its step. */
 function extruded(ops: PilotCadOps, draw: () => ReturnType<PilotCadOps["sketch"]["finish"]>, params: Partial<Parameters<PilotCadOps["solid"]["extrude"]>[0]>): string {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
@@ -361,7 +364,7 @@ describe("solid.shell refusals", () => {
     no(shell(ops, { thickness: 5, direction: "inside" }), /as thick as the radius of .*, whose far side shrinks/);
     const ribbed = newOps();
     box(ribbed, { p1: [40, 30], distance: 10 });
-    must(ribbed.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ribbed, "on the plate")));
+    must(ribbed.sketch.create({ plane: level(10) }, meta(ribbed, "on the plate")));
     must(ribbed.sketch.rectangleTwoPoint({ p0: [10, 13.5], p1: [30, 16.5] }, meta(ribbed, "a rib")));
     must(ribbed.sketch.finish({}, meta(ribbed, "done")));
     const rib = must(ribbed.solid.extrude({ distance: 6, operation: "join", targets: ["Box"] }, meta(ribbed, "raise it"))).feature!;
@@ -398,7 +401,7 @@ describe("solid.shell refusals", () => {
 
   it("refuses walls that would only touch in a plate with a boss and holes, and the kernel goes on working", () => {
     const ops = newOps(), base = box(ops, { p0: [0, 0], p1: [120, 80], distance: 10 }).extrude.feature!;
-    must(ops.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "on the plate")));
+    must(ops.sketch.create({ plane: level(10) }, meta(ops, "on the plate")));
     must(circle(ops, [40, 40], 15)());
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.solid.extrude({ distance: 2, operation: "join", targets: ["Box"] }, meta(ops, "a boss")));
@@ -534,7 +537,7 @@ describe("solid.shell where OCCT answers a wrong solid, or two", () => {
   it("never leaves out the room in a rib", () => {
     const ops = newOps();
     box(ops, { p0: [0, 0], p1: [40, 30], distance: 10 });
-    must(ops.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "on the plate")));
+    must(ops.sketch.create({ plane: level(10) }, meta(ops, "on the plate")));
     must(ops.sketch.rectangleTwoPoint({ p0: [16.25, 3], p1: [23.75, 27] }, meta(ops, "a rib")));
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.solid.extrude({ distance: 6, operation: "join", targets: ["Box"] }, meta(ops, "raise it")));
@@ -556,7 +559,7 @@ describe("solid.shell where OCCT answers a wrong solid, or two", () => {
     for (const [top, t, v] of [[60.7, 2, 18216], [61.4, 2, 18268], [59.3, 2, 18121], [59.3, 1, 8737]] as const) {
       const ops = newOps();
       const sections = [[60, 0], [top, 20]].map(([w, z]) => {
-        const sketch = must(ops.sketch.create({ plane: { origin: [0, 0, z!], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a section"))).feature!;
+        const sketch = must(ops.sketch.create({ plane: level(z!) }, meta(ops, "a section"))).feature!;
         must(ops.sketch.rectangleTwoPoint({ p0: [-w! / 2, -w! / 2], p1: [w! / 2, w! / 2] }, meta(ops, "a square")));
         must(ops.sketch.finish({}, meta(ops, "done")));
         return { sketch };
@@ -651,7 +654,7 @@ describe("a shell's rims as references", () => {
     const ops = newOps();
     const base = box(ops, { p0: [-30, -20], p1: [30, 20], distance: 20 }).extrude.feature!;
     const s = must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 2 })).feature!;
-    must(ops.sketch.create({ plane: { origin: [0, 0, 2], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "on the floor")));
+    must(ops.sketch.create({ plane: level(2) }, meta(ops, "on the floor")));
     must(ops.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(ops, "a post")));
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.solid.extrude({ distance: 18, operation: "join", targets: ["Box"] }, meta(ops, "up to the rim")));
@@ -662,7 +665,7 @@ describe("a shell's rims as references", () => {
   it("opens the face named, not a post's end that stands in its middle level with it", () => {
     const ops = newOps(), base = box(ops, { p0: [-30, -20], p1: [30, 20] }).extrude.feature!;
     must(ops.execute("solid.hole", { position: [0, 0, 20], diameter: 24, depth: 12, tip_angle: 180 }, meta(ops, "a pocket")));
-    must(ops.sketch.create({ plane: { origin: [0, 0, 8], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "on its floor")));
+    must(ops.sketch.create({ plane: level(8) }, meta(ops, "on its floor")));
     must(circle(ops, [0, 0], 5)());
     must(ops.sketch.finish({}, meta(ops, "done")));
     const post = must(ops.solid.extrude({ distance: 12, operation: "join", targets: ["Box"] }, meta(ops, "a post"))).feature!;
@@ -721,7 +724,7 @@ describe("a shell's rims as references", () => {
     const ops = newOps();
     box(ops, { p0: [-40, -20], p1: [40, 20], distance: 10 });
     const on = (draw: () => void, params: object) => {
-      must(ops.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "on the plate")));
+      must(ops.sketch.create({ plane: level(10) }, meta(ops, "on the plate")));
       draw();
       must(ops.sketch.finish({}, meta(ops, "done")));
       return must(ops.solid.extrude({ distance: 10, targets: ["Box"], ...params } as never, meta(ops, "it"))).feature!;
@@ -739,7 +742,7 @@ describe("a shell's rims as references", () => {
     const ops = newOps();
     box(ops, { p0: [-40, -20], p1: [40, 20], distance: 10 });
     const on = (z: number, draw: () => void, params: object) => {
-      const sketch = must(ops.sketch.create({ plane: { origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "on the plate"))).feature!;
+      const sketch = must(ops.sketch.create({ plane: level(z) }, meta(ops, "on the plate"))).feature!;
       draw();
       must(ops.sketch.finish({}, meta(ops, "done")));
       return { sketch, made: must(ops.solid.extrude({ distance: 10, targets: ["Box"], ...params } as never, meta(ops, "it"))).feature! };
@@ -747,7 +750,7 @@ describe("a shell's rims as references", () => {
     const { made } = on(10, () => { must(circle(ops, [-20, 0], 8)()); must(circle(ops, [20, 0], 8)()); }, { operation: "join" });
     const away = on(40, () => must(circle(ops, [-20, 0], 12)()), { operation: "cut" });
     const s = must(shell(ops, { faces: [{ step: made, role: roles(ops, made).find((r) => r.endsWith(`${made}:top`))! }], thickness: 2 })).feature!;
-    must(ops.amend(away.sketch, { plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "the cut comes down on it")));
+    must(ops.amend(away.sketch, { plane: level(10) }, meta(ops, "the cut comes down on it")));
     expect(stepOf(ops, s)).toMatchObject({ status: "failed" });
     expect(stepOf(ops, s).error).toMatch(/is no longer on Box, which has another face level with it/);
   });
@@ -786,7 +789,7 @@ describe("a shell's rims as references", () => {
       must(ops.sketch.finish({}, meta(ops, "done")));
       must(ops.surface.extrude({ distance: 10, name: "Tube" }, meta(ops, "a tube")));
       const caps = [["bottom", 0], ["top", 10]].map(([name, z]) => {
-        must(ops.sketch.create({ plane: { origin: [0, 0, z as number], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a cap")));
+        must(ops.sketch.create({ plane: level(z as number) }, meta(ops, "a cap")));
         must(circle(ops, [0, 0], 10)());
         must(ops.sketch.finish({}, meta(ops, "done")));
         return [name, must(ops.surface.patch({ profiles: [0], name: String(name) }, meta(ops, "a cap"))).feature!] as const;

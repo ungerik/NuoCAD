@@ -30,8 +30,8 @@ export const SHELL_REFUSED_KEYS: Readonly<Record<string, string>> = {
 
 const DIRECTIONS: readonly unknown[] = ["inside", "outside", "both"];
 
-/** What is wrong with a shell's params, as [pointer, expected, got], or the kernel's options and the faces to open (its
- *  expressions already numbers). */
+/** The kernel's options and the faces to open that a shell's params give (its expressions already numbers), or which param is
+ *  wrong and what it should be. */
 export function shellOptions(p: Readonly<Record<string, unknown>>): { ok: true; options: ShellOptions; faces: EntityRef[] } | { ok: false; pointer: string; expected: string; value: unknown } {
   const bad = (key: string, expected: string) => ({ ok: false as const, pointer: `/${key}`, expected, value: p[key] });
   const { faces, body, thickness, direction, tangent_chain: chain } = p;

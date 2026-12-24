@@ -3,7 +3,7 @@
 
 import { MIN_LENGTH_MM } from "../../kernel/types.js";
 import type { BodyView, OpCall, PickRef, Snapshot, StepParams } from "../../runtime/protocol";
-import type { Dialog, EdgePick, Sel } from "../store";
+import { picksEdge, type Dialog, type EdgePick, type Sel } from "../store";
 import { parseLength, valueOrExpr } from "../sketch/snap";
 import { fieldText, OR_EXPR } from "./calls";
 
@@ -75,8 +75,8 @@ export function shelledBody(d: ShellDialogState, snap: Pick<Snapshot, "steps"> |
  *  the body's `maker` before the role after a hole or a boolean. */
 export function picksFace(pick: EdgePick, body: string, ref: PickRef["ref"], maker?: string): boolean {
   if (!ref) return false;
+  if (picksEdge(pick, ref)) return true;
   const r = pick.match ?? pick.ref;
-  if (r.step === ref.step && (r.role ?? r.index) === (ref.role ?? ref.index)) return true;
   return pick.body === body && r.role !== undefined && ref.role !== undefined && plainRole(r.role, maker) === plainRole(ref.role, maker);
 }
 
