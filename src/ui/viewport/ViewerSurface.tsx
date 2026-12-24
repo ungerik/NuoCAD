@@ -2,6 +2,7 @@ import { Box, Focus, ScanEye, Hand, House, Orbit, Settings2, ZoomIn } from "luci
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { encodePng } from "../../project/png.js";
 import { renderScene } from "../../view/render.js";
+import { labelledSketches } from "../../view/labels.js";
 import { sceneBounds, type ViewScene } from "../../view/scene.js";
 import { DEFAULT_NAVIGATION } from "./navigationDefaults.js";
 import { CameraController, DEFAULT_CAMERA, fit, HOME, pan, zoomAt, type OrbitCamera } from "./camera.js";
@@ -16,9 +17,12 @@ interface SurfaceProps extends Omit<DesignViewerProps, "snapshot" | "hiddenBodie
   readonly scene: ViewScene;
 }
 
+const pixels = (size: number) => Number.isFinite(size) ? Math.max(1, Math.floor(size)) : 1;
+
 export const ViewerSurface = forwardRef<DesignViewerHandle, SurfaceProps>(function ViewerSurface(
-  { width = 640, height = 400, className, scene, initialCamera, initialSettings, navigation: overrides }, ref,
+  { width: w = 640, height: h = 400, className, scene, initialCamera, initialSettings, navigation: overrides }, ref,
 ) {
+  const width = pixels(w), height = pixels(h);
   const [settings, setSettings] = useState<ViewerSettings>(() => ({
     ...DEFAULT_VIEW_SETTINGS,
     showOrigin: false,
@@ -27,7 +31,7 @@ export const ViewerSurface = forwardRef<DesignViewerHandle, SurfaceProps>(functi
     perspectiveFov: acceptedFov(initialSettings?.perspectiveFov ?? initialCamera?.fov),
   }));
   const activeSketch = scene.snapshot?.sketches.find((sk) => sk.stepId === scene.snapshot?.state.activeSketch);
-  const bounds = useMemo(() => sceneBounds(scene), [scene]);
+  const bounds = useMemo(() => sceneBounds(scene, undefined, labelledSketches(scene)), [scene]);
   const [controller] = useState(() => {
     const c = new CameraController();
     const start = drawnCamera(initialCamera ?? DEFAULT_CAMERA, settings, false, 0.01);
@@ -100,6 +104,8 @@ export const ViewerSurface = forwardRef<DesignViewerHandle, SurfaceProps>(functi
 
   useImperativeHandle(ref, () => ({
     async capturePng(w = width, h = height) {
+      w = pixels(w);
+      h = pixels(h);
       return encodePng(picture(w, h, false).data, w, h);
     },
     getCamera: () => controller.get(),

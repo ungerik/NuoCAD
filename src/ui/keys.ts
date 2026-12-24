@@ -10,6 +10,7 @@ import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./action
 import { COMMANDS, IMPLEMENTED } from "./commands";
 import { SHOW_UNPORTED } from "./unported";
 import { openPreferences } from "./dialogs/prefsPages";
+import { inViewer } from "./inViewer";
 import { anyModalOpen } from "./modals";
 import { useExporting } from "./exporting";
 import { prefs } from "./prefs";
@@ -82,12 +83,6 @@ function startHold(key: string, shift: boolean, now: number): void {
     raf(frame);
   };
   raf(frame);
-}
-
-// A read-only viewer may be mounted beside the editor. Its keys must never reach editor commands,
-// including file shortcuts which run in the capture phase before React sees them.
-function inViewer(e: KeyboardEvent): boolean {
-  return Boolean((e.target as Element | null)?.closest?.("[data-nuocad-viewer]"));
 }
 
 export function installKeys(): () => void {

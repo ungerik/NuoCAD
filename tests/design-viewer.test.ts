@@ -39,6 +39,74 @@ function mount(props: DesignViewerProps) {
 }
 
 describe("nuocad/viewer", () => {
+  it("keeps a plate visible when zoom brings its near corners behind the perspective eye", async () => {
+    const runtime = new CadRuntime(kernel, solver);
+    box(runtime.ops, { p1: [400, 100], distance: 10 });
+    const reply = runtime.handle({ kind: "snapshot" });
+    if (reply.kind !== "snapshot") throw new Error(reply.kind);
+    const { ref } = mount({
+      snapshot: reply.snapshot, initialSettings: { showGrid: false, visualStyle: 1 },
+      initialCamera: { ...DEFAULT_CAMERA, perspective: true, distance: 85, target: [200, 50, 5] },
+    });
+    const { rgba, width, height } = decodePng((await ref.current!.capturePng())!);
+    const blank = mount({ snapshot: reply.snapshot, hiddenBodies: new Set(["Box"]), initialSettings: { showGrid: false } });
+    const background = decodePng((await blank.ref.current!.capturePng())!).rgba;
+    const pixels = new Uint32Array(rgba.buffer, rgba.byteOffset, width * height);
+    const bg = new Uint32Array(background.buffer, background.byteOffset, 1)[0];
+    expect(pixels.filter((p) => p !== bg).length).toBeGreaterThan(width * height / 2);
+  });
+
+  it.each(["circle", "wire"])("fits and draws a standalone %s", async (shape) => {
+    const runtime = new CadRuntime(kernel, solver);
+    const ops = runtime.ops;
+    if (shape === "circle") {
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+      must(ops.sketch.circleCenter({ center: [15, 20], radius: 25 }, meta(ops, "a circle")));
+    } else {
+      must(ops.sketch.create3d({ name: "Rail" }, meta(ops, "a 3D sketch")));
+      must(ops.sketch.line3d({ points: [[0, 0, 0], [30, 40, 20]] }, meta(ops, "a rail")));
+    }
+    const reply = runtime.handle({ kind: "snapshot" });
+    if (reply.kind !== "snapshot") throw new Error(reply.kind);
+    const { ref } = mount({ snapshot: reply.snapshot, initialSettings: { showGrid: false } });
+    const { rgba } = decodePng((await ref.current!.capturePng())!);
+    expect(new Set(new Uint32Array(rgba.buffer)).size).toBeGreaterThan(1);
+    expect(ref.current!.getCamera().distance).toBeGreaterThan(25);
+  });
+
+  it("uses whole, positive canvas and capture dimensions while the host measures", async () => {
+    const { host, ref } = mount({ snapshot: design(), width: 0, height: 55.8 });
+    const canvas = host.querySelector("canvas")!;
+    expect([canvas.width, canvas.height]).toEqual([1, 55]);
+    expect(decodePng((await ref.current!.capturePng())!)).toMatchObject({ width: 1, height: 55 });
+    expect(decodePng((await ref.current!.capturePng(72.5, 0))!)).toMatchObject({ width: 72, height: 1 });
+  });
+
+  it("does not start editor voice notes or intercept a middle drag in the viewer", async () => {
+    const { installVoice, useVoice } = await import("../src/ui/voice.js");
+    const { host, ref } = mount({ snapshot: design() });
+    const { settings } = useVoice.getState();
+    useVoice.setState({ settings: { ...settings, mouse: { button: 1, mode: "hold" } } });
+    const uninstall = installVoice();
+    try {
+      const canvas = host.querySelector("canvas")!;
+      const press = new KeyboardEvent("keydown", { code: "KeyV", key: "v", bubbles: true, cancelable: true });
+      canvas.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(false);
+      const before = ref.current!.getCamera();
+      act(() => {
+        canvas.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, button: 1, clientX: 10, bubbles: true }));
+        canvas.dispatchEvent(new MouseEvent("mousedown", { button: 1, bubbles: true }));
+        canvas.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, clientX: 40, bubbles: true }));
+      });
+      expect(ref.current!.getCamera().target).not.toEqual(before.target);
+      expect(useVoice.getState().recording).toBeNull();
+    } finally {
+      uninstall();
+      useVoice.setState({ settings });
+    }
+  });
+
   it("fits each snapshot and keeps navigation, display changes and wheel history local", () => {
     const snapshot = design();
     const before = structuredClone(snapshot);

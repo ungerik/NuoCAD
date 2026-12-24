@@ -3,6 +3,9 @@
 // the same code. The app's store has this shape, so the tab passes its state as it is.
 
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
+import { toWorld } from "../geom/frame.js";
+import type { SketchView } from "../ops/cadops.js";
+import { curvePolyline } from "../sketch/geom.js";
 import type { Snapshot } from "../runtime/protocol.js";
 
 export interface ViewScene {
@@ -27,8 +30,9 @@ export function sceneOfSnapshot(snapshot: Snapshot, hiddenBodies: ReadonlySet<st
 
 /** The box of what is drawn: the shown bodies (or only those of `only`), and the points of every sketch
  *  unless `only` is given; null for an empty design. The viewport frames and clips with it. Construction planes are not in
- *  it, as upstream's view_bounds: the camera sizes them. */
-export function sceneBounds(s: ViewScene, only?: ReadonlySet<string>): Bounds | null {
+ *  it, as upstream's view_bounds: the camera sizes them. Pass the visible sketches for a full fit including
+ *  curve extents. Per-frame clipping uses the cheaper point bounds. */
+export function sceneBounds(s: ViewScene, only?: ReadonlySet<string>, visibleSketches?: readonly SketchView[]): Bounds | null {
   const snap = s.snapshot;
   if (!snap) return null;
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
@@ -40,10 +44,10 @@ export function sceneBounds(s: ViewScene, only?: ReadonlySet<string>): Bounds | 
     add(b.measures.bbox.min);
     add(b.measures.bbox.max);
   }
-  for (const k of only ? [] : snap.sketches) {
+  for (const k of only ? [] : visibleSketches ?? snap.sketches) {
     for (const w of k.wires ?? []) for (const p of w.pts) add(p);
-    const f = k.frame;
-    for (const p of k.points) add([f.origin[0] + p.pos[0] * f.xDir[0] + p.pos[1] * f.yDir[0], f.origin[1] + p.pos[0] * f.xDir[1] + p.pos[1] * f.yDir[1], f.origin[2] + p.pos[0] * f.xDir[2] + p.pos[1] * f.yDir[2]]);
+    for (const p of k.points) add(toWorld(k.frame, p.pos));
+    if (visibleSketches) for (const cv of k.curves) for (const p of curvePolyline(k, cv)) add(toWorld(k.frame, p));
   }
   return min[0]! <= max[0]! ? { min: min as unknown as Vec3, max: max as unknown as Vec3 } : null;
 }
