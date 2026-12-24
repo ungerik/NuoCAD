@@ -7095,7 +7095,7 @@ export class PilotCadOps implements CadOps {
     return bare;
   }
 
-  /** The log folded, with which face each requirement picked (PickedFace) where it was saved without that, by 0.4.0 or
+  /** The log folded, with which face each requirement picked (PickedFace) where it was saved without that, by 0.9.0 or
    *  before: read from the design as it stood when the face was sent, since any edit after it can have numbered the faces
    *  anew. The log itself is left as it is. */
   private foldOf(log: DocumentLog): Folded {

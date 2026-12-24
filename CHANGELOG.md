@@ -70,7 +70,7 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   file in the design is updated. Where an edit changes that, as when another cut splits the face or a hole moves from the
   strip picked to its fellow, it is a conflict that asks for the face again. So is a turn of more than 25° before the
   cut where nothing but the way the faces lie tells them apart, as with the halves of a ball with a groove round its
-  middle. For a requirement saved by 0.4.0 or before, the face is found in the design as it stood when it was picked.
+  middle. For a requirement saved by 0.9.0 or before, the face is found in the design as it stood when it was picked.
 - **Fixed, a cut or a join could leave a wrong solid without a word:** once in about 1,600 cuts and joins of a
   cylinder by halves and quarters the kernel put material back, left the body whole or took all of it. Such a result is now
   refused with the reason and a way round it. A design saved with one shows the step as failed.
