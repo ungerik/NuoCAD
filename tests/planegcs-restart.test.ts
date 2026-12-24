@@ -6,7 +6,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { GcsWrapper, init_planegcs_module, SolveStatus } from "@salusoft89/planegcs";
 import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
-import { addConstraint, addLineAt, addPoint, emptySketch, lineEnds, type SketchModel } from "../src/sketch/model.js";
+import { addConstraint, addLineAt, emptySketch, lineEnds, type SketchModel } from "../src/sketch/model.js";
 import { applyPattern } from "../src/ops/sketchpattern.js";
 
 vi.mock("@salusoft89/planegcs", async (importOriginal) => {
@@ -71,13 +71,15 @@ describe("PlanegcsSolver restart", () => {
   });
 });
 
-/** A 10 mm line from the origin dimensioned to 15 mm, and `free` loose points: no pattern, no symmetry, so a solve that
- *  DogLeg gives up on goes to the two-algorithm fallback (planegcs.ts fallBack) while it has few enough points. */
-function stretchedLine(free = 0): SketchModel {
+/** A 10 mm line from the origin dimensioned to 15 mm, and a chain of `more` lines from its end: no pattern, no symmetry,
+ *  so a solve that DogLeg gives up on goes to the two-algorithm fallback (planegcs.ts fallBack) while it has few enough
+ *  points. One connected group, so the first solve is the sketch's (PlanegcsSolver.standing solves separate ones first). */
+function stretchedLine(more = 0): SketchModel {
   const m = emptySketch();
-  addLineAt(m, { pos: [0, 0], ref: "origin" }, { pos: [10, 0] });
+  const first = addLineAt(m, { pos: [0, 0], ref: "origin" }, { pos: [10, 0] });
   addConstraint(m, { kind: "length", curve: "l1", value: 15 });
-  for (let i = 0; i < free; i++) addPoint(m, [i, 50]);
+  let { end } = first;
+  for (let i = 0; i < more; i++) ({ end } = addLineAt(m, { pos: [0, 0], ref: end }, { pos: [i, 50] }));
   return m;
 }
 const lengthOf = (m: SketchModel) => {
@@ -125,10 +127,10 @@ describe("the two-algorithm fallback of a sketch without patterns", () => {
   // counts the solve's points; why_new=no test reaches the cap; seam=GcsWrapper.solve spy (DogLeg made to give up);
   // no_claim=the exact cap (10 and 200 points sit well either side of 150) or a real out-of-memory abort.
   it("does not try the fallback on a sketch with many points", () => {
-    for (const [free, want] of [[10, "ok"], [200, "failed"]] as const) {
-      const m = stretchedLine(free);
+    for (const [more, want] of [[10, "ok"], [200, "failed"]] as const) {
+      const m = stretchedLine(more);
       vi.spyOn(GcsWrapper.prototype, "solve").mockImplementationOnce(() => SolveStatus.Failed);
-      expect(solver.solve(m).status, `${free} loose points`).toBe(want);
+      expect(solver.solve(m).status, `${more} more points`).toBe(want);
       vi.restoreAllMocks();
     }
   });

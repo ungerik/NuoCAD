@@ -2,8 +2,9 @@
 // theme.ts). Objects are built imperatively and handed to react-three-fiber as primitives.
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import type { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import type { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import type { DisplayTessellation, Frame } from "../../kernel/types";
 import type { SketchView } from "../../ops/cadops";
@@ -12,7 +13,7 @@ import { useStore, type Sel } from "../store";
 import { FIXED, THEMES, type Tokens } from "../theme";
 import { useCadTokens } from "../theme/hooks";
 import { back, camera, dot as dotV, eye, fovOf, gridStep, halfHeight, originSize } from "./camera";
-import { cssColor, disposeLine, disposeMaterial, lineMaterial, lineSegments, segmentsWith } from "./lines";
+import { cssColor, disposeLine, disposeMaterial, lineMaterial, lineSegments, segmentsWith, type LineStyle } from "./lines";
 import { candidatesOf, silhouetteSegments } from "./silhouette";
 import { styleDraws, type VisualStyle } from "./viewSettings";
 import type { BodyTint } from "./previewLook";
@@ -153,7 +154,7 @@ export function Origin({ xray, hover }: { xray: boolean; hover: Sel | null }) {
       const [a, b, c, d] = planeCorners(name, 1);
       const geo = new THREE.BufferGeometry().setFromPoints([a!, b!, c!, a!, c!, d!]);
       const { color, alpha } = cssColor(FIXED.origin_plane);
-      const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, side: THREE.DoubleSide, depthWrite: false }));
+      const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false }));
       const e = cssColor(FIXED.origin_plane_edge);
       const edge = lineSegments([a!, b!, b!, c!, c!, d!, d!, a!].flatMap((p) => [p.x, p.y, p.z]), { color: `#${e.color.getHexString()}`, width: 1.2, opacity: e.alpha });
       g.add(fill, edge);
@@ -234,12 +235,18 @@ export function edgePositions(mesh: DisplayTessellation, only?: number): Float32
   return e ? mesh.lines.slice(3 * e.start, 3 * (e.start + e.count)) : new Float32Array();
 }
 
-function faceGeometry(mesh: DisplayTessellation, k: number): THREE.BufferGeometry {
+/** One face's triangles, with the stretch of the body's vertices they use: the whole body's would be sent to the graphics
+ *  card again for every face the pointer crosses. */
+export function faceGeometry(mesh: Pick<DisplayTessellation, "positions" | "normals" | "indices" | "faces">, k: number): THREE.BufferGeometry {
   const f = mesh.faces[k];
+  const own = f ? mesh.indices.slice(f.start, f.start + f.count) : new Uint32Array();
+  let lo = own.length ? Infinity : 0, hi = -1;
+  for (const i of own) (lo = Math.min(lo, i)), (hi = Math.max(hi, i));
+  for (let i = 0; i < own.length; i++) own[i]! -= lo;
   const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
-  g.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
-  g.setIndex(new THREE.BufferAttribute(f ? mesh.indices.slice(f.start, f.start + f.count) : new Uint32Array(), 1));
+  g.setAttribute("position", new THREE.BufferAttribute(mesh.positions.subarray(3 * lo, 3 * (hi + 1)), 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(mesh.normals.subarray(3 * lo, 3 * (hi + 1)), 3));
+  g.setIndex(new THREE.BufferAttribute(own, 1));
   return g;
 }
 
@@ -253,8 +260,11 @@ export type { BodyTint } from "./previewLook";
  * edges). That `text` is the appearance's baseline ink (THEMES), not the theme's: a palette changes the interface's text,
  * never the model's edges (decision 2 of docs/plans/2026-12-21-t3-ui-stack-and-themes.md; a theme's `cad` section has no
  * key for it).
+ *
+ * Drawn again only when its own props change, so a hover costs the bodies it leaves and enters, not every body: the
+ * viewport gives each the `hover` on it and nothing of another's, and `selection` as one list until it changes.
  */
-export function Body({ view, mesh, tint, added, hover, selection, style = 0 }: { view: BodyView; mesh: DisplayTessellation; tint: BodyTint; added?: readonly number[] | undefined; hover: Sel | null; selection: readonly Sel[]; style?: VisualStyle }) {
+export const Body = memo(function Body({ view, mesh, tint, added, hover, selection, style = 0 }: { view: BodyView; mesh: DisplayTessellation; tint: BodyTint; added?: readonly number[] | undefined; hover: Sel | null; selection: readonly Sel[]; style?: VisualStyle }) {
   const t = useTokens();
   const ink = THEMES[useStore((s) => s.theme)].text;
   const draws = styleDraws(style);
@@ -321,7 +331,7 @@ export function Body({ view, mesh, tint, added, hover, selection, style = 0 }: {
       {edgeHover >= 0 && !edgeSel.includes(edgeHover) && <EdgeHighlight mesh={mesh} index={edgeHover} kind="hover" />}
     </group>
   );
-}
+});
 
 /** A committed body's face hovered while a preview stands in for that body (hover.ts): lit as Body lights a hovered face,
  *  in the colour of the body drawn there, over the preview. */
@@ -486,62 +496,74 @@ export interface SketchLit {
  * dashed in `construction`; while edited, what a conflicting constraint holds in `error` (sketch_conflict, #7244); the profile fill (with holes) lifted 0.01 along the normal. Points, glyphs and dimensions
  * are drawn over the canvas (SketchOverlay).
  */
-export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: boolean; lit?: SketchLit }) {
+export const Sketch = memo(function Sketch({ sketch, active, lit }: { sketch: SketchView; active: boolean; lit?: SketchLit }) {
   const t = useTokens();
-  const hiddenProjected = useStore((s) => s.hiddenProjected);
-  const built = useMemo(() => {
+  const hiddenProjected = useStore((s) => s.hiddenProjected.has(sketch.stepId));
+  // What the sketch alone decides: each curve's segments in space, and the look it has while nothing lights it.
+  const curves = useMemo(() => {
     const determined = new Set(sketch.determined?.curves ?? []);
-    const style = new Map<string, number[]>();
-    const add = (key: string, poly: readonly (readonly [number, number])[]) => {
-      const segs = style.get(key) ?? [];
-      for (let i = 1; i < poly.length; i++) {
-        const a = toWorld(sketch.frame, poly[i - 1]!), b = toWorld(sketch.frame, poly[i]!);
-        segs.push(a.x, a.y, a.z, b.x, b.y, b.z);
-      }
-      style.set(key, segs);
-    };
-    const hideLinked = hiddenProjected.has(sketch.stepId);
+    const out: { readonly id: string; readonly look: SketchLook; readonly segments: readonly number[] }[] = [];
     // While the constraints conflict, what a failing constraint holds is drawn in the conflict colour (#7244).
     const conflict = active ? conflictHeld(sketch).curves : new Set<string>();
     for (const c of sketch.curves) {
-      if (hideLinked && c.link !== undefined) continue;
-      const poly = curvePolyline(sketch, c);
+      if (hiddenProjected && c.link !== undefined) continue;
       const failing = conflict.has(c.id) ? (c.construction ? "conflictConstruction" : "conflict") : null;
       // Linked reference geometry in sketch_projected (view.rs), dashed when it is construction.
       const projected = c.link !== undefined ? (c.construction ? "projected_construction" : "projected") : null;
-      const key = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : failing ?? projected ?? (c.construction ? "construction" : !active || determined.has(c.id) || sketch.report.dof === 0 ? "fixed" : "free");
-      add(key, poly);
+      const look = failing ?? projected ?? (c.construction ? "construction" : !active || determined.has(c.id) || sketch.report.dof === 0 ? "fixed" : "free");
+      out.push({ id: c.id, look, segments: segmentPairs(curvePolyline(sketch, c).map((p) => toWorld(sketch.frame, p).toArray())) });
     }
     // 3D curves (wires.ts): world points already, drawn as the sketch's own lines (view.rs sketch_lines at b01cd951),
     // in `sketch` while it is edited and `sketch_fixed` once finished; a 3D point has no line.
-    for (const w of sketch.wires ?? []) {
-      const key = lit?.hover === w.id ? "hover" : lit?.selected.has(w.id) ? "selected" : active ? "free" : "fixed";
-      const segs = style.get(key) ?? [];
-      for (let i = 1; i < w.pts.length; i++) segs.push(...w.pts[i - 1]!, ...w.pts[i]!);
-      style.set(key, segs);
-    }
-    const minor = gridStep(halfHeight(camera.get())).minor;
-    const lines: LineSegments2[] = [];
-    const styles: Record<string, { color: string; width: number; dashed?: { dash: number; gap: number } }> = {
+    for (const w of sketch.wires ?? []) out.push({ id: w.id, look: active ? "free" : "fixed", segments: segmentPairs(w.pts) });
+    return out;
+  }, [sketch, active, hiddenProjected]);
+  // One material per look, kept while the curves in it change: a new one costs three.js a search for its shader.
+  const materials = useMemo(() => {
+    const styles: Record<SketchLook, LineStyle> = {
       free: { color: t.sketch, width: 2 },
       fixed: { color: t.sketch_fixed, width: 2 },
-      construction: { color: t.sketch_construction, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
+      construction: { color: t.sketch_construction, width: 1.2, dashed: { dash: 1, gap: 1 } },
       projected: { color: t.sketch_projected, width: 2 },
-      projected_construction: { color: t.sketch_projected, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
+      projected_construction: { color: t.sketch_projected, width: 1.2, dashed: { dash: 1, gap: 1 } },
       conflict: { color: t.error, width: 2 },
-      conflictConstruction: { color: t.error, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
+      conflictConstruction: { color: t.error, width: 1.2, dashed: { dash: 1, gap: 1 } },
       hover: { color: FIXED.hover_profile_edge, width: 3 },
       selected: { color: FIXED.sel_edge, width: 3.5 },
     };
-    for (const [key, segs] of style) {
-      const l = lineSegments(segs, { ...styles[key]!, depthTest: !active });
-      l.renderOrder = active ? 8 : 0;
-      lines.push(l);
+    const made = new Map<SketchLook, LineMaterial>();
+    return {
+      made,
+      of(look: SketchLook): LineMaterial {
+        let m = made.get(look);
+        if (!m) made.set(look, (m = lineMaterial({ ...styles[look], depthTest: !active })));
+        return m;
+      },
+    };
+  }, [t, active]);
+  useEffect(() => () => materials.made.forEach(disposeMaterial), [materials]);
+  const lines = useMemo(() => {
+    const looks = new Map<SketchLook, number[][]>();
+    for (const c of curves) {
+      const look = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : c.look;
+      const of = looks.get(look);
+      if (of) of.push(c.segments as number[]);
+      else looks.set(look, [c.segments as number[]]);
     }
-    // Profile fill, lifted 0.01 along the normal (viewport.rs:797-807); hovered and picked profiles lit.
+    const minor = gridStep(halfHeight(camera.get())).minor;
+    return [...looks].map(([look, segments]) => {
+      const m = materials.of(look);
+      if (m.dashed) (m.dashSize = 0.3 * minor), (m.gapSize = 0.2 * minor);
+      const l = segmentsWith(segments.flat(), m);
+      l.renderOrder = active ? 8 : 0;
+      return l;
+    });
+  }, [curves, materials, active, lit?.hover, lit?.selected]);
+  useEffect(() => () => lines.forEach((l) => l.geometry.dispose()), [lines]);
+  // Profile fill, lifted 0.01 along the normal (viewport.rs:797-807); hovered and picked profiles lit.
+  const profiles = useMemo(() => {
     const lift = new THREE.Vector3(...sketch.frame.normal).multiplyScalar(0.01);
-    const fills: THREE.Mesh[] = [];
-    sketch.profiles.forEach((pr, k) => {
+    return sketch.profiles.map((pr) => {
       const outer = pr.outer.map((p) => new THREE.Vector2(p[0], p[1]));
       const holes = pr.holes.map((h) => h.map((p) => new THREE.Vector2(p[0], p[1])));
       const all = [...outer, ...holes.flat()];
@@ -553,32 +575,40 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
-      const css = lit?.profiles?.has(k) ? "rgba(26,84,167,0.55)" : lit?.profileHover === k ? "rgba(75,129,253,0.19)" : t.profile_fill;
-      const { color, alpha } = cssColor(css);
-      fills.push(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, side: THREE.DoubleSide, depthWrite: false })));
+      return geo;
     });
-    return { lines, fills };
-  }, [sketch, active, t, lit, hiddenProjected]);
-  useEffect(
-    () => () => {
-      built.lines.forEach(disposeLine);
-      for (const f of built.fills) {
-        f.geometry.dispose();
-        (f.material as THREE.Material).dispose();
-      }
-    },
-    [built],
-  );
+  }, [sketch]);
+  useEffect(() => () => profiles.forEach((g) => g.dispose()), [profiles]);
+  // Flat, so one pass draws them whole: three.js would draw a see-through two-sided material twice, its back sides first,
+  // and look its shader up again for each.
+  const fills = useMemo(() => {
+    const fill = (css: string) => {
+      const { color, alpha } = cssColor(css);
+      return new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false });
+    };
+    return { plain: fill(t.profile_fill), hovered: fill("rgba(75,129,253,0.19)"), picked: fill("rgba(26,84,167,0.55)") };
+  }, [t]);
+  useEffect(() => () => Object.values(fills).forEach((m) => m.dispose()), [fills]);
   return (
     <group>
-      {built.lines.map((l, i) => (
-        <primitive key={`l${i}`} object={l} />
+      {lines.map((l) => (
+        <primitive key={l.uuid} object={l} />
       ))}
-      {built.fills.map((f, i) => (
-        <primitive key={`f${i}`} object={f} />
+      {profiles.map((g, k) => (
+        <mesh key={g.uuid} geometry={g} material={lit?.profiles?.has(k) ? fills.picked : lit?.profileHover === k ? fills.hovered : fills.plain} />
       ))}
     </group>
   );
+});
+
+/** How a sketch's curve is drawn: by what holds it, or lit. */
+type SketchLook = "free" | "fixed" | "construction" | "projected" | "projected_construction" | "conflict" | "conflictConstruction" | "hover" | "selected";
+
+/** A polyline's points as the segment pairs a line object draws. */
+function segmentPairs(pts: readonly (readonly [number, number, number])[]): number[] {
+  const out: number[] = [];
+  for (let i = 1; i < pts.length; i++) out.push(...pts[i - 1]!, ...pts[i]!);
+  return out;
 }
 
 /** Keeps the frameloop running while the camera animates (frameloop "demand" otherwise). */

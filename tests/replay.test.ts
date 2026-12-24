@@ -11,7 +11,7 @@ import { canonical } from "../src/util/json.js";
 import { DocumentLog, type EntityRef, type Folded, type FoldedStep } from "../src/log/document.js";
 import type { SketchDecision } from "../src/ops/sketchops.js";
 import type { GeometryKernel, Tessellation, TessellationFor, TessellationPurpose } from "../src/kernel/types.js";
-import { addCircle, addEllipse, addPoint, emptySketch, isDimension, rectangleTwoPoint, type SketchModel } from "../src/sketch/model.js";
+import { addCircle, addConstraint, addEllipse, addPoint, emptySketch, isDimension, rectangleTwoPoint, type SketchModel } from "../src/sketch/model.js";
 import { SolverRestarting, type SketchSolver } from "../src/sketch/solver.js";
 import { box, expectClose, kernel, meta, must, refused, solver, kernelReads } from "./support.js";
 
@@ -578,6 +578,19 @@ describe("memo keys and bound", () => {
     for (let i = 0; i < DETERMINED_PROBES; i++) addCircle(m, { pos: [0, 0], ref: "origin" }, 1 + i);
     expect(m.points.length).toBeLessThan(DETERMINED_PROBES); // the circles add no points
     expect(replayer.determined(m)).toBeNull();
+  });
+
+  // An extension's read tries a constraint on a copy of a sketch, changing that copy in place (Replayer.solveSketch).
+  it("reads what a sketch determines from what it holds now, also when the same copy changed since", () => {
+    const replayer = new Replayer(kernel, solver);
+    const m = emptySketch();
+    const p = addPoint(m, [10, 5]);
+    expect(replayer.determined(m)!.points.has(p.id)).toBe(false);
+    expect(replayer.freedoms(m)!.points.has(p.id)).toBe(true);
+    addConstraint(m, { kind: "fix", point: p.id, at: [10, 5] });
+    expect(replayer.solveSketch(m)).toMatchObject({ status: "ok", dof: 0 });
+    expect(replayer.determined(m)!.points.has(p.id)).toBe(true);
+    expect(replayer.freedoms(m)!.points.has(p.id)).toBe(false);
   });
 
   // Value: protects=the ellipses count toward what a sketch determines (a radius probe each, as circles do);

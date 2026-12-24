@@ -18,10 +18,88 @@
       body {
         overscroll-behavior: none;
       }
+      /* The window's frame, drawn from this file alone until the app renders in its place: the rows, widths and colours
+         of src/ui/styles/shell.css in the default theme, dark and light. */
+      #frame {
+        --bar: #171a21;
+        --side: #15181f;
+        --line: #262b36;
+        --view: #282d38;
+        --cmd: #1a1d24;
+        --text: #f4f4f5;
+        --dim: #98a2b3;
+        display: grid;
+        grid-template: 36px 92px 1fr 30px 42px / 250px 1fr;
+        height: 100%;
+        background: var(--view);
+        color: var(--dim);
+        font: 13px system-ui, sans-serif;
+      }
+      #frame.light {
+        --bar: #f5f6f9;
+        --side: #f3f5f8;
+        --line: #dde1e9;
+        --view: linear-gradient(#f2f4f8, #d5dae3);
+        --cmd: #fff;
+        --text: #27272a;
+        --dim: #667085;
+      }
+      #frame > * {
+        box-sizing: border-box;
+        grid-column: 1 / -1;
+        background: var(--bar);
+        border: 0 solid var(--line);
+        border-bottom-width: 1px;
+      }
+      #frame > .name {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding-left: 10px;
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+      #frame > .side {
+        grid-column: 1;
+        background: var(--side);
+        border-width: 0 1px 0 0;
+      }
+      #frame > .view {
+        display: grid;
+        grid-column: 2;
+        place-items: center;
+        background: none;
+        border: 0;
+      }
+      #frame > .cmd {
+        background: var(--cmd);
+        border-width: 1px 0 0;
+      }
+      #frame > .time {
+        background: var(--side);
+        border-width: 1px 0 0;
+      }
     </style>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="./main.tsx"></script>
+    <div id="root">
+      <div id="frame">
+        <div class="name">
+          <svg width="18" height="18" viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="14" fill="#2678da" />
+            <path d="M10 55V17L16 11H25L38 27.42V17L44 11H53V49L47 55H38L25 38.58V49L19 55Z" fill="#12427f" />
+            <path d="M10 55V17H19L38 41V17H47V55H38L19 31V55Z" fill="#fff" />
+          </svg>
+          NuoCAD
+        </div>
+        <div></div>
+        <div class="side"></div>
+        <div class="view" role="status">Loading NuoCAD…</div>
+        <div class="cmd"></div>
+        <div class="time"></div>
+      </div>
+    </div>
+    <script type="module" src="./boot.ts"></script>
   </body>
 </html>

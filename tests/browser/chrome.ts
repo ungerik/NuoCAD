@@ -38,6 +38,7 @@ export interface Page {
   screenshot(): Promise<string>;
   /** Messages the page logged as errors, for a failure's message. */
   readonly errors: string[];
+  close(): Promise<void>;
 }
 
 export interface Chrome {
@@ -64,7 +65,9 @@ export async function launchAppInChrome(exe: string, root: string): Promise<{ re
         await new Promise((r) => setTimeout(r, 100));
       }
       throw new Error("the app did not start");
-    })()`, 90_000);
+    })()`, 90_000).catch((e: Error) => {
+      throw new Error([e.message, ...page.errors].join("\n"));
+    });
     return {
       page,
       async close() {
@@ -153,6 +156,9 @@ export async function launchChrome(exe: string): Promise<Chrome> {
         },
         async screenshot() {
           return ((await page.send("Page.captureScreenshot", { format: "png" })) as { data: string }).data;
+        },
+        async close() {
+          await browser.send("Target.closeTarget", { targetId });
         },
       };
     },

@@ -24,7 +24,6 @@ import { onPlane, pixelSize, project } from "../viewport/view";
 import { boxesFor, centerArcSweep, dimensionsOf, effective, followArcTurn, formatBox, live, lockedValue, placed, polygonSides, roundedRadius, validateBoxes, type DimBox } from "./dims";
 import { slotWidthAt, tangentArcStartsAt } from "./outlines";
 import { closesSpline, isSplineTool, splineParams } from "./splineTool";
-import { ellipseCurve } from "../../sketch/ellipse";
 import { alignmentPoints } from "./midpoints";
 import { profileCurves } from "./chains";
 import { inferenceConstraint, type Inference } from "./inference";
@@ -33,7 +32,8 @@ import { layoutDimensions } from "./annotate";
 import { applyDimensionEdit, switchDimensionEdit, useDimEdit } from "./SketchOverlay";
 import { circlesAxis, edgeDimension, farEdgeFromPoint, pickedFarSideAlong } from "../../sketch/edgeDimension";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "../../sketch/geom";
-import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, valueOrExpr, type SnapCurve, type Snapped } from "./snap";
+import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, valueOrExpr, type Snapped } from "./snap";
+import { snapCurves } from "./snapCurves";
 import { modelOperand, modelPickAt, modelRef, placedAgain, referenceClick, referenceMove, takesModelPicks, useReference } from "./reference";
 
 export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" } | { readonly kind: "corner" } | { readonly kind: "reference" };
@@ -263,28 +263,6 @@ export function toSketch(sk: SketchView, x: number, y: number): P2 | null {
   if (!w) return null;
   const d = [w[0] - f.origin[0], w[1] - f.origin[1], w[2] - f.origin[2]];
   return [d[0]! * f.xDir[0] + d[1]! * f.xDir[1] + d[2]! * f.xDir[2], d[0]! * f.yDir[0] + d[1]! * f.yDir[1] + d[2]! * f.yDir[2]];
-}
-
-export function snapCurves(sk: SketchView): SnapCurve[] {
-  const m = asModel(sk);
-  return sk.curves.flatMap((c): SnapCurve[] => {
-    const construction = c.construction;
-    if (c.type === "line") {
-      const a = pointAt(sk, c.start), b = pointAt(sk, c.end);
-      return a && b ? [{ id: c.id, type: "line", a, b, construction }] : [];
-    }
-    // A spline's points snap as points; its curve takes no point (model.ts splineRefusal), so no "On" snap.
-    if (c.type === "spline") return [];
-    // An ellipse snaps "On" its polyline; the command projects the click onto the exact curve.
-    if (c.type === "ellipse") return [{ id: c.id, type: "ellipse", poly: ellipseCurve(m, c) }];
-    const center = pointAt(sk, c.center);
-    if (!center) return [];
-    if (c.type === "circle") return [{ id: c.id, type: "circle", center, r: c.r, construction }];
-    const s = pointAt(sk, c.start);
-    if (!s) return [];
-    const [a0, a1] = arcAngles(m, c);
-    return [{ id: c.id, type: "arc", center, r: Math.hypot(s[0] - center[0], s[1] - center[1]), a0, a1, construction }];
-  });
 }
 
 /** With Projected Geometries off (the sketch palette), the open sketch's linked curves and points are neither picked nor

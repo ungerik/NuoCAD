@@ -9,40 +9,13 @@ import type { BodyView } from "../../runtime/protocol";
 import { rayPlane, type DrawnPlane } from "../../view/planes";
 import type { PlaneName, Sel } from "../store";
 import type { V3 } from "./camera";
-import { rayAt, toScreen, view } from "./view";
+import { edgesNear, rayFace } from "./pickMesh";
+import { pixelReach, rayAt, toScreen, view } from "./view";
 import { dot } from "../../geom/vec3";
 
 const EDGE_PX = 6;
 /** How near (px) a click must land to a body's corner to pick it. */
 const VERTEX_PX = 8;
-
-/** Raycast meshes by the mesh data they were built from: mesh ids restart with a new runtime, the data does not. They
- *  are never drawn, so they hold no GPU memory and go with their mesh. */
-const pickMeshes = new WeakMap<DisplayTessellation, THREE.Mesh>();
-
-export function meshFor(mesh: DisplayTessellation): THREE.Mesh {
-  let m = pickMeshes.get(mesh);
-  if (!m) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
-    g.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
-    g.computeBoundingSphere();
-    g.computeBoundingBox();
-    m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-    pickMeshes.set(mesh, m);
-  }
-  return m;
-}
-
-/** The face whose index range holds triangle `tri` (ranges are in index-buffer units, three per triangle). */
-export function faceOfTriangle(mesh: DisplayTessellation, tri: number): number {
-  const at = tri * 3;
-  for (let k = 0; k < mesh.faces.length; k++) {
-    const f = mesh.faces[k]!;
-    if (at >= f.start && at < f.start + f.count) return k;
-  }
-  return -1;
-}
 
 /** A face's outward normal when it is flat (every vertex normal of its triangles the same, within 1e-4), else null:
  *  where Insert Canvas draws the image on a face before the core places it there (sketchplane.ts faceFrame). */
@@ -107,17 +80,15 @@ function pickOf(kind: "vertex" | "edge", { body, index, point }: Item): Pick {
 
 export function pickAt(x: number, y: number, input: PickInput): Pick | null {
   const ray = rayAt(x, y);
-  const raycaster = new THREE.Raycaster(ray.origin, ray.direction);
+  const from = ray.origin.toArray() as V3, along = ray.direction.toArray() as V3;
   // Nearest face.
   let face: { body: string; index: number; distance: number; point: THREE.Vector3; placement: number | undefined } | null = null;
   for (const b of input.bodies) {
     if (input.hidden.has(b.name)) continue;
     const mesh = input.meshes.get(b.meshId);
     if (!mesh || mesh.indices.length === 0) continue;
-    const hit = raycaster.intersectObject(meshFor(mesh), false)[0];
-    if (hit && hit.faceIndex != null && (!face || hit.distance < face.distance)) {
-      face = { body: b.name, index: faceOfTriangle(mesh, hit.faceIndex), distance: hit.distance, point: hit.point, placement: b.placement };
-    }
+    const hit = rayFace(mesh, from, along, face?.distance);
+    if (hit) face = { body: b.name, index: hit.face, distance: hit.distance, point: ray.at(hit.distance, new THREE.Vector3()), placement: b.placement };
   }
   const slack = 0.02 * view.pickRadius;
   // Corners in screen space, hidden ones excluded (Project's model vertices: sketch_tools.rs ModelRef picks them first).
@@ -143,19 +114,20 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
   // Edges in screen space, hidden ones excluded.
   if (input.accept.has("edge")) {
     let best: Item | null = null;
-    const p = new THREE.Vector2(x, y);
+    const reach = pixelReach(EDGE_PX);
     for (const b of input.bodies) {
       if (input.hidden.has(b.name)) continue;
       const mesh = input.meshes.get(b.meshId);
       if (!mesh) continue;
-      mesh.edges.forEach((e, k) => {
+      for (const k of edgesNear(mesh, from, along, reach)) {
+        const e = mesh.edges[k]!;
         for (let i = e.start; i + 1 < e.start + e.count; i += 2) {
           const a = [mesh.lines[3 * i]!, mesh.lines[3 * i + 1]!, mesh.lines[3 * i + 2]!] as const;
           const c = [mesh.lines[3 * i + 3]!, mesh.lines[3 * i + 4]!, mesh.lines[3 * i + 5]!] as const;
           // A segment with an end behind a perspective eye is skipped, as upstream's (its projection would mirror).
           const sa = toScreen(a), sc = toScreen(c);
           if (!sa || !sc) continue;
-          const dist = segDist(p, new THREE.Vector2(sa.x, sa.y), new THREE.Vector2(sc.x, sc.y));
+          const dist = segDist(x, y, sa, sc);
           if (dist > EDGE_PX || (best && dist >= best.px)) continue;
           // The edge's point under the cursor: nearest the pick ray (viewport.rs ray_segment_closest), not one at the
           // screen fraction, which perspective puts at the wrong depth.
@@ -164,16 +136,16 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
           if (face && !input.wireframe && depth > face.distance + slack) continue;
           best = { body: b, index: k, px: dist, point: world };
         }
-      });
+      }
     }
     if (best) {
       return pickOf("edge", best);
     }
   }
-  const originPlane = input.planeSize > 0 && input.accept.has("plane") ? pickPlane(raycaster, input.planeSize) : null;
+  const originPlane = input.planeSize > 0 && input.accept.has("plane") ? pickPlane(ray, input.planeSize) : null;
   const built = input.accept.has("cplane") ? pickConstructionPlane(ray, input.planes ?? []) : null;
   const plane = built && (!originPlane || built.point.distanceTo(ray.origin) < originPlane.point.distanceTo(ray.origin)) ? built : originPlane;
-  const depth = plane ? raycaster.ray.origin.distanceTo(plane.point) : Infinity;
+  const depth = plane ? ray.origin.distanceTo(plane.point) : Infinity;
   const through = plane !== null && input.planesXray && face !== null && depth > face.distance + slack;
   if (face && !through && face.distance <= depth + slack) {
     if (input.accept.has("face")) return { sel: { kind: "face", body: face.body, index: face.index }, point: face.point, ...(face.placement !== undefined ? { placement: face.placement } : {}) };
@@ -193,14 +165,14 @@ function pickConstructionPlane(ray: THREE.Ray, planes: readonly DrawnPlane[]): P
   return best && { sel: { kind: "cplane", step: best.step }, point: ray.at(best.t, new THREE.Vector3()) };
 }
 
-function pickPlane(raycaster: THREE.Raycaster, size: number): Pick | null {
+function pickPlane(ray: THREE.Ray, size: number): Pick | null {
   let best: Pick | null = null;
   let bestD = Infinity;
   for (const name of ["XY", "XZ", "YZ"] as PlaneName[]) {
     const [a, b, c, d] = planeCorners(name, size);
-    const hit = raycaster.ray.intersectTriangle(a!, b!, c!, false, new THREE.Vector3()) ?? raycaster.ray.intersectTriangle(a!, c!, d!, false, new THREE.Vector3());
+    const hit = ray.intersectTriangle(a!, b!, c!, false, new THREE.Vector3()) ?? ray.intersectTriangle(a!, c!, d!, false, new THREE.Vector3());
     if (!hit) continue;
-    const dist = hit.distanceTo(raycaster.ray.origin);
+    const dist = hit.distanceTo(ray.origin);
     if (dist < bestD) (bestD = dist), (best = { sel: { kind: "plane", name }, point: hit });
   }
   return best;
@@ -221,9 +193,10 @@ export function raySegmentClosest(o: THREE.Vector3, d: THREE.Vector3, a: V3, b: 
   return [a[0] + u[0] * t, a[1] + u[1] * t, a[2] + u[2] * t];
 }
 
-function segDist(p: THREE.Vector2, a: THREE.Vector2, b: THREE.Vector2): number {
-  const ab = b.clone().sub(a);
-  const len2 = ab.lengthSq();
-  const t = len2 > 0 ? Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / len2)) : 0;
-  return a.clone().addScaledVector(ab, t).distanceTo(p);
+/** Distance (px) from (x, y) to the segment a–b on screen. */
+function segDist(x: number, y: number, a: { readonly x: number; readonly y: number }, b: { readonly x: number; readonly y: number }): number {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / len2)) : 0;
+  return Math.hypot(a.x + dx * t - x, a.y + dy * t - y);
 }

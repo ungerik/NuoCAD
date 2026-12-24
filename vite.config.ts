@@ -150,12 +150,49 @@ const licences: Plugin = {
   },
 };
 
+/** Draws the frame of index.html light before any script file has loaded, for a visitor who chose Light in Preferences
+ *  (src/ui/prefs.ts: `nuocad.prefs`), or System on a light desktop. */
+const LIGHT_FRAME = 'try{const t=JSON.parse(localStorage.getItem("nuocad.prefs")).preferences.theme;if(t==="light"||(t==="system"&&matchMedia("(prefers-color-scheme: light)").matches))document.getElementById("frame").className="light"}catch{}';
+
+/** What index.html loads, ordered for the first paint: the frame in it is painted without waiting for any file. boot.ts
+ *  runs as soon as it is there (`async`: a module script otherwise waits for every stylesheet), and what it imports, the
+ *  app's chunks and stylesheet, is asked for with the page instead of once boot.ts has run. The stylesheet is only
+ *  fetched here, as one in the page would hold back the paint; the import applies it and waits for it. */
+const firstPaint: Plugin = {
+  name: "nuocad-first-paint",
+  transformIndexHtml: {
+    order: "post",
+    handler(html, { bundle }) {
+      // The desktop app's Content-Security-Policy allows no inline script (src/electron/appFiles.ts); it loads from disk.
+      if (process.env["VITE_EDITION"] !== "desktop") html = html.replace("  </body>", `    <script>${LIGHT_FRAME}</script>\n  </body>`);
+      if (!bundle) return html;
+      const chunks = new Map(Object.values(bundle).flatMap((c) => (c.type === "chunk" ? [[c.fileName, c] as const] : [])));
+      const app = [...chunks.values()].find((c) => c.facadeModuleId?.endsWith("/src/ui/main.tsx"));
+      if (!app) throw new Error("the build has no chunk for src/ui/main.tsx, which index.html preloads");
+      const files = new Set<string>([app.fileName]);
+      // A set visits what is added to it while it is walked.
+      for (const f of files) for (const next of chunks.get(f)?.imports ?? []) files.add(next);
+      const css = new Set([...files].flatMap((f) => [...(chunks.get(f)?.viteMetadata?.importedCss ?? [])]));
+      const links = [
+        ...[...css].map((f) => `    <link rel="preload" as="style" crossorigin href="/${f}">\n`),
+        ...[...files].filter((f) => !html.includes(`/${f}"`)).map((f) => `    <link rel="modulepreload" crossorigin href="/${f}">\n`),
+      ];
+      return html
+        .replace('<script type="module"', '<script type="module" async')
+        .replace(/\n\s*<link rel="stylesheet"[^>]*>/g, "")
+        .replace("  </head>", `${links.join("")}  </head>`);
+    },
+  },
+};
+
 export default defineConfig({
   root: "src/ui",
-  plugins: [versionFile(), tailwindcss(), react(), watchDemos, licences, scopeNuocadCss],
+  plugins: [versionFile(), tailwindcss(), react(), watchDemos, licences, scopeNuocadCss, firstPaint],
   worker: { format: "es" },
-  // The WASM packages locate their .wasm through the URLs the worker passes; pre-bundling would move them.
-  optimizeDeps: { exclude: ["replicad-opencascadejs", "@salusoft89/planegcs"] },
+  // The WASM packages locate their .wasm through the URLs the worker passes; pre-bundling would move them. replicad is
+  // named because the worker imports it late (src/runtime/worker.ts), where the dev server's scan does not look: found
+  // only then, it would be bundled while the page loads, and every library the page is loading answers 504.
+  optimizeDeps: { include: ["replicad"], exclude: ["replicad-opencascadejs", "@salusoft89/planegcs"] },
   build: { outDir: "../../dist/app", emptyOutDir: true, target: "es2022" },
   server: { port: 5173, strictPort: false },
 });

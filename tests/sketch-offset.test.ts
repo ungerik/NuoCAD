@@ -1673,6 +1673,23 @@ describe("a driving dimension on an offset's copy moves its source (an_offset_si
     follows(ops, 86);
   });
 
+  // The copies a dimension frees move with their sources, though the offset marks them fixed: what hangs on them is as
+  // free as the rectangle is.
+  it("reads a point dimensioned from a copy side as free while the rectangle's width is", () => {
+    const ops = open();
+    must(ops.sketch.rectangleCenter({ center: [0, 0], corner: [32.5, 47] }, meta(ops, "a rectangle")));
+    must(ops.sketch.offset({ curves: ["l1", "l2", "l3", "l4"], distance: 4, side: [0, 0] }, meta(ops, "4 inside")));
+    must(ops.sketch.dimension({ entities: ["l8"], value: 86 }, meta(ops, "the inner side 86")));
+    const p = must(ops.sketch.point({ point: [40, 0] }, meta(ops, "a point"))).created!.points[0]!;
+    must(ops.sketch.constraintHorizontalVertical({ points: ["origin", p], mode: "horizontal" }, meta(ops, "level with the origin")));
+    must(ops.sketch.dimension({ entities: [p, "l8"], value: 11.5 }, meta(ops, "from the inner side")));
+    const x = at(view(ops), p)[0];
+    expect(view(ops).determined!.points).not.toContain(p);
+    must(ops.sketch.dimension({ entities: ["l1"], value: 75 }, meta(ops, "wider")));
+    expect(Math.abs(at(view(ops), p)[0] - x)).toBeCloseTo(5, 7);
+    expect(view(ops).determined!.points).toContain(p);
+  });
+
   // a_point_dimensioned_to_an_offset_side_moves_and_the_source_keeps_its_size (5224cf3bf0)
   for (const side of ["l7", "l9"]) {
     it(`moves a free point dimensioned 40 from the copy's side ${side}, and the rectangle keeps its size`, () => {

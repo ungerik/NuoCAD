@@ -71,6 +71,26 @@ describe.skipIf(!CHROME)("calls files with input steps, in the app", () => {
     expect(warning).toContain("did not show revision 999999");
   }, 30_000);
 
+  // The timeline scrolls in its own row: past some forty steps it once made the whole app as wide as itself, and the
+  // model was drawn in the middle of a canvas several windows wide.
+  it("stays as wide as the window with a long timeline", async () => {
+    const r = await page.evaluate<{ steps: number; window: number; app: number; canvas: number }>(`(async () => {
+      const { useStore } = await import("/store.ts");
+      const s = await useStore.getState().replaceDocument({ kind: "new" });
+      if (s && s.ok === false) throw new Error(s.error.what);
+      for (let i = 1; i <= 60; i++) {
+        const made = await useStore.getState().mutate({ op: "execute", id: "construct.plane.offset", params: { base: "XY", offset: i } }, "a plane");
+        if (!made.ok) throw new Error(made.error.what);
+      }
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 100)));
+      const width = (q) => document.querySelector(q).getBoundingClientRect().width;
+      return { steps: useStore.getState().snapshot.steps.length, window: innerWidth, app: width(".app"), canvas: width(".viewport canvas") };
+    })()`, 60_000);
+    expect(r.steps).toBe(60);
+    expect(r.app).toBe(r.window);
+    expect(r.canvas).toBeLessThan(r.window);
+  }, 90_000);
+
   it.each(FILES)("%s", async (name) => {
     const file = fs.readFileSync(path.join(DIR, name), "utf8");
     const r = await page.evaluate<{ ok: boolean; what?: string; steps?: number }>(`(async () => {

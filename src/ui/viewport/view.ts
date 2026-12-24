@@ -124,9 +124,12 @@ function frame(cam: THREE.OrthographicCamera | THREE.PerspectiveCamera, c: Orbit
   cam.updateMatrixWorld(true);
 }
 
+/** Reused by every projection: a pointer move projects thousands of points. */
+const scratch = new THREE.Vector3();
+
 /** World point → CSS pixels in the viewport. */
 export function project(p: V3): { x: number; y: number } {
-  const v = new THREE.Vector3(p[0], p[1], p[2]).project(view.camera);
+  const v = scratch.set(p[0], p[1], p[2]).project(view.camera);
   return { x: ((v.x + 1) / 2) * view.width, y: ((1 - v.y) / 2) * view.height };
 }
 
@@ -134,7 +137,7 @@ export function project(p: V3): { x: number; y: number } {
  *  onto the screen (camera.rs to_screen: w ≤ 0). */
 export function toScreen(p: V3): { x: number; y: number } | null {
   const cam = view.camera;
-  if (cam instanceof THREE.PerspectiveCamera && new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(cam.matrixWorldInverse).z >= -1e-12) return null;
+  if (cam instanceof THREE.PerspectiveCamera && scratch.set(p[0], p[1], p[2]).applyMatrix4(cam.matrixWorldInverse).z >= -1e-12) return null;
   return project(p);
 }
 
@@ -155,6 +158,19 @@ export function viewRay(x: number, y: number): { origin: V3; direction: V3 } {
 /** World size of one CSS pixel at the target's depth (orthographic: everywhere). */
 export function pixelSize(c: OrbitCamera): number {
   return (2 * halfHeight(c)) / Math.max(1, view.height);
+}
+
+/** How far (mm) from a pixel's ray something may lie and still be drawn within `px` pixels of it, when it lies no farther
+ *  than `depth` along the ray: the same at every depth in an orthographic view, wider the farther in perspective. */
+export function pixelReach(px: number): (depth: number) => number {
+  const cam = view.camera, height = Math.max(1, view.height);
+  // A little more than exact: what decides is the distance measured on screen.
+  if (cam instanceof THREE.PerspectiveCamera) {
+    const each = (1.01 * px * 2 * Math.tan((cam.fov * Math.PI) / 360)) / height;
+    return (depth) => each * Math.max(0, depth);
+  }
+  const all = (1.01 * px * (cam.top - cam.bottom)) / height;
+  return () => all;
 }
 
 /** Where a pixel's ray meets a plane (origin, normal), or null when parallel. */

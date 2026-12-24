@@ -6,7 +6,7 @@
 
 import type { SketchView } from "../../ops/cadops";
 import { arcAngles, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, radiusOf, type DimensionKind, type SketchConstraint } from "../../sketch/model";
-import { asModel, curvePolyline, pointAt, type P2, type Projector } from "../../sketch/geom";
+import { asModel, curvePolyline, planeOnScreen, pointAt, type P2, type Projector } from "../../sketch/geom";
 import { patternGlyphs } from "./patterns";
 import { angleText, lengthNumber, prefs, type Prefs } from "../prefs";
 import { offsetDimensionPoints } from "../../sketch/offset";
@@ -156,18 +156,14 @@ export function sketchSpanPx(sk: SketchView, project: Projector): number {
 }
 
 /** The last span measured for each sketch, under the view it was measured in. */
-const spans = new WeakMap<SketchView, { readonly view: string; readonly span: number }>();
+const spans = new WeakMap<SketchView, { readonly view: string | null; readonly span: number }>();
 
-/** sketchSpanPx, measured again only when the sketch or the view changed: annotations are laid out on every render and
- *  every hover pick, and zoomed out the span walks every curve. The view is told by where four points of the sketch
- *  plane land on screen, which fixes the plane's whole projection onto the screen. */
+/** sketchSpanPx, measured again only when the sketch or the view (planeOnScreen) changed: zoomed out the span walks every
+ *  curve. */
 export function cachedSketchSpanPx(sk: SketchView, project: Projector): number {
-  const view = ([[0, 0], [1, 0], [0, 1], [1, 1]] as P2[]).map((q) => {
-    const s = project(q);
-    return s ? `${s.x},${s.y}` : "-";
-  }).join(";");
+  const view = planeOnScreen(project);
   const hit = spans.get(sk);
-  if (hit?.view === view) return hit.span;
+  if (hit && view !== null && hit.view === view) return hit.span;
   const span = sketchSpanPx(sk, project);
   spans.set(sk, { view, span });
   return span;

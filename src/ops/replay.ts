@@ -263,6 +263,8 @@ export interface SketchState {
   readonly frame: Frame;
   /** Owning component (`"root"` or a component's stepId); updated by `component.move_features`. */
   component: string;
+  /** The memo holds the same object, and so do the states of other replays: it is never changed once its step has run. A
+   *  step that changes the sketch copies it first and puts the copy here (sketchEdit). */
   model: SketchModel;
   /** sketch.finish ran on it: no more geometry goes in. */
   closed: boolean;
@@ -292,7 +294,8 @@ interface Memo {
    *  renames them). */
   outcome?: Outcome;
   names?: readonly string[];
-  /** Sketch edits and sketch.finish: the solved model, restored on a hit instead of editing and solving again. */
+  /** Sketch edits and sketch.finish: the solved model, restored on a hit instead of editing and solving again. Shared
+   *  with the sketch's state, not copied (SketchState.model). */
   model?: SketchModel;
   /** A sketch edit decided on that pass: what its append records. */
   decided?: SketchDecision;
@@ -1922,15 +1925,16 @@ export class Replayer {
       case "sketch.finish": {
         const target = ctx.sketches.get(String(p["sketch"]));
         if (!target) return noSketch();
-        const key = hash([step.stepId, serialiseSketch(target.model)]);
+        const key = hash([step.stepId, modelHash(target.model)]);
         const hit = this.memoGet(step.stepId, key);
         // The model is rebuilt from its ops on every replay: a hit restores the solved positions, a miss solves.
         let report: SolveReport;
         let thrown: string | undefined;
         if (hit?.result.sketch?.report && hit.model) {
           report = hit.result.sketch.report;
-          target.model = structuredClone(hit.model);
+          target.model = hit.model;
         } else {
+          target.model = structuredClone(target.model);
           try {
             report = this.solver.solve(target.model);
           } catch (e) {
@@ -1944,7 +1948,7 @@ export class Replayer {
         target.finished = report.status === "ok";
         target.report = report;
         // The sketch's input hash is its solved content on its plane: consumers (extrude) key their memo on it.
-        const contentHash = hash([key, serialiseSketch(target.model), target.frame]);
+        const contentHash = hash([key, modelHash(target.model), target.frame]);
         ctx.stepHash.set(step.stepId, contentHash);
         ctx.stepHash.set(target.stepId, contentHash);
         target.hash = contentHash;
@@ -1956,7 +1960,7 @@ export class Replayer {
           sketch: { report, curves: target.model.curves.map((c) => c.id) },
           memoHit: Boolean(hit),
         };
-        if (!hit && !thrown) this.memoSet(step.stepId, key, { result: { ...result, memoHit: false }, model: structuredClone(target.model), gen: this.gen });
+        if (!hit && !thrown) this.memoSet(step.stepId, key, { result: { ...result, memoHit: false }, model: target.model, gen: this.gen });
         return ctx.openSketch === target ? { result, openSketch: null } : { result };
       }
       case "solid.extrude": {
@@ -3368,14 +3372,16 @@ export class Replayer {
       if (hit.removed && hit.result.status === "ok") ctx.removed.set(step.stepId, hit.removed);
       if (command === "sketch.project" && hit.model && hit.result.status === "ok") ctx.projected.set(step.stepId, hit.model);
       markUnstable(hit.result, decided ?? hit.decided);
-      if (hit.model) target.model = structuredClone(hit.model);
+      if (hit.model) target.model = hit.model;
       if (hit.result.sketch?.report) target.report = hit.result.sketch.report;
       if (hit.decided && !decided) ctx.decided.set(step.stepId, { sketch: hit.decided });
       target.hash = chain(decided ?? hit.decided, hit.result.status, false); // as the miss that stored it chained
       ctx.stepHash.set(target.stepId, target.hash);
       return { result: { ...hit.result, memoHit: true } };
     }
-    const before = structuredClone(target.model);
+    // The run changes a copy: `before` may be a memo's (SketchState.model).
+    const before = target.model;
+    target.model = structuredClone(before);
     // A solver abort is never cached: once the solver works, the next replay solves the step again.
     let aborted = false;
     const solve: Solve = (m, opts) => {
@@ -3409,7 +3415,7 @@ export class Replayer {
       const ok = result.status === "ok";
       if (!ok) target.model = before;
       const decision = ok ? made : undefined;
-      const model = ok ? structuredClone(target.model) : undefined;
+      const model = ok ? target.model : undefined;
       if (command === "sketch.project" && model) ctx.projected.set(step.stepId, model);
       if (!aborted) {
         const memo: Memo = { result, ...(model ? { model } : {}), ...(decision ? { decided: decision } : {}), ...trim, gen: this.gen };
@@ -7307,6 +7313,16 @@ function serialiseSketch(m: SketchModel): unknown {
   // The 3D curves, their constraints and the sketch's options likewise (absent while a sketch has none).
   return { points: m.points, curves: m.curves, constraints: m.constraints, ...(m.links?.length ? { links: m.links } : {}), ...(m.patterns?.length ? { patterns: m.patterns } : {}), ...(m.splits?.length ? { splits: m.splits } : {}), ...(m.wires?.length ? { wires: m.wires } : {}), ...(m.wireConstraints?.length ? { wireConstraints: m.wireConstraints } : {}), ...(m.view ? { view: m.view } : {}) };
 }
+
+/** What a state's sketch holds, as a hash. Its model never changes once its step has run (SketchState.model), so each is
+ *  read once: a finished sketch would otherwise be written out and hashed whole on every replay. Only for those: a model
+ *  a caller hands in (an extension's copy, solved in place) may have changed since. */
+function modelHash(m: SketchModel): string {
+  let known = modelHashes.get(m);
+  if (known === undefined) modelHashes.set(m, (known = hash(serialiseSketch(m))));
+  return known;
+}
+const modelHashes = new WeakMap<SketchModel, string>();
 
 /** An exception's text as a step's error, cut short: it is repeated in every later result's warnings and in get_state,
  *  so a large input it names (a long {curves} pick) is never sent back in full. */
