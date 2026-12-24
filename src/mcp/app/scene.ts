@@ -258,7 +258,7 @@ export const bodyIn = (b: SceneBody, before: Pick<ScenePayload, "placedIn">, aft
 /** The pick `p`, made on the design `before`, in the same design `after` a change, with its index, label and ref as they
  *  are there: none when nothing there is it, and every piece of a face that a change cut apart, as a highlight has it,
  *  since nothing says which of them the user meant. None either when an earlier step was edited and nothing says any more
- *  which piece of a face it was (names.ts followName). A change numbers a body's faces anew, so the old index may name
+ *  which piece of a face it was (names.ts followFrom). A change numbers a body's faces anew, so the old index may name
  *  another face now: the entity is followed by its name, on whichever body took it in and back through an undo
  *  (names.ts). A body is known by the step that made it, whatever it is called, in the place it was picked at, and a
  *  sketch's curve by the step that drew it, as an undo frees its id for another: it goes when its sketch is drawn at

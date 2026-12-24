@@ -5709,6 +5709,11 @@ export class PilotCadOps implements CadOps {
     return hit ? path : [];
   }
 
+  /** The placement chosen last as it was given, also while another session's component is the active one. */
+  get chosenPath(): readonly string[] {
+    return this._activePath;
+  }
+
   /** Sets the session active component (falls back to root when `comp` does not exist, or is virtual: another session may
    *  have made it virtual since this one activated it). */
   setActiveComponent(comp: string): void {

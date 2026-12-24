@@ -38,6 +38,8 @@ function viewerPage(code: string, notice: string): string {
 
 /** Builds the viewer: one IIFE, minified, three.js inlined, wrapped in its page. `onFile` is told each file it reads. */
 export async function buildViewerHtml(onFile: (file: string) => void = () => {}): Promise<string> {
+  // Read here, not by the bundler, but as much a part of the page.
+  for (const f of [VERSION_FILE, THREE_LICENSE]) onFile(path.normalize(f));
   const version = parseVersion(fs.readFileSync(VERSION_FILE, "utf8"));
   const out = await build({
     configFile: false,

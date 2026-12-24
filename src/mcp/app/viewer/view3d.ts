@@ -396,7 +396,7 @@ export class View3D {
     return { x: ((p.x + 1) / 2) * this.width, y: ((1 - p.y) / 2) * this.height };
   }
 
-  /** Draws `lit`: the agent's marks (`rim`) or the picks. The faces of one body are one mesh, as each has the vertices of
+  /** Draws `lit`: the agent's marks (`mark`) or the picks. The faces of one body are one mesh, as each has the vertices of
    *  the whole body, and a pick on a face that slots cut apart is some hundred pieces. */
   private drawLit(lit: readonly (SceneFound | Picked)[], mark: boolean): void {
     const into = mark ? this.marksGroup : this.selectionGroup, color = mark ? PALETTE.agent : SELECTED;

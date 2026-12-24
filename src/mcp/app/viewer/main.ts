@@ -342,14 +342,15 @@ class ViewerApp {
   }
 
   private bindPicking(): void {
+    // Where the press began that may be a click: none of a second finger's, which turns it into a pinch.
     let down: { x: number; y: number } | null = null;
     this.canvas.addEventListener("pointerdown", (e) => {
-      if (e.button === 0) down = { x: e.clientX, y: e.clientY };
+      down = e.button === 0 && e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
     });
     this.canvas.addEventListener("pointerup", (e) => {
-      if (e.button !== 0 || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || !this.view || !this.scene) return;
+      const from = down;
       down = null;
-      if (this.replaying) return;
+      if (e.button !== 0 || !from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 4 || !this.view || !this.scene || this.replaying) return;
       const r = this.canvas.getBoundingClientRect();
       const p = this.view.pick(e.clientX - r.left, e.clientY - r.top, e.altKey);
       const add = e.shiftKey || e.metaKey || e.ctrlKey;

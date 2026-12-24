@@ -111,8 +111,9 @@ function plate(): Design {
   return designIn(runtime);
 }
 
-/** Makes the view ask ten times a second instead of once (pace.ts), as each test waits for several answers. */
-const HURRY = `<script>{ const wait = window.setTimeout; window.setTimeout = (f, ms, ...a) => wait(f, ms === ${POLL_MS} ? 100 : ms, ...a); }</script>`;
+/** Makes the view ask ten times a second instead of once (pace.ts), as each test waits for several answers; each time only
+ *  after the frame that shows the last answer, which on a busy machine may take longer than that. */
+const HURRY = `<script>{ const wait = window.setTimeout; window.setTimeout = (f, ms, ...a) => ms === ${POLL_MS} ? wait(() => requestAnimationFrame(() => f(...a)), 100) : wait(f, ms, ...a); }</script>`;
 
 /** The design of `runtime`, with the view tools over it. */
 function designIn(runtime: CadRuntime): Design {
@@ -197,10 +198,11 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     const p = await chrome.open(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
     const polls = () => p.evaluate<[string | null, string, boolean][]>("window.keys");
     await expect.poll(async () => (await polls()).length, { timeout: 20_000 }).toBeGreaterThan(0);
-    /** After the next scene the view was sent has been drawn. */
+    /** After the view has drawn the design as it is now: the answer under way may be older, the next is not, and the view asks
+     *  once more only when that one is drawn (HURRY). */
     const drawn = async () => {
       const n = (await polls()).length;
-      await expect.poll(async () => (await polls()).length, { timeout: 10_000 }).toBeGreaterThan(n + 1);
+      await expect.poll(async () => (await polls()).length, { timeout: 10_000 }).toBeGreaterThan(n + 2);
     };
     /** `expression` with the view's own window and document, which the client made readable (its policy forbids eval). */
     const inView = <T>(expression: string) => p.evaluate<T>(`((window, document) => (${expression}))(document.getElementById("app").contentWindow, document.getElementById("app").contentDocument)`);
@@ -617,7 +619,8 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     const count = async () => (await v.polls()).length;
     // A minute later, as the page's clock has it.
     await v.page.evaluate(`(() => { const w = document.getElementById("app").contentWindow; const now = w.Date.now; w.Date.now = () => now.call(w.Date) + 60000; })()`);
-    await v.drawn(); // the poll already waiting, and the one after it that finds nothing new
+    const then = await count();
+    await expect.poll(count, { timeout: 10_000 }).toBeGreaterThan(then + 1); // the poll already waiting, and the one after it that finds nothing new
     const idle = await count();
     await new Promise((r) => setTimeout(r, 2500));
     expect(await count()).toBe(idle);
@@ -907,6 +910,14 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     await expect.poll(v.shownView).toBe("");
     await v.turnTo("iso");
     expect(await v.shownView()).toBe("iso");
+    expect(v.page.errors).toEqual([]);
+  });
+
+  it("picks nothing by a pinch, though one finger rests on the design", async () => {
+    const v = await preview(plate(), "top");
+    await v.page.pinch([WIDTH / 2 + 60, HEIGHT / 2], [WIDTH / 2 + 160, HEIGHT / 2], [WIDTH / 2 - 60, HEIGHT / 2]);
+    expect(await v.page.evaluate(`document.querySelector("#sel span")?.textContent ?? null`)).toBeNull();
+    expect(await v.pick([WIDTH / 2, HEIGHT / 2])).toContain("Plate");
     expect(v.page.errors).toEqual([]);
   });
 

@@ -34,6 +34,8 @@ export interface Page {
   press(key: string): Promise<void>;
   /** Drags with the left button from one point of the window to another; `key`: with that key down. */
   drag(from: readonly [number, number], to: readonly [number, number], key?: "shift"): Promise<void>;
+  /** Two fingers: one goes from `from` to `to`, where it is lifted; the second rests at `still` and is lifted last. */
+  pinch(from: readonly [number, number], to: readonly [number, number], still: readonly [number, number]): Promise<void>;
   /** The window as a PNG, base64. */
   screenshot(): Promise<string>;
   /** Messages the page logged as errors, for a failure's message. */
@@ -153,6 +155,14 @@ export async function launchChrome(exe: string): Promise<Chrome> {
           await at("mousePressed", from, true);
           await at("mouseMoved", to, true);
           await at("mouseReleased", to, true);
+        },
+        async pinch(from, to, still) {
+          const at = (type: string, ...fingers: (readonly [number, number])[]) => page.send("Input.dispatchTouchEvent", { type, touchPoints: fingers.map(([x, y], id) => ({ x, y, id })) });
+          await at("touchStart", from);
+          await at("touchStart", from, still);
+          await at("touchMove", to, still);
+          await at("touchEnd", to);
+          await at("touchEnd");
         },
         async screenshot() {
           return ((await page.send("Page.captureScreenshot", { format: "png" })) as { data: string }).data;

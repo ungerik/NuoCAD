@@ -281,6 +281,27 @@ describe("the live 3D view's tools", () => {
     expect(await poll()).toEqual({ scene: null, asked: 0 });
   });
 
+  it("design_scene follows the view's active component while another client of the runtime works in the root", async () => {
+    const runtime = new CadRuntime(kernel, solver);
+    runtime.handle({ kind: "new" });
+    const ctx = toolContext(runtime), other = toolContext(runtime), { run } = driven(ctx);
+    await run("component.create", { name: "Motor" });
+    await run("sketch.create", { plane: "XY" });
+    await run("sketch.rectangle.two_point", { p0: [0, 0], p1: [20, 20] });
+    await run("sketch.finish", {});
+    await run("component.activate", { component: "root" });
+    await run("occurrence.copy", { component: "Motor", translate: [0, 50, 0] });
+    const [first, second] = (await snapshotOf(ctx)).state.occurrences!.map((o) => o.id);
+    const endpoint = headlessViewEndpoint(() => snapshotOf(ctx), { drawn: () => runtime.drawnKey });
+    /** The lowest y of the sketch, which is drawn at the active place of its component. */
+    const lowest = async () => Math.min(...(await endpoint.scene!(null)).scene!.sketches.flatMap((k) => k.curves.flatMap((c) => c.points.map((p) => p[1]))));
+    for (const [occurrence, y] of [[first, 0], [second, 50], [first, 0]] as const) {
+      await run("component.activate", { component: "Motor", occurrence });
+      await other.request({ kind: "state" }); // leaves the document at the other client's component, the root
+      expect(await lowest()).toBe(y);
+    }
+  });
+
   it("holds of the design a pick was made in the body it is on alone", async () => {
     const { snapshot } = served();
     const scene = scenePayload(sceneOfSnapshot(await snapshot())), [plate, pin] = scene.bodies;

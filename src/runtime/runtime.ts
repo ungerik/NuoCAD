@@ -134,9 +134,10 @@ export class CadRuntime {
   }
 
   /** Changes with what a snapshot draws, so that a view which asks every second need not have one built to learn that
-   *  nothing changed. Null while a replay runs, whose steps are no revisions. */
+   *  nothing changed. Null while a replay runs, whose steps are no revisions. Of every session's active component, as the
+   *  document has that of the session it answered last, which need not be the view's. */
   get drawnKey(): string | null {
-    return this.replay ? null : JSON.stringify([this.changeKey, this._ops.activeComponent, this._ops.activePath]);
+    return this.replay ? null : JSON.stringify([this.changeKey, this._ops.chosenPath, [this.primary, ...this.sessions].map((s) => s.activeComponent)]);
   }
 
   /** Answers a request of `session` (the primary one when absent); a defect anywhere (the ops, a snapshot, a malformed
