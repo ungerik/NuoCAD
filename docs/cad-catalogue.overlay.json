@@ -36542,14 +36542,128 @@
       "toolName": "solid_shell",
       "method": "ops.solid.shell",
       "namespace": "solid",
+      "summary": "Hollows out one solid body, leaving walls of one thickness (mm) and opening the faces picked; with none picked it becomes a closed hollow body.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "faces: [{step, role}] (the faces to open, all of one body, which is the one hollowed)",
+        "no faces, or an empty list: a closed hollow body; body names it when the component has several solids",
+        "thickness: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)",
+        "direction: inside (the default: the outer faces stay where they are), outside (the walls grow out of the body, which becomes the hollow) or both (half to each side)",
+        "tangent_chain: true also opens every face a picked one runs smoothly into",
+        "faces named: an outer face keeps its role, the inner side of a wall is <step>:inner(<face role>), the rim round an opening keeps the opened face's role",
+        "a result in several pieces stays one body, with a warning"
+      ],
+      "rejectedModes": [
+        "faces as points [x, y, z] on them (named by reference)",
+        "name (a shell changes a body and names none; a feature has no name of its own in NuoCAD)",
+        "faces of several bodies, or of another body than `body` (shell one body at a time)",
+        "a body of another component (activate that component first)",
+        "surface bodies and mesh bodies (thicken a surface, convert a mesh first), and bodies with modeled threads or coils (shell first)",
+        "walls the kernel cannot build are refused with the reason and nothing lands, among them: walls that fill the body, or thicker than a round or a narrow part has room for; walls that only just touch; three or more blind holes whose walls run together; the pointed bottom of a drilled hole (shell first, or tip_angle 180); a face whose curvature jumps, as a spline through fitted points (control points work); a free-form face the kernel cannot offset; a waisted part turned by less than a full turn"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "thickness"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)",
+              "oneOf": [
+                {
+                  "required": [
+                    "role"
+                  ]
+                },
+                {
+                  "required": [
+                    "index"
+                  ]
+                }
+              ]
+            },
+            "description": "the faces to open, all on one solid body, each once: that body is hollowed. Omitted or empty: none is opened and the body becomes a closed hollow one"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the solid body to hollow, by name (recorded by the step that made it, so a rename keeps it). Needed only without faces while the active component has several solids; with faces it must be the body they are on"
+          },
+          "thickness": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "mm, how thick the walls are; with direction both the total, half to each side of the faces"
+          },
+          "direction": {
+            "enum": [
+              "inside",
+              "outside",
+              "both"
+            ],
+            "default": "inside",
+            "description": "where the walls grow from the body's faces: inside keeps the outer size, outside keeps the body's size as the hollow, both puts half on each side"
+          },
+          "tangent_chain": {
+            "type": "boolean",
+            "default": false,
+            "description": "true: also open every face a picked one runs smoothly into, and on from there; false: only the picked faces"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "changed_bodies",
+          "evaluation",
+          "faces",
+          "edges"
+        ]
+      },
+      "authored": true,
+      "note": "Ported from solidcraft b01cd951 (tests/shell.test.ts, upstream's oracle values). OCCT's thick-solid operation, each result checked against the body it was made from: valid, closed, every kept face still there, the walls as thick as asked. Inner corners stay sharp, as upstream's. A cavity that cuts the body into pieces leaves one body and a warning."
     },
     "solid.sphere": {
       "canonicalId": "solid.sphere",

@@ -87,7 +87,10 @@ export interface Retained {
   readonly target: string;
 }
 
-const BODY_KEYS = ["target", "targets", "tools", "bodies"] as const;
+const BODY_KEYS: readonly string[] = ["target", "targets", "tools", "bodies"];
+
+/** The keys a step names whole bodies under, in its params and by maker in its record; a closed shell's `body` too. */
+const bodyKeys = (s: FoldedStep): readonly string[] => (s.command === "solid.shell" ? [...BODY_KEYS, "body"] : BODY_KEYS);
 
 /**
  * What the copy still uses outside, one per reference, in upstream's words (cc 1670-1830): a face, edge or corner of a
@@ -141,7 +144,7 @@ export function retainedOf(steps: readonly FoldedStep[], fresh: ReadonlyMap<stri
     walk(s.params);
     if (outside(s.params["sketch"])) reference(s.params["sketch"], false);
     // Bodies named: by the makers the step recorded, else by their names.
-    for (const key of BODY_KEYS) {
+    for (const key of bodyKeys(s)) {
       const recorded = s.decided?.[key];
       const makers = Array.isArray(recorded) ? recorded : typeof recorded === "string" ? [recorded] : null;
       if (makers) {
@@ -489,7 +492,7 @@ export function foldPlan(steps: readonly FoldedStep[], index: ReadonlyMap<string
     n.members.push(s.stepId);
     n.index = Math.min(n.index, index.get(s.stepId)!);
     for (const m of touchedOf?.(s.stepId) ?? touchedBy.get(s.stepId) ?? []) n.touched.add(m);
-    for (const key of BODY_KEYS) {
+    for (const key of bodyKeys(s)) {
       const recorded = s.decided?.[key];
       for (const m of Array.isArray(recorded) ? recorded : [recorded]) if (typeof m === "string") n.touched.add(m);
     }
@@ -514,7 +517,7 @@ export function foldPlan(steps: readonly FoldedStep[], index: ReadonlyMap<string
       }
     };
     walk(s.params, false);
-    if (s.decided) walk(Object.fromEntries(Object.entries(s.decided).filter(([k]) => !(BODY_KEYS as readonly string[]).includes(k))), false);
+    if (s.decided) walk(Object.fromEntries(Object.entries(s.decided).filter(([k]) => !bodyKeys(s).includes(k))), false);
   }
   const usesOf = (n: Node): Node[] => [...n.uses].map((u) => nodes.get(nodeOf(byId.get(u)!))!).filter((x) => x !== n);
   const cutAfter = (m: string, at: number) => (cuts.get(m)?.index ?? -1) > at;
@@ -649,7 +652,7 @@ export interface Brought {
 }
 
 /** Upstream classify_kind_mode (cce 39) for NuoCAD's commands: `bodies` (a removal, by its bodies, upstream BodyFrame),
- *  `single` (a fillet or chamfer, one body, BodyFrameSingle), `combine`, `component` (coordinates of its own component moved by the
+ *  `single` (a fillet, chamfer or shell, one body, BodyFrameSingle), `combine`, `component` (coordinates of its own component moved by the
  *  frame change: a hole at a position or from a sketch, a join, cut or intersect extrude, pipe, coil or sweep,
  *  ComponentFrame), `identity` (only where the frame change is none: a hole up to a face, corner or point, an extrude up
  *  to a face or corner, MixedIdentityOnly). Any other command (an emboss, an engrave, a thicken, a new body, a
@@ -661,7 +664,8 @@ function bringModeOf(s: FoldedStep): BringMode | null {
   switch (s.command) {
     case "solid.remove": return "bodies";
     case "solid.fillet":
-    case "solid.chamfer": return "single";
+    case "solid.chamfer":
+    case "solid.shell": return "single";
     case "solid.combine": return "combine";
     case "solid.hole": return p["to"] !== undefined && p["to"] !== null ? "identity" : "component";
     case "solid.extrude":
@@ -704,7 +708,7 @@ function stepIdsUsed(s: FoldedStep, known: ReadonlyMap<string, FoldedStep>): str
     }
   };
   walk(s.params);
-  if (s.decided) walk(Object.fromEntries(Object.entries(s.decided).filter(([k]) => !(BODY_KEYS as readonly string[]).includes(k))));
+  if (s.decided) walk(Object.fromEntries(Object.entries(s.decided).filter(([k]) => !bodyKeys(s).includes(k))));
   return [...out];
 }
 

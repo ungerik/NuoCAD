@@ -40,7 +40,8 @@ import { faceFrame, facePlanePath, flipAxis, flipFrame, parseFacePlane, parseFac
 import { chamferSize } from "./chamfer.js";
 import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
 import { blendContinuity, blendSeams, boundaryContinuity, CORNER_TRIMS, cornerSide, networkEntries, ruledMode } from "./surfaceshape.js";
-import { CROWN_MAX, CROWN_MIN, cuttingPlane, extendUpTo, keepPoints, OFFSET_TOLERANCE, parseEdgeRefs, parseFaceRefs, patchContinuity, patchPoints, SURFACE_MODIFIERS, SURFACE_TOOLS, surfaceRefList, surfaceToolRefs, trimTool } from "./surfacetools.js";
+import { shellOptions } from "./shell.js";
+import { CROWN_MAX, CROWN_MIN, cuttingPlane, extendUpTo, keepPoints, OFFSET_TOLERANCE, parseEdgeRefs, parseFaceRefs, patchContinuity, patchPoints, namesFaces, SURFACE_MODIFIERS, SURFACE_TOOLS, surfaceRefList, surfaceToolRefs, trimTool } from "./surfacetools.js";
 import { inferWrap, layOnWall, NOT_FITTING, placeProfiles, planWrap, rectangleProfile, regionCentroid, ringOnAxis, tangentWalls, wallBounds, WallNotPorted, wallTouching, type WrapPlan } from "./emboss.js";
 import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygons, pathSamples, splitBezier, tightBend, toolError, toolSection, toolStops, type EngraveTool, type PathPiece } from "./engrave.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
@@ -160,6 +161,10 @@ export interface StepResult {
   readonly followed?: readonly (string | { readonly sketch: string; readonly curve: string })[];
   /** Tapped solid.hole and solid.thread: the threads this step records, cosmetic or modelled. Absent without one. */
   readonly threads?: readonly ThreadInfo[];
+  /** solid.shell: the maker of the body it hollows and the step that had last changed that body, which names the body's
+   *  faces as they stood before it (also of a shell that failed); `prefixed`: the roles it names with the maker's id before
+   *  them (`<maker>:top` for `top`), as a boolean leaves them. */
+  readonly shelled?: { readonly maker: string; readonly before: string; readonly prefixed: readonly string[] };
   /** Component tree step results (C1): create, rename, delete, move_features, move_bodies. */
   readonly componentResult?:
     | { readonly kind: "create"; readonly component: string; readonly name: string; readonly parent: string }
@@ -600,6 +605,8 @@ export class Replayer {
       faceSurfaces: cached("surfaces", kernel.faceSurfaces.bind(kernel)),
       faceDescriptors: cached("descriptors", kernel.faceDescriptors.bind(kernel)),
       facesAt: cached("at", kernel.facesAt.bind(kernel)),
+      faceNormal: cached("normal", kernel.faceNormal.bind(kernel)),
+      openEdges: cached("open", kernel.openEdges.bind(kernel)),
     };
     // Every other member is the kernel's own, bound to it: a method added to GeometryKernel later is there too (a spread of
     // the class instance would miss its prototype's methods).
@@ -1128,8 +1135,9 @@ export class Replayer {
         }
         return withComp([...own, ...bodyStepsBefore(step, folded)]);
       }
+      case "solid.shell":
       case "solid.thread": {
-        // The step whose face it runs on (after a resolution) and the bodies as they stand at its place.
+        // The step whose face it runs on, or each whose face it opens (after a resolution) and the bodies as they stand at its place.
         const own = surfaceRefList(step).map(({ ref }) => {
           const res = folded.resolutions.get(conflictKey(step.stepId, ref));
           return res && "rebind" in res ? res.rebind.step : ref.step;
@@ -2206,6 +2214,8 @@ export class Replayer {
         return this.coil(step, folded, ctx, noSketch);
       case "solid.thread":
         return this.thread(step, folded, ctx);
+      case "solid.shell":
+        return this.shell(step, folded, ctx);
       case "solid.sweep":
         return this.sweep(step, folded, ctx, noSketch);
       case "solid.revolve":
@@ -3218,7 +3228,7 @@ export class Replayer {
     }
     const located = this.locateFace(step, a.ref, folded, ctx);
     if ("retracted" in located || "result" in located) return located;
-    const k = this.reads.facesAt(located.now, located.at);
+    const k = this.facesHolding(located.now, located.at);
     const surface = k.length === 1 ? this.reads.faceSurfaces(located.now)[k[0]!] : undefined;
     if (surface?.kind === "cylinder") return { origin: surface.origin, dir: surface.axis, component: located.component };
     if (surface?.kind === "other" && /cone|torus/i.test(surface.type)) return fail(`not supported yet: the axis of a cone or torus face (face ${located.info.role}); pick a cylindrical face or a straight or circular edge`);
@@ -3255,12 +3265,29 @@ export class Replayer {
     return { body: body!, at };
   }
 
+  /** The faces of a body a face's own point lies on: of several in the kernel's reach, the one that holds it, as the rim of
+   *  walls so thin beside the body that its neighbours are in reach too. */
+  private facesHolding(body: Body, at: Vec3): number[] {
+    const near = this.reads.facesAt(body, at);
+    const on = near.length > 1 ? this.reads.facesAt(body, at, 1e-5) : near;
+    return on.length === 1 ? on : near;
+  }
+
+  /** Whether what stands at the point `at` of face `index` of the solid `was` on the solid `now` faces the other way: the
+   *  face is there, but the material on its other side. A sheet has no such side. */
+  private turnedOver(was: Body, index: number, now: Body, at: Vec3): boolean {
+    if (was === now || isMeshBody(was) || isMeshBody(now)) return false;
+    const n = this.reads.faceNormal(was, index, at), there = this.facesHolding(now, at).map((k) => this.reads.faceNormal(now, k, at));
+    if (!n || !there.length || !there.every((m) => m && dot(m, n) < 0)) return false;
+    return this.reads.openEdges(was) === 0 && this.reads.openEdges(now) === 0;
+  }
+
   private faceOnBody(step: FoldedStep, folded: Folded, ctx: Ctx, ref: EntityRef, bodyOf: (maker: unknown, name: unknown, what: string) => ResolvedBody | { result: StepResult }): { body: ResolvedBody; index: number } | { result: StepResult } | { retracted: true } {
     const located = this.locateFace(step, ref, folded, ctx);
     if ("retracted" in located || "result" in located) return located;
     const body = bodyOf(located.part.maker, located.part.name, `face ${located.info.role}`);
     if ("result" in body) return body;
-    const k = this.reads.facesAt(body.body, located.at);
+    const k = this.facesHolding(body.body, located.at);
     if (k.length !== 1) return stepFailed(step, `face ${located.info.role} of step ${located.ref.step} is not one face of ${body.name} as it stands`);
     return { body, index: k[0]! };
   }
@@ -3295,7 +3322,7 @@ export class Replayer {
       if ("retracted" in located || "result" in located) return located;
       const what = `face ${located.info.role} of step ${located.ref.step}`;
       if (located.part.maker !== body.maker) return stepFailed(step, `${what} is on body ${located.part.name}, not ${body.name}: the faces must be on one body`);
-      const k = this.reads.facesAt(body.body, located.at);
+      const k = this.facesHolding(body.body, located.at);
       if (k.length !== 1) return stepFailed(step, `${what} is not one face of ${body.name} as it stands`);
       if (out.includes(k[0]!)) return stepFailed(step, `${what} is named twice`);
       out.push(k[0]!);
@@ -3572,6 +3599,8 @@ export class Replayer {
     let at = this.reads.faceInside(part.body, info.index - part.faceOffset) ?? info.center;
     // Read from the body as it stands: a face a step before this one removed is gone.
     let geometry = this.reads.faceGeometry(now, at);
+    // The other side of it, as the inside of walls a shell grew outward from it, is not the face.
+    if (geometry && this.turnedOver(part.body, info.index - part.faceOffset, now, at)) geometry = null;
     // A flat face a later step built on (an emboss, a boss joined over the point read inside it) is still there with that
     // point covered: the one face of the body as it stands in the same plane, facing the same way, is that face. Two or
     // more there (a groove cut the face in two) stay a conflict.
@@ -3602,7 +3631,10 @@ export class Replayer {
     // The face a step before this one removed (a fillet) is a conflict, as a face whose step is retracted: the step does
     // not build on a face the model no longer has, and a rebind to a face still there, or a retract, answers it.
     if (!geometry) {
-      const still = part.topology.faces.filter((f) => f.index !== info.index && this.reads.faceGeometry(now, this.reads.faceInside(part.body, f.index - part.faceOffset) ?? f.center));
+      const still = part.topology.faces.filter((f) => {
+        const k = f.index - part.faceOffset, inside = this.reads.faceInside(part.body, k) ?? f.center;
+        return f.index !== info.index && this.reads.faceGeometry(now, inside) && !this.turnedOver(part.body, k, now, inside);
+      });
       return conflictOf(still.map((f) => f.role), `face ${info.role} of step ${ref.step} is no longer on ${part.name}: a later step changed it`);
     }
     // `at` and `geometry` are in the coordinates of the face's own component (a reader in another one moves them,
@@ -3733,7 +3765,7 @@ export class Replayer {
       if (!flat) return fail(`face ${located.info.role} of step ${located.ref.step} is curved: a plane is measured from a flat face`);
       // Upstream anchors a plane offset from a face at the face's centre, and one at an angle at the world origin laid
       // onto it (`centred`, on unless the call says).
-      const k = this.reads.facesAt(located.now, located.at);
+      const k = this.facesHolding(located.now, located.at);
       const centre = command === "construct.plane.offset" && p["centred"] !== false && k.length === 1 ? this.topologyOf(located.now).faces.find((f) => f.index === k[0])?.center : undefined;
       const at = centre ? { ...flat, frame: originAt(flat.frame, toLocal(flat.frame, centre)) } : flat;
       from = placeBase(relativeFrame(ctx, comp, located.component), at);
@@ -3790,7 +3822,7 @@ export class Replayer {
       const located = this.locateFace(step, a.ref, folded, ctx);
       if ("retracted" in located) return off();
       if ("result" in located) return located;
-      const k = this.reads.facesAt(located.now, located.at);
+      const k = this.facesHolding(located.now, located.at);
       const surface = k.length === 1 ? this.reads.faceSurfaces(located.now)[k[0]!] : undefined;
       if (surface?.kind === "other" && /cone|torus/i.test(surface.type)) return fail(`not supported yet: the axis of a cone or torus face (face ${located.info.role}); pick a cylindrical face or a straight or circular edge`);
       if (surface?.kind !== "cylinder") return fail(`face ${located.info.role} is not a cylinder: the axis is a cylindrical face or a straight or circular edge`);
@@ -4869,6 +4901,84 @@ export class Replayer {
         threads: [info],
       };
     });
+  }
+
+  /**
+   * Upstream solid.shell (crates/doc/src/eval.rs at b01cd951, FeatureKind::Shell): a solid hollowed out, the faces named
+   * opened (none: a closed hollow body, named by `body`). The body keeps its name and its outer faces their roles; the
+   * inner side of a wall is `<step>:inner(<role>)`, the rim round an opening keeps the opened face's role (kernel
+   * ShellNames). Two references to what is now one face count once, as upstream's picks do. A cavity that cuts the body apart
+   * leaves it one body in several pieces, with the warning a boolean gives (upstream makes a body of each).
+   */
+  private shell(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const failed = (error: string) => stepFailed(base, error);
+    const read = shellOptions(p);
+    if (!read.ok) return failed(`${read.pointer.slice(1)} must be ${read.expected}`);
+    const located: { at: Vec3; maker: string; name: string; role: string; on: Body; index: number; what: string }[] = [];
+    for (const ref of read.faces) {
+      const face = this.locateFace(step, ref, folded, ctx);
+      if ("retracted" in face) {
+        ctx.onPath.delete(step.stepId);
+        return stepRetracted(base);
+      }
+      if ("result" in face) return face;
+      located.push({ at: face.at, maker: face.part.maker, name: face.part.name, role: face.info.role, on: face.part.body, index: face.info.index - face.part.faceOffset, what: `face ${face.info.role} of step ${face.ref.step}` });
+    }
+    const first = located[0];
+    const other = located.find((f) => f.maker !== first!.maker);
+    if (other) return failed(`the picked faces are on more than one body (${first!.name} and ${other.name}): shell one body at a time`);
+    if (!first && p["body"] === undefined) return failed("a shell that opens no face needs the body named");
+    const maker = typeof step.decided?.["body"] === "string" ? step.decided["body"] : undefined;
+    const body = p["body"] === undefined ? this.namedBody(ctx, first!.maker, first!.name, step.stepId) : this.namedBody(ctx, maker, p["body"], step.stepId);
+    if ("error" in body) return failed(`body: ${body.error}`);
+    if (first && first.maker !== body.maker) return failed(`${first.what} is on body ${first.name}, not ${body.name}: the faces must be on one body`);
+    if (body.component !== readerOf(ctx, step)) return failed(`body ${body.name} belongs to another component; cross-component references wait for step A2`);
+    const topology = ctx.topologyOf.get(body.body) ?? this.kernel.topology(body.body), prefix = `${body.maker}:`;
+    /** A role without the maker's id before it and without the numbers of its pieces. */
+    const line = (role: string) => (role.startsWith(prefix) ? role.slice(prefix.length) : role).replace(/(#\d+)+$/, "");
+    const opened = new Set<number>();
+    for (const f of located) {
+      if (f.on === body.body) {
+        opened.add(f.index);
+        continue;
+      }
+      let k = this.facesHolding(body.body, f.at);
+      // A hole made since may have its edge just there: of the faces that meet at it, the one in the picked face's plane.
+      const surface = k.length > 1 ? this.reads.faceSurfaces(f.on)[f.index] : undefined;
+      if (surface?.kind === "plane") {
+        const now = this.reads.faceSurfaces(body.body);
+        k = k.filter((i) => { const x = now[i]; return x?.kind === "plane" && dot(x.normal, surface.normal) > 1 - 1e-9; });
+      }
+      // A face that is gone, found again as the only one level with it, may be another, as the second of two bosses.
+      if (!this.reads.facesAt(f.on, f.at, 1e-5).includes(f.index)) return failed(`${f.what} is no longer on ${body.name}, which has another face level with it: name the face to open`);
+      // What is left of the face: those of its name that lie on it, or it on them where it grew. Cut apart since, it is no
+      // longer one to open, and its middle does not say which piece is meant. What a later step put just there instead, as
+      // a post level with the face round it, is another face.
+      const left = topology.faces.filter((x) => {
+        if (line(x.role) !== line(f.role)) return false;
+        const inside = k.length === 1 && k[0] === x.index ? null : this.reads.faceInside(body.body, x.index);
+        return !inside || this.reads.facesAt(f.on, inside, 1e-5).includes(f.index);
+      });
+      if (left.length > 1) return failed(`${f.what} is in ${left.length} pieces on ${body.name}: name those to open as step ${body.step} does (${left.map((x) => x.role).join(", ")})`);
+      if (left.length === 1) k = [left[0]!.index];
+      if (k.length !== 1) return failed(`${f.what} is not one face of ${body.name} as it stands`);
+      opened.add(k[0]!);
+    }
+    const open = [...opened];
+    const { options } = read;
+    const prefixed = topology.faces.flatMap((f) => (f.role.startsWith(prefix) ? [f.role.slice(prefix.length)] : []));
+    const key = hash([step.stepId, open, options.thickness, options.direction, options.tangentChain, body.maker, ctx.stepHash.get(body.step) ?? ""]);
+    const { result } = this.buildBodies(step, ctx, key, [body.name], () => {
+      const made = this.kernel.shell(body.body, open, options, { topology, inner: (role) => `${step.stepId}:inner(${role})`, opening: (role) => `${step.stepId}:opening(${role})` });
+      return {
+        changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }],
+        primary: body.name,
+        ...(made.pieces > 1 ? { warning: piecesWarning(body.name, made.pieces) } : {}),
+      };
+    });
+    return { result: { ...result, shelled: { maker: body.maker, before: body.step, prefixed } } };
   }
 
   /** `target` with the grooves of modelled threads cut into its walls, each wall set to its thread's size first (it keeps
@@ -6286,7 +6396,7 @@ export class Replayer {
     const faces = this.topologyOf(own).faces;
     const same = faces.filter((f) => sameFace(f, info));
     if (same.length === 1) return { index: same[0]!.index };
-    const at = this.reads.facesAt(own, info.center);
+    const at = this.facesHolding(own, info.center);
     if (at.length === 1) return { index: at[0]! };
     return { error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
   }
@@ -6622,14 +6732,14 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
   const out: string[] = [];
   for (const s of folded.steps) {
     if (s === step) break;
-    if (BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || MOTION_COMMANDS.has(s.command) || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
+    if (BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "solid.shell" || MOTION_COMMANDS.has(s.command) || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
   }
   return out;
 }
 
 /** Whether `s` modifies or consumes existing bodies (as opposed to creating a fresh independent body). */
 function isBodyModifier(s: FoldedStep): boolean {
-  if (EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || SURFACE_MODIFIERS.has(s.command) || changesInPlace(s.command, s.params)) return true;
+  if (EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "solid.shell" || SURFACE_MODIFIERS.has(s.command) || changesInPlace(s.command, s.params)) return true;
   // A blend stitched onto its two bodies takes them in.
   if (s.command === "surface.blend") return s.params["stitch"] === true;
   // A surface fillet or chamfer cuts its surfaces back unless it makes the round alone.
@@ -6691,7 +6801,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
       if (typeof t === "string") queue.push(t);
     } else if (MOTION_COMMANDS.has(s.command)) {
       if (Array.isArray(s.decided?.["bodies"])) for (const t of s.decided["bodies"] as unknown[]) if (typeof t === "string") queue.push(t);
-    } else if (SURFACE_TOOLS.has(s.command) || s.command === "solid.thread") {
+    } else if (namesFaces(s.command)) {
       for (const t of surfaceToolMakers(s)) queue.push(t);
       for (const { ref: r } of surfaceRefList(s)) {
         const res = folded.resolutions.get(conflictKey(s.stepId, r));
@@ -7116,6 +7226,7 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.pipe": "Pipe",
   "solid.coil": "Coil",
   "solid.thread": "Thread",
+  "solid.shell": "Shell",
   "solid.sweep": "Sweep",
   "surface.extrude": "SurfaceExtrude",
   "surface.thicken": "Thicken",

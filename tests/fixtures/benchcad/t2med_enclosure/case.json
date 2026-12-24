@@ -1,0 +1,10 @@
+{
+  "record_id": "t2med_enclosure",
+  "family": "enclosure",
+  "standard": null,
+  "category": "T3",
+  "edit_type": "dim",
+  "instruction": "Set the wall thickness equal to one quarter of the enclosure height; the outer dimensions are unchanged.",
+  "iou": 0.527485,
+  "edit_from": 6
+}

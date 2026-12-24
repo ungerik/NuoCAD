@@ -356,6 +356,17 @@ export type Dialog =
       readonly editing?: string;
       readonly all?: string;
     }
+  | {
+      /** Shell (dialogs.rs Kind::Shell, src/ui/dialogs/ShellDialog.tsx): Faces/Body is the faces to open, or without any the
+       *  body to hollow closed, Thickness as typed, Direction and Tangent Chain. */
+      readonly kind: "shell";
+      readonly faces: readonly EdgePick[];
+      readonly body: string | null;
+      readonly thickness: string;
+      readonly direction: "inside" | "outside" | "both";
+      readonly tangentChain: boolean;
+      readonly editing?: string;
+    }
   | { readonly kind: "measure"; readonly items: readonly Sel[] }
   /** Offset Plane and Plane at Angle (dialogs/planes.ts). */
   | OffsetPlaneState

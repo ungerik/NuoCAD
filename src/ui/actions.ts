@@ -19,6 +19,7 @@ import { newInterferenceDialog } from "./interference";
 import { newHoleDialog } from "./dialogs/calls";
 import { dialogComponent, pickFrames } from "./dialogs/frames";
 import { coilFromWall, newCoilDialog, newThreadDialog } from "./dialogs/helixCalls";
+import { newShellDialog, shellPreselection } from "./dialogs/shellCalls";
 import { newMirrorBodies, newMoveBodies } from "./dialogs/bodyMotion";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
 import { planePreselection } from "./dialogs/planePicks";
@@ -35,7 +36,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.move", "solid.mirror", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.thread", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.move", "solid.mirror", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -199,6 +200,8 @@ export function disabledReason(id: string): string | null {
     }
     case "solid.thread":
       return s.snapshot?.bodies.length ? null : "no body to thread yet";
+    case "solid.shell":
+      return s.snapshot?.bodies.length ? null : "no body to shell yet";
     case "solid.hole":
       return s.snapshot?.bodies.length ? null : "no body to drill yet";
     case "inspect.measure":
@@ -439,6 +442,11 @@ export async function start(id: string): Promise<void> {
       const face = s.selection.find((x) => x.kind === "face");
       const f = face?.kind === "face" ? useStore.getState().snapshot!.bodies.find((b) => b.name === face.body)?.faces[face.index] : undefined;
       s.openDialog(newThreadDialog(f?.wall && f.ref?.role !== undefined ? { face: { ref: { step: f.ref.step, role: f.ref.role }, label: `${f.label} (${f.ref.role})` } } : {}));
+      return;
+    }
+    case "solid.shell": {
+      if (sketching) await finishSketch();
+      s.openDialog(newShellDialog(shellPreselection(s.selection, useStore.getState().snapshot!.bodies)), true);
       return;
     }
     case "solid.hole": {

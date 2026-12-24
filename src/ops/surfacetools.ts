@@ -16,6 +16,12 @@ export const SURFACE_TOOLS: ReadonlySet<string> = new Set(["surface.stitch", "su
  *  extend, fair, match, and an untrim in place); offset and patch make a body of their own. */
 export const SURFACE_MODIFIERS: ReadonlySet<string> = new Set(["surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.trim", "surface.extend", "surface.untrim", "surface.fair", "surface.match"]);
 
+/** Whether a step names its faces and edges as a surface tool does (surfaceRefList), recorded by role: the surface tools,
+ *  and the two solid commands that take faces. */
+export function namesFaces(command: string): boolean {
+  return SURFACE_TOOLS.has(command) || command === "solid.thread" || command === "solid.shell";
+}
+
 /** Upstream's limit on points to keep (keep_points). */
 export const MAX_KEEP_POINTS = 10_000;
 /** Upstream's limit on an extension's distance (mm). */
@@ -142,7 +148,9 @@ export function surfaceRefList(step: Pick<FoldedStep, "command" | "params">): Su
       return list("faces", "face");
     case "surface.patch":
       return list("edges", "edge");
-    // No surface tool, but it names its one face as they do.
+    // No surface tools, but they name their faces as these do.
+    case "solid.shell":
+      return list("faces", "face");
     case "solid.thread":
       return one("face");
     case "surface.trim":

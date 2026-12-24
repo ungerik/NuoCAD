@@ -87,7 +87,7 @@ export interface StepParams {
   /** The extension step that generated this one (a file.insert_step's bodies and component): the timeline lists that
    *  step, and Delete retracts it, as only its owner's rebuild or retract changes a generated step. */
   readonly owner?: string;
-  /** What an extrude's or fillet's picks mean (cadops.ts foldedSteps): the {curves} regions an extrude's index picks or
+  /** What an extrude's, fillet's or shell's picks mean (cadops.ts foldedSteps): the {curves} regions an extrude's index picks or
    *  default recorded; for a fillet, per pick, the edge a rebind answering it names, else the edge it recorded, else the pick. */
   readonly picks?: readonly unknown[];
   /** An extrude that recorded the default rule ("nested": loops inside are holes); an older extrude that names no
@@ -99,6 +99,10 @@ export interface StepParams {
   /** A thread's axis where its wall lay when the step ran, in its body's own coordinates; `State.threads` has it where
    *  later moves of the body carried it. */
   readonly threaded?: { readonly axis_point: readonly [number, number, number]; readonly axis: readonly [number, number, number] };
+  /** The body a shell hollows, by its name now, the step that made it, and the step that names its faces as the shell met
+   *  them: the shell itself or a later step names them in the view. `prefixed`: the roles that step names with the maker's
+   *  id before them (`<maker>:top` for `top`), as a boolean or a hole leaves them; on a copied body some are, some not. */
+  readonly shelled?: { readonly body: string; readonly maker: string; readonly before: string; readonly prefixed: readonly string[] };
 }
 
 export interface Snapshot {
