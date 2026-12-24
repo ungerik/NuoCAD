@@ -1095,6 +1095,25 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   large circle frame its centre. And it takes a body where it was built (`measures.bbox`), so they frame a component
   that was moved, and `view.fit` a body of it, at the place it left. The live 3D view measures the meshes and curves it
   draws (`src/view/scenePayload.ts` `drawnBounds`); look at upstream's `view_bounds` first.
+- **Three findings of V11's last review (2026-12-24), left open:** they need rare designs or a slow app.
+  - **A corner of a lone face changes its name when its sketch plane is turned.** The kernel gives the corners of a
+    surface of one face one role and numbers them by position, x first (`top`, `top#2`, …; `vertexRoles` in
+    `src/kernel/replicad.ts`). To see it: a rectangle from (0, 0) to (40, 30) on a sketch plane with the axes of the XY
+    plane, extruded 25 mm, `surface.offset` of its top by 3 mm, then amend the sketch's plane to one turned by 0.01
+    radians: `top#2` goes from (0, 30, 28) to (0, 0, 28). A pick and a highlight of it in the live 3D view, and the
+    highlight in the app, go to the other corner; so does a `sketch.project` of it that is already in the design,
+    without a word. To move, resize or thicken the plate changes nothing. Name such corners by the edges that meet
+    there; look at upstream's names first.
+  - **A click picks an edge or a corner under a cover thinner than 0.02 mm.** The look for a cover (`covered` in
+    `src/mcp/app/viewer/view3d.ts`) ends 0.02 mm before the edge, as a body's mesh is up to 0.01 mm off its edges. To
+    see it: a 0.01 mm plate on a smaller block, seen from above; a click where the block's edge is picks that edge, and
+    ⌥ picks the plate. The tolerance can't be left out for another body's cover: an edge where two bodies meet flush
+    would then count as covered by the neighbour.
+  - **The view may not frame a body that `show_design` was asked to frame** when the app shows the change that made it
+    only after the view drew its first scene: that scene takes the request (`apply` in `src/mcp/app/viewer/main.ts`),
+    and the body may stand outside the picture until the user presses Fit. The call itself waits 3 seconds for the app,
+    so it takes a design that builds longer, or a client that draws the view while the call still runs. Keep the request
+    until the revision the reply names is shown, or the user turns the view.
 - **V6 (Electron) built 2026-12-20** as the electron-edition plan's EL6 (PR #83): the bridge's relay in Electron's
   main process (`src/electron/agentServer.ts`: `/mcp`, `/mcp/status` and `/debug` on loopback, the bridge's client
   credential and port file), and the window linked over preload IPC (`src/ui/agent/windowLink.ts`), answering through

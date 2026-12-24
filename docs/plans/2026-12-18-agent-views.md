@@ -892,8 +892,8 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   view keeps them all. When the client does not take the clearing of a pick, the view says that the agent may still have
   it, and the next click beside the design tries again.
 - **A click picks only what shows there** (`view3d.ts` `pick`): a corner, an edge or a curve counts where no body covers
-  its own point, looked up along the sight line, so a sheet of 1 mm covers what lies under it. (The app allows 2 % of
-  the design's size, as upstream does.)
+  its own point, looked up along the sight line, so a sheet of 1 mm covers what lies under it. One thinner than
+  0.02 mm does not (`TODOS.md`). (The app allows 2 % of the design's size, as upstream does.)
 - **Changes no file holds** (`SceneAnswer.unsaved`). `nuocad-mcp`'s design is in the server's memory, and a client may
   start the server anew at any message (T3 Code does after a change to its settings), which in the first run lost two
   changes without a word. The view says "Not saved" from the first change to the next `file.save`, and "Changes lost:
