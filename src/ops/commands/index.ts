@@ -23,6 +23,7 @@ import { inspectInterference } from "./inspect.interference.js";
 import { requirementList } from "./requirement.list.js";
 import { exprEvaluate, parametersComplete, parametersExport, parametersGraph, parametersList, parametersUsers } from "./parameters.js";
 import { intendedContactList } from "./assembly.intended_contact.list.js";
+import { inspectCompare } from "./inspect.compare.js";
 import { inspectComparePicture } from "./inspect.compare_picture.js";
 import { inspectMeasure } from "./inspect.measure.js";
 import { inspectSilhouette } from "./inspect.silhouette.js";
@@ -78,6 +79,7 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   appearanceFavorite,
   inspectSilhouette,
   inspectComparePicture,
+  inspectCompare,
   sketchPicture,
 ];
 

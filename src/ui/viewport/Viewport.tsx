@@ -278,8 +278,8 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     if (p?.sel.kind === "face" || p?.sel.kind === "edge") pickMotionRef(d, p.sel);
     return;
   }
-  if (d?.kind === "combine" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || d?.kind === "interference" || (d?.kind === "appearance" && !d.faces)) {
-    if (p?.sel.kind === "body") pickBody(p.sel.body);
+  if (d?.kind === "combine" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || d?.kind === "interference" || d?.kind === "compareBodies" || (d?.kind === "appearance" && !d.faces)) {
+    if (p?.sel.kind === "body") pickBody(p.sel.body, p.placement);
     return;
   }
   if (d?.kind === "appearance") {
@@ -601,7 +601,7 @@ export function Viewport() {
   const lit: Sel[] = useMemo(() => {
     if (!dialog) return pickedModel(toolPicks, bodies.map((b) => b.view)).edges; // a constraint tool's
     if (dialog?.kind === "measure") return [...dialog.items];
-    if (dialog?.kind === "combine" || dialog?.kind === "moveBodies" || dialog?.kind === "mirrorBodies" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "coil" || dialog?.kind === "interference") return pickedBodies(dialog);
+    if (dialog?.kind === "combine" || dialog?.kind === "moveBodies" || dialog?.kind === "mirrorBodies" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "coil" || dialog?.kind === "interference" || dialog?.kind === "compareBodies") return pickedBodies(dialog);
     if (dialog?.kind === "emboss" || dialog?.kind === "engrave" || dialog?.kind === "thread") {
       // The Target Face, or a thread's, found again on its body by its reference.
       const f = dialog.face?.ref;

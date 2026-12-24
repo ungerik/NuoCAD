@@ -521,6 +521,9 @@ export interface GeometryKernel {
    *  must be a closed solid. Faces keep the roles of the operand faces they came from (BooleanResult). A KernelFailure
    *  when the operation fails or leaves an invalid shape. */
   boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult;
+  /** The separate solids of a body, each a body of its own (what a cut left in several pieces, upstream Body::lumps); a
+   *  mesh body is one. Empty for a surface body. */
+  lumps(body: Body): Body[];
   /** Whether two bodies touch or overlap (their distance is within the kernel's tolerance, or one lies inside the
    *  other). */
   meets(a: Body, b: Body): boolean;

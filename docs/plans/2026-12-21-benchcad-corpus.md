@@ -278,10 +278,10 @@ writing the calls files from the CadQuery; B4 and B5 are scoped by their own pla
 
 ## Agent parity
 
-The tests' comparison (`tests/bench/score.ts`) is test code, not a command: no user feature in the UI compares a body
-with a reference STEP today. An agent or a user asking "how far is my part from this STEP" gets a command by decision 3:
-a port of upstream's `inspect.compare`, after `solid.chamfer` and `solid.move`. B4, if it is taken up, must then
-withhold it from the agent under test, since it answers the task.
+The tests' comparison (`tests/bench/score.ts`) is test code, not a command. An agent or a user asking "how far is my
+part from this STEP" imports the file and compares the two bodies: `inspect.compare` and SOLID › INSPECT › Compare Bodies
+(decision 3, built 2026-12-22). B4, if it is taken up, must withhold that command from the agent under test, since it
+answers the task.
 
 ## Decisions
 
@@ -294,7 +294,7 @@ withhold it from the agent under test, since it answers the task.
    terms are not accepted.
 3. **A comparison command.** *(Decided 2026-12-22)* Yes, after `solid.chamfer` and `solid.move`: a port of upstream's
    `inspect.compare` (Compare Bodies; `crates/engine/src/cmd/compare.rs`), a port unit in a pull request of its own
-   (`TODOS.md`, "Compare Bodies"). It serves users checking a part against a supplier's STEP file, imported first, and
+   (built 2026-12-22; what it left out is in `TODOS.md`, "Compare Bodies"). It serves users checking a part against a supplier's STEP file, imported first, and
    agents checking their own work. After `solid.move`, because it compares two bodies where they stand and an imported
    part has to be lined up first.
 4. **When B4's paid runs happen, and their budget.** *(Decided 2026-12-22)* Not part of this work: BenchCAD is a source

@@ -44,6 +44,37 @@ and others). This is no port iteration, so it names no solidcraft commit.
   (`BodyView`), and the snapshot `design`, which tells one open document from the next (`Snapshot`); tools and resources
   of `nuocad/mcp` take MCP's `_meta`; `viewerResource()` in `nuocad/mcp/server` is the view's page.
 
+## v0.6.0 (2026-12-24): Compare Bodies
+
+- **Inspect:** what is different between two bodies where they stand: the volume, area and centre of mass, how far apart
+  their surfaces are, and each place where only one of them has material, by an agent and in the Compare Bodies dialog.
+- **Fixed:** warning headings in the Interference dialog stand out again.
+
+Everything between this heading and `v0.5.0` is in this release.
+
+### Compare Bodies, ported from b01cd951 (2026-12-22)
+
+How far one body is from another where the two stand, such as a changed part from its original, or a remodelled one from
+a supplier's STEP file imported beside it. Ported from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e`
+(`crates/engine/src/cmd/compare.rs`, `crates/geom/src/compare.rs`), and checked against pairs of BenchCAD parts whose
+volumes are known.
+
+- **`inspect.compare`** gives the difference in volume, area and centre of mass, the largest and mean distance between the
+  surfaces, and each place where only one body has material, with its volume, centre and faces. It changes nothing and
+  aligns nothing: `solid.move` lines the bodies up first.
+- **Compare Bodies** (SOLID › INSPECT › Compare Bodies): pick two bodies and a tolerance. The view shows material only the
+  first body has in red and material only the second has in green; a click on a place in the list shows it alone.
+- **Where a number is approximate, the reply says so.** The places are found on the bodies' meshes. Their volumes are
+  exact, from the kernel's cuts, only where a cut agrees with the meshes; the kernel sometimes answers a cut wrongly.
+  Otherwise, and for mesh bodies and bodies of more than 300 faces together, the volume is estimated on the meshes.
+- **Not taken:** `color`, which paints the faces that differ, is refused by name (`TODOS.md`). `max_points` is
+  400,000 unless given and at most 2 million (upstream: 8 and 50 million), as the work runs on one thread; for the
+  same reason bodies of hundreds of thin layers one behind another can be refused. `a` and `b` in the reply hold what
+  `inspect.measure` gives, so some of upstream's fields (`vertices`, `face_types`, `kernel`, `measured_by`, `notes`) are
+  missing, as are `colored_faces` and `param_warnings`.
+- **Fixed:** the Interference dialog's headings "Too close" and "could not be checked" now stand out as warnings; their
+  style was written for another class name.
+
 ## v0.5.0 (2026-12-24): a faster start, and large sketches stay fast
 
 - **Start:** on a first visit a sketch can be drawn after about one second instead of four: the app no longer waits for

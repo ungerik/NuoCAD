@@ -74,6 +74,7 @@ export function kernelReads(k: typeof kernel): Pick<
   | "section"
   | "silhouette"
   | "boolean"
+  | "lumps"
   | "meets"
   | "distance"
   | "faceSurfaces"
@@ -123,6 +124,7 @@ export function kernelReads(k: typeof kernel): Pick<
     section: k.section.bind(k),
     silhouette: k.silhouette.bind(k),
     boolean: k.boolean.bind(k),
+    lumps: k.lumps.bind(k),
     meets: k.meets.bind(k),
     distance: k.distance.bind(k),
     faceSurfaces: k.faceSurfaces.bind(k),

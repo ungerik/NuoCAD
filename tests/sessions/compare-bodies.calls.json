@@ -1,0 +1,27 @@
+{
+  "description": "Compare Bodies (inspect.compare): a block and a copy of it 60 mm along with a hole and a boss; compared where they stand they lie apart, all of each only its own; the copy moved back onto the block, the hole is the one place only the block has material and the boss the one only the copy has, each with its exact volume; the hole made wider by an amend, its volume following; the comparison without volumes; one body, the same body twice and colours refused.",
+  "calls": [
+    { "intent": "the block's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "its outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the block", "call": { "op": "solid.extrude", "params": { "distance": 10, "name": "Original" } } },
+    { "intent": "a copy to change", "call": { "op": "execute", "id": "solid.move", "params": { "bodies": ["Original"], "translate": [60, 0, 0], "copy": true, "name": "Edited" } } },
+    { "intent": "the hole's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the hole", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [70, 15], "radius": 3 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "through the copy", "call": { "op": "solid.extrude", "params": { "distance": 10, "operation": "cut", "targets": ["Edited"] } } },
+    { "intent": "the boss's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the boss", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [85, 10], "p1": [95, 20] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "4 mm above the copy", "call": { "op": "solid.extrude", "params": { "distance": 14, "operation": "join", "targets": ["Edited"] } } },
+    { "intent": "compared where they stand: apart", "read": "inspect.compare", "params": { "a": "Original", "b": "Edited" }, "tolerance": 1e-6, "expect": { "identical": false, "only_in_a": { "regions": 1, "volume_mm3": 12000 }, "only_in_b": { "regions": 1, "volume_mm3": 12117.256661 } } },
+    { "intent": "the copy onto the block", "call": { "op": "execute", "id": "solid.move", "params": { "bodies": ["Edited"], "translate": [-60, 0, 0] } } },
+    { "intent": "the hole and the boss are what differs", "read": "inspect.compare", "params": { "a": "Original", "b": "Edited" }, "tolerance": 1e-6, "expect": { "identical": false, "difference": { "volume_mm3": 117.256661 }, "regions": [{ "side": "only_in_b", "material_of": "Edited", "volume_mm3": 400, "measured_by": "boolean", "max_deviation_mm": 4 }, { "side": "only_in_a", "material_of": "Original", "volume_mm3": 282.743339, "measured_by": "boolean" }], "warnings": [] } },
+    { "intent": "a wider hole", "call": { "op": "amend", "stepId": "$6", "params": { "center": [70, 15], "radius": 4 } } },
+    { "intent": "its volume follows", "read": "inspect.compare", "params": {}, "tolerance": 1e-6, "expect": { "regions": [{ "side": "only_in_a", "volume_mm3": 502.654825 }, { "side": "only_in_b", "volume_mm3": 400 }] } },
+    { "intent": "the places without their volumes", "read": "inspect.compare", "params": { "a": "Edited", "b": "Original", "measure_regions": false }, "tolerance": 1e-6, "expect": { "only_in_a": { "regions": 1, "volume_mm3": null }, "only_in_b": { "regions": 1, "volume_mm3": null }, "warnings": [] } },
+    { "intent": "one body named", "read": "inspect.compare", "params": { "a": "Original" }, "refused": "BadParams" },
+    { "intent": "a body against itself", "read": "inspect.compare", "params": { "a": "Original", "b": "Original" }, "refused": "BadParams" },
+    { "intent": "colours", "read": "inspect.compare", "params": { "a": "Original", "b": "Edited", "color": true }, "refused": "BadParams" }
+  ]
+}

@@ -238,7 +238,7 @@ NuoCAD exposes a compact, strongly typed set of MCP tools built over the same co
 |---|---|
 | `list_commands`, `describe_command` | Discover available CAD commands and their exact JSON schemas on demand. |
 | `get_state`, `get_history` | Inspect bodies, sketches, features, parameters, requirements, and the append-only design log. |
-| `read` | Run read-only inspections: exact measurements (`inspect.measure`), clearances (`inspect.clearance`), interference (`inspect.interference`), BOM, and `selection.get`. |
+| `read` | Run read-only inspections: exact measurements (`inspect.measure`), clearances (`inspect.clearance`), interference (`inspect.interference`), how two bodies differ (`inspect.compare`), BOM, and `selection.get`. |
 | `execute`, `batch` | Run one or more parametric mutations (`sketch.*`, `solid.*`, `surface.*`, `parameters.*`, `component.*`, `requirement.*`) with `intent` and `expected_revision`. |
 | `amend`, `retract`, `resolve` | Edit earlier steps parametrically, delete steps, or resolve downstream reference conflicts explicitly. |
 | `screenshot`, `view` | Render pictures from the agent's own camera with optional face/edge/body/sketch labels, inspect the user's viewport, pick entities, or highlight geometry for you. |

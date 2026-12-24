@@ -364,6 +364,8 @@ export type Dialog =
    *  none), the clearance as typed, the listed pair chosen (by its "a · b" label), why it is meant as typed, and NuoCAD's
    *  Make requirement fields: the minimum gap as typed and the requirement's prose. */
   | InterferenceState
+  /** Compare Bodies (src/ui/compareBodies.ts): the two bodies picked, the tolerance typed and the place shown alone. */
+  | CompareBodiesState
   /** Appearance (ui-egui dialogs_appearance.rs, src/ui/appearanceDialog.ts): a library look or a colour and opacity, on
    *  the bodies or faces picked. */
   | AppearanceState
@@ -410,12 +412,24 @@ export interface InterferenceState {
   readonly prose: string;
 }
 
+export interface CompareBodiesState {
+  readonly kind: "compareBodies";
+  readonly a: string | null;
+  readonly b: string | null;
+  /** The input a body clicked goes to. */
+  readonly active: "a" | "b";
+  readonly tolerance: string;
+  /** The place of the result shown alone in the view, by its number; null: all of them. */
+  readonly region: number | null;
+}
+
 /** What the viewport draws over the design for a check (src/ui/interference.ts): the volumes two bodies share in red,
- *  and the closest points of a gap joined by a line (green when it holds, red when not). Drawn only while the design is
+ *  and the closest points of a gap joined by a line (green when it holds, red when not). A comparison
+ *  (src/ui/compareBodies.ts) draws material only its second body has in green (`tone`). Drawn only while the design is
  *  at `revision`, so it never shows over a design it was not worked out for. */
 export interface Overlay {
   readonly revision: number;
-  readonly meshes: readonly { readonly positions: readonly number[]; readonly indices: readonly number[] }[];
+  readonly meshes: readonly { readonly positions: readonly number[]; readonly indices: readonly number[]; readonly tone?: "error" | "success" }[];
   readonly gaps: readonly { readonly from: readonly [number, number, number]; readonly to: readonly [number, number, number]; readonly ok: boolean }[];
 }
 
