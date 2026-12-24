@@ -1,0 +1,11 @@
+{
+  "description": "BenchCAD's sheet_metal_tray_box_y_f70: an open tray with 3.2 mm walls; the edit makes the box under the shell narrower. The reference is tests/fixtures/benchcad/sheet_metal_tray_box_y_f70/; the edit starts at call 5.",
+  "calls": [
+    {"intent": "the box's outline (BenchCAD's box is centred on the origin)", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -13.6], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Outline"}}},
+    {"intent": "112.5 x 106.1", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-56.25, -53.05], "p1": [56.25, 53.05]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the box", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 27.2, "name": "Tray"}}},
+    {"intent": "hollow, the top open, walls of 3.2", "call": {"op": "execute", "id": "solid.shell", "params": {"faces": [{"step": "$3", "role": "top"}], "thickness": 3.2}}},
+    {"intent": "74.27 wide", "call": {"op": "amend", "stepId": "$1", "params": {"p0": [-56.25, -37.135], "p1": [56.25, 37.135]}}}
+  ]
+}

@@ -28,7 +28,7 @@ import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTes
 const MESH_TOLERANCE = 0.01;
 
 /** The commands whose step results name the faces and edges of the bodies they build (views: pick references). */
-const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", "solid.pipe", "solid.sweep", "solid.coil", "solid.thread", "file.import_body", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
+const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", "solid.pipe", "solid.sweep", "solid.coil", "solid.thread", "solid.shell", "file.import_body", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
 
 /** One client of a runtime: the meshes it holds (a snapshot sends only the others), and where the runtime tells it what
  *  another client changed. The UI and an agent's server beside it are two sessions of one runtime. */
@@ -572,8 +572,8 @@ export function fileRefused(code: string, what: string, line?: number): ErrorBas
 }
 
 /** Face `k` of the mesh is face `k` of the body, and of its topology: where faces share their centre (a pipe's two walls,
- *  a ring and the island in it) only the number tells them apart. A face on a cylinder carries its wall (`surfaces`, in
- *  that order). */
+ *  a ring and the island in it, a shell's rim and the rim round a pocket in its middle) only the number tells them apart.
+ *  A face on a cylinder carries its wall (`surfaces`, in that order). */
 function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly FaceSurface[]): PickRef[] {
   // A mesh body's drawn faces are its smooth regions (src/mesh/display.ts): they light up and select the body, and name
   // nothing a step can take (upstream: a mesh, not a solid).

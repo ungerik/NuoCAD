@@ -11,6 +11,7 @@ import { MODEL_RANGE_MM } from "../sketch/model";
 import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
 import { MAX_EXPRESSION_BYTES } from "../ops/parameters";
 import { CHAMFER_TYPES } from "./dialogs/calls";
+import { SHELL_DIRECTIONS } from "./dialogs/shellCalls";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
@@ -123,6 +124,8 @@ export function dialogFields(d: Dialog): [string, string][] {
         ...(d.size !== "equal" && d.flip ? ([["Flip", "yes"]] as [string, string][]) : []),
         ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"],
       ];
+    case "shell":
+      return [["Faces/Body", d.faces.map((f) => f.label).join(", ") || (d.body ?? "none")], ["Thickness", d.thickness], ["Direction", SHELL_DIRECTIONS[d.direction]], ...(d.tangentChain ? ([["Tangent Chain", "yes"]] as [string, string][]) : [])];
     case "measure":
       return [["Items", String(d.items.length)]];
     case "engrave":
@@ -270,6 +273,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   extrude: "Extrude",
   fillet: "Fillet",
   chamfer: "Chamfer",
+  shell: "Shell",
   combine: "Combine",
   emboss: "Emboss",
   engrave: "Engrave",
@@ -448,6 +452,10 @@ function dialogShapeOk(d: unknown): boolean {
       return (d["size"] === "equal" || d["size"] === "two" || d["size"] === "angle")
         && str(d["distance"]) && str(d["distance2"]) && str(d["angle"]) && typeof d["flip"] === "boolean"
         && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
+    case "shell":
+      return str(d["thickness"]) && (d["body"] === null || (str(d["body"]) && (d["body"] as string).length <= 200))
+        && (d["direction"] === "inside" || d["direction"] === "outside" || d["direction"] === "both") && typeof d["tangentChain"] === "boolean"
+        && list(d["faces"]) && (d["faces"] as unknown[]).every((f) => obj(f) && str(f["label"]) && (f["label"] as string).length <= 200);
     case "coil":
       return (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || v3(d["axis"]))
         && Array.isArray(d["base"]) && d["base"].length === 3 && [...d["base"], ...["diameter", "revolutions", "height", "pitch", "sectionSize", "startAngle"].map((k) => d[k])].every((t) => str(t) && (t as string).length <= 200)

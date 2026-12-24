@@ -173,6 +173,17 @@ export function toScript(recipe: Json): Step[] {
         out.push({ command: "solid.chamfer", params: { edges: edgePoints(f), distance: f["distance"] ?? null, name: f["name"] ?? null } });
         break;
       }
+      case "shell": {
+        const other = f["tangent_chain"] === true ? "tangent_chain" : Number(f["outside_thickness"] ?? 0) !== 0 ? "outside_thickness" : null;
+        // recipe.rs leaves both out without a word.
+        if (other) throw new RecipeUnsupported(`recipe: a shell with \`${other}\` is not in the translator yet`);
+        out.push({ command: "solid.shell", params: { faces: arr(f["faces_removed"]).map((x) => obj(x)["point"] ?? null), thickness: f["inside_thickness"] ?? null, name: f["name"] ?? null } });
+        break;
+      }
+      case "construction_plane":
+        if (f["method"] !== "offset") throw new RecipeUnsupported(`recipe: a construction plane by \`${String(f["method"])}\` is not in the translator yet`);
+        out.push({ command: "construct.plane.offset", params: { base: f["base"] ?? null, offset: f["offset"] ?? null, name: f["name"] ?? null } });
+        break;
       case "hole": {
         const fc = obj(f["face"]);
         const n = Array.isArray(fc["plane_normal_outward"]) ? fc["plane_normal_outward"] : Array.isArray(fc["normal_at_point_on_face"]) ? fc["normal_at_point_on_face"] : null;
@@ -251,6 +262,7 @@ export const DIALECT = [
   { what: "solid.mirror `name` (a feature name)", how: "dropped (NuoCAD's solid.mirror `name` is the new body's)", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "sketch.constraint.coincident of two points the sketch already ties (a line drawn from the origin is tied to it as it is drawn)", how: "skipped: upstream answers `existing` and adds nothing (CoincidentMade::Existing), NuoCAD refuses it", owner: "the sketch port, if NuoCAD takes upstream's `existing` answer" },
   { what: "solid.fillet and solid.chamfer `edges` as points, and their `name` (a feature name)", how: "each point becomes `{step, role}`: the edge of the newest body step whose middle it is; the name dropped", owner: "nobody: NuoCAD names geometry by reference, and steps carry no feature names" },
+  { what: "solid.shell `faces` as points, and its `name` (a feature name)", how: "each point becomes `{step, role}`: the face of the newest body step whose plane at its centre it is on, the nearest where several are; the name dropped", owner: "nobody: NuoCAD names geometry by reference, and steps carry no feature names" },
   { what: "solid.extrude `profiles` as `{sketch, loops: [{outer, curves}]}`", how: "each profile picked by its outer loop's curves (`{curves}`); the inner loops are the holes it has anyway", owner: "nobody: NuoCAD's pick names the region" },
 ] as const;
 
@@ -262,6 +274,19 @@ function edgesAt(points: readonly Json[], ops: PilotCadOps): Obj[] {
     const edge = step?.topology!.edges.find((e) => Math.hypot(...e.midpoint.map((x, i) => x - p[i]!)) < 1e-3);
     if (!edge) throw new RecipeUnsupported(`recipe: no edge has its middle at ${JSON.stringify(pt)}`);
     return { step: step!.stepId, role: edge.role };
+  });
+}
+
+/** The faces at the recipe's points, as references to the newest step that built or changed a body. */
+function facesAt(points: readonly Json[], ops: PilotCadOps): Obj[] {
+  const step = ops.getState().steps.filter((s) => s.topology).at(-1);
+  return points.map((pt) => {
+    const p = arr(pt).map(Number);
+    const away = (f: { readonly center: readonly number[] }) => Math.hypot(...f.center.map((x, i) => x - p[i]!));
+    const on = (step?.topology!.faces ?? []).filter((f) => f.normal && Math.abs(f.normal.reduce((sum, n, i) => sum + n * (p[i]! - f.center[i]!), 0)) < 1e-6);
+    const face = on.sort((a, b) => away(a) - away(b))[0];
+    if (!face) throw new RecipeUnsupported(`recipe: no face holds ${JSON.stringify(pt)}`);
+    return { step: step!.stepId, role: face.role };
   });
 }
 
@@ -316,6 +341,10 @@ function adapt(step: Step, names: Names, ops: PilotCadOps): { command: string; p
   if (step.command === "solid.fillet" || step.command === "solid.chamfer") {
     delete p["name"];
     p["edges"] = edgesAt(arr(p["edges"]), ops);
+  }
+  if (step.command === "solid.shell") {
+    delete p["name"];
+    p["faces"] = facesAt(arr(p["faces"]), ops);
   }
   if (step.command === "solid.hole") {
     delete p["name"];

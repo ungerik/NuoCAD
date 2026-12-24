@@ -30,6 +30,7 @@ export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandFi
   "solid.coil": { diameter: "length", section_size: "length", revolutions: "unitless", height: "length", pitch: "length", start_angle: "angle" },
   "solid.sweep": { twist: "angle" },
   "solid.thread": { length: "length", offset: "length" },
+  "solid.shell": { thickness: "length" },
   "surface.thicken": { thickness: "length" },
   "surface.extrude": { distance: "length" },
   "construct.plane.offset": { offset: "length" },

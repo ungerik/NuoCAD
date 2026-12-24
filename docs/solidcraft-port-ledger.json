@@ -4831,11 +4831,11 @@
       "id": "solid.shell",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:475",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.shell",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: faces by {step, role|index} (none: a closed hollow body, body by name), thickness, direction inside|outside|both, tangent_chain; inner faces <step>:inner(<role>), the rim keeps the opened face's role; each result checked against the body it was made from (GeometryKernel.shell); point picks and name refused; decision: a result in several pieces stays one body with a warning (upstream makes a body of each); refused: a cone's point, a face whose curvature jumps, walls the kernel cannot build, surface and mesh bodies, modeled threads"
     },
     {
       "id": "solid.sphere",
@@ -6401,11 +6401,11 @@
       "id": "Shell",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.shell",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: an op entry solid.shell {faces, body, thickness, direction, tangent_chain}, built by GeometryKernel.shell (OCCT BRepOffsetAPI_MakeThickSolid, sharp inner corners)"
     },
     {
       "id": "Sketch",

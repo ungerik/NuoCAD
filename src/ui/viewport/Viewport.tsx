@@ -16,6 +16,7 @@ import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { dialogComponent, pickFrames } from "../dialogs/frames";
 import { coilFromWall, threadClick } from "../dialogs/helixCalls";
+import { picksFace, shelledBody, shellFacePick } from "../dialogs/shellCalls";
 import { SketchReportWindow } from "../dialogs/SketchReport";
 import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
 import { AskWindow } from "../dialogs/AskWindow";
@@ -189,7 +190,7 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
     : s.dialog?.kind === "emboss" || s.dialog?.kind === "engrave" ? (s.dialog.pickFace ? ["face"] : [])
-    : s.dialog?.kind === "thread" || (s.dialog?.kind === "coil" && s.dialog.pickAxis) ? ["face"]
+    : s.dialog?.kind === "shell" || s.dialog?.kind === "thread" || (s.dialog?.kind === "coil" && s.dialog.pickAxis) ? ["face"]
     : s.dialog?.kind === "hole" ? (s.dialog.pickTo ? ["vertex", "face"] : s.dialog.placement === "point" ? ["face"] : [])
     : s.dialog?.kind === "extrude" && s.dialog.pickTo ? ["vertex", "face"]
     : s.dialog?.kind === "appearance" && s.dialog.faces ? ["face"]
@@ -272,6 +273,16 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     const same = (e: EdgePick) => picksEdge(e, ref);
     const edges = d.edges.some(same) ? d.edges.filter((e) => !same(e)) : [...d.edges, { body: sel.body, index: sel.index, ref, label: view.label }];
     s.patchDialog({ edges });
+    return;
+  }
+  if (d?.kind === "shell") {
+    if (p?.sel.kind !== "face" || !s.snapshot) return;
+    const sel = p.sel;
+    const view = s.snapshot.bodies.find((b) => b.name === sel.body);
+    if (!view) return;
+    const picked = shellFacePick(d, s.snapshot, view, sel.index);
+    if (typeof picked === "string") s.say(meshFaceRefusal("Shell", sel.body) ?? picked, true);
+    else s.patchDialog(picked);
     return;
   }
   if ((d?.kind === "moveBodies" && d.active === "about") || (d?.kind === "mirrorBodies" && d.active === "plane")) {
@@ -613,6 +624,8 @@ export function Viewport() {
       const scene = { snapshot: snap, meshes, hiddenBodies: hidden };
       return [dialog.base, ...(dialog.kind === "offsetPlane" ? [dialog.through] : [dialog.axis, dialog.pivot])].flatMap((p) => (p && typeof p.ref === "object" ? resolveRef(p.ref, scene).filter((f) => f.kind !== "sketch") : []));
     }
+    const maker = dialog?.kind === "shell" ? shelledBody(dialog, snap)?.maker : undefined;
+    if (dialog?.kind === "shell") return [...pickedBodies(dialog), ...bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (dialog.faces.some((f) => picksFace(f, b.name, x.ref, maker)) ? [{ kind: "face" as const, body: b.name, index: k }] : [])))];
     if (dialog?.kind !== "fillet" && dialog?.kind !== "chamfer") return [];
     const out: Sel[] = [];
     for (const { view: b } of bodies) {
@@ -1058,6 +1071,7 @@ export function Viewport() {
         { label: "Create Sketch", icon: "sketch", run: () => { const sel = p.sel as { body: string; index: number }; const face = faceRef(sel.body, sel.index); if (face) void createSketchOn({ face: face.ref }, face.label); else s.say(meshFaceRefusal("Create Sketch", sel.body) ?? "Create Sketch: this face has no stable reference yet (it was not made by an extrude)", true); } },
         ...(SHOW_UNPORTED ? [{ label: "Extrude", icon: "extrude", key: "E", unported: unported().extrudeFace }] : []),
         { label: "Offset Plane", icon: "plane", run: () => void start("construct.plane.offset") },
+        { label: "Shell", icon: "shell", run: () => void start("solid.shell") },
         "sep",
         { label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") },
         "sep",

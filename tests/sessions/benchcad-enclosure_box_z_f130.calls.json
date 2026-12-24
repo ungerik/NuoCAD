@@ -1,0 +1,12 @@
+{
+  "description": "BenchCAD's enclosure_box_z_f130: an open box with 2 mm walls; the edit makes the box under the shell taller, about its middle. The reference is tests/fixtures/benchcad/enclosure_box_z_f130/; the edit starts at call 5.",
+  "calls": [
+    {"intent": "the box's outline (BenchCAD's box is centred on the origin)", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -10.3], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Outline"}}},
+    {"intent": "93.1 x 67.4", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-46.55, -33.7], "p1": [46.55, 33.7]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the box", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 20.6, "name": "Enclosure"}}},
+    {"intent": "hollow, the top open, walls of 2", "call": {"op": "execute", "id": "solid.shell", "params": {"faces": [{"step": "$3", "role": "top"}], "thickness": 2}}},
+    {"intent": "the floor lower by half the growth", "call": {"op": "amend", "stepId": "$0", "params": {"plane": {"origin": [0, 0, -13.39], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}}}},
+    {"intent": "26.78 high", "call": {"op": "amend", "stepId": "$3", "params": {"distance": 26.78}}}
+  ]
+}

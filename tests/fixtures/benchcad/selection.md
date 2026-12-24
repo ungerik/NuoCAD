@@ -11,7 +11,7 @@ it. After a merge conflict in this file, keep both sides' notes and run the scri
 - **waiting for** a command the ledger has as `not_started` (the script's `GAPS`).
 - **too large**: its two STEP files are over 200 kB together (500 kB for a part with a screw thread).
 
-Counts: 492 candidate, 162 too large, 51 dropped, 22 kept (core), 12 waiting for a command, 9 kept (optional).
+Counts: 498 candidate, 164 too large, 51 dropped, 26 kept (core), 9 kept (optional).
 
 ## ball_knob
 
@@ -331,12 +331,12 @@ Counts: 492 candidate, 162 too large, 51 dropped, 22 kept (core), 12 waiting for
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `enclosure_box_y_f130` | T1 dim | waiting for solid.shell |  |
-| `enclosure_box_y_f70` | T1 dim | waiting for solid.shell |  |
-| `enclosure_box_z_f130` | T1 dim | waiting for solid.shell |  |
-| `enclosure_box_z_f130_compute` | T4 remove_feature | waiting for solid.shell |  |
-| `t2med_enclosure` | T3 dim | waiting for solid.shell |  |
-| `t5hard_enclosure_V_a` | T5 rebuild | waiting for solid.shell |  |
+| `enclosure_box_y_f130` | T1 dim | candidate |  |
+| `enclosure_box_y_f70` | T1 dim | candidate |  |
+| `enclosure_box_z_f130` | T1 dim | kept (core) |  |
+| `enclosure_box_z_f130_compute` | T4 remove_feature | kept (core) |  |
+| `t2med_enclosure` | T3 dim | kept (core) |  |
+| `t5hard_enclosure_V_a` | T5 rebuild | too large (228 kB) |  |
 
 ## eyebolt
 
@@ -914,12 +914,12 @@ Counts: 492 candidate, 162 too large, 51 dropped, 22 kept (core), 12 waiting for
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `sheet_metal_tray_box_x_f70` | T1 dim | waiting for solid.shell |  |
-| `sheet_metal_tray_box_y_f70` | T1 dim | waiting for solid.shell |  |
-| `sheet_metal_tray_box_z_f130` | T1 dim | waiting for solid.shell |  |
-| `sheet_metal_tray_box_y_f70_compute` | T4 remove_feature | waiting for solid.shell |  |
-| `t2med_sheet_metal_tray` | T3 dim | waiting for solid.shell |  |
-| `t5hard_sheet_metal_tray_V_a` | T5 rebuild | waiting for solid.shell |  |
+| `sheet_metal_tray_box_x_f70` | T1 dim | candidate |  |
+| `sheet_metal_tray_box_y_f70` | T1 dim | kept (core) |  |
+| `sheet_metal_tray_box_z_f130` | T1 dim | candidate |  |
+| `sheet_metal_tray_box_y_f70_compute` | T4 remove_feature | candidate |  |
+| `t2med_sheet_metal_tray` | T3 dim | candidate |  |
+| `t5hard_sheet_metal_tray_V_a` | T5 rebuild | too large (407 kB) |  |
 
 ## slotted_plate
 

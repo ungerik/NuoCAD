@@ -859,9 +859,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     `worm_screw`, a true screw of a trapezoid, is wound from a sketch's profile
     (`topup_worm_screw_top_slot` and `topup_worm_screw_top_slot_rev`, T4, a slot added and removed; optional set, their
     files, 371 kB, inside the 500 kB accepted for threads, owner, 2026-12-22). Three more of its records are candidates.
-  - **P2 `solid.shell`**: **330 parts, every part of `enclosure` and `sheet_metal_tray`**; 12 edit records. Lands
-    with: one original of each, `enclosure_box_z_f130` (T1, a box dimension under the shell), `t2med_enclosure` (T3,
-    the wall from the height) and `enclosure_box_z_f130_compute` (T4, the shell removed: a retract).
+  - **P2 `solid.shell`: ported, with its BenchCAD cases** (2026-12-23, solidcraft `b01cd951`): **330 parts, every part of
+    `enclosure` and `sheet_metal_tray`**; 12 edit records. In the core: `enclosure_box_z_f130` (T1, a box dimension under
+    the shell), `t2med_enclosure` (T3, the wall from the height), `enclosure_box_z_f130_compute` (T4, the shell removed)
+    and `sheet_metal_tray_box_y_f70` (T1). The two T5 records are over 200 kB. What is left of it is in "Shell: what the
+    2026-12-23 port left".
   - **P2 offset and angled construction planes: done 2026-12-22, commands and cases.** CadQuery's
     `transformed(offset=…, rotate=…)` workplanes, in **8,283 parts of 62 families**, are `construct.plane.offset` and
     `construct.plane.at_angle`; what the port left is in "Construction planes: what the 2026-12-22 port left". The
@@ -922,6 +924,83 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/dialogs_move.rs`.
 - **Effort:** S to M per item. **Priority:** P3. **Depends on:** construction axes and points for `leave`; `carry` can take
   the planes now.
+
+## P3 — Shell: what the 2026-12-23 port left
+
+- **What:** `solid.shell` is ported (`src/ops/shell.ts`, solidcraft `b01cd951`) with its tool and dialog. Refused by
+  name, or different from upstream:
+  - **Faces by a world point** and a `name` of the feature: a shell names its faces by step and role, and only bodies
+    have names. A face twice in the list is refused, and the list ends at 1000 faces (upstream: 4096).
+  - **A result in several pieces stays one body,** with a warning. Upstream makes a body of each piece.
+  - **Faces of another component,** surface bodies and mesh bodies.
+  - **Bodies with a modeled thread or coil:** shell the body before the thread is cut.
+  - **A body in several pieces, walls outside or on both sides, where one piece's walls reach another's.** Each piece is
+    shelled on its own; joining their walls is not done.
+- **Shapes OCCT cannot offset.** Each is refused with its cause, never landed wrong:
+  - a wall on a spline through fitted points, whose curvature jumps (a control-point spline works), and on many free-form
+    lofts;
+  - a wall round the pointed bottom of a drilled hole, refused before OCCT tries it for minutes (a flat bottom works, and
+    so does a solid cone's own point);
+  - walls thinner than 0.001 mm;
+  - walls into the body round three or more round blind holes that run into each other or into a side's (through holes,
+    pockets with corners and one or two such holes are tried, and the first two mostly work);
+  - walls into a part turned by less than a full turn, where a cone of it is so narrow that the walls on the two flat ends
+    close the hollow off (`pinchedCone`): OCCT's offset did not return from it in 14 minutes, and nothing can stop it. Of
+    170 random turned parts, 10 were such and 4 more that would build in 2 to 3 s are refused with them;
+  - a solid turned by exactly 180° about its own edge, closed: refused as "walls that run into each other", which is not
+    the cause (probably the two flat halves that lie in one plane). To see it: a half cylinder of radius 20 and height 30,
+    shelled closed at 0.2, 1 or 2 mm. At 179° it works;
+  - a sweep with a twist: refused with the wrong reason, a modeled thread or coil to cut after the shell (`hasScrewWall`
+    takes the twisted walls for a screw's). To see it: a 20 mm square swept 40 mm with a twist of 90°, shelled at 1 mm;
+  - a body with a closed cavity inside, such as a closed shell's result (one with an opening works);
+  - a wall exactly as thick as a round's radius, and two walls that would only just touch;
+  - an opened face that runs smoothly into rounds on several sides, with walls outside or on both sides;
+    `tangent_chain` opens the rounds as well;
+  - an opened face that runs smoothly into a round and leans against another wall beside it: the opening is cut straight
+    out there and would thin that wall, or leave a lip beside the round (up to about 1 mm at a draft of 10°; at 1° and 2° the
+    lip is smaller and let through: 12 mm³ on a 60 mm box);
+  - an opened curved face, unless the walls beside it meet it at an edge and go on past it;
+  - walls outside or on both sides of rounds that meet at sharp corners, as when the four top edges of a box are rounded
+    and its upright ones are not (inside works, and so does rounding the upright edges too).
+- **How a wrong result is found:** `checkedShell` tries points all over the walls (`src/kernel/shellSamples.ts`, up to 3000),
+  since OCCT can leave a whole room solid and report success. On a very large body with very thin walls the points lie
+  farther apart, so a room smaller than that could be missed.
+- **OCCT can trap on an offset that has no answer,** and the process then builds nothing more until it is restarted: "One
+  document's WebAssembly trap stops every document" below, whose decision is the real fix. `shellWays` leaves out the
+  offsets known to trap: with no room for a cavity, without intersections where walls meet, and the cavity between three
+  or more blind holes whose walls run together (`crowdedHoles`; it trapped on one plate in eight there and built one shell
+  in a hundred). About 1600 random plates with holes then ran without a trap. **Still open:** blind or through holes and
+  round bosses packed closer than two walls trapped on 6 of 1,102 plates. *(Decided by the owner, 2026-12-24)*: a known
+  limit until the kernel is isolated; refusing them would turn away 87 of those plates that build. One that traps: 100 × 60 × 14.8 mm, flat holes of 6.6 mm at (65.1, 35.6) 6.3 deep and (55.4, 45.3) 8.4 deep,
+  bosses of 6.6 mm, 4 mm high, at (74.8, 35.6) and (65.1, 45.3), opened at the top with 2.8 mm walls.
+- **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
+  existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.
+  Countersunk holes take OCCT's offset longer the more there are: four of them 15 s, one half a second.
+  Some refusals take long, and block every document meanwhile: turned parts of less than a full turn 7 to 32 s (as the
+  profile (0, 0) (10.5, 0) (10.7, 19.7) (10.7, 38.9) (0, 38.9) turned by 270°, closed, 2 mm), and with a waist up to 95 s
+  ((0, 0) (14.6, 0) (7.6, 12.3) (7.5, 31.7) (16.4, 49.1) (0, 49.1) by 180°, closed, 3 mm). Some that build are slow too: (0, 0)
+  (9.1, 0) (23.7, 10.1) (23.6, 26) (0, 26) by 300°, closed, 2 mm, 53 s. Also refused slowly: an L-bracket with an 11.4°
+  draft and rounds, opened at a round with 4 mm walls outside, 171 s.
+- **Two hollows of one face may swap their names when the body is turned.** Where a wall's inner side is in two parts, they
+  are numbered by where they lie (`shellPieceOrder`), as split faces are everywhere in NuoCAD, so what stands on one can
+  move to the other without a conflict. To see it: a 60 × 30 × 20 mm box with a 10 mm slot off its middle that leaves a 3 mm
+  floor, turned by 10°, shelled closed at 2 mm, and a `surface.offset` on one of the two inner floors; amend the turn to 190°:
+  the offset goes from 416 to 676 mm². The rims of an opened face are numbered by the face's own edges and stay.
+- **In a construction replay the walls appear at once;** they do not grow as an extrude does.
+- **Why:** BenchCAD's 330 shelled parts are plain boxes and need none of this. The refusals matter for organic parts.
+- **Where to start:** `solidWalls` and `shellWays` in `src/kernel/replicad.ts`: a new way to build a wall joins
+  `shellWays`, and `checkedShell` judges it like the others.
+- **Depends on:** nothing.
+
+## P2 — A linked STEP file with a cone on it cannot be updated
+
+- **What:** `faceDescriptors` (`src/kernel/replicad.ts`, `descriptorOf`) reads a cone's axis with `adaptor.Cone()`, but this
+  OCCT build has no `gp_Cone`: it throws "Cannot call GeomAdaptor_TransformedSurface.Cone due to unbound types". The matcher
+  that carries references over to a file's new revision (`src/ops/linkUpdate.ts`) calls it for every face.
+- **To see it:** `kernel.faceDescriptors` of any body with a cone, as a revolved (0, 0) (12, 0) (18, 15) (0, 15).
+- **Context:** Found while fixing the shell (2026-12-24); it is older than that and has nothing to do with it.
+- **Where to start:** the axis from three normals round the cone at one height, as `pinchedCone` in the same file reads it.
+- **Depends on:** nothing.
 
 ## P3 — Compare Bodies: what the port left out (2026-12-22)
 
@@ -1016,7 +1095,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | **BenchCAD's parts need these** | | | | |
 | Chamfer of a solid's corner | `solid.vertex_chamfer` | 1 | not counted apart (`solid.chamfer`, ported 2026-12-22, covered the 5,010 parts) | P3 |
 | Align a body | `solid.align`, `Align` (feature) | 2 | — (BenchCAD's 115 whole-part edits need `solid.move`, ported 2026-12-22) | — |
-| Shell | `solid.shell`, `Shell` (feature) | 2 | 330 (2); 12 edits | P2 |
 | Construction planes, axes and points | `construct.plane`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 25 | —. The offset and angled planes BenchCAD uses (8,283 parts, 62 families) are ported | — |
 | Primitives | `solid.box`, `Box` (feature), `solid.cylinder`, `Cylinder` (feature), `solid.sphere`, `Sphere` (feature), `solid.torus`, `Torus` (feature), `solid.cone`, `Cone` (feature), `solid.wedge` | 11 | 11,431 (74), 463 edits use one; none blocked (sketch + extrude or revolve builds each). BenchCAD uses no cone or wedge | P3 |
 | **Solid features** | | | | |
@@ -1763,6 +1841,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Pros:** The decision shapes the runtime's process model, so it is cheap to make before the MCP server exists.
 - **Cons:** A worker per document costs ~25 MB of WASM each.
 - **Context:** /ship adversarial review 2026-10-19 (Step 11, item 14). The latch is `src/kernel/replicad.ts` `refuseIfTrapped`; `tests/replicad.test.ts` covers it.
+- **Seen since:** `solid.shell` on plates with holes and bosses packed closer than two walls (2026-12-23; "Shell: what the 2026-12-23 port left"
+  has a plate that traps). The failed shell lands nothing, but every open document needs a restart. The owner accepted
+  that for the shell on 2026-12-24.
 - **Effort:** human M / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
 
 ## P2 — Incremental replay

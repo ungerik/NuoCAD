@@ -128,6 +128,25 @@ describe("a face an older reference names", () => {
     for (const at of pieces) expect(xs(followed("face", "Block", at, cut, whole))).toEqual([["Block", Math.round(floor[0]), 18]]);
   });
 
+  it("is found on the outer side of a shell's walls and on the rim, and an inner side nowhere before the shell", async () => {
+    const d = await plate();
+    const before = await d.snap(), bottom = [20, 15, 0], side = [20, 0, 6];
+    const shell = await d.run("solid.shell", { faces: [{ step: d.step, role: "bottom" }], thickness: 2, direction: "outside" });
+    const after = await d.snap();
+    // The walls grow out of the plate: its side is now where their inner side is, and goes with the outer one all the same.
+    expect(followed("face", "Plate", side, before, after)).toEqual([["Plate", 20, -2, 7]]);
+    expect(followed("face", "Plate", [20, -2, 7], after, before)).toEqual([["Plate", ...side]]);
+    expect(followed("face", "Plate", side, after, before)).toEqual([]);
+    expect(await d.face({ step: shell, role: `${shell}:inner(side:l1)` })).toEqual(["Plate", ...side]);
+    expect(followed("face", "Plate", bottom, before, after)).toEqual([["Plate", ...bottom]]);
+    // Through a later step too, on both sides of the wall.
+    await d.box([10, -5], [30, 3], { distance: 3, operation: "cut", targets: ["Plate"] });
+    const cut = await d.snap();
+    expect(followed("vertex", "Plate", [0, 0, 12], after, cut)).toEqual([["Plate", 0, 0, 12]]);
+    expect(followed("vertex", "Plate", [0, 0, 12], cut, before)).toEqual([]);
+    expect(followed("vertex", "Plate", [-2, -2, 14], cut, before)).toEqual([["Plate", 0, 0, 12]]);
+  });
+
   it("is found for each face of the body, and none is taken for another", async () => {
     const d = await plate();
     const before = (await d.snap()).bodies[0]!.faces.map((f) => f.ref as Ref);

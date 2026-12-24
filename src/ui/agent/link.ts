@@ -61,7 +61,7 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
   let tabId: string | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retry = firstRetry;
-  /** The app pages the linked bridge serves, by its hello. One up to v0.8.0 names none and has none: this tab, which a
+  /** The app pages the linked bridge serves, by its hello. One up to v0.9.0 names none and has none: this tab, which a
    *  website may bring up to date before the user's bridge, then lists no tool that shows one (show_design). */
   let pages: readonly unknown[] = [];
   const surface: McpSurface = {
