@@ -44,7 +44,8 @@ interface Client {
 }
 
 /** The client: frames the view, answers its requests, and keeps what it sent (`window.seen`, `window.context`), with the
- *  view's own answers in `window.answers`. While `window.failing` is above 0 the server refuses a scene call. */
+ *  view's own answers in `window.answers`. While `window.failing` is above 0 the server refuses a scene call. An answer
+ *  with a scene in it waits for the promise in `window.holding`. */
 const hostPage = (html: string, input: Record<string, unknown>, { refuse = false, readable = refuse, takesContext = true }: Client) => /*html*/ `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#fff">
 <iframe id="app" sandbox="allow-scripts${readable ? " allow-same-origin" : ""}" style="border:0;width:${WIDTH}px;height:${HEIGHT}px;display:block"></iframe>
 <script>
@@ -64,6 +65,7 @@ addEventListener("message", async (e) => {
     if (window.failing > 0) return void (window.failing--, post({ id: m.id, result: { isError: true, content: [{ type: "text", text: "no NuoCAD tab is linked" }] } }));
     const result = await (await fetch("/call", { method: "POST", body: JSON.stringify(m.params) })).json();
     window.keys.push([m.params.arguments.since ?? null, result.structuredContent.key, result.structuredContent.scene !== null]);
+    if (result.structuredContent.scene) await window.holding;
     return post({ id: m.id, result });
   }
   if (m.method === "ui/request-display-mode") { window.modes.push(m.params.mode); return post({ id: m.id, result: { mode: m.params.mode } }); }
@@ -207,7 +209,8 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     const answer = sceneAnswer(sceneOfSnapshot(await design.snapshot()), null, null, "headless");
     const given = `<script>window.__NUOCAD_SCENE__ = ${JSON.stringify(answer).replace(/</g, "\\u003c")};</script><style>#app { width: ${WIDTH}px; }</style>`;
     const html = (await viewerHtml()).replace("<head>", () => `<head>${given}`);
-    const server = http.createServer((_, res) => void res.setHeader("content-type", "text/html").end(html));
+    // The scene comes before the page's own charset, too far down for the browser to look for that.
+    const server = http.createServer((_, res) => void res.setHeader("content-type", "text/html; charset=utf-8").end(html));
     servers.push(server);
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     const page = await chrome.open(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
@@ -572,6 +575,27 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     const ended = await calls();
     await new Promise((r) => setTimeout(r, 2500));
     expect(await calls()).toBe(ended);
+  });
+
+  // Its client may take the view down between a call and the answer: what the user picked in it is no longer shown then.
+  it("tells the model nothing more once it is torn down, though a changed design was on its way", async () => {
+    const v = await open({ view: "top" });
+    await v.drawn();
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(() => picked(v.page)).not.toBeNull();
+    const told = () => v.page.evaluate<number>(`window.seen.filter((m) => m === "ui/update-model-context").length`);
+    const before = await told(), scenes = async () => (await v.polls()).filter(([, , scene]) => scene).length, had = await scenes();
+    await v.page.evaluate(`void (window.holding = new Promise((done) => (window.release = done)))`);
+    // The round numbers the faces anew, so the view would tell the pick's new number.
+    const edge = (await v.snapshot()).bodies[0]!.edges.find((e) => e.ref?.role)!.ref!;
+    await run(v, ["solid.fillet", { edges: [{ step: edge.step, role: edge.role }], radius: 2 }]);
+    await expect.poll(scenes, { timeout: 10_000 }).toBe(had + 1); // the view asks once a second
+    await v.page.evaluate(`post({ id: 904, method: "ui/resource-teardown" })`);
+    await expect.poll(() => v.page.evaluate(`window.answers.find((a) => a.id === 904) ?? null`), { timeout: 10_000 }).toMatchObject({ result: {} });
+    const calls = () => v.page.evaluate<number>(`window.seen.filter((m) => m === "tools/call").length`), asked = await calls();
+    await v.page.evaluate("window.release()");
+    await new Promise((r) => setTimeout(r, 2000));
+    expect([await told(), await calls()]).toEqual([before, asked]);
   });
 
   it("asks less often once nothing happened for a minute, and at once when the user is back", async () => {

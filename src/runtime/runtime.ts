@@ -15,9 +15,11 @@ import { AssetStore, MESH_ASSET, STEP_ASSET } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
-import { namesBefore, type Built, type BuiltBody } from "../view/names.js";
+import { besides, namesBefore, toldBy, type Built, type BuiltBody } from "../view/names.js";
 import type { StepResult } from "../ops/replay.js";
 import { EDGE_BLENDS } from "../ops/edgeRefs.js";
+import { POSITIONAL_ROLE } from "../ops/roles.js";
+import { importSource } from "../ops/sources.js";
 import type { Look } from "../ops/appearance.js";
 import type { Frame } from "../kernel/types.js";
 import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTessellation, type Mat34 } from "../geom/placement.js";
@@ -60,7 +62,7 @@ export class CadRuntime {
   private readonly built = new Map<string, readonly BuiltBody[]>();
   /** Per body a step left, which of its names had another before the step (names.ts namesBefore), read once per `key`: the
    *  step and what it built the body from. */
-  private readonly wasOf = new WeakMap<Body, { readonly key: string; readonly was?: NonNullable<BuiltBody["was"]> }>();
+  private readonly wasOf = new WeakMap<Body, { readonly key: string; readonly told: ReadonlySet<string>; readonly was?: NonNullable<BuiltBody["was"]> }>();
   private nextMesh = 0;
   private nextOp = 0;
   /** Prefixes the operationIds the UI's mutations get (from the options' randomness, so a recording is reproducible). */
@@ -359,22 +361,30 @@ export class CadRuntime {
   /** Snapshot.built of `shown`. */
   private builtOf(shown: PilotCadOps): Built {
     const steps = bodySteps(shown);
+    const sources = new Map(shown.foldedSteps().flatMap((s) => [importSource(s)].flatMap((file) => (file === null ? [] : [[s.stepId, file] as const]))));
     // A replay may show another file's steps: those are not this document's.
     const known = shown === this._ops ? this.built : new Map(this.built);
     const isStep = (id: string) => steps.has(id) || known.has(id);
     const left = (b: { readonly step: string; readonly maker: string }) => steps.get(b.step)?.find((p) => p.maker === b.maker);
+    // Each body as the steps so far left it, by its maker, with the steps its names tell of.
+    const last = new Map<string, { readonly step: string; readonly maker: string; readonly told: ReadonlySet<string> }>();
     for (const [step, parts] of steps) {
-      known.set(step, parts.map(({ maker, body, topology, from, moved }): BuiltBody => {
-        if (moved) return { maker, from };
+      const now = parts.map(({ maker, body, topology, from, moved }): { readonly built: BuiltBody; readonly told: ReadonlySet<string> } => {
+        const was = last.get(maker);
+        if (moved && was) return { built: { maker, from }, told: was.told };
         // The same Body from the same steps has the same names.
         const key = JSON.stringify([step, from]);
         let read = this.wasOf.get(body);
         if (read?.key !== key) {
-          const was = namesBefore(topology, maker, from.flatMap((b) => left(b) ?? []), isStep);
-          this.wasOf.set(body, (read = { key, ...(was ? { was } : {}) }));
+          const names = namesBefore(topology, maker, from.flatMap((b) => left(b) ?? []), isStep);
+          this.wasOf.set(body, (read = { key, told: toldBy(topology, maker, isStep), ...(names ? { was: names } : {}) }));
         }
-        return { maker, from, ...(read.was ? { was: read.was } : {}) };
-      }));
+        const beside = besides({ step, maker }, read.told, from.flatMap((b) => last.get(b.maker) ?? []), [...last.values()]).map((b) => ({ step: b.step, maker: b.maker }));
+        const source = sources.get(step);
+        return { built: { maker, from, ...(beside.length ? { beside } : {}), ...(read.was ? { was: read.was } : {}), ...(source !== undefined ? { source } : {}) }, told: read.told };
+      });
+      known.set(step, now.map((x) => x.built));
+      for (const { built, told } of now) last.set(built.maker, { step, maker: built.maker, told });
     }
     return Object.fromEntries(known);
   }
@@ -596,13 +606,15 @@ interface NamedStep {
   readonly topology: Topology;
 }
 
-/** The body's corners: each the extrude vertex at its place (named by the faces that meet there), or none for a corner
- *  the extrude did not make (a fillet's). */
+/** The body's corners: each the extrude vertex at its place (named by the faces that meet there). One the extrude did not
+ *  make (a chamfer's) goes by the step that changed the body last, as a face does; none where that names it by its place
+ *  in a list, which no command takes. */
 function vertexRefs(b: DisplayBody, extrudeStep: string | undefined, topology: Topology | undefined): (PickRef & { point: Vec3 })[] {
   return (b.topology?.vertices ?? []).map((v, k) => {
     const label = `${b.name} · vertex ${k + 1}`;
     const own = extrudeStep && topology ? topology.vertices?.find((t) => near(t.point, v.point, 1e-6)) : undefined;
-    return { ref: own ? { step: extrudeStep!, role: own.role } : null, label, point: v.point };
+    const ref = own ? { step: extrudeStep!, role: own.role } : POSITIONAL_ROLE.test(v.role) ? null : { step: b.step, role: v.role };
+    return { ref, label, point: v.point };
   });
 }
 

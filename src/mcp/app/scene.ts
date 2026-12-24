@@ -4,14 +4,17 @@
 // Shared by the server side (src/view/scenePayload.ts builds it) and the viewer (which decodes it); no DOM, no SDK.
 
 import type { Vec3 } from "../../kernel/types.js";
+import { POSITIONAL_ROLE } from "../../ops/roles.js";
 import { followFrom, followRef, makersAt, roleGiven, type Built, type EntityKind } from "../../view/names.js";
 
 /** A stable reference as the commands take it: `{step, role}` (or `{step, index}`), null where the step names none. */
 export type SceneRef = { readonly step: string; readonly role?: string; readonly index?: number } | null;
 
 /** `r` as a command takes it: by its role, or by its number where it has none. The scene's refs hold both, so that a ref
- *  of either form finds its entity (resolveInScene); a command refuses the two together (sketchplane.ts parseFaceRef). */
-export const commandRef = (r: SceneRef): SceneRef => (r?.role !== undefined ? { step: r.step, role: r.role } : r);
+ *  of either form finds its entity (resolveInScene); a command refuses the two together (sketchplane.ts parseFaceRef). Null
+ *  for what no command can name: it has no ref, or a role by its place in a list, as a pipe's seam (cadops.ts
+ *  numberedRole). */
+export const commandRef = (r: SceneRef): SceneRef => (r?.role === undefined ? r : POSITIONAL_ROLE.test(r.role) ? null : { step: r.step, role: r.role });
 
 /** One body: its mesh by id, its look, and what each face, edge and corner is, as a pick names it. */
 export interface SceneBody {

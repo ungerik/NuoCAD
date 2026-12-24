@@ -386,7 +386,8 @@ upstream at `b01cd951`):
   same face, edge or corner as it is named now, every piece of a face since split, and nothing where the entity is gone or
   not certain, or where the step never gave that name (`src/view/names.ts`). Of a step that changed several bodies it may
   find one on each. What is lit keeps the meaning it had when it was lit, also when an earlier step is edited or deleted,
-  and goes dark where nothing says any more which piece of a face it was, or whether that piece is still there. A body or
+  and goes dark where nothing says any more which piece of a face it was, or whether that piece is still there, and on an
+  imported body when its linked file is updated (its faces are named by their numbers in the file). A body or
   a construction plane that `view.highlight` lit by its name stays lit through a rename (`src/view/refs.ts` `heldRefs`).
   What is lit shows only in the design it was lit in (`Snapshot.design`), as another may have the same step ids.
   `view.highlight` answers `Busy` (call again) when the open tab does not show the caller's last change within 3 s, when a

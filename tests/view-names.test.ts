@@ -59,7 +59,27 @@ async function plate() {
     const s = await snap(), b = s.bodies.find((x) => x.name === f.body)!;
     return [f.body, ...s.meshes[b.meshId]!.faces[f.index]!.center.map((x) => Math.round(x * 10) / 10)];
   };
-  return { step, run, mutate, box, snap, find, face };
+  return { runtime, step, run, mutate, box, snap, find, face };
+}
+
+/** What the user picked and what the agent lit at `at` in the scene `then` (an edge by its midpoint, a corner by its place,
+ *  a face by its centre), found again in the scene `now` as the chat's view follows a pick and as the app follows a
+ *  highlight: where each lies, and on which body. */
+function followed(kind: "face" | "edge" | "vertex", body: string, at: readonly number[], then: Snapshot, now: Snapshot) {
+  const placesOf = (s: Snapshot, name: string): readonly (readonly number[])[] => {
+    const b = s.bodies.find((x) => x.name === name)!, mesh = s.meshes[b.meshId]!;
+    return kind === "face" ? mesh.faces.map((f) => f.center) : kind === "edge" ? mesh.edges.map((e) => e.midpoint) : b.vertices!.map((v) => v.point);
+  };
+  const near = placesOf(then, body).map((p) => Math.hypot(...p.map((x, i) => x - at[i]!)));
+  const index = near.indexOf(Math.min(...near));
+  expect(near[index]).toBeLessThan(1e-4);
+  const a = sceneOfSnapshot(then), b = sceneOfSnapshot(now), before = scenePayload(a), scene = before.bodies.find((x) => x.name === body)!;
+  const ref = (kind === "face" ? scene.faces : kind === "edge" ? scene.edges : scene.vertices)[index]!.ref!;
+  const places = (found: readonly (Found | Picked)[]) =>
+    found.map((f) => (f.kind === kind ? [f.body, ...placesOf(now, f.body)[f.index]!.map((x) => Math.round(x * 100) / 100)] : [f.kind])).sort((x, y) => Number(x[1]) - Number(y[1]) || Number(x[2]) - Number(y[2]));
+  const picked = places(repickAll([{ kind, body, index, label: "", ref }], before, scenePayload(b)));
+  expect(places(resolveRef({ step: ref.step, role: ref.role }, b, then.built))).toEqual(picked);
+  return picked;
 }
 
 describe("a face an older reference names", () => {
@@ -395,6 +415,22 @@ describe("a face cut into pieces", () => {
     expect((await Promise.all(taken.map((t) => t()))).map(([lit]) => lit)).toEqual([[5], [20], [35]]);
   });
 
+  // A copy is built from no body, but its pieces have the numbers that the original's had.
+  it("on a copy does not become another piece when an earlier cut of the original is deleted", async () => {
+    for (const [command, params, y] of [["solid.mirror", { plane: "XZ" }, -15], ["solid.move", { translate: [0, 100, 0], copy: true }, 115]] as const) {
+      const d = await plate();
+      const first = await slot(d, 10, 15);
+      await slot(d, 30, 35);
+      await d.run(command, { bodies: ["Plate"], ...params });
+      const then = await d.snap(), copy = then.bodies.find((b) => b.name !== "Plate")!.name;
+      expect(followed("face", copy, [22.5, y, 12], then, then)).toEqual([[copy, 22.5, y, 12]]);
+      await d.mutate({ op: "retract", stepId: first });
+      expect(followed("face", copy, [22.5, y, 12], then, await d.snap()), command).toEqual([]);
+      await d.mutate({ op: "undo" });
+      expect(followed("face", copy, [22.5, y, 12], then, await d.snap()), command).toEqual([[copy, 22.5, y, 12]]);
+    }
+  });
+
   it("is the one face again when the cut is taken back, and stays through an edit that cuts as before", async () => {
     const d = await plate();
     const cut = await slot(d, 15, 20);
@@ -495,6 +531,162 @@ describe("a face cut into pieces", () => {
   });
 });
 
+describe("beside faces that a join makes one", () => {
+  /** A cut 6 mm deep from the top, over the rectangle from `p0` to `p1`. */
+  const pocket = async (d: Awaited<ReturnType<typeof plate>>, p0: number[], p1: number[]) => {
+    await d.run("sketch.create", { plane: { origin: [0, 0, 6], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } });
+    await d.run("sketch.rectangle.two_point", { p0, p1 });
+    await d.run("sketch.finish", {});
+    await d.run("solid.extrude", { distance: 20, operation: "cut" });
+  };
+
+  // The join's own box lies flush with the plate's top and front, whose edge ends at a pocket: the box brings another
+  // edge between the same two faces, which is not the one that was picked.
+  it("an edge and a corner stay themselves, not the ones the join brought", async () => {
+    const d = await plate();
+    await pocket(d, [35, -5], [45, 5]);
+    const then = await d.snap();
+    await d.box([40, 0], [60, 30], { distance: 12, operation: "join" });
+    const now = await d.snap();
+    expect(now.meshes[now.bodies[0]!.meshId]!.edges.some(({ midpoint: m }) => Math.abs(m[0] - 50) < 1e-6 && Math.abs(m[1]) < 1e-6 && Math.abs(m[2] - 12) < 1e-6)).toBe(true);
+    expect(followed("edge", "Plate", [17.5, 0, 12], then, now)).toEqual([["Plate", 17.5, 0, 12]]);
+    expect(followed("vertex", "Plate", [35, 0, 12], then, now)).toEqual([["Plate", 35, 0, 12]]);
+  });
+
+  it("an edge that a chamfer took away does not come back where the two faces meet anew", async () => {
+    const d = await plate();
+    const then = await d.snap();
+    await d.run("solid.chamfer", { edges: [{ step: d.step, role: "side:l1|top" }], distance: 1 });
+    expect(followed("edge", "Plate", [20, 0, 12], then, await d.snap())).toEqual([]);
+    await d.box([40, 0], [60, 30], { distance: 12, operation: "join" });
+    const now = await d.snap();
+    expect(now.meshes[now.bodies[0]!.meshId]!.edges.some(({ midpoint: m }) => Math.abs(m[0] - 50) < 1e-6 && Math.abs(m[1]) < 1e-6 && Math.abs(m[2] - 12) < 1e-6)).toBe(true);
+    expect(followed("edge", "Plate", [20, 0, 12], then, now)).toEqual([]);
+  });
+
+  it("a piece of the plate is not looked for on the other body its step cut, when an earlier cut is deleted", async () => {
+    const d = await plate();
+    await d.box([50, 0], [60, 30], { distance: 12, name: "Block" });
+    await pocket(d, [10, -5], [15, 35]);
+    const slot = (await d.snap()).bodies.find((b) => b.name === "Plate")!.step;
+    await pocket(d, [-5, 18], [65, 20]);
+    const then = await d.snap(), front = [27.5, 9, 12];
+    expect(new Set(then.bodies.map((b) => b.step)).size).toBe(1);
+    await d.run("solid.combine", { target: "Plate", tools: ["Block"], operation: "join" });
+    await d.mutate({ op: "retract", stepId: slot });
+    for (const [, , y] of followed("face", "Plate", front, then, await d.snap())) expect(y).toBe(9);
+  });
+
+  // The joined body is as it was, and never had a face of the plate's.
+  it("a piece of the plate does not become another by way of the body that was joined on, when an earlier cut is deleted", async () => {
+    const d = await plate();
+    const slot = await (async () => {
+      await pocket(d, [10, -5], [15, 35]);
+      return (await d.snap()).bodies[0]!.step;
+    })();
+    await pocket(d, [-5, 18], [45, 20]);
+    await d.box([0, 30], [40, 44], { distance: 12, name: "Wing" });
+    await d.run("solid.combine", { target: "Plate", tools: ["Wing"], operation: "join" });
+    const then = await d.snap(), front = [27.5, 9, 12];
+    expect(followed("face", "Plate", front, then, then)).toEqual([["Plate", ...front]]);
+    await d.mutate({ op: "retract", stepId: slot });
+    // The front of the top is one piece now, 40 long; the back, with the wing's, the other.
+    for (const [, , y] of followed("face", "Plate", front, then, await d.snap())) expect(y).toBe(9);
+  });
+
+  it("an edge stays itself when the body is joined with its own mirror image", async () => {
+    const d = await plate();
+    await pocket(d, [-5, -5], [5, 5]);
+    const then = await d.snap();
+    await d.run("solid.mirror", { bodies: ["Plate"], plane: "XZ", combine: true });
+    const now = await d.snap();
+    expect(now.bodies).toHaveLength(1);
+    expect(followed("edge", "Plate", [0, 17.5, 12], then, now)).toEqual([["Plate", 0, 17.5, 12]]);
+  });
+
+  it("an edge that a flush box makes longer is the longer one", async () => {
+    const d = await plate();
+    const then = await d.snap();
+    await d.box([40, 0], [60, 30], { distance: 12, operation: "join" });
+    expect(followed("edge", "Plate", [20, 0, 12], then, await d.snap())).toEqual([["Plate", 30, 0, 12]]);
+  });
+
+  // The kernel keeps the target's name for the face that two flush tops become.
+  it("a face of the body that was used up is the face it became part of, and itself again after an undo", async () => {
+    const d = await plate();
+    await d.box([40, 0], [60, 30], { distance: 12, name: "Wing" });
+    const apart = await d.snap();
+    await d.run("solid.combine", { target: "Plate", tools: ["Wing"], operation: "join" });
+    const joined = await d.snap();
+    for (const [body, x] of [["Plate", 20], ["Wing", 50]] as const) {
+      expect(followed("face", body, [x, 15, 12], apart, joined), body).toEqual([["Plate", 30, 15, 12]]);
+      expect(followed("edge", body, [x, 0, 12], apart, joined), body).toEqual([["Plate", 30, 0, 12]]);
+    }
+    await d.mutate({ op: "undo" });
+    const again = await d.snap();
+    expect(followed("face", "Wing", [50, 15, 12], apart, again)).toEqual([["Wing", 50, 15, 12]]);
+    // The joined face was both.
+    expect(followed("face", "Plate", [30, 15, 12], joined, again)).toEqual([["Plate", 20, 15, 12], ["Wing", 50, 15, 12]]);
+  });
+});
+
+describe("a wall that a cut left of a tool it kept", () => {
+  it("is not the tool's own wall, which has its name, when the cut is taken back and both are joined", async () => {
+    const d = await plate();
+    await d.box([20, 20], [60, 50], { distance: 12, name: "Block" });
+    await d.run("solid.combine", { target: "Block", tools: ["Plate"], operation: "cut", keep_tools: true });
+    const then = await d.snap();
+    expect(followed("face", "Block", [40, 25, 6], then, then)).toEqual([["Block", 40, 25, 6]]);
+    await d.mutate({ op: "undo" });
+    expect(followed("face", "Block", [40, 25, 6], then, await d.snap())).toEqual([]);
+    await d.run("solid.combine", { target: "Plate", tools: ["Block"], operation: "join" });
+    expect(followed("face", "Block", [40, 25, 6], then, await d.snap())).toEqual([]);
+  });
+
+  it("does not become what a join leaves of the tool's wall", async () => {
+    const d = await plate();
+    await d.box([20, 20], [60, 50], { distance: 12, name: "Block" });
+    await d.run("solid.combine", { target: "Block", tools: ["Plate"], operation: "cut", keep_tools: true });
+    const then = await d.snap();
+    // The two walls touch from y = 20 to 30, and are inside the joined body; the plate's goes on from 0 to 20.
+    await d.run("solid.combine", { target: "Plate", tools: ["Block"], operation: "join" });
+    expect(followed("face", "Block", [40, 25, 6], then, await d.snap())).toEqual([]);
+  });
+});
+
+describe("a face of an imported file", () => {
+  // The names of an import's faces are their numbers in the file, so the same name is another face once a linked file was
+  // written anew in another order.
+  it("is not the face that has its number in the file's next version, and is found again when the update is undone", async () => {
+    const source = await plate();
+    const file = source.runtime.ops.file.exportStep({ name: "Part" });
+    if (!file.ok) throw new Error(file.error.what);
+    const turned = file.value.data.replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    expect(turned).not.toBe(file.value.data);
+    const d = await plate();
+    const [first, second] = [file.value.data, turned].map((text) => {
+      const added = d.runtime.ops.addAsset(new TextEncoder().encode(text));
+      if (!added.ok) throw new Error(added.error.what);
+      return added.value.asset;
+    });
+    await d.run("solid.move", { bodies: ["Plate"], translate: [100, 0, 0] });
+    const step = await d.run("file.insert_step", { path: first, name: "Part", link: { file: "/parts/part.step" } });
+    const then = await d.snap(), body = then.bodies.find((b) => b.name !== "Plate" || b.component !== undefined)!.name;
+    const top = [20, 15, 12];
+    expect(followed("face", body, top, then, then)).toEqual([[body, ...top]]);
+    await d.run("component.apply_link_update", { updates: [{ step, path: second, link: { file: "/parts/part.step" } }] });
+    expect(followed("face", body, top, then, await d.snap())).toEqual([]);
+    await d.mutate({ op: "undo" });
+    expect(followed("face", body, top, then, await d.snap())).toEqual([[body, ...top]]);
+    // So it is of a later step's name for the face, which holds the import's.
+    await d.box([10, 10], [20, 20], { distance: 20, operation: "cut" });
+    const cut = await d.snap(), rest = cut.meshes[cut.bodies.find((b) => b.name === body)!.meshId]!.faces.find((f) => Math.abs(f.center[2] - 12) < 1e-6)!.center;
+    expect(followed("face", body, rest, cut, cut)).toHaveLength(1);
+    await d.run("component.apply_link_update", { updates: [{ step, path: second, link: { file: "/parts/part.step" } }] });
+    expect(followed("face", body, rest, cut, await d.snap())).toEqual([]);
+  });
+});
+
 describe("a reference that names a step or a body", () => {
   it("finds a face where an Unstitch took it, and those it left where they were", async () => {
     const d = await plate();
@@ -582,7 +774,7 @@ describe("namesBefore", () => {
     edges: edges.map((e, index) => ({ index, ...e, midpoint: [index, 1, 0] as const })),
     vertices: vertices.map((v, index) => ({ index, ...v, point: [index, 2, 0] as const })),
   });
-  const read = (now: ReturnType<typeof body>, before: ReturnType<typeof body>) => namesBefore(now, "a", [{ maker: "a", topology: before }], (id) => id === "a");
+  const read = (now: ReturnType<typeof body>, before: ReturnType<typeof body>) => namesBefore(now, "a", [{ maker: "a", topology: before }], (id) => id === "a" || id === "b");
 
   it("does not take an edge for another that had its name by its number", () => {
     // `l1|top#2`: first the second edge between l1 and top, then the edge between l1 and the face top#2.
@@ -594,6 +786,6 @@ describe("namesBefore", () => {
     // An open sheet cut in two: each piece ends in corners of one face.
     const before = body(["top"], [{ role: "open:top" }], [{ role: "top" }]);
     const now = { ...body(["top", "top#2"], [{ role: "open:top" }, { role: "open:top#2" }], [{ role: "top" }, { role: "top#2" }]), faces: [face(0, "top"), { ...face(1, "top#2"), of: "top" }] };
-    expect(read(now, before)).toEqual({ "a:top#2": "a:top", "open:a:top#2": "open:a:top", "corner a:top#2": "corner a:top" });
+    expect(read(now, before)).toEqual({ "a:top#2": "a:top", "open:a:top#2": "open:a:top", "corner a:top#2": null });
   });
 });

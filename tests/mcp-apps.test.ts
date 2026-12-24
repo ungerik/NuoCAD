@@ -10,7 +10,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { APP_MIME, appOnly, modelTools, uiMeta } from "../src/mcp/apps.js";
-import { float32Of, repick, repickAll, resolveInScene, uint32Of, type Picked, type SceneAnswer, type ScenePayload } from "../src/mcp/app/scene.js";
+import { float32Of, repick, repickAll, resolveInScene, uint32Of, type Picked, type SceneAnswer, type ScenePayload, type SceneRef } from "../src/mcp/app/scene.js";
 import { viewerResource } from "../src/mcp/app/resource.js";
 import { contextOf, MAX_LISTED } from "../src/mcp/app/viewer/context.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
@@ -741,6 +741,18 @@ describe("what the model is told the user picked", () => {
     expect(text).toContain("(and 25 more the user picked, not listed)");
     expect(selection.count).toBe(MAX_LISTED + 25);
     expect(selection.items).toHaveLength(MAX_LISTED);
+  });
+
+  // A command refuses a name by a place in a list (a pipe's seam, `edge:0`), and some edges have none at all.
+  it("says of a pick that no command can name it, rather than give a ref that is refused", () => {
+    const edge = (index: number, ref: SceneRef): Picked => ({ kind: "edge", body: "Pipe", index, label: `Pipe · edge ${index + 1}`, ref });
+    const { text, selection } = contextOf([edge(0, { step: "s4", role: "edge:0" }), edge(1, null), edge(2, { step: "s4", index: 2, role: "side:c1|top" })]);
+    expect(text.split("\n").slice(2)).toEqual(["- Pipe · edge 1 (no command can name it yet)", "- Pipe · edge 2 (no command can name it yet)", "- Pipe · edge 3 {step: s4, role: side:c1|top}"]);
+    expect(selection.items).toEqual([
+      { kind: "edge", body: "Pipe", index: 0, label: "Pipe · edge 1", ref: null, note: "no command can name it yet" },
+      { kind: "edge", body: "Pipe", index: 1, label: "Pipe · edge 2", ref: null, note: "no command can name it yet" },
+      { kind: "edge", body: "Pipe", index: 2, label: "Pipe · edge 3", ref: { step: "s4", role: "side:c1|top" } },
+    ]);
   });
 
   it("lists every pick when there are no more than that", () => {

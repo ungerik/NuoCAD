@@ -11,7 +11,7 @@
 // Shared by the app's marks, view.fit and view.highlight (refs.ts) and the live 3D view in the chat
 // (src/mcp/app/scene.ts).
 
-import type { Topology, Vec3 } from "../kernel/types.js";
+import type { EdgeInfo, Topology, Vec3 } from "../kernel/types.js";
 import { POSITIONAL_ROLE, roleParts } from "../ops/roles.js";
 
 /** A body as a step left it: the step that made the body (`maker`: which body it is, whatever its name). */
@@ -26,10 +26,17 @@ export interface BuiltBody {
   /** What it was built from: the body before the step, and each body the step took in (a tool that a join or a cut used
    *  up; one it kept goes on by itself). Empty for a new body. */
   readonly from: readonly BodyStep[];
-  /** The full names (a corner's marked, cornerName) the step gave to what had another before it, each with that one: the pieces of what it cut apart. Those
-   *  of a face that is new at the step, as of a slot's wall across an earlier slot, with the name of the whole. Null where
-   *  nothing says what it was. Every other name is as it was, or new. */
-  readonly was?: Readonly<Record<string, string | null>>;
+  /** The bodies it has names from and did not use up: the one it is a copy of, a tool that a cut kept. What they were built
+   *  from says what those names mean, but nothing on them is followed to this body. */
+  readonly beside?: readonly BodyStep[];
+  /** The full names (a corner's marked, cornerName) the step gave to what had another before it, each with that one, or
+   *  with several that are one now: the pieces of what it cut apart, and what it joined. Those of a face that is new at the
+   *  step, as of a slot's wall across an earlier slot, with the name of the whole. Null where nothing says what it was.
+   *  Every other name is as it was, or new. */
+  readonly was?: Readonly<Record<string, string | readonly string[] | null>>;
+  /** Of an import's step: the file it reads and the body in it (sources.ts importSource). The names of its faces are their
+   *  numbers in that file, so another file's (a link that was updated) are other faces. */
+  readonly source?: string;
   /** `was` was left out (scenePayload.ts builtWithin), so nothing is followed through the step. Its digest (namesDigest)
    *  still says whether the step gives the same names after an earlier one was edited. */
   readonly unsure?: string;
@@ -67,36 +74,109 @@ const PLACE_MM = 1e-5;
 const samePlace = (a: Vec3, b: Vec3): boolean => distance(a, b) <= PLACE_MM;
 const distance = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-type Named = { readonly role: string; readonly of?: string };
+/** The steps in front of a part of a full name: `f` of `f:top` and of `open:f:top`, `m` and `f` of `m:f:top`, a copy's. */
+function stepsOf(part: string, isStep: (id: string) => boolean): string[] {
+  const words = part.replace(ONE_FACE, "").split(":"), end = words.findIndex((w) => !isStep(w));
+  return end < 0 ? words : words.slice(0, end);
+}
+
+/** The steps that the names of a body's faces tell of, its maker too. */
+export function toldBy(t: Topology, maker: string, isStep: (id: string) => boolean): ReadonlySet<string> {
+  return new Set([maker, ...t.faces.flatMap((f) => stepsOf(fullPart(f.role, maker, isStep), isStep))]);
+}
+
+/** BuiltBody.beside of the body that `at.step` left with names that tell of the steps `told`: of the `others` there were,
+ *  each with what its names tell of, those that made a step in `told` which no body it was built `from` tells of. For a step
+ *  that made no body (a round), the first whose names tell of it. */
+export function besides<T extends BodyStep & { readonly told: ReadonlySet<string> }>(at: BodyStep, told: ReadonlySet<string>, from: readonly T[], others: readonly T[]): T[] {
+  const ids = [...told].filter((id) => id !== at.step && id !== at.maker && !from.some((b) => b.told.has(id)));
+  const out = ids.length ? others.filter((b) => b.maker !== at.maker && ids.includes(b.maker)) : [];
+  for (const id of ids) {
+    const b = out.some((x) => x.told.has(id)) ? undefined : others.find((x) => x.maker !== at.maker && x.told.has(id));
+    if (b) out.push(b);
+  }
+  return out;
+}
+
+type Line = readonly [Vec3, Vec3];
+/** The ends of a straight edge of `t`: the corners on both its faces that its midpoint lies half way between, the nearest
+ *  such. Null for any other edge. */
+function endsOn(t: Topology): (e: EdgeInfo) => Line | null {
+  const on = new Map<string, Vec3[]>();
+  for (const v of t.vertices ?? []) {
+    const parts = roleParts(v.of ?? v.role);
+    for (const [i, a] of parts.entries()) {
+      for (const b of parts.slice(i + 1)) {
+        const key = joined([a, b]), points = on.get(key);
+        if (points) points.push(v.point);
+        else on.set(key, [v.point]);
+      }
+    }
+  }
+  return (e) => {
+    const m = e.midpoint, corners = (on.get(joined(roleParts(e.of ?? e.role))) ?? []).map((at) => ({ at, far: distance(at, m) })).sort((a, b) => a.far - b.far);
+    for (const [i, { at, far }] of corners.entries()) {
+      const across: Vec3 = [2 * m[0] - at[0], 2 * m[1] - at[1], 2 * m[2] - at[2]];
+      // The other end is as far away, so it comes right after this one.
+      for (let k = i + 1; k < corners.length && corners[k]!.far - far <= PLACE_MM; k++) if (samePlace(corners[k]!.at, across)) return [at, corners[k]!.at];
+    }
+    return null;
+  };
+}
+/** Whether two straight edges have a stretch in common. */
+function overlap([a, b]: Line, other: Line): boolean {
+  const l = distance(a, b), u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l] as const;
+  const along = other.map((p) => (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1] + (p[2] - a[2]) * u[2]);
+  const onLine = other.every((p, i) => samePlace(p, [a[0] + u[0] * along[i]!, a[1] + u[1] * along[i]!, a[2] + u[2] * along[i]!]));
+  return onLine && Math.min(l, Math.max(...along)) - Math.max(0, Math.min(...along)) > PLACE_MM;
+}
+
+/** An edge or a corner of a body: its role, and where it is. */
+type Spot = { readonly role: string; readonly of?: string | undefined; readonly at: Vec3; readonly ends: Line | null };
+const edgeSpots = (t: Topology): Spot[] => {
+  const ends = endsOn(t);
+  return t.edges.map((e) => ({ role: e.role, of: e.of, at: e.midpoint, ends: ends(e) }));
+};
+const cornerSpots = (t: Topology): Spot[] => (t.vertices ?? []).map((v) => ({ role: v.role, of: v.of, at: v.point, ends: null }));
 
 /** Past so many ways to read an edge's or corner's name by what its faces were, none is tried. */
 const MAX_KEYS = 64;
 
-/** BuiltBody.was of a body that a step left as `now`, built from the bodies `before` it. Undefined when every name is as it
- *  was, or new. */
+/** BuiltBody.was of a body that a step left as `now`, built from the bodies `before` it. Undefined when every name is as
+ *  it was, or new. */
 export function namesBefore(now: Topology, maker: string, before: readonly { readonly maker: string; readonly topology: Topology }[], isStep: (id: string) => boolean): BuiltBody["was"] {
   // A body of the step's own, whose faces it took out of another (surface.unstitch), has the names of that one.
   const own = !before.some((b) => b.maker === maker);
   const renames = (t: Topology) => t.faces.some((f) => f.role.includes("#") || f.also) || t.edges.some((e) => e.of !== undefined) || (t.vertices ?? []).some((v) => v.of !== undefined);
-  if (!before.length || (!own && !renames(now) && !before.some((b) => renames(b.topology)))) return undefined;
-  const was: Record<string, string | null> = {};
-  const note = (role: string, then: string | null, mark = (name: string) => name) => {
+  const faces = new Map<string, Vec3>();
+  /** The names that faces of two of the bodies have, as a tool's wall and the wall it cut have: which of them one is now,
+   *  no name says. */
+  const twice = new Set<string>();
+  for (const b of before) {
+    const own = b.topology.faces.map((f) => [fullPart(f.role, b.maker, isStep), f.center] as const);
+    for (const [name] of own) if (faces.has(name)) twice.add(name);
+    for (const [name, center] of own) faces.set(name, center);
+  }
+  if (!before.length || (!own && !renames(now) && !twice.size && !before.some((b) => renames(b.topology)))) return undefined;
+  const was: Record<string, string | readonly string[] | null> = {};
+  const note = (role: string, then: readonly string[], mark = (name: string) => name) => {
     const name = fullName(role, maker, isStep);
-    if (name !== null && name !== then) was[mark(name)] = then === null ? null : mark(then);
+    if (name !== null && !(then.length === 1 && then[0] === name)) was[mark(name)] = then.length > 1 ? then.map(mark) : then.length ? mark(then[0]!) : null;
   };
 
   // A face: the kernel says what a piece was (`of`). A step that cuts more than once numbers pieces of pieces, whose
   // numbers go one by one until the body before the step had the name.
-  const faces = new Map<string, Vec3>();
-  for (const b of before) for (const f of b.topology.faces) faces.set(fullPart(f.role, b.maker, isStep), f.center);
   /** By the role a face has now, what it was: its own name then first, and the names of those merged into it. */
   const faceWas = new Map<string, readonly string[]>();
+  /** The faces that another became part of, one the step made too. */
+  const grown = new Set<string>();
   for (const f of now.faces) {
     const full = fullPart(f.role, maker, isStep), at = faces.get(full);
     const also = (f.also ?? []).map((x) => fullPart(x, maker, isStep)).filter((x) => faces.has(x));
+    if (f.also?.length) grown.add(f.role);
     // One the step left as it was, `of` and all. With a face merged into it, it may have its centre still.
     const kept = at !== undefined && samePlace(at, f.center);
-    if (kept && !also.length) continue;
+    if (kept && !also.length && !twice.has(full)) continue;
     let name = full;
     if (own && !at) name = before.map((b) => fullPart(f.role, b.maker, isStep)).find((n) => faces.has(n)) ?? full;
     else if (!kept && f.role.includes("#")) {
@@ -105,23 +185,26 @@ export function namesBefore(now: Topology, maker: string, before: readonly { rea
       // New at this step: a piece of what it made, or numbered from the start.
       if (!faces.has(name) && f.of === undefined) name = full;
     }
-    faceWas.set(f.role, [name, ...also.filter((x) => x !== name)]);
-    note(f.role, name);
+    const all = [name, ...also.filter((x) => x !== name)], then = all.some((x) => twice.has(x)) ? [] : all;
+    faceWas.set(f.role, then);
+    note(f.role, then);
   }
 
-  // An edge or a corner: what lay between the same faces before, any of those that are one face now. The kernel numbers
-  // those between the same faces by where they are, anew at each step, so of several their places tell which it was.
-  const follow = <T extends Named>(list: readonly T[], olds: readonly { readonly maker: string; readonly list: readonly T[] }[], place: (x: T) => Vec3, corner: boolean) => {
-    const noteOne = (role: string, then: string | null) => note(role, then, corner ? cornerName : undefined);
-    const groups = new Map<string, { name: string; at: Vec3 }[]>(), names = new Set<string>();
-    for (const o of olds) {
-      for (const x of o.list) {
+  // An edge or a corner: what lay between the same faces before, any of those that are one face now, and in the same place.
+  // The kernel numbers those between the same faces by where they are, anew at each step, and a face that another became
+  // part of may meet its neighbour anew beside the edge it had, so the name alone does not say which it was.
+  const follow = (kind: "edge" | "vertex", spots: (t: Topology) => readonly Spot[]) => {
+    const mark = kind === "vertex" ? cornerName : undefined;
+    type Then = Spot & { readonly name: string };
+    const groups = new Map<string, Then[]>(), names = new Set<string>();
+    for (const o of before) {
+      for (const x of spots(o.topology)) {
         const key = fullName(x.of ?? x.role, o.maker, isStep), name = fullName(x.role, o.maker, isStep);
         if (key === null || name === null) continue;
         names.add(name);
         const group = groups.get(key);
-        if (group) group.push({ name, at: place(x) });
-        else groups.set(key, [{ name, at: place(x) }]);
+        if (group) group.push({ ...x, name });
+        else groups.set(key, [{ ...x, name }]);
       }
     }
     /** What lay between the same faces was called one of these; the first by the faces' own names. None when they are too many. */
@@ -136,33 +219,40 @@ export function namesBefore(now: Topology, maker: string, before: readonly { rea
       return [...new Set(keys.map(joined))];
     };
     const taken = new Set<string>();
-    const left: { role: string; at: Vec3; group: { name: string; at: Vec3 }[] }[] = [];
-    for (const x of list) {
+    const left: { readonly x: Spot; readonly sure: boolean; readonly group: readonly Then[] }[] = [];
+    for (const x of spots(now)) {
       const role = x.of ?? x.role;
       if (POSITIONAL_ROLE.test(role)) continue;
       const keys = keysOf(role), key = keys[0], group = keys.flatMap((k) => groups.get(k) ?? []);
-      if (key === undefined) noteOne(x.role, null);
+      if (key === undefined) note(x.role, [], mark);
       else if (!group.length) {
+        const name = fullName(x.role, maker, isStep)!, fresh = roleParts(key).filter((p) => !faces.has(p.replace(ONE_FACE, "")));
         // New at this step, and not what had its name or its number before: on a new face, a piece of what lies there (as a
-        // new face's pieces are), else nothing says.
-        const name = fullName(x.role, maker, isStep)!, onNew = roleParts(key).some((p) => !faces.has(p.replace(ONE_FACE, "")));
-        if (key !== name || names.has(name)) noteOne(x.role, onNew && !names.has(key) ? key : null);
-      } else if (group.length === 1) noteOne(x.role, group[0]!.name);
-      else {
-        const same = group.filter((g) => samePlace(g.at, place(x)));
-        if (same.length === 1) (taken.add(same[0]!.name), noteOne(x.role, same[0]!.name));
-        else left.push({ role: x.role, at: place(x), group });
+        // new face's pieces are), else nothing says. Nor is one where two faces meet anew the one that an earlier step
+        // took away between them (a chamfered edge).
+        const whole = fresh.length > 0 && !names.has(key);
+        if (key !== name || names.has(name) || !fresh.length) note(x.role, whole ? [key] : [], mark);
+      } else {
+        const same = group.filter((g) => samePlace(g.at, x.at));
+        const then = same.length ? same : group.filter((g) => x.ends && g.ends && overlap(x.ends, g.ends));
+        for (const g of then) taken.add(g.name);
+        if (then.length) note(x.role, [...new Set(then.map((g) => g.name))], mark);
+        else left.push({ x, sure: !roleParts(role).some((p) => grown.has(p.replace(ONE_FACE, ""))), group });
       }
     }
-    // What is left came of the one that is no longer where it was, when there is one such and it is the nearest. A corner that
-    // is not where one was is another corner.
-    for (const { role, at, group } of left) {
-      const open = group.filter((g) => !taken.has(g.name));
-      noteOne(role, !corner && open.length === 1 && group.every((g) => distance(g.at, at) >= distance(open[0]!.at, at)) ? open[0]!.name : null);
+    // What is left lies where none did. Its name says what it was where the step moved that or cut a curve into pieces: when
+    // that is the one there was, or the nearest of those not found, and no face grew. A corner or a straight edge beside one
+    // that is where it was is another.
+    for (const { x, sure, group } of left) {
+      const open = group.filter((g) => !taken.has(g.name)), one = group.length === 1 ? group[0]! : undefined;
+      const beside = one !== undefined && !open.length && (kind === "vertex" || (x.ends !== null && one.ends !== null));
+      const nearest = kind === "edge" && open.length === 1 && group.every((g) => distance(g.at, x.at) >= distance(open[0]!.at, x.at)) ? open[0] : undefined;
+      const then = !sure || beside ? undefined : (one ?? nearest);
+      note(x.role, then ? [then.name] : [], mark);
     }
   };
-  follow(now.edges, before.map((b) => ({ maker: b.maker, list: b.topology.edges })), (e) => e.midpoint, false);
-  follow(now.vertices ?? [], before.map((b) => ({ maker: b.maker, list: b.topology.vertices ?? [] })), (v) => v.point, true);
+  follow("edge", edgeSpots);
+  follow("vertex", cornerSpots);
   return Object.keys(was).length ? was : undefined;
 }
 
@@ -199,6 +289,9 @@ function walk(then: BodyStep, now: BodyStep, built: Built): BuiltBody[] | null {
   return null;
 }
 
+/** The names that BuiltBody.was gives as one name's. */
+const thenOf = (then: string | readonly string[] | null): readonly string[] => (then === null ? [] : typeof then === "string" ? [then] : then);
+
 /** The full names that `names` have after `steps`: every piece of what one of them cut apart. Null when a step is unsure. */
 function after(names: ReadonlySet<string>, steps: readonly BuiltBody[]): ReadonlySet<string> | null {
   let now = names;
@@ -206,7 +299,7 @@ function after(names: ReadonlySet<string>, steps: readonly BuiltBody[]): Readonl
     if (unsure) return null;
     if (!was) continue;
     const next = new Set([...now].filter((n) => !Object.hasOwn(was, n)));
-    for (const [name, then] of Object.entries(was)) if (then !== null && now.has(then)) next.add(name);
+    for (const [name, then] of Object.entries(was)) if (thenOf(then).some((n) => now.has(n))) next.add(name);
     now = next;
   }
   return now;
@@ -234,10 +327,39 @@ function nameNow(now: Ref, kind: EntityKind, body: LiveBody, built: Built): stri
  *  was followed to. */
 export type Followed = (body: LiveBody, now: Ref, kind: EntityKind) => boolean;
 
-/** What `name` was before `step`: null when nothing says. And whether it is one of several pieces the step made of that. */
-function beforeStep(step: BuiltBody, name: string): { readonly then: string | null; readonly piece: boolean } {
+/** Whether the body `b` may have had something of the name `name`: every step the name tells of had a part in it, or in a
+ *  body it has names from. */
+function mayHave(b: BodyStep, name: string, built: Built): boolean {
+  let of = pasts.get(built);
+  if (!of) pasts.set(built, (of = new Map()));
+  let past = of.get(keyOf(b));
+  if (!past) {
+    of.set(keyOf(b), (past = new Set()));
+    const seen = new Set<string>();
+    for (const open: BodyStep[] = [b]; open.length; ) {
+      const x = open.pop()!, part = partOf(built, x);
+      if (seen.has(keyOf(x))) continue;
+      seen.add(keyOf(x));
+      past.add(x.step).add(x.maker);
+      open.push(...(part?.from ?? []), ...(part?.beside ?? []));
+    }
+  }
+  const isStep = (id: string) => Object.hasOwn(built, id);
+  return roleParts(name.replace(CORNER, "")).every((p) => stepsOf(p, isStep).every((id) => past!.has(id)));
+}
+const pasts = new WeakMap<Built, Map<string, Set<string>>>();
+
+/** The bodies `part` was built from that may have had `name`: none before the step that gave it. */
+const holding = (part: BuiltBody, name: string, built: Built): readonly BodyStep[] => part.from.filter((f) => mayHave(f, name, built));
+
+/** What `name` was before `step`, all of those that the step made one: none when nothing says. `piece`: `name` may be only a
+ *  piece of that one. */
+function beforeStep(step: BuiltBody, name: string): readonly { readonly name: string; readonly piece: boolean }[] {
   const was = step.was ?? {};
-  return Object.hasOwn(was, name) ? { then: was[name]!, piece: true } : { then: name, piece: Object.values(was).includes(name) };
+  return (Object.hasOwn(was, name) ? thenOf(was[name]!) : [name]).map((then) => ({
+    name: then,
+    piece: then !== name || Object.entries(was).some(([other, of]) => other !== name && thenOf(of).includes(name)),
+  }));
 }
 
 /** Follows the entity `name` (a full name) that `at` had to the `bodies` there are now: every piece a later step left of
@@ -261,8 +383,7 @@ function followName(at: BodyStep, name: string, piece: boolean, bodies: readonly
       if (names) found.set(x.maker, new Set([...(found.get(x.maker) ?? []), ...names]));
     }
     if (on || part.unsure) return;
-    const back = beforeStep(part, n);
-    if (back.then !== null) for (const f of part.from) go(f, back.then, piece || back.piece);
+    for (const then of beforeStep(part, n)) for (const f of holding(part, then.name, built)) go(f, then.name, piece || then.piece);
   };
   go(at, name, piece);
   return (body, now, kind) => {
@@ -284,18 +405,19 @@ export function digest(text: string): string {
 /** What stands for the names a step gave (BuiltBody.was) where they are left out. */
 export const namesDigest = (was: BuiltBody["was"]): string => digest(JSON.stringify(was ?? {}));
 
-/** Whether a step made the same of a body in both records: from the same bodies, with the same names. */
+/** Whether a step made the same of a body in both records: from the same bodies or the same file, with the same names. */
 function sameStep(a: BuiltBody | undefined, b: BuiltBody | undefined): boolean {
-  if (!a || !b || a.from.length !== b.from.length || !a.from.every((f, i) => keyOf(f) === keyOf(b.from[i]!))) return false;
+  const same = (x: readonly BodyStep[] = [], y: readonly BodyStep[] = []) => x.length === y.length && x.every((f, i) => keyOf(f) === keyOf(y[i]!));
+  if (!a || !b || a.source !== b.source || !same(a.from, b.from) || !same(a.beside, b.beside)) return false;
   if (a.unsure !== undefined || b.unsure !== undefined) return (a.unsure ?? namesDigest(a.was)) === (b.unsure ?? namesDigest(b.was));
   const x = Object.entries(a.was ?? {}), y = b.was ?? {};
-  return x.length === Object.keys(y).length && x.every(([name, then]) => Object.hasOwn(y, name) && y[name] === then);
+  return x.length === Object.keys(y).length && x.every(([name, then]) => Object.hasOwn(y, name) && JSON.stringify(y[name]) === JSON.stringify(then));
 }
 
 /** `stands` by the body, for each two records compared. */
 const compared = new WeakMap<Built, WeakMap<Built, Map<string, boolean>>>();
 
-/** Whether the body `b`, and every one it was built from, has in `built` the names it had in `before`. It has not when an
+/** Whether the body `b`, and every one it was built from or has names from, has in `built` the names it had in `before`. It has not when an
  *  earlier step was edited or deleted so that it cuts something else: the steps after it then number the pieces anew. */
 function stands(b: BodyStep, before: Built, built: Built): boolean {
   if (before === built) return true;
@@ -307,7 +429,7 @@ function stands(b: BodyStep, before: Built, built: Built): boolean {
   let is = known.get(key);
   if (is === undefined) {
     const part = partOf(before, b);
-    known.set(key, (is = sameStep(part, partOf(built, b)) && part!.from.every((f) => stands(f, before, built))));
+    known.set(key, (is = sameStep(part, partOf(built, b)) && [...part!.from, ...(part!.beside ?? [])].every((f) => stands(f, before, built))));
   }
   return is;
 }
@@ -320,8 +442,7 @@ function followSince(at: BodyStep, name: string, before: Built, bodies: readonly
     if (stands(b, before, built)) return void all.push(followName(b, n, piece, bodies, built));
     const part = partOf(before, b);
     if (!part || part.unsure) return;
-    const back = beforeStep(part, n);
-    if (back.then !== null) for (const f of part.from) go(f, back.then, piece || back.piece);
+    for (const then of beforeStep(part, n)) for (const f of holding(part, then.name, before)) go(f, then.name, piece || then.piece);
   };
   go(at, name, false);
   return either(all);
@@ -347,8 +468,9 @@ export function followRef(ref: Ref, bodies: readonly LiveBody[], built: Built, b
   if (ref.role === undefined) return null;
   const all = partsOf(before, ref.step).flatMap((p) => {
     const name = fullName(ref.role!, p.maker, (id) => Object.hasOwn(before, id));
+    const at = { step: ref.step, maker: p.maker };
     // The reference does not say whether it is of a corner.
-    return name === null ? [] : [name, cornerName(name)].map((n) => followSince({ step: ref.step, maker: p.maker }, n, before, bodies, built));
+    return name === null || !mayHave(at, name, before) ? [] : [name, cornerName(name)].map((n) => followSince(at, n, before, bodies, built));
   });
   return all.length ? either(all) : null;
 }

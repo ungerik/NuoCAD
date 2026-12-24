@@ -34,6 +34,8 @@ and others). This is no port iteration, so it names no solidcraft commit.
   it says so, instead of calling a face of the design missing.
 - **Fixed:** a pick on a pipe's bore, or on the island in a round groove, named the outer wall or the ring round it, as they
   have one centre. The app's own picks and `selection.get` name the face itself now too.
+- **Fixed:** the corners that a chamfer, a fillet or an import made had no reference, so neither the app nor an agent could project
+  them onto a sketch or raise an extrude to them by a click; now they have one.
 - **Fixed:** with no tab linked, `nuocad-bridge` listed the tools of the last tab it saw, and so none that a newer release
   added; it adds them now.
 - **For embedding apps:** a snapshot's bodies carry `maker`, the step that made each, which no rename changes

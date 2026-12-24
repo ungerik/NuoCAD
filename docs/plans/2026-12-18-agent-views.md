@@ -771,34 +771,40 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   looking: nothing to light": with V11 someone may be.
 - **An older ref finds its entity** (`src/view/names.ts`; the app's marks and `view.fit` too). A face's ref names its
   body's latest step, so a chamfer made `{extrude, top}` `{chamfer, top}`, and a face lit before it went dark (found in
-  the first run in T3 Code). Commands find an older ref's entity by its place on the body; a view has the names alone, and
-  follows one from step to step. The snapshot says, per step, each body it changed and which bodies that was built from
-  (`Snapshot.built`, kept for undone steps while the runtime runs), and names are compared in full, the maker's step in
-  front, as a boolean writes them. What a step cuts apart, the kernel numbers (`top`, `top#2`), and it notes the name each
-  had before (`FaceInfo.of`), so the snapshot says what every numbered piece was before the step (`BuiltBody.was`). So a
-  face a later step split is every piece of it, through further cuts and moves too, and never the piece of another face
-  that took its number. Of several edges between the same two faces, the place tells which is which; where it does not,
-  none is found: a view never lights a neighbour. Two faces in one plane that a join merges are one face from then on,
-  under the name the kernel keeps; it notes the other (`FaceInfo.also`), so an edge of either is found beside the one they
-  became. A corner may have the role of an edge or a face (where a hole's rim closes, or where an open sheet's one face
-  ends), so the record keeps the names of corners apart. A face that an Unstitch takes out is found on the body it made. A
-  role that its step never gave names nothing, though a body joined later may have it (`roleGiven`). Compared with the
-  commands' own search (`faceIndexOn`) at up to 22 revisions of each of the 131 designs in `tests/sessions/`, on
-  2026-12-23: 18,722 faces both found, each the same one. Compared with the geometry through random slots, pockets,
-  bosses, chamfers, moves and undos the same day: about 50,000 lookups of faces in 66 designs, every one the pieces of its
-  face.
-- **Edits of earlier steps.** Deleting or editing a step makes the steps after it number the pieces of a cut face anew, so
-  `top#2` may be another piece than before. A highlight and a pick therefore keep what the steps had built when they were
-  made (`Snapshot.built` of then), and each step's record of then is compared with the one of now (`names.ts` `stands`).
-  Where they differ, the name is followed back to the last step that is as it was, and forward from there. A piece
-  followed back to its whole face is that face only while the body is as it was before the cut, as after an undo. Where a
-  later step is left, or the cut is there again another way, nothing is found, though one piece may be left: that one may
-  be the neighbour, with the piece itself cut away, and no name says so. For this the record names the whole of what a
-  step itself makes in pieces too, as a slot's wall across an earlier slot. A highlight or pick also stays on the bodies
-  its step had changed when that step is edited to change others. A ref an agent sends later has no record of then, and
-  means what its step names now. With earlier steps edited and deleted at random as well (311 designs, 184,000 lookups of
-  faces), none was found as another face. Repeated on 2026-12-24 with the rules for merged faces and corners, and with
-  picked edges (186 designs, 106,000 lookups of faces, 95,000 of edges): none was found as another face or edge.
+  the first run in T3 Code). Commands find an older ref's entity by its place on the body; a view has the names alone,
+  and follows one from step to step. The snapshot says, per step, each body it changed and which bodies that was built
+  from (`Snapshot.built`, kept for undone steps while the runtime runs), and names are compared in full, the maker's
+  step in front, as a boolean writes them. What a step cuts apart, the kernel numbers (`top`, `top#2`), and it notes the
+  name each had before (`FaceInfo.of`), so the snapshot says what every numbered piece was before the step
+  (`BuiltBody.was`). So a face a later step split is every piece of it, through further cuts and moves too, and never
+  the piece of another face that took its number. The place tells which edge or corner between the same faces is which:
+  the same midpoint, or for straight edges a stretch in common, so an edge that a flush join makes longer is still that
+  edge, and the one the join brings beside it is not. Where neither tells, none is found: a view never lights a
+  neighbour. Two faces in one plane that a join merges are one face from then on, under the name the kernel keeps; it
+  notes the other (`FaceInfo.also`), so either is found as the one they became, and that one as both when the join is
+  undone. A corner may have the role of an edge or a face (where a hole's rim closes, or where an open sheet's one face
+  ends), so the record keeps the names of corners apart. A face that an Unstitch takes out is found on the body it made.
+  A role that its step never gave names nothing, though a body joined later may have it (`roleGiven`). A wall that a
+  tool cut and was kept has the name of the tool's own wall, and is not taken for it. Compared with the commands' own
+  search (`faceIndexOn`) at up to 22 revisions of each of the 131 designs in `tests/sessions/`, on 2026-12-23: 18,722
+  faces both found, each the same one. Compared with the geometry through random slots, pockets, bosses, chamfers, moves
+  and undos the same day: about 50,000 lookups of faces in 66 designs, every one the pieces of its face.
+- **Edits of earlier steps.** Deleting or editing a step makes the steps after it number the pieces of a cut face anew,
+  so `top#2` may be another piece than before. A highlight and a pick therefore keep what the steps had built when they
+  were made (`Snapshot.built` of then), and each step's record of then is compared with the one of now (`names.ts`
+  `stands`). Where they differ, the name is followed back to the last step that is as it was, and forward from there. A
+  piece followed back to its whole face is that face only while the body is as it was before the cut, as after an undo.
+  Where a later step is left, or the cut is there again another way, nothing is found, though one piece may be left:
+  that one may be the neighbour, with the piece itself cut away, and no name says so. For this the record names the
+  whole of what a step itself makes in pieces too, as a slot's wall across an earlier slot. The bodies whose names a
+  step took without using them up are in the record too (`BuiltBody.beside`: the original of a copy, a tool that a cut
+  kept), as an edit of those numbers the pieces of this one anew, and so is the file an import reads
+  (`BuiltBody.source`), whose faces are named by their numbers in it: after an update of a linked file they are other
+  faces, and a pick or a highlight on the import goes. A highlight or pick also stays on the bodies its step had changed
+  when that step is edited to change others. A ref an agent sends later has no record of then, and means what its step
+  names now. With earlier steps edited and deleted at random as well (311 designs, 184,000 lookups of faces), none was
+  found as another face. Repeated on 2026-12-24 with picked edges, flush joins, joins with the mirror image and kept
+  tools (about 400 designs, 245,000 lookups of faces, 310,000 of edges): none was found as another face or edge.
 - **A `view.highlight` that waited gives way** (`src/ui/agent/view.ts`): it waits up to 3 s for the app to show the caller's
   last change, and when a newer call came meanwhile, or the app opened another design, it lights nothing and answers `Busy`.
 - **A body or a plane lit by its name is held by its step** (`src/view/refs.ts` `heldRefs`). An agent names a body by its
@@ -826,13 +832,14 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   through those.
 - **A pick follows its entity** (`src/mcp/app/scene.ts` `repick`). A change numbers a body's faces anew, so after each
   change the view finds a pick by its ref, as a highlight is found (on the body that took it in, and back again after an
-  undo), and a body by the step that made it, and tells the model its new ref. A face that a cut splits is every piece of
-  it, as a highlight is: nothing says which one the user meant. While the open app plays a replay, picking is off: a ref
-  of an earlier step or another file may name something else in the design the agent works on. The user's picks are back,
-  followed, when the replay ends. When the cut is undone, the pieces are the one face again: a ref of an undone step is
-  followed back to what the entity was before it. A sketch's curve is held with the step that drew it
+  undo), and a body by the step that made it, and tells the model its new ref. A face that a cut splits is every piece
+  of it, as a highlight is: nothing says which one the user meant. While the open app plays a replay, picking is off: a
+  ref of an earlier step or another file may name something else in the design the agent works on. The user's picks are
+  back, followed, when the replay ends. When the cut is undone, the pieces are the one face again: a ref of an undone
+  step is followed back to what the entity was before it. A sketch's curve is held with the step that drew it
   (`SceneSketch.curves[].by`), as an undo gives its id to the next curve. A pick that names nothing any more goes. The
-  model gets a ref as a command takes it (`commandRef`): the role, or the number where there is no role, never both. It
+  model gets a ref as a command takes it (`commandRef`): the role, or the number where there is no role, never both.
+  What no command can name (a pipe's seam, which has only a number by its place) comes without a ref and says so. It
   gets how many entities are picked and a line for each of the first 200 (`src/mcp/app/viewer/context.ts`), as a grid of
   slots may leave hundreds of pieces; the view keeps them all. When the client does not take the clearing of a pick, the
   view says that the agent may still have it, and the next click beside the design tries again.

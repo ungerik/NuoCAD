@@ -226,6 +226,7 @@ class ViewerApp {
     if (document.visibilityState === "visible") {
       try {
         const r = await this.host.callTool(SCENE_TOOL, this.key ? { since: this.key } : {});
+        if (this.stopped) return; // taken down while it waited
         const text = r.content?.find((c) => c.type === "text")?.text;
         if (r.isError || !r.structuredContent) throw new Error(text ?? "no scene");
         const a = r.structuredContent as unknown as SceneAnswer;
@@ -233,6 +234,7 @@ class ViewerApp {
         wait = this.pace.answered(JSON.stringify([a.key, a.marks, a.unsaved]));
         this.live.classList.remove("off");
       } catch (e) {
+        if (this.stopped) return;
         this.live.classList.add("off");
         this.live.textContent = `Not live: ${e instanceof Error ? e.message : String(e)}`.slice(0, 120);
       }

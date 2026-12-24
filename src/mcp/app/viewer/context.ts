@@ -6,14 +6,18 @@ import { commandRef, type Picked } from "../scene.js";
 /** How many picks the model is sent, a line each: a face cut into a grid of pieces may be thousands. */
 export const MAX_LISTED = 200;
 
+/** What the model is told of a pick that no command can name (commandRef), so that it asks rather than guesses. */
+const UNNAMED = "no command can name it yet";
+
 /** A pick as the model reads it: the kind, the label, and the ref a command takes. */
 function item(p: Picked): Record<string, unknown> {
   if (p.kind === "body") return { kind: "body", body: p.body, label: p.label };
   if (p.kind === "sketch_curve") return { kind: "sketch_curve", label: p.label, ref: { sketch: p.sketch, id: p.id } };
-  return { kind: p.kind, body: p.body, index: p.index, label: p.label, ref: commandRef(p.ref) };
+  const ref = commandRef(p.ref);
+  return { kind: p.kind, body: p.body, index: p.index, label: p.label, ref, ...(ref ? {} : { note: UNNAMED }) };
 }
 
-const refText = (r: { step: string; role?: string; index?: number } | null) => (r ? ` {step: ${r.step}${r.role !== undefined ? `, role: ${r.role}` : ""}${r.index !== undefined ? `, index: ${r.index}` : ""}}` : "");
+const refText = (r: { step: string; role?: string; index?: number } | null) => (r ? ` {step: ${r.step}${r.role !== undefined ? `, role: ${r.role}` : ""}${r.index !== undefined ? `, index: ${r.index}` : ""}}` : ` (${UNNAMED})`);
 
 const HEADS: Readonly<Record<Picked["kind"], string>> = { body: "Bodies", face: "Faces", edge: "Edges", vertex: "Corners", sketch_curve: "Sketch curves" };
 
