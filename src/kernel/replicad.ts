@@ -1091,14 +1091,17 @@ export class ReplicadKernel implements GeometryKernel {
       if (open >= 0) throw new KernelFailure("boolean", `${open === 0 ? "the target" : `tool ${open}`} is not a closed solid`, summary);
       const [t, ...rest] = operands as [(typeof operands)[number], ...typeof operands];
       let made: ReturnType<typeof runBoolean>;
+      /** The names of the faces that several tools made one, before the target was intersected with them. */
+      let several = new Set<string | null>();
       if (operation === "intersect" && rest.length > 1) {
         // upstream intersection_tool_union: the tools act as one body.
         const [first, ...others] = rest as [(typeof rest)[number], ...typeof rest];
         const union = runBoolean("fuse", [first], others);
         try {
           made = runBoolean("common", [t], [{ shape: union.shape, roles: union.roles.map((r, k) => r ?? `face:${k}`) }]);
-          // Of a face the union made of several tools', the result may hold a part of any: none is noted as merged there.
-          const several = new Set(union.roles.filter((_, i) => union.also[i]!.length));
+          // Of a face the union made of several tools', the result may hold a part of any: none is noted as merged there,
+          // and a face that has its name is marked (FaceInfo.mixed).
+          several = new Set(union.roles.filter((_, i) => union.also[i]!.length));
           made.also = made.also.map((more) => more.filter((r) => !several.has(r)));
         } finally {
           free(union.shape);
@@ -1122,9 +1125,9 @@ export class ReplicadKernel implements GeometryKernel {
         throw new KernelFailure("boolean", "the result is not a valid solid (the kernel could not resolve where the bodies meet)", summary);
       }
       const faces = made.shape.faces;
-      let raw: { index: number; role: string; also?: string[]; center: Vec3; normal: Vec3 }[];
+      let raw: { index: number; role: string; also?: string[]; mixed?: true; center: Vec3; normal: Vec3 }[];
       try {
-        raw = faces.map((f, index) => ({ index, role: made.roles[index] ?? `face:${index}`, ...(made.also[index]!.length ? { also: made.also[index]! } : {}), center: tuple(f.center), normal: tuple(f.normalAt()) }));
+        raw = faces.map((f, index) => ({ index, role: made.roles[index] ?? `face:${index}`, ...(made.also[index]!.length ? { also: made.also[index]! } : {}), ...(several.has(made.roles[index]!) ? { mixed: true as const } : {}), center: tuple(f.center), normal: tuple(f.normalAt()) }));
       } finally {
         free(...faces);
       }

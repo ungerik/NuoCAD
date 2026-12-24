@@ -3,7 +3,7 @@
 // and the agent's marks resolved as the app's AgentMarks.tsx resolves them. No DOM and no three.js, so the tab and a
 // runtime with no tab answer with the same code.
 
-import { arrayToBase64, type SceneAnswer, type SceneBody, type SceneFound, type SceneMarks, type ScenePayload, type ScenePlane, type SceneRef, type SceneSketch } from "../mcp/app/scene.js";
+import { arrayToBase64, placeLabel, type SceneAnswer, type SceneBody, type SceneFound, type SceneMarks, type ScenePayload, type ScenePlace, type ScenePlane, type SceneRef, type SceneSketch } from "../mcp/app/scene.js";
 import { toWorld } from "../geom/frame.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import type { PickRef, Snapshot } from "../runtime/protocol.js";
@@ -47,6 +47,7 @@ export function sceneKey(s: ViewScene, where: SceneAnswer["where"]): string {
     [...s.hiddenBodies].sort(),
     [...(s.hiddenPlanes ?? [])].sort(),
     snap.state.activeSketch,
+    snap.state.activePath,
     snap.sketches.map((k) => [k.stepId, k.finished, k.frame, k.points.map((p) => [p.id, p.pos]), k.curves, k.wires]),
     snap.planes,
   ]);
@@ -124,9 +125,20 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
     const step = steps.get(sketch)?.get(id);
     return step !== undefined ? { by: step } : {};
   };
+  const occurrences = new Map((snap.state.occurrences ?? []).map((o) => [o.id, o])), active = JSON.stringify(snap.state.activePath);
+  const placesOf = (component: string | undefined) => (component !== undefined ? (snap.state.instances?.[component] ?? []) : []);
+  /** Where something of `component` stands that is at the place `index` of it. */
+  const placeOf = (component: string | undefined, index: number): ScenePlace => {
+    const places = placesOf(component), path = places[index]?.path;
+    const place = path && places.length > 1 ? { place: path.map((id) => occurrences.get(id)?.name ?? id).join("/") } : {};
+    return { ...(component !== undefined ? { component } : {}), ...(path ? { path, ...place } : {}) };
+  };
+  /** The place a component's sketches are drawn at: the active one, else the first (cadops.ts displayPlacements). */
+  const drawnAt = (component: string | undefined): number => Math.max(0, placesOf(component).findIndex((x) => JSON.stringify(x.path) === active));
   const drawn = (k: (typeof snap.sketches)[number]): SceneSketch => ({
     step: k.stepId,
     open: k.stepId === open,
+    ...placeOf(k.component, drawnAt(k.component)),
     curves: [
       ...k.curves.map((c) => ({ id: c.id, ...by(k.stepId, c.id), construction: c.construction, points: curvePolyline(k, c).map((p) => toWorld(k.frame, p)) })),
       ...(k.wires ?? []).map((w) => ({ id: w.id, ...by(k.stepId, w.id), construction: false, points: w.pts.map((p) => [...p] as unknown as Vec3) })),
@@ -144,15 +156,9 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
     hidden: hiddenPlanes.has(p.id),
   }));
   const built = builtWithin(snap.built ?? {}, max / 4);
-  const occurrences = new Map((snap.state.occurrences ?? []).map((o) => [o.id, o]));
-  /** Where the body stands (SceneBody.path), and what that place is called where there are several. */
-  const placeOf = (b: (typeof snap.bodies)[number]): Pick<SceneBody, "path" | "place"> => {
-    const places = b.component !== undefined ? (snap.state.instances?.[b.component] ?? []) : [], path = places[b.placement ?? 0]?.path;
-    return path ? { path, ...(places.length > 1 ? { place: path.map((id) => occurrences.get(id)?.name ?? id).join("/") } : {}) } : {};
-  };
   const drawnBodies = snap.bodies.filter((b) => s.meshes.has(b.meshId)).map((b): SceneBody => {
-    const look = b.looks?.body ?? null, at = placeOf(b);
-    const label = (p: { readonly label: string }) => p.label + (at.place !== undefined ? ` (${at.place})` : "");
+    const look = b.looks?.body ?? null, at = placeOf(b.component, b.placement ?? 0);
+    const label = (p: { readonly label: string }) => placeLabel(p.label, at);
     return {
       name: b.name,
       step: b.step,
@@ -162,7 +168,6 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
       opacity: look?.opacity ?? 1,
       ...(b.looks?.faces.length ? { faceLooks: b.looks.faces.map(([k, l]) => [k, l.color, l.opacity] as const) } : {}),
       hidden: s.hiddenBodies.has(b.name),
-      ...(b.component !== undefined ? { component: b.component } : {}),
       ...(b.placement !== undefined ? { placement: b.placement } : {}),
       ...at,
       ...(b.mesh ? { mesh: true as const } : {}),
@@ -177,14 +182,14 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
   const fit = new Set<SceneBody | SceneSketch>();
   const fits = (x: SceneBody | SceneSketch) => fit.has(x);
   const take = (list: readonly (SceneBody | SceneSketch)[]) => {
-    // A body's path twice more, for what `placedIn` says of it.
-    const sized = list.map((x) => [x, JSON.stringify(x).length + ("meshId" in x ? meshChars(s.meshes.get(x.meshId)!) + 2 * JSON.stringify(x.path ?? []).length : 0)] as const);
+    // A path twice more, for what `placedIn` says of it.
+    const sized = list.map((x) => [x, JSON.stringify(x).length + (x.path ? 2 * JSON.stringify(x.path).length : 0) + ("meshId" in x ? meshChars(s.meshes.get(x.meshId)!) : 0)] as const);
     for (const [x, chars] of sized.sort((a, b) => a[1] - b[1])) if (chars <= room) (fit.add(x), (room -= chars));
   };
   take([...drawnBodies, ...sketches]);
   take(usedSketches);
 
-  const bodies = drawnBodies.filter(fits);
+  const bodies = drawnBodies.filter(fits), shownSketches = sketches.filter(fits);
   const meshes: Record<string, ScenePayload["meshes"][string]> = {};
   for (const { meshId } of bodies) {
     const m = s.meshes.get(meshId)!;
@@ -203,9 +208,9 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
     ...(snap.design !== undefined ? { design: snap.design } : {}),
     bounds: drawnBounds(s, [...sketches, ...usedSketches]),
     bodies,
-    placedIn: Object.fromEntries(bodies.flatMap((b) => b.path ?? []).flatMap((id) => (occurrences.has(id) ? [[id, occurrences.get(id)!.parent]] : []))),
+    placedIn: Object.fromEntries([...bodies, ...shownSketches].flatMap((x) => x.path ?? []).flatMap((id) => (occurrences.has(id) ? [[id, occurrences.get(id)!.parent]] : []))),
     meshes,
-    sketches: sketches.filter(fits),
+    sketches: shownSketches,
     usedSketches: usedSketches.filter(fits),
     planes,
     ...(omitted.length ? { omitted } : {}),

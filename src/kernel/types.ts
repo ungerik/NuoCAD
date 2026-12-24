@@ -61,6 +61,9 @@ export interface FaceInfo {
   /** The other faces a boolean merged into this one, as they were named before it: side by side on one surface, they are
    *  one face from then on, under the name of the first. */
   readonly also?: readonly string[];
+  /** The face is of a body made of several, and one there with this name was of more than one of them: it may hold no part
+   *  of the one it is named after. */
+  readonly mixed?: true;
   readonly center: Vec3;
   readonly normal: Vec3;
 }

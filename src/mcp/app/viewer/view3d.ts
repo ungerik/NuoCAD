@@ -35,7 +35,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { bodyIn, float32Of, pickBody, pickedKey, pickedOn, pickPart, uint32Of, type SceneBody, type SceneFound, type Picked, type SceneMarks, type ScenePayload, type SceneSketch } from "../scene.js";
+import { bodyIn, float32Of, pickBody, pickCurve, pickedKey, pickedOn, pickPart, uint32Of, type SceneBody, type SceneFound, type Picked, type SceneMarks, type ScenePayload, type SceneSketch } from "../scene.js";
 
 type V3 = readonly [number, number, number];
 
@@ -241,7 +241,8 @@ export class View3D {
     this.setSelection(this.picks);
   }
 
-  /** The box of what is shown, the drawn sketches too (or of the points given). */
+  /** The box of what is shown, the drawn sketches too, or of the points given. Construction planes, which reach far past a
+   *  model, count only where there is nothing else. */
   private box(points?: readonly V3[]): Box3 | null {
     const box = new Box3();
     if (points) for (const p of points) box.expandByPoint(new Vector3(...p));
@@ -249,6 +250,7 @@ export class View3D {
       for (const d of this.bodies) if (d.mesh.visible) box.expandByObject(d.mesh);
       for (const k of this.data?.sketches ?? []) for (const c of k.curves) for (const p of c.points) box.expandByPoint(new Vector3(...p));
       if (box.isEmpty() && this.data?.bounds) box.set(new Vector3(...this.data.bounds.min), new Vector3(...this.data.bounds.max));
+      if (box.isEmpty()) for (const p of this.data?.planes ?? []) if (!p.hidden) for (const q of p.quad) box.expandByPoint(new Vector3(...q));
     }
     return box.isEmpty() ? null : box;
   }
@@ -548,7 +550,7 @@ export class View3D {
         for (const c of k.curves)
           for (let i = 0; i + 1 < c.points.length; i++) {
             const n = nearestOn(screen(c.points[i]!), screen(c.points[i + 1]!), x, y);
-            if (n.d < 6 && (k.open || seen(n.depth))) curves.push({ ...n, over: k.open, p: { kind: "sketch_curve", sketch: k.step, id: c.id, label: `sketch ${k.step} · ${c.id}` } });
+            if (n.d < 6 && (k.open || seen(n.depth))) curves.push({ ...n, over: k.open, p: pickCurve(k, c.id) });
           }
       const curve = nearestSeen(curves);
       if (curve) return curve;

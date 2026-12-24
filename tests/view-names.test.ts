@@ -689,6 +689,28 @@ describe("beside faces that a join makes one", () => {
     expect(followed("face", "Wing", [55, 15, 12], then, now)).toEqual([]);
   });
 
+  // The kernel names that top after the first tool, here the plate, which the post does not touch.
+  it("nor is the face it leaves that of the tool it is named after", async () => {
+    const d = await plate();
+    await d.box([40, 0], [70, 30], { distance: 12, name: "Wing" });
+    await d.box([50, 5], [60, 25], { distance: 18, name: "Post" });
+    const then = await d.snap();
+    const picked = await pickAt(d, "Plate", [20, 15, 12]);
+    await d.run("solid.combine", { target: "Post", tools: ["Plate", "Wing"], operation: "intersect" });
+    const now = await d.snap();
+    expect(now.bodies.map((b) => b.name)).toEqual(["Post"]);
+    for (const [body, at] of [["Plate", [20, 15, 12]], ["Wing", [55, 15, 12]]] as const) expect(followed("face", body, at, then, now)).toEqual([]);
+    expect(await picked()).toEqual([]);
+    // What the post itself had is found: its wall, which the intersect cut lower.
+    expect(followed("face", "Post", [55, 5, 9], then, now)).toEqual([["Post", 55, 5, 6]]);
+    // The face the step left is one a pick keeps: a cut beside it leaves it as it was.
+    const top = await pickAt(d, "Post", [55, 15, 12]);
+    await d.box([50, 5], [60, 10], { distance: 3, operation: "cut" });
+    expect(await top()).toEqual([["Post", 55, 15, 12]]);
+    while ((await d.snap()).bodies.length < 3) await d.mutate({ op: "undo" });
+    expect(await top()).toEqual([]);
+  });
+
   /** The plate with a wing of the same height joined on, and what a step cuts from both. */
   const winged = async () => {
     const d = await plate();
@@ -733,6 +755,23 @@ describe("beside faces that a join makes one", () => {
     expect(followed("edge", "Plate", [50, 30, 12], then, apart)).toEqual([]);
   });
 
+  it("nor what an intersect left of it, with a body that has a face and an edge in the same place", async () => {
+    const d = await winged();
+    await d.box([45, 0], [80, 30], { distance: 12, name: "Slab" });
+    await d.run("solid.combine", { target: "Plate", tools: ["Slab"], operation: "intersect", keep_tools: true });
+    const then = await d.snap(), top = [52.5, 15, 12], edge = [52.5, 0, 12];
+    const picked = await pickAt(d, "Plate", top);
+    expect(followed("edge", "Plate", edge, then, then)).toEqual([["Plate", ...edge]]);
+    await d.mutate({ op: "undo" });
+    expect(await picked()).toEqual([["Plate", 30, 15, 12]]);
+    await d.mutate({ op: "redo" });
+    // Without the join, the top of the plate alone is no part of what was picked: that was the wing's.
+    await d.mutate({ op: "retract", stepId: d.join });
+    const apart = await d.snap();
+    expect(followed("face", "Plate", top, then, apart)).toEqual([]);
+    expect(followed("edge", "Plate", edge, then, apart)).toEqual([]);
+  });
+
   it("a piece of what a step added to it does not become the rest when that step is deleted", async () => {
     const d = await plate();
     const bar = await d.box([40, 0], [80, 30], { distance: 12, operation: "join" });
@@ -755,6 +794,33 @@ describe("a wall that a cut left of a tool it kept", () => {
     expect(followed("face", "Block", [40, 25, 6], then, await d.snap())).toEqual([]);
     await d.run("solid.combine", { target: "Plate", tools: ["Block"], operation: "join" });
     expect(followed("face", "Block", [40, 25, 6], then, await d.snap())).toEqual([]);
+  });
+
+  it("nor is its edge the one beside a wall of that name which an earlier join with the tool had left", async () => {
+    const d = await plate();
+    await d.box([15, 10], [25, 50], { distance: 12, name: "Post" });
+    await d.run("solid.combine", { target: "Post", tools: ["Plate"], operation: "join", keep_tools: true });
+    const cut = await d.run("solid.combine", { target: "Post", tools: ["Plate"], operation: "cut" });
+    const then = await d.snap(), edge = [20, 30, 12];
+    expect(followed("edge", "Post", edge, then, then)).toEqual([["Post", ...edge]]);
+    // The join's wall lies on both sides of the post, with an edge each.
+    await d.mutate({ op: "retract", stepId: cut });
+    expect(followed("edge", "Post", edge, then, await d.snap())).toEqual([]);
+  });
+
+  it("nor is a wall that the tool only touched the tool's, once the cut is deleted", async () => {
+    const d = await plate();
+    await d.box([40, 0], [70, 30], { distance: 12, name: "Block" });
+    // The bar takes a part of the wall away, where the plate touches the rest.
+    await d.box([30, 20], [80, 40], { distance: 12, name: "Bar" });
+    const cut = await d.run("solid.combine", { target: "Block", tools: ["Plate", "Bar"], operation: "cut" });
+    const then = await d.snap(), wall = [40, 10, 6], edge = [40, 10, 12];
+    expect(followed("face", "Block", wall, then, then)).toEqual([["Block", ...wall]]);
+    await d.mutate({ op: "retract", stepId: cut });
+    const now = await d.snap();
+    expect(now.bodies.map((b) => b.name).sort()).toEqual(["Bar", "Block", "Plate"]);
+    expect(followed("face", "Block", wall, then, now)).toEqual([["Block", 40, 15, 6]]);
+    expect(followed("edge", "Block", edge, then, now)).toEqual([["Block", 40, 15, 12]]);
   });
 
   it("does not become what a join leaves of the tool's wall", async () => {

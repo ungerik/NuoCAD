@@ -936,6 +936,11 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     expect(await says((await preview(plane, "iso")).page)).toContain("empty");
     await run(plane, ["construct.plane.offset", { base: "XY", offset: 40 }]);
     expect(await says((await preview(plane, "iso")).page)).toBe("");
+    // Nor does it leave a plane that is all there is out of the picture: a pale orange on the blue-grey ground, looked for
+    // below the middle, where no axis runs.
+    const high = designIn(new CadRuntime(kernel, solver));
+    await run(high, ["construct.plane.offset", { base: "XY", offset: 5000 }]);
+    expect(await drawnAt((await preview(high, "iso")).page, [[WIDTH / 2, HEIGHT / 2 + 40]], "r > b + 5", "plane alone")).toEqual([true]);
   });
 
   it("draws a large circle whole, though the only point of its sketch is the centre", async () => {

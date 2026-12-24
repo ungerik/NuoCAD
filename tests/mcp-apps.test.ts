@@ -10,7 +10,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { APP_MIME, appOnly, modelTools, uiMeta } from "../src/mcp/apps.js";
-import { float32Of, followPicks, holdPick, pickBody, picksOf, pickPart, repick, resolveInScene, togglePick, uint32Of, type HeldPick, type Picked, type SceneAnswer, type SceneBody, type ScenePayload, type SceneRef } from "../src/mcp/app/scene.js";
+import { float32Of, followPicks, holdPick, pickBody, pickCurve, pickedKey, picksOf, pickPart, repick, resolveInScene, togglePick, uint32Of, type HeldPick, type Picked, type SceneAnswer, type SceneBody, type ScenePayload, type SceneRef } from "../src/mcp/app/scene.js";
 import { viewerResource } from "../src/mcp/app/resource.js";
 import { contextOf, MAX_LISTED } from "../src/mcp/app/viewer/context.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
@@ -687,7 +687,7 @@ describe("what the user picked, after a change", () => {
     await run("sketch.create", { plane: "XY" });
     await run("sketch.line", { points: [[0, 0], [12, 0]] });
     const before = await scene(), sketch = before.sketches.find((k) => k.open)!, id = sketch.curves[0]!.id;
-    const pick: Picked = { kind: "sketch_curve", sketch: sketch.step, id, label: id };
+    const pick = pickCurve(sketch, id);
     // Another curve beside it leaves it picked, and so does its own new length.
     await run("sketch.line", { points: [[0, 20], [12, 20]] });
     await run("sketch.dimension", { entities: [id], value: 15 });
@@ -736,6 +736,79 @@ describe("what the user picked, after a change", () => {
     expect(followPicks(held, await d.scene())).toEqual([]);
   });
 
+  it("names a face, an edge, a corner and a sketch's curve as a projection takes them, each at the place it was picked at", async () => {
+    const d = await motor();
+    await d.run("sketch.create", { plane: "XY" });
+    await d.run("sketch.line", { points: [[2, 3], [18, 3]] });
+    await d.run("sketch.finish", {});
+    /** The picks on the housing at the place `index` and on the motor's sketch, with the y that all of each lies at. */
+    const picks = async (index: number, y: number): Promise<[Picked, number][]> => {
+      const s = await d.scene(), b = s.bodies[index]!, sketch = s.sketches.find((k) => k.component === d.component)!;
+      const at = (list: SceneBody["faces"], role: string) => list.findIndex((e) => e.ref?.role === role);
+      return [
+        [pickPart(b, "face", at(b.faces, "side:l1")), y],
+        [pickPart(b, "edge", at(b.edges, "side:l3|top")), y + 20],
+        [pickPart(b, "vertex", at(b.vertices, "side:l2|side:l3|top")), y + 20],
+        [pickCurve(sketch, sketch.curves[0]!.id), y + 3],
+      ];
+    };
+    /** Projects each pick by what the agent is told of it. */
+    const project = async (list: readonly [Picked, number][]) => {
+      await d.run("component.activate", { component: "root" });
+      for (const [pick, y] of list) {
+        const { ref, path } = contextOf([pick]).selection.items[0]! as { ref: object; path?: string[] }, at = path ? { path } : {};
+        await d.run("sketch.create", { plane: "XY" });
+        await d.run("sketch.project", { refs: [pick.kind === "sketch_curve" ? { ...ref, ...at } : { [pick.kind]: ref, ...at }] });
+        await d.run("sketch.finish", {});
+        const drawn = (await d.snapshot()).sketches.at(-1)!.points.slice(1); // after the origin
+        expect(drawn.length, pick.label).toBeGreaterThan(0);
+        for (const p of drawn) expect(p.pos[1], pick.label).toBeCloseTo(y, 6);
+      }
+    };
+    await project(await picks(0, 0));
+    const copy = await d.run("occurrence.copy", { component: "Motor", translate: [0, 50, 0] });
+    await project(await picks(0, 0));
+    // The motor's sketch is drawn at the place the user works in.
+    await d.run("component.activate", { component: "Motor", occurrence: copy });
+    const second = await picks(1, 50);
+    for (const [pick] of second) expect(pick).toMatchObject({ path: [copy], label: expect.stringMatching(/ \(Motor:2\)$/) });
+    expect(contextOf(second.map(([pick]) => pick)).text).toContain(`curve: l1} path: ["${copy}"]`);
+    await project(second);
+  });
+
+  it("is a sketch's curve only while its sketch is drawn at the place it was clicked at", async () => {
+    const d = await motor();
+    await d.run("sketch.create", { plane: "XY" });
+    await d.run("sketch.line", { points: [[2, 3], [18, 3]] });
+    await d.run("sketch.finish", {});
+    const curve = (s: ScenePayload) => pickCurve(s.sketches[0]!, s.sketches[0]!.curves[0]!.id);
+    const once = await d.scene(), only = curve(once);
+    expect(only).not.toHaveProperty("path");
+    await d.run("component.activate", { component: "root" });
+    // The motor goes into another component, and its sketch and the pick with it.
+    const rig = await d.run("component.create", { name: "Rig" });
+    await d.run("component.activate", { component: "root" });
+    await d.run("occurrence.reparent", { occurrence: once.sketches[0]!.path![0], parent: rig });
+    const inRig = await d.scene();
+    expect(inRig.sketches[0]!.path).toHaveLength(2);
+    expect(repick(only, once, inRig)).toEqual([only]);
+    for (const _ of ["the reparent", "Rig"]) await d.mutate({ op: "undo" });
+
+    const copy = await d.run("occurrence.copy", { component: "Motor", translate: [0, 50, 0] });
+    const first = await d.scene();
+    expect(repick(only, once, first)).toEqual([curve(first)]);
+    expect(curve(first)).toMatchObject({ path: first.bodies[0]!.path, label: expect.stringMatching(/ \(Motor:1\)$/) });
+    await d.run("component.activate", { component: "Motor", occurrence: copy });
+    const second = await d.scene();
+    expect(second.sketches[0]!.curves[0]!.points.map((p) => p[1])).toEqual([53, 53]);
+    expect(pickedKey(curve(second))).not.toBe(pickedKey(curve(first)));
+    expect(repick(curve(first), first, second)).toEqual([]);
+    // It is at the first place again when the user leaves the copy, and the pick made there is not.
+    await d.run("component.activate", { component: "root" });
+    expect(repick(curve(first), first, await d.scene())).toEqual([curve(first)]);
+    expect(repick(curve(second), second, await d.scene())).toEqual([]);
+  });
+
   it("is on the body where its component went, into another one", async () => {
     const d = await motor();
     await d.run("component.activate", { component: "root" });
@@ -761,7 +834,7 @@ describe("what the user picked, after a change", () => {
     const twice = await d.scene(), [first, second] = twice.bodies as [SceneBody, SceneBody];
     expect(second.path).toEqual([copy, motorIn]);
     const held = [first, second].map((b) => [holdPick(pickBody(b), twice), holdPick(pickPart(b, "face", 2), twice)]) as [HeldPick[], HeldPick[]];
-    const paths = (picks: readonly HeldPick[], s: ScenePayload) => picksOf(followPicks(picks, s)).map((p) => p.kind !== "sketch_curve" && p.path);
+    const paths = (picks: readonly HeldPick[], s: ScenePayload) => picksOf(followPicks(picks, s)).map((p) => p.path);
 
     // The copy goes into a third component: its picks follow it there, the others stay.
     const stand = await d.run("component.create", { name: "Stand" });

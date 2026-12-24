@@ -1074,7 +1074,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   (`src/mcp/app/scene.ts` `commandRef`): do the same in the three, and in the refs that recorded calls expect
   (`tests/calls-export.test.ts`). Nor do the three say which place of a component was meant, one that stands in several:
   the ref is the same in each, and a command given no `path` takes the first. The live 3D view gives the `path` beside
-  the ref (`Picked.path`).
+  the ref (`Picked.path`). And they give a sketch's curve as `{sketch, id}`, where a projection, a sweep's path and a
+  revolve's axis take `{sketch, curve}` (`src/ops/links.ts` `parseLinkRef`), as the live 3D view gives it.
+- **3D curves of a component that was moved are drawn where it was made (found 2026-12-24 in V11's review)**: the
+  snapshot moves a sketch's frame to where its component stands (`src/runtime/runtime.ts` `placedInComponent`), but not its
+  3D curves (`SketchView.wires`), which the app and the live 3D view draw as they come: move a component by 50 mm, draw
+  a 3D line in it, and a pipe along the line stands 50 mm beside it. Look at upstream's `sketch_lines` first. Pictures
+  without the app leave 3D curves out.
 - **A sketch's box has only its points (found 2026-12-23 in V11's review)**: `sceneBounds` (`src/view/scene.ts`) takes a
   circle by its centre, so the app's Fit and an agent's screenshot of a design that is one large circle frame its centre.
   The live 3D view adds the curves (`src/view/scenePayload.ts` `drawnBounds`); look at upstream's `view_bounds` first.

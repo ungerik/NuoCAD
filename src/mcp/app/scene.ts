@@ -16,8 +16,17 @@ export type SceneRef = { readonly step: string; readonly role?: string; readonly
  *  numberedRole). */
 export const commandRef = (r: SceneRef): SceneRef => (r?.role === undefined ? r : POSITIONAL_ROLE.test(r.role) ? null : { step: r.step, role: r.role });
 
+/** Where a body or a sketch stands. */
+export interface ScenePlace {
+  readonly component?: string;
+  /** Which place of its component that is: the occurrence ids from the design down, as a command takes them (`path`). */
+  readonly path?: readonly string[];
+  /** What the place is called ("Bracket:2"), where the component stands in several; its labels say it too. */
+  readonly place?: string;
+}
+
 /** One body: its mesh by id, its look, and what each face, edge and corner is, as a pick names it. */
-export interface SceneBody {
+export interface SceneBody extends ScenePlace {
   readonly name: string;
   readonly step: string;
   /** The step that made it: which body it is, whatever it is called (BodyView.maker). */
@@ -30,13 +39,8 @@ export interface SceneBody {
   readonly faceLooks?: readonly (readonly [number, string, number])[];
   /** Hidden by the user in the open app: drawn only when the viewer shows it again. */
   readonly hidden: boolean;
-  readonly component?: string;
   /** A further place of its component (step A1), from 1; absent for the first. */
   readonly placement?: number;
-  /** Which place that is: the occurrence ids from the design down, as a command takes them (`path` beside a ref). */
-  readonly path?: readonly string[];
-  /** What the place is called ("Bracket:2"), where the component stands in several; its labels say it too. */
-  readonly place?: string;
   /** A mesh body: its faces name nothing a command takes. */
   readonly mesh?: true;
   /** Per face, edge and corner of the display mesh: its ref and the app's label ("Plate · face 3"). */
@@ -61,8 +65,9 @@ export interface SceneMesh {
   readonly edges: readonly (readonly [number, number])[];
 }
 
-/** A sketch as the viewport draws it: its curves as polylines in the world (mm), and its 3D curves. */
-export interface SceneSketch {
+/** A sketch as the viewport draws it: its curves as polylines in the world (mm), and its 3D curves. Of a component in
+ *  several places it is drawn at one: the active place, else the first. */
+export interface SceneSketch extends ScenePlace {
   readonly step: string;
   /** The sketch being edited (drawn in the open sketch's colour). */
   readonly open: boolean;
@@ -85,7 +90,7 @@ export interface ScenePayload {
   /** The box of what is drawn, the sketches' curves too; null for an empty design. */
   readonly bounds: { readonly min: Vec3; readonly max: Vec3 } | null;
   readonly bodies: readonly SceneBody[];
-  /** The component each occurrence in the bodies' paths is placed in: whether one went into another, or its place went. */
+  /** The component each occurrence in the bodies' and sketches' paths is placed in: whether one went into another, or its place went. */
   readonly placedIn?: Readonly<Record<string, string>>;
   readonly meshes: Readonly<Record<string, SceneMesh>>;
   readonly sketches: readonly SceneSketch[];
@@ -134,29 +139,37 @@ export interface SceneAnswer {
 }
 
 /** An entity the user picked in the view: as the app's selection names it, with the ref a command takes. `path`: the place
- *  it was picked at (SceneBody.path), where its component stands in several: the ref is the same in each. */
+ *  it was picked at (ScenePlace.path), where its component stands in several: the ref is the same in each. */
 export type Picked =
   | { readonly kind: "body"; readonly body: string; readonly label: string; readonly path?: readonly string[] }
   | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number; readonly label: string; readonly ref: SceneRef; readonly path?: readonly string[] }
-  | { readonly kind: "sketch_curve"; readonly sketch: string; readonly id: string; readonly label: string };
+  | { readonly kind: "sketch_curve"; readonly sketch: string; readonly id: string; readonly label: string; readonly path?: readonly string[] };
 
 /** What `p` is, to tell two picks apart. */
-export const pickedKey = (p: Picked): string => JSON.stringify(p.kind === "body" ? [p.kind, p.body, p.path] : p.kind === "sketch_curve" ? [p.kind, p.sketch, p.id] : [p.kind, p.body, p.index, p.path]);
+export const pickedKey = (p: Picked): string => JSON.stringify(p.kind === "body" ? [p.kind, p.body, p.path] : p.kind === "sketch_curve" ? [p.kind, p.sketch, p.id, p.path] : [p.kind, p.body, p.index, p.path]);
 
 const samePath = (a: readonly string[] = [], b: readonly string[] = []): boolean => a.length === b.length && a.every((id, i) => id === b[i]);
 
 /** Whether `p` was picked on `b`: on that body, in that place. */
 export const pickedOn = (p: { readonly body: string; readonly path?: readonly string[] }, b: SceneBody): boolean => b.name === p.body && (p.path === undefined || samePath(b.path, p.path));
 
+/** What a pick says of where `x` stands: nothing where its component stands in one place. */
+const standing = (x: ScenePlace): { readonly path?: readonly string[] } => (x.place !== undefined ? { path: x.path! } : {});
+/** `label` with what the place of `x` is called, where there are several. */
+export const placeLabel = (label: string, x: ScenePlace): string => label + (x.place !== undefined ? ` (${x.place})` : "");
+
 /** The pick of the body `b` where it stands. */
-export const pickBody = (b: SceneBody): Picked => ({ kind: "body", body: b.name, label: b.name + (b.place !== undefined ? ` (${b.place})` : ""), ...(b.place !== undefined ? { path: b.path! } : {}) });
+export const pickBody = (b: SceneBody): Picked => ({ kind: "body", body: b.name, label: placeLabel(b.name, b), ...standing(b) });
+
+/** The pick of the curve `id` of the sketch `k` where it is drawn. */
+export const pickCurve = (k: SceneSketch, id: string): Picked => ({ kind: "sketch_curve", sketch: k.step, id, label: placeLabel(`sketch ${k.step} · ${id}`, k), ...standing(k) });
 
 const partsOf = (b: SceneBody, kind: EntityKind): SceneBody["faces"] => (kind === "face" ? b.faces : kind === "edge" ? b.edges : b.vertices);
 
 /** The pick of a face, an edge or a corner of the body `b` where it stands. */
 export function pickPart(b: SceneBody, kind: EntityKind, index: number): Picked {
   const e = partsOf(b, kind)[index];
-  return { kind, body: b.name, index, label: e?.label ?? `${pickBody(b).label} · ${kind} ${index + 1}`, ref: e?.ref ?? null, ...(b.place !== undefined ? { path: b.path! } : {}) };
+  return { kind, body: b.name, index, label: e?.label ?? `${pickBody(b).label} · ${kind} ${index + 1}`, ref: e?.ref ?? null, ...standing(b) };
 }
 
 /** A pick as the view holds it: what was clicked and the design it was clicked in. It is always followed from there, as a
@@ -191,10 +204,11 @@ export function togglePick(held: readonly HeldPick[], p: Picked, scene: ScenePay
   return held.flatMap((h) => (h.now.some(is) ? h.now.filter((x) => !is(x)).map((x) => holdPick(x, scene)) : [h]));
 }
 
-/** Of `places`, where a body stands in `after`, the one that is the place `was` in `before`: the same path; else, when an
- *  occurrence on the path went into another component or the body did, the only one that may be it. None when that place is
- *  gone: the other copies of an assembly have the same occurrences in them, and so paths that end alike. */
-function placeOf(was: SceneBody, places: readonly SceneBody[], before: ScenePayload, after: ScenePayload): SceneBody | undefined {
+/** Of `places`, where a body stands or a sketch is drawn in `after`, the one that is the place `was` in `before`: the same
+ *  path; else, when an occurrence on the path went into another component or the body did, the only one that may be it.
+ *  None when that place is gone: the other copies of an assembly have the same occurrences in them, and so paths that end
+ *  alike. */
+function placeOf<T extends ScenePlace>(was: ScenePlace, places: readonly T[], before: ScenePayload, after: ScenePayload): T | undefined {
   const same = places.find((b) => samePath(b.path, was.path));
   if (same) return same;
   const path = was.path ?? [];
@@ -216,12 +230,13 @@ export const bodyIn = (b: SceneBody, before: ScenePayload, after: ScenePayload):
  *  which piece of a face it was (names.ts followName). A change numbers a body's faces anew, so the old index may name
  *  another face now: the entity is followed by its name, on whichever body took it in and back through an undo
  *  (names.ts). A body is known by the step that made it, whatever it is called, in the place it was picked at, and a
- *  sketch's curve by the step that drew it, as an undo frees its id for another. */
+ *  sketch's curve by the step that drew it, as an undo frees its id for another: it goes when its sketch is drawn at
+ *  another place of its component. */
 export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Picked[] {
   if (p.kind === "sketch_curve") {
-    const curve = (s: ScenePayload) => s.sketches.find((k) => k.step === p.sketch)?.curves.find((c) => c.id === p.id);
-    const was = curve(before), now = curve(after);
-    return was && now && was.by === now.by ? [p] : [];
+    const sketch = (s: ScenePayload) => s.sketches.find((k) => k.step === p.sketch), curve = (k: SceneSketch | undefined) => k?.curves.find((c) => c.id === p.id);
+    const from = sketch(before), to = sketch(after), was = curve(from), now = curve(to);
+    return was && now && was.by === now.by && placeOf(from!, [to!], before, after) ? [pickCurve(to!, p.id)] : [];
   }
   // The mesh's id and its points: each runtime counts its ids from 1, so the id alone may be another design's mesh.
   const sameMesh = (a: SceneBody, b: SceneBody) => a.meshId === b.meshId && before.meshes[a.meshId]?.positions === after.meshes[b.meshId]?.positions;

@@ -218,7 +218,8 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   (`renderer: "software"`) from the same cameras, labels and picks as the tab, so a label or a pick lands where the
   tab's would; what needs a user (the viewport source, `target: "user"`) it refuses as `Unavailable`, and
   it has no selection. What `highlight` lights shows in the live 3D view alone (next). `HEADLESS_VIEW_INSTRUCTIONS` are
-  the view instructions for it. With `headlessViewEndpoint(design, {unsaved})`, `unsaved()` answering whether the design
+  the view instructions for it. With `{liveView: false}` there is no such view, and `highlight` is refused too. With
+  `headlessViewEndpoint(design, {unsaved})`, `unsaved()` answering whether the design
   has changes no file holds, the live 3D view and `show_design`'s reply say so. `nuocad-mcp` on a design of its own, and
   `nuocad-bridge` while no tab is linked, serve `screenshot` and `view` this way.
 - **A live 3D view in the chat** (V11): `viewTools(endpoint)` also gives `show_design` and `design_scene`, for clients
