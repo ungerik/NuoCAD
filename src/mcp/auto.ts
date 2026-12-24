@@ -68,7 +68,7 @@ const ours = (name: unknown): boolean => name === BRIDGE_NAME || name === DESKTO
  *  answer. The desktop app answers the same with its window (DESKTOP_NAME): it writes the same port file. A crashed
  *  bridge leaves that file behind, so the port is asked who listens there, without the credential, before it gets it. */
 export async function tabLinked(a: BridgeAddress): Promise<boolean> {
-  if (!ours(await portHolder(Number(new URL(a.url).port)))) return false;
+  if (!ours(await portHolder(a.url))) return false;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 1000);
   try {
@@ -80,6 +80,7 @@ export async function tabLinked(a: BridgeAddress): Promise<boolean> {
     return false;
   } finally {
     clearTimeout(timer);
+    ctl.abort(); // an answer not read (a refusal) is let go
   }
 }
 

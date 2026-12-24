@@ -137,6 +137,18 @@ describe("bridgeAddress and tabLinked", () => {
       expect(got).toEqual([["/v1/health", undefined]]);
     }
   });
+
+  // Value: protects=a session that looks for a NuoCAD every two seconds holds no connection open to another program on
+  // the port; fails_when=an answer that is refused before its end is neither read nor let go; why_new=Codex's review of
+  // the check before the credential; seam=a stand-in program whose error page never ends; no_claim=how soon Node closes it.
+  it("lets go of an answer that never ends", async () => {
+    let closed = 0;
+    const other = http.createServer((_req, res) => (res.on("close", () => closed++), res.writeHead(503), res.write("busy")));
+    await new Promise<void>((r) => other.listen(0, "127.0.0.1", () => r()));
+    closers.push(() => new Promise<void>((r) => (other.closeAllConnections(), other.close(() => r()))));
+    expect(await tabLinked({ url: `http://127.0.0.1:${(other.address() as AddressInfo).port}`, token: CREDENTIAL })).toBe(false);
+    await expect.poll(() => closed, { timeout: 5000 }).toBe(1);
+  });
 });
 
 describe("nuocad-mcp's auto mode", () => {

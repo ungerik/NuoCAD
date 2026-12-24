@@ -43,13 +43,14 @@ export function removePortFile(file: string | null, port: number): boolean {
   }
 }
 
-/** Who answers at `port`: the name its /v1/health gives (nuocad-bridge, another NuoCAD), or null (another program, or
- *  none), within a second. Whatever holds the port is a stranger: no redirect is followed, and at most 4 KiB is read. */
-export async function portHolder(port: number): Promise<string | null> {
+/** Who answers at `url` (http://127.0.0.1:<port>): the name its /v1/health gives (nuocad-bridge, another NuoCAD), or
+ *  null (another program, or none), within a second. Whatever holds the port is a stranger: no redirect is followed, at
+ *  most 4 KiB is read, and an answer not read to its end is let go. */
+export async function portHolder(url: string): Promise<string | null> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 1000);
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/v1/health`, { signal: ctl.signal, redirect: "manual" });
+    const res = await fetch(`${url}/v1/health`, { signal: ctl.signal, redirect: "manual" });
     if (!res.ok || !res.body) return null;
     const reader = res.body.getReader();
     const chunks: Uint8Array[] = [];
@@ -58,7 +59,7 @@ export async function portHolder(port: number): Promise<string | null> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > 4096) return void reader.cancel().catch(() => undefined), null;
+      if (size > 4096) return null;
       chunks.push(value);
     }
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { name?: unknown };
@@ -67,6 +68,7 @@ export async function portHolder(port: number): Promise<string | null> {
     return null;
   } finally {
     clearTimeout(timer);
+    ctl.abort();
   }
 }
 

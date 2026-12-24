@@ -196,7 +196,7 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
       });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") return { state: "failed", port: want, message: errorText(e) };
-      const holder = await portHolder(want);
+      const holder = await portHolder(`http://127.0.0.1:${want}`);
       let free: number | null = null;
       for (let p = want + 1; p < Math.min(65536, want + BRIDGE_PORT_RANGE); p++) {
         if (await portFree(p)) {
