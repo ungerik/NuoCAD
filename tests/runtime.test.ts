@@ -88,6 +88,31 @@ describe("CadRuntime", () => {
     expect(filleted.edges.filter((e) => !own.includes(e)).every((e) => e.ref!.step === extrude)).toBe(true);
   });
 
+  // The bore of a pipe has its centre where the outer wall has, and the island in a round groove where the ring round it
+  // has: a pick on one named the other, and a command given that name worked on the wrong face.
+  it("names each of the faces that share a centre as itself", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const rings = (z: number, radii: readonly number[], extrude: Record<string, unknown>) => {
+      mutate(rt, { op: "sketch.create", params: { plane: { origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } } as OpCall, "a sketch");
+      for (const radius of radii) mutate(rt, { op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius } } as OpCall, "a circle");
+      mutate(rt, { op: "sketch.finish", params: {} }, "finish");
+      const r = mutate(rt, { op: "solid.extrude", params: extrude } as OpCall, "extrude");
+      expect(r.ok, r.ok ? "" : r.error.what).toBe(true);
+      return r.snapshot;
+    };
+    // Bore 6, outer wall 10.
+    const pipe = rings(0, [10, 6], { distance: 20, name: "Pipe", profiles: [0] }).bodies[0]!;
+    const topology = rt.ops.getState().steps.find((s) => s.stepId === pipe.step)!.topology!;
+    expect(pipe.faces.map((f) => f.ref!.role)).toEqual(topology.faces.map((f) => f.role));
+    const wall = (radius: number) => pipe.faces.find((f) => f.wall?.radius === radius)!.ref!.role;
+    expect(wall(6)).not.toBe(wall(10));
+    // A disc with a groove from 25 to 30: the ring outside it, and the island.
+    rings(100, [50], { distance: 10, name: "Disc" });
+    const grooved = rings(107, [30, 25], { distance: 10, operation: "cut", profiles: [0] }).bodies.find((b) => b.name === "Disc")!;
+    const roles = grooved.faces.map((f) => f.ref!.role);
+    expect(new Set(roles).size).toBe(roles.length);
+  });
+
   // Value: protects=a preview draws the draft with new meshes but commits nothing and leaves the client's held set
   // alone; a stale write is a Conflict that still returns the current snapshot; fails_when=preview meshes are counted
   // as held (the next snapshot would omit a mesh the client dropped) or a refusal loses the snapshot; why_new=live

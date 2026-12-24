@@ -8,7 +8,7 @@ import http from "node:http";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { float32Of, type SceneAnswer, type ScenePayload } from "../src/mcp/app/scene.js";
+import { float32Of, uint32Of, type SceneAnswer, type ScenePayload } from "../src/mcp/app/scene.js";
 import { viewerHtml } from "../src/mcp/app/viewerHtml.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
 import { callToolResult } from "../src/mcp/dispatch.js";
@@ -752,6 +752,18 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     await v.turnTo("iso");
     expect(await v.shownView()).toBe("iso");
     expect(v.page.errors).toEqual([]);
+  });
+
+  it("picks the face the user sees after a long pan and a turn", async () => {
+    const v = await preview(plate(), "front");
+    // The point the view turns about goes some 130 mm to the right of the plate, and the camera a quarter turn to the left:
+    // where the camera stood 124 mm from that point, that is in the middle of the plate.
+    for (let i = 0; i < 2; i++) await v.page.drag([700, 230], [200, 230], "shift");
+    await v.page.drag([300, 230], [300 + HEIGHT / 4, 230]);
+    await new Promise((r) => setTimeout(r, 1500)); // the view glides to a stop
+    const b = v.scene.bodies[0]!, m = v.scene.meshes[b.meshId]!, positions = float32Of(m.positions), indices = uint32Of(m.indices);
+    const left = m.faces.findIndex(([start, count]) => indices.subarray(start, start + count).every((i) => Math.abs(positions[3 * i]!) < 1e-6));
+    expect(await v.pick([WIDTH / 2, HEIGHT / 2])).toBe(b.faces[left]!.label);
   });
 
   it("picks the corner and the edge in front of the ones behind them, beside the outline where no face is hit", async () => {

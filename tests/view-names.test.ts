@@ -479,6 +479,20 @@ describe("a face cut into pieces", () => {
     expect(held.map((p) => ys(resolveRef(p.ref, now, s.built)))).toEqual([[5], [22.5]]);
     expect(held.map((p) => ys(repickAll([p], before, after)))).toEqual([[5], [22.5]]);
   });
+
+  it("keeps the edges of a body joined into another about the same centre", async () => {
+    // A bar across the plate: the top of each, and of both joined, has its centre at (20, 15).
+    const d = await plate();
+    const across = await d.box([5, -15], [35, 45], { distance: 12, name: "Across" });
+    const s = await d.snap(), v = sceneOfSnapshot(s), before = scenePayload(v), body = s.bodies.findIndex((b) => b.name === "Across");
+    const mesh = s.meshes[s.bodies[body]!.meshId]!, end = mesh.edges.findIndex(({ midpoint: m }) => Math.abs(m[1] - 45) < 1e-6 && Math.abs(m[2] - 12) < 1e-6);
+    const pick: Picked = { kind: "edge", body: "Across", index: end, label: "", ref: before.bodies[body]!.edges[end]!.ref };
+    expect(pick.ref).toMatchObject({ step: across });
+    await d.run("solid.combine", { target: "Plate", tools: ["Across"], operation: "join" });
+    const t = await d.snap(), now = sceneOfSnapshot(t), at = (found: readonly (Found | Picked)[]) => found.map((f) => (f.kind === "edge" ? t.meshes[t.bodies[0]!.meshId]!.edges[f.index]!.midpoint.map(Math.round) : f.kind));
+    expect(at(resolveRef(pick.ref, now, s.built))).toEqual([[20, 45, 12]]);
+    expect(at(repickAll([pick], before, scenePayload(now)))).toEqual([[20, 45, 12]]);
+  });
 });
 
 describe("a reference that names a step or a body", () => {

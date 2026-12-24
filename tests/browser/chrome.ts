@@ -32,8 +32,8 @@ export interface Page {
   click(x: number, y: number, held?: "alt" | "shift"): Promise<void>;
   /** Presses and lets go a key, by its name ("Escape"), where the focus is. */
   press(key: string): Promise<void>;
-  /** Drags with the left button from one point of the window to another. */
-  drag(from: readonly [number, number], to: readonly [number, number]): Promise<void>;
+  /** Drags with the left button from one point of the window to another; `key`: with that key down. */
+  drag(from: readonly [number, number], to: readonly [number, number], key?: "shift"): Promise<void>;
   /** The window as a PNG, base64. */
   screenshot(): Promise<string>;
   /** Messages the page logged as errors, for a failure's message. */
@@ -144,8 +144,8 @@ export async function launchChrome(exe: string): Promise<Chrome> {
         async press(key) {
           for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key, code: key });
         },
-        async drag(from, to) {
-          const at = (type: string, [x, y]: readonly [number, number], held: boolean) => page.send("Input.dispatchMouseEvent", { type, x, y, ...(held ? { button: "left", buttons: 1, clickCount: 1 } : {}) });
+        async drag(from, to, key) {
+          const at = (type: string, [x, y]: readonly [number, number], held: boolean) => page.send("Input.dispatchMouseEvent", { type, x, y, modifiers: key === "shift" ? 8 : 0, ...(held ? { button: "left", buttons: 1, clickCount: 1 } : {}) });
           await at("mouseMoved", from, false);
           await at("mousePressed", from, true);
           await at("mouseMoved", to, true);

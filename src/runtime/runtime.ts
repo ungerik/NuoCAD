@@ -2,7 +2,7 @@
 // requests with values and never throws; a Web Worker (src/runtime/worker.ts) carries it in the browser, and tests
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
-import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
+import type { Body, DisplayTessellation, FaceInfo, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { bodySteps, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type PlaneView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
@@ -551,13 +551,16 @@ export function fileRefused(code: string, what: string, line?: number): ErrorBas
   };
 }
 
-/** Face `k` of the mesh is face `k` of the body: a face on a cylinder carries its wall (`surfaces`, in that order). */
+/** Face `k` of the mesh is face `k` of the body, and of its topology: where faces share their centre (a pipe's two walls,
+ *  a ring and the island in it) only the number tells them apart. A face on a cylinder carries its wall (`surfaces`, in
+ *  that order). */
 function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly FaceSurface[]): PickRef[] {
   // A mesh body's drawn faces are its smooth regions (src/mesh/display.ts): they light up and select the body, and name
   // nothing a step can take (upstream: a mesh, not a solid).
   if (isMeshBody(b.body)) return mesh.faces.map(() => ({ ref: null, label: `${b.name} · mesh` }));
   return mesh.faces.map((f, k) => {
-    const face = b.topology?.faces.find((t) => near(t.center, f.center, 1e-6));
+    const at = (t: FaceInfo | undefined) => t !== undefined && near(t.center, f.center, 1e-6), own = b.topology?.faces[k];
+    const face = at(own) ? own : b.topology?.faces.find(at);
     const ref = face ? { step: b.step, index: face.index, role: face.role } : { step: b.step, index: k };
     const s = surfaces[k];
     const wall = s?.kind === "cylinder" ? { wall: { origin: s.origin, axis: s.axis, radius: s.radius, convex: s.convex, fullTurn: s.fullTurn } } : {};

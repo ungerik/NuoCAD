@@ -579,16 +579,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** found by the agents that wrote `demos/` (2026-12-14); none is fixed yet. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
 - **Effort:** CC S to M each. **Priority:** P2. **Depends on:** nothing.
 
-## P1 — A pipe's two walls get one name when picked (2026-12-22)
+## P2 — Other places that tell faces apart by their centre alone (2026-12-24)
 
-- **What:** `faceRefs` (`src/runtime/runtime.ts`) names a picked face by the first face of the topology whose centre lies
-  within 1e-6 mm. A bore and the outer wall round it have one centre, so both get the reference of whichever comes first:
-  on BenchCAD's pipe elbow the 10.55 mm bore is given as `side:c1`, the 21.1 mm outer wall's role. Tell them apart by the
-  normal too, as the requirements' faces are, and check the callers that match by centre alone.
-- **Why:** a feature put on the bore lands on the outer wall, or the other way round, without a word.
-- **Context:** found by a review of the BenchCAD checks; open `tests/bench/sessions/benchcad-t2med_pipe_elbow.nuocad` and
-  read the snapshot's `faces`. Bodies of every straight pipe should show it; write the session first.
-- **Effort:** CC S. **Priority:** P1. **Depends on:** nothing.
+- **What:** a face picked in a view is named by its number since 2026-12-24 (`faceRefs`, `src/runtime/runtime.ts`), as a
+  pipe's bore and its outer wall, or a round groove's island and the ring round it, have one centre. The extent To a point
+  (`src/ops/replay.ts`, the `To` pick's `partTopology(…).faces.find`) still takes the first face with the centre of the one
+  hit, and an edge is named by its midpoint alone (`edgeRefs`, `src/runtime/runtime.ts`).
+- **Why:** an extrude to a point on the island may go to the ring, or a pick on one of two edges with one midpoint may name
+  the other, without a word.
+- **Context:** the drawn faces and the topology's have the same numbers on every body of the 141 designs in `tests/sessions`
+  and `tests/bench/sessions` (2,282 faces); the edges are sorted by name, so theirs differ. Write the session first.
+- **Effort:** CC S. **Priority:** P2. **Depends on:** nothing.
 
 ## P2 — The scope by category (owner, 2026-12-04): what came into scope
 
@@ -1072,10 +1073,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   passes the ref on as it stands is refused and has to drop the number. The live 3D view gives the role alone
   (`src/mcp/app/scene.ts` `commandRef`): do the same in the three, and in the refs that recorded calls expect
   (`tests/calls-export.test.ts`).
-- **Two walls that cross in their middles share a ref (found 2026-12-23 in V11's review, on `main` before it)**: the
-  snapshot finds a drawn face's name by its centre alone (`src/runtime/runtime.ts` `faceRefs`), so of the two faces of
-  "Cross" in `tests/sessions/surfaces.nuocad` both are `side:l1`, and a pick on the second gives a command the first. Compare
-  the normals too; edges with one midpoint have the same gap (`edgeRefs`).
 - **A sketch's box has only its points (found 2026-12-23 in V11's review)**: `sceneBounds` (`src/view/scene.ts`) takes a
   circle by its centre, so the app's Fit and an agent's screenshot of a design that is one large circle frame its centre.
   The live 3D view adds the curves (`src/view/scenePayload.ts` `drawnBounds`); look at upstream's `view_bounds` first.

@@ -93,17 +93,19 @@ export function namesBefore(now: Topology, maker: string, before: readonly { rea
   const faceWas = new Map<string, readonly string[]>();
   for (const f of now.faces) {
     const full = fullPart(f.role, maker, isStep), at = faces.get(full);
-    // One the step left as it was, `of` and all.
-    if (at && samePlace(at, f.center)) continue;
+    const also = (f.also ?? []).map((x) => fullPart(x, maker, isStep)).filter((x) => faces.has(x));
+    // One the step left as it was, `of` and all. With a face merged into it, it may have its centre still.
+    const kept = at !== undefined && samePlace(at, f.center);
+    if (kept && !also.length) continue;
     let name = full;
     if (own && !at) name = before.map((b) => fullPart(f.role, b.maker, isStep)).find((n) => faces.has(n)) ?? full;
-    else if (f.role.includes("#")) {
+    else if (!kept && f.role.includes("#")) {
       if (f.of !== undefined) name = fullPart(f.of, maker, isStep);
       while (!faces.has(name) && /#\d+$/.test(name)) name = name.replace(/#\d+$/, "");
       // New at this step: a piece of what it made, or numbered from the start.
       if (!faces.has(name) && f.of === undefined) name = full;
     }
-    faceWas.set(f.role, [name, ...(f.also ?? []).map((x) => fullPart(x, maker, isStep)).filter((x) => x !== name && faces.has(x))]);
+    faceWas.set(f.role, [name, ...also.filter((x) => x !== name)]);
     note(f.role, name);
   }
 

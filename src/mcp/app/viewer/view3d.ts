@@ -472,6 +472,9 @@ export class View3D {
   /** What the user clicked at (CSS pixels on the canvas): a sketch curve, a corner, an edge, a face (in that order, within
    *  a few pixels, none that a body covers), or nothing. `wholeBody`: the body of what was hit. */
   pick(x: number, y: number, wholeBody: boolean): Picked | null {
+    // Panned far and turned, the camera may stand in the model.
+    this.standBack();
+    this.camera.updateMatrixWorld();
     const ndc = new Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1);
     const ray = new Raycaster();
     ray.setFromCamera(ndc, this.camera);
