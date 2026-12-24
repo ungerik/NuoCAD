@@ -1220,7 +1220,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map(), motions: new Map(), parameters: EMPTY_TABLE };
+  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map(), motions: new Map(), copied: new Map(), parameters: EMPTY_TABLE };
   /** Active component (session state, not logged; `"root"` for the design itself). */
   private _activeComponent: string = ROOT_COMPONENT;
   /** The active component's placement chosen for authoring (component.activate `occurrence`/`path`; session state). It
@@ -2887,7 +2887,7 @@ export class PilotCadOps implements CadOps {
       const was = recordedPicked(step), makersNow = Object.values(makers.value ?? {});
       const traded = (ref: EntityRef) => {
         const p = was.get(refKey(ref));
-        return p !== undefined && !makersNow.some((m) => { const now = this.replayer.pickedFace(this.state, m, { step: p.step, role: p.role }); return now?.nth === p.nth && now.of === p.of; });
+        return p !== undefined && !makersNow.some((m) => { const now = this.replayer.pickedFace(this.state, m, { step: p.step, role: p.role }); return now !== null && canonical(now) === canonical(p.among); });
       };
       const again = (["a_faces", "b_faces", "along"] as const).filter((k) => sent[k] != null && canonical(sent[k]) === canonical(step.params[k] ?? null) && entityRefsIn(sent[k]).some(traded));
       if (again.length) loosened = [...(loosened ? [loosened] : []), ...again.map((k) => `${k} re-picked: its name is another face's now`)].join(", ");
@@ -6808,6 +6808,7 @@ export class PilotCadOps implements CadOps {
       if (this.folded.retracted.has(req.stepId)) continue;
       const own = new Map(recordedSources(req).map((x) => [refKey(x), x]));
       if (!own.size) continue;
+      const picks = recordedPicked(req), sides = [req.decided?.["a"], req.decided?.["b"]].filter((m): m is string => typeof m === "string");
       const roles = new Map<string, string>();
       const matched: { step: string; from: string; to: string }[] = [];
       const turned: { step: string; from: string; to: string; tops: string[] }[] = [];
@@ -6818,7 +6819,10 @@ export class PilotCadOps implements CadOps {
         if (!sources) continue;
         const matches = changedMatches(sources, look);
         if (matches === "none") continue;
-        const mapped = matches !== "unmatched" ? mapReference(ref, matches, topologyOf(prior, ref.step), topologyOf(this.state, ref.step), (id) => look.step(id) !== undefined) : null;
+        // The face it meant, which an edit before the update may have given another name.
+        const side = sides.find((m) => prior.parts.get(ref.step)?.some((x) => x.maker === m)), role = ref.role;
+        const meant = side === undefined || role === undefined ? role : (this.replayer.pickedRole(prior, side, { step: ref.step, role }, picks.get(key)?.among ?? null) ?? undefined);
+        const mapped = matches !== "unmatched" && meant !== undefined ? mapReference({ ...ref, role: meant }, matches, topologyOf(prior, ref.step), topologyOf(this.state, ref.step), (id) => look.step(id) !== undefined) : null;
         if (!mapped) {
           whole = false;
           break;
@@ -7031,20 +7035,22 @@ export class PilotCadOps implements CadOps {
   }
 
   /** A requirement, or an amend of one, with which of several faces of one name each of its faces is (PickedFace): a face
-   *  the amend leaves as it was keeps what was recorded, one it sends is picked again. */
+   *  the amend leaves as it was keeps what was recorded, one it sends is picked again. A link update sends every face, and
+   *  picked those it `matched`. */
   private withPicked(entry: Entry): Entry {
     if (entry.kind !== "requirement" && entry.kind !== "amend") return entry;
     const held = entry.kind === "amend" ? this.folded.requirements?.find((r) => r.stepId === entry.stepId) : undefined;
     if (entry.kind === "amend" && !held) return entry;
     const params: Record<string, unknown> = { ...(held?.params ?? {}), ...entry.params };
-    const before = held ? recordedPicked(held) : new Map<string, PickedFace>(), sent = new Set(entityRefsIn(entry.params).map(refKey));
+    const before = held ? recordedPicked(held) : new Map<string, PickedFace>(), matched = entry.decided?.["matched"];
+    const sent = new Set((Array.isArray(matched) ? (matched as { step: string; to: string }[]).map((x) => ({ step: x.step, role: x.to })) : entityRefsIn(entry.params)).map(refKey));
     const makers = (["a", "b"] as const).map((k) => entry.decided?.[k] ?? held?.decided?.[k]).filter((m): m is string => typeof m === "string");
     const picked = entityRefsIn(params).flatMap((ref): PickedFace[] => {
       const role = ref.role;
       if (role === undefined) return [];
       if (!sent.has(refKey(ref))) return [before.get(refKey(ref)) ?? []].flat();
       const now = makers.map((m) => this.replayer.pickedFace(this.state, m, { step: ref.step, role })).find((x) => x !== null);
-      return now ? [{ step: ref.step, role, ...now }] : [];
+      return now ? [{ step: ref.step, role, among: now }] : [];
     });
     const { [PICKED]: _old, ...rest } = entry.decided ?? {};
     void _old;

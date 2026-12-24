@@ -740,10 +740,8 @@ export async function editFeature(step: string): Promise<void> {
   const found = s.snapshot?.steps.find((x) => x.stepId === step);
   if (!found) return;
   if (open !== null) {
-    const design = s.designs;
-    await finishSketch();
+    if (!(await finishSketch())) return;
     s = useStore.getState();
-    if (s.designs !== design || s.snapshot?.state.activeSketch != null) return; // the finish was refused: the status line says why
   }
   const params = s.snapshot?.steps.find((x) => x.stepId === step);
   if (!params) return;

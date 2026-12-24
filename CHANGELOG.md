@@ -45,7 +45,8 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   another one, the app kept the file of the design it had shown, and the next Save wrote the agent's design over it, this
   sitting's session included. The app now lets go of the file, and Save asks where the design goes. What was under way
   (a drag, a sketch tool, a menu, a value being typed, a file being picked or read for an insert) ends with its design
-  too, instead of changing the other one.
+  too, instead of changing the other one, and a command that finishes the open sketch first no longer opens its dialog on
+  the other design.
 - **Fixed, a parameter defined in a direction or a count** (`slope = 1` in a cylinder's axis) became a length in mm, which
   the field then refused.
 - **Fixed, an edit in the dialog of a step moved to another component** was refused when the step names its operation,
@@ -59,8 +60,9 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   from one piece. Either could pass where the gap was too small. It is now measured from all that is left of the face named.
 - **Fixed, a requirement could pass on another face than the one picked:** two faces of one name straight above one another
   (a cylinder's wall that a cut has split) can trade names when a size changes, and a clearance asked of the upper one was
-  then measured from the lower. A requirement now records which of them was picked and stays on it, and where that can't be
-  told it is a conflict that asks for the face again. A requirement on such a face saved by 0.4.0 or before is one too.
+  then measured from the lower. A requirement now records which of them was picked and stays on it, also when the body is
+  turned, copied or mirrored and when a linked STEP file in the design is updated. Where that can't be told it is a
+  conflict that asks for the face again. A requirement on such a face saved by 0.4.0 or before is one too.
 - **Fixed, a cut or a join could leave a wrong solid without a word:** once in about 1,600 cuts and joins of a
   cylinder by halves and quarters the kernel put material back, left the body whole or took all of it. Such a result is now
   refused with the reason and a way round it. A design saved with one shows the step as failed.

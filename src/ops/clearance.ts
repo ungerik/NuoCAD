@@ -11,6 +11,7 @@
 import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type Vec3 } from "../kernel/types.js";
 import type { ReadContext } from "./registry.js";
 import type { ReplayState, SharedVolume } from "./replay.js";
+import type { PickedPlaces } from "./sources.js";
 
 /** Why a pair with an open body is not checked (upstream interference.rs OPEN_BODY_NOT_CHECKED). */
 export const OPEN_BODY_NOT_CHECKED = "open body: not checked (a surface or open shell encloses no volume, so an overlap cannot be measured)";
@@ -213,7 +214,7 @@ export interface GapOperand {
 export interface GapFace {
   readonly step: string;
   readonly role: string;
-  readonly picked?: { readonly nth: number; readonly of: number } | null;
+  readonly picked?: PickedPlaces | null;
 }
 
 /** A face a gap names that the design no longer has: which one, why, and the roles its step exposes now. */

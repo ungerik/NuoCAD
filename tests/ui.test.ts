@@ -917,6 +917,21 @@ describe("another client of the runtime", () => {
     expect((await useStore.getState().mutate({ op: "execute", id: "solid.sphere", params: { radius: 2, operation: "cut", targets: ["A"] } }, "a cut in the second")).ok).toBe(true);
   });
 
+  // The finish was refused for the design before, and the dialog opened on the new one, where its OK made a body.
+  it.each(["solid.sphere", "solid.extrude", "solid.fillet", "solid.combine", "appearance.assign", "solid.move"])("does not open the dialog of %s when another design is opened while the sketch is finished", async (command) => {
+    const { rt, agent } = await shared();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "a square");
+    const designs = useStore.getState().designs;
+    const started = start(command);
+    expect(rt.handle({ kind: "open", log: design(10) }, agent).kind).toBe("opened");
+    await started;
+    await vi.waitFor(() => expect(useStore.getState().designs).toBeGreaterThan(designs));
+    await useStore.getState().settled();
+    expect(useStore.getState().dialog).toBeNull();
+    expect(rt.ops.getState().revision).toBe(1);
+  });
+
   // The same design at an earlier revision has the same points: the release moved the one of the design just opened.
   it("drops a drag, a tool's step and an image on its way when another client opens another design", async () => {
     const { dragMove, dragPress, dragRelease } = await import("../src/ui/sketch/drag.js");

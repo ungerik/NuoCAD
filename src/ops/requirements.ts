@@ -295,7 +295,7 @@ export function evaluateRequirements(state: Omit<ReplayState, "requirements">, f
           v = verdict({ status: "pass", why: null, measured: "shortest_3d", nominal_mm: dist, worst_mm: dist, margin_mm: dist, shortest_mm: dist, from: pair.distance?.from ?? null, to: pair.distance?.to ?? null });
         }
       } else {
-        const picked = recordedPicked(req), meant = (f: FaceRef) => ({ step: f.step, role: f.role, picked: picked.get(refKey(f)) ?? null });
+        const picked = recordedPicked(req), meant = (f: FaceRef) => ({ step: f.step, role: f.role, picked: picked.get(refKey(f))?.among ?? null });
         const operand = (name: string, k: string) => (Array.isArray(p[k]) ? { name, faces: (p[k] as FaceRef[]).map(meant) } : { name });
         const way = p["along"] === undefined || p["along"] === null ? undefined : (p["along"] as Along);
         const along = typeof way === "object" && "normal" in way ? { normal: meant(way.normal) } : way;

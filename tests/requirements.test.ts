@@ -605,6 +605,42 @@ describe("a requirement on one of several faces of one name", () => {
     expect(traded, "no height swapped the names: the test shows nothing").toBeGreaterThan(0);
   });
 
+  // The names are given where the post is cut, and stay with their faces however it is turned: which of the two lies higher
+  // after a half turn says nothing of which one was picked.
+  it.each([
+    ["turned", "solid.move", { bodies: ["C"] }, 0],
+    ["copied and turned", "solid.move", { bodies: ["C"], copy: true, name: "D", translate: [30, 0, 0] }, 30],
+  ])("stays on the face picked on a post that was %s, however far it is turned", (_what, id, params, x) => {
+    const { ops, c } = split();
+    const turn = must(ops.execute(id, { ...params, origin: [0, 0, 10], axis: [1, 0, 0], angle: 0.001 }, meta(ops, "a slight turn"))) as OpResult;
+    const inner = ops as unknown as { state: ReplayState; replayer: Replayer }, body = x ? "D" : "C";
+    if (x) must(ops.execute("solid.box", { corner: [x + 6, -0.5, 18], length: 1, width: 1, height: 1, name: "Q" }, meta(ops, "a probe beside the copy")));
+    const picked = inner.replayer.facesNamedAt(inner.state, body, [x, 5, 15])[0]!;
+    expect(picked.step).toBe(turn.feature);
+    const r = clearanceReq(ops, { a: body, b: x ? "Q" : "P", a_faces: [picked], min_mm: 3 }).feature;
+    // Upside down the face picked is 9 mm further down: beside the probe is the other one now.
+    for (const [change, nominal] of [[{ angle: 180 }, Math.hypot(1, 9)], [{ angle: 0.001 }, 1]] as const) {
+      must(ops.amend(turn.feature, change, meta(ops, "another turn")));
+      expectClose(statusOf(ops, r).nominal_mm!, nominal, 1e-3);
+    }
+    for (const height of [23, 26, 31, 40]) {
+      must(ops.amend(c.feature, { height }, meta(ops, "another height")));
+      expectClose(statusOf(ops, r).nominal_mm!, 1, 1e-3);
+    }
+  });
+
+  it("stays on the face picked on a mirror image", () => {
+    const { ops, c } = split();
+    must(ops.execute("solid.mirror", { bodies: ["C"], plane: "XY", name: "D" }, meta(ops, "its image")));
+    must(ops.execute("solid.box", { corner: [6, -0.5, -19], length: 1, width: 1, height: 1, name: "Q" }, meta(ops, "a probe beside it")));
+    const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
+    const r = clearanceReq(ops, { a: "D", b: "Q", a_faces: [inner.replayer.facesNamedAt(inner.state, "D", [0, 5, -15])[0]!], min_mm: 3 }).feature;
+    for (const height of [23, 26, 31, 40]) {
+      must(ops.amend(c.feature, { height }, meta(ops, "another height")));
+      expectClose(statusOf(ops, r).nominal_mm!, 1);
+    }
+  });
+
   it("asks why when the traded name is sent again, which moves the requirement to the other face", () => {
     const { ops, c, r, wall } = split();
     const picked = wall(15);
@@ -636,7 +672,7 @@ describe("a requirement on one of several faces of one name", () => {
   it("is a conflict when an edit leaves fewer faces of the name, and when it was saved without which one it meant", () => {
     const { ops, cut, r } = split();
     const text = serializeLog(ops.entries(), "2026-12-24T00:00:00.000Z");
-    const unrecorded = text.replace(/,"picked":\[[^\]]*\]/u, "");
+    const unrecorded = text.replace(/,"picked":\[\{[^}]*\}\]/u, "");
     expect(unrecorded).not.toBe(text);
     for (const [log, status] of [[text, "fail"], [unrecorded, "conflict"]] as const) {
       const parsed = parseLog(log, loadableCommands(), loadedParamsError);

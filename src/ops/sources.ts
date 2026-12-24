@@ -180,21 +180,23 @@ export function staleSource(recorded: readonly RefSource[], look: Pick<SourceLoo
 /** The `decided` key a requirement's faces are recorded under (PickedFace). */
 export const PICKED = "picked";
 
-/** Which face a requirement's reference meant, as its step can have several of one name (`side`, `side#2`): the `nth` of
- *  `of` in the order they lie in (Replayer.pickedFace). The names are numbered by the exact coordinates, so two faces straight
- *  above one another can trade theirs when their step is built again. */
+/** Where a face lay among those it shares a name with (`side`, `side#2`), at each step that numbered them, the first one
+ *  first: the how manieth of how many, in the order Replayer.inOrder puts them in. Empty for a face that never shared its. */
+export type PickedPlaces = readonly (readonly [nth: number, of: number])[];
+
+/** Which face a requirement's reference meant. The names are numbered by the exact coordinates, so two faces straight above
+ *  one another can trade theirs when their step is built again. */
 export interface PickedFace {
   readonly step: string;
   readonly role: string;
-  readonly nth: number;
-  readonly of: number;
+  readonly among: PickedPlaces;
 }
 
 /** The picked faces recorded with a requirement, by refKey; a hand-written record of another shape is none. */
 export function recordedPicked(step: { readonly decided?: Readonly<Record<string, unknown>> | undefined }): Map<string, PickedFace> {
   const v = step.decided?.[PICKED], out = new Map<string, PickedFace>();
   for (const x of Array.isArray(v) ? (v as (Partial<PickedFace> | null)[]) : []) {
-    if (typeof x?.step === "string" && typeof x.role === "string" && Number.isInteger(x.nth) && Number.isInteger(x.of)) out.set(refKey({ step: x.step, role: x.role }), x as PickedFace);
+    if (typeof x?.step === "string" && typeof x.role === "string" && Array.isArray(x.among) && x.among.every((p: unknown) => Array.isArray(p) && p.length === 2 && p.every(Number.isInteger))) out.set(refKey({ step: x.step, role: x.role }), x as PickedFace);
   }
   return out;
 }

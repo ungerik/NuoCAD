@@ -67,7 +67,7 @@ import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearanc
 import { canonical } from "../util/json.js";
 import { readStepText, stepPaints, stepPartProperties, type StepPaint, type StepProduct as StepFileProduct, type StepText } from "./step.js";
 import { readStepAssembly, stepAssemblyPlan, type StepPlan } from "./stepAssembly.js";
-import { heldRefs, parseSources, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
+import { heldRefs, parseSources, type PickedPlaces, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
@@ -219,6 +219,8 @@ export interface ReplayState {
   readonly material: ReadonlyMap<string, MaterialChange>;
   /** Ctx.motions: what carries a face, edge or corner read off a body when a step built it to where the body is now. */
   readonly motions: ReadonlyMap<string, readonly BodyMotion[]>;
+  /** Per step that made a copy of a body, which keeps the names of its faces, the maker of that body (Ctx.copied). */
+  readonly copied: ReadonlyMap<string, string>;
   readonly conflicts: readonly Conflict[];
   /** The sketch.create step whose sketch is open for editing (created on the path, not yet finished). */
   readonly openSketch: string | null;
@@ -357,6 +359,8 @@ interface Ctx {
   /** Per maker, the in-place moves of its body in the order they ran (solid.move): a reference names a face by the step
    *  that built it, and is read where these carried it (builtAt). */
   motions: Map<string, BodyMotion[]>;
+  /** ReplayState.copied. */
+  copied: Map<string, string>;
   /** Each step's place in the log. */
   order: Map<string, number>;
   decided: Map<string, Decided>;
@@ -631,7 +635,7 @@ export class Replayer {
   private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null } {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
     const results = new Map<string, StepResult>();
     // The parameter steps on the path are folded first, in their order (parameters.ts): the table is design-wide, so a
     // change appended at the end is what every step before it reads too. A step that no longer applies fails at its place.
@@ -762,7 +766,7 @@ export class Replayer {
       if (!this.hasThreadWall(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved };
@@ -1279,6 +1283,7 @@ export class Replayer {
     const taken = ctx.bodies.get(name);
     if (taken && taken.maker !== step.stepId) return stepFailed(step, `a body named ${name} exists already`);
     const m = ownReflection(axis);
+    ctx.copied.set(step.stepId, maker);
     const topology = ctx.topologyOf.get(source.body);
     const key = hash([step.command, ctx.stepHash.get(source.step) ?? source.step, maker, axis]);
     return this.buildBody(step, ctx, key, name, step.stepId, () => {
@@ -1429,6 +1434,7 @@ export class Replayer {
         }
         return body;
       };
+      ctx.copied.set(step.stepId, source.maker);
       const made = this.buildBody(step, ctx, keyOf(["copy", rel]), name, step.stepId, () => ({
         body: copyOf(),
         topology: copiedNames(movedTopology(named(source), m), step.stepId, (r) => qualified(ctx, r)),
@@ -6284,7 +6290,7 @@ export class Replayer {
    * else the first. An error, with the roles the step exposes, when the step did not build, its topology has no such role,
    * the body no longer has that face (a later step cut it away or changed it), or what is left of it is not certain.
    */
-  faceIndexOn(state: ReplayState, name: string, ref: { readonly step: string; readonly role: string; readonly picked?: { readonly nth: number; readonly of: number } | null }): { readonly index: number; readonly pieces: readonly number[] } | { readonly error: string; readonly candidates: readonly string[] } {
+  faceIndexOn(state: ReplayState, name: string, ref: { readonly step: string; readonly role: string; readonly picked?: PickedPlaces | null }): { readonly index: number; readonly pieces: readonly number[] } | { readonly error: string; readonly candidates: readonly string[] } {
     const b = state.bodies.get(name);
     if (!b) return { error: `${name} is no body`, candidates: [] };
     const s = state.steps.find((x) => x.stepId === ref.step);
@@ -6295,7 +6301,7 @@ export class Replayer {
     if (!kept) return { error: `step ${ref.step} did not build ${name}`, candidates: [] };
     const part = this.partAt(kept, state.motions, Infinity);
     const candidates = part.topology.faces.map((f) => f.role);
-    const meant = ref.picked === undefined ? ref.role : this.pickedRole(kept, ref.role, ref.picked);
+    const meant = ref.picked === undefined ? ref.role : this.pickedRole(state, b.maker, ref, ref.picked);
     if (meant === null) return { error: `face ${ref.role} of step ${ref.step} may be another face than the one picked: the step has several faces of that name, and an edit can number them anew. Pick the face again`, candidates };
     const info = part.topology.faces.find((f) => f.role === meant);
     if (!info) return { error: `face ${ref.role} does not exist on step ${ref.step}`, candidates };
@@ -6313,34 +6319,61 @@ export class Replayer {
     return { index: pieces.find((k) => at.includes(k)) ?? pieces[0]!, pieces };
   }
 
-  /** Which of the faces of one name `ref` names, for a reference that has to find it again (PickedFace), also where it is the
-   *  only one: an edit may split it. Null where it names no face of the body `maker` made. */
-  pickedFace(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }): { nth: number; of: number } | null {
+  /** Which face `ref` names, for a reference that has to find it again (PickedFace): its places among the faces it shared a
+   *  name with. Null where it names no face of the body `maker` made. */
+  pickedFace(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }): PickedPlaces | null {
     const part = state.parts.get(ref.step)?.find((x) => x.maker === maker);
-    const { faces } = part ? this.alike(part, ref.role) : { faces: [] };
-    const at = faces.findIndex((f) => f.role === ref.role);
-    return at >= 0 ? { nth: at + 1, of: faces.length } : null;
+    return part && namesOf(part.topology).has(ref.role) ? this.numbered(state, maker, ref).map((x) => [x.nth, x.of]) : null;
   }
 
-  /** The name now of the face a reference to `role` meant when it was `picked`; null when that can't be told: the step has
-   *  more or fewer faces of the name now, two that are clearly apart traded places, or (`picked` null: a requirement saved
+  /** The name now of the face a reference to `ref` meant when it was `picked`; null when that can't be told: a step cuts
+   *  the face into more or fewer pieces now, two that are clearly apart traded places, or (`picked` null: a requirement saved
    *  before it was recorded) rounding alone may have numbered it. */
-  private pickedRole(part: StepPart, role: string, picked: { readonly nth: number; readonly of: number } | null): string | null {
-    const { faces, level } = this.alike(part, role), at = faces.findIndex((f) => f.role === role);
-    if (at < 0) return picked ? null : role;
-    if (!picked) return faces.some((_, k) => k !== at && level(k, at)) ? null : role;
-    if (faces.length !== picked.of) return null;
-    const nth = picked.nth - 1;
-    return nth === at || level(nth, at) ? (faces[nth]?.role ?? null) : null;
+  pickedRole(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }, picked: PickedPlaces | null): string | null {
+    const part = state.parts.get(ref.step)?.find((x) => x.maker === maker);
+    if (!part || !namesOf(part.topology).has(ref.role)) return picked ? null : ref.role;
+    const now = this.numbered(state, maker, ref);
+    if (!picked) return now.some((x) => x.level.some((l, k) => l && k !== x.nth - 1)) ? null : ref.role;
+    const as = (xs: readonly Numbered[]) => xs.length === picked.length && xs.every((x, i) => x.nth === picked[i]![0] && x.of === picked[i]![1]);
+    if (as(now)) return ref.role;
+    // The first step that numbers it otherwise: only between faces level there do the names go by rounding.
+    const k = now.findIndex((x, i) => x.nth !== picked[i]?.[0] || x.of !== picked[i]?.[1]), first = now[k], was = picked[k];
+    if (!first || !was || first.of !== was[1] || first.carried || !first.level[was[0] - 1]) return null;
+    const others = (rootsOf(part.topology).get(rootRole(ref.role)) ?? []).filter((f) => f.role !== ref.role && as(this.numbered(state, maker, { step: ref.step, role: f.role })));
+    return others.length === 1 ? others[0]!.role : null;
   }
 
-  /** The faces of a step's body that share `role` but for the number after it, by where they lie: by X, then Y, then Z, as
-   *  the kernel numbers them, but with coordinates that differ by rounding alone taken as equal; faces round one centre (a
-   *  ring and the disc in it) from the inside out. `level`: whether two of them lie at one X and Y, where the kernel's
-   *  numbers go by that rounding. */
-  private alike(part: StepPart, role: string): { faces: readonly FaceInfo[]; level: (a: number, b: number) => boolean } {
-    const root = (r: string) => r.replace(/(#\d+)+$/u, ""), name = root(role), off = (a: number, b: number) => (Math.abs(a - b) <= LEVEL_MM ? 0 : a - b);
-    const found = part.topology.faces.filter((f) => root(f.role) === name);
+  /** The steps that numbered a face among others of its name (`side`, `side#2`), the first one first, each with the face's
+   *  place there. Where a step cuts a face in two or makes several, the kernel numbers them by their exact coordinates; the
+   *  steps after it, a move, a turn or a copy too, carry the names on whichever way round the faces come to lie. So the face
+   *  is followed back by its name to the step it is from, and looked at where each step on the way left it. */
+  private numbered(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }): readonly Numbered[] {
+    const out: Numbered[] = [];
+    let at = state.steps.findIndex((x) => x.stepId === ref.step), role = ref.role;
+    for (;;) {
+      const step = state.steps[at]!.stepId, part = state.parts.get(step)?.find((x) => x.maker === maker);
+      if (!part) break;
+      const from = (name: string) => earlierFace(state, at, maker, name), own = from(role);
+      const mates = (rootsOf(part.topology).get(rootRole(role)) ?? []).filter((f) => {
+        if (f.role === role) return true;
+        const x = from(f.role);
+        return own === null ? x === null : x !== null && x.at === own.at && x.maker === own.maker && x.role === own.role;
+      });
+      if (mates.length > 1) {
+        const { faces, level } = this.inOrder(part, mates), i = faces.findIndex((f) => f.role === role);
+        out.push({ nth: i + 1, of: faces.length, level: faces.map((_, k) => level(k, i)), carried: own === null && state.copied.has(step) });
+      }
+      if (!own) break;
+      ({ at, maker, role } = own);
+    }
+    return out.reverse();
+  }
+
+  /** Faces of a step's body by where they lie: by X, then Y, then Z, as the kernel numbers those of one name, but with
+   *  coordinates that differ by rounding alone taken as equal; faces round one centre (a ring and the disc in it) from the
+   *  inside out. `level`: whether two of them lie at one X and Y, where the kernel's numbers go by that rounding. */
+  private inOrder(part: StepPart, found: readonly FaceInfo[]): { faces: readonly FaceInfo[]; level: (a: number, b: number) => boolean } {
+    const off = (a: number, b: number) => (Math.abs(a - b) <= LEVEL_MM ? 0 : a - b);
     const reach = new Map<FaceInfo, number>();
     const out = (f: FaceInfo): number => {
       if (!reach.has(f)) {
@@ -6349,7 +6382,7 @@ export class Replayer {
       }
       return reach.get(f)!;
     };
-    const faces = found.sort((a, b) => off(a.center[0], b.center[0]) || off(a.center[1], b.center[1]) || off(a.center[2], b.center[2]) || off(out(a), out(b)));
+    const faces = [...found].sort((a, b) => off(a.center[0], b.center[0]) || off(a.center[1], b.center[1]) || off(a.center[2], b.center[2]) || off(out(a), out(b)));
     return { faces, level: (a, b) => { const p = faces[a]?.center, q = faces[b]?.center; return !!p && !!q && !off(p[0], q[0]) && !off(p[1], q[1]); } };
   }
 
@@ -6639,6 +6672,66 @@ type StepChange = { readonly name: string; readonly maker: string; readonly body
 
 /** Two coordinates nearer than this are one, whatever rounding left between them (mm). */
 const LEVEL_MM = 1e-6;
+
+/** A step that numbered a face among others of its name: the face's place among them (PickedPlaces), which of the places are
+ *  level with it (inOrder), and whether the step is a copy whose names come from a body that is not known. */
+interface Numbered {
+  readonly nth: number;
+  readonly of: number;
+  readonly level: readonly boolean[];
+  readonly carried: boolean;
+}
+
+/** A face's name without the numbers after it (`side#2` is one of the `side`s). */
+const rootRole = (role: string) => role.replace(/(#\d+)+$/u, "");
+
+/** The faces of a topology by name without its numbers, and by name: read again and again on the way back through a body's
+ *  steps, whose topologies are kept. */
+const roots = new WeakMap<Topology, ReadonlyMap<string, readonly FaceInfo[]>>(), names = new WeakMap<Topology, ReadonlySet<string>>();
+function rootsOf(t: Topology): ReadonlyMap<string, readonly FaceInfo[]> {
+  const known = roots.get(t);
+  if (known) return known;
+  const out = new Map<string, FaceInfo[]>();
+  for (const f of t.faces) {
+    const root = rootRole(f.role), of = out.get(root);
+    if (of) of.push(f);
+    else out.set(root, [f]);
+  }
+  roots.set(t, out);
+  return out;
+}
+function namesOf(t: Topology): ReadonlySet<string> {
+  const known = names.get(t) ?? new Set(t.faces.map((f) => f.role));
+  names.set(t, known);
+  return known;
+}
+
+/** The face that `role`, on the body of `maker` as step `at` of the path left it, was before that step: the step that last
+ *  built the body it was on, that body's maker and its name there. Null where the step made the face. */
+function earlierFace(state: ReplayState, at: number, maker: string, role: string): { readonly at: number; readonly maker: string; readonly role: string } | null {
+  const step = state.steps[at]!.stepId, source = maker === step ? state.copied.get(step) : undefined;
+  /** The face on the body of `m` as it stood last: by its name, or as the piece of a face that this step cut. */
+  const on = (m: string, name: string) => {
+    // A mirrored component's body follows its source, whose steps can come after it.
+    for (let i = m === source && state.steps[at]!.command === "component.mirror.body" ? state.steps.length - 1 : at - 1; i >= 0; i--) {
+      const part = i === at ? undefined : state.parts.get(state.steps[i]!.stepId)?.find((x) => x.maker === m);
+      if (!part) continue;
+      const have = namesOf(part.topology), whole = name.replace(/#\d+$/u, "");
+      return have.has(name) ? { at: i, maker: m, role: name } : have.has(whole) ? { at: i, maker: m, role: whole } : null;
+    }
+    return null;
+  };
+  // A boolean puts a body's maker before the names of its faces, and a copy or a mirror image its own step before those.
+  const lead = (name: string) => { const id = name.slice(0, Math.max(0, name.indexOf(":"))); return id !== "" && state.parts.has(id) ? id : null; };
+  const find = (name: string): ReturnType<typeof on> => {
+    const own = on(maker, name) ?? (source !== undefined ? on(source, name) : null), id = lead(name);
+    if (own || id === null) return own;
+    const rest = name.slice(id.length + 1);
+    if (id === step) return lead(rest) !== null ? find(rest) : null;
+    return on(id, name) ?? on(id, rest);
+  };
+  return find(role);
+}
 
 /** One body a step changed, with its part of the step's topology: the step numbers the faces, edges and corners of every
  *  body it changed in one sequence, the primary body's first (so a step that changed one body keeps that body's own

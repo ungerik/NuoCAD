@@ -422,6 +422,42 @@ describe("a cut or a join the kernel gets wrong", () => {
     expectClose(before - measured(ops, "B").volume_mm3!, PI * 20 * (4 + 0.25 + 0.01), 1e-3);
   });
 
+  // The kernel's volume of a wall trimmed by a hole across it is off by up to a two-millionth: a join of touching bodies then
+  // comes out larger than both together.
+  it.each([[5, 1.25], [7, 3.5], [8, 2], [20, 3]])("joins a pin and a stub to a shaft of radius %d with a hole of %d across", (R, r) => {
+    const cross = { radius: r, height: 4 * R, base: [-2 * R, 0, 20], axis: "X", targets: ["S"] };
+    const drilled = () => {
+      const ops = fresh();
+      run(ops, "solid.cylinder", { radius: R, height: 40, name: "S" });
+      run(ops, "solid.cylinder", { ...cross, operation: "cut" });
+      return ops;
+    };
+    for (const [radius, base] of [[R, 40], [R / 2, 40]] as const) {
+      const ops = drilled(), before = measured(ops, "S").volume_mm3!;
+      run(ops, "solid.cylinder", { radius, height: 15, base: [0, 0, base], operation: "join", targets: ["S"] });
+      expectClose(measured(ops, "S").volume_mm3! - before, PI * radius ** 2 * 15, 1e-2);
+    }
+    const ops = drilled();
+    run(ops, "solid.cylinder", { ...cross, operation: "join" });
+    expect(measured(ops, "S").volume_mm3!).toBeGreaterThan(PI * R ** 2 * 40);
+  });
+
+  // The cubes share a corner of 0.001 mm³, less than the kernel's volumes of the two are held to.
+  it("joins, cuts and intersects two cubes that share a tiny corner", () => {
+    const cube = (at: number) => ({ length: 100, width: 100, height: 100, corner: [at, at, at] });
+    for (const [operation, volume] of [["join", 2e6 - 1e-3], ["cut", 1e6 - 1e-3], ["intersect", 1e-3]] as const) {
+      for (const combine of [false, true]) {
+        const ops = fresh();
+        run(ops, "solid.box", { ...cube(0), name: "A" });
+        if (combine) {
+          run(ops, "solid.box", { ...cube(99.9), name: "B" });
+          expect(run(ops, "solid.combine", { target: "A", tools: ["B"], operation }).evaluation.status).toBe("ok");
+        } else run(ops, "solid.box", { ...cube(99.9), operation, targets: ["A"] });
+        expectClose(measured(ops, "A").volume_mm3!, volume, 1e-6);
+      }
+    }
+  });
+
   it("takes the ones that look like it and are right: a pin in its hole, a plate inside a block, a cut that takes all", () => {
     const ops = cylinder();
     run(ops, "solid.cylinder", { radius: 4, height: 6, operation: "cut", targets: ["B"] });
