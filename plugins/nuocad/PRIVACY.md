@@ -16,7 +16,7 @@ sends nothing to its author or to anyone else.
     that `nuocad-bridge` or NuoCAD's desktop app keep there. It writes nothing there and sends the token only to that
     port on this computer.
 
-  Nothing else.
+  Nothing else. What the agent can do with files in an open NuoCAD is below.
 - **What a design file tells others:** a STEP file the agent imports from the folder stays linked, so that a changed
   file can be read again. For that the design records the file's full path on your computer, which can contain your
   user name, and anyone you give the design file to can read it. An import with `link: false` records no path.
@@ -28,6 +28,9 @@ sends nothing to its author or to anyone else.
 - **When NuoCAD is open:** the server asks `nuocad-bridge` or the desktop app, on `127.0.0.1`, whether a NuoCAD tab or
   window is linked. One is linked only while "Let a local agent work in this tab (MCP)" is on in NuoCAD (Preferences ›
   Compute & MCP). Then the agent's calls go to it, and the design you have open is what the agent reads and changes.
+  Its commands save, open and import no files there. Only if you also turn on "Let the agent use the mouse and keyboard"
+  on the same page (off by default) can it click and type in NuoCAD as you do, and so save the design to the file it is
+  open from, in whatever folder that file is.
 - **What the agent sees:** whatever the server answers it: the design, its measurements, and pictures of it. In an open
   NuoCAD that includes what you have selected and, when the agent asks for it, a picture of your own view. Where
   the agent sends that is governed by the agent's provider (Anthropic, OpenAI or Google) and your settings there,

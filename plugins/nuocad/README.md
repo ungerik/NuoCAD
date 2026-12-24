@@ -132,9 +132,12 @@ works there instead, in the design you have open: you see each step as it lands,
   the app has the steps. Turned off, the agent keeps to a design of its own.
 - **When it moves:** at the start, or later when a tab links, as long as the agent has changed nothing in its own design
   yet. After a change it stays with its own design and says so once. The reply after a move says that it moved.
-- **Files:** in the open app the agent writes no files and opens or imports none: you do that in the app. An export
-  answers the agent with the file's contents, and linked STEP files can be read again where the browser already lets
-  the page read them.
+- **Files:** in the open app the agent's commands save no files and open or import none: you do that in the app. An
+  export answers the agent with the file's contents, and linked STEP files can be read again where the browser already
+  lets the page read them.
+- **Mouse and keyboard:** off, unless you also turn on "Let the agent use the mouse and keyboard" on the same page. Then
+  the agent can click and type in the app as you do. That includes Ctrl+S, which saves the design to the file it is open
+  from, in whatever folder that file is.
 
 The plan for the plugin is `docs/plans/2026-12-20-agent-plugin.md`.
 

@@ -16,7 +16,8 @@ installed `v0.1.0`; it now installs `v0.10.0`.
   the design you have open instead of one of its own.
 - **`PRIVACY.md` and the README say what the server does now:** which settings files of `nuocad-bridge` or the desktop app
   it reads to find an open NuoCAD, and that a design records the full path of a STEP file the agent imports, unless it
-  imports with `link: false`.
+  imports with `link: false`. They also say that an agent you allow the mouse and keyboard in the open app can save the
+  design there.
 - **The skills:** `verify-design` said an export cannot be written to disk, and `design-part` that the server always starts
   with an empty design. Both are corrected.
 - **The first start** installs about 180 MB instead of 90: the package also names the user interface's libraries, which

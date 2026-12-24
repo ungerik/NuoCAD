@@ -129,12 +129,16 @@ describe("the plugin's manifests", () => {
     expect(lock.packages[""]!.dependencies).toEqual(runtime.dependencies);
     const entries = Object.entries(lock.packages).filter(([k]) => k !== "");
     expect(entries.length).toBeGreaterThan(50);
-    // One of the range's alternatives takes Node 20: `>=18`, `^20.19 || >=22`, but not `>=22.12.0`.
+    // One of the range's alternatives takes Node 20: `>=18`, `^20.19 || >=22`, but not `>=22.12.0`. An alternative this
+    // cannot read whole (`>=18 <20`, `18 - 20`, `<20`) counts as refusing it: the test then fails and someone looks.
     const takesNode20 = (range: string): boolean =>
       range.split("||").some((r) => {
-        const m = /^\s*(>=|\^|~)?\s*v?(\d+)/.exec(r);
-        return m === null || (m[1] === ">=" ? Number(m[2]) <= 20 : Number(m[2]) === 20);
+        if (/^\s*\*?\s*$/.test(r)) return true;
+        const m = /^\s*(>=|\^|~)?\s*v?(\d+)(?:\.(?:\d+|[x*])){0,2}\s*$/.exec(r);
+        return m !== null && (m[1] === ">=" ? Number(m[2]) <= 20 : Number(m[2]) === 20);
       });
+    for (const yes of ["*", ">=18", ">= 0.6", "^20.19.0 || >=22", "20.x"]) expect(takesNode20(yes), yes).toBe(true);
+    for (const no of [">=22.12.0", "^18", "<20", ">=18 <20", ">21", "18 - 20"]) expect(takesNode20(no), no).toBe(false);
     for (const [name, p] of entries) {
       expect(p.integrity, name).toMatch(/^sha512-/);
       expect(p.resolved === tarball || p.resolved?.startsWith("https://registry.npmjs.org/"), `${name} from ${p.resolved}`).toBe(true);
