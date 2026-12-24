@@ -24,6 +24,14 @@ The `VERSION` file holds NuoCAD's version and `package.json` repeats it. Only a 
 other pull request leaves both alone, whatever a skill says (gstack's `/gstack-ship`: Step 12 with `--keep-current`), and
 adds its section at the top of `CHANGELOG.md`, above the last release's heading.
 
+# Reviews
+
+A branch gets at most 10 review rounds, counted over every review tool together (`/code-review`, `/gstack-ship` and any
+other). gstack has no limit of its own and asks for another round after every fix. After the tenth round, fix only what
+loses data, affects ordinary parts or is worse than on `main`, list the other open findings in `TODOS.md` with how to
+reproduce them, run the full tests, and push without another review. The pull request says that the last fixes were not
+reviewed and which findings stay open. Merging then waits for the owner, and so do more rounds.
+
 # Porting solidcraft
 
 Start every port iteration with upstream's roadmap diff since the ledger pin (`ROADMAP.md` and
