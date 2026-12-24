@@ -103,7 +103,7 @@ export function sideOf(state: ReplayState, rp: Pick<ReadContext["replayer"], "fa
 }
 
 /** A direction as a requirement or inspect.gap gives it: a world axis, a vector, or a planar face's outward normal. */
-export type Along = "x" | "y" | "z" | "-x" | "-y" | "-z" | readonly [number, number, number] | { readonly normal: { readonly step: string; readonly role: string } };
+export type Along = "x" | "y" | "z" | "-x" | "-y" | "-z" | readonly [number, number, number] | { readonly normal: GapFace };
 
 const AXES: Record<string, Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1], "-x": [-1, 0, 0], "-y": [0, -1, 0], "-z": [0, 0, -1] };
 
@@ -205,7 +205,15 @@ function shadowsMeet(a: { readonly min: Vec3; readonly max: Vec3 }, b: { readonl
 /** One side of a gap: a body by name, narrowed to some of its faces by `{step, role}`. */
 export interface GapOperand {
   readonly name: string;
-  readonly faces?: readonly { readonly step: string; readonly role: string }[];
+  readonly faces?: readonly GapFace[];
+}
+
+/** A face a gap names; a requirement also gives which of several of that name it `picked` (sources.ts PickedFace), null when
+ *  it was saved without. */
+export interface GapFace {
+  readonly step: string;
+  readonly role: string;
+  readonly picked?: { readonly nth: number; readonly of: number } | null;
 }
 
 /** A face a gap names that the design no longer has: which one, why, and the roles its step exposes now. */

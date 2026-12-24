@@ -3,10 +3,12 @@
 // PilotCadOps as an agent calls them. The oracle values are exact for boxes: a gap is the distance between parallel faces.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { parseLog, serializeLog } from "../src/log/file.js";
+import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
 import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
 import type { InterferenceResult } from "../src/ops/commands/inspect.interference.js";
 import { loosens, type RequirementVerdict } from "../src/ops/requirements.js";
+import type { Replayer, ReplayState } from "../src/ops/replay.js";
 import { MAX_PROSE } from "../src/ops/requirement-params.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -570,5 +572,80 @@ describe("requirements, after the second review", () => {
     expectClose(statusOf(ops, apart.step).overlap_mm3!, 5 * 5 * 10);
     const r = must(ops.read("inspect.interference", { bodies: ["A", "B"] })) as InterferenceResult;
     expect(r.count).toBe(1);
+  });
+});
+
+describe("a requirement on one of several faces of one name", () => {
+  /** A cylinder of radius 5 cut across at half its height, so that its wall is two faces straight above one another, and a
+   *  1 mm cube 1 mm beside the upper one, which a clearance of 3 mm names. */
+  function split() {
+    const ops = new PilotCadOps(kernel, solver);
+    const c = must(ops.execute("solid.cylinder", { radius: 5, height: 20, name: "C" }, meta(ops, "a post"))) as OpResult;
+    const cut = must(ops.execute("solid.box", { corner: [-6, -6, 9], length: 12, width: 12, height: 2, operation: "cut", targets: ["C"] }, meta(ops, "cut across"))) as OpResult;
+    must(ops.execute("solid.box", { corner: [6, -0.5, 18], length: 1, width: 1, height: 1, name: "P" }, meta(ops, "a probe")));
+    const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
+    const wall = (z: number) => inner.replayer.facesNamedAt(inner.state, "C", [0, 5, z])[0]!;
+    const r = clearanceReq(ops, { a: "C", b: "P", a_faces: [wall(15)], min_mm: 3 });
+    expect(verdict(r).status).toBe("fail");
+    expectClose(verdict(r).nominal_mm!, 1);
+    return { ops, c, cut, r, wall };
+  }
+
+  // The two walls differ in X and Y by rounding alone, so some heights give the upper one the lower one's name.
+  it("stays on the face that was picked when an edit makes the faces trade names", () => {
+    const { ops, c, r, wall } = split();
+    const was = wall(15).role;
+    let traded = 0;
+    for (const height of [23, 26, 31, 40]) {
+      must(ops.amend(c.feature, { height }, meta(ops, "another height")));
+      traded += Number(wall(15).role !== was);
+      expect(statusOf(ops, r.feature)).toMatchObject({ status: "fail" });
+      expectClose(statusOf(ops, r.feature).nominal_mm!, 1);
+    }
+    expect(traded, "no height swapped the names: the test shows nothing").toBeGreaterThan(0);
+  });
+
+  it("asks why when the traded name is sent again, which moves the requirement to the other face", () => {
+    const { ops, c, r, wall } = split();
+    const picked = wall(15);
+    for (const height of [23, 26, 31, 40]) {
+      must(ops.amend(c.feature, { height }, meta(ops, "another height")));
+      if (wall(15).role !== picked.role) break;
+    }
+    expect(refused(ops.amend(r.feature, { a_faces: [picked] }, meta(ops, "the same name")), "BadParams").what).toMatch(/a_faces re-picked: its name is another face's now/);
+    must(ops.amend(r.feature, { min_mm: 4 }, meta(ops, "a tighter limit keeps the face")));
+    expectClose(statusOf(ops, r.feature).nominal_mm!, 1);
+    must(ops.amend(r.feature, { a_faces: [picked], weaken: { reason: "the lower wall is meant" } }, meta(ops, "the lower one")));
+    expect(statusOf(ops, r.feature).nominal_mm!).toBeGreaterThan(5);
+  });
+
+  // A whole wall is one face of its name when it is picked; measured on one of the two pieces an edit makes of it, the
+  // requirement could pass on the far one.
+  it("is a conflict when an edit splits the face that was picked", () => {
+    const { ops, cut } = split();
+    must(ops.amend(cut.feature, { corner: [-6, -6, 18] }, meta(ops, "the cut takes the top")));
+    const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
+    const whole = inner.replayer.facesNamedAt(inner.state, "C", [0, 5, 5])[0]!;
+    must(ops.execute("solid.box", { corner: [6, -0.5, 2], length: 1, width: 1, height: 1, name: "Q" }, meta(ops, "a probe below")));
+    const r = clearanceReq(ops, { a: "C", b: "Q", a_faces: [whole], min_mm: 0.5 });
+    expect(verdict(r).status).toBe("pass");
+    must(ops.amend(cut.feature, { corner: [-6, -6, 9] }, meta(ops, "the cut goes across")));
+    expect(statusOf(ops, r.feature).status).toBe("conflict");
+  });
+
+  it("is a conflict when an edit leaves fewer faces of the name, and when it was saved without which one it meant", () => {
+    const { ops, cut, r } = split();
+    const text = serializeLog(ops.entries(), "2026-12-24T00:00:00.000Z");
+    const unrecorded = text.replace(/,"picked":\[[^\]]*\]/u, "");
+    expect(unrecorded).not.toBe(text);
+    for (const [log, status] of [[text, "fail"], [unrecorded, "conflict"]] as const) {
+      const parsed = parseLog(log, loadableCommands(), loadedParamsError);
+      if (!parsed.ok) throw new Error(parsed.error.what);
+      const opened = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
+      expect(statusOf(opened, r.feature).status).toBe(status);
+      if (status === "conflict") expect(statusOf(opened, r.feature).why).toMatch(/may be another face than the one picked.*Pick the face again/);
+    }
+    must(ops.amend(cut.feature, { corner: [-6, -6, -1] }, meta(ops, "the cut takes the lower end")));
+    expect(statusOf(ops, r.feature)).toMatchObject({ status: "conflict", nominal_mm: null });
   });
 });

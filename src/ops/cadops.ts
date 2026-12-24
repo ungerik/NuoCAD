@@ -85,7 +85,7 @@ import { pickedPlacement, pickFrame, placedPick, profileFrame, recordedFrame, to
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext } from "./registry.js";
-import { entityRefsIn, heldRefs, importSource, parseImportSource, parseSources, recordedSources, refKey, SOURCES, type RefSource, type SourceLookup, sourcesFor } from "./sources.js";
+import { entityRefsIn, heldRefs, importSource, parseImportSource, parseSources, PICKED, recordedPicked, recordedSources, refKey, SOURCES, type PickedFace, type RefSource, type SourceLookup, sourcesFor } from "./sources.js";
 import { stepPartProperties } from "./step.js";
 import { LinkMatcher, mapReference, planLinkUpdate, type BodySite, type LinkPlan, type LinkReport } from "./linkUpdate.js";
 import type { FaceMatch } from "./linkMatch.js";
@@ -2883,6 +2883,14 @@ export class PilotCadOps implements CadOps {
         }
         if (repicked.length) loosened = loosened ? `${loosened}, ${repicked.join(", ")}` : repicked.join(", ");
       }
+      // So does a face sent again under a name that an edit gave to another face since.
+      const was = recordedPicked(step), makersNow = Object.values(makers.value ?? {});
+      const traded = (ref: EntityRef) => {
+        const p = was.get(refKey(ref));
+        return p !== undefined && !makersNow.some((m) => { const now = this.replayer.pickedFace(this.state, m, { step: p.step, role: p.role }); return now?.nth === p.nth && now.of === p.of; });
+      };
+      const again = (["a_faces", "b_faces", "along"] as const).filter((k) => sent[k] != null && canonical(sent[k]) === canonical(step.params[k] ?? null) && entityRefsIn(sent[k]).some(traded));
+      if (again.length) loosened = [...(loosened ? [loosened] : []), ...again.map((k) => `${k} re-picked: its name is another face's now`)].join(", ");
     }
     const reason = weaken !== null && typeof weaken === "object" && typeof (weaken as { reason?: unknown }).reason === "string" ? (weaken as { reason: string }).reason.trim() : "";
     // A reason is kept only with a loosening: one sent with an amend that loosens nothing would be dropped unsaid.
@@ -6836,7 +6844,7 @@ export class PilotCadOps implements CadOps {
     }
     if (amends.length) {
       for (const e of amends.slice(0, -1)) {
-        const sourced = this.withSources(e);
+        const sourced = this.withPicked(this.withSources(e));
         this.log.append(this.unit !== null ? { ...sourced, unit: this.unit } : sourced);
       }
       const e = amends.at(-1)!;
@@ -7020,6 +7028,27 @@ export class PilotCadOps implements CadOps {
     const { decided: _was, ...bare } = entry;
     void _was;
     return bare;
+  }
+
+  /** A requirement, or an amend of one, with which of several faces of one name each of its faces is (PickedFace): a face
+   *  the amend leaves as it was keeps what was recorded, one it sends is picked again. */
+  private withPicked(entry: Entry): Entry {
+    if (entry.kind !== "requirement" && entry.kind !== "amend") return entry;
+    const held = entry.kind === "amend" ? this.folded.requirements?.find((r) => r.stepId === entry.stepId) : undefined;
+    if (entry.kind === "amend" && !held) return entry;
+    const params: Record<string, unknown> = { ...(held?.params ?? {}), ...entry.params };
+    const before = held ? recordedPicked(held) : new Map<string, PickedFace>(), sent = new Set(entityRefsIn(entry.params).map(refKey));
+    const makers = (["a", "b"] as const).map((k) => entry.decided?.[k] ?? held?.decided?.[k]).filter((m): m is string => typeof m === "string");
+    const picked = entityRefsIn(params).flatMap((ref): PickedFace[] => {
+      const role = ref.role;
+      if (role === undefined) return [];
+      if (!sent.has(refKey(ref))) return [before.get(refKey(ref)) ?? []].flat();
+      const now = makers.map((m) => this.replayer.pickedFace(this.state, m, { step: ref.step, role })).find((x) => x !== null);
+      return now ? [{ step: ref.step, role, ...now }] : [];
+    });
+    const { [PICKED]: _old, ...rest } = entry.decided ?? {};
+    void _old;
+    return picked.length ? { ...entry, decided: { ...rest, [PICKED]: picked } } : entry;
   }
 
   /**
@@ -9677,7 +9706,7 @@ export class PilotCadOps implements CadOps {
       if (wrong) return fail(wrong);
       entry = withTexts(entry, this.exprTexts);
     }
-    entry = this.withSources(entry);
+    entry = this.withPicked(this.withSources(entry));
     entry = this.withFrames(entry);
     if (this.unit !== null) entry = { ...entry, unit: this.unit };
     if (this.owning !== null && entry.kind === "op") entry = { ...entry, ...this.owning };

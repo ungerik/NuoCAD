@@ -382,6 +382,59 @@ describe("a basic solid on the bodies there are", () => {
   });
 });
 
+describe("a cut or a join the kernel gets wrong", () => {
+  type Step = readonly [operation: "cut" | "join", corner: Vec3, size: Vec3];
+  // Boxes cut from (or joined to) a cylinder of radius 10 and height 6 by halves and quarters, found among 45,000 random
+  // ones: OCCT answers the last of each with a valid solid that is a wrong one. The volumes are the exact ones.
+  const quarter = PI * 25;
+  const CASES: readonly (readonly [what: string, steps: readonly Step[], volume: number])[] = [
+    ["puts back what an earlier cut took", [["cut", [-12, 0, 0], [24, 12, 2]], ["cut", [0, -12, 2], [12, 12, 2]], ["cut", [-12, 0, 2], [24, 12, 4]]], 10 * quarter],
+    ["takes the whole body", [["cut", [-11, 0, 0], [22, 11, 4]], ["cut", [0, -11, 2], [11, 11, 4]]], 12 * quarter],
+    ["leaves the body as it was", [["cut", [0, -11, 4], [11, 11, 2]], ["cut", [-11, -11, 4], [22, 22, 2]], ["cut", [0, 0, 0], [11, 11, 2]], ["cut", [-11, -11, 2], [11, 22, 4]], ["cut", [0, 0, 0], [11, 11, 4]]], 8 * quarter],
+    ["leaves the body open", [["join", [-11, 0, 2], [22, 11, 2]], ["cut", [0, -11, 2], [11, 11, 4]]], 16 * quarter + 2 * 242],
+  ];
+  const cylinder = () => {
+    const ops = fresh();
+    run(ops, "solid.cylinder", { radius: 10, height: 6, name: "B" });
+    return ops;
+  };
+  const box = ([operation, corner, [length, width, height]]: Step) => ({ operation, corner, length, width, height, targets: ["B"] });
+
+  // The advice in the refusal is held to as well: in two halves the same step has to give the right solid.
+  it.each(CASES)("refuses the one that %s, and takes it in two halves", (_what, steps, volume) => {
+    const ops = cylinder(), last = steps.at(-1)!;
+    for (const s of steps.slice(0, -1)) run(ops, "solid.box", box(s));
+    const before = measured(ops, "B").volume_mm3;
+    expect(refused(ops.execute("solid.box", box(last), meta(ops, "the wrong one")), "BadParams").what).toMatch(/wrong solid where the bodies meet.*in another order, or do this one in two halves/);
+    expect(measured(ops, "B").volume_mm3).toBe(before);
+    const half: Vec3 = [last[2][0] / 2, last[2][1], last[2][2]];
+    for (const x of [0, half[0]]) run(ops, "solid.box", box([last[0], [last[1][0] + x, last[1][1], last[1][2]], half]));
+    expectClose(measured(ops, "B").volume_mm3, volume, 1e-6);
+    expect(measured(ops, "B").closed).toBe(true);
+  });
+
+  // The smallest is a few hundred-millionths of the plate: next to it, "nothing was cut" and "the hole was" are nearly the same volume.
+  it("takes a tiny hole in a large plate", () => {
+    const ops = fresh();
+    run(ops, "solid.box", { length: 1000, width: 1000, height: 20, name: "B" });
+    const before = measured(ops, "B").volume_mm3!;
+    for (const [k, radius] of [2, 0.5, 0.1].entries()) run(ops, "solid.cylinder", { radius, height: 20, base: [100 * (k + 1), 100, 0], operation: "cut", targets: ["B"] });
+    expectClose(before - measured(ops, "B").volume_mm3!, PI * 20 * (4 + 0.25 + 0.01), 1e-3);
+  });
+
+  it("takes the ones that look like it and are right: a pin in its hole, a plate inside a block, a cut that takes all", () => {
+    const ops = cylinder();
+    run(ops, "solid.cylinder", { radius: 4, height: 6, operation: "cut", targets: ["B"] });
+    run(ops, "solid.cylinder", { radius: 4, height: 6, operation: "join", targets: ["B"] });
+    expectClose(measured(ops, "B").volume_mm3, 24 * quarter, 1e-6);
+    run(ops, "solid.box", { length: 4, width: 4, height: 2, corner: [-2, -2, 2], operation: "join", targets: ["B"] });
+    expectClose(measured(ops, "B").volume_mm3, 24 * quarter, 1e-6);
+    run(ops, "solid.box", { length: 30, width: 30, height: 10, corner: [-15, -15, -2], operation: "intersect", targets: ["B"] });
+    expectClose(measured(ops, "B").volume_mm3, 24 * quarter, 1e-6);
+    expect(run(ops, "solid.box", { length: 30, width: 30, height: 10, corner: [-15, -15, -2], operation: "cut", targets: ["B"] }).removed_bodies).toEqual(["B"]);
+  });
+});
+
 describe("a basic solid carried on", () => {
   // The kernel's build has no cone or torus to ask for its measures: a chamfered rim or a ring made every update of a linked
   // file with one fail.

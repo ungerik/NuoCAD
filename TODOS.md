@@ -880,12 +880,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   the designs apart.
 - **Three older faults that basic solids share with an extrude and a revolve** (found in review, 2026-12-23 and 2026-12-24;
   all on `main` before, P2):
-  - **OCCT now and then answers a cut or a join with a wrong solid, and nothing says so:** about 1 in 3,000 steps in
-    chains of half and quarter cuts through a cylinder's axis, an extruded circle's as well as a `solid.cylinder`'s. A
-    radius of 10 and a height of 6, then boxes that cut y > 0 up to z = 2, x > 0 and y < 0 from 2 to 4, and y > 0 from 2
-    to 6: 1,570.8 mm³ are left instead of 785.4, as if the last cut put the half back. `BRepAlgoAPI_Cut` itself answers
-    so, before the faces are merged. `plausibleBoolean` (`src/kernel/replicad.ts`) catches a volume no such step can
-    leave, but runs for helical bodies only; for all it needs its cost measured.
+  - **OCCT now and then answers a cut or a join with a wrong solid:** 28 of 45,000 steps in chains of half and quarter cuts
+    through a cylinder's axis, an extruded circle's as well as a `solid.cylinder`'s. Cut y > 0 up to z = 4 from a cylinder
+    of radius 10 and height 6, then x > 0 and y < 0 from 2 to 6: the whole body is gone. `BRepAlgoAPI_Cut` itself answers
+    so, before the faces are merged, with any fuzzy value and option. Such a step is refused (`wrongPlainBoolean`,
+    `src/kernel/replicad.ts`), where a right solid would be better: the same tool in two halves mostly gives it. Not
+    checked are bodies with a free-form face, whose volume takes OCCT seconds, and a tool under a millionth of the body.
     A ball cut open and joined whole again is refused about 1 in 20 of the cuts a new ball takes ("not a valid solid");
     a ring is made anew then (`withSeams`), which could be done for a ball too.
   - **Names numbered by position can swap when a body moves or changes size:** two faces, edges or corners of one name
@@ -893,7 +893,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     halves of a cylinder's wall cut across, extruded or basic, the ring and the disc beside a round groove) are numbered by
     X, then Y, then Z, and X and Y differ by rounding alone.
     A step that refers to one of them (an extrude up to a pole, a modelled thread on the upper half) then goes to the
-    other: a cylinder of 20 mm made 23 mm high has its thread at the other end. A whole
+    other: a cylinder of 20 mm made 23 mm high has its thread at the other end. A requirement does not: it records which
+    of them was picked (`PickedFace`, `src/ops/sources.ts`), which the steps' references could do too. A whole
     `solid.sphere` is right. A tolerant order would swap the names in designs saved before, so it needs a version in the
     file or a migration (`numberDuplicateRoles`, `src/kernel/replicad.ts`).
   - **A cut on a mirrored component's body can be lost:** the mirrored body waits for every step of the component it

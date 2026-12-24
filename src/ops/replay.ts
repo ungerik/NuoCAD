@@ -30,7 +30,7 @@ import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, me
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -6284,7 +6284,7 @@ export class Replayer {
    * else the first. An error, with the roles the step exposes, when the step did not build, its topology has no such role,
    * the body no longer has that face (a later step cut it away or changed it), or what is left of it is not certain.
    */
-  faceIndexOn(state: ReplayState, name: string, ref: { readonly step: string; readonly role: string }): { readonly index: number; readonly pieces: readonly number[] } | { readonly error: string; readonly candidates: readonly string[] } {
+  faceIndexOn(state: ReplayState, name: string, ref: { readonly step: string; readonly role: string; readonly picked?: { readonly nth: number; readonly of: number } | null }): { readonly index: number; readonly pieces: readonly number[] } | { readonly error: string; readonly candidates: readonly string[] } {
     const b = state.bodies.get(name);
     if (!b) return { error: `${name} is no body`, candidates: [] };
     const s = state.steps.find((x) => x.stepId === ref.step);
@@ -6294,8 +6294,10 @@ export class Replayer {
     const kept = state.parts.get(ref.step)?.find((x) => x.maker === b.maker);
     if (!kept) return { error: `step ${ref.step} did not build ${name}`, candidates: [] };
     const part = this.partAt(kept, state.motions, Infinity);
-    const info = part.topology.faces.find((f) => f.role === ref.role);
     const candidates = part.topology.faces.map((f) => f.role);
+    const meant = ref.picked === undefined ? ref.role : this.pickedRole(kept, ref.role, ref.picked);
+    if (meant === null) return { error: `face ${ref.role} of step ${ref.step} may be another face than the one picked: the step has several faces of that name, and an edit can number them anew. Pick the face again`, candidates };
+    const info = part.topology.faces.find((f) => f.role === meant);
     if (!info) return { error: `face ${ref.role} does not exist on step ${ref.step}`, candidates };
     // A placed body's faces are found on the body as its steps built it: the index is the same on the placed one.
     let pieces: readonly number[];
@@ -6309,6 +6311,46 @@ export class Replayer {
     if (!pieces.length) return { error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
     const at = pieces.length > 1 ? this.reads.facesAt(b.own?.body ?? b.body, info.center) : [];
     return { index: pieces.find((k) => at.includes(k)) ?? pieces[0]!, pieces };
+  }
+
+  /** Which of the faces of one name `ref` names, for a reference that has to find it again (PickedFace), also where it is the
+   *  only one: an edit may split it. Null where it names no face of the body `maker` made. */
+  pickedFace(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }): { nth: number; of: number } | null {
+    const part = state.parts.get(ref.step)?.find((x) => x.maker === maker);
+    const { faces } = part ? this.alike(part, ref.role) : { faces: [] };
+    const at = faces.findIndex((f) => f.role === ref.role);
+    return at >= 0 ? { nth: at + 1, of: faces.length } : null;
+  }
+
+  /** The name now of the face a reference to `role` meant when it was `picked`; null when that can't be told: the step has
+   *  more or fewer faces of the name now, two that are clearly apart traded places, or (`picked` null: a requirement saved
+   *  before it was recorded) rounding alone may have numbered it. */
+  private pickedRole(part: StepPart, role: string, picked: { readonly nth: number; readonly of: number } | null): string | null {
+    const { faces, level } = this.alike(part, role), at = faces.findIndex((f) => f.role === role);
+    if (at < 0) return picked ? null : role;
+    if (!picked) return faces.some((_, k) => k !== at && level(k, at)) ? null : role;
+    if (faces.length !== picked.of) return null;
+    const nth = picked.nth - 1;
+    return nth === at || level(nth, at) ? (faces[nth]?.role ?? null) : null;
+  }
+
+  /** The faces of a step's body that share `role` but for the number after it, by where they lie: by X, then Y, then Z, as
+   *  the kernel numbers them, but with coordinates that differ by rounding alone taken as equal; faces round one centre (a
+   *  ring and the disc in it) from the inside out. `level`: whether two of them lie at one X and Y, where the kernel's
+   *  numbers go by that rounding. */
+  private alike(part: StepPart, role: string): { faces: readonly FaceInfo[]; level: (a: number, b: number) => boolean } {
+    const root = (r: string) => r.replace(/(#\d+)+$/u, ""), name = root(role), off = (a: number, b: number) => (Math.abs(a - b) <= LEVEL_MM ? 0 : a - b);
+    const found = part.topology.faces.filter((f) => root(f.role) === name);
+    const reach = new Map<FaceInfo, number>();
+    const out = (f: FaceInfo): number => {
+      if (!reach.has(f)) {
+        const inside = this.reads.faceInside(part.body, f.index - part.faceOffset);
+        reach.set(f, inside ? Math.hypot(...f.center.map((c, i) => c - inside[i]!)) : 0);
+      }
+      return reach.get(f)!;
+    };
+    const faces = found.sort((a, b) => off(a.center[0], b.center[0]) || off(a.center[1], b.center[1]) || off(a.center[2], b.center[2]) || off(out(a), out(b)));
+    return { faces, level: (a, b) => { const p = faces[a]?.center, q = faces[b]?.center; return !!p && !!q && !off(p[0], q[0]) && !off(p[1], q[1]); } };
   }
 
   /** piecesOf for the body as it stands (`now`), where the face was there all the while: material cut away and put back by
@@ -6594,6 +6636,9 @@ function bodyEntryAt(ctx: Ctx, name: string, at: string): BodyAt | undefined {
 
 /** One body a step changed (Outcome.changes), built. */
 type StepChange = { readonly name: string; readonly maker: string; readonly body: Body; readonly topology: Topology };
+
+/** Two coordinates nearer than this are one, whatever rounding left between them (mm). */
+const LEVEL_MM = 1e-6;
 
 /** One body a step changed, with its part of the step's topology: the step numbers the faces, edges and corners of every
  *  body it changed in one sequence, the primary body's first (so a step that changed one body keeps that body's own

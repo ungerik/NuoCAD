@@ -608,14 +608,77 @@ interface OcWall {
   BRepAdaptor_Surface: new (face: unknown, restriction: boolean) => { FirstUParameter(): number; LastUParameter(): number; FirstVParameter(): number; LastVParameter(): number; NbVKnots(): number; Value(u: number, v: number): OcPnt; delete(): void };
 }
 
-/** Whether a boolean's volume lies within what its operands allow. OCCT can lose a body at a helical face and answer a
- *  valid solid of the wrong size, with no error. */
-function plausibleBoolean(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D): boolean {
-  const volume = (s: Shape3D) => volumeProperties(s).volume;
-  const a = args.map(volume), t = tools.map(volume), sum = (v: readonly number[]) => v.reduce((x, y) => x + y, 0);
-  const v = solidCount(made.wrapped) === 0 ? 0 : volume(made), off = 1e-5 * (sum(a) + sum(t));
+/** The volumes saidByVolume measured: what one boolean made, the next one changes. */
+const volumes = new WeakMap<Shape3D, number>();
+function volumeOf(shape: Shape3D): number {
+  const v = volumes.get(shape) ?? volumeProperties(shape).volume;
+  volumes.set(shape, v);
+  return v;
+}
+
+/** What a boolean's volume says of its operands: that they overlap in part, that none meets another (`apart`), that one
+ *  lies wholly in the other (`within`), or null where no such bodies leave it. OCCT can lose a body at a helical face, and
+ *  now and then at any round wall, and answer a valid solid of the wrong size, with no error. `exact`: how far off the
+ *  volumes are at most, as a share of all of them. */
+function saidByVolume(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D, exact: number): "overlap" | "apart" | "within" | null {
+  const a = args.map(volumeOf), t = tools.map(volumeOf), sum = (v: readonly number[]) => v.reduce((x, y) => x + y, 0);
+  const v = solidCount(made.wrapped) === 0 ? 0 : volumeOf(made), off = exact * (sum(a) + sum(t));
   const [least, most] = kind === "fuse" ? [Math.max(...a, ...t), sum(a) + sum(t)] : kind === "cut" ? [sum(a) - sum(t), sum(a)] : [0, Math.min(sum(a), sum(t))];
-  return v >= least - off && v <= most + off;
+  if (v < least - off || v > most + off) return null;
+  const [apart, within] = kind === "fuse" ? [most, least] : kind === "cut" ? [most, 0] : [least, most];
+  return Math.abs(v - apart) <= off ? "apart" : Math.abs(v - within) <= off ? "within" : "overlap";
+}
+
+/** How exact the volumes booleans are held to are, as a share of the bodies': over helical walls, and over flat, cylindrical,
+ *  conical, spherical and toroidal ones, where 2,900 booleans were off by 4e-12 at the most (2026-12-24). */
+const HELICAL_EXACT = 1e-5, PLAIN_EXACT = 1e-9;
+/** How many places two bodies are asked at (wrongPlainBoolean). OCCT's faults there are a quarter of a body or more. */
+const PLACES_ASKED = 24;
+/** How far along each side of the box the next place lies: numbers whose multiples fill a box evenly, in no row. */
+const EVEN = [0.8191725133961645, 0.6710436067037893, 0.5497004779019703] as const;
+
+/** Whether a boolean of one body with others, all with none but flat, cylindrical, conical, spherical and toroidal faces,
+ *  is a wrong solid. Measured 2026-12-24 over 45,000 cuts and joins of a cylinder by halves and quarters: 28 were, 24 of a
+ *  volume that can't be, three that left the target whole and one that left it open. So the volume is held against the
+ *  bodies' own, and where it says that they don't meet, or that one lies in the other, the bodies are asked at places spread
+ *  over where their boxes overlap. All 28 are found so, and nothing right is refused. The volume takes OCCT seconds for free-form faces: a body with one is left out. */
+function wrongPlainBoolean(kind: "fuse" | "cut" | "common", target: Shape3D, tools: readonly Shape3D[], made: Shape3D): boolean {
+  if (![target, ...tools].every((s) => { const faces = s.faces; return readAndFree(faces, () => faces.every((f) => ANALYTIC_SURFACES.includes(f.geomType))); })) return false;
+  // Now and then a face is missing, and the kernel calls the open rest a valid solid.
+  if (openEdgeCount(made) > 0) return true;
+  // Beside a body a million times its size a small one is lost in the numbers, and an inside out one has no volume to compare.
+  const sizes = [target, ...tools].map(volumeOf);
+  if (Math.min(...sizes) < 1e3 * PLAIN_EXACT * sizes.reduce((x, y) => x + y, 0)) return false;
+  const said = saidByVolume(kind, [target], tools, made, PLAIN_EXACT);
+  if (said === null || said === "overlap") return said === null;
+  const largest = [target, ...tools].reduce((x, y) => (volumeOf(y) > volumeOf(x) ? y : x));
+  // Solid by solid: OCCT finds no point in a compound, which is what a boolean leaves.
+  const solids = new Map([target, ...tools].map((x) => [x, explore(x.wrapped as unknown as Occ, "TopAbs_SOLID")]));
+  const boxOf = (x: Shape3D) => { const [min, max] = x.boundingBox.bounds; return [0, 1, 2].map((k): [number, number] => [min[k]!, max[k]!]); };
+  /** Whether a place in `box` lies in `a` and, `inside`, in one of `others` too, or in none of them. */
+  const some = (a: Shape3D, others: readonly Shape3D[], box: readonly [number, number][], inside: boolean) => {
+    if (box.some(([lo, hi]) => !(hi - lo > 2 * ON_WALL_MM))) return false;
+    const mine = [...solids.get(a)!], rest = others.flatMap((x) => solids.get(x)!);
+    for (let i = 0; i < PLACES_ASKED; i++) {
+      const p = box.map(([lo, hi], k) => lo + (hi - lo) * ((0.5 + (i + 1) * EVEN[k]!) % 1)) as unknown as Vec3;
+      if (!insideAny(mine, p) || insideAny(rest, p) !== inside) continue;
+      if (![...mine, ...rest].some((x) => { const far = pointDistance(x, p); return far > 0 && far <= ON_WALL_MM; })) return true;
+    }
+    return false;
+  };
+  /** Whether two bodies overlap: asked where their boxes do, first of the smaller one. */
+  const meet = (x: Shape3D, y: Shape3D) => {
+    const [a, b] = volumeOf(x) < volumeOf(y) ? [x, y] : [y, x], other = boxOf(b);
+    return some(a, [b], boxOf(a).map(([lo, hi], k) => [Math.max(lo, other[k]![0]), Math.min(hi, other[k]![1])]), true);
+  };
+  try {
+    if (said === "apart") return tools.some((t) => meet(t, target)) || (kind === "fuse" && tools.some((t, i) => tools.slice(i + 1).some((u) => meet(t, u))));
+    // Within: a cut's target in its tools, an intersection's smaller side in the other, all that is joined in the largest.
+    if (kind === "cut" || (kind === "common" && largest !== target)) return some(target, tools, boxOf(target), false);
+    return [target, ...tools].some((x) => x !== largest && some(x, [largest], boxOf(x), false));
+  } finally {
+    freeAll([...solids.values()].flat());
+  }
 }
 
 /** The triangles compared (lostMaterial) lie off the bodies by at most CHECK_DEFLECTION of the smallest body's size, and
@@ -639,6 +702,8 @@ const MESH_FAULT = 0.4;
  *  0.012 mm. The kernel's own point search leaves 0.001 mm on either side of a wall open. */
 const THINNEST_MM = 3e-3;
 const TOO_THIN = "one of the bodies is too thin (a few thousandths of a millimetre) to join, cut or intersect with a helical or twisted one: the kernel loses parts that size unnoticed";
+/** Of the cuts found to come out wrong, each came out right in one of these ways, and few with a slightly larger body. */
+const WRONG_SOLID = "the kernel answered a wrong solid where the bodies meet; take the last steps in another order, or do this one in two halves";
 const LOST_AT_HELIX = "the kernel lost part of a body at the helical or twisted faces; make one of the bodies a little larger or smaller, or move it a little sideways";
 
 /** Whether a boolean of helical or twisted bodies has part of them wrong: where the triangles of throwaway copies disagree
@@ -5022,10 +5087,13 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     if (helical) {
       const [a, b] = [args, tools].map((side) => side.map((x) => x.shape)) as [Shape3D[], Shape3D[]];
       // The volume is not enough: see booleanCheck.ts.
-      if (!plausibleBoolean(kind, a, b, shape) || lostMaterial(kind, a, b, shape)) {
+      if (saidByVolume(kind, a, b, shape, HELICAL_EXACT) === null || lostMaterial(kind, a, b, shape)) {
         free(shape);
         throw new KernelFailure("boolean", LOST_AT_HELIX, `a ${kind} with a helical body`);
       }
+    } else if (args.length === 1 && wrongPlainBoolean(kind, args[0]!.shape, tools.map((x) => x.shape), whole ?? shape)) {
+      free(shape, ...(whole ? [whole] : []));
+      throw new KernelFailure("boolean", WRONG_SOLID, `a ${kind}`);
     }
     const resultFaces = shape.faces;
     const roles: (string | null)[] = resultFaces.map(() => null);
