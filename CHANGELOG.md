@@ -4,13 +4,15 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Read-only React viewer (2026-12-22)
+## v0.11.0 (2026-12-24) — A read-only React viewer
 
-The npm package exports `DesignViewer` from `nuocad/viewer`. Hosts can show several designs on one page, navigate
-each independently, configure its display and capture a PNG without mounting the editor.
-See [the React example](docs/library.md#read-only-react-viewer).
+- Embed a design snapshot with [`DesignViewer` from `nuocad/viewer`](docs/library.md#read-only-react-viewer).
+  Each viewer has its own camera, compass, display settings and PNG capture. Several can share a page without
+  mounting the editor or giving anyone tools to change the design.
+- Software-rendered pictures now show 3D sketch wires and keep the visible part of a face when you zoom past
+  a corner in perspective.
 
-## The agent plugin installs v0.10.0 (2026-12-24)
+### The agent plugin installs v0.10.0 (2026-12-24)
 
 This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity still
 installed `v0.1.0`; it now installs `v0.10.0`.
@@ -35,7 +37,7 @@ installed `v0.1.0`; it now installs `v0.10.0`.
   `v0.10.0` that the plugin installs does not have this yet: the plugin gets it when it moves to the next release, and
   `PRIVACY.md` says so until then.
 
-## A live 3D view of the design in the chat (2026-12-23)
+### A live 3D view of the design in the chat (2026-12-23)
 
 An agent can show the design as a 3D view inside the conversation, in clients that show MCP Apps (Claude, VS Code, T3 Code
 and others). This is no port iteration, so it names no solidcraft commit.
