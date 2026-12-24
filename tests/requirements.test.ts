@@ -652,6 +652,30 @@ describe("a requirement on one of several faces of one name", () => {
     expect(traded, "no height swapped the names: the test shows nothing").toBeGreaterThan(0);
   });
 
+  // The centres of a ring and of the disc in it lie beside each other on whichever side the groove between them is off the
+  // middle, which says nothing of which is which.
+  it("stays on the ring round a groove, and on the disc in it, wherever the groove is moved", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.execute("solid.cylinder", { radius: 10, height: 5, name: "C" }, meta(ops, "a disc")));
+    const groove = must(ops.execute("solid.torus", { major: 6, minor: 1, center: [0.1, 0, 5], operation: "cut", targets: ["C"] }, meta(ops, "a groove"))) as OpResult;
+    const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
+    const top = (x: number) => inner.replayer.facesNamedAt(inner.state, "C", [x, 0, 5])[0]!;
+    // Beside each other the two probes would hide which face is measured: one is 1 mm above the ring, one 2 mm above the disc.
+    const reqs = [[8.5, 6], [0, 7]].map(([x, z], i) => {
+      must(ops.execute("solid.box", { corner: [x! - 0.5, -0.5, z!], length: 1, width: 1, height: 1, name: `P${i}` }, meta(ops, "a probe")));
+      return clearanceReq(ops, { a: "C", b: `P${i}`, a_faces: [top(x!)], min_mm: 2.5 }).feature;
+    });
+    const was = top(0).role;
+    let traded = 0;
+    for (const center of [[-0.1, 0, 5], [0, 0, 5], [0.3, -0.2, 5], [-1, 1, 5]]) {
+      must(ops.amend(groove.feature, { center }, meta(ops, "the groove moved")));
+      traded += Number(top(0).role !== was);
+      expectClose(statusOf(ops, reqs[0]!).nominal_mm!, 1);
+      expectClose(statusOf(ops, reqs[1]!).nominal_mm!, 2);
+    }
+    expect(traded, "no place swapped the names: the test shows nothing").toBeGreaterThan(0);
+  });
+
   // The names are given where the post is cut, and stay with their faces however it is turned: which of the two lies higher
   // after a half turn says nothing of which one was picked.
   it.each([
@@ -673,6 +697,26 @@ describe("a requirement on one of several faces of one name", () => {
     for (const height of [23, 26, 31, 40]) {
       must(ops.amend(c.feature, { height }, meta(ops, "another height")));
       expectClose(statusOf(ops, r).nominal_mm!, 1, 1e-3);
+    }
+  });
+
+  it("stays on the face picked on the opposite hand of a component", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = must(ops.component.create({ name: "Part", activate: true }, meta(ops, "a part"))).component!;
+    const c = must(ops.execute("solid.cylinder", { radius: 5, height: 20, name: "C" }, meta(ops, "a post"))) as OpResult;
+    must(ops.execute("solid.box", { corner: [-6, -6, 9], length: 12, width: 12, height: 2, operation: "cut", targets: ["C"] }, meta(ops, "cut across")));
+    must(ops.component.mirror({ components: [part], plane: "XY", as: "opposite_hand" }, meta(ops, "the other hand")));
+    must(ops.component.activate({ component: "root" }, meta(ops, "the top")));
+    const image = ops.getState().bodies.map((b) => b.name).find((n) => n !== "C")!;
+    const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
+    const wall = (z: number) => inner.replayer.facesNamedAt(inner.state, image, [0, 5, z])[0]!;
+    const reqs = [[-5, -5], [-15, -19]].map(([z, at], i) => {
+      must(ops.execute("solid.box", { corner: [6, -0.5, at!], length: 1, width: 1, height: 1, name: `Q${i}` }, meta(ops, "a probe")));
+      return clearanceReq(ops, { a: image, b: `Q${i}`, a_faces: [wall(z!)], min_mm: 3 }).feature;
+    });
+    for (const height of [23, 26, 31, 40]) {
+      must(ops.amend(c.feature, { height }, meta(ops, "another height")));
+      for (const r of reqs) expectClose(statusOf(ops, r).nominal_mm!, 1);
     }
   });
 
@@ -728,6 +772,17 @@ describe("a requirement on one of several faces of one name", () => {
       expect(statusOf(opened, r.feature).status).toBe(status);
       if (status === "conflict") expect(statusOf(opened, r.feature).why).toMatch(/may be another face than the one picked.*Pick the face again/);
     }
+    // Two faces clearly beside each other are no different: a slot that is turned a little can have swapped them.
+    const plate = new PilotCadOps(kernel, solver);
+    must(plate.execute("solid.box", { corner: [0, 0, 0], length: 30, width: 10, height: 5, name: "A" }, meta(plate, "a plate")));
+    must(plate.execute("solid.box", { corner: [10, -1, 3], length: 5, width: 12, height: 5, operation: "cut", targets: ["A"] }, meta(plate, "a slot")));
+    must(plate.execute("solid.box", { corner: [2, 2, 6], length: 1, width: 1, height: 1, name: "B" }, meta(plate, "a probe")));
+    const inner = plate as unknown as { state: ReplayState; replayer: Replayer };
+    const top = clearanceReq(plate, { a_faces: [inner.replayer.facesNamedAt(inner.state, "A", [5, 5, 5])[0]!], min_mm: 0.5 });
+    expect(verdict(top).status).toBe("pass");
+    const old = parseLog(serializeLog(plate.entries(), "2026-12-24T00:00:00.000Z").replace(/,"picked":\[\{[^}]*\}\]/u, ""), loadableCommands(), loadedParamsError);
+    if (!old.ok) throw new Error(old.error.what);
+    expect(statusOf(PilotCadOps.fromEntries(kernel, solver, old.log.entries.map((e) => e.entry)), top.feature).status).toBe("conflict");
     must(ops.amend(cut.feature, { corner: [-6, -6, -1] }, meta(ops, "the cut takes the lower end")));
     expect(statusOf(ops, r.feature)).toMatchObject({ status: "conflict", nominal_mm: null });
   });

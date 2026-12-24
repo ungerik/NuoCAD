@@ -1288,7 +1288,7 @@ export class Replayer {
     const key = hash([step.command, ctx.stepHash.get(source.step) ?? source.step, maker, axis]);
     return this.buildBody(step, ctx, key, name, step.stepId, () => {
       const body = this.kernel.transform(source.body, m);
-      return { body, topology: topology ? movedTopology(topology, m) : this.kernel.topology(body) };
+      return { body, topology: topology ? handedOn(movedTopology(topology, m)) : this.kernel.topology(body) };
     });
   }
 
@@ -6323,18 +6323,18 @@ export class Replayer {
    *  name with. Null where it names no face of the body `maker` made. */
   pickedFace(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }): PickedPlaces | null {
     const part = state.parts.get(ref.step)?.find((x) => x.maker === maker);
-    return part && namesOf(part.topology).has(ref.role) ? this.numbered(state, maker, ref).map((x) => [x.faces.length, ...lies(x.faces, x.at)]) : null;
+    return part && namesOf(part.topology).has(ref.role) ? this.numbered(state, maker, ref).map((x) => [x.faces.length, ...lies(x, x.at)]) : null;
   }
 
   /** The name now of the face a reference to `ref` meant when it was `picked`; null when that can't be told: a step cuts
-   *  the face into more or fewer pieces now, the pieces lie another way round one another, or (`picked` null: a requirement
-   *  saved before it was recorded) rounding alone may have numbered it. */
+   *  the face into more or fewer pieces now, the pieces lie another way round one another, or `picked` is null (a requirement
+   *  saved before it was recorded) and the face is one of several of its name, which any edit can have numbered anew. */
   pickedRole(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }, picked: PickedPlaces | null): string | null {
     const part = state.parts.get(ref.step)?.find((x) => x.maker === maker);
     if (!part || !namesOf(part.topology).has(ref.role)) return picked ? null : ref.role;
     const now = this.numbered(state, maker, ref);
-    if (!picked) return now.some((x) => x.faces.some((_, k) => k !== x.at && level(x.faces[k]!, x.faces[x.at]!))) ? null : ref.role;
-    const meant = (xs: readonly Numbered[]) => xs.length === picked.length && xs.every((x, i) => x.at === placeOf(picked[i]!, x.faces));
+    if (!picked) return now.length ? null : ref.role;
+    const meant = (xs: readonly Numbered[]) => xs.length === picked.length && xs.every((x, i) => x.at === placeOf(picked[i]!, x));
     if (meant(now)) return ref.role;
     // A copy only carries the names it was given.
     if (now.some((x) => x.carried)) return null;
@@ -6343,9 +6343,9 @@ export class Replayer {
   }
 
   /** The steps that numbered a face among others of its name (`side`, `side#2`), the first one first, each with those faces
-   *  and the face's place among them (inOrder). Where a step cuts a face in two or makes several, the kernel numbers them by their exact coordinates; the
-   *  steps after it, a move, a turn or a copy too, carry the names on whichever way round the faces come to lie. So the face
-   *  is followed back by its name to the step it is from, and looked at where each step on the way left it. */
+   *  and which of them it is. Where a step cuts a face in two or makes several, the kernel numbers them by their exact
+   *  coordinates; the steps after it, a move, a turn or a copy too, carry the names on whichever way round the faces come to
+   *  lie. So the face is followed back by its name to the step it is from, and looked at where each step on the way left it. */
   private numbered(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }): readonly Numbered[] {
     const out: Numbered[] = [];
     let at = state.steps.findIndex((x) => x.stepId === ref.step), role = ref.role;
@@ -6359,28 +6359,16 @@ export class Replayer {
         return own === null ? x === null : x !== null && x.at === own.at && x.maker === own.maker && x.role === own.role;
       });
       if (mates.length > 1) {
-        const faces = this.inOrder(part, mates), name = role;
-        out.push({ faces, at: faces.findIndex((f) => f.role === name), carried: own === null && state.copied.has(step) });
+        const name = role, faces = mates.map((f) => {
+          const inside = this.reads.faceInside(part.body, f.index - part.faceOffset);
+          return { center: f.center, reach: inside ? dist3(f.center, inside) : 0 };
+        });
+        out.push({ faces, at: mates.findIndex((f) => f.role === name), carried: own === null && state.copied.has(step) });
       }
       if (!own) break;
       ({ at, maker, role } = own);
     }
     return out.reverse();
-  }
-
-  /** Faces of a step's body by where they lie: by X, then Y, then Z, as the kernel numbers those of one name, but with
-   *  coordinates that differ by rounding alone taken as equal; faces round one centre (a ring and the disc in it) from the
-   *  inside out. */
-  private inOrder(part: StepPart, found: readonly FaceInfo[]): readonly FaceInfo[] {
-    const reach = new Map<FaceInfo, number>();
-    const out = (f: FaceInfo): number => {
-      if (!reach.has(f)) {
-        const inside = this.reads.faceInside(part.body, f.index - part.faceOffset);
-        reach.set(f, inside ? Math.hypot(...f.center.map((c, i) => c - inside[i]!)) : 0);
-      }
-      return reach.get(f)!;
-    };
-    return [...found].sort((a, b) => apart(a.center[0], b.center[0]) || apart(a.center[1], b.center[1]) || apart(a.center[2], b.center[2]) || apart(out(a), out(b)));
   }
 
   /** piecesOf for the body as it stands (`now`), where the face was there all the while: material cut away and put back by
@@ -6667,18 +6655,19 @@ function bodyEntryAt(ctx: Ctx, name: string, at: string): BodyAt | undefined {
 /** One body a step changed (Outcome.changes), built. */
 type StepChange = { readonly name: string; readonly maker: string; readonly body: Body; readonly topology: Topology };
 
-/** Two coordinates nearer than this are one, whatever rounding left between them (mm). */
+/** Two places nearer than this are one, whatever rounding left between them (mm). */
 const LEVEL_MM = 1e-6;
 
-/** How far one coordinate lies from another: zero where rounding alone parts them. */
-const apart = (a: number, b: number) => (Math.abs(a - b) <= LEVEL_MM ? 0 : a - b);
-/** Whether two faces lie at one X and Y, where the kernel's numbers go by rounding. */
-const level = (a: FaceInfo, b: FaceInfo) => !apart(a.center[0], b.center[0]) && !apart(a.center[1], b.center[1]);
+/** A face among others of its name: its centre, and how far from it a point of the face lies (none of a ring's is near). */
+interface Mate {
+  readonly center: Vec3;
+  readonly reach: number;
+}
 
-/** A step that numbered a face among others of its name: the faces in order, which of them it is, and whether the step is a
- *  copy whose names come from a body that is not known. */
+/** A step that numbered a face among others of its name: the faces, which of them it is, and whether the step is a copy whose
+ *  names come from a body that is not known. */
 interface Numbered {
-  readonly faces: readonly FaceInfo[];
+  readonly faces: readonly Mate[];
   readonly at: number;
   readonly carried: boolean;
 }
@@ -6688,24 +6677,24 @@ interface Numbered {
 const CLEARLY = 0.5;
 
 /** How face `at` lies among the others: the mean of the unit vectors from it to each of them. It says how many lie on which
- *  side, whatever the distances, so of faces in a row each has its own. For faces round one centre a fourth number counts
- *  those further out against those further in. */
-function lies(faces: readonly FaceInfo[], at: number): readonly number[] {
-  const from = faces[at]!.center, sum = [0, 0, 0, 0];
+ *  side, whatever the distances, so of faces in a row each has its own. A face round another (a ring and the disc in it) has
+ *  its centre beside the other's on whichever side: a fourth number counts those further out against those further in. */
+function lies({ faces }: Numbered, at: number): readonly number[] {
+  const me = faces[at]!, sum = [0, 0, 0, 0];
   faces.forEach((f, k) => {
     if (k === at) return;
-    const d = f.center.map((c, i) => apart(c, from[i]!)), long = Math.hypot(...d);
-    if (long > 0) d.forEach((x, i) => (sum[i]! += x / long));
-    else sum[3]! += k > at ? 1 : -1;
+    const long = dist3(f.center, me.center), out = f.reach - me.reach;
+    if (long > Math.abs(out) + LEVEL_MM) f.center.forEach((c, i) => (sum[i]! += (c - me.center[i]!) / long));
+    else if (Math.abs(out) > LEVEL_MM) sum[3]! += Math.sign(out);
   });
   return sum.map((x) => Math.round((x / (faces.length - 1)) * 1e5) / 1e5 || 0);
 }
 
 /** Which of `faces` lies among the others as the face picked did (PickedPlaces), whichever comes first by a coordinate. Null
  *  when there are more or fewer, or no one fits clearly better than the rest. */
-function placeOf([of, ...way]: PickedPlaces[number], faces: readonly FaceInfo[]): number | null {
-  if (of !== faces.length) return null;
-  const off = faces.map((_, at) => Math.hypot(...lies(faces, at).map((x, i) => x - way[i]!)));
+function placeOf([of, ...way]: PickedPlaces[number], numbered: Numbered): number | null {
+  if (of !== numbered.faces.length) return null;
+  const off = numbered.faces.map((_, at) => Math.hypot(...lies(numbered, at).map((x, i) => x - way[i]!)));
   const best = off.indexOf(Math.min(...off));
   return off.every((x, k) => k === best || off[best]! < CLEARLY * x) ? best : null;
 }

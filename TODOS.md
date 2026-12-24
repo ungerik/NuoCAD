@@ -885,8 +885,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     of radius 10 and height 6, then x > 0 and y < 0 from 2 to 6: the whole body is gone. `BRepAlgoAPI_Cut` itself answers
     so, before the faces are merged, with any fuzzy value and option. Such a step is refused (`wrongPlainBoolean`,
     `src/kernel/replicad.ts`), where a right solid would be better: the same tool in two halves mostly gives it. Pairs of
-    random boxes, cylinders, balls and rings give a wrong or no solid 2 to 3 times in 100. Not checked are bodies with a free-form face, whose volume takes OCCT
-    seconds, and an overlap under a ten-thousandth of the bodies, about as far as OCCT's volumes can be off.
+    random boxes, cylinders, balls and rings give a wrong or no solid 2 to 3 times in 100. Not checked are bodies with a
+    free-form face, whose volume takes OCCT seconds, an overlap under a ten-thousandth of the bodies, about as far as
+    OCCT's volumes can be off, and a solid of which only a part is wrong: its volume is one such bodies can leave. Seen
+    once, and one right cut refused, in 1,900 steps of tubes with walls of 0.002 to 0.1 mm, both at 0.002 mm.
     A ball cut open and joined whole again is refused about 1 in 20 of the cuts a new ball takes ("not a valid solid");
     a ring is made anew then (`withSeams`), which could be done for a ball too.
   - **Names numbered by position can swap when a body moves or changes size:** two faces, edges or corners of one name

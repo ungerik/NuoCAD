@@ -447,6 +447,35 @@ describe("a cut or a join the kernel gets wrong", () => {
     expectClose(volume, 32.0, 0.2);
   });
 
+  // Thinner than the kernel's point search leaves open on either side of a wall, and than any place in its box finds. The
+  // last of the tube's is left as it was: next to so large a tool the half that has to go is nothing.
+  it.each([
+    ["disc 0.0018 mm high", null, 0.0018, [[[-11, 0, 0], [22, 11, 0.0012]], [[0, -18, 0.0006], [18, 18, 0.0012]]]],
+    ["tube with a wall of 0.01 mm", 9.99, 6, [[[0, 0, 2], [11, 11, 1]], [[-11, -11, 0], [22, 11, 6]]]],
+    ["tube with a wall of 0.002 mm", 9.998, 6, [[[-11, -11, 1], [22, 22, 4]], [[-11, -11, 0], [22, 11, 2]], [[0, -11, 3], [11, 22, 6]], [[-11, -11, 0], [22, 11, 6]]]],
+  ] as const)("refuses the wrong cut of a %s", (_what, bore, height, cuts) => {
+    const ops = fresh();
+    run(ops, "solid.cylinder", { radius: 10, height, name: "B" });
+    if (bore !== null) run(ops, "solid.cylinder", { radius: bore, height, operation: "cut", targets: ["B"] });
+    for (const c of cuts.slice(0, -1)) run(ops, "solid.box", box(["cut", ...c]));
+    expect(refused(ops.execute("solid.box", box(["cut", ...cuts.at(-1)!]), meta(ops, "the wrong one")), "BadParams").what).toMatch(/wrong solid where the bodies meet/);
+  });
+
+  // The check may ask about a limited number of places only: with a thin wall and many holes it once took half a minute, and
+  // then refused a join that is right.
+  it("joins a thin perforated liner to the sleeve round it", () => {
+    const ops = fresh();
+    for (const [name, outer, inner] of [["Sleeve", 53, 49.5], ["Liner", 49.5, 49]] as const) {
+      run(ops, "solid.cylinder", { radius: outer, height: 100, name });
+      run(ops, "solid.cylinder", { radius: inner, height: 100, operation: "cut", targets: [name] });
+    }
+    for (let i = 0; i < 20; i++) run(ops, "solid.cylinder", { radius: 2, height: 120, base: [-60, 0, 2.5 + i * 5], axis: "X", operation: "cut", targets: ["Liner"] });
+    const both = measured(ops, "Sleeve").volume_mm3! + measured(ops, "Liner").volume_mm3!;
+    run(ops, "solid.combine", { target: "Sleeve", tools: ["Liner"], operation: "join" });
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Sleeve"]);
+    expectClose(measured(ops, "Sleeve").volume_mm3!, both, 1e-2);
+  });
+
   // Next to such a tool "nothing was cut" and "nothing is left" are the same volume too.
   it("takes away a tiny thin tube whole with a huge box", () => {
     const ops = fresh();
