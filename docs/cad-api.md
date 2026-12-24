@@ -156,7 +156,7 @@ never thrown across the interface or the MCP boundary:
 | `BadParams` | params fail the schema or a rule | none | `pointer` (JSON pointer), `expected`, `got`, `schema`; a refused sketch edit has `reason` instead, and an over-constraining one `conflicting`: a row per constraint it conflicts with, as `sketch.inspect` shows them |
 | `Conflict` | stale `expected_revision` | none | `expectedRevision`, `currentRevision`, `changelog`, `omitted` |
 | `UnresolvedReference` | a reference names no entity of that step, no sketch, no body or no step that built one at call time | none | `ref`, `step`, `candidates` (the roles, sketches, bodies or steps that exist; `fix` lists them only up to five; a body's name where a step belongs names the step that last built it) |
-| `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read) | none | `operation`, `inputSummary`, `detail`, `traceId` |
+| `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read), or a change would make an earlier join or Combine use up a body whose component was placed again since, or join it to a target placed less often (2026-12-23) | none | `operation`, `inputSummary`, `detail`, `traceId`; for such a change `id` alone |
 | `EvaluationFailed` | the entry landed and the step is unbuildable on replay | committed | `stepId`, `command`, `detail`; recovery `amend | retract` |
 | `Internal` | anything else | unknown | `correlationId`; reconcile by `operationId` |
 | `Busy` | not now, because of something under way that ends soon: the user is moving the view while an agent's `view.apply`, `view.fit` or `view.home` targets it, or the session's own earlier call answered `Running` and has not landed (a design change is not sent behind it) (2026-12-20) | none | recovery: call again in a moment; `pending` for the call still running |
@@ -446,8 +446,8 @@ changes neither.
 
 Settled by `tests/pilot.test.ts`, `tests/cadops-edges.test.ts`, `tests/replay.test.ts` and
 `tests/replicad.test.ts`: the `Meta` triad, results as values, six of the eight error codes with their
-`sideEffects` (`KernelFailed` and `Internal` have no pilot path: a kernel exception in a committed step
-is `EvaluationFailed`), strict params on the typed methods and on `amend` (an unknown key, an unknown
+`sideEffects` (`Internal` has no pilot path, and `KernelFailed` only the refused change in §3's table:
+a kernel exception in a committed step is `EvaluationFailed`), strict params on the typed methods and on `amend` (an unknown key, an unknown
 enum value, a non-number, a coordinate outside ±1,000,000 mm, a length or radius outside
 0.000001–1,000,000 mm, or a rectangle side under 0.000001 mm is `BadParams`; the pilot checks its own key sets, and validation against
 the overlay's `paramsSchema` arrives with the runtime), `amend` checked against the merged params (a
@@ -479,6 +479,12 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 `distance` as the total thickness, split evenly about the sketch plane (upstream's default `total_distance`).
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
+
+- 2026-12-23 (NuoCAD's own rule, stricter than solidcraft `b01cd951`, which guards Combine alone; the owner's decision,
+  recorded in `docs/plans/2026-11-18-extensions-mesh-assemblies.md` under "Combine" instead of the ledger): a join that
+  would take a body it uses up out of other placements of its component, or of a component that holds it, fails with the
+  reason; before, the body went from every placement without a word. A saved design that holds such a join opens with
+  that step failed; an `amend` with other `targets` (for a Combine, `keep_tools: true`) repairs it.
 
 - 2026-12-18, solidcraft `b01cd951` (following upstream 082ddf5740, e0e562c8c2, 3680647ea1 and c7ffca3d2a; the owner's
   decision to port all of `far`, breaks allowed): `sketch.dimension` of a point and a circle or arc with `type` or

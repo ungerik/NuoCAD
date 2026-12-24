@@ -53,7 +53,7 @@ import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js"
 import { THREAD_KEYS, THREAD_REFUSED_KEYS, threadParamsError, threadPoint, type ThreadParams } from "./threadcut.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { MAX_PATH_CURVES, sweepOrientationParam } from "./spacePath.js";
-import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
+import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
@@ -81,7 +81,7 @@ import type { ClearanceParams, ClearanceResult } from "./commands/inspect.cleara
 import type { GapParams, GapResult } from "./commands/inspect.gap.js";
 import type { InterferenceParams, InterferenceResult } from "./commands/inspect.interference.js";
 import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } from "./extent.js";
-import { pickedPlacement, pickFrame, placedPick, profileFrame, recordedFrame, toPickFrame, transformIn, worldOf } from "./frames.js";
+import { losesPlacements, losesPlacementsText, pickedPlacement, pickFrame, placedPick, profileFrame, recordedFrame, toPickFrame, transformIn, worldOf } from "./frames.js";
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext } from "./registry.js";
@@ -9446,6 +9446,7 @@ export class PilotCadOps implements CadOps {
     const log = this.draft ? (this.draft.log ?? this.log).clone() : this.log;
     if (this.draft?.log) this.draft.log = log;
     const prior = this.state;
+    const mark = log.mark();
     const rec = log.append(entry);
     const folded = log.fold();
     // A draft (a preview, or a commit's trial) keeps the committed requirement verdicts, so a drag does not measure them per
@@ -9454,6 +9455,11 @@ export class PilotCadOps implements CadOps {
     const target = entry.kind === "amend" || entry.kind === "retract" ? entry.stepId : null;
     const ofRequirement = entry.kind === "requirement" || (target !== null && (this.folded.requirements ?? []).some((s) => s.stepId === target));
     const state = this.replayer.replay(folded, this.draft && !ofRequirement ? this.state.requirements : undefined);
+    const lost = this.placementsLost(entry, prior, state, folded, log, mark.head);
+    if (lost) {
+      log.rollback(mark);
+      return fail(lost);
+    }
     if (this.draft) this.draft.state = state;
     else {
       this.state = state;
@@ -9552,6 +9558,58 @@ export class PilotCadOps implements CadOps {
     });
   }
 
+  /** Why `entry` may not land: it makes a join or a Combine before a component's second placement leave a body in fewer
+   *  places than it stood in before, as a body of its own or as a part of what an earlier state of that step made of it.
+   *  Replay refuses the step for the placements made before it only: a component placed again after its body was used up
+   *  loses nothing, and the finished log does not tell the two apart. What stood before is read off the design in which the
+   *  steps this entry repairs were whole (`beforeBreak`). Undo and redo go where the design was. `log` holds the entry; the
+   *  design stood at `head` before it. */
+  private placementsLost(entry: Entry, prior: ReplayState, state: ReplayState, folded: Folded, log: DocumentLog, head: number): ErrorBase | null {
+    if (entry.kind === "head" || new Set([...state.occurrences.values()].map((o) => o.component)).size === state.occurrences.size) return null;
+    const after = standing(state, folded), current = standing(prior, log.fold(head));
+    let whole: { state: ReplayState; folded: Folded } | undefined;
+    for (const [maker, by] of state.consumedBy) {
+      const step = folded.steps.find((s) => s.stepId === by);
+      if (!step || !(step.command === "solid.combine" || booleanOf(step) === "join")) continue;
+      // A Combine's cut that leaves nothing of its target takes the target from every place, as any cut does.
+      const target = step.command === "solid.combine" ? (step.decided ?? state.decided.get(by))?.["target"] : undefined;
+      const result = state.makerOf.get(by) ?? (typeof target === "string" ? target : undefined);
+      const used = state.history.get(maker)?.at(-1);
+      const into = result === undefined ? undefined : after(result)?.component;
+      if (!used || into === undefined || maker === target || (prior.consumedBy.get(maker) === by && current(maker)?.component === into)) continue;
+      whole ??= this.beforeBreak(log, head, prior, state);
+      const before = standing(whole.state, whole.folded)(maker);
+      const places = (s: ReplayState) => (componentInstances(s.occurrences).get(used.component) ?? []).map((i) => i.path.join("/"));
+      // A body that shows only because the step is broken had been used up, but not in a place made since.
+      const had = whole.state.consumedBy.has(maker) ? new Set(places(whole.state)) : null;
+      const shows = [...prior.bodies.values()].some((b) => b.maker === maker) && !(had && places(state).every((path) => had.has(path)));
+      if (!(before?.shows && losesPlacements(state.occurrences, before.component, into)) && !(shows && losesPlacements(state.occurrences, used.component, into))) continue;
+      const id = entry.kind === "op" ? entry.command : entry.kind;
+      return kernelFailed(id, `${losesPlacementsText(step.command, used.name)} (step ${by}, ${step.command})`, `change that step's bodies, or leave ${used.name} where the step does not reach it`);
+    }
+    return null;
+  }
+
+  /** The design as it last was, at `head` or before, with none of the steps broken that are in `prior` and build in `state`;
+   *  `prior` when there are none. What a broken step shows meanwhile is not what the design was: a value that breaks a join,
+   *  or the move that brought a body to it, shows the body again, and the value put back loses nothing (owner, 2026-12-23);
+   *  one that breaks the body itself hides placements that a change made meanwhile would take. A step that builds or places
+   *  at the end of the design breaks none before it, so what it left is not replayed. */
+  private beforeBreak(log: DocumentLog, head: number, prior: ReplayState, state: ReplayState): { state: ReplayState; folded: Folded } {
+    const builds = new Set(state.steps.filter((s) => s.status === "ok").map((s) => s.stepId));
+    const repaired = new Set(prior.steps.filter((s) => s.status !== "ok" && builds.has(s.stepId)).map((s) => s.stepId));
+    let was = prior, at = head;
+    const broken = () => was.steps.some((s) => s.status !== "ok" && repaired.has(s.stepId));
+    const path = log.path(head);
+    for (let i = path.length - 1; i > 0 && broken(); i--) {
+      const { entry } = path[i]!;
+      if (entry.kind === "op" && !repaired.has(entry.stepId) && /^(solid|surface|occurrence)\./.test(entry.command)) continue;
+      at = path[i - 1]!.index;
+      was = this.replayer.replay(log.fold(at), []);
+    }
+    return { state: was, folded: log.fold(at) };
+  }
+
   /** The change report and notices of an entry that landed (none for a draft: a preview or a sketch edit's trial). */
   private changeReport(before: ReplayState, after: ReplayState, entry: Entry): { changed?: Changed; notices?: Notice[] } {
     if (this.draft) return {};
@@ -9559,6 +9617,35 @@ export class PilotCadOps implements CadOps {
     const notices = noticesOf(before, after, entry, this.replayer);
     return { ...(Object.keys(changed).length ? { changed } : {}), ...(notices.length ? { notices } : {}) };
   }
+}
+
+/** What a step does to the bodies it is given: an operation of its own ("new" where it names none), a Combine's (a join
+ *  where it names none), and the one an emboss, a deboss, an engrave or a hole has without saying so. */
+function booleanOf(step: FoldedStep): unknown {
+  if (step.command === "solid.engrave" || step.command === "solid.hole") return "cut";
+  if (step.command === "solid.emboss") return step.params["mode"] === "deboss" ? "cut" : "join";
+  return step.params["operation"] ?? (step.command === "solid.combine" ? "join" : "new");
+}
+
+/** Where a body (its maker) stands where a design ends, itself or as a part of what later steps made of it (a join, or an
+ *  unstitch, whose faces are a new body; not a cut or an intersect, which throws the bodies it uses up away): the
+ *  component, and whether it `shows` there. For a body gone by then, the component it had last. */
+function standing(state: ReplayState, folded: Folded): (maker: string) => { component: string; shows: boolean } | null {
+  const live = new Map([...state.bodies.values()].map((b) => [b.maker, b.component]));
+  const cuts = new Set(folded.steps.filter((s) => ["cut", "intersect"].includes(booleanOf(s) as string)).map((s) => s.stepId));
+  return (maker) => {
+    const seen = new Set<string>();
+    let component: string | undefined;
+    for (let m: string | undefined = maker; m !== undefined && !seen.has(m); ) {
+      const at = live.get(m);
+      if (at !== undefined) return { component: at, shows: true };
+      component = state.history.get(m)?.at(-1)?.component ?? component;
+      seen.add(m);
+      const by = state.consumedBy.get(m);
+      m = by !== undefined && !cuts.has(by) ? state.makerOf.get(by) : undefined;
+    }
+    return component === undefined ? null : { component, shows: false };
+  };
 }
 
 function historyEntry(e: LogEntry): HistoryEntry {
