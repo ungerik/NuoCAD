@@ -21,7 +21,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { createDebug, type Debug } from "../bridge/debug.js";
 import { mcpClientToken, mcpSetupText, mcpTokenFile } from "../bridge/mcpToken.js";
-import { portFile, removePortFile, writePortFile } from "../bridge/portFile.js";
+import { portFile, portHolder, removePortFile, writePortFile } from "../bridge/portFile.js";
 import { createRelay, type Relay, type TabLink } from "../bridge/relay.js";
 import { Tap } from "../bridge/tap.js";
 import { BRIDGE_PORT_RANGE, DESKTOP_NAME } from "../compute/bridgeProtocol.js";
@@ -69,33 +69,6 @@ export interface AgentServer {
   setupText(): string | null;
   readonly mcpToken: string;
   close(): Promise<void>;
-}
-
-/** Who answers at `port`: the name its /v1/health gives (nuocad-bridge, another NuoCAD), or null (another program, or
- *  none), within a second. Whatever holds the port is a stranger: no redirect is followed, and at most 4 KiB is read. */
-export async function portHolder(port: number): Promise<string | null> {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 1000);
-  try {
-    const res = await fetch(`http://127.0.0.1:${port}/v1/health`, { signal: ctl.signal, redirect: "manual" });
-    if (!res.ok || !res.body) return null;
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > 4096) return void reader.cancel().catch(() => undefined), null;
-      chunks.push(value);
-    }
-    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { name?: unknown };
-    return typeof body.name === "string" && /^[\w.-]{1,40}$/.test(body.name) ? body.name : null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 /** Whether nothing listens on 127.0.0.1:`port` now. */

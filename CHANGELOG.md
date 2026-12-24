@@ -24,6 +24,10 @@ installed `v0.1.0`; it now installs `v0.10.0`.
   the server does not load. `TODOS.md` has the way out.
 - **Node 20 stays supported:** the lockfile is written under Node 20, and its test refuses a package that asks for a newer
   one.
+- **Fixed in `nuocad-mcp`:** when `nuocad-bridge` crashed and another program took its port, the server sent that program
+  the bridge's access token while it looked for an open NuoCAD. It asks the port first now whether NuoCAD is there. The
+  `v0.10.0` that the plugin installs does not have this yet: the plugin gets it when it moves to the next release, and
+  `PRIVACY.md` says so until then.
 
 ## A live 3D view of the design in the chat (2026-12-23)
 

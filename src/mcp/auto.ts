@@ -31,7 +31,7 @@ import {
   UnsubscribeRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { mcpTokenFile, readMcpTokenFile } from "../bridge/mcpToken.js";
-import { portFile, readPortFile } from "../bridge/portFile.js";
+import { portFile, portHolder, readPortFile } from "../bridge/portFile.js";
 import { BRIDGE_NAME, DESKTOP_NAME, HEADLESS_HEADER } from "../compute/bridgeProtocol.js";
 import { appendNote, BATCH_WAIT_MS, changesDesign, mayHaveLanded, relayRefusal } from "./longCalls.js";
 import { createServer, type ServerOptions } from "./server.js";
@@ -62,16 +62,20 @@ export function bridgeAddress(stateFile: string | null): BridgeAddress | null {
   return port !== null && token !== null ? { url: `http://127.0.0.1:${port}`, token } : null;
 }
 
-/** Whether the bridge at `a` has a NuoCAD tab linked (its /mcp/status), within a second; false when it does not answer.
- *  The desktop app answers the same with its window (DESKTOP_NAME): it writes the same port file. */
-export async function tabLinked(a: BridgeAddress, fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis)): Promise<boolean> {
+const ours = (name: unknown): boolean => name === BRIDGE_NAME || name === DESKTOP_NAME;
+
+/** Whether the bridge at `a` has a NuoCAD tab linked (its /mcp/status), within two seconds; false when it does not
+ *  answer. The desktop app answers the same with its window (DESKTOP_NAME): it writes the same port file. A crashed
+ *  bridge leaves that file behind, so the port is asked who listens there, without the credential, before it gets it. */
+export async function tabLinked(a: BridgeAddress): Promise<boolean> {
+  if (!ours(await portHolder(Number(new URL(a.url).port)))) return false;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 1000);
   try {
-    const res = await fetchImpl(`${a.url}/mcp/status`, { headers: { Authorization: `Bearer ${a.token}` }, signal: ctl.signal });
+    const res = await fetch(`${a.url}/mcp/status`, { headers: { Authorization: `Bearer ${a.token}` }, signal: ctl.signal });
     if (!res.ok) return false;
     const body = (await res.json()) as { name?: unknown; linked?: unknown };
-    return (body.name === BRIDGE_NAME || body.name === DESKTOP_NAME) && body.linked === true;
+    return ours(body.name) && body.linked === true;
   } catch {
     return false;
   } finally {

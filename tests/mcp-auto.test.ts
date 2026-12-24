@@ -4,6 +4,8 @@
 // in-memory pair; the tab is the real bridge with bridge-support's in-process tab.
 
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -119,6 +121,21 @@ describe("bridgeAddress and tabLinked", () => {
     expect(await tabLinked({ url, token: CREDENTIAL })).toBe(true);
     expect(await tabLinked({ url, token: "wrong-credential-0123456789abcdef" })).toBe(false);
     expect(await tabLinked({ url: "http://127.0.0.1:9", token: CREDENTIAL })).toBe(false);
+  });
+
+  // Value: protects=the bridge's client credential from another program that took the port of a bridge that crashed (its
+  // port file stays behind); fails_when=/mcp/status, or any request with the credential, is sent before the port said
+  // it is NuoCAD; why_new=Codex's review of the plugin's move to v0.10.0, whose server did that; seam=a stand-in program
+  // on the port, answering as itself or not at all as JSON; no_claim=a program that calls itself nuocad-bridge.
+  it("sends the credential to no other program that took the port", async () => {
+    for (const answer of ["404 page not found", JSON.stringify({ ok: true, name: "another-program", linked: true })]) {
+      const got: [string | undefined, string | undefined][] = [];
+      const other = http.createServer((req, res) => (got.push([req.url, req.headers.authorization]), res.end(answer)));
+      await new Promise<void>((r) => other.listen(0, "127.0.0.1", () => r()));
+      closers.push(() => new Promise<void>((r) => (other.closeAllConnections(), other.close(() => r()))));
+      expect(await tabLinked({ url: `http://127.0.0.1:${(other.address() as AddressInfo).port}`, token: CREDENTIAL })).toBe(false);
+      expect(got).toEqual([["/v1/health", undefined]]);
+    }
   });
 });
 

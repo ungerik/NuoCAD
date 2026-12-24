@@ -3,7 +3,8 @@
 // one of a short range, and writes the port it took to `bridge-current.port` beside its state file (the folder and
 // permissions of bridge-tokens.json), never a token. Local programs read it: `nuocad-bridge --mcp-setup`, and
 // `nuocad-mcp`'s relay to the bridge (V10). It goes at exit, when it still names this bridge's port. --port N takes
-// exactly N, as upstream's --control PORT does.
+// exactly N, as upstream's --control PORT does. A bridge that crashed leaves its file behind, so a program that sends
+// the port anything secret asks who listens there first (portHolder).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -39,6 +40,33 @@ export function removePortFile(file: string | null, port: number): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Who answers at `port`: the name its /v1/health gives (nuocad-bridge, another NuoCAD), or null (another program, or
+ *  none), within a second. Whatever holds the port is a stranger: no redirect is followed, and at most 4 KiB is read. */
+export async function portHolder(port: number): Promise<string | null> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 1000);
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/v1/health`, { signal: ctl.signal, redirect: "manual" });
+    if (!res.ok || !res.body) return null;
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > 4096) return void reader.cancel().catch(() => undefined), null;
+      chunks.push(value);
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { name?: unknown };
+    return typeof body.name === "string" && /^[\w.-]{1,40}$/.test(body.name) ? body.name : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -1382,9 +1382,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     minutes); `tests/bridge-long-calls.test.ts` holds both.
   - `sketch.picture` loops forever on a region a picometre wide far from the origin (the grid's `k++` stops moving
     past 2^53): refuse a side below `MIN_LENGTH_MM`, or cap the loop at the region's width over the step.
-  - A port file a crashed bridge left behind makes `nuocad-mcp` send the bridge's client credential to whatever
-    listens on that port now (local programs only; the default port has the same exposure): ask `/v1/health`, which
-    takes no token, for `nuocad-bridge` first.
+  - ~~A port file a crashed bridge left behind makes `nuocad-mcp` send the bridge's client credential to whatever
+    listens on that port now~~ — fixed 2026-12-24: `tabLinked` (`src/mcp/auto.ts`) asks `/v1/health`, which takes no
+    token, who listens there first. The agent plugin has it from the release after `v0.10.0`: take the sentences about
+    it out of `plugins/nuocad/PRIVACY.md` when the plugin moves there. Left: a session already working in the tab when
+    the bridge crashes sends its next request, credential included, to a program that took the port since; and a
+    program that answers as `nuocad-bridge` still gets it (local programs only, both).
   - `patchCapture` (`src/ui/agent/input.ts`) swallows pointer-capture errors for the whole page from the link's
     start, the user's own gestures too and with input off: patch only while an input is sent.
   - The tab looks for a bridge on another port once per address: a bridge started later on another port is never
