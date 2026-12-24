@@ -4,6 +4,26 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## The agent plugin installs v0.10.0 (2026-12-24)
+
+This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity still
+installed `v0.1.0`; it now installs `v0.10.0`.
+
+- **New for agents that use the plugin:** everything the releases since `v0.1.0` brought, among it STEP import and export,
+  exports written to files, revolves, lofts, sweeps, coils and threads, parameters, assemblies, Compare Bodies, Shell, Box,
+  Cylinder, Sphere and Torus, and a full description of every command.
+- **It works in your open NuoCAD** when you turned on "Let a local agent work in this tab (MCP)" there: the agent changes
+  the design you have open instead of one of its own.
+- **`PRIVACY.md` and the README say what the server does now:** which settings files of `nuocad-bridge` or the desktop app
+  it reads to find an open NuoCAD, and that a design records the full path of a STEP file the agent imports, unless it
+  imports with `link: false`.
+- **The skills:** `verify-design` said an export cannot be written to disk, and `design-part` that the server always starts
+  with an empty design. Both are corrected.
+- **The first start** installs about 180 MB instead of 90: the package also names the user interface's libraries, which
+  the server does not load. `TODOS.md` has the way out.
+- **Node 20 stays supported:** the lockfile is written under Node 20, and its test refuses a package that asks for a newer
+  one.
+
 ## A live 3D view of the design in the chat (2026-12-23)
 
 An agent can show the design as a 3D view inside the conversation, in clients that show MCP Apps (Claude, VS Code, T3 Code
