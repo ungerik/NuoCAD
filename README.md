@@ -267,7 +267,8 @@ run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream'
 screenshots; `ffmpeg` too for its crops and clips). `uv` is needed only by `scripts/benchcad-lift.py`, which adds
 BenchCAD test cases. TypeScript 7.0.2 comes from `bun.lock`.
 Chrome or Chromium is optional: `tests/browser-parity.test.ts` and `tests/browser-input.test.ts` run the app in a
-headless one and are skipped without it (`NUOCAD_CHROME` names one the tests do not find on their own).
+headless one, `tests/browser-live-view.test.ts` runs the live 3D view's page in one, and all three are skipped without
+it (`NUOCAD_CHROME` names one the tests do not find on their own).
 
 ## Documentation & Repository Map
 

@@ -255,12 +255,13 @@ session of its own; the bridge only forwards while a tab is linked (without one 
   bridge's design (`nuocad-mcp`'s auto mode sends it: it has a headless design of its own). A mutation is never
   queued for a tab that comes back. `GET /mcp/status` (the client credential, no `Origin`) answers `{name:
   "nuocad-bridge", linked, sessions}`, which `nuocad-mcp`'s auto mode asks.
-- **The live 3D view** (2026-12-23, V11 of the agent-views plan). The bridge answers `ui://nuocad/viewer.html` itself, tab
-  or none, so the app does not carry the page. Its `hello` to the tab names the pages it serves
-  (`{tabId, pages: ["ui://nuocad/viewer.html"]}`); through a bridge that names none (v0.3.0 and before) the tab lists no
-  tool that shows one. The page asks for the design once a second (`design_scene`; every five
-  seconds after a quiet minute) in the agent's session. These calls are not the agent's: they do not move the session to a tab, take none of the notes above, are kept
-  for no `pending`, and show neither in the debug window nor in the tab's status chip.
+- **The live 3D view** (2026-12-23, V11 of the agent-views plan). The bridge answers `ui://nuocad/viewer.html` itself,
+  tab or none, so the app does not carry the page. Its `hello` to the tab names the pages it serves
+  (`{tabId, pages: ["ui://nuocad/viewer.html"]}`); through a bridge that names none (v0.5.0 and every release before it)
+  the tab lists no tool that shows one. The page asks for the design once a second (`design_scene`; every five seconds
+  after a quiet minute) in the agent's session. These calls are not the agent's: they do not move the session to a tab,
+  take none of the notes above, are kept for no `pending`, and show neither in the debug window nor in the tab's status
+  chip.
 - **Timeouts.** A tool call the tab does not answer in 60 s (an hour for `batch`) answers the refusal `Running` and
   goes on: the relay keeps its reply for the session's `pending`, refuses the session's design changes `Busy` until it
   lands, and passes `cancel` (and a client's `notifications/cancelled`) to the tab, which removes a change still
@@ -279,7 +280,7 @@ session of its own; the bridge only forwards while a tab is linked (without one 
 
 | Request (the tab's link, with the pairing token) | Answer |
 |---|---|
-| `GET /v1/tab/requests[?takeover=1]` | server-sent events: `hello` `{tabId}`, then `request` `{id, method, params, session?}` (`session`: the agent's MCP session, so each keeps a camera of its own) for each forwarded MCP request (`tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`); `refused` or `unlinked` `{reason}` when another tab holds or takes the link |
+| `GET /v1/tab/requests[?takeover=1]` | server-sent events: `hello` `{tabId, pages}` (`pages`: the app pages the bridge serves), then `request` `{id, method, params, session?}` (`session`: the agent's MCP session, so each keeps a camera of its own) for each forwarded MCP request (`tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`); `refused` or `unlinked` `{reason}` when another tab holds or takes the link |
 | `POST /v1/tab/answers` `{tabId, id, result, revision?: {before, after}}` or `{tabId, id, error: {code?, message}}` | `{ok: true}`; 409 when no such request waits for this tab; 413 past `maxRequestBytes` |
 | `POST /v1/tab/events` `{tabId, changed: "revision" \| "commands" \| "selection"}` | `{ok: true}`; 409 when this tab does not hold the link: an agent that subscribed to a resource is told it changed (the user's selection: `nuocad://selection`); a new command list tells every agent the tools changed |
 
@@ -291,18 +292,19 @@ A page of the bridge's own at `/debug`, opened in a new browser tab (`docs/plans
 `src/bridge/debug.ts`, the page `src/bridge/debugPage.ts`, the tap `src/bridge/tap.ts`). It shows what agents got,
 not what the tab meant to send, and keeps working while the tab reloads or is closed:
 
-- **Calls**: every tool call and resource read of every agent session, newest first, as it happens: the client, the
-  tool and the command it ran, the intent, the revision before and after (the tab reports it beside its answer; the
-  agent does not get it), the reply's size and time, refusals marked. A call opens to its arguments, the reply's text
-  block, its `structuredContent` as a folded tree, its pictures, and the reply as the agent got it. Filters by
-  session, tool, and command id or intent.
+- **Calls**: every tool call and resource read of every agent session (the live 3D view's own requests are left out),
+  newest first, as it happens: the client, the tool and the command it ran, the intent, the revision before and after
+  (the tab reports it beside its answer; the agent does not get it), the reply's size and time, refusals marked. A call
+  opens to its arguments, the reply's text block, its `structuredContent` as a folded tree, its pictures, and the reply
+  as the agent got it. Filters by session, tool, and command id or intent.
 - **Agent canvases** (step V2): each agent session's latest picture with the camera it was taken from, and Look,
   which takes a picture from a camera of the window's own (a standard view or the user's viewport, with labels of the
   bodies, faces, edges or sketch entities if asked),
   moving neither the user's view nor an agent's camera. Looks are not in the call list or the transcript.
 - **What an agent sees now**: the server instructions, the tool list with each tool's size in bytes and where the
   list comes from (the linked tab, the kept list, the package's own), and `get_state`, `get_history` and
-  `list_commands` as an agent would get them. It refreshes when the design or the link changes.
+  `list_commands` as an agent would get them. The list leaves out `design_scene`, the live 3D view's own tool, which a
+  client keeps from its model. It refreshes when the design or the link changes.
 - **Export**: the calls of one session, or all, as a JSON transcript with the pictures, for a bug report, or as a
   calls file for `tests/sessions/` (its changes as calls, its reads and pictures as reads with `expect` from the
   replies, step ids as `$<n>`), which `bun scripts/project.ts record` turns into a regression test.

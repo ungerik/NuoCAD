@@ -223,7 +223,7 @@ Listens on `127.0.0.1:<port>` only (default `8765`, port probe range `BRIDGE_POR
 |---|---|---|
 | `GET /v1/health` | None | `200 { ok: true, name: "nuocad-desktop", version }` |
 | `GET /mcp/status` | `Authorization: Bearer <token>` | `200 { name: "nuocad-desktop", linked, sessions }` |
-| `GET/POST/DELETE /mcp` | `Authorization: Bearer <token>` | MCP Streamable HTTP endpoint (forwards to linked window; returns `Unavailable` when no window is linked) |
+| `GET/POST/DELETE /mcp` | `Authorization: Bearer <token>` | MCP Streamable HTTP endpoint (forwards to linked window; returns `Unavailable` when no window is linked). The listener answers the live 3D view's page, `ui://nuocad/viewer.html`, itself, with or without a window. |
 | `GET /debug`, `/debug/*` | One-time fragment code → debug token | MCP Debug Window UI, SSE call stream, call/picture inspection, Look, transcript/calls-file export |
 
 ## On-Disk State and Configuration Files
@@ -231,7 +231,7 @@ Listens on `127.0.0.1:<port>` only (default `8765`, port probe range `BRIDGE_POR
 | File | Default Location | Mode | Purpose |
 |---|---|---|---|
 | `compute-token.json` | `<userData>/compute-token.json` | `0600` | Stores `{ encrypted, data, for? }`: HF token encrypted via `safeStorage` (or plaintext owner-only when no OS keychain is available) and optional pinned origin. |
-| `mcp-tools.json` | `<userData>/mcp-tools.json` | default | Cached MCP tool list from the last linked window, served to `tools/list` while no window is linked. |
+| `mcp-tools.json` | `<userData>/mcp-tools.json` | default | Cached MCP tool list from the last linked window, served to `tools/list` while no window is linked, with the app's own tools that the cached list lacks. |
 | `electron/build.json` | Inside packaged app (`dist/desktop-app/electron/build.json`) | default | `{ "updates": "install" \| "notify" \| "off" }` written by `scripts/electron-package.ts`. |
 | `bridge-mcp-token` | `~/.config/nuocad/bridge-mcp-token` (or `$XDG_CONFIG_HOME/nuocad/`) | `0600` | Shared MCP client bearer credential used by both `nuocad-desktop` and `nuocad-bridge`. |
 | `bridge-current.port` | `~/.config/nuocad/bridge-current.port` | `0600` | Active loopback port written while listening and removed on stop (read by `nuocad-mcp` auto mode). |

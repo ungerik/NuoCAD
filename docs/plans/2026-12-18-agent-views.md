@@ -45,7 +45,7 @@ requests of 2026-12-18:
   (the one `src/runtime/thumbnail.ts` already has) answers the same view requests in vitest. An agent session
   captured in the debug window exports as a calls file (`tests/sessions/`), so a bug seen there becomes a regression
   test.
-- Eleven steps, V0 to V10. V0 (the relay) and V1 (the debug window) come first: with them the agent works in the
+- Twelve steps, V0 to V11. V0 (the relay) and V1 (the debug window) come first: with them the agent works in the
   open tab and the owner can watch it. V7 to V10 (added 2026-12-20) take four things from upstream's control channel:
   cancel and pending for long calls, UI input for tests, a port discovery file, and the switch from a headless
   session to the live tab. V11 (added 2026-12-23) shows the design to the user as a live 3D view in the chat, through
