@@ -4,6 +4,35 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.7.1 (2026-12-24): a join no longer deletes parts placed elsewhere
+
+- **Fixed:** joining bodies no longer deletes a part that stands in the design more than once from all of its places. Such
+  a join is refused, and the message names the part.
+- **Saved designs** with such a join still open: that step shows an error and the deleted parts are back. Leave the part out
+  of the join's target bodies to repair it.
+
+Everything between this heading and `v0.7.0` is in this release.
+
+### A join no longer removes a part from all its places (2026-12-24)
+
+A component can stand in a design several times. A join that used up one of its bodies took the body out of every place
+without a word: a block extruded to join a plate to the first of two pins removed both pins. Such a join is now refused.
+This is no port iteration; it differs from solidcraft, which refuses this in Combine alone (`eval.rs`, at `b01cd951`).
+
+- **Every command that joins** refuses it: Extrude, Revolve, Loft, Sweep, Pipe, Coil, Thicken and Emboss. The reason
+  names the body: "`Pin` is placed more than once, and this join would remove all of its placements: name the target
+  bodies without it, or make a new body". The dialogs show it in the preview.
+- **Also for a component inside another:** a pin placed once in a frame that is placed twice shows twice too. Combine
+  missed this case and now refuses it as well.
+- **Also for a later change:** an edit, a parameter or a move that would make an earlier join or Combine use up a body
+  whose component has been placed again since is refused, and nothing changes. So is one that would join the body to a
+  target placed less often than the one it is part of. A join that had used the body up already
+  builds again once a wrong value that broke it, or a step before it, is put back.
+- **Saved designs:** a design that already holds such a join opens with that step failed and the reason beside it. The parts
+  it removed are back in every place, and steps built on the joined body wait until the join's target bodies are changed.
+- **Still allowed:** a join within one component, or within a frame that holds both bodies, however often it is placed;
+  and placing a component again after a join has used up its body.
+
 ## v0.7.0 (2026-12-24): fillets keep the holes they run over
 
 - **Fixed:** a fillet no longer loses a hole or pocket that its round runs over. The hole stays, open on the round.

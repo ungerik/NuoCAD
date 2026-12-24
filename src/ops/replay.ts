@@ -73,7 +73,7 @@ import { composeFrame, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
 import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, type Mat34 } from "../geom/placement.js";
-import { capturedProfileRel, commonAncestor, pickedPlacement, recordedFrame, sourceWorld, transformIn } from "./frames.js";
+import { capturedProfileRel, commonAncestor, losesPlacements, losesPlacementsText, pickedPlacement, placementChains, recordedFrame, sourceWorld, transformIn } from "./frames.js";
 import { add, dot, normalize, sub, unit } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
@@ -2036,13 +2036,14 @@ export class Replayer {
         const open = operation === "join" ? [target, ...toolBodies].find((b) => this.isSurface(b.body)) : toolBodies.find((b) => this.isSurface(b.body)) ?? (this.isSurface(target.body) ? target : undefined);
         if (open) return stepFailed(base, open === target || operation === "join" || isMeshBody(open.body) ? surfaceRefusal(open, operation) : `"${open.name}" isn't a closed solid (it has open edges), so it can't ${operation}. Thicken it first, or use a closed body as the tool`);
         const keep = p["keep_tools"] === true;
-        // Upstream (eval.rs Combine): consuming a part's first placement would delete every other placement silently.
+        // Upstream (eval.rs Combine): consuming a part's first placement would delete every other placement silently. It
+        // counts the part's own placements alone; one placed once in a part placed twice is lost the same way.
         if (!keep) {
           for (const t of toolBodies) {
             if (t.component === target.component) continue;
             let placed = 0;
             for (const o of ctx.occurrences.values()) if (o.component === t.component) placed++;
-            if (placed > 1) return stepFailed(base, `\`${t.name}\` is placed more than once, and combining it would remove all of its placements: keep the tools`);
+            if (placed > 1 || losesPlacements(ctx.occurrences, t.component, target.component)) return stepFailed(base, losesPlacementsText(step.command, t.name));
           }
         }
         const key = hash([step.stepId, operation, keep, [target, ...toolBodies].map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, target.component, toolBodies)]);
@@ -4449,11 +4450,12 @@ export class Replayer {
 
   /** Upstream's join, cut and intersect of an extruded tool with its targets. A join joins the targets the tool meets into
    *  the first of them (the first target when it meets none: the tool joins as a separate piece, as upstream, which says
-   *  so) and removes the others; a cut cuts each target the tool meets and removes one it cuts away whole; an intersect
-   *  keeps of each target what lies in the tool, and removes a body it does not meet, except a named target, whose empty
-   *  intersection is an error. The tool's faces are named `<body maker>:<extrude step>:<role>` on each body they land on
-   *  (upstream `F<feature>:<role>`, with the body: a cut across two bodies names each pocket's faces apart), so no face
-   *  of the result takes the name of one of the body's own faces. */
+   *  so) and removes the others, refusing one that would go from other placements too (losesPlacements); a cut cuts each
+   *  target the tool meets and removes one it cuts away whole; an intersect keeps of each target what lies in the tool,
+   *  and removes a body it does not meet, except a named target, whose empty intersection is an error. The
+   *  tool's faces are named `<body maker>:<extrude step>:<role>` on each body they land on (upstream `F<feature>:<role>`,
+   *  with the body: a cut across two bodies names each pocket's faces apart), so no face of the result takes the name of
+   *  one of the body's own faces. */
   private applyTool(ctx: Ctx, step: FoldedStep, operation: BooleanOperation, tool: { body: Body; topology: Topology }, targets: readonly ResolvedBody[], named: boolean, emboss?: "emboss" | "deboss" | "engrave", toolFrame: string = readerOf(ctx, step)): Outcome {
     const thicken = step.command === "surface.thicken";
     // The tool is built in component `toolFrame`'s coordinates (the step's own unless the caller says): a target of
@@ -4471,6 +4473,9 @@ export class Replayer {
       const met = targets.filter((t) => this.kernel.meets(t.body, toolIn(t)));
       const first = met[0] ?? targets[0]!;
       const others = met.filter((t) => t !== first);
+      // Upstream refuses this in Combine alone; here every join does (owner, 2026-12-23).
+      const lost = others.find((t) => losesPlacements(ctx.occurrences, t.component, first.component));
+      if (lost) throw new Error(losesPlacementsText(step.command, lost.name));
       const made = this.kernel.boolean("join", this.roled(ctx, first), [toolOn(first), ...others.map((t) => this.roledIn(ctx, t, first.component))]);
       // Upstream note_join_apart (#4434): a join that meets nothing still joins, to the first target as a separate piece.
       const apart = !met.length && made.pieces > 1;
@@ -7768,15 +7773,17 @@ function placementKey(m: Mat34): number[] {
 }
 
 /** What a step's memo key adds for the bodies it works on in other components than `from` (the frame its tool is built
- *  in): each such body's maker with the placement between the two (placementKey); none when every body is in `from`'s
- *  frame, so the key of a step within one component is what it was. */
+ *  in): each such body's maker with the placement between the two (placementKey), and where their components are placed
+ *  more than once (placementChains: placing one again moves nothing, but changes which a join may merge); none when every
+ *  body is in `from`'s frame, so the key of a step within one component is what it was. */
 function crossKeys(ctx: Ctx, from: string, bodies: readonly ResolvedBody[]): unknown[] {
   const out: unknown[] = [];
   for (const b of bodies) {
     const m = relativeFrame(ctx, from, b.component);
     if (m) out.push([b.maker, placementKey(m)]);
   }
-  return out.length ? [["frames", out]] : [];
+  const chains = placementChains(ctx.occurrences, bodies.map((b) => b.component));
+  return [...(out.length ? [["frames", out]] : []), ...(chains ? [["placed", bodies.map((b) => [b.maker, b.component]), [...chains]]] : [])];
 }
 
 /** Whether two placements are the same, as upstream's follow_mirrors judges a mirrored placement unmoved (1e-12). */
