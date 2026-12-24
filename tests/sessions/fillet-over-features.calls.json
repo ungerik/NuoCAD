@@ -1,0 +1,28 @@
+{
+  "description": "solid.fillet where its round runs over a hole or a boss: a 12 mm round over a blind and a through hole, both kept open on it, each hole amended; a round whose hole lies wholly in what it takes away; a boss moved under a round, which then fails while a later step on another edge still builds, and the fillet repaired by a smaller radius; undo and redo.",
+  "calls": [
+    { "intent": "a sketch on the XY plane", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Outline" } } },
+    { "intent": "the outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the block", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Block" } } },
+    { "intent": "a hole 8 mm deep near the front edge", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [20, 8, 20], "diameter": 6, "depth": 8 } } },
+    { "intent": "a large round over the hole", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$3", "role": "side:l1|top" }], "radius": 12 } } },
+    { "intent": "right through", "call": { "op": "amend", "stepId": "$4", "params": { "depth": 20 } } },
+    { "intent": "a shallow one, all of it in what the round takes away", "call": { "op": "amend", "stepId": "$4", "params": { "position": [20, 3, 20], "diameter": 2, "depth": 1 } } },
+    { "intent": "through again", "call": { "op": "undo" } },
+    { "intent": "a second block beside it", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Second outline" } } },
+    { "intent": "its outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [60, 0], "p1": [100, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the second block", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Post block", "operation": "new" } } },
+    { "intent": "a post at the back of it", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Post" } } },
+    { "intent": "the post's circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [80, 21], "radius": 3 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the post", "call": { "op": "solid.extrude", "params": { "distance": 30, "operation": "join", "targets": ["Post block"] } } },
+    { "intent": "a large round, clear of the post", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$12", "role": "side:l1|top" }], "radius": 12 } } },
+    { "intent": "a small one on the edge opposite", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$12", "role": "bottom|side:l3" }], "radius": 2 } } },
+    { "intent": "the post to the front: the large round would run over it and fails, the small one still builds", "call": { "op": "amend", "stepId": "$14", "params": { "center": [80, 8] } } },
+    { "intent": "a radius that clears the post", "call": { "op": "amend", "stepId": "$17", "params": { "radius": 4 } } },
+    { "intent": "too large again", "call": { "op": "undo" } },
+    { "intent": "clear of the post after all", "call": { "op": "redo" } }
+  ]
+}

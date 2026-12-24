@@ -9661,7 +9661,7 @@ function positionalRoles(id: string, path: string, producer: { readonly command:
 /** A role that holds a position number (`face:<k>`: a face whose history the kernel did not report; `edge:<k>`: an edge
  *  between other than two faces), alone or inside another role, with any `#n` after it: the number moves when an earlier
  *  step is amended, so a reference to it is refused. */
-const POSITIONAL_ROLE = /(^|[:|(])(face|edge|vertex):\d+(?=$|[|)#])/;
+const POSITIONAL_ROLE = /(^|[:|(@+])(face|edge|vertex):\d+(?=$|[|)#@+])/;
 
 /** A face, edge or corner named after a position number (POSITIONAL_ROLE). */
 function numberedRole(id: string, path: string, role: string, kind: string, step: string): ErrorBase | null {
