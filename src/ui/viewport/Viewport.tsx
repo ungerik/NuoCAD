@@ -70,7 +70,7 @@ import { useIdlePointer } from "../sketch/readout";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, projector, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
-import { picksEdge, sameSel, useStore, type AppState, type Dialog, type EdgePick, type PathPick, type Sel } from "../store";
+import { onDesignLeft, picksEdge, sameSel, useStore, type AppState, type Dialog, type EdgePick, type PathPick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, originSize, pan, zoomAt, type V3 } from "./camera";
 import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import { Compass } from "./Compass";
@@ -496,6 +496,12 @@ export function Viewport() {
   const [profileHover, setProfileHover] = useState<number | null>(null);
   const [curveHover, setCurveHover] = useState<string | null>(null);
   const [pathHover, setPathHover] = useState<PathPick | null>(null);
+  // A press held while another design opens is over: its release would act on that one.
+  useEffect(() => onDesignLeft(() => {
+    drag.current = null;
+    view.dragging = false;
+    setMenu(null);
+  }), []);
   useStore((s) => s.tool); // re-render when a tool starts or ends: picking and the hover depend on it
   // The busy cursor shows only for an edit slower than 250 ms: a quick one would make it flicker on every click.
   const editing = useStore((s) => s.busy);

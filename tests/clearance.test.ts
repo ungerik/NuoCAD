@@ -261,6 +261,20 @@ describe("inspect.gap", () => {
     expectClose(kept.side().gap_mm!, 3);
   });
 
+  // The two walls a slot leaves of a disc's rim are apart by less than the kernel's usual margins, and a moved body is
+  // compared with a moved copy: the comparison of the one wall with the other failed, and with it the whole measurement.
+  it("measures from what a thin slot leaves of a rim, also once the body has moved", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+    const step = run("solid.cylinder", { radius: 10, height: 0.005, name: "Disc" }).feature;
+    run("solid.box", { length: 1, width: 1, height: 1, corner: [11, -0.5, -0.5], name: "Probe" });
+    run("solid.box", { length: 22, width: 22, height: 0.002, corner: [-11, -11, 0.0015], operation: "cut", targets: ["Disc"] });
+    const rim = () => gap(ops, { a: "Disc", b: "Probe", a_faces: [{ step, role: "side" }] }).gap_mm!;
+    expectClose(rim(), 1);
+    run("solid.move", { bodies: ["Disc"], translate: [0, 0, 1] });
+    expectClose(rim(), Math.hypot(1, 0.5));
+  });
+
   // A groove in a puck's top leaves a ring and a disc level with it: one centre, one normal, two faces. A ring read as its
   // disc let a requirement of 2 mm pass where the gap is 1.
   /** The names of the flat faces of `body` that face up at the height `z`. */

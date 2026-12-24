@@ -57,6 +57,7 @@ import {
   MAX_TAPER_DEG,
   MIN_LENGTH_MM,
   MIN_SOLID_MM,
+  clearsAxis,
   OPEN_BODY,
   type Body,
   type BooleanOperation,
@@ -617,6 +618,14 @@ function plausibleBoolean(kind: "fuse" | "cut" | "common", args: readonly Shape3
   return v >= least - off && v <= most + off;
 }
 
+/** Whether a ring or a ball that a join closed again (one face, without an edge) lies outside `tools` somewhere: a cut with
+ *  them leaves something of it. OCCT answers such a cut with nothing now and then. */
+function standsOut(x: Shape3D, tools: readonly Shape3D[]): boolean {
+  // No edge bounds the face, so all of its surface is the solid's.
+  const points = readAndFree(x.faces, (faces) => faces.flatMap((f) => (readAndFree(f.edges, (edges) => edges.length) ? [] : [0.1, 0.35, 0.6, 0.85].map((u) => tuple(f.pointOnSurface(u, 0.3))))));
+  return points.some((p) => tools.every((t) => pointDistance(t.wrapped as unknown as Occ, p) > ON_WALL_MM));
+}
+
 /** The triangles compared (lostMaterial) lie off the bodies by at most CHECK_DEFLECTION of the smallest body's size, and
  *  are as fine as CHECK_TRIANGLES of them allow, down to CHECK_FINEST_MM, where the kernel's own edges are no truer. A body
  *  thinner than that shows (CHECK_ROUGHEST by its volume by area, a quarter of a square bar's width whatever its length)
@@ -1107,6 +1116,7 @@ export class ReplicadKernel implements GeometryKernel {
       // The result is returned only as a body: an empty or invalid one is freed here.
       if (pieces === 0) {
         free(made.shape);
+        if (operation === "cut" && standsOut(t.shape, rest.map((x) => x.shape))) throw new KernelFailure("boolean", "the kernel lost the body: what the cut takes away does not cover it", summary);
         return { body: null, topology: { faces: [], edges: [], vertices: [] }, pieces: 0 };
       }
       const check = new (getOC() as unknown as OcBoolean).BRepCheck_Analyzer(made.shape.wrapped, true);
@@ -2734,7 +2744,7 @@ export class ReplicadKernel implements GeometryKernel {
     const summary = `${solid.kind} ${sizes.join(" × ")}`;
     if (![...sizes, ...frame.origin].every((x) => Number.isFinite(x) && Math.abs(x) <= MODELLING_RANGE_MM)) throw new KernelFailure(solid.kind, `the sizes and the place must be finite and within ±${MODELLING_RANGE_MM} mm`, summary);
     if (!sizes.every((x) => x >= MIN_SOLID_MM)) throw new KernelFailure(solid.kind, `each size must be at least ${MIN_SOLID_MM} mm`, summary);
-    if (solid.kind === "torus" && !(solid.major - solid.minor >= MIN_SOLID_MM)) throw new KernelFailure("torus", "major must be more than minor: a tube that reaches the axis crosses itself", summary);
+    if (solid.kind === "torus" && !clearsAxis(solid.major, solid.minor)) throw new KernelFailure("torus", "major must be more than minor: a tube that reaches the axis crosses itself", summary);
     const o = getOC() as unknown as OcPrimitives;
     const temps: { delete(): void }[] = [];
     const keep = <T extends { delete(): void }>(x: T): T => (temps.push(x), x);
@@ -4551,17 +4561,17 @@ function free(...xs: unknown[]): void {
 /** A point verified to lie on face `f`, off its boundary, or null when every fixed UV sample misses (e.g. a narrow planar
  *  annulus). A sample on an edge (the middle of an L-shaped face's range is its inside corner) would name the faces
  *  that meet there too, and is passed over. */
-function strictInsidePoint(f: ReplicadFace): Vec3 | null {
+function strictInsidePoint(f: ReplicadFace, off?: number): Vec3 | null {
   const samples: [number, number][] = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25], [0.1, 0.1], [0.9, 0.9], [0.1, 0.9], [0.9, 0.1], [0.5, 0.05], [0.05, 0.5], [0.5, 0.95], [0.95, 0.5]];
   return firstInside(f, function* () {
     for (const [u, v] of samples) yield tuple(f.pointOnSurface(u, v));
-  });
+  }, off);
 }
 
-/** The first of `points` that lies on face `f`, off its boundary. */
-function firstInside(f: ReplicadFace, points: (margin: () => number) => Iterable<Vec3>): Vec3 | null {
+/** The first of `points` that lies on face `f`, off its boundary: by a share of its size, or by `off`. */
+function firstInside(f: ReplicadFace, points: (margin: () => number) => Iterable<Vec3>, off?: number): Vec3 | null {
   const edges: Occ[] = [];
-  let margin: number | null = null;
+  let margin: number | null = off ?? null;
   const marginOf = () => {
     if (margin === null) {
       const box = f.boundingBox;
@@ -4587,7 +4597,7 @@ function firstInside(f: ReplicadFace, points: (margin: () => number) => Iterable
 
 /** A point on a face too thin for strictInsidePoint (a cup's rim, a strip along a thread): its centre where that is on it,
  *  else a step in from the middle of one of its edges, halved until it lands on the face. Null when none does. */
-function thinInsidePoint(f: ReplicadFace): Vec3 | null {
+function thinInsidePoint(f: ReplicadFace, off?: number): Vec3 | null {
   const flat = f.geomType === "PLANE";
   const adaptor = new (getOC() as unknown as OcSurface).BRepAdaptor_Surface(f.wrapped, false);
   // A step along a curved face leaves it: its foot on the surface counts.
@@ -4603,7 +4613,7 @@ function thinInsidePoint(f: ReplicadFace): Vec3 | null {
       const inward = unit(cross(tuple(f.normalAt([...at] as never)), along));
       for (let step = length / 2; step > margin(); step /= 2) yield onto(add(at, inward, step)), yield onto(add(at, inward, -step));
     }
-  }));
+  }, off));
 }
 
 /** A 2D point in the revolved section plane for a face whose fixed UV samples missed (such as a narrow planar annulus
@@ -4868,6 +4878,10 @@ function faceBoolean<R>(kind: "cut" | "common", f: ReplicadFace, g: ReplicadFace
   });
 }
 
+/** How near a curved face a point counts as on it, and how far inside another a point must be to tell the two apart: a
+ *  wall a few thousandths of a millimetre wide has no point as far inside as firstInside asks for otherwise. */
+const ON_FACE_MM = 2e-7, INSIDE_FACE_MM = 1e-6;
+
 /** What `read` makes of the parts of `f` that lie on `g` (one or more), null when none do or it makes nothing of them. */
 function onBoth<R>(f: ReplicadFace, g: ReplicadFace, summary: string, read: (parts: ReplicadFace[]) => R | null): R | null {
   const common = faceBoolean("common", f, g, (faces) => (faces.length ? read(faces) : null));
@@ -4875,6 +4889,9 @@ function onBoth<R>(f: ReplicadFace, g: ReplicadFace, summary: string, read: (par
   // one another. It still cuts the one along the other's edges, so a part of the cut lies on the other face with all
   // its edges, or off it: an edge clearly off it tells, else a point inside the part.
   if (common !== null || f.geomType === "PLANE" || g.geomType === "PLANE") return common;
+  // Two walls apart on one surface, however little.
+  const apart = shapeDistance(f.wrapped as unknown as Occ, g.wrapped as unknown as Occ);
+  if (apart > ON_FACE_MM && apart < Infinity) return null;
   const offBy = (at: Vec3) => pointDistance(g.wrapped as unknown as Occ, at);
   return faceBoolean("cut", f, g, (faces) => {
     let unsure = false;
@@ -4882,10 +4899,10 @@ function onBoth<R>(f: ReplicadFace, g: ReplicadFace, summary: string, read: (par
       // An edge can run beside its surface by the kernel's tolerance for it, never by this much.
       const edgesOff = readAndFree(x.edges, (edges) => edges.map((e) => offBy(tuple(e.pointAt(0.5)))));
       if (edgesOff.some((d) => d > 0.01 && d < Infinity)) return false;
-      const at = strictInsidePoint(x) ?? thinInsidePoint(x);
+      const at = strictInsidePoint(x) ?? thinInsidePoint(x) ?? strictInsidePoint(x, INSIDE_FACE_MM) ?? thinInsidePoint(x, INSIDE_FACE_MM);
       const off = at ? offBy(at) : Infinity;
       unsure ||= off === Infinity;
-      return off <= 2e-7;
+      return off <= ON_FACE_MM;
     });
     const found = on.length ? read(on) : null;
     if (found === null && unsure) throw new KernelFailure("facesShare", "the kernel finds no point inside a part of the face, or not where it lies", summary);
@@ -4893,8 +4910,9 @@ function onBoth<R>(f: ReplicadFace, g: ReplicadFace, summary: string, read: (par
   });
 }
 
-/** The points of a curved face pointOnAll tries at most: enough for a dozen cuts along the surface's own directions. */
-const MAX_FACE_POINTS = 600;
+/** The points of a curved face pointOnAll tries at most, and the spans of either direction it takes, the widest first:
+ *  enough for a dozen cuts along the surface's own directions. */
+const MAX_FACE_POINTS = 600, MAX_FACE_SPANS = 60;
 
 /** A point inside curved face `f` that lies on a face of each of `on`, or null when none of the points tried does. They lie
  *  between the corners of all these faces in the surface's own parameters, so a part bounded along those is not missed. */
@@ -4914,17 +4932,18 @@ function pointOnAll(f: ReplicadFace, on: readonly (readonly ReplicadFace[])[]): 
   }
   const spans = (xs: number[]) => {
     xs.sort((a, b) => a - b);
-    return xs.slice(1).map((x, i) => ({ at: xs[i]!, by: x - xs[i]! })).filter((x) => x.by > 1e-6);
+    return xs.slice(1).map((x, i) => ({ at: xs[i]!, by: x - xs[i]! })).filter((x) => x.by > 1e-6).sort((a, b) => b.by - a.by).slice(0, MAX_FACE_SPANS);
   };
-  const cells = spans(us).flatMap((u) => spans(vs).map((v) => ({ u, v }))).sort((a, b) => b.u.by * b.v.by - a.u.by * a.v.by).slice(0, MAX_FACE_POINTS);
+  const across = spans(us), along = spans(vs);
+  const cells = across.flatMap((u) => along.map((v) => ({ u, v }))).sort((a, b) => b.u.by * b.v.by - a.u.by * a.v.by).slice(0, MAX_FACE_POINTS);
   const adaptor = new (getOC() as unknown as OcSurface).BRepAdaptor_Surface(f.wrapped, false);
   return readAndFree([adaptor], () => firstInside(f, function* () {
     for (const { u, v } of cells) {
       // Off the middle, where a slanted edge likes to pass.
       const p = surfacePoint(adaptor, u.at + 0.44 * u.by, v.at + 0.56 * v.by);
-      if (on.every((faces) => faces.some((g) => pointDistance(g.wrapped as unknown as Occ, p) <= 2e-7))) yield p;
+      if (on.every((faces) => faces.some((g) => pointDistance(g.wrapped as unknown as Occ, p) <= ON_FACE_MM))) yield p;
     }
-  }));
+  }, INSIDE_FACE_MM));
 }
 
 /** What `read` answers of face `f` and those of `on`. For a curved face it answers nothing of (null, or a failure), the
@@ -4936,7 +4955,7 @@ function orByPoint<R>(f: ReplicadFace, on: readonly (readonly ReplicadFace[])[],
     if (found !== null || f.geomType === "PLANE") return found;
   } catch (e) {
     latchTrap(e);
-    if (f.geomType === "PLANE" || !(e instanceof KernelFailure)) throw e;
+    if (trapped || f.geomType === "PLANE") throw e;
     failed = e;
   }
   const p = pointOnAll(f, on);
@@ -6707,7 +6726,7 @@ type OccMember =
   | "BRepOffset_Mode" | "BRepOffset_Skin" | "GeomAbs_JoinType" | "GeomAbs_Intersection" | "GeomAbs_SurfaceType"
   | "GeomAbs_Cylinder" | "GeomAbs_Plane" | "TopAbs_ShapeEnum" | "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SOLID" | "TopAbs_SHAPE"
   | "TopAbs_COMPOUND" | "TopAbs_COMPSOLID" | "FS" | "STEPControl_Reader" | "IFSelect_ReturnStatus" | "IFSelect_RetDone" | "ReadFile" | "TransferRoots"
-  | "OneShape" | "StepModel" | "NbEntities" | "Value" | "TypeName" | "TransferEntity" | "NbShapes" | "IdentLabel" | "IsPartner" | "IsNull"
+  | "OneShape" | "StepModel" | "NbEntities" | "Value" | "TypeName" | "NbSolution" | "TransferEntity" | "NbShapes" | "IdentLabel" | "IsPartner" | "IsNull"
   | "TopLoc_Location" | "Located" | "Oriented" | "TopAbs_Orientation" | "TopAbs_FORWARD" | "SolidFromShell" | "TopoDS_Builder" | "TopoDS_Compound"
   | "MakeCompound" | "TDocStd_Document" | "TCollection_ExtendedString" | "XCAFDoc_ShapeTool" | "XCAFDoc_DocumentTool" | "ShapeTool" | "Main"
   | "SetAutoNaming" | "AddShape" | "AddSubShape" | "TDataStd_Name" | "Set" | "Interface_Static" | "SetIVal" | "SetCVal" | "XSControl_WorkSession"
@@ -8620,7 +8639,8 @@ function pointDistance(shape: Occ, p: Vec3): number {
 function shapeDistance(a: Occ, b: Occ): number {
   const d = new (occ().BRepExtrema_DistShapeShape)(a, b);
   try {
-    return d.IsDone() ? Number(d.Value()) : Infinity;
+    // Of two walls round one axis it can find no nearest points, and its value throws then.
+    return d.IsDone() && Number(d.NbSolution()) > 0 ? Number(d.Value()) : Infinity;
   } finally {
     d.delete();
   }

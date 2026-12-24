@@ -21,7 +21,7 @@ import { ROOT_COMPONENT } from "../../log/document";
 import { referenceBrowserPick } from "../sketch/reference";
 import { axisBrowserPick } from "../sketch/tools";
 import { Icon } from "../icons/Icon";
-import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
+import { onDesignLeft, useStore, type EdgePick, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
 import { lookAtOpenedSketch } from "../viewTurns";
 import { featureFolder, sketchNames } from "./features";
@@ -164,6 +164,12 @@ export function Browser() {
   // Linked STEP imports (step A3a): each one's badge, kept current while the tree is shown (links.ts watchLinks).
   const links = useLinks((l) => l.links);
   useEffect(() => watchLinks(), []);
+  useEffect(() => onDesignLeft(() => {
+    setMenu(null);
+    setRenamingComp(null);
+    useCanvasRename.setState({ id: null });
+    usePlaneRename.setState({ id: null });
+  }), []);
   const linkOf = new Map(links.filter((l) => l.component !== ROOT_COMPONENT).map((l) => [l.component, l]));
   const fold = (k: string, def = false) => setOpen((o) => ({ ...o, [k]: !(o[k] ?? def) }));
   const isOpen = (k: string, def = false) => open[k] ?? def;

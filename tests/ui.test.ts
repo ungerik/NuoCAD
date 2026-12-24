@@ -917,6 +917,43 @@ describe("another client of the runtime", () => {
     expect((await useStore.getState().mutate({ op: "execute", id: "solid.sphere", params: { radius: 2, operation: "cut", targets: ["A"] } }, "a cut in the second")).ok).toBe(true);
   });
 
+  // The same design at an earlier revision has the same points: the release moved the one of the design just opened.
+  it("drops a drag, a tool's step and an image on its way when another client opens another design", async () => {
+    const { dragMove, dragPress, dragRelease } = await import("../src/ui/sketch/drag.js");
+    const { rt, agent } = await shared();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "a square");
+    const earlier = serializeLog(rt.ops.entries(), new Date(0).toISOString());
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [40, 0], radius: 3 } }, "a circle");
+    const corner = activeSketch()!.points.find((p) => p.pos[0] === 20 && p.pos[1] === 10)!;
+    const at = screenOf(corner.id);
+    const open = async () => {
+      const designs = useStore.getState().designs;
+      expect(rt.handle({ kind: "open", log: earlier }, agent).kind).toBe("opened");
+      await vi.waitFor(() => expect(useStore.getState().designs).toBeGreaterThan(designs));
+      await useStore.getState().settled();
+    };
+    expect(dragPress(at.x, at.y)).toBe(true);
+    dragMove(at.x + 40, at.y + 25);
+    await open();
+    await dragRelease();
+    await useStore.getState().settled();
+    expect(rt.ops.getState().revision).toBe(useStore.getState().snapshot!.state.revision);
+    expect(activeSketch()!.points.find((p) => p.id === corner.id)!.pos).toEqual([20, 10]);
+    expect(rt.ops.foldedSteps().map((s) => s.command)).not.toContain("sketch.drag");
+    // A line begun in the one design does not go on in the other.
+    startTool("sketch.line");
+    await place({ pos: [5, 5] });
+    expect(useTool.getState().pts).toHaveLength(1);
+    // Asked for in the old design, and still in the queue as the other one comes.
+    rt.handle({ kind: "open", log: earlier }, agent);
+    const before = useStore.getState().mutate({ op: "undo" }, "undo");
+    const image = useStore.getState().addAsset(new Uint8Array([1]));
+    expect((await before).ok).toBe(false);
+    expect(await image).toMatchObject({ ok: false, error: { code: "Conflict", what: "another design was opened meanwhile" } });
+    expect([useStore.getState().tool, useTool.getState().pts]).toEqual([null, []]);
+  });
+
   // The app kept the file of the design it showed before: Save wrote the agent's design over it.
   it("does not save another client's design over the file of the one before, nor this sitting's session into it", async () => {
     const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");

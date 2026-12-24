@@ -10,7 +10,7 @@ import { endTool } from "./sketch/tools";
 import { startReplay, stopReplay } from "./replay";
 import { dropVoice, settleVoice, voiceBusy } from "./voice";
 import { logIdOf, recorder } from "./track";
-import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
+import { onDesignLeft, REPLAYING, UNTITLED, unsaved, useStore } from "./store";
 import { addEvidence, EVIDENCE_INDEX, type EvidenceFile } from "../project/evidence";
 import { errorText } from "../util/error";
 import { isUnmet, type RequirementRow } from "../ops/requirements";
@@ -18,6 +18,7 @@ import { grantFolder, inTurn, prepareAlsoSave, type AlsoSaid, type FolderIO } fr
 import { alsoExportOf } from "../ops/metadata";
 import { markSavedHandles, noticeLinksOnOpen, pruneLinkHandles } from "./links";
 import { askInPage } from "./ask";
+import { reloadOnHotUpdate } from "./hot";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
 export interface PickedFile {
@@ -75,9 +76,7 @@ export function confirmUnmet(what: string, unmet: readonly RequirementRow[]): bo
 const openNow = (): number => useStore.getState().designs;
 
 // A voice note under way belongs to the design that closed, whoever opened the other one.
-useStore.subscribe((s, prev) => {
-  if (s.designs !== prev.designs) dropVoice();
-});
+onDesignLeft(dropVoice);
 
 /** Sets the browser IO (tests pass a stand-in). */
 export function setFileIO(x: FileIO | null): void {
@@ -530,3 +529,6 @@ function inWorker<T>(message: unknown, answer: (data: unknown) => T, onPage: () 
     }
   });
 }
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

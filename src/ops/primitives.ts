@@ -8,7 +8,7 @@
 
 import { add, cross, dot, len3, scale, sub } from "../geom/vec3.js";
 import type { Frame, PrimitiveSolid, Vec3 } from "../kernel/types.js";
-import { MIN_SOLID_MM } from "../kernel/types.js";
+import { clearsAxis, MIN_SOLID_MM } from "../kernel/types.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { coilAxis, startOf } from "./coil.js";
 
@@ -142,7 +142,7 @@ export function primitiveParamsError(command: PrimitiveCommand, p: Readonly<Reco
       return (
         size("major", "the radius of the circle the tube's middle runs on") ??
         size("minor", "the tube's radius") ??
-        ((p["major"] as number) - (p["minor"] as number) >= MIN_SOLID_MM ? null : ["/minor", `less than major (${p["major"] as number} mm): a tube that reaches the axis crosses itself`, p["minor"]])
+        (clearsAxis(p["major"] as number, p["minor"] as number) ? null : ["/minor", `less than major (${p["major"] as number} mm) by at least ${MIN_SOLID_MM} mm: a tube that reaches the axis crosses itself`, p["minor"]])
       );
   }
 }

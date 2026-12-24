@@ -17,7 +17,7 @@ import { MAX_PATH_POINTS, sharedEndAt, trimAlong, trimPathRun, type TrimPathRun 
 import { label } from "../commands";
 import { unported } from "../unported";
 import { prefs, snapSuppressed, type Prefs } from "../prefs";
-import { useStore, type Sel } from "../store";
+import { onDesignLeft, useStore, type Sel } from "../store";
 import { camera, gridStep, halfHeight } from "../viewport/camera";
 import { toWorld } from "../viewport/scene";
 import { onPlane, pixelSize, project } from "../viewport/view";
@@ -29,6 +29,7 @@ import { alignmentPoints } from "./midpoints";
 import { profileCurves } from "./chains";
 import { inferenceConstraint, type Inference } from "./inference";
 import { drawingLineType } from "./lineType";
+import { reloadOnHotUpdate } from "../hot";
 import { layoutDimensions } from "./annotate";
 import { applyDimensionEdit, switchDimensionEdit, useDimEdit } from "./SketchOverlay";
 import { circlesAxis, edgeDimension, farEdgeFromPoint, pickedFarSideAlong } from "../../sketch/edgeDimension";
@@ -338,6 +339,8 @@ export function endTool(): void {
   useStore.getState().setTool(null);
   useTool.setState(initial);
 }
+
+onDesignLeft(endTool);
 
 /** Drops what the tool has pending and keeps the tool: undo, redo and other commands may remove what a chained line
  *  starts from or a pick names. */
@@ -1619,3 +1622,6 @@ export async function enterBoxes(): Promise<void> {
   const e = shownPoint(cmd, st);
   if (e) await place({ pos: e });
 }
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

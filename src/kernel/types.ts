@@ -13,6 +13,10 @@ export const MIN_LENGTH_MM = 1e-6;
  *  a solid must lie well further apart than that to be told from one another. */
 export const MIN_SOLID_MM = 1e-5;
 
+/** Whether a torus's tube stays off its axis, by MIN_SOLID_MM at the least (1 and 0.99999 do, though their difference comes
+ *  out a little short of it). */
+export const clearsAxis = (major: number, minor: number): boolean => major - minor >= MIN_SOLID_MM - 1e-10;
+
 /** A profile boundary piece in sketch coordinates; `curveId` names the sketch curve it came from. */
 export type ProfileSegment =
   | { readonly kind: "line"; readonly from: Vec2; readonly to: Vec2; readonly curveId: string }

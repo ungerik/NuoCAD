@@ -13,7 +13,7 @@ import { create } from "zustand";
 import type { OpCall } from "../../runtime/protocol";
 import { ORIGIN } from "../../sketch/model";
 import { snapSuppressed } from "../prefs";
-import { sameSel, useStore } from "../store";
+import { onDesignLeft, sameSel, useStore } from "../store";
 import { camera } from "../viewport/camera";
 import { pixelSize } from "../viewport/view";
 import { findDragSnap, movingPoints, pointLocked, releaseConstraint, type DragSnap } from "./dragSnap";
@@ -51,6 +51,8 @@ let grab: Grab | null = null;
 useStore.subscribe((s, was) => {
   if (grab && ((s.tool && !was.tool) || (s.dialog && !was.dialog))) dragCancel();
 });
+
+onDesignLeft(() => void dragCancel());
 
 /** A press with no tool out on a point or curve of the open sketch grabs it; a press on a dimension or constraint glyph,
  *  on the fixed origin or on nothing does not. Returns whether it grabbed. */

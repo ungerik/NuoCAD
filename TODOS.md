@@ -886,6 +886,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     to 6: 1,570.8 mm³ are left instead of 785.4, as if the last cut put the half back. `BRepAlgoAPI_Cut` itself answers
     so, before the faces are merged. `plausibleBoolean` (`src/kernel/replicad.ts`) catches a volume no such step can
     leave, but runs for helical bodies only; for all it needs its cost measured.
+    A ring cut open and joined whole again is worse: every cut of it after that is refused, or changes nothing though it
+    covers the ring (one that left nothing of it without covering it is refused since 2026-12-24, `standsOut`).
+    `SimplifyResult` makes its faces one face without an edge, which no later boolean cuts. A `solid.revolve` ring does
+    the same. Leaving such faces apart would mend it, and gives them names of their own (`side#2`).
   - **Names numbered by position can swap when a body moves or changes size:** two faces, edges or corners of one name
     straight above one another or round one centre (a ball slotted through its middle, the poles of a revolved ball, the two
     halves of a cylinder's wall cut across, extruded or basic, the ring and the disc beside a round groove) are numbered by

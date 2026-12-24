@@ -465,6 +465,14 @@ export interface DocFile {
   readonly changed?: boolean;
 }
 
+/** Runs `left` whenever another design takes the place of the open one (AppState.designs): what is under way on the one
+ *  that is left (a drag, a menu, a name being typed) would go on in the other, whose steps can have the same ids. */
+export function onDesignLeft(left: () => void): () => void {
+  return useStore.subscribe((s, prev) => {
+    if (s.designs !== prev.designs) left();
+  });
+}
+
 export const UNTITLED: DocFile = { name: "Untitled", savedRevision: 0, project: null, handle: null };
 
 /** The open design's revision. During a replay the snapshot is the prefix shown, so it is the one the replay began on
@@ -678,6 +686,8 @@ const replayShows = overtaking();
 let showing = false;
 /** Overtaken when a growth preview is cleared (a pause, a seek, the end): a growth answered later is dropped. */
 const replayGrowths = overtaking();
+
+const ANOTHER_DESIGN: ErrorBase = { code: "Conflict", what: "another design was opened meanwhile", recovery: "look at the design that is open now, then retry", sideEffects: "none", context: {} };
 
 function internalError(what: string): ErrorBase {
   return { code: "Internal", what, recovery: "reload the page", sideEffects: "none", context: {} };
@@ -1131,7 +1141,10 @@ export const useStore = create<AppState>()((set, get) => {
     addAsset(bytes) {
       const c = client;
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
+      const design = get().designs;
       return enqueue(async () => {
+        // The file was picked for the design that was open then.
+        if (get().designs !== design) return { ok: false as const, error: ANOTHER_DESIGN };
         const r = await c.request({ kind: "asset.add", bytes });
         if (r.kind === "asset.added") return r.ok ? { ok: true as const, value: r.asset } : { ok: false as const, error: r.error };
         return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
@@ -1182,7 +1195,7 @@ export const useStore = create<AppState>()((set, get) => {
           // Another client opened another design, and its snapshot is still on the way: the log is not of the design shown.
           const fresh = await c.request({ kind: "snapshot" });
           if (fresh.kind === "snapshot") adopt(fresh.snapshot);
-          return { ok: false as const, error: { code: "Conflict" as const, what: "another design was opened meanwhile", recovery: "look at the design that is open now, then retry", sideEffects: "none" as const, context: {} } };
+          return { ok: false as const, error: ANOTHER_DESIGN };
         }
         if (r.kind === "log") return { ok: true as const, log: r.log, revision: r.revision, assets: r.assets ?? {} };
         return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
