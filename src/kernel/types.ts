@@ -62,6 +62,9 @@ export interface Body {
 export interface FaceInfo {
   readonly index: number;
   readonly role: string;
+  /** The name the face had before this step numbered it among others of that name: a freed number is given again, so
+   *  `side#2` need not be the `side#2` of the step before. Absent where the step gave it no number. */
+  readonly of?: string;
   readonly center: Vec3;
   readonly normal: Vec3;
 }

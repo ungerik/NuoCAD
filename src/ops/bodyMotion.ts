@@ -60,6 +60,12 @@ export function movedTopology(t: Topology, m: Mat34): Topology {
   };
 }
 
+/** A topology as a step hands it on that takes a body over whole (a move, a copy): what an earlier step numbered it from
+ *  (FaceInfo.of) is not this step's. */
+export function handedOn(t: Topology): Topology {
+  return { ...t, faces: t.faces.map(({ of: _, ...f }) => f) };
+}
+
 /** A role's parts between `|` outside parentheses: the faces an edge or corner lies between (a round's own name holds the
  *  edge it replaced in parentheses, `s3:blend(side:l1|top)`). */
 export function roleParts(role: string): string[] {
@@ -93,7 +99,7 @@ function renamedTopology(t: Topology, name: (part: string) => string): Topology 
  *  of the copy with its source never finds two faces of one name. `all`: every name is (a mirror image joined to its own
  *  body). `qualified`: whether a name holds its step (replay.ts). */
 export function copiedNames(t: Topology, step: string, qualified: (role: string) => boolean, all = false): Topology {
-  return renamedTopology(t, (r) => (all || qualified(r) ? `${step}:${r}` : r));
+  return renamedTopology(handedOn(t), (r) => (all || qualified(r) ? `${step}:${r}` : r));
 }
 
 /** A cosmetic thread carried with its bore by `m`; a reflection turns its hand (upstream copied_thread). */

@@ -1,0 +1,104 @@
+{
+  "description": "A requirement on one of two faces of one name of a post that leans: a cylinder leant by 0.06 degrees and cut across at half its height, a cube 1 mm beside the upper wall, and a clearance of 3 mm on that wall. Leant the other way the lower wall comes first by its place in X, so the two trade names: the requirement stays on the upper one and still fails.",
+  "calls": [
+    {
+      "intent": "a post that leans a little",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "radius": 5,
+          "height": 20,
+          "axis": [
+            0.001,
+            0,
+            1
+          ],
+          "name": "Post"
+        }
+      }
+    },
+    {
+      "intent": "cut across",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            -6,
+            -6,
+            9
+          ],
+          "length": 12,
+          "width": 12,
+          "height": 2,
+          "operation": "cut",
+          "targets": [
+            "Post"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a cube beside the wall",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            6,
+            -0.5,
+            18
+          ],
+          "length": 1,
+          "width": 1,
+          "height": 1,
+          "name": "Cube"
+        }
+      }
+    },
+    {
+      "intent": "the wall clears the cube",
+      "call": {
+        "op": "execute",
+        "id": "requirement.clearance",
+        "params": {
+          "prose": "the cube slides past the post",
+          "a": "Post",
+          "b": "Cube",
+          "a_faces": [
+            {
+              "step": "$1",
+              "role": "01KDVDNAZ89HZNGVX2Z66Z1C02:side#2"
+            }
+          ],
+          "min_mm": 3
+        }
+      }
+    },
+    {
+      "intent": "leant the other way",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "axis": [
+            -0.001,
+            0,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the wall picked is still 1 mm away",
+      "read": "requirement.list",
+      "params": {},
+      "expect": {
+        "counts": {
+          "fail": 1
+        }
+      }
+    }
+  ]
+}

@@ -2887,7 +2887,7 @@ export class PilotCadOps implements CadOps {
       const was = recordedPicked(step), makersNow = Object.values(makers.value ?? {});
       const traded = (ref: EntityRef) => {
         const p = was.get(refKey(ref));
-        return p !== undefined && !makersNow.some((m) => { const now = this.replayer.pickedFace(this.state, m, { step: p.step, role: p.role }); return now !== null && canonical(now) === canonical(p.among); });
+        return p !== undefined && !makersNow.some((m) => this.replayer.pickedRole(this.state, m, { step: p.step, role: p.role }, p.among) === p.role);
       };
       const again = (["a_faces", "b_faces", "along"] as const).filter((k) => sent[k] != null && canonical(sent[k]) === canonical(step.params[k] ?? null) && entityRefsIn(sent[k]).some(traded));
       if (again.length) loosened = [...(loosened ? [loosened] : []), ...again.map((k) => `${k} re-picked: its name is another face's now`)].join(", ");

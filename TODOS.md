@@ -885,8 +885,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     of radius 10 and height 6, then x > 0 and y < 0 from 2 to 6: the whole body is gone. `BRepAlgoAPI_Cut` itself answers
     so, before the faces are merged, with any fuzzy value and option. Such a step is refused (`wrongPlainBoolean`,
     `src/kernel/replicad.ts`), where a right solid would be better: the same tool in two halves mostly gives it. Pairs of
-    random boxes, cylinders, balls and rings give a wrong or no solid 3 times in 100, now and then only because an earlier
-    failed step left the bodies' tolerances larger. Not checked are bodies with a free-form face, whose volume takes OCCT
+    random boxes, cylinders, balls and rings give a wrong or no solid 2 to 3 times in 100. Not checked are bodies with a free-form face, whose volume takes OCCT
     seconds, and an overlap under a ten-thousandth of the bodies, about as far as OCCT's volumes can be off.
     A ball cut open and joined whole again is refused about 1 in 20 of the cuts a new ball takes ("not a valid solid");
     a ring is made anew then (`withSeams`), which could be done for a ball too.
@@ -895,9 +894,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     halves of a cylinder's wall cut across, extruded or basic, the ring and the disc beside a round groove) are numbered by
     X, then Y, then Z, and X and Y differ by rounding alone.
     A step that refers to one of them (an extrude up to a pole, a modelled thread on the upper half) then goes to the
-    other: a cylinder of 20 mm made 23 mm high has its thread at the other end. A requirement does not: it records where
-    the one picked lay among them at the step that numbered them (`PickedFace`, `src/ops/sources.ts`), which the steps' references could do too. A whole
-    `solid.sphere` is right. A tolerant order would swap the names in designs saved before, so it needs a version in the
+    other: a cylinder of 20 mm made 23 mm high has its thread at the other end. A requirement does not: it records how
+    the one picked lay among them at the step that numbered them (`PickedFace`, `src/ops/sources.ts`), which the steps'
+    references could do too. A whole `solid.sphere` is right. A tolerant order would swap the names in designs saved before, so it needs a version in the
     file or a migration (`numberDuplicateRoles`, `src/kernel/replicad.ts`).
   - **A cut on a mirrored component's body can be lost:** the mirrored body waits for every step of the component it
     mirrors, so a step added there later puts it after the cut in the replay. A cut that names it fails; one that cuts

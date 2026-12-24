@@ -59,13 +59,15 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   centre, and a requirement that named the ring measured from the disc; one that named a face a slot had cut in two measured
   from one piece. Either could pass where the gap was too small. It is now measured from all that is left of the face named.
 - **Fixed, a requirement could pass on another face than the one picked:** two faces of one name straight above one another
-  (a cylinder's wall that a cut has split) can trade names when a size changes, and a clearance asked of the upper one was
-  then measured from the lower. A requirement now records which of them was picked and stays on it, also when the body is
+  (a cylinder's wall that a cut has split) can trade names when a size or a lean changes, and a clearance asked of the
+  upper one was then measured from the lower. A requirement now records which of them was picked and stays on it, also when the body is
   turned, copied or mirrored and when a linked STEP file in the design is updated. Where that can't be told it is a
   conflict that asks for the face again. A requirement on such a face saved by 0.4.0 or before is one too.
 - **Fixed, a cut or a join could leave a wrong solid without a word:** once in about 1,600 cuts and joins of a
   cylinder by halves and quarters the kernel put material back, left the body whole or took all of it. Such a result is now
   refused with the reason and a way round it. A design saved with one shows the step as failed.
+- **Fixed, a join could change a ring that it only read:** now and then the kernel altered the ring itself, and a later cut
+  of it, after an undo or a refused join, answered a wrong solid that a new ring did not.
 - **Fixed, an update of a linked STEP file** failed when the file had a cone or a torus in it, as a chamfered or rounded rim
   has.
 - **Fixed, a damaged file** whose cut records more or fewer bodies than it names, or no list of them, opened and cut

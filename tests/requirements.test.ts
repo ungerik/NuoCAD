@@ -605,6 +605,53 @@ describe("a requirement on one of several faces of one name", () => {
     expect(traded, "no height swapped the names: the test shows nothing").toBeGreaterThan(0);
   });
 
+  // Leant the other way the upper wall comes before the lower one by X, so the names trade, and so would their places in order.
+  it("stays on the face picked when the post leans the other way, and among several cuts", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const c = must(ops.execute("solid.cylinder", { radius: 5, height: 20, axis: [0.001, 0, 1], name: "C" }, meta(ops, "a post"))) as OpResult;
+    for (const z of [3, 9]) must(ops.execute("solid.box", { corner: [-6, -6, z], length: 12, width: 12, height: 2, operation: "cut", targets: ["C"] }, meta(ops, "cut across")));
+    const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
+    const wall = (z: number) => inner.replayer.facesNamedAt(inner.state, "C", [0, 5, z])[0]!;
+    const picked = [1, 7, 15].map(wall);
+    const reqs = [0.5, 6.5, 18].map((z, i) => {
+      must(ops.execute("solid.box", { corner: [6, -0.5, z], length: 1, width: 1, height: 1, name: `P${i}` }, meta(ops, "a probe")));
+      return clearanceReq(ops, { a: "C", b: `P${i}`, a_faces: [picked[i]!], min_mm: 2 }).feature;
+    });
+    const traded = new Set<number>();
+    for (const axis of [[-0.001, 0, 1], [0, 0, 1], [0, 0.002, 1], [0.1, -0.1, 1]]) {
+      must(ops.amend(c.feature, { axis }, meta(ops, "another lean")));
+      for (const [i, z] of [1, 7, 15].entries()) if (wall(z)?.role !== picked[i]!.role) traded.add(i);
+      for (const r of reqs.slice(0, 2)) expect(statusOf(ops, r)).toMatchObject({ status: "fail" });
+      // The second cut numbers the top wall by the first one's name for it, which a lean changes: it may ask for the face again.
+      expect(["fail", "conflict"]).toContain(statusOf(ops, reqs[2]!).status);
+    }
+    expect(traded.size, "no lean swapped the names: the test shows nothing").toBeGreaterThan(0);
+  });
+
+  // One cut that takes the upper wall away and splits the lower one gives the upper one's name to a half of the lower: that
+  // half is not the wall that had the name before.
+  it("stays on the face picked when its name was another face's before the step that split it", () => {
+    const { ops, wall } = split();
+    must(ops.execute("solid.box", { corner: [-6, -6, 10], length: 12, width: 12, height: 50, name: "T1" }, meta(ops, "what takes the upper wall")));
+    const t2 = must(ops.execute("solid.box", { corner: [-6, -6, 4], length: 12, width: 12, height: 1, name: "T2" }, meta(ops, "what splits the lower one"))) as OpResult;
+    must(ops.execute("solid.combine", { target: "C", tools: ["T1", "T2"], operation: "cut" }, meta(ops, "both at once")));
+    const reqs = [[2, 0.5], [8, 7.5]].map(([z, at], i) => {
+      must(ops.execute("solid.box", { corner: [6, -0.5, at!], length: 1, width: 1, height: 1, name: `Q${i}` }, meta(ops, "a probe")));
+      return clearanceReq(ops, { a: "C", b: `Q${i}`, a_faces: [wall(z!)], min_mm: 1.5 }).feature;
+    });
+    const was = wall(8).role;
+    let traded = 0;
+    for (const height of [1.2, 1.4, 1.8, 2, 2.2]) {
+      must(ops.amend(t2.feature, { height }, meta(ops, "a wider groove")));
+      traded += Number(wall(8).role !== was);
+      for (const r of reqs) {
+        expect(statusOf(ops, r)).toMatchObject({ status: "fail" });
+        expectClose(statusOf(ops, r).nominal_mm!, 1);
+      }
+    }
+    expect(traded, "no height swapped the names: the test shows nothing").toBeGreaterThan(0);
+  });
+
   // The names are given where the post is cut, and stay with their faces however it is turned: which of the two lies higher
   // after a half turn says nothing of which one was picked.
   it.each([

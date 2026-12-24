@@ -180,9 +180,10 @@ export function staleSource(recorded: readonly RefSource[], look: Pick<SourceLoo
 /** The `decided` key a requirement's faces are recorded under (PickedFace). */
 export const PICKED = "picked";
 
-/** Where a face lay among those it shares a name with (`side`, `side#2`), at each step that numbered them, the first one
- *  first: the how manieth of how many, in the order Replayer.inOrder puts them in. Empty for a face that never shared its. */
-export type PickedPlaces = readonly (readonly [nth: number, of: number])[];
+/** How a face lay among those it shares a name with (`side`, `side#2`), at each step that numbered them, the first one first:
+ *  how many they are, and the mean direction from it to the others (replay.ts lies). Empty for a face that never shared its
+ *  name. */
+export type PickedPlaces = readonly (readonly number[])[];
 
 /** Which face a requirement's reference meant. The names are numbered by the exact coordinates, so two faces straight above
  *  one another can trade theirs when their step is built again. */
@@ -196,7 +197,7 @@ export interface PickedFace {
 export function recordedPicked(step: { readonly decided?: Readonly<Record<string, unknown>> | undefined }): Map<string, PickedFace> {
   const v = step.decided?.[PICKED], out = new Map<string, PickedFace>();
   for (const x of Array.isArray(v) ? (v as (Partial<PickedFace> | null)[]) : []) {
-    if (typeof x?.step === "string" && typeof x.role === "string" && Array.isArray(x.among) && x.among.every((p: unknown) => Array.isArray(p) && p.length === 2 && p.every(Number.isInteger))) out.set(refKey({ step: x.step, role: x.role }), x as PickedFace);
+    if (typeof x?.step === "string" && typeof x.role === "string" && Array.isArray(x.among) && x.among.every((step: unknown) => Array.isArray(step) && step.length === 5 && step.every(Number.isFinite))) out.set(refKey({ step: x.step, role: x.role }), x as PickedFace);
   }
   return out;
 }

@@ -413,6 +413,49 @@ describe("a cut or a join the kernel gets wrong", () => {
     expect(measured(ops, "B").closed).toBe(true);
   });
 
+  // A thin wall fills little of its box, so places spread over the box mostly miss it: the body was gone without a word.
+  it.each([
+    [9, [[0, 0, 0], [11, 11, 4]], [[-11, -11, 2], [22, 11, 4]]],
+    [9.5, [[0, 0, 2], [11, 11, 2]], [[0, -11, 2], [11, 11, 4]]],
+    [9.8, [[0, 0, 2], [11, 11, 1]], [[-11, -11, 0], [22, 11, 6]]],
+  ] as const)("refuses the cut that loses a whole tube with a bore of radius %d", (radius, first, last) => {
+    const ops = cylinder();
+    run(ops, "solid.cylinder", { radius, height: 6, operation: "cut", targets: ["B"] });
+    run(ops, "solid.box", box(["cut", ...first]));
+    const before = measured(ops, "B").volume_mm3;
+    expect(refused(ops.execute("solid.box", box(["cut", ...last]), meta(ops, "the wrong one")), "BadParams").what).toMatch(/wrong solid where the bodies meet/);
+    expect(measured(ops, "B").volume_mm3).toBe(before);
+  });
+
+  // Merging the faces of the join changed the larger ring itself, not only the result: the cut after it left the other ring
+  // whole, 83.53 mm³ of it.
+  it("cuts a ring the same after a join that was refused", () => {
+    const rings = () => {
+      const ops = fresh();
+      run(ops, "solid.torus", { major: 5, minor: 0.919945912165542, name: "A" });
+      run(ops, "solid.torus", { major: 5, minor: 2.8351691185194854, center: [2.0467384553266403, -1.88802292774805, -1.7547453261235475], name: "B" });
+      return ops;
+    };
+    const cut = (ops: PilotCadOps) => (run(ops, "solid.combine", { target: "A", tools: ["B"], operation: "cut" }), measured(ops, "A").volume_mm3);
+    const ops = rings();
+    // A combine lands and says that it can't be built; taking it back leaves the two rings.
+    const join = ops.execute("solid.combine", { target: "A", tools: ["B"], operation: "join" }, meta(ops, "the join"));
+    expect(join).toMatchObject({ ok: true, value: { evaluation: { status: "failed", error: { what: expect.stringMatching(/wrong solid/) } } } });
+    expect(ops.edit.undo(meta(ops, "take it back")).ok).toBe(true);
+    const volume = cut(ops);
+    expect(volume).toBe(cut(rings()));
+    expectClose(volume, 32.0, 0.2);
+  });
+
+  // Next to such a tool "nothing was cut" and "nothing is left" are the same volume too.
+  it("takes away a tiny thin tube whole with a huge box", () => {
+    const ops = fresh();
+    run(ops, "solid.cylinder", { radius: 1, height: 1, name: "B" });
+    run(ops, "solid.cylinder", { radius: 0.98, height: 1, operation: "cut", targets: ["B"] });
+    run(ops, "solid.box", box(["cut", [-500, -500, -500], [1000, 1000, 1000]]));
+    expect(ops.getState().bodies).toEqual([]);
+  });
+
   // The smallest is a few hundred-millionths of the plate: next to it, "nothing was cut" and "the hole was" are nearly the same volume.
   it("takes a tiny hole in a large plate", () => {
     const ops = fresh();

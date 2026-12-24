@@ -638,16 +638,18 @@ const VOLUME_EXACT = 1e-5, IMPOSSIBLE = 1e-3;
 /** The least overlap wrongPlainBoolean calls a result wrong for, as a share of the bodies' volume together, and the fewest of
  *  the places asked that have to lie in it: well above what the volumes' own error can hide. */
 const LEAST_WRONG = 1e-4, FEWEST_PLACES = 3;
-/** How many places two bodies are asked at (wrongPlainBoolean). OCCT's faults there are a quarter of a body or more. */
-const PLACES_ASKED = 24;
+/** How many places in a body tell whether it lies as the volume says (wrongPlainBoolean): OCCT's faults there are a quarter
+ *  of it or more. And how many are looked at to find them: a thin wall fills little of its box, 1.6% of it where it is a
+ *  hundredth of the tube's radius. */
+const PLACES_INSIDE = 48, PLACES_ASKED = 3000;
 /** How far along each side of the box the next place lies: numbers whose multiples fill a box evenly, in no row. */
 const EVEN = [0.8191725133961645, 0.6710436067037893, 0.5497004779019703] as const;
 
 /** Whether a boolean of one body with others, all with none but flat, cylindrical, conical, spherical and toroidal faces,
  *  is a wrong solid. Measured 2026-12-24 over 45,000 cuts and joins of a cylinder by halves and quarters: 28 were, 24 of a
  *  volume that can't be, three that left the target whole and one that left it open. So the volume is held against the
- *  bodies' own, and where it says that they don't meet, or that one lies in the other, the bodies are asked at places spread
- *  over where their boxes overlap. The volume takes OCCT seconds for free-form faces: a body with one is left out, and a
+ *  bodies' own, and where it says that they don't meet, or that one lies in the other, the smaller one is asked at places
+ *  spread over where their boxes overlap. The volume takes OCCT seconds for free-form faces: a body with one is left out, and a
  *  fault smaller than LEAST_WRONG is not looked for. */
 function wrongPlainBoolean(kind: "fuse" | "cut" | "common", target: Shape3D, tools: readonly Shape3D[], made: Shape3D): boolean {
   if (![target, ...tools].every((s) => { const faces = s.faces; return readAndFree(faces, () => faces.every((f) => ANALYTIC_SURFACES.includes(f.geomType))); })) return false;
@@ -657,19 +659,23 @@ function wrongPlainBoolean(kind: "fuse" | "cut" | "common", target: Shape3D, too
   // An inside out body has no volume to compare.
   if (said === null || said === "overlap" || !(all > 0)) return said === null;
   const largest = [target, ...tools].reduce((x, y) => (volumeOf(y) > volumeOf(x) ? y : x));
+  // Nothing left says that the tools cover the target, or that no two bodies meet, whatever their sizes: one place shows
+  // that wrong.
+  const nothing = solidCount(made.wrapped) === 0;
   // Solid by solid: OCCT finds no point in a compound, which is what a boolean leaves.
   const solids = new Map([target, ...tools].map((x) => [x, explore(x.wrapped as unknown as Occ, "TopAbs_SOLID")]));
   const boxOf = (x: Shape3D) => { const [min, max] = x.boundingBox.bounds; return [0, 1, 2].map((k): [number, number] => [min[k]!, max[k]!]); };
-  /** Whether enough of the places in `box` lie in `a` and, `inside`, in one of `others` too, or in none of them: as many as
-   *  make the overlap (or what is left over) more than the volume can have missed. */
+  /** Whether enough of the places of `a` in `box` lie in one of `others` too (`inside`), or in none of them: as many as make
+   *  the overlap (or what is left over) more than the volume can have missed. */
   const much = (a: Shape3D, others: readonly Shape3D[], box: readonly [number, number][], inside: boolean) => {
     if (box.some(([lo, hi]) => !(hi - lo > 2 * ON_WALL_MM))) return false;
-    const needed = Math.max(FEWEST_PLACES, Math.ceil((PLACES_ASKED * LEAST_WRONG * all) / box.reduce((v, [lo, hi]) => v * (hi - lo), 1)));
+    const least = (LEAST_WRONG * all) / box.reduce((v, [lo, hi]) => v * (hi - lo), 1);
     const mine = [...solids.get(a)!], rest = others.flatMap((x) => solids.get(x)!);
-    for (let i = 0, found = 0; needed - found <= PLACES_ASKED - i; i++) {
+    for (let i = 0, within = 0, found = 0; i < PLACES_ASKED && within < PLACES_INSIDE; i++) {
       const p = box.map(([lo, hi], k) => lo + (hi - lo) * ((0.5 + (i + 1) * EVEN[k]!) % 1)) as unknown as Vec3;
-      if (!insideAny(mine, p) || insideAny(rest, p) !== inside) continue;
-      if (![...mine, ...rest].some((x) => { const far = pointDistance(x, p); return far > 0 && far <= ON_WALL_MM; }) && ++found === needed) return true;
+      if (!insideAny(mine, p) || (within++, insideAny(rest, p)) !== inside) continue;
+      if ([...mine, ...rest].some((x) => { const far = pointDistance(x, p); return far > 0 && far <= ON_WALL_MM; })) continue;
+      if (++found >= (nothing ? 1 : Math.max(FEWEST_PLACES, (i + 1) * least))) return true;
     }
     return false;
   };
@@ -679,7 +685,7 @@ function wrongPlainBoolean(kind: "fuse" | "cut" | "common", target: Shape3D, too
     return much(a, [b], boxOf(a).map(([lo, hi], k) => [Math.max(lo, other[k]![0]), Math.min(hi, other[k]![1])]), true);
   };
   try {
-    if (said === "apart") return tools.some((t) => meet(t, target)) || (kind === "fuse" && tools.some((t, i) => tools.slice(i + 1).some((u) => meet(t, u))));
+    if (nothing ? kind === "common" : said === "apart") return tools.some((t) => meet(t, target)) || (kind === "fuse" && tools.some((t, i) => tools.slice(i + 1).some((u) => meet(t, u))));
     // Within: a cut's target in its tools, an intersection's smaller side in the other, all that is joined in the largest.
     if (kind === "cut" || (kind === "common" && largest !== target)) return much(target, tools, boxOf(target), false);
     return [target, ...tools].some((x) => x !== largest && much(x, [largest], boxOf(x), false));
@@ -732,20 +738,27 @@ function ownShape(handed: Occ): Shape3D {
     free(handed);
   }
 }
+/** A copy of a shape that shares nothing with it, its faces in the same order: what the kernel does to the one leaves the
+ *  other as it is. */
+function copyOfShape(shape: Shape3D): Shape3D {
+  const o = getOC() as unknown as OcTransform, still = new o.gp_Trsf(), op = new o.BRepBuilderAPI_Transform(shape.wrapped, still, true, false);
+  try {
+    return ownShape(op.Shape() as unknown as Occ);
+  } finally {
+    op.delete(), still.delete();
+  }
+}
 /** lostMaterial of the bodies' solids: `body` says which body each is of. */
 function lostSolid(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], body: readonly number[], made: Shape3D): boolean {
   const size = (s: Shape3D) => { const [min, max] = s.boundingBox.bounds; return Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]); };
-  const o = getOC() as unknown as OcTransform;
   const triangles = (s: Shape3D, tolerance: number): Triangles => {
     if (solidCount(s.wrapped) === 0) return { points: [], corners: [] };
-    const still = new o.gp_Trsf(), op = new o.BRepBuilderAPI_Transform(s.wrapped, still, true, false);
-    const copy = ownShape(op.Shape() as unknown as Occ);
+    const copy = copyOfShape(s);
     try {
       const m = copy.mesh({ tolerance, angularTolerance: 0.3 });
       return { points: m.vertices, corners: m.triangles };
     } finally {
       free(copy);
-      op.delete(), still.delete();
     }
   };
   const bodies = [...args, ...tools], own = bodies.map((s) => CHECK_DEFLECTION * size(s));
@@ -4777,13 +4790,20 @@ function numberDuplicateRoles<T extends { role: string }>(items: readonly T[], o
   }
 }
 
+/** numberDuplicateRoles for faces, by where their centres lie; each one numbered keeps the name it had (FaceInfo.of). */
+function numberFaces(faces: readonly { role: string; of?: string; readonly center: Vec3 }[]): void {
+  const had = faces.map((f) => f.role);
+  numberDuplicateRoles(faces, (a, b) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2]);
+  faces.forEach((f, k) => { if (f.role !== had[k]) f.of = had[k]!; });
+}
+
 /** A topology from the roles of `shape`'s faces (`raw`, in face order): a role two faces share is numbered `#2`, `#3`…
  *  after the first in position order (two caps, a wall a fuse split, a face a cut left in two pieces); edges are named
  *  `<roleA>|<roleB>` by the two faces that hold them (roles sorted; `open:<face>` for an open edge of one face, `edge:<k>`
  *  for a seam), sorted by role;
  *  corners by the faces that meet there (vertexRoles). `raw`'s roles are numbered in place. */
-function namedTopology(shape: Shape3D, raw: { index: number; role: string; center: Vec3; normal: Vec3 }[]): Topology {
-  numberDuplicateRoles(raw, (a, b) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2]);
+function namedTopology(shape: Shape3D, raw: { index: number; role: string; of?: string; center: Vec3; normal: Vec3 }[]): Topology {
+  numberFaces(raw);
   const faces: FaceInfo[] = raw;
   const faceRoles = new Map(faces.map((f) => [f.index, f.role]));
   // Edge roles from the two faces that contain the edge (matched by a point on it).
@@ -5057,15 +5077,26 @@ function withSeams(shape: Occ): Shape3D | null {
   });
 }
 
+/** Whether a shape has a face of a ring or a ball. Merging a boolean's faces changes such a face now and then in the body it
+ *  came from: 2 to 5% of the joins of a ring, which the kernel then took for whole when it was cut, and no other surface's
+ *  in 1,000 pairs (measured 2026-12-24). */
+function hasRingOrBall(shape: Shape3D): boolean {
+  const faces = shape.faces;
+  return readAndFree(faces, () => faces.some((f) => f.geomType === "TORUS" || f.geomType === "SPHERE"));
+}
+
 /** One OCCT boolean of `args` with `tools`: the result and, for each of its faces, the role of the first operand face
  *  (arguments before tools, in order) it came from. `merge`: whether faces side by side on one surface become one. */
 function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Shape3D; roles: readonly string[] }[], tools: readonly { shape: Shape3D; roles: readonly string[] }[], merge = true): { shape: Shape3D; roles: (string | null)[] } {
   const o = getOC() as unknown as OcBoolean;
   const builder = kind === "fuse" ? new o.BRepAlgoAPI_Fuse() : kind === "cut" ? new o.BRepAlgoAPI_Cut() : new o.BRepAlgoAPI_Common();
   const a = new o.NCollection_List_TopoDS_Shape(), t = new o.NCollection_List_TopoDS_Shape();
+  // The bodies are the design's, and other steps read them: the kernel gets copies of those it would change.
+  const copies = new Map<Shape3D, Shape3D>(), given = (x: Shape3D) => copies.get(x) ?? x;
   try {
-    for (const x of args) a.Append(x.shape.wrapped);
-    for (const x of tools) t.Append(x.shape.wrapped);
+    for (const x of [...args, ...tools]) if (!copies.has(x.shape) && hasRingOrBall(x.shape)) copies.set(x.shape, copyOfShape(x.shape));
+    for (const x of args) a.Append(given(x.shape).wrapped);
+    for (const x of tools) t.Append(given(x.shape).wrapped);
     builder.SetArguments(a);
     builder.SetTools(t);
     // The WASM module runs one thread.
@@ -5106,7 +5137,7 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     const roles: (string | null)[] = resultFaces.map(() => null);
     try {
       for (const operand of [...args, ...tools]) {
-        const faces = operand.shape.faces;
+        const faces = given(operand.shape).faces;
         try {
           faces.forEach((f, k) => {
             const role = operand.roles[k] ?? `face:${k}`;
@@ -5136,6 +5167,7 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     a.delete();
     t.delete();
     builder.delete();
+    free(...copies.values());
   }
 }
 
@@ -8526,7 +8558,7 @@ function carriedTopology(shape: Shape3D, faces: readonly (FacePoints & { role: s
     return { index, role: bestD < tol * 2 ? best! : `face:${index}`, center, normal: tuple(f.normalAt()) };
   });
   free(...shapeFaces);
-  numberDuplicateRoles(raw, (a, b) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2]);
+  numberFaces(raw);
   const faceEdges = faceEdgePoints(shape);
   const freeEdges = freeEdgeShapes(shape.wrapped as unknown as Occ);
   const freeMids = freeEdges.map(edgeMid);
