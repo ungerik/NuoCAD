@@ -476,6 +476,18 @@ describe("a cut or a join the kernel gets wrong", () => {
     expectClose(measured(ops, "Sleeve").volume_mm3!, both, 1e-2);
   });
 
+  // The hole is a hundred-thousandth of the plate, so only the bodies tell that it is there, and most of the tube is outside:
+  // the overlap must not be taken for the whole tube's volume.
+  it("cuts a large plate with a long thin tube, most of which is outside it", () => {
+    const ops = fresh();
+    run(ops, "solid.box", { corner: [-500, -500, -50], length: 1000, width: 1000, height: 100, name: "Plate" });
+    run(ops, "solid.cylinder", { radius: 5, height: 2000, base: [0, 0, -1000], name: "Tube" });
+    run(ops, "solid.cylinder", { radius: 4.75, height: 2000, base: [0, 0, -1000], operation: "cut", targets: ["Tube"] });
+    const r = ops.execute("solid.combine", { target: "Plate", tools: ["Tube"], operation: "cut" }, meta(ops, "the cut"));
+    expect(r).toMatchObject({ ok: true, value: { evaluation: { status: "ok" } } });
+    expectClose(1e8 - measured(ops, "Plate").volume_mm3!, PI * (25 - 4.75 ** 2) * 100, 1);
+  });
+
   // Next to such a tool "nothing was cut" and "nothing is left" are the same volume too.
   it("takes away a tiny thin tube whole with a huge box", () => {
     const ops = fresh();

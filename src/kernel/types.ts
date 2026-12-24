@@ -664,6 +664,10 @@ export interface GeometryKernel {
   /** A point on face `index` of `body` itself (its centre may lie in a hole), by which faceGeometry and section find
    *  it again; null when the body has no such face. Asked for only where a face is read, never for every face. */
   faceInside(body: Body, index: number): Vec3 | null;
+  /** Which of `points` lie in a hole of face `index` of `body`, or on the face itself: on its surface, within its outer
+   *  boundary. So the disc in a round groove is within the face round it, wherever in the face the groove is. Of a
+   *  torus's face: which lie in its box. */
+  withinFace(body: Body, index: number, points: readonly Vec3[]): boolean[];
   /** The face of `body` that holds `at` (a face's reported centre), as a plane and loops; null when none does. */
   faceGeometry(body: Body, at: Vec3): FaceGeometry | null;
   /** The surface of each face of `body`, in face order (the order its Topology indexes). */

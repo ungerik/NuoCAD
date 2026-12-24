@@ -647,8 +647,9 @@ function mostLeft(kind: "fuse" | "cut" | "common", target: Shape3D, tools: reado
 }
 /** How many places in a body tell whether it lies as the volume says (wrongPlainBoolean): OCCT's faults there are a quarter
  *  of it or more. And how many are looked at to find them, in its box or under its faces: a thin wall fills next to nothing
- *  of its box. */
-const PLACES_INSIDE = 32, PLACES_ASKED = 300;
+ *  of its box. Of those under its faces only the ones where the boxes overlap are looked at, which of a long tool are few:
+ *  so many are spread over it to find them. */
+const PLACES_INSIDE = 32, PLACES_ASKED = 300, PLACES_SPREAD = 3000;
 /** The least share of its box a body has to fill for places spread over the box to be worth asking: a place takes the kernel
  *  10 ms and more where a body has hundreds of faces. */
 const FILLED = 0.25;
@@ -709,9 +710,10 @@ function misplaced(kind: "fuse" | "cut" | "common", target: Shape3D, tools: read
     }
     if (within >= PLACES_INSIDE) return false;
     within = found = 0;
-    return underFaces(a, thick(a), (p) => {
+    let asked = 0;
+    return underFaces(a, thick(a), (p, spread) => {
       if (box.some(([lo, hi], k) => p[k]! < lo || p[k]! > hi)) return null;
-      return wrong(p, () => volumeOf(a) / within) || (within >= PLACES_INSIDE ? false : null);
+      return wrong(p, () => volumeOf(a) / spread) || (within >= PLACES_INSIDE || ++asked >= PLACES_ASKED ? false : null);
     }) ?? false;
   };
   /** Whether two bodies overlap: asked where their boxes do, first of the smaller one. */
@@ -730,19 +732,20 @@ function misplaced(kind: "fuse" | "cut" | "common", target: Shape3D, tools: read
 }
 
 /** What `ask` answers first of places spread under the faces of a body, up to twice `thick` deep (its volume by its area:
- *  half a thin wall); null when it answers none of PLACES_ASKED. In a thin body nearly all of them lie inside. */
-function underFaces(shape: Shape3D, thick: number, ask: (p: Vec3) => boolean | null): boolean | null {
+ *  half a thin wall); null when it answers none of PLACES_SPREAD. In a thin body nearly all of them lie inside. `spread`: how
+ *  many there were up to this one, all over the body. */
+function underFaces(shape: Shape3D, thick: number, ask: (p: Vec3, spread: number) => boolean | null): boolean | null {
   const o = getOC() as unknown as OcSurface, temps: { delete(): void }[] = [];
   return readAndFree(shape.faces, (faces) => readAndFree(temps, () => {
     const areas = faces.map((f) => measureArea(f as never)), total = areas.reduce((sum, x) => sum + x, 0), known = new Map<number, { adaptor: SurfaceAdaptor; range: ReplicadFace["UVBounds"] }>();
-    for (let i = 1; i <= PLACES_ASKED; i++) {
+    for (let i = 1; i <= PLACES_SPREAD; i++) {
       // Over all of the faces from the first places on: the asking ends when enough of them lay inside.
       let k = 0, left = ((i * GOLDEN) % 1) * total;
       while (k < faces.length - 1 && left >= areas[k]!) left -= areas[k++]!;
       let on = known.get(k);
       if (!on) known.set(k, (on = { adaptor: new o.BRepAdaptor_Surface(faces[k]!.wrapped, false), range: faces[k]!.UVBounds })), temps.push(on.adaptor as unknown as { delete(): void });
       const [s, t, deep] = EVEN.map((x) => (0.5 + i * x) % 1) as [number, number, number], { uMin, uMax, vMin, vMax } = on.range;
-      const at = surfacePoint(on.adaptor, uMin + s * (uMax - uMin), vMin + t * (vMax - vMin)), answer = ask(add(at, unit(tuple(faces[k]!.normalAt([...at] as never))), -2 * deep * thick));
+      const at = surfacePoint(on.adaptor, uMin + s * (uMax - uMin), vMin + t * (vMax - vMin)), answer = ask(add(at, unit(tuple(faces[k]!.normalAt([...at] as never))), -2 * deep * thick), i);
       if (answer !== null) return answer;
     }
     return null;
@@ -2317,6 +2320,30 @@ export class ReplicadKernel implements GeometryKernel {
       return readAndFree(shape.faces, (faces) => (faces[index] ? insidePoint(faces[index]) : null));
     } catch (e) {
       throw explain("faceInside", e, `face ${index}`);
+    }
+  }
+
+  withinFace(body: Body, index: number, points: readonly Vec3[]): boolean[] {
+    refuseIfTrapped("withinFace");
+    const shape = brep(body, "withinFace");
+    const temps: Occ[] = [];
+    try {
+      const o = occ(), faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+      temps.push(...faces);
+      if (!faces[index]) return points.map(() => false);
+      const keep = (x: Occ) => (temps.push(x), x);
+      const face = keep(o.TopoDS.Face(faces[index]!));
+      const kind = readAndFree(shape.faces, (all) => (all[index]!.geomType === "TORUS" ? all[index]!.boundingBox.bounds : null));
+      // The two halves of a ring slit round about, or a piece of it and the rest, lie in no hole of one another.
+      if (kind) return points.map((p) => p.every((x, k) => x >= kind[0][k]! - ON_FACE_MM && x <= kind[1][k]! + ON_FACE_MM));
+      const maker = keep(new o.BRepBuilderAPI_MakeFace(keep(o.BRep_Tool.Surface(face)), keep(o.TopoDS.Wire(keep(o.BRepTools.OuterWire(face)))), true));
+      if (!maker.IsDone()) return points.map(() => false);
+      const whole = keep(maker.Face());
+      return points.map((p) => pointDistance(whole, p) <= ON_FACE_MM);
+    } catch (e) {
+      throw explain("withinFace", e, `face ${index}`);
+    } finally {
+      for (const t of temps.reverse()) t.delete();
     }
   }
 

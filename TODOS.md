@@ -898,7 +898,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     A step that refers to one of them (an extrude up to a pole, a modelled thread on the upper half) then goes to the
     other: a cylinder of 20 mm made 23 mm high has its thread at the other end. A requirement does not: it records how
     the one picked lay among them at the step that numbered them (`PickedFace`, `src/ops/sources.ts`), which the steps'
-    references could do too. A whole `solid.sphere` is right. A tolerant order would swap the names in designs saved before, so it needs a version in the
+    references could do too. On a ball the piece a round cut leaves and the rest of it have one shape, so a requirement
+    goes by which side they lie on: moved right across the ball, the cut can hand it to the other piece. A whole
+    `solid.sphere` is right. A tolerant order would swap the names in designs saved before, so it needs a version in the
     file or a migration (`numberDuplicateRoles`, `src/kernel/replicad.ts`).
   - **A cut on a mirrored component's body can be lost:** the mirrored body waits for every step of the component it
     mirrors, so a step added there later puts it after the cut in the replay. A cut that names it fails; one that cuts

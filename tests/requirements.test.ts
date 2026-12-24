@@ -676,6 +676,39 @@ describe("a requirement on one of several faces of one name", () => {
     expect(traded, "no place swapped the names: the test shows nothing").toBeGreaterThan(0);
   });
 
+  // Far off the middle the ring's own centre lies outside the disc, on the side away from it.
+  it("stays on the disc in a groove that is moved from one side of the plate to the other", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.execute("solid.cylinder", { radius: 30, height: 5, name: "C" }, meta(ops, "a plate")));
+    const groove = must(ops.execute("solid.torus", { major: 6, minor: 1, center: [12, 0, 5], operation: "cut", targets: ["C"] }, meta(ops, "a groove"))) as OpResult;
+    const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
+    const top = (x: number) => inner.replayer.facesNamedAt(inner.state, "C", [x, 0, 5])[0]!;
+    must(ops.execute("solid.box", { corner: [-12, -0.5, 6], length: 1, width: 1, height: 1, name: "P" }, meta(ops, "a probe")));
+    const [disc, ring] = [12, 0].map((x) => clearanceReq(ops, { a: "C", b: "P", a_faces: [top(x)], min_mm: 3 }).feature);
+    expectClose(statusOf(ops, ring!).nominal_mm!, 1);
+    for (const center of [[-12, 0, 5], [-12, 1, 5]]) {
+      must(ops.amend(groove.feature, { center }, meta(ops, "the groove on the other side")));
+      expectClose(statusOf(ops, disc!).nominal_mm!, 1);
+      expect(statusOf(ops, ring!).nominal_mm!).toBeGreaterThan(5);
+    }
+  });
+
+  // A hole in the middle of one strip leaves no point of it near its centre, as a ring's: that says nothing of the other strip.
+  it("stays on one of two strips side by side when a hole moves from the one to the other", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.execute("solid.box", { corner: [0, 0, 0], length: 40, width: 14, height: 5, name: "C" }, meta(ops, "a plate")));
+    const hole = must(ops.execute("solid.cylinder", { radius: 1, height: 10, base: [20, 2.5, -1], operation: "cut", targets: ["C"] }, meta(ops, "a hole"))) as OpResult;
+    must(ops.execute("solid.box", { corner: [-1, 5, 3], length: 42, width: 4, height: 5, operation: "cut", targets: ["C"] }, meta(ops, "a slot")));
+    must(ops.execute("solid.box", { corner: [5, 1, 6], length: 1, width: 1, height: 1, name: "P" }, meta(ops, "a probe")));
+    const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
+    const r = clearanceReq(ops, { a: "C", b: "P", a_faces: [inner.replayer.facesNamedAt(inner.state, "C", [5, 1, 5])[0]!], min_mm: 2 }).feature;
+    for (const base of [[20, 11.5, -1], [23, 2.5, -1], [20, 2.5, -1]]) {
+      must(ops.amend(hole.feature, { base }, meta(ops, "the hole elsewhere")));
+      expect(statusOf(ops, r)).toMatchObject({ status: "fail" });
+      expectClose(statusOf(ops, r).nominal_mm!, 1);
+    }
+  });
+
   // The names are given where the post is cut, and stay with their faces however it is turned: which of the two lies higher
   // after a half turn says nothing of which one was picked.
   it.each([

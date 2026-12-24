@@ -590,6 +590,7 @@ export class Replayer {
     const reads: Partial<Record<keyof GeometryKernel, unknown>> = {
       edgeCurve: cached("edge", kernel.edgeCurve.bind(kernel)),
       faceInside: cached("inside", kernel.faceInside.bind(kernel)),
+      withinFace: cached("within", kernel.withinFace.bind(kernel)),
       faceGeometry: cached("face", kernel.faceGeometry.bind(kernel)),
       section: cached("section", kernel.section.bind(kernel)),
       silhouette: cached("outline", kernel.silhouette.bind(kernel)),
@@ -6359,9 +6360,10 @@ export class Replayer {
         return own === null ? x === null : x !== null && x.at === own.at && x.maker === own.maker && x.role === own.role;
       });
       if (mates.length > 1) {
-        const name = role, faces = mates.map((f) => {
-          const inside = this.reads.faceInside(part.body, f.index - part.faceOffset);
-          return { center: f.center, reach: inside ? dist3(f.center, inside) : 0 };
+        const name = role, inside = mates.map((f) => this.reads.faceInside(part.body, f.index - part.faceOffset) ?? f.center);
+        const faces = mates.map((f, k) => {
+          const within = this.reads.withinFace(part.body, f.index - part.faceOffset, inside);
+          return { center: f.center, reach: dist3(f.center, inside[k]!), round: within.flatMap((yes, i) => (yes && i !== k ? [i] : [])) };
         });
         out.push({ faces, at: mates.findIndex((f) => f.role === name), carried: own === null && state.copied.has(step) });
       }
@@ -6658,10 +6660,12 @@ type StepChange = { readonly name: string; readonly maker: string; readonly body
 /** Two places nearer than this are one, whatever rounding left between them (mm). */
 const LEVEL_MM = 1e-6;
 
-/** A face among others of its name: its centre, and how far from it a point of the face lies (none of a ring's is near). */
+/** A face among others of its name: its centre, how far from it a point of the face lies (none of a ring's is near), and
+ *  which of the others lie in its holes. */
 interface Mate {
   readonly center: Vec3;
   readonly reach: number;
+  readonly round: readonly number[];
 }
 
 /** A step that numbered a face among others of its name: the faces, which of them it is, and whether the step is a copy whose
@@ -6678,13 +6682,16 @@ const CLEARLY = 0.5;
 
 /** How face `at` lies among the others: the mean of the unit vectors from it to each of them. It says how many lie on which
  *  side, whatever the distances, so of faces in a row each has its own. A face round another (a ring and the disc in it) has
- *  its centre beside the other's on whichever side: a fourth number counts those further out against those further in. */
+ *  its centre beside the other's on whichever side: a fourth number counts those round it against those in it, and of
+ *  faces with one centre those further out against those further in. */
 function lies({ faces }: Numbered, at: number): readonly number[] {
   const me = faces[at]!, sum = [0, 0, 0, 0];
   faces.forEach((f, k) => {
     if (k === at) return;
     const long = dist3(f.center, me.center), out = f.reach - me.reach;
-    if (long > Math.abs(out) + LEVEL_MM) f.center.forEach((c, i) => (sum[i]! += (c - me.center[i]!) / long));
+    const round = Number(f.round.includes(at)) - Number(me.round.includes(k));
+    if (round) sum[3]! += round;
+    else if (long > LEVEL_MM) f.center.forEach((c, i) => (sum[i]! += (c - me.center[i]!) / long));
     else if (Math.abs(out) > LEVEL_MM) sum[3]! += Math.sign(out);
   });
   return sum.map((x) => Math.round((x / (faces.length - 1)) * 1e5) / 1e5 || 0);
