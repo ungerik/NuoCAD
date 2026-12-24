@@ -21,7 +21,7 @@ import { nuocadTools } from "../src/mcp/tools.js";
 import { uiTools } from "../src/mcp/ui.js";
 import { viewTools } from "../src/mcp/view.js";
 import { loadCadRuntime } from "../src/runtime/load.js";
-import { headlessViewEndpoint } from "../src/view/headless.js";
+import { headlessViewEndpoint, snapshotOf } from "../src/view/headless.js";
 import { agent, bridge, cad, cleanUp, closers, CREDENTIAL, structured, tab, text } from "./bridge-support.js";
 
 afterEach(cleanUp);
@@ -33,11 +33,7 @@ const annotations = new Map<string, ToolAnnotations>([...nuocadTools(), ...viewT
 /** Pictures of the design `context` holds, drawn in software. */
 const viewsOf = (context: ToolContext) =>
   viewTools(
-    headlessViewEndpoint(async () => {
-      const r = await context.request({ kind: "snapshot" });
-      if (r.kind !== "snapshot") throw new Error(r.kind);
-      return r.snapshot;
-    }),
+    headlessViewEndpoint(() => snapshotOf(context)),
   );
 
 /** A tab with the surface the app links: the package tools, views and the ui tool. */
@@ -158,6 +154,19 @@ describe("nuocad-mcp's auto mode", () => {
     expect((await f.client.listTools()).tools.map((t) => t.name).sort()).toEqual(headlessNames);
     // Said once.
     expect(text(await f.client.callTool({ name: "get_state", arguments: {} }))).not.toContain("Moved to");
+  });
+
+  it("moves for the agent's calls alone: the live 3D view's polls neither move it nor take the note", async () => {
+    const { url, token } = await bridge();
+    const f = await front(url);
+    const poll = () => f.client.callTool({ name: "design_scene", arguments: {} });
+    expect(structured(await poll())["where"]).toBe("headless");
+    await (await appTab(url, token)).reach("linked");
+    expect(all(await poll())).not.toContain("Moved to");
+    expect(f.upstream().kind).toBe("headless");
+    expect(all(await f.client.callTool({ name: "get_state", arguments: {} }))).toContain("Moved to the NuoCAD tab");
+    expect(all(await poll())).not.toContain("Moved to");
+    expect(f.upstream().kind).toBe("tab");
   });
 
   it("stays on its own design after design work there, and says so once when a tab links", async () => {

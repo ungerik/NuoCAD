@@ -5,6 +5,7 @@
 import type { ToolContext } from "./context.js";
 import { matchTemplate, type Resource, type ResourceContent } from "./resources.js";
 import { callTool, listTools, type Tool, type ToolResult } from "./tool.js";
+import { toBase64 } from "../util/base64.js";
 import { isRecord } from "../util/json.js";
 
 /** The requests answered here, by their MCP method names. */
@@ -37,14 +38,19 @@ type Content = { type: "text"; text: string } | { type: "image"; mimeType: strin
  *  structuredContent (an object: a value that is none, a list or a number, is carried under `value`). */
 export function callToolResult(r: ToolResult): { content: Content[]; structuredContent: Record<string, unknown>; isError?: true } {
   return {
-    content: [...(r.images ?? []).map((i): Content => ({ type: "image", mimeType: i.mimeType, data: base64(i.data) })), { type: "text", text: r.text }, ...(r.notes ?? []).map((text): Content => ({ type: "text", text }))],
+    content: [...(r.images ?? []).map((i): Content => ({ type: "image", mimeType: i.mimeType, data: toBase64(i.data) })), { type: "text", text: r.text }, ...(r.notes ?? []).map((text): Content => ({ type: "text", text }))],
     structuredContent: isRecord(r.structured) ? r.structured : { value: r.structured },
     ...(r.isError ? { isError: true as const } : {}),
   };
 }
 
-function meta(r: Resource): { title?: string; description?: string; mimeType?: string } {
-  return { ...(r.title ? { title: r.title } : {}), ...(r.description ? { description: r.description } : {}), ...(r.mimeType ? { mimeType: r.mimeType } : {}) };
+function meta(r: Resource): { title?: string; description?: string; mimeType?: string; _meta?: Record<string, unknown> } {
+  return {
+    ...(r.title ? { title: r.title } : {}),
+    ...(r.description ? { description: r.description } : {}),
+    ...(r.mimeType ? { mimeType: r.mimeType } : {}),
+    ...(r._meta ? { _meta: structuredClone(r._meta) as Record<string, unknown> } : {}),
+  };
 }
 
 export const resourceList = (resources: readonly Resource[]) => ({ resources: resources.filter((r) => r.uri !== undefined).map((r) => ({ uri: r.uri!, name: r.name, ...meta(r) })) });
@@ -64,32 +70,26 @@ export function findResource(resources: readonly Resource[], uri: string): { res
   throw new McpRequestError(INVALID_PARAMS, `no resource ${uri}`, { uri });
 }
 
-const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-function base64(b: Uint8Array): string {
-  let out = "";
-  let i = 0;
-  for (; i + 2 < b.length; i += 3) {
-    const n = (b[i]! << 16) | (b[i + 1]! << 8) | b[i + 2]!;
-    out += BASE64[(n >> 18) & 63]! + BASE64[(n >> 12) & 63]! + BASE64[(n >> 6) & 63]! + BASE64[n & 63]!;
-  }
-  if (i < b.length) {
-    const n = (b[i]! << 16) | ((b[i + 1] ?? 0) << 8);
-    out += BASE64[(n >> 18) & 63]! + BASE64[(n >> 12) & 63]! + (i + 1 < b.length ? BASE64[(n >> 6) & 63]! : "=") + "=";
-  }
-  return out;
-}
+type ContentMeta = { _meta?: Record<string, unknown> };
 
-/** A resource's content as MCP's ReadResourceResult content: text, JSON text, or base64 bytes. */
-export function resourceContent(uri: string, mimeType: string | undefined, content: ResourceContent): { uri: string; mimeType?: string; text: string } | { uri: string; mimeType?: string; blob: string } {
+/** A resource's content as MCP's ReadResourceResult content: text, JSON text, or base64 bytes; with the resource's
+ *  `_meta` when it has one (a host reads an MCP App's sandbox from the content it reads, apps.ts). */
+export function resourceContent(
+  uri: string,
+  mimeType: string | undefined,
+  content: ResourceContent,
+  _meta?: Readonly<Record<string, unknown>>,
+): ({ uri: string; mimeType?: string; text: string } & ContentMeta) | ({ uri: string; mimeType?: string; blob: string } & ContentMeta) {
   const type = mimeType !== undefined ? { mimeType } : {};
-  if (typeof content === "string") return { uri, ...type, text: content };
-  if (content instanceof Uint8Array) return { uri, ...type, blob: base64(content) };
-  return { uri, ...(mimeType !== undefined ? type : { mimeType: "application/json" }), text: JSON.stringify(content.json, null, 2) };
+  const m = _meta ? { _meta: structuredClone(_meta) as Record<string, unknown> } : {};
+  if (typeof content === "string") return { uri, ...type, text: content, ...m };
+  if (content instanceof Uint8Array) return { uri, ...type, blob: toBase64(content), ...m };
+  return { uri, ...(mimeType !== undefined ? type : { mimeType: "application/json" }), text: JSON.stringify(content.json, null, 2), ...m };
 }
 
 export async function readResource(resources: readonly Resource[], uri: string, ctx: ToolContext): Promise<{ contents: ReturnType<typeof resourceContent>[] }> {
   const { resource, vars } = findResource(resources, uri);
-  return { contents: [resourceContent(uri, resource.mimeType, await resource.read(uri, vars, ctx))] };
+  return { contents: [resourceContent(uri, resource.mimeType, await resource.read(uri, vars, ctx), resource._meta)] };
 }
 
 /** The context a call from `session` runs in: the surface's own, naming the session (its getters stay live). */

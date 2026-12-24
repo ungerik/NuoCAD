@@ -40,7 +40,7 @@ NuoCAD is built around three pillars:
   schemas and reached by agents through a small set of generic MCP tools (`read`, `execute`,
   `batch`, `list_commands`, `describe_command`, `get_state`, `get_history`, `get_operation`,
   `amend`, `retract`, `resolve`, plus host-supplied `file` and `external` handlers, and `screenshot` and `view`
-  for pictures, cameras, picks and the user's selection; through `nuocad-bridge` or the desktop app also `ui` for a
+  for pictures, cameras, picks and the user's selection, `show_design` for a live 3D view in the chat; through `nuocad-bridge` or the desktop app also `ui` for a
   person's clicks and keys in the open tab or window, and `pending`, `cancel` and `running` for long calls). Mutations
   return structured measurements, before/after geometry diffs (`changed`), and diagnostic `notices`
   (open ends, under-constrained sketches, distorted profiles, broken downstream steps) rather than a
@@ -184,7 +184,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   with no bridge (its own listener, the same Agent access), and before a tab links on a
   design of the bridge's own; `screenshot` and `view` give
   it pictures from its own camera with labelled bodies, faces, edges and sketch entities, picks, highlights and the
-  user's selection; `sketch.picture` draws one sketch plane at a known scale and `inspect.compare_picture` scores the
+  user's selection; `show_design` puts a live 3D view of the design in the chat of a client that shows MCP Apps, which
+  follows every change, shows the agent's highlights and tells the agent what the user clicks; `sketch.picture` draws one sketch plane at a known scale and `inspect.compare_picture` scores the
   model's outline against a reference picture; `nuocad-mcp` draws the same pictures in software without a browser, and started with no design
   file works in the tab linked to the bridge, or on a design of its own that moves into a tab linking later while it
   changed nothing; the bridge's MCP debug window
@@ -268,8 +269,8 @@ run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream'
 screenshots; `ffmpeg` too for its crops and clips). `uv` is needed only by `scripts/benchcad-lift.py`, which adds
 BenchCAD test cases. TypeScript 7.0.2 comes from `bun.lock`.
 Chrome or Chromium is optional: `tests/browser-parity.test.ts`, `tests/browser-input.test.ts` and
-`tests/browser-start.test.ts` run the app in a headless one and are skipped without it (`NUOCAD_CHROME` names one the
-tests do not find on their own).
+`tests/browser-start.test.ts` run the app in a headless one, `tests/browser-live-view.test.ts` runs the live 3D view's
+page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the tests do not find on their own).
 
 ## Documentation & Repository Map
 

@@ -16,6 +16,7 @@ import { MAX_ID_CHARS, type EntityRef } from "../log/document.js";
 import type { Topology, Vec3 } from "../kernel/types.js";
 import { applyDir, applyPoint, determinant, IDENTITY_MAT, invertRigid, isPlacement, MAX_PLACEMENT_MM, MAX_ROTATION_TOLERANCE, mulMat, orthogonalityError, orthonormalised, readMat, reflectionMat, rotationMat, ROTATION_TOLERANCE, translationMat, type Mat34 } from "../geom/placement.js";
 import { isEdgeRef } from "./edgeRefs.js";
+import { roleParts } from "./roles.js";
 import { parseFaceRef, resolveFrame } from "./sketchplane.js";
 import type { ThreadInfo } from "./hole.js";
 
@@ -60,38 +61,23 @@ export function movedTopology(t: Topology, m: Mat34): Topology {
   };
 }
 
+/** A topology with each role through `f`, that of a numbered one before its number (FaceInfo.of) and those merged into a
+ *  face (FaceInfo.also) too. */
+export function rolesThrough(t: Topology, f: (role: string) => string): Topology {
+  const through = <T extends { readonly role: string; readonly of?: string }>(x: T): T => ({ ...x, role: f(x.role), ...(x.of !== undefined ? { of: f(x.of) } : {}) });
+  return { faces: t.faces.map((x) => ({ ...through(x), ...(x.also ? { also: x.also.map(f) } : {}) })), edges: t.edges.map(through), ...(t.vertices ? { vertices: t.vertices.map(through) } : {}) };
+}
+
 /** A topology as a step hands it on that takes a body over whole (a move, a copy): what an earlier step numbered it from
  *  (FaceInfo.of) is not this step's. */
 export function handedOn(t: Topology): Topology {
   return { ...t, faces: t.faces.map(({ of: _, ...f }) => f) };
 }
 
-/** A role's parts between `|` outside parentheses: the faces an edge or corner lies between (a round's own name holds the
- *  edge it replaced in parentheses, `s3:blend(side:l1|top)`). */
-export function roleParts(role: string): string[] {
-  const out: string[] = [];
-  let depth = 0, from = 0;
-  for (let i = 0; i < role.length; i++) {
-    const c = role[i];
-    if (c === "(") depth++;
-    else if (c === ")") depth--;
-    else if (c === "|" && depth === 0) {
-      out.push(role.slice(from, i));
-      from = i + 1;
-    }
-  }
-  out.push(role.slice(from));
-  return out;
-}
-
 /** A topology with each face's name, alone and in the names of its edges and corners, through `name`. */
 function renamedTopology(t: Topology, name: (part: string) => string): Topology {
   const all = (role: string) => roleParts(role).map(name).join("|");
-  return {
-    faces: t.faces.map((f) => ({ ...f, role: all(f.role) })),
-    edges: t.edges.map((e) => ({ ...e, role: all(e.role) })),
-    ...(t.vertices ? { vertices: t.vertices.map((v) => ({ ...v, role: all(v.role) })) } : {}),
-  };
+  return rolesThrough(t, all);
 }
 
 /** A copy's names, the copy made by `step`: a name of the body's own stays (`top`: it is `{step: <the copy's>, role: "top"}`

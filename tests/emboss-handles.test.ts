@@ -169,7 +169,7 @@ describe("emboss handles: the Target Face from the mesh", () => {
   it("takes a flat face's plane and refuses a curved one", () => {
     expect(facePlane(mesh(false), 0)).toEqual({ point: [0, 0, 10], normal: [0, 0, 1] });
     expect(facePlane(mesh(true), 0)).toBeNull();
-    const body = (bent: boolean): BodyView => ({ name: "Plate", step: "s1", meshId: bent ? "m2" : "m1", faces: [{ ref: { step: "s1", role: "top" }, label: "top" }], edges: [] });
+    const body = (bent: boolean): BodyView => ({ name: "Plate", step: "s1", maker: "s1", meshId: bent ? "m2" : "m1", faces: [{ ref: { step: "s1", role: "top" }, label: "top" }], edges: [] });
     const meshes = new Map([["m1", mesh(false)], ["m2", mesh(true)]]);
     const face = { ref: { step: "s1", role: "top" }, label: "top" };
     expect(embossOnto({ face }, [body(false)], meshes)).toEqual({ kind: "flat", body: "Plate", face: 0, point: [0, 0, 10], normal: [0, 0, 1] });

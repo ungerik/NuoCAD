@@ -6,7 +6,7 @@ import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import type { Snapshot } from "../runtime/protocol.js";
 
 export interface ViewScene {
-  readonly snapshot: Pick<Snapshot, "state" | "steps" | "sketches" | "bodies" | "planes"> | null;
+  readonly snapshot: Pick<Snapshot, "state" | "steps" | "sketches" | "bodies" | "planes" | "built" | "design" | "placements"> | null;
   /** The display meshes by id. */
   readonly meshes: ReadonlyMap<string, DisplayTessellation>;
   /** Bodies the user hid: not drawn, not picked. */
@@ -41,6 +41,7 @@ export function sceneBounds(s: ViewScene, only?: ReadonlySet<string>): Bounds | 
     add(b.measures.bbox.max);
   }
   for (const k of only ? [] : snap.sketches) {
+    for (const w of k.wires ?? []) for (const p of w.pts) add(p);
     const f = k.frame;
     for (const p of k.points) add([f.origin[0] + p.pos[0] * f.xDir[0] + p.pos[1] * f.yDir[0], f.origin[1] + p.pos[0] * f.xDir[1] + p.pos[1] * f.yDir[1], f.origin[2] + p.pos[0] * f.xDir[2] + p.pos[1] * f.yDir[2]]);
   }

@@ -9,10 +9,10 @@ import { LONG_CALL_INSTRUCTIONS } from "../src/mcp/longCalls.js";
 import { debugPageScript } from "../src/bridge/debugPage.js";
 import { Tap, type TapSummary } from "../src/bridge/tap.js";
 import { sseEvents } from "../src/compute/net.js";
-import { toolContext } from "../src/mcp/context.js";
+import { toolContext, type ToolContext } from "../src/mcp/context.js";
 import { nuocadTools } from "../src/mcp/tools.js";
-import { viewTools } from "../src/mcp/view.js";
-import { headlessViewEndpoint } from "../src/view/headless.js";
+import { SCENE_TOOL, viewTools } from "../src/mcp/view.js";
+import { headlessViewEndpoint, snapshotOf } from "../src/view/headless.js";
 import { agent, bridge, cad, cleanUp, closers, tab } from "./bridge-support.js";
 
 afterEach(cleanUp);
@@ -61,6 +61,14 @@ async function debugEvents(url: string, token: string) {
 }
 
 const get = (url: string, token: string) => fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+
+/** The CAD tools with the view tools over the design of `ctx`, as a tab serves them. */
+const withViewTools = (ctx: ToolContext) => [
+  ...nuocadTools(),
+  ...viewTools(
+    headlessViewEndpoint(() => snapshotOf(ctx)),
+  ),
+];
 
 describe("the tap", () => {
   it("keeps the last calls, each with its command, intent, revision and refusal", () => {
@@ -190,7 +198,8 @@ describe("the debug window over a linked tab", () => {
     const events = await debugEvents(url, dt);
     const hello = await events.next<{ relay: { available: boolean; linked: boolean }; calls: unknown[] }>("hello");
     expect(hello).toMatchObject({ relay: { available: true, linked: false }, calls: [] });
-    await tab(url, token, toolContext(await cad())).reach("linked");
+    const ctx = toolContext(await cad());
+    await tab(url, token, ctx, { tools: withViewTools(ctx) }).reach("linked");
     await events.next<{ linked: boolean }>("status", (s) => s.linked);
     const c = await agent(url);
     await events.next<{ client: { name: string } | null }>("session", (s) => s.client?.name === "agent-test");
@@ -205,9 +214,12 @@ describe("the debug window over a linked tab", () => {
     expect(full.params).toMatchObject({ id: "sketch.create", intent: "a sketch on XY" });
     expect(full.result.content[0]!.text).toBeTruthy();
 
+    // The live 3D view asks about once a second: the window lists none of it, nor does the transcript below.
+    expect((await c.callTool({ name: SCENE_TOOL, arguments: {} })).isError).toBeFalsy();
     await c.callTool({ name: "execute", arguments: { id: "no.such", params: {}, intent: "a typo", expected_revision: 1 } });
     const refused = await events.next<TapSummary>("call", (s) => s.status === "done" && s.command === "no.such");
     expect(refused.refused).toBeTruthy();
+    expect(refused.seq).toBe(done.seq + 1);
 
     const t = await get(`${url}/debug/transcript`, dt);
     expect(t.headers.get("content-disposition")).toMatch(/^attachment; filename="nuocad-mcp-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ\.json"$/);
@@ -237,12 +249,7 @@ describe("the debug window over a linked tab", () => {
     const dt = await debugToken(b.debugLink());
     const events = await debugEvents(url, dt);
     const ctx = toolContext(await cad());
-    const design = async () => {
-      const r = await ctx.request({ kind: "snapshot" });
-      if (r.kind !== "snapshot") throw new Error(r.kind);
-      return r.snapshot;
-    };
-    await tab(url, token, ctx, { tools: [...nuocadTools(), ...viewTools(headlessViewEndpoint(design))] }).reach("linked");
+    await tab(url, token, ctx, { tools: withViewTools(ctx) }).reach("linked");
     const c = await agent(url);
     await c.callTool({ name: "screenshot", arguments: { width: 64, height: 48 } });
     const shot = await events.next<TapSummary>("call", (x) => x.target === "screenshot" && x.status === "done");
@@ -259,7 +266,8 @@ describe("the debug window over a linked tab", () => {
     const { url, token, bridge: b } = await bridge();
     const dt = await debugToken(b.debugLink());
     const rt = await cad();
-    const t = tab(url, token, toolContext(rt));
+    const ctx = toolContext(rt);
+    const t = tab(url, token, ctx, { tools: withViewTools(ctx) });
     await t.reach("linked");
     const view = (await (await get(`${url}/debug/agent-view`, dt)).json()) as {
       linked: boolean;
@@ -271,6 +279,9 @@ describe("the debug window over a linked tab", () => {
     expect(view.instructions.length).toBeGreaterThan(100);
     expect(view.tools.from).toBe("tab");
     expect(view.tools.list.map((x) => x.name)).toContain("execute");
+    // What a model sees: not the tool the live 3D view alone calls.
+    expect(view.tools.list.map((x) => x.name)).toContain("show_design");
+    expect(view.tools.list.map((x) => x.name)).not.toContain("design_scene");
     expect(view.reads["get_state"]!.result!.structuredContent["revision"]).toBe(0);
     expect(view.reads["list_commands"]!.result).toBeTruthy();
     expect(view.reads["get_history"]!.result).toBeTruthy();

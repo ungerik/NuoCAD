@@ -62,13 +62,15 @@ import {
 import { HEADLESS_HEADER } from "../compute/bridgeProtocol.js";
 import { clip, preview, type ErrorBase } from "../ops/errors.js";
 import type { ToolContext } from "../mcp/context.js";
-import { answerMcp, callToolResult, McpRequestError, resourceList, resourceTemplateList, type McpSurface } from "../mcp/dispatch.js";
+import { answerMcp, callToolResult, McpRequestError, readResource, resourceList, resourceTemplateList, type McpSurface } from "../mcp/dispatch.js";
 import { matchTemplate, nuocadResources, type Resource } from "../mcp/resources.js";
 import { appendNote, BATCH_WAIT_MS, busyRefusal, CALL_WAIT_MS, CANCEL_METHOD, changesDesign, formatWait, isLongCallTool, LONG_CALL_INSTRUCTIONS, LONG_CALL_TOOLS, mayHaveLanded, pendingAnswer, relayAnswer, relayRefusal, relayResult, runningRefusal, type CancelOutcome, type PendingCall } from "../mcp/longCalls.js";
 import { listTools, refusal, type ToolAnnotations } from "../mcp/tool.js";
 import { defaultInstructions, nuocadTools } from "../mcp/tools.js";
 import { uiTools } from "../mcp/ui.js";
-import { VIEW_INSTRUCTIONS, viewResources, viewTools } from "../mcp/view.js";
+import { SCENE_TOOL, VIEW_INSTRUCTIONS, viewResources, viewTools } from "../mcp/view.js";
+import { modelTools } from "../mcp/apps.js";
+import { viewerResource } from "../mcp/app/resource.js";
 import { errorText } from "../util/error.js";
 import { isRecord } from "../util/json.js";
 import type { Tap, TapCall } from "./tap.js";
@@ -354,6 +356,9 @@ export function createRelay(options: RelayOptions): Relay {
   const maxSessions = options.maxSessions ?? 64;
   // The resources' URIs and what changes them are the package's own, the same in every tab: subscriptions are kept here.
   const resources: readonly Resource[] = [...nuocadResources(), ...viewResources(null)];
+  // The live 3D view's HTML (V11) is the relay's own to serve, tab or none: the tab's bundle does not carry it.
+  const appResources: readonly Resource[] = [viewerResource()];
+  const ownPage = (uri: string) => appResources.some((r) => r.uri === uri);
   const instructions = RELAY_INSTRUCTIONS;
   let lastTools: unknown[] | null = readToolsFile(options.toolsFile);
   let tab: Tab | null = null;
@@ -494,7 +499,10 @@ export function createRelay(options: RelayOptions): Relay {
         if (!(e instanceof TabUnavailable)) log(`agent access: the tab could not list its tools (${errorText(e)}); answering the list it sent last`);
       }
     }
-    return lastTools ? { from: "kept", list: lastTools } : { from: "package", list: await packageTools() };
+    if (!lastTools) return { from: "package", list: await packageTools() };
+    // With no tab the headless runtime answers, and a list kept from an older tab lacks the tools that came since.
+    const names = new Set(lastTools.map((t) => (isRecord(t) ? t["name"] : undefined)));
+    return { from: "kept", list: tab ? lastTools : [...lastTools, ...(await packageTools()).filter((t) => isRecord(t) && !names.has(t["name"]))] };
   };
   /** The tool list an agent gets: the tab's (or the kept one), and the relay's own long-call tools. */
   const agentTools = async (): Promise<{ from: ToolsFrom; list: unknown[] }> => {
@@ -696,6 +704,21 @@ export function createRelay(options: RelayOptions): Relay {
     return { result: note ? appendNote(result, note) : result, revision: null };
   };
 
+  /** The live 3D view's scene, from the design session `session` works on. The view asks once a second and the agent
+   *  never sees the answer, so the call leaves the agent's session as it is: it does not move the session to a tab, takes
+   *  no note meant for the agent ("this session moved…"), is never kept for `pending`, and stays out of the debug
+   *  window, where a change shows in the call that made it. */
+  const sceneCall = async (args: unknown, session: string | undefined): Promise<unknown> => {
+    const params = { name: SCENE_TOOL, arguments: args };
+    if (headlessFor(session !== undefined ? sessions.get(session) : undefined)) return answerMcp(await headlessNow(), "tools/call", params, session);
+    try {
+      return (await forwardAnswer("tools/call", params, session)).result;
+    } catch (e) {
+      if (e instanceof TabUnavailable) return unavailable(SCENE_TOOL, e).result;
+      throw e;
+    }
+  };
+
   const mcpServer = (): Server => {
     const server = new Server(
       { name: "nuocad", version: options.version },
@@ -720,6 +743,7 @@ export function createRelay(options: RelayOptions): Relay {
         return callAnswer(name, args, session, extra.signal).then((a) => ({ ...a, result: appendNote(a.result, "This session moved to the NuoCAD tab, which linked since: it works on the design open there now, which the user sees.") }));
       };
       try {
+        if (name === SCENE_TOOL) return (await sceneCall(args, session)) as { content: [] };
         return (await tapped(session, "tools/call", name, args, answer)) as { content: [] };
       } catch (e) {
         throw asMcpError(e);
@@ -734,10 +758,19 @@ export function createRelay(options: RelayOptions): Relay {
         throw asMcpError(e);
       }
     };
-    server.setRequestHandler(ListResourcesRequestSchema, listOr("resources/list", () => resourceList(resources)) as () => Promise<{ resources: [] }>);
+    /** The relay's own app resources added to a resource list (the tab's, or the package's). */
+    const withApps = (list: unknown) => {
+      const l = isRecord(list) && Array.isArray(list["resources"]) ? (list["resources"] as unknown[]) : [];
+      const own = resourceList(appResources).resources.filter((r) => !l.some((x) => isRecord(x) && x["uri"] === r.uri));
+      return { ...(isRecord(list) ? list : {}), resources: [...l, ...own] };
+    };
+    const listResources = listOr("resources/list", () => resourceList(resources));
+    server.setRequestHandler(ListResourcesRequestSchema, (async () => withApps(await listResources())) as unknown as () => Promise<{ resources: [] }>);
     server.setRequestHandler(ListResourceTemplatesRequestSchema, listOr("resources/templates/list", () => resourceTemplateList(resources)) as () => Promise<{ resourceTemplates: [] }>);
     server.setRequestHandler(ReadResourceRequestSchema, async (req, extra) => {
       try {
+        // The live view's HTML is answered here, without the tab (its reads are no design reads: not tapped).
+        if (ownPage(req.params.uri)) return (await readResource(appResources, req.params.uri, undefined as unknown as ToolContext)) as { contents: [] };
         const s = extra.sessionId !== undefined ? sessions.get(extra.sessionId) : undefined;
         const read = async (): Promise<Answer> => {
           if (headlessFor(s)) return { result: await answerMcp(await headlessNow(), "resources/read", req.params, extra.sessionId), revision: null };
@@ -749,7 +782,7 @@ export function createRelay(options: RelayOptions): Relay {
         throw asMcpError(e);
       }
     });
-    const known = (uri: string) => resources.some((r) => r.uri === uri || (r.uriTemplate !== undefined && matchTemplate(r.uriTemplate, uri) !== null));
+    const known = (uri: string) => ownPage(uri) || resources.some((r) => r.uri === uri || (r.uriTemplate !== undefined && matchTemplate(r.uriTemplate, uri) !== null));
     server.setRequestHandler(SubscribeRequestSchema, async (req, extra) => {
       if (!known(req.params.uri)) throw new McpError(ErrorCode.InvalidParams, `no resource ${req.params.uri}`);
       if (extra.sessionId) sessions.get(extra.sessionId)?.subscribed.add(req.params.uri);
@@ -806,7 +839,8 @@ export function createRelay(options: RelayOptions): Relay {
     tab = t;
     log(`agent access: a ${peer} linked`);
     statusChanged();
-    port.send("hello", { tabId: t.id });
+    // The pages this relay serves itself: the tab lists the tools that show one only where it is served.
+    port.send("hello", { tabId: t.id, pages: appResources.map((r) => r.uri) });
     toolsChanged();
     return {
       id: t.id,
@@ -903,7 +937,9 @@ export function createRelay(options: RelayOptions): Relay {
     status,
 
     async agentView() {
-      const tools = await agentTools();
+      // As a model sees them: the live 3D view's own tool is kept from it.
+      const { from, list } = await agentTools();
+      const tools = { from, list: modelTools(list) };
       const read = async (name: string, args: Record<string, unknown>): Promise<ReadNow> => {
         if (!tab) return { unavailable: noLink };
         try {

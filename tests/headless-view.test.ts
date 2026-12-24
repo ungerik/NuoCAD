@@ -9,7 +9,7 @@ import { recordCalls } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import tokens from "../src/ui/generated/theme-tokens.json";
 import * as theme from "../src/ui/theme.js";
-import { PALETTE } from "../src/view/palette.js";
+import { PALETTE, PALETTE_LIGHT } from "../src/view/palette.js";
 import { DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
 import { labelAnswer, pickPixels } from "../src/view/answers.js";
 import { turned } from "../src/view/cameras.js";
@@ -17,10 +17,10 @@ import { textWidth, writeLabel, type Box, type Rgba } from "../src/view/font.js"
 import { screenFor } from "../src/view/project.js";
 import { renderScene } from "../src/view/render.js";
 import { sceneBounds, sceneOfSnapshot, type ViewScene } from "../src/view/scene.js";
-import { viewTools, type LabelKind } from "../src/mcp/view.js";
+import { SCENE_TOOL, SHOW_TOOL, viewTools, type LabelKind } from "../src/mcp/view.js";
 import { toolContext } from "../src/mcp/context.js";
 import { callTool, type ToolResult } from "../src/mcp/tool.js";
-import { headlessViewEndpoint } from "../src/view/headless.js";
+import { headlessViewEndpoint, snapshotOf, type HeadlessViewOptions } from "../src/view/headless.js";
 import type { Snapshot } from "../src/runtime/protocol.js";
 import { kernel, solver } from "./support.js";
 
@@ -162,7 +162,11 @@ describe("the colours of a picture without a browser", () => {
   it("are the dark theme's, as the viewport draws them", () => {
     const { THEMES, FIXED } = theme;
     for (const k of ["viewport_top", "body", "body_edge", "sketch", "sketch_fixed", "grid", "grid_major"] as const) expect(PALETTE[k], k).toBe(THEMES.dark[k]);
-    for (const k of ["axis_x", "axis_y", "axis_z", "origin_plane", "origin_plane_edge", "construction_plane"] as const) expect(PALETTE[k], k).toBe(FIXED[k]);
+    for (const k of ["axis_x", "axis_y", "axis_z", "origin_plane", "origin_plane_edge", "construction_plane", "agent", "agent_rim"] as const) expect(PALETTE[k], k).toBe(FIXED[k]);
+  });
+
+  it("are the light theme's for a live 3D view in a light client", () => {
+    for (const [k, color] of Object.entries(PALETTE_LIGHT)) expect(color, k).toBe(theme.THEMES.light[k as keyof typeof PALETTE_LIGHT]);
   });
 });
 
@@ -201,16 +205,12 @@ describe("the label font", () => {
 
 describe("the view tools without a browser", () => {
   /** The tools over a runtime holding the design, as nuocad-mcp serves them; `session` names the MCP session. */
-  function served() {
+  function served(options: HeadlessViewOptions = {}) {
     const runtime = new CadRuntime(kernel, solver);
     const opened = runtime.handle({ kind: "open", log: recordedLog });
     if (opened.kind !== "opened" || !opened.ok) throw new Error("the design did not open");
     const base = toolContext(runtime);
-    const endpoint = headlessViewEndpoint(async () => {
-      const r = await base.request({ kind: "snapshot" });
-      if (r.kind !== "snapshot") throw new Error(r.kind);
-      return r.snapshot;
-    });
+    const endpoint = headlessViewEndpoint(() => snapshotOf(base), options);
     const tools = viewTools(endpoint);
     const call = (name: string, args: Record<string, unknown>, session = "a") => callTool(tools, name, args, { ...base, session });
     return { call, base };
@@ -247,12 +247,21 @@ describe("the view tools without a browser", () => {
     expect(code(viewport)).toBe("Unavailable");
     expect(viewport.text).toContain("no one is looking");
     expect(code(await call("view", { id: "view.fit", params: { target: "user" } }))).toBe("Unavailable");
-    expect(code(await call("view", { id: "view.highlight", params: { refs: ["Plate"] } }))).toBe("Unavailable");
+    // view.highlight lights for the live 3D view (show_design, V11), the one place a headless design is seen.
+    const lit = await call("view", { id: "view.highlight", params: { refs: ["Plate"] } });
+    expect(code(lit)).toBeUndefined();
+    expect(lit.text).toContain("live 3D view");
     const early = await call("view", { id: "view.pick", params: { pixels: [[10, 10]] } }, "fresh");
     expect(code(early)).toBe("Disabled");
     expect(early.text).not.toContain("viewport");
     const state = (await call("view", { id: "view.state" })).structured as { user: unknown; bodies: string[] };
     expect(state.user).toBeNull();
     expect(state.bodies).toEqual(["Plate", "Pin"]);
+  });
+
+  it("give no scene and light nothing where the live 3D view is off, and still take pictures", async () => {
+    const { call } = served({ liveView: false });
+    for (const [name, args] of [[SHOW_TOOL, {}], [SCENE_TOOL, {}], ["view", { id: "view.highlight", params: { refs: ["Plate"] } }]] as const) expect(code(await call(name, args)), name).toBe("Unavailable");
+    expect((await call("screenshot", { view: "iso" })).isError).toBeUndefined();
   });
 });

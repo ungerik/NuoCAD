@@ -27,6 +27,17 @@ export function findChrome(): string | null {
 export interface Page {
   /** Evaluates `expression` in the page, awaiting a promise, and answers its value (JSON); throws what the page threw. */
   evaluate<T = unknown>(expression: string, timeoutMs?: number): Promise<T>;
+  /** Clicks at a point of the window (CSS pixels) with a real mouse event, which reaches a sandboxed frame too; `held`:
+   *  with that key down. */
+  click(x: number, y: number, held?: "alt" | "shift"): Promise<void>;
+  /** Presses and lets go a key, by its name ("Escape"), where the focus is. */
+  press(key: string): Promise<void>;
+  /** Drags with the left button from one point of the window to another; `key`: with that key down. */
+  drag(from: readonly [number, number], to: readonly [number, number], key?: "shift"): Promise<void>;
+  /** Two fingers: one goes from `from` to `to`, where it is lifted; the second rests at `still` and is lifted last. */
+  pinch(from: readonly [number, number], to: readonly [number, number], still: readonly [number, number]): Promise<void>;
+  /** The window as a PNG, base64. */
+  screenshot(): Promise<string>;
   /** Messages the page logged as errors, for a failure's message. */
   readonly errors: string[];
   close(): Promise<void>;
@@ -130,6 +141,31 @@ export async function launchChrome(exe: string): Promise<Chrome> {
           };
           if (r.exceptionDetails) throw new Error(`the page threw: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
           return r.result.value as T;
+        },
+        async click(x, y, held) {
+          const modifiers = held === undefined ? 0 : { alt: 1, shift: 8 }[held];
+          for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x, y, modifiers, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+        },
+        async press(key) {
+          for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key, code: key });
+        },
+        async drag(from, to, key) {
+          const at = (type: string, [x, y]: readonly [number, number], held: boolean) => page.send("Input.dispatchMouseEvent", { type, x, y, modifiers: key === "shift" ? 8 : 0, ...(held ? { button: "left", buttons: 1, clickCount: 1 } : {}) });
+          await at("mouseMoved", from, false);
+          await at("mousePressed", from, true);
+          await at("mouseMoved", to, true);
+          await at("mouseReleased", to, true);
+        },
+        async pinch(from, to, still) {
+          const at = (type: string, ...fingers: (readonly [number, number])[]) => page.send("Input.dispatchTouchEvent", { type, touchPoints: fingers.map(([x, y], id) => ({ x, y, id })) });
+          await at("touchStart", from);
+          await at("touchStart", from, still);
+          await at("touchMove", to, still);
+          await at("touchEnd", to);
+          await at("touchEnd");
+        },
+        async screenshot() {
+          return ((await page.send("Page.captureScreenshot", { format: "png" })) as { data: string }).data;
         },
         async close() {
           await browser.send("Target.closeTarget", { targetId });

@@ -608,16 +608,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** found by the agents that wrote `demos/` (2026-12-14); none is fixed yet. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
 - **Effort:** CC S to M each. **Priority:** P2. **Depends on:** nothing.
 
-## P1 — A pipe's two walls get one name when picked (2026-12-22)
+## P2 — Other places that tell faces apart by their centre alone (2026-12-24)
 
-- **What:** `faceRefs` (`src/runtime/runtime.ts`) names a picked face by the first face of the topology whose centre lies
-  within 1e-6 mm. A bore and the outer wall round it have one centre, so both get the reference of whichever comes first:
-  on BenchCAD's pipe elbow the 10.55 mm bore is given as `side:c1`, the 21.1 mm outer wall's role. Tell them apart by the
-  normal too, as the requirements' faces are, and check the callers that match by centre alone.
-- **Why:** a feature put on the bore lands on the outer wall, or the other way round, without a word.
-- **Context:** found by a review of the BenchCAD checks; open `tests/bench/sessions/benchcad-t2med_pipe_elbow.nuocad` and
-  read the snapshot's `faces`. Bodies of every straight pipe should show it; write the session first.
-- **Effort:** CC S. **Priority:** P1. **Depends on:** nothing.
+- **What:** a face picked in a view is named by its number since 2026-12-24 (`faceRefs`, `src/runtime/runtime.ts`), as a
+  pipe's bore and its outer wall, or a round groove's island and the ring round it, have one centre. The extent To a
+  point (`src/ops/replay.ts`, the `To` pick's `partTopology(…).faces.find`) still takes the first face with the centre
+  of the one hit, and an edge is named by its midpoint alone (`edgeRefs`, `src/runtime/runtime.ts`).
+- **Why:** an extrude to a point on the island may go to the ring, or a pick on one of two edges with one midpoint may
+  name the other, without a word.
+- **Context:** the drawn faces and the topology's have the same numbers on every body of the 141 designs in
+  `tests/sessions` and `tests/bench/sessions` (2,282 faces); the edges are sorted by name, so theirs differ. Write the
+  session first.
+- **Effort:** CC S. **Priority:** P2. **Depends on:** nothing.
 
 ## P2 — The scope by category (owner, 2026-12-04): what came into scope
 
@@ -1306,6 +1308,63 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   sessions (a worker thread); a session counts as having reached the tab when its call is sent, so a tab that lost its
   pairing leaves it answering `Unavailable` rather than working headless; after a move `nuocad-mcp` keeps the headless
   server's instructions.
+- **V11 (the live 3D view in the chat, an MCP App) built 2026-12-23**: `show_design`, the page's own tool `design_scene`
+  and the page (`src/mcp/app/viewer/`), `view.highlight` shown there with or without a tab, the user's clicks sent to
+  the model. Run by hand in T3 Code with Claude Code 2.1.354 the same day. Left: the plan's open decisions (editing from
+  the view: parameter sliders and Undo; one viewer with `DesignViewer` of `nuocad/viewer`, once PR #89 and it are in
+  `main`); every change sends every mesh again, and past 9 million characters the largest bodies and sketches are left
+  out (Claude Code 2.1.354 gives a view no answer past 10,485,760; the ten bodies of `components.nuocad` are 0.1
+  million): send only the meshes the view does not hold, in parts, when large designs feel slow or miss a body; "Changes
+  lost: revision N was not saved" can be wrong after a gap in the view's polls (hidden, or idle), in which a file took
+  that revision, and is missing when a file with as many revisions or more is opened over unsaved work: for both, the
+  server would have to say, with a design it opened, what that replaced and whether it was saved; and the plugin's
+  skills do not name `show_design` yet, since the plugin starts the last release, which lacks it: add it with the next.
+- **Refs a command refuses (found 2026-12-23 in V11's review)**: `selection.get`, `view.pick` and a screenshot's labels
+  give a face's ref with its role and its number both (`{step, index, role}`, `src/runtime/runtime.ts` `faceRefs`), and
+  `sketch.create` and the other commands take one of the two (`src/ops/sketchplane.ts` `parseFaceRef`), so an agent that
+  passes the ref on as it stands is refused and has to drop the number. The live 3D view gives the role alone
+  (`src/mcp/app/scene.ts` `commandRef`): do the same in the three, and in the refs that recorded calls expect
+  (`tests/calls-export.test.ts`). Nor do the three say which place of a component was meant, one that stands in several:
+  the ref is the same in each, and a command given no `path` takes the first. The live 3D view gives the `path` beside
+  the ref (`Picked.path`). And they give a sketch's curve as `{sketch, id}`, where a projection, a sweep's path and a
+  revolve's axis take `{sketch, curve}` (`src/ops/links.ts` `parseLinkRef`), as the live 3D view gives it.
+- **A name that one step gave on two bodies finds the first (found 2026-12-24 in V11's review)**: a cut through two
+  bodies names its walls alike on both, and so does a move of a plate together with the pin that cut its hole. A command
+  takes `{step, role}` for the first body that has it (`src/ops/replay.ts` `partOf`), without a word, and turns a face's
+  number into its role first, so `{step, index}` is no way out. The live 3D view says of the other body's that no
+  command can name it yet (`SceneName.shared`); `selection.get`, `view.pick` and the labels give the ref all the same. A
+  ref that says which body it means would settle it (the maker, as `heldRefs` in `src/view/refs.ts` holds it); look at
+  upstream's entity refs first.
+- **3D curves of a component that was moved are drawn where it was made (found 2026-12-24 in V11's review)**: the
+  snapshot moves a sketch's frame to where its component stands (`src/runtime/runtime.ts` `placedInComponent`), but not
+  its 3D curves (`SketchView.wires`), which the app draws as they come: move a component by 50 mm, draw a 3D line in it,
+  and a pipe along the line stands 50 mm beside it. The live 3D view moves them itself (`src/view/scenePayload.ts`): do
+  it in the snapshot, with the app's picks and drags of them, and take that out. Look at upstream's `sketch_lines`
+  first. Pictures without the app leave 3D curves out.
+- **The box of a design is not that of what is drawn (found 2026-12-23 in V11's review)**: `sceneBounds`
+  (`src/view/scene.ts`) takes a circle by its centre, so the app's Fit and an agent's screenshot of a design that is one
+  large circle frame its centre. And it takes a body where it was built (`measures.bbox`), so they frame a component
+  that was moved, and `view.fit` a body of it, at the place it left. The live 3D view measures the meshes and curves it
+  draws (`src/view/scenePayload.ts` `drawnBounds`); look at upstream's `view_bounds` first.
+- **Three findings of V11's last review (2026-12-24), left open:** they need rare designs or a slow app.
+  - **A corner of a lone face changes its name when its sketch plane is turned.** The kernel gives the corners of a
+    surface of one face one role and numbers them by position, x first (`top`, `top#2`, …; `vertexRoles` in
+    `src/kernel/replicad.ts`). To see it: a rectangle from (0, 0) to (40, 30) on a sketch plane with the axes of the XY
+    plane, extruded 25 mm, `surface.offset` of its top by 3 mm, then amend the sketch's plane to one turned by 0.01
+    radians: `top#2` goes from (0, 30, 28) to (0, 0, 28). A pick and a highlight of it in the live 3D view, and the
+    highlight in the app, go to the other corner; so does a `sketch.project` of it that is already in the design,
+    without a word. To move, resize or thicken the plate changes nothing. Name such corners by the edges that meet
+    there; look at upstream's names first.
+  - **A click picks an edge or a corner under a cover thinner than 0.02 mm.** The look for a cover (`covered` in
+    `src/mcp/app/viewer/view3d.ts`) ends 0.02 mm before the edge, as a body's mesh is up to 0.01 mm off its edges. To
+    see it: a 0.01 mm plate on a smaller block, seen from above; a click where the block's edge is picks that edge, and
+    ⌥ picks the plate. The tolerance can't be left out for another body's cover: an edge where two bodies meet flush
+    would then count as covered by the neighbour.
+  - **The view may not frame a body that `show_design` was asked to frame** when the app shows the change that made it
+    only after the view drew its first scene: that scene takes the request (`apply` in `src/mcp/app/viewer/main.ts`),
+    and the body may stand outside the picture until the user presses Fit. The call itself waits 3 seconds for the app,
+    so it takes a design that builds longer, or a client that draws the view while the call still runs. Keep the request
+    until the revision the reply names is shown, or the user turns the view.
 - **V6 (Electron) built 2026-12-20** as the electron-edition plan's EL6 (PR #83): the bridge's relay in Electron's
   main process (`src/electron/agentServer.ts`: `/mcp`, `/mcp/status` and `/debug` on loopback, the bridge's client
   credential and port file), and the window linked over preload IPC (`src/ui/agent/windowLink.ts`), answering through

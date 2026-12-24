@@ -397,6 +397,31 @@ upstream at `b01cd951`):
   `stopped` yet; while a call is pending its session's design changes are refused `Busy`. In `src/mcp/longCalls.ts`
   and `src/bridge/relay.ts`. `nuocad-mcp` has no waits: it lists them only in auto mode, where a move to the tab
   must not change the names, and there they answer that nothing is pending (`localLongCallTools`).
+- `show_design` and `design_scene` (built 2026-12-23, V11; NuoCAD's own, upstream has none): the live 3D view a client that
+  shows MCP Apps draws in the chat. `show_design` (`{view?, refs?}`, read-only) is the agent's: its reply is a few lines
+  of text, with the refs the view cannot frame named in it and in `structured.missing`, the bodies too large for one
+  answer in `structured.omitted` (a sketch as `sketch <step id>`), `structured.shows_revision` instead of both while the
+  open tab shows another one (it is behind, or plays a replay), `structured.unsaved: true` while
+  a design no app shows (`nuocad-mcp`'s own, the bridge's without a tab) has changes no file holds (never for the open
+  tab's, which its user saves; the view itself says it there too), and its `_meta.ui.resourceUri` names the page. `design_scene` (`{since?}`,
+  read-only) is the page's own, listed to every client with `_meta.ui.visibility: ["app"]`, by which a client keeps it from
+  the model: the meshes, looks, refs, sketches and planes, what `view.highlight` lit, whether changes are unsaved, and
+  `replaying: true` while the tab plays a replay. In
+  `src/mcp/view.ts`; the scene in `src/view/scenePayload.ts`, the page in `src/mcp/app/viewer/`.
+- A ref given to `view.fit`, `view.highlight` or `show_design` may be older than the last change of its body: it finds the
+  same face, edge or corner as it is named now, every piece of a face since split, and nothing where the entity is gone or
+  not certain, or where the step never gave that name (`src/view/names.ts`). Of a step that changed several bodies it may
+  find one on each. What is lit keeps the meaning it had when it was lit, also when an earlier step is edited or deleted.
+  It goes dark where nothing says any more which piece of a face it was, or whether that piece is still there, and on an
+  imported body when its linked file is updated (its faces are named by their numbers in the file). It names a face, not
+  a spot on it: of a piece that a cut or a join left, the whole face is lit once that step is deleted, though a later step
+  may have taken away just that piece. A body or
+  a construction plane that `view.highlight` lit by its name stays lit through a rename (`src/view/refs.ts` `heldRefs`).
+  What is lit shows only in the design it was lit in (`Snapshot.design`), as another may have the same step ids.
+  `view.highlight` answers `Busy` (call again) when the open tab does not show the caller's last change within 3 s, when a
+  newer `view.highlight` came or the app opened another design while it waited for that, and when the tab plays a replay
+  whose current step has none of the refs. With some of them there, it lights those and answers `replaying: true`:
+  `missing` then speaks of the replay's step, not of the design.
 
 ## 7. Seams
 

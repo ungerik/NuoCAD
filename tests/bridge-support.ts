@@ -30,11 +30,11 @@ export async function cad(): Promise<CadRuntime> {
   return runtime;
 }
 
-export async function bridge(over: { relayTimeoutMs?: number; relayBatchTimeoutMs?: number; relayListTimeoutMs?: number; relayMaxCallMs?: number; maxMcpSessions?: number; headlessRuntime?: boolean | (() => Promise<McpSurface>); maxRequestBytes?: number } = {}): Promise<{ bridge: Bridge; url: string; token: string; lines: string[] }> {
+export async function bridge(over: { relayTimeoutMs?: number; relayBatchTimeoutMs?: number; relayListTimeoutMs?: number; relayMaxCallMs?: number; maxMcpSessions?: number; headlessRuntime?: boolean | (() => Promise<McpSurface>); maxRequestBytes?: number; stateFile?: string } = {}): Promise<{ bridge: Bridge; url: string; token: string; lines: string[] }> {
   const lines: string[] = [], codes: string[] = [];
-  const { maxRequestBytes, ...options } = over;
+  const { maxRequestBytes, stateFile = null, ...options } = over;
   const b = createBridge(
-    { ...defaultSettings(), stateFile: null, ...(maxRequestBytes !== undefined ? { maxRequestBytes } : {}) },
+    { ...defaultSettings(), stateFile, ...(maxRequestBytes !== undefined ? { maxRequestBytes } : {}) },
     {
       version: "test",
       adapters: [],

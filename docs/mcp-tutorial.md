@@ -242,6 +242,7 @@ NuoCAD exposes a compact, strongly typed set of MCP tools built over the same co
 | `execute`, `batch` | Run one or more parametric mutations (`sketch.*`, `solid.*`, `surface.*`, `parameters.*`, `component.*`, `requirement.*`) with `intent` and `expected_revision`. |
 | `amend`, `retract`, `resolve` | Edit earlier steps parametrically, delete steps, or resolve downstream reference conflicts explicitly. |
 | `screenshot`, `view` | Render pictures from the agent's own camera with optional face/edge/body/sketch labels, inspect the user's viewport, pick entities, or highlight geometry for you. |
+| `show_design` | Open a live 3D view of the design in the chat, in clients that show MCP Apps: it follows every change, shows what the agent highlights, and a click on a face, an edge or a corner tells the agent which one you mean. Other clients get a few lines of text. An older `nuocad-bridge` does not offer it. |
 | `file` | In the live app: updates linked STEP files (`component.update_links`). In standalone headless `nuocad-mcp`: also opens/saves `.nuocad` files (`doc.open`, `file.save`) and writes STEP/STL/3MF/DXF exports to disk with export evidence. |
 | `ui` | Optional UI automation (`click`, `drag`, `key`, `text`) for testing — off unless you enable **Let the agent use the mouse and keyboard** in Preferences. |
 
@@ -257,7 +258,7 @@ When paired with `nuocad-bridge`, click **Open MCP Debug Window** in **Preferenc
 While the built-in MCP listener is running, click **Open MCP Debug Window** in **Preferences › Compute & MCP**. It opens a dedicated **NuoCAD MCP Debug** window showing live MCP traffic:
 <!-- /edition -->
 
-- **Calls:** Every tool call and resource read in real time, with arguments, revision diffs (`r3→r4`), timings, and refusals.
+- **Calls:** The agent's tool calls and resource reads in real time (the live 3D view's own requests are left out), with arguments, revision diffs (`r3→r4`), timings, and refusals.
 - **Agent canvases:** Each session's latest screenshot plus a **Look** button to render with face/edge/body/sketch labels.
 - **What an agent sees now:** The exact instructions, tool schemas, and state snapshot agents receive.
 - **Export:** Download a full JSON transcript for bug reports or a `.calls.json` regression test for `tests/sessions/`.

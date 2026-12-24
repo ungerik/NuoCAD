@@ -36,6 +36,7 @@ import { BRIDGE_NAME, DESKTOP_NAME, HEADLESS_HEADER } from "../compute/bridgePro
 import { appendNote, BATCH_WAIT_MS, changesDesign, mayHaveLanded, relayRefusal } from "./longCalls.js";
 import { createServer, type ServerOptions } from "./server.js";
 import type { ToolAnnotations } from "./tool.js";
+import { SCENE_TOOL } from "./view.js";
 import { errorText } from "../util/error.js";
 
 /** Where requests go now: the headless server in memory, or the bridge's relay to the tab. */
@@ -262,6 +263,8 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
     }
   });
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
+    // The live 3D view's poll is not the agent's call: it neither moves the session nor takes the note that says it moved.
+    if (req.params.name === SCENE_TOOL) return read((u) => u.client.request({ method: "tools/call", params: req.params }, CallToolResultSchema, { signal: extra.signal }));
     await maybeMove();
     const at = up;
     const annotations = o.annotations.get(req.params.name);

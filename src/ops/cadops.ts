@@ -59,7 +59,8 @@ import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, 
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
-import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, roleParts, suffixedName, uniqueBodyName } from "./bodyMotion.js";
+import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, suffixedName, uniqueBodyName } from "./bodyMotion.js";
+import { POSITIONAL_ROLE, roleParts } from "./roles.js";
 import { extentOf, isPlaneCommand, parsePlaneAxis, parsePlanePoint, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchPointAt, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
@@ -363,7 +364,7 @@ export interface State {
 export interface DisplayBody {
   readonly name: string;
   readonly step: string;
-  /** The step that made the body, which a rename does not change. */
+  /** The step that made it, which a rename does not change: which body it is, whatever it is called (ReplayState.bodies). */
   readonly maker: string;
   readonly body: Body;
   readonly topology?: Topology;
@@ -1212,9 +1213,74 @@ export function commandKeys(id: string): readonly string[] | undefined {
  *  topology included: editing what it returns corrupts the memo, so it stays out of the library's API (src/lib/index.ts
  *  does not export it) and a caller that must edit calls getState. */
 export function replaySteps(ops: PilotCadOps): readonly StepResult[] {
-  return replayStepsOf(ops);
+  return replayStateOf(ops).steps;
 }
-let replayStepsOf: (ops: PilotCadOps) => readonly StepResult[];
+
+/** A body as a step left it (bodySteps): the step that made it, its shape and names, what it was built from (the body
+ *  before the step and each body the step used up, as the steps before left them; for the faces an Unstitch took out, the
+ *  body it took them out of), the makers of the bodies the step read for it and kept (the tools a combine kept, the body
+ *  it is a copy of or whose faces it was made from), and whether the step only moved it, which keeps every name. */
+export interface BodyMade {
+  readonly maker: string;
+  readonly body: Body;
+  readonly topology: Topology;
+  readonly from: readonly { readonly step: string; readonly maker: string }[];
+  readonly read: readonly string[];
+  readonly moved: boolean;
+}
+
+/** For the runtime, which tells a view what became of the entities of an older reference (src/view/names.ts): per step on
+ *  the path that built bodies, each body it changed. As `replaySteps`, the replay state's own objects. */
+export function bodySteps(ops: PilotCadOps): ReadonlyMap<string, readonly BodyMade[]> {
+  const { parts, history, motions, steps } = replayStateOf(ops);
+  const read = bodiesRead(foldedOf(ops), parts);
+  const unstitched = new Set(steps.filter((s) => s.command === "surface.unstitch").map((s) => s.stepId));
+  // Per step, each body it changed or used up as the step before it left that.
+  const before = new Map<string, { step: string; maker: string }[]>();
+  const usedUp = new Map<string, Set<string>>();
+  for (const [maker, events] of history) {
+    let last: string | undefined;
+    for (const { by, body } of events) {
+      const built = body !== null && parts.get(by)?.some((p) => p.maker === maker);
+      // A move to another component (not built by a step of its own) keeps the body as it was.
+      if (body !== null && !built) continue;
+      if (last !== undefined) before.set(by, [...(before.get(by) ?? []), { step: last, maker }]);
+      if (body === null) usedUp.set(by, (usedUp.get(by) ?? new Set()).add(maker));
+      last = body === null ? undefined : by;
+    }
+  }
+  return new Map(
+    [...parts].map(([step, made]) => [
+      step,
+      made.map(({ maker, body, topology }) => ({
+        maker,
+        body,
+        topology,
+        from: (before.get(step) ?? []).filter((b) => b.maker === maker || usedUp.get(step)?.has(b.maker) || (maker === step && unstitched.has(step))),
+        read: read.get(step)?.filter((m) => m !== maker && !usedUp.get(step)?.has(m)) ?? [],
+        moved: motions.get(maker)?.some((m) => m.step === step) ?? false,
+      })),
+    ]),
+  );
+}
+let replayStateOf: (ops: PilotCadOps) => ReplayState;
+let foldedOf: (ops: PilotCadOps) => Folded;
+
+/** BodyMade.read by the step, some of them used up by it. */
+function bodiesRead(folded: Folded, parts: ReplayState["parts"]): Map<string, readonly string[]> {
+  const out = new Map<string, readonly string[]>();
+  for (const { stepId, command, params, decided } of folded.steps) {
+    const made = parts.get(stepId);
+    if (!made) continue;
+    // The steps that made or changed them: as the entry holds a body, or in the reference of a face or an edge.
+    let ids: readonly unknown[] = [];
+    if (command === "solid.combine") ids = [decided?.["tools"]].flat();
+    else if (command === "surface.thicken" || ((MOTION_COMMANDS.has(command) || SURFACE_TOOLS.has(command)) && made.some((p) => p.maker === stepId))) ids = [...Object.values(decided ?? {}).flat(), ...entityRefsIn(params).map((r) => r.step)];
+    const makers = new Set(ids.flatMap((id) => (typeof id === "string" && id !== stepId ? (parts.get(id) ?? []).map((p) => p.maker) : [])));
+    if (makers.size) out.set(stepId, [...makers]);
+  }
+  return out;
+}
 
 /** The commands whose dialog's preview builds the step OK lands (upstream T-4536 evaluates a window's Join ahead; NuoCAD's
  *  preview already runs it): Extrude, the one upstream window with an Operation that NuoCAD has, and Emboss. */
@@ -5881,6 +5947,11 @@ export class PilotCadOps implements CadOps {
     return hit ? path : [];
   }
 
+  /** The placement chosen last as it was given, also while another session's component is the active one. */
+  get chosenPath(): readonly string[] {
+    return this._activePath;
+  }
+
   /** Sets the session active component (falls back to root when `comp` does not exist, or is virtual: another session may
    *  have made it virtual since this one activated it). */
   setActiveComponent(comp: string): void {
@@ -5895,7 +5966,8 @@ export class PilotCadOps implements CadOps {
   }
 
   static {
-    replayStepsOf = (ops) => ops.state.steps;
+    replayStateOf = (ops) => ops.state;
+    foldedOf = (ops) => ops.folded;
   }
 
   getState(): State {
@@ -10139,11 +10211,6 @@ function positionalRoles(id: string, path: string, producer: { readonly command:
   const what = kind === "vertex" ? "corner" : kind;
   return badParams(id, path, `a ${what} of an extrude step, by its role: step ${step} (${producer.command}) numbers its ${what}s by position, which moves when it is amended; name the extrude's ${what} instead (it reads the body as it stands)`, step);
 }
-
-/** A role that holds a position number (`face:<k>`: a face whose history the kernel did not report; `edge:<k>`: an edge
- *  between other than two faces), alone or inside another role, with any `#n` after it: the number moves when an earlier
- *  step is amended, so a reference to it is refused. */
-const POSITIONAL_ROLE = /(^|[:|(@+])(face|edge|vertex):\d+(?=$|[|)#@+])/;
 
 /** A face, edge or corner named after a position number (POSITIONAL_ROLE). */
 function numberedRole(id: string, path: string, role: string, kind: string, step: string): ErrorBase | null {

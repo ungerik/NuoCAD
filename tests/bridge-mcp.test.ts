@@ -64,6 +64,22 @@ describe("the MCP relay", () => {
     expect(structured(r)["error"]).toMatchObject({ code: "Unavailable" });
   });
 
+  it("adds the tools that came since to a list an older tab left", async () => {
+    // The file the bridge keeps the last tab's list in, from before show_design.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-bridge-"));
+    closers.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(dir, "bridge-mcp-tools.json"), JSON.stringify({ tools: [{ name: "get_state", description: "the older tab's", inputSchema: { type: "object" } }] }));
+    const { url, token } = await bridge({ stateFile: path.join(dir, "bridge-tokens.json") });
+    const c = await agent(url);
+    const names = async () => (await c.listTools()).tools.map((t) => t.name);
+    const all = [...nuocadTools(), ...viewTools(null), ...uiTools(null), ...LONG_CALL_TOOLS].map((t) => t.name);
+    expect((await names()).sort()).toEqual([...all].sort());
+    expect(await description(c, "get_state")).toBe("the older tab's");
+    // A tab that is linked says what it has itself.
+    await tab(url, token, toolContext(await cad())).reach("linked");
+    expect(await description(c, "get_state")).not.toBe("the older tab's");
+  });
+
   it("answers the kept list, never an error, when the tab fails to list its tools", async () => {
     const { url, token } = await bridge();
     const ctx = toolContext(await cad());

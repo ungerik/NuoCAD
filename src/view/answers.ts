@@ -6,7 +6,7 @@ import { ViewRefused, type LabelKind, type PickHit, type PictureEntity, type Pic
 import { labelledSketches, labelTable, MIN_PIXELS, pixelCandidates, sketchCandidates, type EntityPixels } from "./labels.js";
 import { pickRay } from "./pick.js";
 import type { Screen } from "./project.js";
-import { resolveRef } from "./refs.js";
+import { heldRefs, resolveRef } from "./refs.js";
 import type { Bounds, ViewScene } from "./scene.js";
 import type { Vec3 } from "../kernel/types.js";
 
@@ -48,14 +48,14 @@ export function noPicture(userView = true): ViewRefused {
   return new ViewRefused("Disabled", "there is no picture of yours to pick in yet", `take a screenshot first (source \"model\")${userView ? ", or pick in the user's view with frame \"viewport\"" : ""}`);
 }
 
-/** The refs a highlight keeps (those that name something), how many entities they name, and those that name nothing;
+/** The refs a highlight keeps (those that name something, each as heldRefs holds it), how many entities they name, and those that name nothing;
  *  refused when none names anything. */
 export function lightRefs(refs: readonly unknown[], s: ViewScene): { kept: unknown[]; lit: number; missing: unknown[] } {
   const kept: unknown[] = [], missing: unknown[] = [];
   let lit = 0;
   for (const ref of refs) {
     const found = resolveRef(ref, s);
-    if (found.length) (kept.push(ref), (lit += found.length));
+    if (found.length) (kept.push(...heldRefs(ref, found, s)), (lit += found.length));
     else missing.push(ref);
   }
   if (!lit) throw new ViewRefused("UnresolvedReference", `none of the refs names anything in the design: ${JSON.stringify(refs).slice(0, 200)}`, "name bodies by name and faces, edges or corners by {step, role} from get_state, selection.get, view.pick or a picture's label table");

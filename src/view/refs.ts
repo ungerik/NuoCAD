@@ -4,63 +4,84 @@
 // of its kind ({face: {step, role}}), a sketch by {sketch: step id}.
 
 import type { Vec3 } from "../kernel/types.js";
-import type { BodyView, PickRef } from "../runtime/protocol.js";
 import { PLANE_ROLE } from "../ops/constructplane.js";
+import { POSITIONAL_ROLE } from "../ops/roles.js";
+import { fullRef, isObj, makersAt, resolveIn, type Built, type EntityKind, type Found } from "./names.js";
+export type { Found } from "./names.js";
 import { originSize, type OrbitCamera } from "./orbit.js";
 import { planeQuad, planesInScene } from "./planes.js";
 import type { ViewScene } from "./scene.js";
 
 // A construction plane by its step id, its name, or {plane: step id or name}.
 
-/** An entity found: as the viewport selects it (the store's `Sel` of these kinds). */
-export type Found =
-  | { readonly kind: "body"; readonly body: string }
-  | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number }
-  | { readonly kind: "sketch"; readonly step: string }
-  | { readonly kind: "cplane"; readonly step: string };
-
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
-/** Whether `p` is the reference `r` names: the same step, and the same role (or, without one, the same index). */
-function names(p: PickRef | undefined, r: Record<string, unknown>): boolean {
-  if (!p?.ref || p.ref.step !== r["step"]) return false;
-  return r["role"] !== undefined ? p.ref.role === r["role"] : r["index"] !== undefined && p.ref.index === r["index"];
-}
-
-/** The construction planes `name` is the step id of, else those called it (each component names its own). */
-function planesNamed(name: string, s: ViewScene): Found[] {
-  const planes = s.snapshot?.planes ?? [];
-  const own = planes.filter((p) => p.id === name);
-  return (own.length ? own : planes.filter((p) => p.name === name)).map((p) => ({ kind: "cplane", step: p.id }));
-}
-
-/** What `ref` names in the design now: none, one, or more (a role two bodies share). */
-export function resolveRef(ref: unknown, s: ViewScene): Found[] {
+/** What `ref` names in the design now: none, one, or more (a role two bodies share). A reference of an earlier step finds
+ *  the same face, edge or corner as the last step left it (names.ts), so what is lit stays lit while its body changes; one
+ *  a later step cut away, or that no name tells apart for sure, finds nothing rather than a neighbour. `before`: what the
+ *  steps had built (Snapshot.built) when the reference was given, for one that is kept: it stays on what it meant when an
+ *  earlier step is edited and the pieces of a cut face are numbered anew. `only`: the kind meant, as an edge and a corner
+ *  may have one role. */
+export function resolveRef(ref: unknown, s: ViewScene, before?: Built, only?: EntityKind): Found[] {
   const snap = s.snapshot;
-  if (!snap) return [];
-  if (typeof ref === "string") {
-    if (snap.bodies.some((b) => b.name === ref)) return [{ kind: "body", body: ref }];
-    return snap.sketches.some((k) => k.stepId === ref) ? [{ kind: "sketch", step: ref }] : planesNamed(ref, s);
-  }
-  if (!isObj(ref)) return [];
-  if (typeof ref["body"] === "string" && Object.keys(ref).length === 1) return resolveRef(ref["body"], s).filter((f) => f.kind === "body");
-  if (typeof ref["sketch"] === "string") return snap.sketches.some((k) => k.stepId === ref["sketch"]) ? [{ kind: "sketch", step: ref["sketch"] }] : [];
-  if (typeof ref["plane"] === "string" && Object.keys(ref).length === 1) return planesNamed(ref["plane"], s);
-  for (const kind of ["face", "edge", "vertex"] as const) if (isObj(ref[kind])) return resolveRef(ref[kind], s).filter((f) => f.kind === kind);
-  if (typeof ref["step"] !== "string") return [];
-  if (ref["role"] === PLANE_ROLE) return planesNamed(ref["step"], s).filter((f) => f.kind === "cplane" && f.step === ref["step"]);
-  const out: Found[] = [];
-  const scan = (b: BodyView, kind: "face" | "edge" | "vertex", list: readonly PickRef[] | undefined) =>
-    list?.forEach((p, index) => names(p, ref) && out.push({ kind, body: b.name, index }));
-  // A component placed more than once lists its bodies once per place (step A1), each copy naming the same faces and
-  // edges: a reference names them once, from the first place.
-  for (const b of snap.bodies) {
-    if (b.placement !== undefined) continue;
-    scan(b, "face", b.faces);
-    scan(b, "edge", b.edges);
-    scan(b, "vertex", b.vertices);
-  }
-  return out;
+  return snap ? resolveIn(ref, { bodies: snap.bodies, sketches: snap.sketches.map((k) => k.stepId), planes: snap.planes ?? [], built: snap.built, steps: snap.state.steps }, before, only) : [];
+}
+
+/** What an agent lit (view.highlight): the refs as heldRefs holds them, and its note. */
+export interface Marks {
+  readonly refs: readonly unknown[];
+  readonly note: string | null;
+  /** The design they were lit in (Snapshot.design), where alone they show; absent: in any. */
+  readonly design?: string;
+  /** What the steps had built then (Snapshot.built), so the refs keep their meaning when an earlier step is edited
+   *  (resolveRef). */
+  readonly built?: Built;
+}
+
+/** `refs`, held (heldRefs), lit in the design `s` shows. */
+export function marksIn(s: ViewScene, refs: readonly unknown[], note: string | null): Marks {
+  const { design, built } = s.snapshot ?? {};
+  return { refs, note, ...(design !== undefined ? { design } : {}), ...(built ? { built } : {}) };
+}
+
+/** What `m` names in the design `s` shows now (a ref that names nothing now is left out). Null when nothing is lit, or it
+ *  was lit in another design, whose step ids may name something else here. */
+export const litNow = (m: Marks | null, s: ViewScene): Found[] | null =>
+  m && (m.design === undefined || m.design === s.snapshot?.design) ? m.refs.flatMap((r) => resolveRef(r, s, m.built)) : null;
+
+/** `ref`, which names `found` now, as a highlight holds it: a body by the step that made it, and a sketch and a construction
+ *  plane by theirs, so it stays on them when they are renamed, and never moves to another that takes the name or is called
+ *  as the step was. A face, edge or corner by its role there and the body of the step that has it (heldRole): all of what an
+ *  older reference names, however later steps divide it. By its full name on the body it is on now where `ref` has no role:
+ *  its number there may come to be another's when a step is edited. */
+export function heldRefs(ref: unknown, found: readonly Found[], s: ViewScene): unknown[] {
+  const byRole = heldRole(ref, found, s);
+  if (byRole) return byRole;
+  const snap = s.snapshot!;
+  const held = found.flatMap((f): unknown[] => {
+    if (f.kind === "cplane") return [{ step: f.step, role: PLANE_ROLE }];
+    if (f.kind === "sketch") return [{ sketch: f.step }];
+    const b = snap.bodies.find((x) => x.name === f.body)!;
+    if (f.kind === "body") return [{ body: f.body, maker: b.maker }];
+    const at = (f.kind === "face" ? b.faces : f.kind === "edge" ? b.edges : (b.vertices ?? []))[f.index]?.ref;
+    const full = at && snap.built ? fullRef(at, f.kind, b, snap.built) : null;
+    return full ? [{ [f.kind]: full }] : [];
+  });
+  return held.length < found.length ? [ref] : held;
+}
+
+/** `ref`, a face, edge or corner by its role at a step, with its kind and, as the step may have changed several bodies, the
+ *  maker of each on which it names some of `found`. Null for any other reference, for a role by a place in a list, and where
+ *  these do not find what `ref` did. */
+function heldRole(ref: unknown, found: readonly Found[], s: ViewScene): unknown[] | null {
+  const built = s.snapshot!.built, given = isObj(ref) ? (["face", "edge", "vertex"].map((kind) => ref[kind]).find(isObj) ?? ref) : {};
+  const { step, role, maker } = given;
+  if (!built || typeof step !== "string" || typeof role !== "string" || role === PLANE_ROLE || POSITIONAL_ROLE.test(role)) return null;
+  const kinds = [...new Set(found.map((f) => f.kind))];
+  const held = makersAt(step, built).filter((m) => maker === undefined || m === maker).flatMap((m) => kinds.map((kind) => {
+    const by = { [kind]: { step, maker: m, role } };
+    return { by, finds: resolveRef(by, s, built).map((f) => JSON.stringify(f)) };
+  })).filter((h) => h.finds.length);
+  const all = new Set(held.flatMap((h) => h.finds));
+  return found.length === all.size && found.every((f) => all.has(JSON.stringify(f))) ? held.map((h) => h.by) : null;
 }
 
 /** Points that bound `f` in world space (mm). */

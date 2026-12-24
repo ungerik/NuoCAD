@@ -2,9 +2,9 @@
 // requests with values and never throws; a Web Worker (src/runtime/worker.ts) carries it in the browser, and tests
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
-import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
+import type { Body, DisplayTessellation, FaceInfo, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type PlaneView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+import { bodySteps, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type PlaneView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { ROOT_COMPONENT, type Entry } from "../log/document.js";
@@ -15,9 +15,12 @@ import { AssetStore, MESH_ASSET, STEP_ASSET } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
+import { besides, namesBefore, toldBy, withTwice, type Built, type BuiltBody, type Told } from "../view/names.js";
 import { MESH_TOLERANCE, namedFace, type StepResult } from "../ops/replay.js";
 import { EDGE_BLENDS } from "../ops/edgeRefs.js";
 import { PRIMITIVES } from "../ops/primitives.js";
+import { POSITIONAL_ROLE } from "../ops/roles.js";
+import { importSource } from "../ops/sources.js";
 import type { Look } from "../ops/appearance.js";
 import type { Frame } from "../kernel/types.js";
 import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTessellation, type Mat34 } from "../geom/placement.js";
@@ -52,13 +55,21 @@ export class CadRuntime {
   private readonly sessions = new Set<RuntimeSession>();
   /** Counts the documents opened (Open, New), so a replacement at the same revision is still a change. */
   private documents = 0;
+  /** Per step that ever built a body of the open document, what it built (Snapshot.built): a view still knows what a
+   *  reference of an undone step named (builtOf). */
+  private readonly built = new Map<string, readonly BuiltBody[]>();
+  /** Per body a step left, which of its names had another before the step (names.ts namesBefore), read once per `key`: the
+   *  step and what it built the body from. */
+  private readonly wasOf = new WeakMap<Body, { readonly key: string; readonly told: Told; readonly was?: NonNullable<BuiltBody["was"]> }>();
   private nextMesh = 0;
   private nextOp = 0;
   /** Prefixes the operationIds the UI's mutations get (from the options' randomness, so a recording is reproducible). */
   private readonly opPrefix: string;
   /** The replay running, if any: the session that began it (the only one shown its prefix), its histories, the player
-   *  whose memo serves every prefix, and the prefix shown. */
-  private replay: { session: RuntimeSession; histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps } | null = null;
+   *  whose memo serves every prefix, the prefix shown, and which file it plays (null: the open document's own log). */
+  private replay: { session: RuntimeSession; histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps; file: number | null } | null = null;
+  /** Counts the files watched in replays. */
+  private watched = 0;
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -118,6 +129,13 @@ export class CadRuntime {
   /** The open document's revision and how many documents were opened: what a pushed revision carries. */
   get changeKey(): { readonly revision: number; readonly document: number } {
     return { revision: this._ops.revision, document: this.documents };
+  }
+
+  /** Changes with what a snapshot draws, so that a view which asks every second need not have one built to learn that
+   *  nothing changed. Null while a replay runs, whose steps are no revisions. Of every session's active component, as the
+   *  document has that of the session it answered last, which need not be the view's. */
+  get drawnKey(): string | null {
+    return this.replay ? null : JSON.stringify([this.changeKey, this._ops.chosenPath, [this.primary, ...this.sessions].map((s) => s.activeComponent)]);
   }
 
   /** Answers a request of `session` (the primary one when absent); a defect anywhere (the ops, a snapshot, a malformed
@@ -248,6 +266,7 @@ export class CadRuntime {
         const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), { ...this.options, assets });
         this._ops = ops;
         this.documents++;
+        this.built.clear();
         this.primary.activeComponent = ROOT_COMPONENT;
         for (const s of this.sessions) s.activeComponent = ROOT_COMPONENT;
         session.held.clear();
@@ -256,6 +275,7 @@ export class CadRuntime {
       case "new":
         this._ops = new PilotCadOps(this.kernel, this.solver, this.options);
         this.documents++;
+        this.built.clear();
         this.primary.activeComponent = ROOT_COMPONENT;
         for (const s of this.sessions) s.activeComponent = ROOT_COMPONENT;
         session.held.clear();
@@ -273,7 +293,7 @@ export class CadRuntime {
         }
         const player = new LogPlayer(this.kernel, this.solver, assets);
         const histories = { everything: historyOf(entries, "everything"), path: historyOf(entries, "path") };
-        this.replay = { session, histories, player, shown: player.at(histories.everything, 0) };
+        this.replay = { session, histories, player, shown: player.at(histories.everything, 0), file: req.log !== undefined ? ++this.watched : null };
         const index = new Map(entries.map((r) => [r.entry, r.index]));
         const list = (h: Entry[]): ReplayEntry[] => h.map((e) => ({ index: index.get(e)!, kind: e.kind, intent: e.intent, at: e.at, ...(e.kind === "op" ? { command: e.command } : {}) }));
         return { kind: "replay.begun", ok: true, histories: { everything: list(histories.everything), path: list(histories.path) }, warnings };
@@ -335,7 +355,47 @@ export class CadRuntime {
     const usedUp = shown.usedUpBodies();
     const { bodies, meshes } = this.views(shown.displayBodies(), session, true, placements);
     const moved = [...placements.bodies].filter(([, worlds]) => !worlds.every((w) => isIdentityMat(w)));
-    return { document: this.documents, state, steps, sketches, ...planes, bodies, ...(usedUp.length ? { usedUp } : {}), meshes, undoRedo, ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
+    return { document: this.documents, state, steps, sketches, ...planes, bodies, ...(usedUp.length ? { usedUp } : {}), meshes, undoRedo, built: this.builtOf(shown, steps), design: this.designOf(session), ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
+  }
+
+  /** Snapshot.design: what `session` is shown, the open document or a file it watches a replay of. */
+  private designOf(session: RuntimeSession): string {
+    const file = this.replay?.session === session ? this.replay.file : null;
+    return `${this.opPrefix}-${file !== null ? `replay${file}` : this.documents}`;
+  }
+
+  /** Snapshot.built of `shown`. */
+  private builtOf(shown: PilotCadOps, folded: Snapshot["steps"]): Built {
+    const steps = bodySteps(shown);
+    const sources = new Map(folded.map((s) => [s.stepId, importSource(s)]));
+    // A replay may show another file's steps: those are not this document's.
+    const known = shown === this._ops ? this.built : new Map(this.built);
+    const isStep = (id: string) => steps.has(id) || known.has(id);
+    const left = (b: { readonly step: string; readonly maker: string }) => steps.get(b.step)?.find((p) => p.maker === b.maker);
+    // Each body as the steps so far left it, by its maker, with the steps its names tell of.
+    const last = new Map<string, { readonly step: string; readonly maker: string; readonly told: Told }>();
+    for (const [step, parts] of steps) {
+      const now = parts.map(({ maker, body, topology, from, read: kept, moved }): { readonly built: BuiltBody; readonly told: Told } => {
+        const was = last.get(maker);
+        if (moved && was) return { built: { maker, from, ...withTwice(undefined, was.told) }, told: was.told };
+        // The same Body from the same steps has the same names.
+        const read = kept.flatMap((m) => last.get(m) ?? []);
+        const before = [...from, ...(from.length ? read : [])];
+        const key = JSON.stringify([step, before.map((b) => [b.step, b.maker])]);
+        let names = this.wasOf.get(body);
+        if (names?.key !== key) {
+          // The tools a combine kept count among what the body was built from: their names may be the body's already.
+          const had = namesBefore(topology, maker, before.flatMap((b) => left(b) ?? []), isStep);
+          this.wasOf.set(body, (names = { key, told: toldBy(topology, maker, isStep), ...(had ? { was: had } : {}) }));
+        }
+        const others = besides({ step, maker }, names.told, from.flatMap((b) => last.get(b.maker) ?? []), read, [...last.values()]);
+        const source = sources.get(step) ?? null;
+        return { built: { maker, from, ...others, ...withTwice(names.was, names.told), ...(source !== null ? { source } : {}) }, told: names.told };
+      });
+      known.set(step, now.map((x) => x.built));
+      for (const { built, told } of now) last.set(built.maker, { step, maker: built.maker, told });
+    }
+    return Object.fromEntries(known);
   }
 
   /** Runs a mutation with its meta (the runtime mints the operationId the caller did not send). */
@@ -514,8 +574,9 @@ export function fileRefused(code: string, what: string, line?: number): ErrorBas
   };
 }
 
-/** Face `k` of the mesh is face `k` of the body: a face on a cylinder carries its wall and a flat one its plane (`surfaces`,
- *  in that order). */
+/** Face `k` of the mesh is face `k` of the body, and of its topology: where faces share their centre (a pipe's two walls,
+ *  a ring and the island in it, a shell's rim and the rim round a pocket in its middle) only the number tells them apart.
+ *  A face on a cylinder carries its wall and a flat one its plane (`surfaces`, in that order). */
 function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly FaceSurface[]): PickRef[] {
   // A mesh body's drawn faces are its smooth regions (src/mesh/display.ts): they light up and select the body, and name
   // nothing a step can take (upstream: a mesh, not a solid).
@@ -565,13 +626,15 @@ interface NamedStep {
   readonly topology: Topology;
 }
 
-/** The body's corners: each the extrude vertex at its place (named by the faces that meet there), or none for a corner
- *  the extrude did not make (a fillet's). */
+/** The body's corners: each the extrude vertex at its place (named by the faces that meet there). One the extrude did not
+ *  make (a chamfer's) goes by the step that changed the body last, as a face does; none where that names it by its place
+ *  in a list, which no command takes. */
 function vertexRefs(b: DisplayBody, extrudeStep: string | undefined, topology: Topology | undefined): (PickRef & { point: Vec3 })[] {
   return (b.topology?.vertices ?? []).map((v, k) => {
     const label = `${b.name} · vertex ${k + 1}`;
     const own = extrudeStep && topology ? topology.vertices?.find((t) => near(t.point, v.point, 1e-6)) : undefined;
-    return { ref: own ? { step: extrudeStep!, role: own.role } : null, label, point: v.point };
+    const ref = own ? { step: extrudeStep!, role: own.role } : POSITIONAL_ROLE.test(v.role) ? null : { step: b.step, role: v.role };
+    return { ref, label, point: v.point };
   });
 }
 

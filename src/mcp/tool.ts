@@ -48,6 +48,9 @@ export interface ToolDef<A = Record<string, unknown>> {
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly outputSchema?: Readonly<Record<string, unknown>>;
   readonly annotations: ToolAnnotations;
+  /** MCP's `_meta` of the tool, listed as it is: what an extension reads (MCP Apps, apps.ts: `ui.resourceUri`, the UI a
+   *  host shows below the call; `ui.visibility`, who may call it). A host that knows no extension ignores it. */
+  readonly _meta?: Readonly<Record<string, unknown>>;
   /** Answers a call; a throw becomes an error result (callTool), never a crash of the server. */
   readonly handler: (args: A, ctx: ToolContext) => Promise<ToolResult>;
 }
@@ -109,8 +112,19 @@ export async function callTool(tools: readonly Tool[], name: string, args: unkno
   }
 }
 
+/** A tool as a client lists it. */
+export interface ListedTool {
+  name: string;
+  title?: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
+  annotations: ToolAnnotations;
+  _meta?: Record<string, unknown>;
+}
+
 /** The tools as a client lists them: each description made from the commands the runtime lists now. */
-export async function listTools(tools: readonly Tool[], ctx: ToolContext): Promise<{ name: string; title?: string; description: string; inputSchema: Record<string, unknown>; outputSchema?: Record<string, unknown>; annotations: ToolAnnotations }[]> {
+export async function listTools(tools: readonly Tool[], ctx: ToolContext): Promise<ListedTool[]> {
   const needsCommands = tools.some((t) => typeof t.description === "function");
   const commands = needsCommands ? await ctx.commands() : [];
   return tools.map((t) => ({
@@ -120,6 +134,7 @@ export async function listTools(tools: readonly Tool[], ctx: ToolContext): Promi
     inputSchema: { ...t.inputSchema },
     ...(t.outputSchema ? { outputSchema: { ...t.outputSchema } } : {}),
     annotations: { ...t.annotations },
+    ...(t._meta ? { _meta: structuredClone(t._meta) as Record<string, unknown> } : {}),
   }));
 }
 

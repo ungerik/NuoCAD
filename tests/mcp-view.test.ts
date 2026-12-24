@@ -106,7 +106,8 @@ describe("the view tools", () => {
 
   it("answer Unavailable where no tab draws, and are listed all the same", async () => {
     const t = tools(null);
-    expect(t.map((x) => x.name)).toEqual(["screenshot", "view"]);
+    expect(t.map((x) => x.name)).toEqual(["screenshot", "view", "show_design", "design_scene"]);
+    for (const name of ["show_design", "design_scene"]) expect(((await callTool(t, name, {}, ctx())).structured as { error: { code: string } }).error.code).toBe("Unavailable");
     const r = callToolResult(await callTool(t, "screenshot", {}, ctx()));
     expect(r.isError).toBe(true);
     expect((r.structuredContent["error"] as { code: string }).code).toBe("Unavailable");
@@ -349,6 +350,14 @@ describe("pointing", () => {
     const fresh = callToolResult(await callTool(viewTools(e), "view", { id: "view.pick", params: { pixels: [[1, 1]] } }, ctx("fresh")));
     expect(fresh.isError).toBe(true);
     expect(fresh.structuredContent["error"]).toMatchObject({ code: "Disabled", recovery: "take a screenshot first" });
+  });
+
+  it("says that the refs were looked up in a replay's step", async () => {
+    // Without it the agent takes a face of the design for one that is gone.
+    const e: ViewEndpoint = { ...fakeEndpoint(), highlight: async (refs) => ({ lit: 1, missing: refs!.slice(1), replaying: true }) };
+    const r = callToolResult(await callTool(viewTools(e), "view", { id: "view.highlight", params: { refs: ["Plate", { step: "s9", role: "top" }] } }, ctx()));
+    expect(text(r)).toBe('Lit 1 for the user; not found: {"step":"s9","role":"top"}. The app plays a replay, and the refs were looked up in the step it shows: light them again when it has ended.');
+    expect(r.structuredContent).toMatchObject({ lit: 1, replaying: true });
   });
 
   it("lights refs with a note, says which it did not find, and clears", async () => {

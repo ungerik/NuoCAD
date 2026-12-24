@@ -1222,13 +1222,19 @@ export class ReplicadKernel implements GeometryKernel {
       const open = operands.findIndex((x) => solidCount(x.shape.wrapped) === 0);
       if (open >= 0) throw new KernelFailure("boolean", `${open === 0 ? "the target" : `tool ${open}`} is not a closed solid`, summary);
       const [t, ...rest] = operands as [(typeof operands)[number], ...typeof operands];
-      let made: { shape: Shape3D; roles: (string | null)[] };
+      let made: ReturnType<typeof runBoolean>;
+      /** The names of the faces that several tools made one, before the target was intersected with them. */
+      let several = new Set<string | null>();
       if (operation === "intersect" && rest.length > 1) {
         // upstream intersection_tool_union: the tools act as one body.
         const [first, ...others] = rest as [(typeof rest)[number], ...typeof rest];
         const union = runBoolean("fuse", [first], others);
         try {
           made = runBoolean("common", [t], [{ shape: union.shape, roles: union.roles.map((r, k) => r ?? `face:${k}`) }]);
+          // Of a face the union made of several tools', the result may hold a part of any: none is noted as merged there,
+          // and a face that has its name is marked (FaceInfo.mixed).
+          several = new Set(union.roles.filter((_, i) => union.also[i]!.length));
+          made.also = made.also.map((more) => more.filter((r) => !several.has(r)));
         } finally {
           free(union.shape);
         }
@@ -1251,9 +1257,9 @@ export class ReplicadKernel implements GeometryKernel {
         throw new KernelFailure("boolean", "the result is not a valid solid (the kernel could not resolve where the bodies meet)", summary);
       }
       const faces = made.shape.faces;
-      let raw: { index: number; role: string; center: Vec3; normal: Vec3 }[];
+      let raw: { index: number; role: string; also?: string[]; mixed?: true; center: Vec3; normal: Vec3 }[];
       try {
-        raw = faces.map((f, index) => ({ index, role: made.roles[index] ?? `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()) }));
+        raw = faces.map((f, index) => ({ index, role: made.roles[index] ?? `face:${index}`, ...(made.also[index]!.length ? { also: made.also[index]! } : {}), ...(several.has(made.roles[index]!) ? { mixed: true as const } : {}), center: tuple(f.center), normal: tuple(f.normalAt()) }));
       } finally {
         free(...faces);
       }
@@ -4909,17 +4915,18 @@ function readAndFree<T, R>(xs: T[], read: (xs: T[]) => R): R {
  *  corners would share is numbered `#2`, `#3`… in position order, as faces are. `faceEnds` holds, per face, its edges'
  *  ends (faceEdgePoints). */
 function vertexRoles(shape: Shape3D, faceEnds: readonly (readonly Vec3[])[], roleOf: (face: number) => string, extra?: (p: Vec3) => readonly string[]): VertexInfo[] {
-  const raw = cornersOf(shape).map((point) => {
+  const raw = cornersOf(shape).map((point): { role: string; of?: string; point: Vec3 } => {
     const owners = [...faceEnds.flatMap((ends, fi) => (ends.some((q) => dist(q, point) < EPS) ? [roleOf(fi)] : [])), ...(extra?.(point) ?? [])].sort();
     return { role: owners.join("|"), point };
   });
   numberDuplicateRoles(raw, (a, b) => a.point[0] - b.point[0] || a.point[1] - b.point[1] || a.point[2] - b.point[2]);
-  return raw.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((v, index) => ({ index, role: v.role, point: v.point }));
+  return raw.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((v, index) => ({ index, ...v }));
 }
 
 /** Numbers items sharing a role (`#2`, `#3`…) in `order` order, skipping any `#n` another item already holds (a face
- *  split in an earlier boolean may already carry `#2` when its unnumbered sibling is split again). */
-function numberDuplicateRoles<T extends { role: string }>(items: readonly T[], order: (a: T, b: T) => number): void {
+ *  split in an earlier boolean may already carry `#2` when its unnumbered sibling is split again), and notes the role each
+ *  had (FaceInfo.of). */
+function numberDuplicateRoles<T extends { role: string; of?: string }>(items: readonly T[], order: (a: T, b: T) => number): void {
   const byRole = new Map<string, T[]>();
   const used = new Set<string>();
   for (const item of items) {
@@ -4935,6 +4942,7 @@ function numberDuplicateRoles<T extends { role: string }>(items: readonly T[], o
       while (used.has(`${base}#${n}`)) n++;
       const role = `${base}#${n++}`;
       group[k]!.role = role;
+      group[k]!.of = base;
       used.add(role);
     }
   }
@@ -4945,12 +4953,9 @@ type RawFace = { index: number; role: string; of?: string; center: Vec3; normal:
 
 const byPosition = (a: { readonly center: Vec3 }, b: { readonly center: Vec3 }) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2];
 
-/** numberDuplicateRoles for faces, by where their centres lie unless `order` says otherwise; each one numbered keeps the
- *  name it had (FaceInfo.of). */
+/** numberDuplicateRoles for faces, by where their centres lie unless `order` says otherwise. */
 function numberFaces<T extends { role: string; of?: string; readonly center: Vec3 }>(faces: readonly T[], order: (a: T, b: T) => number = byPosition): void {
-  const had = faces.map((f) => f.role);
   numberDuplicateRoles(faces, order);
-  faces.forEach((f, k) => { if (f.role !== had[k]) f.of = had[k]!; });
 }
 
 /** A topology from the roles of `shape`'s faces (`raw`, in face order): a role two faces share is numbered `#2`, `#3`…
@@ -5252,8 +5257,9 @@ function hasRingOrBall(shape: Shape3D): boolean {
 }
 
 /** One OCCT boolean of `args` with `tools`: the result and, for each of its faces, the role of the first operand face
- *  (arguments before tools, in order) it came from. `merge`: whether faces side by side on one surface become one. */
-function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Shape3D; roles: readonly string[] }[], tools: readonly { shape: Shape3D; roles: readonly string[] }[], merge = true): { shape: Shape3D; roles: (string | null)[] } {
+ *  (arguments before tools, in order) it came from, and those of the others merged into it (FaceInfo.also). `merge`: whether
+ *  faces side by side on one surface become one. */
+function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Shape3D; roles: readonly string[] }[], tools: readonly { shape: Shape3D; roles: readonly string[] }[], merge = true): { shape: Shape3D; roles: (string | null)[]; also: string[][] } {
   const o = getOC() as unknown as OcBoolean;
   const builder = kind === "fuse" ? new o.BRepAlgoAPI_Fuse() : kind === "cut" ? new o.BRepAlgoAPI_Cut() : new o.BRepAlgoAPI_Common();
   const a = new o.NCollection_List_TopoDS_Shape(), t = new o.NCollection_List_TopoDS_Shape();
@@ -5307,7 +5313,7 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     }
     const resultFaces = shape.faces;
     temps.push(...(resultFaces as unknown as Occ[]));
-    const roles: (string | null)[] = resultFaces.map(() => null);
+    const roles: (string | null)[] = resultFaces.map(() => null), also: string[][] = resultFaces.map(() => []);
     for (const operand of [...args, ...tools]) {
       const faces = given(operand.shape).faces;
       temps.push(...(faces as unknown as Occ[]));
@@ -5319,14 +5325,15 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
         const images = made.length ? made : [f.wrapped as unknown as OcShape];
         for (const image of images) {
           const at = resultFaces.findIndex((r) => image.IsSame(r.wrapped));
-          if (at >= 0 && roles[at] === null) roles[at] = role;
+          if (at < 0) continue;
+          if (roles[at] === null) roles[at] = role;
+          else if (roles[at] !== role && !also[at]!.includes(role)) also[at]!.push(role);
         }
         for (const m of made) m.delete?.();
       });
     }
     keepFrom(temps, whole ?? shape);
-    if (whole) return { shape: whole, roles };
-    return { shape, roles };
+    return { shape: whole ?? shape, roles, also };
   });
 }
 
@@ -7533,7 +7540,7 @@ function roundedAroundFeatures(shape: Shape3D, picked: readonly Edge[], all: boo
     const resultFaces = cut.shape.faces;
     temps.push(...(resultFaces as unknown as Occ[]));
     const made = new Set([...resultFaces.keys()].filter((k) => cutRoles[k]!.startsWith(mark)));
-    const raw = resultFaces.map((f, index) => {
+    const raw = resultFaces.map((f, index): RawFace => {
       const role = cutRoles[index]!.replace(mark, "");
       return { index, role: made.has(index) && role.startsWith("face:") ? `face:${index}` : role, center: tuple(f.center), normal: tuple(f.normalAt()) };
     });
@@ -7559,7 +7566,11 @@ function roundedAroundFeatures(shape: Shape3D, picked: readonly Edge[], all: boo
     // Pieces that end at the same faces, as those along one curved wall do, cannot be told apart: a number, which no
     // reference takes, stands for the faces.
     const named = [...pieces].map(([k, ends]) => ({ k, role: `${raw[k]!.role}@${ends}`, ends }));
-    for (const { k, role, ends } of named) raw[k]!.role = ends && named.filter((x) => x.role === role).length === 1 ? role : `${raw[k]!.role}@face:${k}`;
+    for (const { k, role, ends } of named) {
+      const face = raw[k]!;
+      face.of = face.role;
+      face.role = ends && named.filter((x) => x.role === role).length === 1 ? role : `${face.role}@face:${k}`;
+    }
     const level = (a: number, b: number) => (Math.abs(a - b) < SKIN_TOLERANCE_MM ? 0 : a - b);
     const order = (a: RawFace, b: RawFace) => level(a.center[0], b.center[0]) || level(a.center[1], b.center[1]) || level(a.center[2], b.center[2]);
     const out: Rounded = { shape: cut.shape, topology: namedTopology(cut.shape, raw, order), images, made, chain: plain.chain, from: new Map() };
@@ -9963,14 +9974,15 @@ function sheetTopology(shape: Shape3D, segments: readonly ProfileSegment[], fram
   return { faces: raw, edges, vertices: vertexRoles(shape, faceEnds, (fi) => raw[fi]!.role, kinds) };
 }
 
-/** Items sharing a role numbered `#2`, `#3`… after the first, in position order (as extrudeTopology numbers faces). */
-function numberRepeats<T extends { role: string }>(items: T[], at: (x: T) => Vec3): void {
+/** Items sharing a role numbered `#2`, `#3`… after the first, in position order (as extrudeTopology numbers faces), each
+ *  with the role it had (FaceInfo.of). */
+function numberRepeats<T extends { role: string; of?: string }>(items: T[], at: (x: T) => Vec3): void {
   const byRole = new Map<string, T[]>();
   for (const x of items) byRole.set(x.role, [...(byRole.get(x.role) ?? []), x]);
   for (const group of byRole.values()) {
     if (group.length < 2) continue;
     group.sort((a, b) => at(a)[0] - at(b)[0] || at(a)[1] - at(b)[1] || at(a)[2] - at(b)[2]);
-    group.forEach((x, k) => { if (k > 0) x.role = `${x.role}#${k + 1}`; });
+    group.forEach((x, k) => { if (k > 0) (x.of = x.role), (x.role = `${x.role}#${k + 1}`); });
   }
 }
 

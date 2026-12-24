@@ -12,6 +12,7 @@ import type { SketchEditCommand } from "../ops/sketchops.js";
 import type { SketchInspected } from "../ops/commands/sketch.inspect.js";
 import type { Effects } from "../ops/registry.js";
 import type { Asset } from "../ops/assets.js";
+import type { Built } from "../view/names.js";
 
 /** A sketch edit: the command and its params (CadOps' typed sketch methods). */
 export type SketchEditCall = { [C in SketchEditCommand]: { readonly op: "sketch.edit"; readonly command: C; readonly params: SketchEditParams[C] } }[SketchEditCommand];
@@ -66,9 +67,11 @@ export interface PickRef {
 /** A body as the UI draws it: its mesh by id (meshes are sent once) and what each face and edge picks. */
 export interface BodyView {
   readonly name: string;
+  /** The step that last changed it. */
   readonly step: string;
-  /** The step that made the body: it stays through a rename, so the app knows the body again. Every snapshot has it. */
-  readonly maker?: string;
+  /** The step that made it: the same through every change and rename, and no other body's, so what holds on to a body
+   *  holds this rather than its name. */
+  readonly maker: string;
   readonly meshId: string;
   readonly faces: readonly PickRef[];
   readonly edges: readonly PickRef[];
@@ -141,6 +144,14 @@ export interface Snapshot {
   /** Where each component stands in the world, by component id; one that stands only where it is built is absent. A picked
    *  point goes through it into the frame a command reads (pickFrames, src/ui/dialogs/frames.ts). */
   readonly placements?: Readonly<Record<string, PlacementsView>>;
+  /** What each step built and from what, undone ones the runtime has shown included: an older reference is followed through
+   *  them to what it names now (src/view/names.ts followRef). Absent from a snapshot a client built itself. */
+  readonly built?: Built;
+  /** Which open document this is: the same through every change and undo, and another after Open or New Design, in another
+   *  runtime, or while a replay plays another file. Two designs may share step ids (a recording's are the same at each
+   *  run), so these do not tell, nor does `document`, a count within this runtime. Absent from a snapshot a client built
+   *  itself. */
+  readonly design?: string;
 }
 
 export interface PlacementsView {

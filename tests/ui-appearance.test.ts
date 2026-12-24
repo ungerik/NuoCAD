@@ -162,7 +162,7 @@ describe("Appearance dialog", () => {
     expect(newAppearanceDialog([], [], () => undefined)).toMatchObject({ faces: false, bodies: [], look: "Aluminum - Satin" });
     // A body whose look carries a library name at another opacity opens as Custom, so the list never names a look whose
     // colour or opacity the fields do not show.
-    const glass = { name: "A", step: "s", meshId: "m", faces: [], edges: [], vertices: [], looks: { body: { name: "Glass - Clear", color: "#bedce4", opacity: 0.5 }, faces: [] } };
+    const glass = { name: "A", step: "s", maker: "s", meshId: "m", faces: [], edges: [], vertices: [], looks: { body: { name: "Glass - Clear", color: "#bedce4", opacity: 0.5 }, faces: [] } };
     expect(newAppearanceDialog([{ kind: "body", body: "A" }], [glass], () => undefined)).toMatchObject({ look: null, color: "#bedce4", opacity: "0.5" });
   });
 

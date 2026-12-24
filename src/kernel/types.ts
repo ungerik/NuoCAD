@@ -65,9 +65,17 @@ export interface Body {
 export interface FaceInfo {
   readonly index: number;
   readonly role: string;
-  /** The name the face had before this step numbered it among others of that name: a freed number is given again, so
-   *  `side#2` need not be the `side#2` of the step before. Absent where the step gave it no number. */
+  /** The name the face had before this step numbered it among others of that name (`top` of `top#2`): a freed number is given
+   *  again, so `side#2` need not be the `side#2` of the step before. For each piece a fillet names after the faces it ends
+   *  at, the name without them (`bottom` of `bottom@side:l2+side:l3`). Absent where the step gave it neither. A face a step
+   *  cut apart had that name on the body before, so its pieces are found (src/view/names.ts). */
   readonly of?: string;
+  /** The other faces a boolean merged into this one, as they were named before it: side by side on one surface, they are
+   *  one face from then on, under the name of the first. */
+  readonly also?: readonly string[];
+  /** The face is of a body made of several, and one there with this name was of more than one of them: it may hold no part
+   *  of the one it is named after. */
+  readonly mixed?: true;
   readonly center: Vec3;
   readonly normal: Vec3;
 }
@@ -75,6 +83,8 @@ export interface FaceInfo {
 export interface EdgeInfo {
   readonly index: number;
   readonly role: string;
+  /** As FaceInfo.of. */
+  readonly of?: string;
   readonly midpoint: Vec3;
 }
 
@@ -83,6 +93,8 @@ export interface EdgeInfo {
 export interface VertexInfo {
   readonly index: number;
   readonly role: string;
+  /** As FaceInfo.of. */
+  readonly of?: string;
   readonly point: Vec3;
 }
 

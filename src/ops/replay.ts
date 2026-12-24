@@ -47,7 +47,7 @@ import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygon
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { parseRevolveAxis, parseRevolveTo, revolveParamsError, revolveRefList, revolveSpan, REVOLVES } from "./revolve.js";
 import { extraSketches, loftParamsError, loftSections, parseSweepOrientation, sweepParamsError, type LoftSectionParam } from "./sweeploft.js";
-import { changesInPlace, copiedNames, handedOn, mirrorMotion, mirrorParamsError, MOTION_COMMANDS, motionRefs, motionSince, movedThread, movedTopology, moveMotion, moveParamsError, parseMirrorPlane, parseMoveAbout, sameThread, uniqueBodyName, type BodyMotion } from "./bodyMotion.js";
+import { changesInPlace, copiedNames, handedOn, mirrorMotion, mirrorParamsError, MOTION_COMMANDS, motionRefs, motionSince, movedThread, movedTopology, moveMotion, moveParamsError, parseMirrorPlane, parseMoveAbout, rolesThrough, sameThread, uniqueBodyName, type BodyMotion } from "./bodyMotion.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
 import { featureCurves, freedAt, freedBy, isFreed, markReference, placeFreed } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
@@ -6943,8 +6943,11 @@ function namesOf(t: Topology): ReadonlySet<string> {
  *  built the body it was on, that body's maker and its name there. Null where the step made the face. */
 function earlierFace(state: ReplayState, at: number, maker: string, role: string): { readonly at: number; readonly maker: string; readonly role: string } | null {
   const step = state.steps[at]!.stepId, source = maker === step ? state.copied.get(step) : undefined;
-  // What the step numbered had another name before it, whether or not a face then had the name it has now.
-  const part = partOn(state, step, maker), had = (part && rootsOf(part.topology).get(rootRole(role)))?.find((f) => f.role === role)?.of ?? role;
+  // What the step numbered had another name before it, whether or not a face then had the name it has now. A piece a fillet
+  // named after its neighbours (`bottom@side:l2+side:l3`) has one too, but counts as the fillet's own face here: the picks
+  // that saved requirements hold (PickedPlaces) were recorded so.
+  const part = partOn(state, step, maker), before = (part && rootsOf(part.topology).get(rootRole(role)))?.find((f) => f.role === role)?.of;
+  const had = before !== undefined && rootRole(before) === rootRole(role) ? before : role;
   /** The face on the body of `m` as it stood last: by its name, or as the piece of a face that this step cut. */
   const on = (m: string, name: string) => {
     // A mirrored component's body follows its source, whose steps can come after it.
@@ -7704,12 +7707,7 @@ export function surfaceToolMakers(step: Pick<FoldedStep, "command" | "decided">)
 /** A body's topology with each role qualified by its maker unless it already is (qualified), token by token for an edge
  *  or corner between faces (`A|B`). */
 function qualifiedTopology(ctx: Ctx, maker: string, t: Topology): Topology {
-  const q = (role: string) => role.split("|").map((r) => (qualified(ctx, r) ? r : `${maker}:${r}`)).join("|");
-  return {
-    faces: t.faces.map((f) => ({ ...f, role: q(f.role), ...(f.of === undefined ? {} : { of: q(f.of) }) })),
-    edges: t.edges.map((e) => ({ ...e, role: q(e.role) })),
-    ...(t.vertices ? { vertices: t.vertices.map((v) => ({ ...v, role: q(v.role) })) } : {}),
-  };
+  return rolesThrough(t, (role) => role.split("|").map((r) => (qualified(ctx, r) ? r : `${maker}:${r}`)).join("|"));
 }
 
 /** The commands that make a new body and name it with their `name` param (a move or a mirror only when it copies:

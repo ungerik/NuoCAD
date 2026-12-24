@@ -4,6 +4,46 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## A live 3D view of the design in the chat (2026-12-23)
+
+An agent can show the design as a 3D view inside the conversation, in clients that show MCP Apps (Claude, VS Code, T3 Code
+and others). This is no port iteration, so it names no solidcraft commit.
+
+- **`show_design`:** the design in 3D below the agent's call. Turn, pan and zoom it, take a standard view, show or hide
+  bodies, or open it full screen where the client offers that. It follows every change within about a second, needs no
+  network, and works with `nuocad-mcp`, `nuocad-bridge` and the desktop app.
+- **The agent points:** what `view.highlight` lights shows in this view, with the agent's note. With no NuoCAD open it
+  was refused before.
+- **You point:** click a face, an edge, a corner, a sketch curve or (⌥) a body, and the agent knows which one you mean
+  in your next message, by a reference its commands take (or that none can name it yet), and at which place when the
+  body's component stands in several. The pick stays on its face when the design changes, on every piece when a cut
+  splits it and on the one face again when that is undone. It goes when another design is opened, and when an earlier
+  step is edited or deleted so that nothing says which piece of a face, or which of two joined bodies, it was. While the
+  open app plays a replay, picking is off. Your selection in the app is left alone.
+- **Highlights stay on their face, edge or corner** while its body is chamfered, joined, cut or undone, in this view and
+  in the app. Before, a lit face went dark with the next change of its body. A face that a later step split stays lit in
+  every piece. `view.fit` takes such older references too. A body or a construction plane lit by its name stays lit when
+  it is renamed, and the highlight never moves to another that takes the name.
+- **Not saved:** the view says when the design has changes no file holds (an export's record too), and that they are
+  lost if the agent's session started anew without them. `nuocad-mcp` now tells agents to save each finished piece of
+  work; nothing is saved by itself.
+- **Very large designs:** the view leaves out the bodies and sketches a client would not take, the largest first, and
+  names them; the agent is told too.
+- **Clients without MCP Apps** get everything as before, and a few lines of text from `show_design`. nuocad.com offers
+  the view only through a `nuocad-bridge` that has it, from this release on.
+- **Fixed:** `view.highlight` right after a change could refuse what the change had just made, as the open tab did not
+  show it yet; it waits for it now, as `view.fit` does, and asks the agent to call again if the tab takes longer. During
+  a replay it says so, instead of calling a face of the design missing.
+- **Fixed:** a pick on a pipe's bore, or on the island in a round groove, named the outer wall or the ring round it, as
+  they have one centre. The app's own picks and `selection.get` name the face itself now too.
+- **Fixed:** the corners that a chamfer, a fillet or an import made had no reference, so neither the app nor an agent
+  could project them onto a sketch or raise an extrude to them by a click; now they have one.
+- **Fixed:** with no tab linked, `nuocad-bridge` listed the tools of the last tab it saw, and so none that a newer
+  release added; it adds them now.
+- **For embedding apps:** a snapshot carries `design`, which tells one open document from the next, in another runtime
+  too (`Snapshot`), and its bodies always have a `maker` (`BodyView`); tools and resources of `nuocad/mcp` take MCP's
+  `_meta`; `viewerResource()` in `nuocad/mcp/server` is the view's page.
+
 ## v0.10.0 (2026-12-24): Box, Cylinder, Sphere and Torus
 
 - **Basic solids:** a block, a pin, a ball or a ring in one step, without a sketch, by an agent and in SOLID › CREATE. Each

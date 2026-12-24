@@ -10,11 +10,13 @@ import { userGesture, view } from "../viewport/view.js";
 import { useCompute } from "../compute.js";
 import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "../../view/cameras.js";
 import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays } from "../../view/answers.js";
+import { marksIn, resolveRef } from "../../view/refs.js";
 import { screenFor } from "../../view/project.js";
-import { setAgentMarks } from "./marks.js";
+import { setAgentMarks, useAgentMarks } from "./marks.js";
 import { storeAt, WAIT_MS, watchChange } from "./userView.js";
-import { useStore } from "../store.js";
+import { unsaved, useStore } from "../store.js";
 import { selectionNow } from "./selection.js";
+import { sceneAnswer } from "../../view/scenePayload.js";
 
 /** The view endpoint of this tab. */
 export interface TabViewOptions {
@@ -32,6 +34,8 @@ async function caughtUp(revision: number | undefined): Promise<boolean> {
 
 export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
   const cameras = o.cameras ?? new AgentCameras(() => camera.get());
+  /** The view.highlight calls so far: one that waited for the app gives way to a newer. */
+  let highlights = 0;
   return {
     async move(r: MoveRequest): Promise<MoveAnswer> {
       await caughtUp(r.revision);
@@ -93,14 +97,24 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       return { frame: r.frame, hits, width: shot.width, height: shot.height, camera: viewCamera(shot.camera) };
     },
 
-    async highlight(refs: readonly unknown[] | null, note: string | null): Promise<HighlightAnswer> {
+    async highlight(refs: readonly unknown[] | null, note: string | null, revision?: number): Promise<HighlightAnswer> {
+      const call = ++highlights;
       if (refs === null) {
         setAgentMarks(null);
         return { lit: 0, missing: [] };
       }
-      const { kept, lit, missing } = lightRefs(refs, useStore.getState());
-      setAgentMarks({ refs: kept, note });
-      return { lit, missing };
+      // A replay shows earlier revisions (or another file's) until it ends: the refs are looked up in the step it shows. A
+      // tab that is only behind would call what the last change made missing.
+      const design = useStore.getState().snapshot?.design;
+      const there = await caughtUp(revision);
+      if (call !== highlights) throw new ViewRefused("Busy", "a newer view.highlight call came while this one waited for the app to show your last change", "call again if its refs are still to be lit");
+      if (design !== undefined && useStore.getState().snapshot?.design !== design) throw new ViewRefused("Busy", "the app opened another design while the call waited for it to show your last change", "read the design again, then call again");
+      if (!there && !useStore.getState().replay) throw new ViewRefused("Busy", `the app did not show revision ${revision}, your last change, within ${WAIT_MS / 1000} s`, "call again in a moment");
+      const s = useStore.getState();
+      if (s.replay && !refs.some((r) => resolveRef(r, s).length)) throw new ViewRefused("Busy", "the app plays a replay, and none of the refs names anything in the step it shows", "call again when the replay has ended");
+      const { kept, lit, missing } = lightRefs(refs, s);
+      setAgentMarks(marksIn(s, kept, note));
+      return { lit, missing, ...(s.replay ? { replaying: true as const } : {}) };
     },
 
     async selection() {
@@ -108,6 +122,14 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
     },
 
     watch: watchChange,
+
+    // The live 3D view (V11) draws the design as this tab shows it, a replay's steps too, and the marks the agent lit here.
+    // A tab still behind answers the older design with its revision, which show_design compares; the view asks again.
+    async scene(since, revision) {
+      await caughtUp(revision);
+      const s = useStore.getState();
+      return { ...sceneAnswer(s, useAgentMarks.getState().marks, since, "tab", unsaved(s)), ...(s.replay ? { replaying: true as const } : {}) };
+    },
 
     async state(session: string | null): Promise<Record<string, unknown>> {
       const s = useStore.getState();

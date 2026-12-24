@@ -3,7 +3,7 @@
 // for parallel) and back, the standard views fitted to what is drawn, a camera per MCP session that never moves the
 // user's, refs, picks, labels and where a change's bodies lie for the user.
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { selectionNow } from "../src/ui/agent/selection.js";
 import { tabViewEndpoint } from "../src/ui/agent/view.js";
 import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "../src/view/cameras.js";
@@ -127,7 +127,7 @@ describe("the entities an agent names", () => {
     ({
       snapshot: {
         state: { bodies: [{ name: "Plate", measures: { bbox: { min: [0, 0, 0], max: [40, 30, 12] } } }] },
-        bodies: [{ name: "Plate", meshId: "m1", faces: [{ ref: { step: "s4", role: "top" }, label: "Plate · face 0" }], edges: [{ ref: { step: "s4", role: "top|side:l1" }, label: "Plate · edge 0" }], vertices: [{ ref: { step: "s4", role: "a|b|c" }, label: "corner", point: [40, 30, 12] }] }],
+        bodies: [{ name: "Plate", maker: "s4", meshId: "m1", faces: [{ ref: { step: "s4", role: "top" }, label: "Plate · face 0" }], edges: [{ ref: { step: "s4", role: "top|side:l1" }, label: "Plate · edge 0" }], vertices: [{ ref: { step: "s4", role: "a|b|c" }, label: "corner", point: [40, 30, 12] }] }],
         sketches: [{ stepId: "s9", frame: { origin: [0, 0, 5], xDir: [1, 0, 0], yDir: [0, 1, 0] }, points: [{ id: "p1", pos: [-5, -5] }, { id: "p2", pos: [5, 5] }] }],
       },
       meshes: new Map([["m1", { positions: new Float32Array([10, 10, 12, 20, 10, 12, 20, 20, 12, 10, 20, 12]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]), faces: [{ start: 0, count: 6 }], lines: new Float32Array([0, 0, 12, 40, 0, 12]), edges: [{ start: 0, count: 2 }] }]]),
@@ -206,10 +206,10 @@ describe("pointing in the tab", () => {
   // z = 12; one corner at [40, 30, 12]. The pick slack is 2% of half the bounds' diagonal: 0.51 mm.
   const snapshot = {
     state: { bodies: [{ name: "Plate", measures: { bbox: { min: [0, 0, 0], max: [40, 30, 12] } } }] },
-    bodies: [{ name: "Plate", meshId: "m1", faces: [{ ref: { step: "s4", role: "top" }, label: "Plate · face 0" }], edges: [{ ref: { step: "s4", role: "top|side:l1" }, label: "Plate · edge 0" }], vertices: [{ ref: { step: "s4", role: "a|b|c" }, label: "corner", point: [40, 30, 12] }] }],
+    bodies: [{ name: "Plate", maker: "s4", meshId: "m1", faces: [{ ref: { step: "s4", role: "top" }, label: "Plate · face 0" }], edges: [{ ref: { step: "s4", role: "top|side:l1" }, label: "Plate · edge 0" }], vertices: [{ ref: { step: "s4", role: "a|b|c" }, label: "corner", point: [40, 30, 12] }] }],
     sketches: [],
   };
-  const meshes = new Map([["m1", { positions: new Float32Array([10, 10, 12, 20, 10, 12, 20, 20, 12, 10, 20, 12]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]), faces: [{ start: 0, count: 6 }], lines: new Float32Array([0, 0, 12, 40, 0, 12]), edges: [{ start: 0, count: 2 }] }]]);
+  const meshes = new Map([["m1", { positions: new Float32Array([10, 10, 12, 20, 10, 12, 20, 20, 12, 10, 20, 12]), normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]), faces: [{ start: 0, count: 6 }], lines: new Float32Array([0, 0, 12, 40, 0, 12]), edges: [{ start: 0, count: 2 }] }]]);
   const down = (x: number, y: number): Ray => ({ origin: [x, y, 100], dir: [0, 0, -1] });
   const pick = (r: Ray) => pickRay(r, useStore.getState(), view.bounds);
   const before = useStore.getState();
@@ -272,11 +272,116 @@ describe("pointing in the tab", () => {
     expect((await asked).hits[0]).toMatchObject({ body: "Plate", face: 0 });
   });
 
-  it("lights what the refs name and keeps the refs, refuses refs that name nothing, and clears", async () => {
+  it("waits for that revision too before it lights entities or answers the live view's scene", async () => {
+    setUp();
+    const at = (revision: number, bodies: boolean) => ({ ...snapshot, state: { ...snapshot.state, revision, ...(bodies ? {} : { bodies: [] }) }, bodies: bodies ? snapshot.bodies : [] });
+    const e = tabViewEndpoint();
+    for (const ask of [() => e.highlight(["Plate"], null, 4).then((a) => a.lit), () => e.scene!(null, 4).then((a) => a.revision - 3)]) {
+      useStore.setState({ snapshot: at(3, false) as never });
+      const asked = ask();
+      setTimeout(() => useStore.setState({ snapshot: at(4, true) as never }), 20);
+      expect(await asked).toBe(1);
+    }
+  });
+
+  it("refuses to light entities while the tab stays behind that revision, and answers the scene it shows by its own", async () => {
+    setUp();
+    const at = (revision: number) => ({ ...snapshot, state: { ...snapshot.state, revision } });
+    const e = tabViewEndpoint();
+    useStore.setState({ snapshot: at(3) as never });
+    vi.useFakeTimers();
+    try {
+      // Another body than the plate, which the change at revision 4 made: not missing, only not there yet.
+      const lit = expect(e.highlight(["Lid"], null, 4)).rejects.toMatchObject({ code: "Busy", recovery: "call again in a moment" });
+      await vi.advanceTimersByTimeAsync(3000);
+      await lit;
+      expect(useAgentMarks.getState().marks).toBeNull();
+      const scene = e.scene!(null, 4);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect((await scene).revision).toBe(3);
+      // To clear the marks needs no design.
+      expect(await e.highlight(null, null, 4)).toEqual({ lit: 0, missing: [] });
+      // A replay shows earlier revisions until it ends: what it shows now is lit.
+      useStore.setState({ replay: { at: 1 } as never });
+      const inReplay = e.highlight(["Plate"], null, 4);
+      await vi.advanceTimersByTimeAsync(3000);
+      // The agent is told which design they were looked up in, and that what it lacks may be there after the replay.
+      expect(await inReplay).toEqual({ lit: 1, missing: [], replaying: true });
+      const notYet = expect(e.highlight(["Lid"], null, 4)).rejects.toMatchObject({ code: "Busy", message: expect.stringMatching(/plays a replay/) as string, recovery: "call again when the replay has ended" });
+      await vi.advanceTimersByTimeAsync(3000);
+      await notYet;
+    } finally {
+      useStore.setState({ replay: null });
+      vi.useRealTimers();
+    }
+  });
+
+  it("lights nothing late: not after a newer call, nor in another design opened while it waited", async () => {
+    setUp();
+    const at = (revision: number, design: string) => useStore.setState({ snapshot: { ...snapshot, state: { ...snapshot.state, revision }, design } as never });
+    const e = tabViewEndpoint();
+    at(3, "a");
+    const late = expect(e.highlight(["Plate"], "old", 4)).rejects.toMatchObject({ code: "Busy", message: expect.stringMatching(/newer view.highlight/) as string });
+    expect(await e.highlight(null, null, 4)).toEqual({ lit: 0, missing: [] });
+    at(4, "a");
+    await late;
+    expect(useAgentMarks.getState().marks).toBeNull();
+    const elsewhere = expect(e.highlight(["Plate"], "of a", 5)).rejects.toMatchObject({ code: "Busy", message: expect.stringMatching(/another design/) as string });
+    at(5, "b");
+    await elsewhere;
+    expect(useAgentMarks.getState().marks).toBeNull();
+    expect(await e.highlight(["Plate"], "of b", 5)).toEqual({ lit: 1, missing: [] });
+  });
+
+  it("lights nothing in another design, whose steps may have the same ids", async () => {
+    setUp();
+    const e = tabViewEndpoint();
+    const show = (design: string) => useStore.setState({ snapshot: { ...snapshot, state: { ...snapshot.state, revision: 3 }, design } as never });
+    show("a");
+    await e.highlight([{ step: "s4", role: "top" }], "this one");
+    expect((await e.scene!(null)).marks?.found).toHaveLength(1);
+    show("b");
+    expect((await e.scene!(null)).marks).toBeNull();
+    show("a");
+    expect((await e.scene!(null)).marks?.found).toHaveLength(1);
+  });
+
+  it("says that the open design has changes its file does not hold, by its revision or a change outside the history", async () => {
+    setUp();
+    const doc = useStore.getState().doc;
+    const at = (revision: number) => useStore.setState({ snapshot: { ...snapshot, state: { ...snapshot.state, revision } } as never });
+    const e = tabViewEndpoint();
+    const unsaved = async () => (await e.scene!(null)).unsaved;
+    try {
+      at(3);
+      useStore.setState({ doc: { ...doc, savedRevision: 3, changed: false } });
+      expect(await unsaved()).toBe(false);
+      at(4);
+      expect(await unsaved()).toBe(true);
+      useStore.setState({ doc: { ...doc, savedRevision: 4, changed: false } });
+      expect(await unsaved()).toBe(false);
+      useStore.setState({ doc: { ...doc, savedRevision: 4, changed: true } });
+      expect(await unsaved()).toBe(true);
+    } finally {
+      useStore.setState({ doc });
+    }
+  });
+
+  it("says that a replay shows the scene, whose revision is an earlier one", async () => {
+    setUp();
+    useStore.setState({ snapshot: { ...snapshot, state: { ...snapshot.state, revision: 2 } } as never });
+    const e = tabViewEndpoint();
+    expect(await e.scene!(null)).not.toHaveProperty("replaying");
+    useStore.setState({ replay: { docRevision: 9 } as never });
+    expect(await e.scene!(null)).toMatchObject({ revision: 2, replaying: true });
+    useStore.setState({ replay: null });
+  });
+
+  it("lights what the refs name and keeps the refs, a body by the step that made it, refuses refs that name nothing, and clears", async () => {
     setUp();
     const e = tabViewEndpoint();
     expect(await e.highlight(["Plate", { step: "s4", role: "top" }, "Pin"], "this one")).toEqual({ lit: 2, missing: ["Pin"] });
-    expect(useAgentMarks.getState().marks).toEqual({ refs: ["Plate", { step: "s4", role: "top" }], note: "this one" });
+    expect(useAgentMarks.getState().marks).toEqual({ refs: [{ body: "Plate", maker: "s4" }, { step: "s4", role: "top" }], note: "this one" });
     await expect(e.highlight(["Pin"], null)).rejects.toMatchObject({ code: "UnresolvedReference" });
     expect(useAgentMarks.getState().marks?.note).toBe("this one");
     expect(await e.highlight(null, null)).toEqual({ lit: 0, missing: [] });
