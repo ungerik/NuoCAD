@@ -108,7 +108,8 @@ describe("the plugin's manifests", () => {
   // version and the exact MCP SDK, replicad, OpenCascade and planegcs this checkout tests with, and its lockfile pins
   // every package with an sha512 from the npm registry or NuoCAD's own release, matching package.json (npm ci refuses
   // a lockfile that does not); fails_when=a release bumps package.json but the lockfile is not written again
-  // (scripts/plugin-runtime-lock.sh), a dependency is bumped in the repo only, or a package comes from anywhere else;
+  // (scripts/plugin-runtime-lock.sh), a dependency is bumped in the repo only, a package comes from anywhere else, or
+  // the lock was written under a newer Node and took a package that no longer supports Node 20, which the README promises;
   // why_new=the lockfile replaced npx for Anthropic's directory (plan, step G6); seam=the two JSON files; no_claim=that
   // the tarball's bytes match (npm ci checks the sha512 when it installs).
   it("pins the runtime the launcher installs", () => {
@@ -123,14 +124,25 @@ describe("the plugin's manifests", () => {
       replicad: installed("replicad"),
       "replicad-opencascadejs": installed("replicad-opencascadejs"),
     });
-    const lock = json("plugins/nuocad/package-lock.json") as { lockfileVersion: number; packages: Record<string, { version?: string; resolved?: string; integrity?: string; dependencies?: Record<string, string> }> };
+    const lock = json("plugins/nuocad/package-lock.json") as { lockfileVersion: number; packages: Record<string, { version?: string; resolved?: string; integrity?: string; engines?: { node?: string }; dependencies?: Record<string, string> }> };
     expect(lock.lockfileVersion).toBe(3);
     expect(lock.packages[""]!.dependencies).toEqual(runtime.dependencies);
     const entries = Object.entries(lock.packages).filter(([k]) => k !== "");
     expect(entries.length).toBeGreaterThan(50);
+    // One of the range's alternatives takes Node 20: `>=18`, `^20.19 || >=22`, but not `>=22.12.0`. An alternative this
+    // cannot read whole (`>=18 <20`, `18 - 20`, `<20`) counts as refusing it: the test then fails and someone looks.
+    const takesNode20 = (range: string): boolean =>
+      range.split("||").some((r) => {
+        if (/^\s*\*?\s*$/.test(r)) return true;
+        const m = /^\s*(>=|\^|~)?\s*v?(\d+)(?:\.(?:\d+|[x*])){0,2}\s*$/.exec(r);
+        return m !== null && (m[1] === ">=" ? Number(m[2]) <= 20 : Number(m[2]) === 20);
+      });
+    for (const yes of ["*", ">=18", ">= 0.6", "^20.19.0 || >=22", "20.x"]) expect(takesNode20(yes), yes).toBe(true);
+    for (const no of [">=22.12.0", "^18", "<20", ">=18 <20", ">21", "18 - 20"]) expect(takesNode20(no), no).toBe(false);
     for (const [name, p] of entries) {
       expect(p.integrity, name).toMatch(/^sha512-/);
       expect(p.resolved === tarball || p.resolved?.startsWith("https://registry.npmjs.org/"), `${name} from ${p.resolved}`).toBe(true);
+      expect(takesNode20(p.engines?.node ?? "*"), `${name} ${p.version} needs Node ${p.engines?.node}`).toBe(true);
     }
     expect(lock.packages["node_modules/nuocad"]).toMatchObject({ version: runtime.version, resolved: tarball });
     expect(fs.existsSync(path.join(PLUGIN, "node_modules")), "node_modules beside the lockfile").toBe(false);
