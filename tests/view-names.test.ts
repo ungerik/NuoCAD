@@ -110,6 +110,31 @@ describe("a face an older reference names", () => {
     expect(await d.face(joined)).toEqual(["Plate", 20, 15, 12]);
   });
 
+  // A round over a pocket cuts its floor in two, and the fillet names the pieces by the walls they end at, not by a number.
+  it("is found in both pieces of a pocket's floor that a round runs over, and from a piece when the round is undone", async () => {
+    const d = await plate();
+    const block = await d.box([0, 40], [40, 70], { distance: 20, operation: "new", name: "Block" });
+    await d.run("sketch.create", { plane: { origin: [0, 40, 18], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } });
+    await d.run("sketch.line", { points: [[10, 2], [30, 2], [30, 11], [26, 11], [26, 4], [14, 4], [14, 7], [10, 7]], closed: true });
+    await d.run("sketch.finish", {});
+    const pocket = await d.run("solid.extrude", { distance: 2, operation: "cut", targets: ["Block"] });
+    const whole = await d.snap(), floor = whole.meshes[whole.bodies.find((b) => b.name === "Block")!.meshId]!.faces.find((f) => Math.abs(f.center[2] - 18) < 1e-6)!.center;
+    const xs = (found: unknown[][]) => found.map(([body, x, , z]) => [body, Math.round(x as number), z]);
+    await d.run("solid.fillet", { edges: [{ step: block, role: "side:l1|top" }], radius: 12 });
+    const cut = await d.snap(), mesh = cut.meshes[cut.bodies.find((b) => b.name === "Block")!.meshId]!;
+    const pieces = mesh.faces.filter((f) => Math.abs(f.center[2] - 18) < 1e-6).map((f) => f.center).sort((a, b) => a[0] - b[0]);
+    expect(pieces).toHaveLength(2);
+    expect(xs(followed("face", "Block", floor, whole, cut))).toEqual([["Block", 12, 18], ["Block", 28, 18]]);
+    // By the name the pocket gave it, as an agent holds it.
+    const mids = async (ref: Ref) => (await d.find(ref)).map((f) => (f.kind === "face" ? Math.round(mesh.faces[f.index]!.center[0]) : f.kind)).sort();
+    expect(await mids({ step: pocket, role: `${block}:${pocket}:bottom` })).toEqual([12, 28]);
+    // Each piece is itself after a later step, and the whole floor once the round is gone.
+    await d.box([34, 60], [38, 64], { distance: 25, operation: "join", targets: ["Block"] });
+    const later = await d.snap();
+    pieces.forEach((at, i) => expect(xs(followed("face", "Block", at, cut, later))).toEqual([["Block", [12, 28][i], 18]]));
+    for (const at of pieces) expect(xs(followed("face", "Block", at, cut, whole))).toEqual([["Block", Math.round(floor[0]), 18]]);
+  });
+
   it("is found for each face of the body, and none is taken for another", async () => {
     const d = await plate();
     const before = (await d.snap()).bodies[0]!.faces.map((f) => f.ref as Ref);

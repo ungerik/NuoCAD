@@ -4,10 +4,11 @@
 // place on the body (replay.ts faceIndexOn); a view follows it through each step that changed the body since, or back
 // through those that were undone. It compares names in full: the role with the step that made its body in front of each
 // part, which is how a boolean writes it (replay.ts qualified). A step keeps the full name of what it keeps, except where
-// it cuts something into pieces, which the kernel numbers (`top`, `top#2`): the runtime notes what those were before it
-// (`was`, from FaceInfo.of), so a piece is told from the others whatever moves or is cut after. When an earlier step is
-// edited or deleted, the steps after it may number the pieces another way: a view that kept what the steps built before
-// (`before`) follows what it meant from the last step that is as it was.
+// it cuts something into pieces, which the kernel numbers (`top`, `top#2`) or, where a round runs over a pocket, names
+// after the faces they end at (`bottom@side:l2+side:l3`): the runtime notes what those were before it (`was`, from
+// FaceInfo.of), so a piece is told from the others whatever moves or is cut after. When an earlier step is edited or
+// deleted, the steps after it may number the pieces another way: a view that kept what the steps built before (`before`)
+// follows what it meant from the last step that is as it was.
 // Shared by the app's marks, view.fit and view.highlight (refs.ts) and the live 3D view in the chat
 // (src/mcp/app/scene.ts).
 
@@ -209,7 +210,7 @@ const whole = (name: string): string => name.replace(/(?:#\d+)+$/, "");
 export function namesBefore(now: Topology, maker: string, before: readonly { readonly maker: string; readonly topology: Topology }[], isStep: (id: string) => boolean): BuiltBody["was"] {
   // A body of the step's own, whose faces it took out of another (surface.unstitch), has the names of that one.
   const own = !before.some((b) => b.maker === maker);
-  const renames = (t: Topology) => t.faces.some((f) => f.role.includes("#") || f.also || f.mixed) || t.edges.some((e) => e.of !== undefined) || (t.vertices ?? []).some((v) => v.of !== undefined);
+  const renames = (t: Topology) => t.faces.some((f) => f.role.includes("#") || f.of !== undefined || f.also || f.mixed) || t.edges.some((e) => e.of !== undefined) || (t.vertices ?? []).some((v) => v.of !== undefined);
   type HadFace = Had & { readonly center: Vec3; readonly normal: Vec3; readonly role: string; readonly topology: Topology };
   const faces = new Map<string, HadFace[]>();
   /** By the name without its number, the faces of all the bodies: a tool's wall and the wall it cut before have one name. */
@@ -277,7 +278,7 @@ export function namesBefore(now: Topology, maker: string, before: readonly { rea
       }
       let name = full;
       if (own && !faces.has(full)) name = before.map((b) => fullPart(f.role, b.maker, isStep)).find((n) => faces.has(n)) ?? full;
-      else if (!at && f.role.includes("#")) {
+      else if (!at && (f.of !== undefined || f.role.includes("#"))) {
         if (f.of !== undefined) name = fullPart(f.of, maker, isStep);
         while (!faces.has(name) && /#\d+$/.test(name)) name = name.replace(/#\d+$/, "");
         // New at this step: a piece of what it made, or numbered from the start.

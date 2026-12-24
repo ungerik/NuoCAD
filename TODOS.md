@@ -436,6 +436,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - Mesh bodies reach the new surface operations through direct casts rather than `brep()`, so a mesh operand fails
     with OCCT's error, not a refusal by name.
   - OCCT handles leak in several surface kernel paths (temporaries not freed on the error path).
+    `cast(builder.Shape())` keeps the builder's own handle of its result, too, and with it the whole shape: `castOwned`
+    releases it for a fillet and a boolean; the chamfer, a move, a revolve and a sweep still keep one each.
+    replicad keeps more: each listing of a shape's `.faces` or `.edges` leaves a small handle per face or edge for good
+    (`explore` with `free` does not; a refused fillet lists them again for every try on fewer edges), and `face.uvCoordinates(p)` and `face.normalAt(p)` hold what they searched with,
+    17 MB each on a free-form surface, until the garbage collector runs, which it cannot within a command
+    (`surfaceParameters` and `faceNormalNear` do not). The fillet's checks use the clean ones; other loops over points of
+    a free-form face should move to them.
   - `measure().closed` now reads a sewn shell's closure, not only a solid's; callers that read it as "is a solid"
     should be checked.
   - `surface.match`: a far side that should leave along a tangent may leave the wrong way round (not reproduced);
@@ -746,11 +753,75 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     - `solid.fillet` still names the rounds of a chain's unpicked edges after a corner or `face:<k>`; a chamfer names
       each after its own edge, which the fillet could take over (it moves the names in saved designs, so it needs a
       decision).
-    - **`solid.fillet` loses a hole its round runs over** (review of PR #95; older than the chamfer): it takes OCCT's
-      result unchecked. The same box with a hole of diameter 6 at (20, 8) and a 12 mm round on `top|side:l1`: 8 mm deep,
-      status ok with the hole gone; 20 mm deep (through), status ok with a null volume. It needs the chamfer's checks (a
-      valid shape, the same solids, every input face kept, no new face through another: `chamferedShape`), which makes some saved designs that build
-      today fail.
+    - **`solid.fillet` lost a hole its round runs over: fixed 2026-12-23.** It keeps the hole, open on the round, as
+      upstream does, and fails with the edge's name instead of landing a wrong shape (CHANGELOG "Fillets over holes and
+      bosses"). **Left, where upstream builds and NuoCAD refuses** (it never lands another shape silently):
+      - A boss that stands on the round: upstream extends it down to the round. NuoCAD refuses, naming the boss.
+      - On an inside edge, whose round adds material: a hole the round covers (upstream fills a blind one and cuts a through
+        one on through the round) and a boss that stands out of the round (upstream drops it).
+      - A notch or slot open at the body's side that the round takes only in part. OCCT fills what should stay of it, so it is
+        refused; one the round takes whole goes with it. Upstream keeps the rest of a corner notch, and refuses a side slot.
+      - A hole or boss across the seam of a round face (OCCT starts a cylinder's face at +X, so a hole along X in a pin's side
+        is one): its opening is no closed line inside the face, so it is not found to be cut again. A quarter turn further
+        the same hole is kept.
+      - A hole or boss the round's end line only crosses or touches, a full round, and a radius equal to a face's width: OCCT
+        mostly gives up (`StdFail_NotDone`), as before. Some of the holes it does round, with the end line bent round the
+        hole's rim in several pieces, where upstream rolls on past the hole; that shape is as it was before the checks.
+      - A hole whose floor meets the round in a single point is refused by the new checks.
+      - A round-bottomed dimple that reaches only a little past the round, up to some tenths of a mm depending on how the
+        ball is turned: where OCCT's cut finds nothing to cut there, the fillet is refused instead of losing it.
+      - A dimple like that which hangs together with a hole that stays is refused the same way.
+      - A tab on the body's end, flush with its top, that reaches further back than the round: OCCT runs the round on along
+        the tab's top, as before the checks. On the 40 × 30 × 20 box with a tab at x 39 to 50, y 3 to 20, z 10 to 20, a
+        10 mm round takes 920.76 mm³ instead of the 858.41 along the box alone.
+      - The other half of an edge that a slot across the body splits in two, when only one half is picked: a round larger than
+        the slot is deep runs on past the slot and along that half too, as before the checks. On the box with a slot at x 16
+        to 24, 5 mm deep, an 8 mm round on the half from x 0 to 16 takes 444.1 mm³ instead of 219.7.
+      - A free-form face is looked at in every span of its spline, up to 160 places each way: on one of more than about 40
+        spans (a scan, say) a feature narrower than the gap between two places can still be missed. A round
+        that cuts into a bore lofted through 37 sections takes 2 s, 0.1 s before the checks.
+      - Where the kernel places an edge off a free-form face, by up to 0.01 mm, a part that stands out of the round by no
+        more than that is not told from the kernel's own error.
+    - **OCCT never comes back from some fillets** (found 2026-12-23, older than the checks): a box 40 × 12 × 10 with a hole
+      of radius 3 from below at (6.5, 9), 3.5 mm deep, so its wall touches the box's back, and a 2 mm round on the rim of
+      the hole's floor. The call had not returned after four minutes; it needs a time limit or a check beforehand.
+      A chamfer can take as long (found 2026-12-24): 5 mm on `{all}` edges of an L-shaped body whose rounded hole a pocket
+      cuts through was refused after nine minutes.
+    - **A round larger than the rounded corner it runs over** (8 mm over a 3 mm corner; found 2026-12-23, older than the
+      checks): no ball fits there, and OCCT closes the corner with a free-form patch. The body is sound and the patch's
+      outline always the same, but how far it bulges depends on the order of the body's edges: 23,046.224 or 23,050.711 mm³
+      on the 40 × 30 × 20 box, 23,054.191 in upstream's kernel.
+    - **A separate lump of the body inside the material a round adds** at an inside edge (found 2026-12-23, older than the
+      checks): it stays a second solid inside the first, the step says ok and the volume counts the lump twice. The checks
+      see that the number of solids is the same and that no faces cross; a point of one solid inside another would tell.
+    - **The ball in a rounded corner can be named after a hole beside it** (found 2026-12-23, older than the checks): it takes
+      the name of the nearest corner within twice the radius, and the rim of a hole counts as one. With corners rounded by
+      10 mm and a 2 mm hole at (5, 11), the ball is `blend(side:c1|top)`; when the hole moves to another corner, a feature on
+      that face goes along. The corner the rounded edges share would tell, but it renames the face in saved designs. A hole
+      that the round runs over no longer does this.
+    - **The pieces of a split face can trade names** (found 2026-12-24, older than the checks): the kernel numbers them
+      by the position of their centres, X first, and a small change elsewhere can turn that order round. A slot along X
+      splits the box's top in two halves level in X; a 2.6 mm hole through the front one moved from x = 20 to 19.7 makes
+      that half `top#2` instead of `top`, and a later step on `top` goes to the other half. A general rule (the piece
+      that holds the old centre, say) renames faces in saved designs.
+    - **The one piece a round leaves on an island can pass its name on** (found 2026-12-24; new with the checks, before
+      them the pocket was lost): what a round leaves on an island in a pocket, and the pieces of a pocket's face that a
+      round cuts, are named after the faces they end at. Two along the same walls hold a number, which references
+      refuse, but one that is there alone has no other to be told from. On a 60 × 30 × 20 box with a pocket (5, 2) to
+      (55, 11.5) down to z = 14 and an island from z = 13 to 16.5 drawn by a spline through (10, 10), (18, 4.2), (29,
+      8.8), (41, 3), (50, 10) and closed by a line, a 12 mm round leaves one piece at x = 41. With the 4.2 and the 3
+      swapped in one change it leaves one at x = 18 under the same name, and a later step on the piece goes there
+      without an error.
+    - **A refused fillet leaves OCCT handles behind** (found 2026-12-24; the leak is older, the checks' retries multiply
+      it): every attempt names all faces and edges of its body, also one that is thrown away, and replicad's own listing
+      of them frees nothing. Counted at `TopExp_Explorer.Current` on a box with a round boss: 321 handles after a
+      refused fillet of one edge, 818 after one of two edges. Name the faces only once an attempt holds, and list them
+      with handles that are freed (`explore`).
+    - **The volume of a body with a wide hole through a round is off** (found 2026-12-23, older than the checks, and the same
+      when the hole is made after the round): OCCT's fixed-order integration, which `volumeProperties` uses for a body
+      without a free-form face, is right to 1e-8 for a 6 mm hole through a 12 mm round, but off by 1e-3 on a 12.1 mm cube
+      with an 11.6 mm hole and a 12 mm round (354.57 to 355.97 mm³ instead of 355.07). OCCT's adaptive integration gets that
+      one right, in 30 ms.
   - **P2 `solid.move`: ported, with its BenchCAD cases** (2026-12-22, `about` with it; what is left of it is in "Moving
     and mirroring bodies"): whole-part transforms. **103 of the 104 T2 edit records** ("Rotate the
     entire part by 90 degrees about the X axis"; "copying it 50 mm along +X and uniting with the original") need it,
