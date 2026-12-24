@@ -4,7 +4,23 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Basic solids: Box, Cylinder, Sphere and Torus (2026-12-23)
+## v0.10.0 (2026-12-24): Box, Cylinder, Sphere and Torus
+
+- **Basic solids:** a block, a pin, a ball or a ring in one step, without a sketch, by an agent and in SOLID › CREATE. Each
+  is a body of its own, or joins, cuts or intersects others, and stands on the face you click.
+- **An edit in a dialog changes the body you see under that name,** also after bodies swapped their names; an agent can ask
+  for the same (`current_names`).
+- **A requirement stays on the face it was given** when another cut splits that face or the design changes, or asks for it
+  again.
+- **Cuts and joins are checked:** where the geometry kernel is found to answer a wrong solid, the step is refused with the
+  reason.
+- **Known limits:** the check does not find every wrong solid: in random tests of basic solids 2 to 3 in 100 cuts and joins
+  still gave a wrong one or were refused. The faces of a body that a cut splits are numbered by their position, so a large
+  edit can swap the names a thread, an extrude to a face or a fillet goes by. `TODOS.md` has the list.
+
+Everything between this heading and `v0.9.0` is in this release.
+
+### Basic solids: Box, Cylinder, Sphere and Torus (2026-12-23)
 
 A block, a pin, a ball or a ring in one step, without a sketch. Ported from solidcraft
 `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`features.rs` box, cylinder, sphere and torus, `eval.rs`, `lineage.rs`,
