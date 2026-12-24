@@ -29,6 +29,9 @@ const CHROME = findChrome();
 const PICTURES = process.env["NUOCAD_LIVE_VIEW_PICTURES"];
 /** The frame, and the view's height in the chat (main.ts INLINE_HEIGHT). */
 const WIDTH = 900, HEIGHT = 460;
+/** A place beside a design that is framed whole. Not below it: the status line takes a second row there when it has much to
+ *  say, sooner with a wider font. */
+const BESIDE = [2, HEIGHT / 2] as const;
 
 /** What an MCP host allows an app that asks for no domain (the extension's default policy). */
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'";
@@ -450,7 +453,7 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     expect(await picked(v.page)).toEqual(mine);
     expect(await v.inView<string>(`document.querySelector("#sel span").textContent`)).toMatch(/^Plate · face \d+ · sent to the agent$/);
     // A click beside the design clears it as ever.
-    await v.page.click(2, HEIGHT / 2);
+    await v.page.click(...BESIDE);
     await expect.poll(async () => picked(v.page)).toBeNull();
   });
 
@@ -721,12 +724,12 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     const v = await open({ view: "top" });
     await v.drawn();
     const told = () => v.page.evaluate<number>(`window.seen.filter((m) => m === "ui/update-model-context").length`);
-    await v.page.click(WIDTH / 2, HEIGHT - 40); // beside the plate
+    await v.page.click(...BESIDE);
     await v.drawn();
     expect(await told()).toBe(0);
     await v.page.click(WIDTH / 2, HEIGHT / 2);
     await expect.poll(() => picked(v.page)).not.toBeNull();
-    await v.page.click(WIDTH / 2, HEIGHT - 40);
+    await v.page.click(...BESIDE);
     await expect.poll(told).toBe(2);
     expect(await v.page.evaluate("window.context")).toEqual({});
   });
@@ -815,11 +818,11 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     await v.drawn();
     const chip = () => v.inView<string | null>(`document.querySelector("#sel.on span")?.textContent ?? null`);
     const refuse = (on: boolean) => v.page.evaluate(`window.refusing = ${on}`);
-    const middle = [WIDTH / 2, HEIGHT / 2] as const, beside = [WIDTH / 2, HEIGHT - 40] as const;
+    const middle = [WIDTH / 2, HEIGHT / 2] as const;
     await v.page.click(...middle);
     await expect.poll(chip).toMatch(/^Plate · .* · sent to the agent$/);
     await refuse(true);
-    await v.page.click(...beside);
+    await v.page.click(...BESIDE);
     await expect.poll(chip).toBe("Nothing picked · the agent may still have the last pick");
     expect(await picked(v.page)).not.toBeNull(); // it has
     // Another pick it does not take leaves the first one there too.
@@ -829,7 +832,7 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     await expect.poll(chip).toBe("Nothing picked · the agent may still have the last pick");
     // The next click beside the design tries again.
     await refuse(false);
-    await v.page.click(...beside);
+    await v.page.click(...BESIDE);
     await expect.poll(() => v.page.evaluate("window.context")).toEqual({});
     await expect.poll(chip).toBeNull();
   });
@@ -877,7 +880,7 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
       return (await picked(v.page))?.items.map((i) => i.body);
     };
     const nothing = async () => {
-      await v.page.click(WIDTH / 2, HEIGHT - 40); // beside the design: the picks' colour would lie over the marks'
+      await v.page.click(...BESIDE); // the picks' colour would lie over the marks'
       await expect.poll(() => v.page.evaluate("window.context")).toEqual({});
     };
     const flip = (name: string) => v.inView(`[...document.querySelectorAll("#bodies label")].find((l) => l.textContent === "${name}").querySelector("input").click()`);
