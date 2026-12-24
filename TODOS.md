@@ -975,7 +975,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.
   Countersunk holes take OCCT's offset longer the more there are: four of them 15 s, one half a second.
   Some refusals take long, and block every document meanwhile: turned parts of less than a full turn 7 to 32 s (as the
-  profile (0, 0) (10.5, 0) (10.7, 19.7) (10.7, 38.9) (0, 38.9) turned by 270°, closed, 2 mm), and an L-bracket with an 11.4°
+  profile (0, 0) (10.5, 0) (10.7, 19.7) (10.7, 38.9) (0, 38.9) turned by 270°, closed, 2 mm), and with a waist up to 95 s
+  ((0, 0) (14.6, 0) (7.6, 12.3) (7.5, 31.7) (16.4, 49.1) (0, 49.1) by 180°, closed, 3 mm). Some that build are slow too: (0, 0)
+  (9.1, 0) (23.7, 10.1) (23.6, 26) (0, 26) by 300°, closed, 2 mm, 53 s. Also refused slowly: an L-bracket with an 11.4°
   draft and rounds, opened at a round with 4 mm walls outside, 171 s.
 - **Two hollows of one face may swap their names when the body is turned.** Where a wall's inner side is in two parts, they
   are numbered by where they lie (`shellPieceOrder`), as split faces are everywhere in NuoCAD, so what stands on one can
