@@ -1,0 +1,26 @@
+{
+  "record_id": "t2med_twisted_drill",
+  "family": "twisted_drill",
+  "standard": "DIN 338",
+  "category": "T3",
+  "edit_type": "dim",
+  "instruction": "Set the twist angle (in degrees) equal to ten times the extrude depth (in mm); the cross-section profile and tip features stay the same.",
+  "iou": 0.384281,
+  "edit_from": 23,
+  "loosened": {
+    "why": "CadQuery's twisted walls are approximated (the reference's box reaches 1e-5 mm past its own rod); a boolean of the two nearly equal twisted parts takes over a minute, so their place is compared by sample points, which read coarse triangles here and give 0.9998 with fine ones",
+    "relative": 2e-05,
+    "mm": 5e-05,
+    "iou": 0.96,
+    "counts": {
+      "orig": [
+        9,
+        21
+      ],
+      "gt": [
+        9,
+        21
+      ]
+    }
+  }
+}

@@ -123,7 +123,7 @@ the index of the first call of the edit; the test reads the design after the cal
 **Choosing records.** A record is kept when NuoCAD's ported commands can build both parts (today: sketches with
 constraints, dimensions and sketch patterns; extrude with its extents, revolve, sweep, loft, pipe, fillet, hole with
 counterbores and countersinks, combine, remove) and its two STEP files together stay under 200 kB (500 kB for a part with a screw
-thread: owner, 2026-12-22). On 2026-12-21 that
+thread: owner, 2026-12-22; and for a twisted drill: owner, 2026-12-24). On 2026-12-21 that
 left 469 edit records in 90 families (T1 148, T3 94, T4 142, T5 85, T2 none), 388 of them under 200 kB (the median
 pair is 77 kB). The families with the most: `cruciform` 11, `dovetail_slide` 10, `dog_bone`, `flat_link`,
 `gusseted_bracket` and `keyhole_plate` 9 each, `rect_frame` 8, then `bevel_gear`, `circlip`, `eyebolt`,
@@ -155,7 +155,7 @@ it is run again after each port and the table moves with it. Every command below
 | `solid.coil`, `solid.thread` (a helix) | `makeHelix` and `sweep` | 405 | 4 (2 / 2) | 13 | P2 |
 | `solid.shell` (ported 2026-12-23, with four records in the core) | `shell` | 330 | 2 (2 / 0) | 12 | P2 |
 | `construct.plane.offset`, `.at_angle` | `transformed(offset, rotate)` | 8,283 | 62 | (agents use explicit frames; none blocked) | P2 |
-| twist on `solid.sweep` (ported 2026-12-23; its records are all over 200 kB) | `twistExtrude` | 156 | 1 (1 / 0) | 6 | P3 |
+| twist on `solid.sweep` (ported 2026-12-23, with two records in the optional set) | `twistExtrude` | 156 | 1 (1 / 0) | 6 | P3 |
 | `solid.mirror` (K2 of the extensions plan; ported 2026-12-22, with its one record under 200 kB in the core) | `mirror` of the result | 0 | – | 3 | P3 |
 | `solid.box`, `.cylinder`, `.sphere`, `.torus` (ported 2026-12-23: two core parts are built again from them and measure the same, `tests/basic-solids-benchcad.test.ts`) | `box`, `cylinder`, `sphere`, `makeTorus` | 11,431 | 74 | (a sketch and an extrude or revolve do it; none blocked) | P3 |
 
@@ -219,6 +219,7 @@ the original's and the edit's and the recorded-session ones:
 | Optional | `t2med_pipe_elbow` | 2.5 | 2.5 |
 | Optional | two torsion springs | 3.0 and 4.1 | 7.1 |
 | Optional | two worm screws | 46.3 and 46.5 | 93 |
+| Optional | two twisted drills (2026-12-24, load average 3) | 36.7 and 51.5 | 88 |
 
 So the core at its 40 cases would add about 36 s of test work, inside its 60 s, and the 349 kept and candidate records
 about 5 minutes, which is why they stay optional. `scripts/test.sh --bench --core` holds the core to its budget; it is
@@ -269,7 +270,7 @@ coil springs, a spline hub, a propeller, a cotter pin) did not finish one within
 | B0 Lift | `scripts/benchcad-lift.py` (reads the text and STEP columns of the edit-bench parquet at a pinned dataset revision, writes the case folders; `gaps` prints the table above from the text columns alone), the optional lane `scripts/test.sh --bench`, `NOTICE.md`, `selection.md` with every record of the candidate families looked at, kept or dropped with its reason | decision 1 (decided) | **done 2026-12-22**; `selection.md` lists all 748 records, candidates by their method names, 39 dropped with a reason |
 | B1 Ten originals | ten kept records' originals built by calls files; `tests/bench/score.ts` and checks 1 to 4; the tolerances set and written down; the scorer checked against BenchCAD's `iou` | B0 | **done 2026-12-22**: nine in the core, one optional |
 | B2 Their edits | the same ten records' edits (checks 5 and 6), at least two each of T1, T3 and T4, and a T4 removal that orphans a later step on purpose | B1 | **done 2026-12-22**: T1 two, T3 four, T4 four |
-| B3 More of the corpus | T2 and T5 records and the waiting families as each missing command is ported (the port unit that unlocks a family adds the records `TODOS.md` names for it); `code_gen` parts with references made by running their CadQuery once in the lift script; QA items as `expect` reads once `inspect.measure` takes `items` (lengths, diameters, distances; a later unit) | B2; the ports | open to every port unit; `solid.chamfer` added eight cases 2026-12-22 (four in the core), the offset construction plane three (all in the core), `solid.move` and `solid.mirror` six the same day (T2), `solid.coil` four (optional: two springs, two worm screws) |
+| B3 More of the corpus | T2 and T5 records and the waiting families as each missing command is ported (the port unit that unlocks a family adds the records `TODOS.md` names for it); `code_gen` parts with references made by running their CadQuery once in the lift script; QA items as `expect` reads once `inspect.measure` takes `items` (lengths, diameters, distances; a later unit) | B2; the ports | open to every port unit; `solid.chamfer` added eight cases 2026-12-22 (four in the core), the offset construction plane three (all in the core), `solid.move` and `solid.mirror` six the same day (T2), `solid.coil` four (optional: two springs, two worm screws), twist on `solid.sweep` two on 2026-12-24 (optional: two drills) |
 | B4 The agent benchmark | the eval of the agent-interface plan on this corpus, by its own preregistered plan: tasks (edit a part by its instruction; build a part from its four views), scored by BenchCAD's normalised IoU so numbers compare, by checks 1 to 4, and by check 6 for the silent damage rate; the same model writing CadQuery in BenchCAD's harness on the same records as the baseline; tokens and rounds per task | B2 | postponed (decision 4) |
 | B5 BenchCAD 2.x | an adapter that lets an agent drive `nuocad-mcp` inside BenchCAD 2.x's sandbox and hand in `file.export_step`'s files; run on the Public set from a download outside the checkout, results kept out of the repository | B4 | dropped (decision 2) |
 

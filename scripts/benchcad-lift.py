@@ -53,12 +53,14 @@ CACHE = Path(os.environ.get("NUOCAD_BENCHCAD_CACHE") or Path.home() / ".cache/nu
 MAX_STEP_BYTES = 200_000
 # A screw thread's walls take more room in a STEP file (owner, 2026-12-22: larger files are accepted for threads).
 THREAD_FAMILIES = {"bolt", "pan_head_screw", "worm_screw"}
-MAX_THREAD_STEP_BYTES = 500_000
+MAX_LARGE_STEP_BYTES = 500_000
+# So do a drill's twisted walls (owner, 2026-12-24: up to 500 kB, as optional cases).
+TWISTED_FAMILIES = {"twisted_drill"}
 
 
 def max_step_bytes(r: dict) -> int:
     threaded = r["family"] in THREAD_FAMILIES and "makeHelix" in calls(r["orig_code"])
-    return MAX_THREAD_STEP_BYTES if threaded else MAX_STEP_BYTES
+    return MAX_LARGE_STEP_BYTES if threaded or r["family"] in TWISTED_FAMILIES else MAX_STEP_BYTES
 
 
 # What NuoCAD needs before it can build a part whose CadQuery calls these methods. The first list is the ledger units
@@ -256,7 +258,7 @@ def cmd_selection() -> None:
         "  alone: read its code before choosing it.",
         "- **dropped**: looked at and not taken; the note starts with `Dropped:` and says why.",
         "- **waiting for** a command the ledger has as `not_started` (the script's `GAPS`).",
-        f"- **too large**: its two STEP files are over {MAX_STEP_BYTES // 1000} kB together ({MAX_THREAD_STEP_BYTES // 1000} kB for a part with a screw thread).",
+        f"- **too large**: its two STEP files are over {MAX_STEP_BYTES // 1000} kB together ({MAX_LARGE_STEP_BYTES // 1000} kB for a part with a screw thread or a twisted drill).",
         "",
         "Counts: " + ", ".join(f"{n} {k}" for k, n in sorted(count.items(), key=lambda x: -x[1])) + ".",
     ]

@@ -1,0 +1,396 @@
+{
+ "description": "BenchCAD's t2med_twisted_drill: a small twist drill; the edit sets its twist from its depth, ten degrees a millimetre. The reference is tests/fixtures/benchcad/t2med_twisted_drill/; the edit starts at call 23.",
+ "calls": [
+  {
+   "intent": "the depth",
+   "call": {
+    "op": "execute",
+    "id": "parameters.add",
+    "params": {
+     "name": "depth",
+     "value": 12.6
+    }
+   }
+  },
+  {
+   "intent": "the rod's section",
+   "call": {
+    "op": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Rod"
+    }
+   }
+  },
+  {
+   "intent": "the rod's circle",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      0,
+      0
+     ],
+     "radius": 1.485
+    }
+   }
+  },
+  {
+   "intent": "its radius, to be changed",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.dimension",
+    "params": {
+     "entities": [
+      "$2.created.curves.0"
+     ],
+     "type": "radius",
+     "value": 1.485
+    }
+   }
+  },
+  {
+   "intent": "done",
+   "call": {
+    "op": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "the rod",
+   "call": {
+    "op": "execute",
+    "id": "solid.extrude",
+    "params": {
+     "sketch": "$1",
+     "distance": "depth",
+     "name": "Drill"
+    }
+   }
+  },
+  {
+   "intent": "the flutes' section",
+   "call": {
+    "op": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Flutes"
+    }
+   }
+  },
+  {
+   "intent": "one flute",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.arc.three_point",
+    "params": {
+     "start": [
+      -0.89949,
+      1.20038
+     ],
+     "end": [
+      0,
+      0.27
+     ],
+     "through": [
+      -0.64705,
+      0.54444
+     ],
+     "connect": true
+    }
+   }
+  },
+  {
+   "intent": "one flute",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.arc.three_point",
+    "params": {
+     "start": [
+      0,
+      0.27
+     ],
+     "end": [
+      1.29904,
+      0.75
+     ],
+     "through": [
+      0.69244,
+      0.39384
+     ],
+     "connect": true
+    }
+   }
+  },
+  {
+   "intent": "one flute",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.arc.three_point",
+    "params": {
+     "start": [
+      1.29904,
+      0.75
+     ],
+     "end": [
+      -0.89949,
+      1.20038
+     ],
+     "through": [
+      0.30103,
+      1.46948
+     ],
+     "connect": true
+    }
+   }
+  },
+  {
+   "intent": "the other, half a turn on",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.arc.three_point",
+    "params": {
+     "start": [
+      0.89949,
+      -1.20038
+     ],
+     "end": [
+      0,
+      -0.27
+     ],
+     "through": [
+      0.64705,
+      -0.54444
+     ],
+     "connect": true
+    }
+   }
+  },
+  {
+   "intent": "the other, half a turn on",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.arc.three_point",
+    "params": {
+     "start": [
+      0,
+      -0.27
+     ],
+     "end": [
+      -1.29904,
+      -0.75
+     ],
+     "through": [
+      -0.69244,
+      -0.39384
+     ],
+     "connect": true
+    }
+   }
+  },
+  {
+   "intent": "the other, half a turn on",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.arc.three_point",
+    "params": {
+     "start": [
+      -1.29904,
+      -0.75
+     ],
+     "end": [
+      0.89949,
+      -1.20038
+     ],
+     "through": [
+      -0.30103,
+      -1.46948
+     ],
+     "connect": true
+    }
+   }
+  },
+  {
+   "intent": "done",
+   "call": {
+    "op": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "the way up",
+   "call": {
+    "op": "sketch.create",
+    "params": {
+     "plane": {
+      "origin": [
+       0,
+       0,
+       0
+      ],
+      "x_dir": [
+       1,
+       0,
+       0
+      ],
+      "y_dir": [
+       0,
+       0,
+       1
+      ]
+     },
+     "name": "Axis"
+    }
+   }
+  },
+  {
+   "intent": "the rod's axis",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.line",
+    "params": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       12.6
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "intent": "as long as the rod",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.dimension",
+    "params": {
+     "entities": [
+      "$15.created.curves.0"
+     ],
+     "value": "depth"
+    }
+   }
+  },
+  {
+   "intent": "done",
+   "call": {
+    "op": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "the flutes, twisted up the rod",
+   "call": {
+    "op": "execute",
+    "id": "solid.sweep",
+    "params": {
+     "sketch": "Flutes",
+     "path_sketch": "Axis",
+     "path": [
+      "$15.created.curves.0"
+     ],
+     "twist": 225.335,
+     "operation": "cut",
+     "targets": [
+      "Drill"
+     ]
+    }
+   }
+  },
+  {
+   "intent": "what the tip loses, right of the axis",
+   "call": {
+    "op": "sketch.create",
+    "params": {
+     "plane": {
+      "origin": [
+       0,
+       0,
+       0
+      ],
+      "x_dir": [
+       1,
+       0,
+       0
+      ],
+      "y_dir": [
+       0,
+       0,
+       1
+      ]
+     },
+     "name": "Tip"
+    }
+   }
+  },
+  {
+   "intent": "above the point's cone",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.line",
+    "params": {
+     "points": [
+      [
+       1.485,
+       11.699
+      ],
+      [
+       3,
+       11.699
+      ],
+      [
+       3,
+       12.7
+      ],
+      [
+       0.05,
+       12.7
+      ],
+      [
+       0.05,
+       12.6
+      ]
+     ],
+     "closed": true
+    }
+   }
+  },
+  {
+   "intent": "done",
+   "call": {
+    "op": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "the point",
+   "call": {
+    "op": "execute",
+    "id": "solid.revolve",
+    "params": {
+     "sketch": "$19",
+     "axis": "y",
+     "operation": "cut",
+     "targets": [
+      "Drill"
+     ]
+    }
+   }
+  },
+  {
+   "intent": "ten degrees of twist a millimetre of depth",
+   "call": {
+    "op": "amend",
+    "stepId": "$18",
+    "params": {
+     "twist": "10 deg * depth / 1 mm"
+    }
+   }
+  }
+ ]
+}
