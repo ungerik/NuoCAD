@@ -79,7 +79,7 @@ export async function insertStep(): Promise<void> {
   const picked = await pickFile(STEP_FILES);
   if (!picked) return;
   const s = useStore.getState();
-  const added = await s.addAsset(picked.bytes);
+  const added = await s.addAsset(picked.bytes, s.designs);
   if (!added.ok) return s.say(`Insert STEP: ${picked.name}: ${added.error.what}`, true);
   if (added.value.format !== "step") {
     // An image the picker let through: not kept, unless a canvas already shows it (dropAsset keeps an asset the log names).
@@ -88,7 +88,7 @@ export async function insertStep(): Promise<void> {
   }
   const name = importName(picked.name);
   const link = await linkRecordFor(picked);
-  const r = await s.mutate({ op: "execute", id: "file.insert_step", params: { path: added.value.asset, name, link } }, `insert ${picked.name}`);
+  const r = await s.mutate({ op: "execute", id: "file.insert_step", params: { path: added.value.asset, name, link } }, `insert ${picked.name}`, s.designs);
   if (!r.ok) {
     await s.dropAsset(added.value.asset);
     await forgetHandle(link.handle);

@@ -1,0 +1,150 @@
+{
+  "description": "A requirement on one of two faces of one name of a body that is turned: a post cut across at half its height, turned by a thousandth of a degree, a cube 1 mm beside the upper wall, and a clearance of 3 mm on that wall as the turn left it (fails at 1 mm). Turned by 180 degrees the wall picked is 9 mm below the cube, so the clearance passes, though the other wall is 1 mm from it now; turned back it fails again.",
+  "calls": [
+    {
+      "intent": "a post",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "radius": 5,
+          "height": 20,
+          "name": "Post"
+        }
+      }
+    },
+    {
+      "intent": "cut across",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            -6,
+            -6,
+            9
+          ],
+          "length": 12,
+          "width": 12,
+          "height": 2,
+          "operation": "cut",
+          "targets": [
+            "Post"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a slight turn",
+      "call": {
+        "op": "execute",
+        "id": "solid.move",
+        "params": {
+          "bodies": [
+            "Post"
+          ],
+          "origin": [
+            0,
+            0,
+            10
+          ],
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "angle": 0.001
+        }
+      }
+    },
+    {
+      "intent": "a cube beside the upper half",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            6,
+            -0.5,
+            18
+          ],
+          "length": 1,
+          "width": 1,
+          "height": 1,
+          "name": "Cube"
+        }
+      }
+    },
+    {
+      "intent": "the upper wall clears the cube",
+      "call": {
+        "op": "execute",
+        "id": "requirement.clearance",
+        "params": {
+          "prose": "the cube slides past the post",
+          "a": "Post",
+          "b": "Cube",
+          "a_faces": [
+            {
+              "step": "$2",
+              "role": "01KDVDNAZ89HZNGVX2Z66Z1C02:side#2"
+            }
+          ],
+          "min_mm": 3
+        }
+      }
+    },
+    {
+      "intent": "upside down",
+      "call": {
+        "op": "amend",
+        "stepId": "$2",
+        "params": {
+          "angle": 180
+        }
+      }
+    },
+    {
+      "intent": "the wall picked is far below the cube",
+      "read": "requirement.list",
+      "params": {},
+      "expect": {
+        "counts": {
+          "pass": 1
+        },
+        "requirements": [
+          {
+            "status": "pass",
+            "nominal_mm": 9.055385138137417
+          }
+        ]
+      }
+    },
+    {
+      "intent": "turned back",
+      "call": {
+        "op": "amend",
+        "stepId": "$2",
+        "params": {
+          "angle": 0.001
+        }
+      }
+    },
+    {
+      "intent": "it is 1 mm away again",
+      "read": "requirement.list",
+      "params": {},
+      "expect": {
+        "counts": {
+          "fail": 1
+        },
+        "requirements": [
+          {
+            "status": "fail",
+            "nominal_mm": 1
+          }
+        ]
+      }
+    }
+  ]
+}

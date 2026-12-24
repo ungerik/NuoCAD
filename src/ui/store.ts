@@ -6,13 +6,15 @@
 import { create } from "zustand";
 import type { DisplayTessellation } from "../kernel/types";
 import { ROOT_COMPONENT, type EntityRef } from "../log/document";
-import type { OpResult } from "../ops/cadops";
+import type { OpResult, State as DesignState } from "../ops/cadops";
+import type { PrimitiveCommand } from "../ops/primitives";
 import type { ThreadSeriesKey } from "../ops/threads";
 import type { ProfilePick } from "../sketch/profiles";
 import type { ErrorBase, Result } from "../ops/errors";
 import type { Asset } from "../ops/assets";
 import type { SketchInspected } from "../sketch/inspect";
 import { RuntimeClient, type Transport } from "../runtime/client";
+import { followRenames, type NamedBodies } from "./dialogs/followRenames";
 import type { OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
 import type { History } from "../ops/player";
 import type { TrackEvent } from "./track";
@@ -76,9 +78,15 @@ export interface EdgePick {
   readonly match?: EntityRef;
 }
 
-/** What a preview answers: the call on the design at one revision (an undo while a dialog is open asks again). */
-export function previewKey(call: OpCall, revision: number | undefined): string {
-  return JSON.stringify([call, revision ?? 0]);
+/** What a call acts on, as a key: the design at one revision, the component made active and its placement. Activating a
+ *  component leaves the revision, and the same call then lands in another component, on other bodies. */
+export function designNow(state: Pick<DesignState, "revision" | "activeComponent" | "activePath"> | undefined): string {
+  return JSON.stringify([state?.revision ?? 0, state?.activeComponent ?? null, state?.activePath ?? null]);
+}
+
+/** What a preview answers: the call on the design as designNow tells it (an undo while a dialog is open asks again). */
+export function previewKey(call: OpCall, design: string): string {
+  return JSON.stringify([call, design]);
 }
 
 /** Whether a dialog's edge pick names the body edge `ref` (by the edge it means now, when that differs from its ref). */
@@ -252,6 +260,27 @@ export type Dialog =
       /** The wall picked is on another component's body, at a place replay does not read that body at: what carries the
        *  axis and the base there, for a coil that joins, cuts or intersects that body. */
       readonly picked?: { readonly body: string; readonly carry: readonly number[] } | null;
+      readonly editing?: string;
+    }
+  | {
+      /** Box, Cylinder, Sphere and Torus (dialogs.rs Kind::Primitive), by `command`: the sizes by their param's name, the
+       *  place (a box's corner, or its centre when `centred`; a cylinder's base) and a cylinder's axis, and Operation with
+       *  Target Bodies. */
+      readonly kind: "primitive";
+      readonly command: PrimitiveCommand;
+      readonly sizes: Readonly<Record<string, string>>;
+      readonly at: readonly [string, string, string];
+      readonly centred: boolean;
+      readonly axis: "X" | "Y" | "Z" | readonly [number | string, number | string, number | string];
+      /** The face or corner picked to place it, while X, Y and Z are not typed over: the point and (a flat face) its
+       *  outward normal in the step's component. `carry`: the pick is on another component's body, at a place replay does
+       *  not read that body at; what carries the point there, for a solid that joins, cuts or intersects that body. */
+      readonly on?: { readonly body: string; readonly label: string; readonly point: readonly [number, number, number]; readonly normal: readonly [number, number, number] | null; readonly carry?: readonly number[] } | null;
+      /** Point is the active input: a click on a face or a corner places the solid. */
+      readonly pickPoint?: boolean;
+      readonly operation?: "new" | "join" | "cut" | "intersect";
+      readonly targets?: readonly string[];
+      readonly pickTargets?: boolean;
       readonly editing?: string;
     }
   | {
@@ -461,6 +490,14 @@ export interface DocFile {
   readonly changed?: boolean;
 }
 
+/** Runs `left` whenever another design takes the place of the open one (AppState.designs): what is under way on the one
+ *  that is left (a drag, a menu, a name being typed) would go on in the other, whose steps can have the same ids. */
+export function onDesignLeft(left: () => void): () => void {
+  return useStore.subscribe((s, prev) => {
+    if (s.designs !== prev.designs) left();
+  });
+}
+
 export const UNTITLED: DocFile = { name: "Untitled", savedRevision: 0, project: null, handle: null };
 
 /** The open design's revision. During a replay the snapshot is the prefix shown, so it is the one the replay began on
@@ -567,10 +604,15 @@ export interface AppState {
   readonly lookAtSketch: number;
   readonly fitRequest: number;
   readonly doc: DocFile;
+  /** Counts the designs that took the place of the open one (Open, New Design, another client's): work that waited on a
+   *  picker or a worker looks at it before it writes to `doc`. */
+  readonly designs: number;
   readonly replay: Replay | null;
 
   connect(transport: Transport): Promise<void>;
-  mutate(call: OpCall, intent: string): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }>;
+  /** Sends a change to the design. `design` (AppState.designs) is the one it is meant for when something was awaited since
+   *  the person asked for it (a file picker, a file being read): refused when another took its place. */
+  mutate(call: OpCall, intent: string, design?: number): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }>;
   /** Resolves once the mutations queued so far have answered and their snapshots are adopted. */
   settled(): Promise<void>;
   requestPreview(call: OpCall | null): void;
@@ -617,8 +659,9 @@ export interface AppState {
    *  selection, dialog, preview and hidden bodies belonging to the old design go. A refused file leaves it as it was. */
   replaceDocument(req: { kind: "open"; log: string; assets?: Readonly<Record<string, Uint8Array>> } | { kind: "new" }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
   /** An image's bytes into the open design's assets (PNG or JPEG; an SVG is drawn into a PNG first, canvasSvg.ts): the
-   *  asset's name for canvas.insert's `path`, its format and size. Queued behind the mutations, as the insert after it. */
-  addAsset(bytes: Uint8Array): Promise<Result<Asset>>;
+   *  asset's name for canvas.insert's `path`, its format and size. Queued behind the mutations, as the insert after it;
+   *  `design` as in mutate. */
+  addAsset(bytes: Uint8Array, design?: number): Promise<Result<Asset>>;
   /** Lets an asset go that no step names (the call it was added for was refused), so a refused file does not stay in
    *  memory; the runtime keeps one a log entry names. Queued as addAsset is. */
   dropAsset(name: string): Promise<void>;
@@ -660,6 +703,12 @@ let queued = 0;
  *  the design it named: Cancel puts it back only while the design's revision (which every landed step, Undo and Redo
  *  included, moves) and the open sketch are those, and nothing newer was selected. Any other closing drops it. */
 let preselection: { readonly gen: number; readonly items: readonly Sel[]; readonly revision: number | undefined; readonly sketch: string | null } | null = null;
+/** Which body each name in the open dialog means (followRenames.ts), as of the snapshot shown. */
+let dialogBodies: NamedBodies = new Map();
+/** A call as it goes to the runtime: a dialog lists a step's bodies under the names they have now, so an edit's names are
+ *  read as those. A call that says how it means them itself (a recorded one, agent/replayInput.ts) goes as it is. */
+const asShown = (call: OpCall): OpCall => (call.op === "amend" && call.current_names === undefined ? { ...call, current_names: true } : call);
+
 /** Coalesced previews: one in flight, the latest request waits (no debounce, like ui-egui preview.rs:297-335). */
 let previewInFlight = false;
 let previewPending: OpCall | null | undefined;
@@ -671,6 +720,8 @@ const replayShows = overtaking();
 let showing = false;
 /** Overtaken when a growth preview is cleared (a pause, a seek, the end): a growth answered later is dropped. */
 const replayGrowths = overtaking();
+
+const ANOTHER_DESIGN: ErrorBase = { code: "Conflict", what: "another design was opened meanwhile", recovery: "look at the design that is open now, then retry", sideEffects: "none", context: {} };
 
 function internalError(what: string): ErrorBase {
   return { code: "Internal", what, recovery: "reload the page", sideEffects: "none", context: {} };
@@ -691,9 +742,29 @@ export function mergeMeshes(prev: ReadonlyMap<string, DisplayTessellation>, snap
 const SKETCH_ONLY_DIALOGS: ReadonlySet<string> = new Set(["sketchMove", "offset", "sketchPattern", "intersect"]);
 
 export const useStore = create<AppState>()((set, get) => {
+  /** Lets go of what belongs to the document shown: its file, the dialogs, the selection, the tool, what is hidden. The
+   *  design that takes its place has no file until its opener names one (setDoc): Save would write it over the old one's. */
+  const leaveDocument = (): void => {
+    // In one update, so nothing takes the closed dialog for one of the design that is left (the Edit Canvas card's
+    // changes land when it closes).
+    set((s) => ({ doc: { ...UNTITLED }, designs: s.designs + 1, dialog: null }));
+    get().openDialog(null);
+    get().openProperties(null);
+    get().openParameters(null);
+    set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), sketchReport: null });
+  };
+
+  /** Whether `document` (Snapshot.document) is another design than the one shown; not where either is untold. */
+  const isAnother = (document: number | undefined): boolean => {
+    const shown = get().snapshot?.document;
+    return shown !== undefined && document !== undefined && document !== shown;
+  };
+
   /** Keeps tab, tool and selection consistent with the committed state after every snapshot (ui-egui lib.rs:754-759).
    *  `also` adds to the same store update (a replay's new position lands together with the prefix it shows). */
   const adopt = (snap: Snapshot, also?: (s: AppState) => Partial<AppState>): void => {
+    // Another client opened another design: a dialog would go on with a design that is gone, on bodies of the same names.
+    if (isAnother(snap.document)) leaveDocument();
     const sketching = snap.state.activeSketch !== null;
     const bodies = new Set(snap.bodies.map((b) => b.name));
     // A retracted step (deleted, or gone with its sketch) is no longer selectable: Enter would edit it.
@@ -712,8 +783,11 @@ export const useStore = create<AppState>()((set, get) => {
     // ids (lib.rs sketch_closed_in, #7424).
     const wasOpen = get().snapshot?.state.activeSketch ?? null;
     const orphaned = SKETCH_ONLY_DIALOGS.has(get().dialog?.kind ?? "") && (snap.state.activeSketch === null || snap.state.activeSketch !== wasOpen);
+    const followed = followRenames(get().dialog, dialogBodies, get().snapshot, snap);
+    dialogBodies = followed.held;
     set((s) => ({
       snapshot: snap,
+      dialog: followed.dialog,
       meshes: mergeMeshes(s.meshes, snap),
       tab: sketching ? "SKETCH" : "SOLID",
       tool: sketching ? s.tool : null,
@@ -754,12 +828,12 @@ export const useStore = create<AppState>()((set, get) => {
       set({ preview: null, previewError: null, previewFor: null });
       return;
     }
-    const answers = previewKey(call, get().snapshot?.state.revision);
+    const answers = previewKey(call, designNow(get().snapshot?.state));
     // Once the current inputs make the feature fail, nothing is previewed: the last good geometry would contradict them
     // (a 1 mm extrusion still drawn at 0 mm). It stays up only while a newer request is out (preview.rs #3254).
     const failed = (what: string) => set({ previewError: what, previewFor: answers, ...(previewPending === undefined ? { preview: null } : {}) });
     previewInFlight = true;
-    void client.request({ kind: "preview", call }).then((r: Response) => {
+    void client.request({ kind: "preview", call: asShown(call) }).then((r: Response) => {
       previewInFlight = false;
       if (r.kind === "preview" && current()) {
         const ev = r.ok ? r.preview.result.evaluation : null;
@@ -826,6 +900,7 @@ export const useStore = create<AppState>()((set, get) => {
     lookAtSketch: 0,
     fitRequest: 0,
     doc: UNTITLED,
+    designs: 0,
     replay: null,
 
     async connect(transport) {
@@ -867,7 +942,7 @@ export const useStore = create<AppState>()((set, get) => {
       }
     },
 
-    mutate(call, intent) {
+    mutate(call, intent, design = get().designs) {
       const c = client;
       if (!c) return Promise.resolve({ ok: false, error: internalError("the CAD runtime is not connected") });
       if (get().replay) {
@@ -876,10 +951,16 @@ export const useStore = create<AppState>()((set, get) => {
       }
       const id = call.op === "execute" ? call.id : call.op === "sketch.edit" ? (call.command === "sketch.draw.dimensioned" ? call.params.command : call.command) : call.op === "undo" ? "edit.undo" : call.op === "redo" ? "edit.redo" : call.op;
       const name = id === "amend" ? "Edit Feature" : id === "retract" ? "Delete" : label(id);
+      if (get().designs !== design) {
+        get().say(`${name}: ${ANOTHER_DESIGN.what}`, true);
+        return Promise.resolve({ ok: false, error: ANOTHER_DESIGN });
+      }
+      // The design the change is meant for is the one shown now: another may be open once the ones queued have answered.
+      const document = get().snapshot?.document;
       const run = async (): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }> => {
         // The revision is read when the mutation is sent, after the ones queued before it have answered.
         const expectedRevision = get().snapshot?.state.revision ?? 0;
-        const r = await c.request({ kind: "mutate", mutation: { call, intent, expectedRevision } });
+        const r = await c.request({ kind: "mutate", mutation: { call: asShown(call), intent, expectedRevision, ...(document !== undefined ? { document } : {}) } });
         if (r.kind !== "mutated") {
           const error: ErrorBase = r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`);
           get().say(`${name}: ${error.what}`, true);
@@ -907,7 +988,7 @@ export const useStore = create<AppState>()((set, get) => {
 
     async dryRun(call) {
       if (!client || get().replay) return null;
-      return client.request({ kind: "preview", call });
+      return client.request({ kind: "preview", call: asShown(call) });
     },
 
     requestPreview(call) {
@@ -952,6 +1033,7 @@ export const useStore = create<AppState>()((set, get) => {
       if (d && d.kind !== "measure" && get().replay) return get().say(REPLAYING, true);
       previewPending = undefined;
       runPreview(null);
+      dialogBodies = new Map();
       const s = get();
       const gen = s.dialogGen + 1;
       // While a pick dialog is open, its inputs alone show what the command will use (dialogs.rs take_preselection).
@@ -1101,20 +1183,21 @@ export const useStore = create<AppState>()((set, get) => {
           }
           return { ok: false, error };
         }
-        get().openDialog(null);
-        get().openProperties(null);
-        get().openParameters(null);
-        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), meshes: new Map(), sketchReport: null });
+        // adopt leaves the design before, where the snapshots tell one design from the next.
+        if (!isAnother(snap.document)) leaveDocument();
+        set({ meshes: new Map() });
         adopt(snap);
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
       };
       return enqueue(run);
     },
 
-    addAsset(bytes) {
+    addAsset(bytes, design = get().designs) {
       const c = client;
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
       return enqueue(async () => {
+        // The file was picked for the design that was open then.
+        if (get().designs !== design) return { ok: false as const, error: ANOTHER_DESIGN };
         const r = await c.request({ kind: "asset.add", bytes });
         if (r.kind === "asset.added") return r.ok ? { ok: true as const, value: r.asset } : { ok: false as const, error: r.error };
         return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
@@ -1160,6 +1243,12 @@ export const useStore = create<AppState>()((set, get) => {
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
       return enqueue(async () => {
         const r = await c.request({ kind: "log" });
+        if (r.kind === "log" && isAnother(r.document)) {
+          // Another client opened another design, and its snapshot is still on the way: the log is not of the design shown.
+          const fresh = await c.request({ kind: "snapshot" });
+          if (fresh.kind === "snapshot") adopt(fresh.snapshot);
+          return { ok: false as const, error: ANOTHER_DESIGN };
+        }
         if (r.kind === "log") return { ok: true as const, log: r.log, revision: r.revision, assets: r.assets ?? {} };
         return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
       });

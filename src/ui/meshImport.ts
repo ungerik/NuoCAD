@@ -109,13 +109,14 @@ export async function insertMesh(): Promise<void> {
 export async function landInsertMesh(d: InsertMeshState): Promise<void> {
   const s = useStore.getState();
   const added = await s.addAsset(d.bytes);
+  if (useStore.getState().designs !== s.designs) return;
   if (!added.ok) return s.setDialogError(`${d.file}: ${added.error.what}`);
   const made = insertMeshParams(d, added.value.asset);
   if ("error" in made) {
     await s.dropAsset(added.value.asset);
     return s.setDialogError(made.error);
   }
-  const r = await s.mutate({ op: "execute", id: "file.insert_mesh", params: made.params }, `insert ${d.file}`);
+  const r = await s.mutate({ op: "execute", id: "file.insert_mesh", params: made.params }, `insert ${d.file}`, s.designs);
   if (!r.ok) {
     await s.dropAsset(added.value.asset);
     return s.setDialogError(r.error.what.replace(/^file\.insert_mesh: /, ""));

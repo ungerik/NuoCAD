@@ -29,7 +29,8 @@ export type OpCall =
   | { readonly op: "execute"; readonly id: string; readonly params: Record<string, unknown> }
   /** Several mutations as one change (docs/cad-api.md §5): all land, or none. */
   | { readonly op: "batch"; readonly steps: readonly BatchStep[] }
-  | { readonly op: "amend"; readonly stepId: string; readonly params: Record<string, unknown> }
+  /** `current_names`: the body names in `params` are the ones the bodies have now (cadops.ts amend). */
+  | { readonly op: "amend"; readonly stepId: string; readonly params: Record<string, unknown>; readonly current_names?: boolean }
   | { readonly op: "retract"; readonly stepId: string; readonly weaken?: { readonly reason: string } }
   | { readonly op: "resolve"; readonly conflictKey: string; readonly choice: ResolutionChoice }
   | { readonly op: "undo" }
@@ -40,6 +41,9 @@ export interface Mutation {
   readonly intent: string;
   /** The revision the UI last saw: a stale write is a Conflict, as for any writer. */
   readonly expectedRevision: number;
+  /** The document that revision is of (Snapshot.document): another one opened by another client can stand at the same
+   *  revision, and a write meant for the one before is a Conflict too. */
+  readonly document?: number;
   /** The caller's id for this mutation, so a retry after a lost answer is answered with the committed result; the runtime
    *  mints one when absent (the UI's). */
   readonly operationId?: string;
@@ -53,6 +57,11 @@ export interface PickRef {
   /** A face on a cylinder: its axis through `origin`, its radius, whether the material is inside it (`convex`, an outside
    *  wall, not a bore) and whether it goes all the way round (the Emboss handles lay the profiles round it). */
   readonly wall?: { readonly origin: Vec3; readonly axis: Vec3; readonly radius: number; readonly convex: boolean; readonly fullTurn: boolean };
+  /** A flat face: its plane as the kernel has it, by a point on it and its outward normal. A mesh's corners and normals are
+   *  single precision, too coarse for a solid that must touch the face. */
+  readonly flat?: { readonly origin: Vec3; readonly normal: Vec3 };
+  /** A face on a cylinder, a cone, a ball or a torus. A strip of one can be so narrow that its mesh looks flat. */
+  readonly curved?: true;
 }
 
 /** A body as the UI draws it: its mesh by id (meshes are sent once) and what each face and edge picks. */
@@ -101,9 +110,13 @@ export interface StepParams {
   /** Current body names for a combine's target/tools, an extrude's or a thicken's explicit targets and a thicken's
    *  surface, resolved from their recorded maker steps so Edit Combine / Edit Extrude show and highlight renamed bodies. */
   readonly bodyNames?: { readonly target?: string; readonly tools?: readonly string[]; readonly targets?: readonly string[]; readonly bodies?: readonly string[] };
+  /** The step that made the body each of `bodyNames` means, by that name, where the step recorded it. */
+  readonly bodyMakers?: Readonly<Record<string, string>>;
   /** A thread's axis where its wall lay when the step ran, in its body's own coordinates; `State.threads` has it where
    *  later moves of the body carried it. */
   readonly threaded?: { readonly axis_point: readonly [number, number, number]; readonly axis: readonly [number, number, number] };
+  /** A box or torus Paste New brought into a component placed turned: its own axes are not the component's. */
+  readonly turned?: true;
   /** The body a shell hollows, by its name now, the step that made it, and the step that names its faces as the shell met
    *  them: the shell itself or a later step names them in the view. `prefixed`: the roles that step names with the maker's
    *  id before them (`<maker>:top` for `top`), as a boolean or a hole leaves them; on a copied body some are, some not. */
@@ -111,6 +124,8 @@ export interface StepParams {
 }
 
 export interface Snapshot {
+  /** Which of the documents opened in this runtime it is (Mutation.document); absent from a snapshot a client built. */
+  readonly document?: number;
   readonly state: State;
   readonly steps: readonly StepParams[];
   readonly sketches: readonly SketchView[];
@@ -118,6 +133,9 @@ export interface Snapshot {
    *  design has none. `state.planes` holds them in their component's own coordinates. */
   readonly planes?: readonly PlaneView[];
   readonly bodies: readonly BodyView[];
+  /** The bodies a step used up (a combine's tool), by name with the step that made each: an edit of a step before it may
+   *  still name them. Absent when there is none. */
+  readonly usedUp?: readonly { readonly name: string; readonly maker: string }[];
   /** Meshes the client does not have yet, by id. */
   readonly meshes: Readonly<Record<string, DisplayTessellation>>;
   /** What Undo and Redo would change next (the app bar's Undo and Redo tooltips name it, upstream a9de4af40e); null when
@@ -131,7 +149,8 @@ export interface Snapshot {
   readonly built?: Built;
   /** Which open document this is: the same through every change and undo, and another after Open or New Design, in another
    *  runtime, or while a replay plays another file. Two designs may share step ids (a recording's are the same at each
-   *  run), so these do not tell. Absent from a snapshot a client built itself. */
+   *  run), so these do not tell, nor does `document`, a count within this runtime. Absent from a snapshot a client built
+   *  itself. */
   readonly design?: string;
 }
 
@@ -284,7 +303,8 @@ export type Response =
   /** `revision`: the open document's revision (also while the client's own replay shows it a prefix). */
   | { readonly kind: "read"; readonly ok: true; readonly value: unknown; readonly revision: number }
   | { readonly kind: "read"; readonly ok: false; readonly error: ErrorBase }
-  | { readonly kind: "log"; readonly log: string; readonly revision: number; readonly assets: Readonly<Record<string, Uint8Array>> }
+  /** `document`: which of the documents opened in this runtime the log is of (Snapshot.document). */
+  | { readonly kind: "log"; readonly log: string; readonly revision: number; readonly document?: number; readonly assets: Readonly<Record<string, Uint8Array>> }
   | { readonly kind: "asset.added"; readonly ok: true; readonly asset: Asset }
   | { readonly kind: "asset.added"; readonly ok: false; readonly error: ErrorBase }
   /** `dropped`: false when this client holds no add of the asset in the open design, an entry names it, another add

@@ -221,6 +221,11 @@ A hole (`solid.hole`, 2026-12-18) cuts through `GeometryKernel.boolean("cut")` w
 site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`,
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
+A basic solid (2026-12-23) names its faces as upstream does: a box (`solid.box`) `+x`, `-x`, `+y`, `-y`, `+z` and `-z` by
+the way each looks, a cylinder (`solid.cylinder`) `side`, `bottom` (at its base) and `top`, a sphere (`solid.sphere`) and a
+torus (`solid.torus`) `side`. A round wall's seam is the edge `seam:side`, a torus's second one (round the tube)
+`seam:side#2`; a sphere's poles are no edges. Each size is at least 0.00001 mm, so its
+faces and edges can be told apart. As a join's or a cut's tool its faces are `<makerStep>:<step>:<role>`.
 A coil (`solid.coil`, 2026-12-22) names its faces `start`, `end` and `side:<piece of the section>` (a sketch's curve ids
 when it winds a sketch's profile), one wall a turn (`#2`, `#3`… from the second turn on; a spline or an ellipse has
 one for each of its Bézier pieces a turn, so with two or more pieces its `#2` is still in the first turn). A modelled thread (`solid.thread` with
@@ -235,6 +240,10 @@ amend adds bodies to the move or takes some away. A copy (`solid.move` with `cop
 a body of its own step and named by it, `{step: <the copy>, role: "top"}`; a name that already holds a step gets the
 copy's in front (`<copyStep>:<makerStep>:<role>`), and so do the faces of an image joined to its own body
 (`solid.mirror` with `combine`: `<mirrorStep>:<makerStep>:<role>`).
+A step records the bodies it names by the steps that made them, so a rename leaves it alone, and an `amend` that gives a
+recorded name again keeps that body, also after another body took the name; its `warnings` say so then. With
+`current_names: true` an amend reads the body names in its params as the bodies are called now (2026-12-23): the app's
+dialogs, which list a step's bodies under their present names, always send it.
 An imported body (`file.import_body`, the step `file.insert_step` makes per body of a STEP file, 2026-12-20) names its
 faces `f1`, `f2`… in the file's order and its edges and corners by their faces (`f1|f3`); the file is a design asset
 fixed by its hash, so the numbering moves only when the import is amended to another file.
@@ -303,9 +312,10 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-24 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 197 params schemas (authored, code or registry), 368 of 565 fell
-back to a draft from the params doc (554 params were opaque and carry only a description; every draft
-validates as JSON Schema), 767,853 bytes of serialised tool definitions (739,579 on 2026-12-23 with 189 params
++ 6 non-catalogue), 203 params schemas (authored, code or registry), 362 of 565 fell
+back to a draft from the params doc (545 params were opaque and carry only a description; every draft
+validates as JSON Schema), 781,834 bytes of serialised tool definitions (767,853 earlier that day with 197 params
+schemas, before Compare Bodies, Shell and the basic solids; 739,579 on 2026-12-23 with 189 params
 schemas, before every command implemented by hand was described in full; 738,934 on 2026-12-22, before
 `solid.sweep`'s twist; 725,370 on 2026-12-21 with 182 params
 schemas, before the schemas of `solid.chamfer`, `solid.move`, `solid.mirror`, `solid.coil`, `solid.thread`, `construct.plane.offset` and
@@ -415,7 +425,7 @@ upstream at `b01cd951`):
 
 ## 7. Seams
 
-- `GeometryKernel`: extrude, revolve, loft, sweep, primitives, boolean, fillet, chamfer, shell,
+- `GeometryKernel`: extrude, revolve, loft, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, fillet, chamfer, shell,
   draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
   geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19), and meets (whether two bodies touch
   or overlap; 2026-12-13), distance (the shortest distance between two bodies, or chosen faces of each, with a closest
@@ -617,8 +627,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   may not remove `fixed` or `value`; geometry steps report the sketch's solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 368 of 565 commands in the overlay;
-197 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+Draft until their units are ported: every `paramsSchema: null` entry (currently 362 of 565 commands in the overlay;
+203 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,

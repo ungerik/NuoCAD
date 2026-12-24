@@ -177,6 +177,50 @@ export function staleSource(recorded: readonly RefSource[], look: Pick<SourceLoo
   return null;
 }
 
+/** The `decided` key a requirement's faces are recorded under (PickedFace). */
+export const PICKED = "picked";
+
+/** How a face lay among those it shares a name with (`side`, `side#2`), at one step that numbered them. */
+export interface PickedPlace {
+  /** That step: where another one numbers them now, they are not the same faces. */
+  readonly step: string;
+  /** How many they are. */
+  readonly of: number;
+  /** The mean direction from it to the others (replay.ts lies). */
+  readonly way: readonly number[];
+  /** The names of the faces beside it that not every one of them lies beside, and of those only others lie beside. */
+  readonly by: readonly string[];
+  readonly not: readonly string[];
+  /** Where those names tell nothing (a cap a round groove cuts off a ball and the rest of it): above 0 when more of the others
+   *  are clearly smaller than larger, below 0 when more are larger. 0 otherwise. */
+  readonly size: number;
+  /** The directions of its surface (FaceAmong.axes). Where none of the above but `way` tells it from another, it is known
+   *  only while these stay: a ball with a groove round it, turned over before the groove is cut, looks the same. */
+  readonly axes: readonly (readonly number[])[];
+}
+/** At each step that numbered them, the first one first; empty for a face that never shared its name. */
+export type PickedPlaces = readonly PickedPlace[];
+
+/** Which face a requirement's reference meant. The names are numbered by the exact coordinates, so two faces straight above
+ *  one another can trade theirs when their step is built again. */
+export interface PickedFace {
+  readonly step: string;
+  readonly role: string;
+  readonly among: PickedPlaces;
+}
+
+const isPlace = (x: Partial<PickedPlace> | null): boolean =>
+  typeof x?.step === "string" && Number.isInteger(x.of) && Array.isArray(x?.way) && x.way.length === 4 && x.way.every(Number.isFinite) && Number.isFinite(x.size) && Array.isArray(x.axes) && x.axes.length === 2 && x.axes.every((a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite)) && [x.by, x.not].every((v) => Array.isArray(v) && v.every((name) => typeof name === "string"));
+
+/** The picked faces recorded with a requirement, by refKey; a hand-written record of another shape is none. */
+export function recordedPicked(step: { readonly decided?: Readonly<Record<string, unknown>> | undefined }): Map<string, PickedFace> {
+  const v = step.decided?.[PICKED], out = new Map<string, PickedFace>();
+  for (const x of Array.isArray(v) ? (v as (Partial<PickedFace> | null)[]) : []) {
+    if (typeof x?.step === "string" && typeof x.role === "string" && Array.isArray(x.among) && x.among.every(isPlace)) out.set(refKey({ step: x.step, role: x.role }), x as PickedFace);
+  }
+  return out;
+}
+
 /** A source as a person reads it: the file's short hash and the solid's number. */
 export function sourceText(file: string): string {
   const [hash, solid] = file.split("#");

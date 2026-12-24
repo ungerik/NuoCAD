@@ -4,7 +4,7 @@
 
 import { useEffect } from "react";
 import { Button, Input } from "../components/ui/index.js";
-import { useStore, type Dialog } from "../store";
+import { designNow, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
 import { Chip, Frame, useApply } from "./Dialogs";
 import { anglePlaneCall, offsetPlaneCall, putPick, type AnglePlaneState, type OffsetPlaneState, type PlaneDialogState, type PlanePick } from "./planes";
@@ -12,12 +12,12 @@ import { anglePlaneCall, offsetPlaneCall, putPick, type AnglePlaneState, type Of
 /** Previews the dialog's call and lands it on OK. */
 function usePlaneApply(d: PlaneDialogState, call: OpCall | string, intent: string) {
   const s = useStore.getState();
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     // What is left to pick is said by the chips; a field that does not read is said here.
     s.setDialogError(typeof call === "string" && (d.base || (d.kind === "anglePlane" && d.axis)) ? call : null);
-  }, [JSON.stringify(call), revision]);
+  }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;

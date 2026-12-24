@@ -106,7 +106,10 @@ export async function replayInApp(file: CallsFile, ui: UiEndpoint, viewEndpoint?
         if (off) return { ok: false, what: `${at} answered otherwise than the file expects at ${off}: ${JSON.stringify(r.value).slice(0, 400)}` };
         continue;
       }
-      const call = substituteRefs(c.call, results) as OpCall;
+      const recorded = substituteRefs(c.call, results) as OpCall;
+      // An amend without the flag reads its names as the step recorded them, as in the headless recorder; a dialog's edit,
+      // which the store takes one without it for, means the bodies called that now.
+      const call: OpCall = recorded.op === "amend" ? { ...recorded, current_names: recorded.current_names === true } : recorded;
       const r = await store().mutate(call, c.intent);
       await store().settled();
       if (c.refused) {

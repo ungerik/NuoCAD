@@ -1,0 +1,29 @@
+{
+  "description": "An amend that names a body another body has taken the name of: a slot cut into cube A, A renamed C and cube B renamed A; the slot amended with the name A keeps the cube it cut, amended with current_names it takes the cube called A now, and undone; the same for a move, a combine and an extrude's cut; a cube made after the slot refused",
+  "calls": [
+    { "intent": "the first cube", "call": { "op": "execute", "id": "solid.box", "params": { "length": 10, "width": 10, "height": 10, "name": "A" } } },
+    { "intent": "the second cube", "call": { "op": "execute", "id": "solid.box", "params": { "length": 10, "width": 10, "height": 10, "corner": [30, 0, 0], "name": "B" } } },
+    { "intent": "a bar beside them", "call": { "op": "execute", "id": "solid.box", "params": { "length": 60, "width": 2, "height": 2, "corner": [-5, 1, 1], "name": "Bar" } } },
+    { "intent": "a slot into the first cube", "call": { "op": "execute", "id": "solid.box", "params": { "length": 60, "width": 2, "height": 2, "corner": [-5, 7, 7], "operation": "cut", "targets": ["A"] } } },
+    { "intent": "the outline of a hole", "call": { "op": "sketch.create", "params": { "plane": "YZ" } } },
+    { "intent": "a square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [4, 4], "p1": [6, 6] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the hole through the first cube", "call": { "op": "solid.extrude", "params": { "distance": 60, "operation": "cut", "targets": ["A"] } } },
+    { "intent": "the bar cut out of the first cube", "call": { "op": "solid.combine", "params": { "target": "A", "tools": ["Bar"], "operation": "cut", "keep_tools": true } } },
+    { "intent": "the first cube moved back", "call": { "op": "execute", "id": "solid.move", "params": { "bodies": ["A"], "translate": [0, 50, 0] } } },
+    { "intent": "the first cube is C", "call": { "op": "amend", "stepId": "$0", "params": { "name": "C" } } },
+    { "intent": "the second cube is A", "call": { "op": "amend", "stepId": "$1", "params": { "name": "A" } } },
+    { "intent": "the slot's target given as recorded: it stays in C", "call": { "op": "amend", "stepId": "$3", "params": { "targets": ["A"] } } },
+    { "intent": "C holds the slot, the hole and the bar's cut", "read": "inspect.measure", "params": { "body": "C" }, "expect": { "bodies": [{ "name": "C", "measures": { "faces": 18 } }] } },
+    { "intent": "the slot into the cube called A now", "call": { "op": "amend", "stepId": "$3", "params": { "targets": ["A"] }, "current_names": true } },
+    { "intent": "A holds the slot", "read": "inspect.measure", "params": { "body": "A" }, "expect": { "bodies": [{ "name": "A", "measures": { "faces": 10 } }] } },
+    { "intent": "back", "call": { "op": "undo" } },
+    { "intent": "and again", "call": { "op": "redo" } },
+    { "intent": "the hole into A", "call": { "op": "amend", "stepId": "$7", "params": { "targets": ["A"] }, "current_names": true } },
+    { "intent": "the bar cut out of A", "call": { "op": "amend", "stepId": "$8", "params": { "target": "A" }, "current_names": true } },
+    { "intent": "A moved instead of C", "call": { "op": "amend", "stepId": "$9", "params": { "bodies": ["A"] }, "current_names": true } },
+    { "intent": "C is a whole cube again", "read": "inspect.measure", "params": { "body": "C" }, "expect": { "bodies": [{ "name": "C", "measures": { "faces": 6 } }] } },
+    { "intent": "a cube made after the slot", "call": { "op": "execute", "id": "solid.box", "params": { "length": 10, "width": 10, "height": 10, "corner": [60, 0, 0], "name": "Late" } } },
+    { "intent": "refuse it as the slot's target", "refused": "BadParams", "call": { "op": "amend", "stepId": "$3", "params": { "targets": ["Late"] }, "current_names": true } }
+  ]
+}

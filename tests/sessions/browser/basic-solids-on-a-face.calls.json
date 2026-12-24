@@ -1,0 +1,17 @@
+{
+  "description": "Cylinder and Box by a person's input: each tool started as its toolbar button starts it, a face of a block clicked, a size typed and Enter. Pins that a click on a flat face stands the solid on it where it was clicked, along the face's normal for the cylinder and centred across it for the box, and that the size typed afterwards keeps it there.",
+  "calls": [
+    { "intent": "the block", "call": { "op": "execute", "id": "solid.box", "params": { "length": 40, "width": 30, "height": 20, "name": "Block" } } },
+    { "intent": "the view on the block", "read": "view.home", "params": { "target": "user" } },
+    { "intent": "start Cylinder", "input": "ui.intent", "params": { "command": "solid.cylinder" } },
+    { "intent": "the block's top face", "input": "ui.click", "params": { "at": { "world": [12, 15, 20] } } },
+    { "intent": "8 across", "input": "ui.text", "params": { "text": "8" } },
+    { "intent": "OK", "input": "ui.key", "params": { "key": "Enter" } },
+    { "intent": "it stands on the block, 20 high", "read": "inspect.measure", "params": { "body": "Body1" }, "expect": { "bodies": [{ "measures": { "bbox": { "min": [8, 11, 20], "max": [16, 19, 40] } } }] }, "tolerance": 0.01 },
+    { "intent": "start Box", "input": "ui.intent", "params": { "command": "solid.box" } },
+    { "intent": "the block's side", "input": "ui.click", "params": { "at": { "world": [30, 0, 10] } } },
+    { "intent": "6 long", "input": "ui.text", "params": { "text": "6" } },
+    { "intent": "OK", "input": "ui.key", "params": { "key": "Enter" } },
+    { "intent": "it stands out from the side, centred on the click", "read": "inspect.measure", "params": { "body": "Body2" }, "expect": { "bodies": [{ "measures": { "bbox": { "min": [27, -20, 0], "max": [33, 0, 20] } } }] }, "tolerance": 0.01 }
+  ]
+}

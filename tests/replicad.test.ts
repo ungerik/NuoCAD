@@ -3,9 +3,9 @@
 // (tests/cadops-edges.test.ts); these cases hold for a log that reaches the kernel anyway (a future loader). The
 // trap latch is module state: each trap test latches a fresh instance of the adapter module, never the shared one.
 
-import { getOC } from "replicad";
+import { Edge, Face, getOC } from "replicad";
 import { describe, expect, it, vi } from "vitest";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type Frame, type Profile, type Vec2 } from "../src/kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type Frame, type Profile, type Vec2, type Vec3 } from "../src/kernel/types.js";
 import { kernel } from "./support.js";
 
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
@@ -85,6 +85,37 @@ describe("builds OCCT gets silently wrong", () => {
   });
 });
 
+describe("two faces of which one may be a part of the other", () => {
+  const at = (x: number, y = 0, z = 0): Frame => ({ ...XY, origin: [x, y, z] });
+  const box = (frame: Frame, size: Vec3) => kernel.primitive({ kind: "box", size }, frame);
+  type Built = { body: Body; topology: { faces: readonly { index: number; role: string }[] } };
+  const share = (a: Built, role: string, b: Built, other: string) => {
+    const index = (x: Built, r: string) => x.topology.faces.find((f) => f.role === r)!.index;
+    return kernel.facesShare(a.body, index(a, role), b.body, index(b, other));
+  };
+  it("share an area on a plane and on a cylinder, and none where they only meet", () => {
+    const plate = box(XY, [10, 10, 10]);
+    expect(share(plate, "+z", box(at(6), [30, 10, 10]), "+z")).toBe("same");
+    expect(share(plate, "+z", box(at(10), [5, 10, 10]), "+z")).toBeNull();
+    // A block's top and the bottom of the one on it face each other.
+    expect(share(plate, "+z", box(at(0, 0, 10), [4, 4, 4]), "-z")).toBe("opposite");
+    const pin = (z: number) => kernel.primitive({ kind: "cylinder", radius: 3, height: 10 }, at(0, 0, z));
+    expect(share(pin(0), "side", pin(7), "side")).toBe("same");
+    expect(share(pin(0), "side", pin(10), "side")).toBeNull();
+    // A disc too thin for a point well inside its wall: its edges say that it is elsewhere.
+    expect(share(kernel.primitive({ kind: "cylinder", radius: 300, height: 0.01 }, at(0, 0, 20)), "side", kernel.primitive({ kind: "cylinder", radius: 300, height: 10 }, XY), "side")).toBeNull();
+  });
+  it("share one on a ring and a ball that a box cut, on whatever side", () => {
+    for (const shape of [{ kind: "torus", major: 6, minor: 1 }, { kind: "sphere", radius: 7 }] as const) {
+      const whole = kernel.primitive(shape, XY);
+      for (const corner of [at(5, -1.1, -0.9), at(-8, -1.1, -0.9), at(-1.1, 5, -0.9), at(-1.1, -8, -0.9)]) {
+        const cut = kernel.boolean("cut", { body: whole.body, faceRoles: whole.topology.faces.map((f) => f.role) }, [{ body: box(corner, [3, 2, 2]).body, faceRoles: [] }]);
+        expect(share({ body: cut.body!, topology: cut.topology! }, "side", whole, "side")).toBe("same");
+      }
+    }
+  });
+});
+
 describe("a WebAssembly trap", () => {
   // Value: protects=after a WASM trap (not an OCCT exception) in a build, a measurement or a topology read, every later
   // kernel call is a KernelFailure telling the caller to restart, so a corrupt heap never produces geometry or numbers;
@@ -126,6 +157,92 @@ describe("a WebAssembly trap", () => {
     const k = await fresh();
     (k as unknown as { extrudeTopology: () => never }).extrudeTopology = () => { throw trap(); };
     expect(failure(() => k.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" })).detail).toContain("signature");
+    refusesEverything(k);
+  });
+  // The kernel's own object may fail to free after the trap: that failure must not be the one reported.
+  it("in the read of a face's surface, which frees nothing after it", async () => {
+    const surfaces = (getOC() as unknown as { BRepAdaptor_Surface: { prototype: { FirstUParameter(): number; delete(): void } } }).BRepAdaptor_Surface.prototype;
+    for (const read of ["faceSurfaces", "faceDescriptors"] as const) {
+      const k = await fresh();
+      const { body } = k.primitive({ kind: "torus", major: 6, minor: 1 }, XY);
+      const free = surfaces.delete, freed = vi.fn(() => { throw new Error("cannot free"); });
+      const range = vi.spyOn(surfaces, "FirstUParameter").mockImplementation(() => {
+        surfaces.delete = freed;
+        throw trap();
+      });
+      try {
+        expect(failure(() => k[read](body)).detail).toContain("signature");
+        expect(freed).not.toHaveBeenCalled();
+      } finally {
+        range.mockRestore();
+        surfaces.delete = free;
+      }
+      refusesEverything(k);
+    }
+  });
+  it("in a basic solid, or in what it frees: nothing is freed on a trapped instance", async () => {
+    const builder = (getOC() as unknown as { BRepBuilderAPI_MakeShape: { prototype: { Shape(): unknown } } }).BRepBuilderAPI_MakeShape.prototype;
+    const box = { kind: "box", size: [1, 2, 3] } as const;
+    const makers = (getOC() as unknown as { BRepPrimAPI_MakeBox: { prototype: { delete(): void } } }).BRepPrimAPI_MakeBox.prototype;
+    for (const where of ["build", "free"]) {
+      const k = await fresh();
+      const shape = vi.spyOn(builder, "Shape"), freed = vi.spyOn(makers, "delete");
+      if (where === "build") shape.mockImplementation(() => { throw trap(); });
+      else freed.mockImplementation(() => { throw trap(); });
+      try {
+        if (where === "build") {
+          expect(failure(() => k.primitive(box, XY)).detail).toContain("signature");
+          expect(freed).not.toHaveBeenCalled();
+        } else k.primitive(box, XY);
+      } finally {
+        shape.mockRestore(), freed.mockRestore();
+      }
+      refusesEverything(k);
+    }
+  });
+  it("while a basic solid's faces and edges are named: nothing more is read or freed", async () => {
+    const box = () => ({ kind: "box", size: [1, 2, 3] }) as const;
+    const broken = () => { throw new Error("cannot free"); };
+    for (const where of ["face", "edge", "free"]) {
+      const k = await fresh();
+      const normal = vi.spyOn(Face.prototype, "normalAt"), at = vi.spyOn(Edge.prototype, "pointAt");
+      const faces = vi.spyOn(Face.prototype, "delete"), edges = vi.spyOn(Edge.prototype, "delete");
+      if (where === "free") faces.mockImplementation(() => { throw trap(); });
+      else {
+        (where === "face" ? normal : at).mockImplementation(() => { throw trap(); });
+        // A failure to free would replace the trap, which then would not be noted.
+        faces.mockImplementation(where === "face" ? broken : () => {}), edges.mockImplementation(broken);
+      }
+      try {
+        expect(failure(() => k.primitive(box(), XY)).detail, where).toContain("signature");
+        if (where !== "edge") expect(at).not.toHaveBeenCalled();
+        if (where === "face") expect(faces).not.toHaveBeenCalled();
+        expect(edges).not.toHaveBeenCalled();
+      } finally {
+        normal.mockRestore(), at.mockRestore(), faces.mockRestore(), edges.mockRestore();
+      }
+      refusesEverything(k);
+    }
+  });
+  it("while a basic solid's corners are named: nothing is freed, and no failure to free hides it", async () => {
+    const k = await fresh();
+    let owner = Edge.prototype as object;
+    while (!Object.getOwnPropertyDescriptor(owner, "startPoint")) owner = Object.getPrototypeOf(owner) as object;
+    const real = Object.getOwnPropertyDescriptor(owner, "startPoint")!;
+    let trapped = false;
+    // The corners' read alone: the edges' ends were read before it.
+    Object.defineProperty(owner, "startPoint", { ...real, get(this: Edge) {
+      if (!new Error().stack!.includes("cornersOf")) return real.get!.call(this) as unknown;
+      trapped = true;
+      throw trap();
+    } });
+    const freed = vi.spyOn(Edge.prototype, "delete").mockImplementation(() => { if (trapped) throw new Error("cannot free"); });
+    try {
+      expect(failure(() => k.primitive({ kind: "box", size: [1, 2, 3] }, XY)).detail).toContain("signature");
+      expect(trapped).toBe(true);
+    } finally {
+      Object.defineProperty(owner, "startPoint", real), freed.mockRestore();
+    }
     refusesEverything(k);
   });
   // The round itself went well: what the clean-up after it, or after one of its checks, runs into still ends the build there.

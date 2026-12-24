@@ -130,7 +130,7 @@ export function callsFileOf(calls: readonly TapCall[], session: string | null, e
           : tool === "batch"
             ? { op: "batch", steps: (Array.isArray(args["steps"]) ? args["steps"] : []).filter(isRecord).map((st) => ({ command: st["id"], ...pick(st, ["params", "intent"]) })) }
             : tool === "amend"
-              ? { op: "amend", stepId: args["step_id"], params: args["params"] ?? {} }
+              ? { op: "amend", stepId: args["step_id"], params: args["params"] ?? {}, ...pick(args, ["current_names"]) }
               : tool === "retract"
                 ? { op: "retract", stepId: args["step_id"], ...(args["weaken"] !== undefined ? { weaken: args["weaken"] } : {}) }
                 : { op: "resolve", conflictKey: args["conflict_key"], choice: args["choice"] };

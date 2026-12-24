@@ -71,6 +71,31 @@ describe("Appearance dialog", () => {
     for (const row of ["APPEARANCE", "Apply to", "Lid", "ABS - Red", "Opacity", "Remove Override"]) expect(html).toContain(row);
   });
 
+  it("still lands nothing on OK after an agent renamed a body it opened on", async () => {
+    await connected();
+    await two();
+    await mutated({ op: "execute", id: "appearance.assign", params: { bodies: ["Lid"], appearance: "ABS - Red" } }, "red lid");
+    const step = useStore.getState().snapshot!.state.bodies.find((b) => b.name === "Lid")!.step;
+    for (const sel of [[{ kind: "body", body: "Lid" }, { kind: "body", body: "Base" }], [{ kind: "face", body: "Lid", index: topOf("Lid") }]] as const) {
+      const name = bodyView("Lid") ? "Lid" : "Cover";
+      useStore.setState({ selection: sel.map((x) => ({ ...x })) });
+      await start("appearance.assign");
+      expect(unchanged(dialog())).toBe(true);
+      await mutated({ op: "amend", stepId: step, params: { name: "Cover" } }, "another name");
+      expect(JSON.stringify([dialog().bodies, dialog().picks])).toContain("Cover");
+      expect(unchanged(dialog())).toBe(true);
+      // Changed by hand and back again, it shows what it opened on.
+      const was = dialog().opacity;
+      useStore.getState().patchDialog({ opacity: "0.5" });
+      expect(unchanged(dialog())).toBe(false);
+      await mutated({ op: "amend", stepId: step, params: { name: "Lid" } }, "its first name");
+      useStore.getState().patchDialog({ opacity: was });
+      expect(unchanged(dialog())).toBe(true);
+      useStore.getState().openDialog(null);
+      expect(name).toBe("Lid");
+    }
+  });
+
   // Value: protects=Apply to Faces: a selected face opens the dialog on faces, named by its step and role (so a rename
   // or an edit upstream keeps it), a face clicked again comes out, and a colour typed by hand is a Custom look;
   // fails_when=faces go by index (which an edit renumbers), or a hand colour is sent under a library name;

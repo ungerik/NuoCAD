@@ -887,17 +887,19 @@ describe("solid.shell in the timeline", () => {
     must(ops.amend(s, { thickness: 3 }, meta(ops, "sturdier")));
     expectClose(volume(ops, "Case"), 24000 - 34 * 24 * 14);
     expectClose(volume(cold(ops), "Case"), volume(ops, "Case"));
-    // The body named "Box" now came after the shell.
-    refused(ops.amend(s, { body: "Box" }, meta(ops, "the other one")), "BadParams");
+    // The name it recorded still means its own body; the body named "Box" now came after the shell.
+    expect(must(ops.amend(s, { body: "Box" }, meta(ops, "the same one"))).warnings).toEqual([expect.stringContaining("now called Case")]);
+    expectClose(volume(ops, "Box"), 8000);
+    refused(ops.amend(s, { body: "Box" }, meta(ops, "the other one"), { current_names: true }), "BadParams");
   });
 
-  it("takes the body an edit names by the name it has now", () => {
+  it("takes the body an edit names by the name it has now, as the dialog asks (current_names)", () => {
     const { ops, base } = boxed();
     const other = box(ops, { p0: [60, 0], p1: [80, 20], name: "Other" }).extrude.feature!;
     const s = must(shell(ops, { body: "Box", thickness: 2 })).feature!;
     must(ops.amend(base, { name: "Case" }, meta(ops, "its name")));
     must(ops.amend(other, { name: "Box" }, meta(ops, "the name again")));
-    must(ops.amend(s, { body: "Box", thickness: 3 }, meta(ops, "the other one")));
+    must(ops.amend(s, { body: "Box", thickness: 3 }, meta(ops, "the other one"), { current_names: true }));
     expectClose(volume(ops, "Case"), 24000);
     expectClose(volume(ops, "Box"), 8000 - 14 ** 3);
     expectClose(volume(cold(ops), "Box"), 8000 - 14 ** 3);
@@ -905,7 +907,7 @@ describe("solid.shell in the timeline", () => {
     expectClose(volume(ops, "Box"), 8000);
     expectClose(volume(ops, "Case"), 24000 - 34 * 24 * 14);
     // Named together with a face of it, as when it is named alone.
-    must(ops.amend(s, { body: "Box", faces: [{ step: other, role: "top" }] }, meta(ops, "its top open")));
+    must(ops.amend(s, { body: "Box", faces: [{ step: other, role: "top" }] }, meta(ops, "its top open"), { current_names: true }));
     expectClose(volume(ops, "Box"), 8000 - 14 * 14 * 17);
     refused(ops.amend(s, { body: "Box", faces: [{ step: base, role: "top" }] }, meta(ops, "a face of the other")), "BadParams");
   });

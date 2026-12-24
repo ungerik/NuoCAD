@@ -16,19 +16,17 @@ import { checkCommand, describeCommand, listCommandSummaries, registryCount } fr
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
 import { besides, namesBefore, toldBy, withTwice, type Built, type BuiltBody, type Told } from "../view/names.js";
-import type { StepResult } from "../ops/replay.js";
+import { MESH_TOLERANCE, namedFace, type StepResult } from "../ops/replay.js";
 import { EDGE_BLENDS } from "../ops/edgeRefs.js";
+import { PRIMITIVES } from "../ops/primitives.js";
 import { POSITIONAL_ROLE } from "../ops/roles.js";
 import { importSource } from "../ops/sources.js";
 import type { Look } from "../ops/appearance.js";
 import type { Frame } from "../kernel/types.js";
 import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTessellation, type Mat34 } from "../geom/placement.js";
 
-/** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */
-const MESH_TOLERANCE = 0.01;
-
 /** The commands whose step results name the faces and edges of the bodies they build (views: pick references). */
-const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", "solid.pipe", "solid.sweep", "solid.coil", "solid.thread", "solid.shell", "file.import_body", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
+const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "solid.shell", "file.import_body", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
 
 /** One client of a runtime: the meshes it holds (a snapshot sends only the others), and where the runtime tells it what
  *  another client changed. The UI and an agent's server beside it are two sessions of one runtime. */
@@ -47,7 +45,7 @@ export class RuntimeSession {
 
 export class CadRuntime {
   private _ops: PilotCadOps;
-  private readonly meshes = new WeakMap<Body, { id: string; mesh: DisplayTessellation }>();
+  private readonly meshes = new WeakMap<Body, BodyMesh>();
   private readonly placedMeshes = new WeakMap<Body, Map<string, { id: string; mesh: DisplayTessellation }>>();
   /** Each Body's pick references, with the name, step and extrude they were matched for (refsOf). */
   private readonly refs = new WeakMap<Body, { key: string; faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] }>();
@@ -242,7 +240,7 @@ export class CadRuntime {
         return r.ok ? { kind: "checked", ok: true, params: r.value } : { kind: "checked", ok: false, error: r.error };
       }
       case "log":
-        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.revision, assets: req.assets === false ? {} : Object.fromEntries(this.ops.assets.pick(this.ops.assetNames())) };
+        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.revision, document: this.documents, assets: req.assets === false ? {} : Object.fromEntries(this.ops.assets.pick(this.ops.assetNames())) };
       case "asset.add": {
         const r = this._ops.addAsset(req.bytes);
         if (r.ok) session.adds.push({ asset: r.value.asset, document: this.documents });
@@ -354,9 +352,10 @@ export class CadRuntime {
     const planes = placedPlanes(shown.planes(), placements);
     const undoRedo = shown.nextUndoRedo();
     // Last, so the held set changes only once everything else in the snapshot is built.
+    const usedUp = shown.usedUpBodies();
     const { bodies, meshes } = this.views(shown.displayBodies(), session, true, placements);
     const moved = [...placements.bodies].filter(([, worlds]) => !worlds.every((w) => isIdentityMat(w)));
-    return { state, steps, sketches, ...planes, bodies, meshes, undoRedo, built: this.builtOf(shown, steps), design: this.designOf(session), ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
+    return { document: this.documents, state, steps, sketches, ...planes, bodies, ...(usedUp.length ? { usedUp } : {}), meshes, undoRedo, built: this.builtOf(shown, steps), design: this.designOf(session), ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
   }
 
   /** Snapshot.design: what `session` is shown, the open document or a file it watches a replay of. */
@@ -401,6 +400,9 @@ export class CadRuntime {
 
   /** Runs a mutation with its meta (the runtime mints the operationId the caller did not send). */
   private mutation(m: Mutation): Result<OpResult> {
+    if (m.document !== undefined && m.document !== this.documents) {
+      return { ok: false, error: { code: "Conflict", what: "another design was opened meanwhile", recovery: "look at the design that is open now, then retry", sideEffects: "none", context: { document: m.document, current: this.documents } } };
+    }
     const given = m.operationId;
     const meta: Meta = { intent: m.intent, expected_revision: m.expectedRevision, operationId: typeof given === "string" && given ? given : this.operationId() };
     return this.guard(() => this.invoke(m.call, meta));
@@ -418,7 +420,7 @@ export class CadRuntime {
       case "solid.combine": return ops.solid.combine(call.params, meta);
       case "execute": return ops.execute(call.id, call.params, meta);
       case "batch": return ops.batch(call.steps, meta);
-      case "amend": return ops.amend(call.stepId, call.params, meta);
+      case "amend": return ops.amend(call.stepId, call.params, meta, call.current_names === true ? { current_names: true } : {});
       case "retract": return ops.retract(call.stepId, meta, call.weaken);
       case "resolve": return ops.resolve(call.conflictKey, call.choice, meta);
       case "undo": return ops.undo(meta);
@@ -459,7 +461,7 @@ export class CadRuntime {
       const own = this.meshOf(b.body);
       const extrude = builtBy.get(b.name);
       const topology = extrude?.bodies?.find((x) => x.name === b.name)?.topology ?? extrude?.topology;
-      const { faces, edges, vertices } = this.refsOf(b, own.mesh, extrude?.stepId, topology, blends.get(b.name) ?? [], commit);
+      const { faces, edges, vertices } = this.refsOf(b, own, extrude?.stepId, topology, blends.get(b.name) ?? [], commit);
       // A component's body once per place it stands in the world (step A1): the mesh and the points a pick reads moved
       // there; what a pick names (the body, its faces and edges) is the same in every place.
       const worlds = (b.component !== undefined ? placements.bodies.get(b.component) : undefined) ?? [IDENTITY_MAT];
@@ -482,16 +484,16 @@ export class CadRuntime {
    *  to its extrude's costs tens of ms on every snapshot and preview otherwise). Only a committed snapshot stores them:
    *  a preview matches against the committed extrude's topology, which the step it previews may change, and its commit
    *  reuses the preview's Body. */
-  private refsOf(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined, blends: readonly NamedStep[], commit: boolean): { faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] } {
+  private refsOf(b: DisplayBody, { mesh, tolerance }: BodyMesh, extrudeStep: string | undefined, topology: Topology | undefined, blends: readonly NamedStep[], commit: boolean): { faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] } {
     const key = `${b.name}\n${b.step}\n${extrudeStep ?? ""}`;
     const hit = this.refs.get(b.body);
     if (hit?.key === key) return hit;
-    const refs = { key, faces: faceRefs(b, mesh, this.surfacesOf(b.body)), edges: edgeRefs(b, mesh, extrudeStep, topology, blends), vertices: vertexRefs(b, extrudeStep, topology) };
+    const refs = { key, faces: faceRefs(b, mesh, this.surfacesOf(b.body)), edges: edgeRefs(b, mesh, tolerance, extrudeStep, topology, blends), vertices: vertexRefs(b, extrudeStep, topology) };
     if (commit) this.refs.set(b.body, refs);
     return refs;
   }
 
-  /** The surface of each face of `body` (cylinder walls for the Emboss handles); none when the kernel cannot read them. */
+  /** The surface of each face of `body` (cylinder walls for the Emboss handles, planes a basic solid is placed on); none when the kernel cannot read them. */
   private surfacesOf(body: Body): FaceSurface[] {
     try {
       return this.kernel.faceSurfaces(body);
@@ -519,17 +521,18 @@ export class CadRuntime {
     return m;
   }
 
-  private meshOf(body: Body): { id: string; mesh: DisplayTessellation } {
+  private meshOf(body: Body): BodyMesh {
     let m = this.meshes.get(body);
     if (!m) {
+      const tolerance = this._ops.displayTolerance(body);
       let mesh: DisplayTessellation;
       try {
-        mesh = this.kernel.tessellate(body, "display", MESH_TOLERANCE);
+        mesh = this.kernel.tessellate(body, "display", tolerance);
       } catch {
         // A body the kernel cannot mesh is drawn as nothing; its step and measures still show it exists.
         mesh = { purpose: "display", positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };
       }
-      m = { id: `m${++this.nextMesh}`, mesh };
+      m = { id: `m${++this.nextMesh}`, mesh, tolerance };
       this.meshes.set(body, m);
     }
     return m;
@@ -573,17 +576,16 @@ export function fileRefused(code: string, what: string, line?: number): ErrorBas
 
 /** Face `k` of the mesh is face `k` of the body, and of its topology: where faces share their centre (a pipe's two walls,
  *  a ring and the island in it, a shell's rim and the rim round a pocket in its middle) only the number tells them apart.
- *  A face on a cylinder carries its wall (`surfaces`, in that order). */
+ *  A face on a cylinder carries its wall and a flat one its plane (`surfaces`, in that order). */
 function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly FaceSurface[]): PickRef[] {
   // A mesh body's drawn faces are its smooth regions (src/mesh/display.ts): they light up and select the body, and name
   // nothing a step can take (upstream: a mesh, not a solid).
   if (isMeshBody(b.body)) return mesh.faces.map(() => ({ ref: null, label: `${b.name} · mesh` }));
   return mesh.faces.map((f, k) => {
-    const at = (t: FaceInfo | undefined) => t !== undefined && near(t.center, f.center, 1e-6), own = b.topology?.faces[k];
-    const face = at(own) ? own : b.topology?.faces.find(at);
+    const face = namedFace(b.topology?.faces, k, (t) => near(t.center, f.center, 1e-6));
     const ref = face ? { step: b.step, index: face.index, role: face.role } : { step: b.step, index: k };
     const s = surfaces[k];
-    const wall = s?.kind === "cylinder" ? { wall: { origin: s.origin, axis: s.axis, radius: s.radius, convex: s.convex, fullTurn: s.fullTurn } } : {};
+    const wall = s?.kind === "cylinder" ? { wall: { origin: s.origin, axis: s.axis, radius: s.radius, convex: s.convex, fullTurn: s.fullTurn }, curved: true as const } : s?.kind === "plane" ? { flat: { origin: s.origin, normal: s.normal } } : s?.sizes.length ? { curved: true as const } : {};
     return { ref, label: `${b.name} · face ${k + 1}`, ...wall };
   });
 }
@@ -593,13 +595,14 @@ function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly 
  * a role on a later (filleted) body. After fillets and chamfers (`blends`, in order) an edge is named by the first step
  * that made it under the role it has now, so an edge a blend made is that blend's; any other has no stable reference yet.
  */
-function edgeRefs(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined, blends: readonly NamedStep[]): PickRef[] {
+function edgeRefs(b: DisplayBody, mesh: DisplayTessellation, tolerance: number, extrudeStep: string | undefined, topology: Topology | undefined, blends: readonly NamedStep[]): PickRef[] {
   return mesh.edges.map((e, k) => {
     const label = `${b.name} · edge ${k + 1}`;
     if (!extrudeStep || !topology) return { ref: null, label };
     const own = extrudeStep === b.step ? topology.edges.find((t) => near(t.midpoint, e.midpoint, 1e-6)) : undefined;
-    // A curved edge's mesh is a chord polyline within the display tolerance of it.
-    const lies = (t: { midpoint: Vec3 }) => onPolyline(t.midpoint, mesh.lines, e.start, e.count, 2 * MESH_TOLERANCE);
+    // A curved edge's mesh is a chord polyline within the tolerance it was meshed to, a straight edge's the edge itself.
+    const straight = e.count === 2 && onPolyline(e.midpoint, mesh.lines, e.start, e.count, 0);
+    const lies = (t: { midpoint: Vec3 }) => onPolyline(t.midpoint, mesh.lines, e.start, e.count, 2 * (straight ? MESH_TOLERANCE : tolerance));
     const now = blends.length ? b.topology?.edges.find((t) => near(t.midpoint, e.midpoint, 1e-6)) : undefined;
     if (now) {
       const by = [{ step: extrudeStep, topology }, ...blends].find((s) => s.topology.edges.some((t) => t.role === now.role && lies(t)));
@@ -608,6 +611,13 @@ function edgeRefs(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string
     const found = own ?? topology.edges.find(lies);
     return found ? { ref: { step: extrudeStep, role: found.role }, label } : { ref: null, label };
   });
+}
+
+/** A body's display mesh, the id a client knows it by, and the distance in mm it keeps to the body. */
+interface BodyMesh {
+  readonly id: string;
+  readonly mesh: DisplayTessellation;
+  readonly tolerance: number;
 }
 
 /** A step and what it named on a body. */
@@ -673,8 +683,9 @@ function missingAssets(entries: readonly Entry[], assets: AssetStore): string[] 
   return [...out].sort();
 }
 
-/** A face's pick reference where a placement puts its body: a cylinder wall's axis moved with it. */
+/** A face's pick reference where a placement puts its body: a cylinder wall's axis or a flat face's plane moved with it. */
 function placedRef(ref: PickRef, world: Mat34): PickRef {
+  if (ref.flat) return { ...ref, flat: { origin: applyPoint(world, ref.flat.origin), normal: applyDir(world, ref.flat.normal) } };
   return ref.wall ? { ...ref, wall: { ...ref.wall, origin: applyPoint(world, ref.wall.origin), axis: applyDir(world, ref.wall.axis) } } : ref;
 }
 

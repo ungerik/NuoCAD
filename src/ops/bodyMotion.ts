@@ -68,6 +68,12 @@ export function rolesThrough(t: Topology, f: (role: string) => string): Topology
   return { faces: t.faces.map((x) => ({ ...through(x), ...(x.also ? { also: x.also.map(f) } : {}) })), edges: t.edges.map(through), ...(t.vertices ? { vertices: t.vertices.map(through) } : {}) };
 }
 
+/** A topology as a step hands it on that takes a body over whole (a move, a copy): what an earlier step numbered it from
+ *  (FaceInfo.of) is not this step's. */
+export function handedOn(t: Topology): Topology {
+  return { ...t, faces: t.faces.map(({ of: _, ...f }) => f) };
+}
+
 /** A topology with each face's name, alone and in the names of its edges and corners, through `name`. */
 function renamedTopology(t: Topology, name: (part: string) => string): Topology {
   const all = (role: string) => roleParts(role).map(name).join("|");
@@ -79,7 +85,7 @@ function renamedTopology(t: Topology, name: (part: string) => string): Topology 
  *  of the copy with its source never finds two faces of one name. `all`: every name is (a mirror image joined to its own
  *  body). `qualified`: whether a name holds its step (replay.ts). */
 export function copiedNames(t: Topology, step: string, qualified: (role: string) => boolean, all = false): Topology {
-  return renamedTopology(t, (r) => (all || qualified(r) ? `${step}:${r}` : r));
+  return renamedTopology(handedOn(t), (r) => (all || qualified(r) ? `${step}:${r}` : r));
 }
 
 /** A cosmetic thread carried with its bore by `m`; a reflection turns its hand (upstream copied_thread). */
@@ -102,12 +108,17 @@ export function sameThread(a: ThreadInfo, b: ThreadInfo): boolean {
 export function uniqueBodyName(base: string, taken: (name: string) => boolean): string {
   if (!taken(base)) return base;
   for (let k = 2; ; k++) {
-    const number = ` (${k})`;
-    let kept = base.slice(0, MAX_ID_CHARS - number.length);
-    // Never half of a character stored as two units.
-    if (/[\uD800-\uDBFF]$/.test(kept)) kept = kept.slice(0, -1);
-    if (!taken(kept + number)) return kept + number;
+    const name = suffixedName(base, ` (${k})`);
+    if (!taken(name)) return name;
   }
+}
+
+/** `base` with `suffix` after it, `base` cut short where the two are longer than MAX_ID_CHARS. */
+export function suffixedName(base: string, suffix: string): string {
+  let kept = base.slice(0, MAX_ID_CHARS - suffix.length);
+  // Never half of a character stored as two units.
+  if (/[\uD800-\uDBFF]$/.test(kept)) kept = kept.slice(0, -1);
+  return kept + suffix;
 }
 
 // solid.move's params.

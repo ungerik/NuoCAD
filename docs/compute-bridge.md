@@ -257,7 +257,7 @@ session of its own; the bridge only forwards while a tab is linked (without one 
   "nuocad-bridge", linked, sessions}`, which `nuocad-mcp`'s auto mode asks.
 - **The live 3D view** (2026-12-23, V11 of the agent-views plan). The bridge answers `ui://nuocad/viewer.html` itself,
   tab or none, so the app does not carry the page. Its `hello` to the tab names the pages it serves
-  (`{tabId, pages: ["ui://nuocad/viewer.html"]}`); through a bridge that names none (v0.9.0 and every release before it)
+  (`{tabId, pages: ["ui://nuocad/viewer.html"]}`); through a bridge that names none (v0.10.0 and every release before it)
   the tab lists no tool that shows one. The page and the tab may be of two releases, so a scene that an older page would
   misread takes a new address: the tab then offers the view only where the page that can read it is served. The page asks
   for the design once a second (`design_scene`; every five seconds after a quiet minute) in the agent's session. These

@@ -31994,14 +31994,341 @@
       "toolName": "solid_box",
       "method": "ops.solid.box",
       "namespace": "solid",
+      "summary": "Makes a block along X, Y and Z from its length, width and height (mm), placed by its lowest corner or its middle, as a new body or to join, cut or intersect others.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "length (along X), width (along Y), height (along Z)",
+        "corner (the box's lowest corner; default the origin) or center (its middle)",
+        "operation: new|join|cut|intersect, targets, touching: one_body, name: as solid.extrude",
+        "length, width, height and each coordinate: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
+      ],
+      "rejectedModes": [
+        "corner and center together (upstream takes center)",
+        "turn (upstream records it, and no call sends it): turn the box with solid.move",
+        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "length",
+          "width",
+          "height"
+        ],
+        "not": {
+          "required": [
+            "corner",
+            "center"
+          ]
+        },
+        "properties": {
+          "length": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.00001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the size along X in mm"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.00001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the size along Y in mm"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.00001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the size along Z in mm"
+          },
+          "corner": {
+            "description": "the corner with the lowest X, Y and Z, in mm; default the origin",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": -1000000,
+                      "maximum": 1000000
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-kind": "expression",
+                      "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "properties": {
+                  "x": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "y": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "z": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "center": {
+            "description": "instead of corner: the middle of the box, in mm",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": -1000000,
+                      "maximum": 1000000
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-kind": "expression",
+                      "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "properties": {
+                  "x": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "y": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "z": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "operation": {
+            "enum": [
+              "new",
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "new",
+            "description": "new: a body of its own; join, cut or intersect: the solid applied to the targets as an extrude's tool is"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each). Omitted: every body before the step in the log"
+          },
+          "touching": {
+            "const": "one_body",
+            "description": "what a join makes of pieces that share no face: one body (NuoCAD's only reading; upstream's default, separate, is not ported)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body's name; default the next free BodyN. Only for a new body, or a join with no targets while the design has no solid"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "Ported from solidcraft b01cd951 (tests/primitives.test.ts). Faces +x, -x, +y, -y, +z and -z, by the way each looks (upstream's names). They stay through an amend of a size or of the place."
     },
     "solid.cam": {
       "canonicalId": "solid.cam",
@@ -32843,14 +33170,362 @@
       "toolName": "solid_cylinder",
       "method": "ops.solid.cylinder",
       "namespace": "solid",
+      "summary": "Makes a cylinder from a radius or a diameter and a height (mm), rising from a base point along X, Y, Z or any direction, as a new body or to join, cut or intersect others.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "radius or diameter, and height along the axis",
+        "base (the middle of the end it stands on; default the origin) and axis (X, Y, Z or a direction; default Z)",
+        "operation: new|join|cut|intersect, targets, touching: one_body, name: as solid.extrude",
+        "radius, diameter, height, and each coordinate of base and of an axis direction: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm; an axis direction's have no unit, `n / 1 mm` for a length parameter); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
+      ],
+      "rejectedModes": [
+        "radius and diameter together (upstream takes radius)",
+        "references: a cylinder placed on a face, an edge or a corner that it follows; give base and axis",
+        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "height"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "radius"
+            ],
+            "not": {
+              "required": [
+                "diameter"
+              ]
+            }
+          },
+          {
+            "required": [
+              "diameter"
+            ],
+            "not": {
+              "required": [
+                "radius"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "radius": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.00001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the radius in mm; give this or diameter"
+          },
+          "diameter": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.00002,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the diameter in mm; give this or radius"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.00001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the length along the axis in mm"
+          },
+          "base": {
+            "description": "the middle of the end the cylinder stands on, in mm; default the origin",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": -1000000,
+                      "maximum": 1000000
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-kind": "expression",
+                      "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "properties": {
+                  "x": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "y": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "z": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "axis": {
+            "description": "the direction it runs in from base: X, Y, Z or a direction [x, y, z] or {x, y, z}, whose expressions have no unit (`n / 1 mm` for a length parameter); default Z",
+            "anyOf": [
+              {
+                "enum": [
+                  "X",
+                  "Y",
+                  "Z"
+                ]
+              },
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": -1000000,
+                      "maximum": 1000000
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-kind": "expression",
+                      "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "properties": {
+                  "x": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "y": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "z": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "operation": {
+            "enum": [
+              "new",
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "new",
+            "description": "new: a body of its own; join, cut or intersect: the solid applied to the targets as an extrude's tool is"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each). Omitted: every body before the step in the log"
+          },
+          "touching": {
+            "const": "one_body",
+            "description": "what a join makes of pieces that share no face: one body (NuoCAD's only reading; upstream's default, separate, is not ported)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body's name; default the next free BodyN. Only for a new body, or a join with no targets while the design has no solid"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "Ported from solidcraft b01cd951 (tests/primitives.test.ts). Faces side, bottom (at base) and top."
     },
     "solid.dogbone": {
       "canonicalId": "solid.dogbone",
@@ -36670,14 +37345,249 @@
       "toolName": "solid_sphere",
       "method": "ops.solid.sphere",
       "namespace": "solid",
+      "summary": "Makes a ball from a radius or a diameter (mm) about its centre, as a new body or to join, cut or intersect others.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "radius or diameter",
+        "center (default the origin)",
+        "operation: new|join|cut|intersect, targets, touching: one_body, name: as solid.extrude",
+        "radius, diameter and each coordinate: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
+      ],
+      "rejectedModes": [
+        "radius and diameter together (upstream takes radius)",
+        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "radius"
+            ],
+            "not": {
+              "required": [
+                "diameter"
+              ]
+            }
+          },
+          {
+            "required": [
+              "diameter"
+            ],
+            "not": {
+              "required": [
+                "radius"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "radius": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.00001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the radius in mm; give this or diameter"
+          },
+          "diameter": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.00002,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the diameter in mm; give this or radius"
+          },
+          "center": {
+            "description": "the middle of the sphere in mm; default the origin",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": -1000000,
+                      "maximum": 1000000
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-kind": "expression",
+                      "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "properties": {
+                  "x": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "y": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "z": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "operation": {
+            "enum": [
+              "new",
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "new",
+            "description": "new: a body of its own; join, cut or intersect: the solid applied to the targets as an extrude's tool is"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each). Omitted: every body before the step in the log"
+          },
+          "touching": {
+            "const": "one_body",
+            "description": "what a join makes of pieces that share no face: one body (NuoCAD's only reading; upstream's default, separate, is not ported)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body's name; default the next free BodyN. Only for a new body, or a join with no targets while the design has no solid"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "Ported from solidcraft b01cd951 (tests/primitives.test.ts). One face, side."
     },
     "solid.split_body": {
       "canonicalId": "solid.split_body",
@@ -37367,14 +38277,232 @@
       "toolName": "solid_torus",
       "method": "ops.solid.torus",
       "namespace": "solid",
+      "summary": "Makes a ring about Z from the radius of the tube's middle line and the tube's own radius (mm), as a new body or to join, cut or intersect others.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "major (the radius of the circle the tube's middle runs on), minor (the tube's own radius)",
+        "center (default the origin); the ring runs about Z",
+        "operation: new|join|cut|intersect, targets, touching: one_body, name: as solid.extrude",
+        "major, minor and each coordinate: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
+      ],
+      "rejectedModes": [
+        "minor not less than major (the tube would cross itself)",
+        "axis (upstream has none either): turn the ring with solid.move",
+        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "major",
+          "minor"
+        ],
+        "properties": {
+          "major": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.00001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the radius of the circle the tube's middle runs on, in mm"
+          },
+          "minor": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.00001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the tube's own radius in mm, less than major"
+          },
+          "center": {
+            "description": "the middle of the ring in mm; default the origin",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": -1000000,
+                      "maximum": 1000000
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-kind": "expression",
+                      "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "properties": {
+                  "x": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "y": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "z": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "operation": {
+            "enum": [
+              "new",
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "new",
+            "description": "new: a body of its own; join, cut or intersect: the solid applied to the targets as an extrude's tool is"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each). Omitted: every body before the step in the log"
+          },
+          "touching": {
+            "const": "one_body",
+            "description": "what a join makes of pieces that share no face: one body (NuoCAD's only reading; upstream's default, separate, is not ported)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body's name; default the next free BodyN. Only for a new body, or a join with no targets while the design has no solid"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "Ported from solidcraft b01cd951 (tests/primitives.test.ts). One face, side."
     },
     "solid.transform_face": {
       "canonicalId": "solid.transform_face",

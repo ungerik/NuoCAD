@@ -16,6 +16,8 @@ import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
 import { keptAxisName } from "./dialogs/bodyMotion";
+import { axisNow, axisText, placeLabel, placeTexts, PRIMITIVE_FIELDS, sizeFields } from "./dialogs/primitiveCalls";
+import { isPrimitive } from "../ops/primitives";
 import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
 import { onPlane, view } from "./viewport/view";
 import { MAX_TRACK_EVENTS, serializeTrack, TRACK_SCHEMA, type LogId, type TrackHeader } from "../project/track-file";
@@ -72,6 +74,10 @@ export function picksFor(events: readonly TrackEvent[], rev: number): (Extract<T
 export function captionFor(events: readonly TrackEvent[], rev: number): string | null {
   return events.find((e): e is Extract<TrackEvent, { kind: "caption" }> => e.kind === "caption" && e.rev === rev - 1)?.text ?? null;
 }
+
+/** The rows of a dialog that joins, cuts or intersects, with the bodies it does that to; none for a new body. */
+const operationFields = (d: { readonly operation?: string | undefined; readonly targets?: readonly string[] | undefined }): [string, string][] =>
+  d.operation && d.operation !== "new" ? [["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")] as [string, string]] : [])] : [];
 
 /** A recorded dialog as label and value pairs, for the card a replay shows: what the step was made with. */
 export function dialogFields(d: Dialog): [string, string][] {
@@ -138,7 +144,7 @@ export function dialogFields(d: Dialog): [string, string][] {
       ];
     case "pipe":
     case "sweep": {
-      const op = d.operation && d.operation !== "new" ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")]] : [])] as [string, string][]) : [];
+      const op = operationFields(d);
       const path: [string, string] = ["Path", d.path.map((x) => x.curve).join(", ") || "none"];
       if (d.kind === "pipe") return [path, ["Diameter", d.diameter], ["Type", d.hollow ? "Hollow" : "Solid"], ...(d.hollow ? ([["Wall", d.wall]] as [string, string][]) : []), ...op];
       const orientation = d.orientation === "parallel" ? "Keep as Drawn" : d.orientation === "direction" ? "Follow Direction" : "Turn with Path";
@@ -236,7 +242,14 @@ export function dialogFields(d: Dialog): [string, string][] {
         ...(d.sizeBy !== "height" ? ([["Pitch", d.pitch]] as [string, string][]) : []),
         ...(d.sketch ? [] : ([["Section", `${d.section === "square" ? "Square" : d.section === "triangle" ? "Triangular" : "Circular"} ${d.sectionSize}`]] as [string, string][])),
         ...(d.clockwise ? ([["Direction", "Left Hand"]] as [string, string][]) : []),
-        ...(d.operation && d.operation !== "new" ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")]] : [])] as [string, string][]) : []),
+        ...operationFields(d),
+      ];
+    case "primitive":
+      return [
+        ...sizeFields(d).map(([k, label]) => [label, d.sizes[k] ?? ""] as [string, string]),
+        [placeLabel(d), placeTexts(d).join(", ")],
+        ...(d.command === "solid.cylinder" ? ([["Axis", axisText(axisNow(d))]] as [string, string][]) : []),
+        ...operationFields(d),
       ];
     case "thread":
       return [
@@ -266,7 +279,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 
 /** The dialog titles a replay names. */
 /** A dialog's title: its kind's, and Insert DXF for Insert SVG's dialog holding a DXF. */
-export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : (DIALOG_TITLES[d.kind] ?? d.kind));
+export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : d.kind === "primitive" ? PRIMITIVE_FIELDS[d.command].title : (DIALOG_TITLES[d.kind] ?? d.kind));
 
 export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   createSketch: "Create Sketch",
@@ -280,6 +293,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   pipe: "Pipe",
   sweep: "Sweep",
   coil: "Coil",
+  primitive: "Basic Solid",
   thread: "Thread",
   hole: "Hole",
   measure: "Measure",
@@ -456,6 +470,13 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["thickness"]) && (d["body"] === null || (str(d["body"]) && (d["body"] as string).length <= 200))
         && (d["direction"] === "inside" || d["direction"] === "outside" || d["direction"] === "both") && typeof d["tangentChain"] === "boolean"
         && list(d["faces"]) && (d["faces"] as unknown[]).every((f) => obj(f) && str(f["label"]) && (f["label"] as string).length <= 200);
+    case "primitive":
+      return typeof d["command"] === "string" && isPrimitive(d["command"]) && obj(d["sizes"]) && Object.keys(d["sizes"]).length <= 10 && Object.values(d["sizes"]).every((t) => str(t) && t.length <= MAX_EXPRESSION_BYTES)
+        && Array.isArray(d["at"]) && d["at"].length === 3 && d["at"].every((t) => str(t) && t.length <= MAX_EXPRESSION_BYTES) && typeof d["centred"] === "boolean"
+        && (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || (Array.isArray(d["axis"]) && d["axis"].length === 3 && d["axis"].every((x) => num(x) || (str(x) && x.length <= MAX_EXPRESSION_BYTES))))
+        && (d["on"] === undefined || d["on"] === null || (obj(d["on"]) && str(d["on"]["body"]) && d["on"]["body"].length <= 300 && str(d["on"]["label"]) && d["on"]["label"].length <= 300 && v3(d["on"]["point"]) && (d["on"]["normal"] === null || v3(d["on"]["normal"])) && (d["on"]["carry"] === undefined || (Array.isArray(d["on"]["carry"]) && d["on"]["carry"].length === 12 && d["on"]["carry"].every(num)))))
+        && (d["pickPoint"] === undefined || typeof d["pickPoint"] === "boolean")
+        && operationOk(d) && (d["editing"] === undefined || str(d["editing"]));
     case "coil":
       return (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || v3(d["axis"]))
         && Array.isArray(d["base"]) && d["base"].length === 3 && [...d["base"], ...["diameter", "revolutions", "height", "pitch", "sectionSize", "startAngle"].map((k) => d[k])].every((t) => str(t) && (t as string).length <= 200)
@@ -621,8 +642,8 @@ export function stateAt(events: readonly TrackEvent[], rev: number): Partial<{ [
 
 /** The messages of the file commands (src/ui/file.ts, src/ui/video.ts, Also save as's "Saved …; …" and "Also save as: …")
  *  and of a replay that would not begin (a watched file's refusal quotes its lines): they can name other files and
- *  folders on this machine. */
-export const FILE_MESSAGE = /^(Open|Save|Saved|Also save as|Watch Recording|Export Video|Replay)\b/;
+ *  folders on this machine. So can what is said of a file or a part of the design that another one took the place of. */
+export const FILE_MESSAGE = /^(Open|Save|Saved|Also save as|Watch Recording|Export Video|Replay)\b|another design was opened meanwhile/;
 
 export class TrackRecorder {
   private events: TrackEvent[] = [];
@@ -632,6 +653,8 @@ export class TrackRecorder {
   private settle: ReturnType<typeof setTimeout> | null = null;
   /** The highest revision an event was recorded at (the track's `to`). */
   private maxRev = 0;
+  /** The document recorded (Snapshot.document). */
+  private document: number | undefined;
   /** The press under way: where it started and the path so far (model coordinates). */
   private press: { path: V3[] } | null = null;
 
@@ -644,6 +667,7 @@ export class TrackRecorder {
     this.t0 = t;
     this.events = [];
     this.maxRev = 0;
+    this.document = useStore.getState().snapshot?.document;
     this.header = { kind: "track", schema: TRACK_SCHEMA, id: `s${new Date(t).toISOString().replace(/[-:.TZ]/g, "")}`, started: new Date(t).toISOString(), from: this.revision() };
     this.push({ kind: "viewport", width: view.width, height: view.height });
     this.push({ kind: "camera", camera: camera.goal() });
@@ -651,6 +675,8 @@ export class TrackRecorder {
     const offStore = useStore.subscribe((n, p) => {
       // A replay's shown prefix is not this sitting's work: neither its changes nor the step back to the open design.
       if (n.replay || p.replay) return;
+      // Another design is open: what was recorded is not its, and must not be saved into its file.
+      if (n.snapshot?.document !== this.document) return this.start();
       if (n.snapshot?.state.revision !== p.snapshot?.state.revision) this.push({ kind: "camera", camera: camera.goal() });
       if (n.selection !== p.selection) this.push({ kind: "selection", selection: n.selection });
       if (n.tool !== p.tool) this.push({ kind: "tool", tool: n.tool });

@@ -16,6 +16,7 @@ import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { dialogComponent, pickFrames } from "../dialogs/frames";
 import { coilFromWall, threadClick } from "../dialogs/helixCalls";
+import { facePlane, onMesh, placedOn } from "../dialogs/primitiveCalls";
 import { picksFace, shelledBody, shellFacePick } from "../dialogs/shellCalls";
 import { SketchReportWindow } from "../dialogs/SketchReport";
 import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
@@ -70,7 +71,7 @@ import { useIdlePointer } from "../sketch/readout";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, projector, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
-import { picksEdge, sameSel, useStore, type AppState, type Dialog, type EdgePick, type PathPick, type Sel } from "../store";
+import { onDesignLeft, picksEdge, sameSel, useStore, type AppState, type Dialog, type EdgePick, type PathPick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, originSize, pan, zoomAt, type V3 } from "./camera";
 import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import { Compass } from "./Compass";
@@ -191,6 +192,7 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
     : s.dialog?.kind === "emboss" || s.dialog?.kind === "engrave" ? (s.dialog.pickFace ? ["face"] : [])
     : s.dialog?.kind === "shell" || s.dialog?.kind === "thread" || (s.dialog?.kind === "coil" && s.dialog.pickAxis) ? ["face"]
+    : s.dialog?.kind === "primitive" && s.dialog.pickPoint ? ["vertex", "face"]
     : s.dialog?.kind === "hole" ? (s.dialog.pickTo ? ["vertex", "face"] : s.dialog.placement === "point" ? ["face"] : [])
     : s.dialog?.kind === "extrude" && s.dialog.pickTo ? ["vertex", "face"]
     : s.dialog?.kind === "appearance" && s.dialog.faces ? ["face"]
@@ -505,6 +507,12 @@ export function Viewport() {
   const [profileHover, setProfileHover] = useState<number | null>(null);
   const [curveHover, setCurveHover] = useState<string | null>(null);
   const [pathHover, setPathHover] = useState<PathPick | null>(null);
+  // A press held while another design opens is over: its release would act on that one.
+  useEffect(() => onDesignLeft(() => {
+    drag.current = null;
+    view.dragging = false;
+    setMenu(null);
+  }), []);
   useStore((s) => s.tool); // re-render when a tool starts or ends: picking and the hover depend on it
   // The busy cursor shows only for an edit slower than 250 ms: a quick one would make it flicker on every click.
   const editing = useStore((s) => s.busy);
@@ -612,7 +620,7 @@ export function Viewport() {
   const lit: Sel[] = useMemo(() => {
     if (!dialog) return pickedModel(toolPicks, bodies.map((b) => b.view)).edges; // a constraint tool's
     if (dialog?.kind === "measure") return [...dialog.items];
-    if (dialog?.kind === "combine" || dialog?.kind === "moveBodies" || dialog?.kind === "mirrorBodies" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "coil" || dialog?.kind === "interference" || dialog?.kind === "compareBodies") return pickedBodies(dialog);
+    if (dialog?.kind === "combine" || dialog?.kind === "moveBodies" || dialog?.kind === "mirrorBodies" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "coil" || dialog?.kind === "primitive" || dialog?.kind === "interference" || dialog?.kind === "compareBodies") return pickedBodies(dialog);
     if (dialog?.kind === "emboss" || dialog?.kind === "engrave" || dialog?.kind === "thread") {
       // The Target Face, or a thread's, found again on its body by its reference.
       const f = dialog.face?.ref;
@@ -865,7 +873,7 @@ export function Viewport() {
         if (p) s.patchDialog({ path: togglePath(dlg.path, p) });
         return;
       }
-      if ((dlg?.kind === "extrude" || dlg?.kind === "pipe" || dlg?.kind === "sweep" || dlg?.kind === "coil") && dlg.pickTargets) {
+      if ((dlg?.kind === "extrude" || dlg?.kind === "pipe" || dlg?.kind === "sweep" || dlg?.kind === "coil" || dlg?.kind === "primitive") && dlg.pickTargets) {
         // Target Bodies is the active input: a click picks a body (dialogs.rs EXTRUDE_TARGETS).
         const input = pickInput();
         const p = input ? pickAt(x, y, input) : null;
@@ -880,6 +888,19 @@ export function Viewport() {
         const label = dlg.kind === "hole" ? "Hole" : "Extrude";
         if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say(meshFaceRefusal(label, p.sel.body) ?? `${label}: this face or corner has no stable reference yet (its step does not name it by a role)`, true);
         if (to) s.patchDialog({ to: { ref: p!.sel.kind === "face" ? { face: to.ref } : { vertex: to.ref }, label: to.label }, pickTo: false });
+        return;
+      }
+      if (dlg?.kind === "primitive") {
+        // Point is the active input: a click on a face or a corner places the solid, standing on a flat face.
+        const input = pickInput();
+        const p = input ? pickAt(x, y, input) : null, sel = p?.sel;
+        if (!p || (sel?.kind !== "face" && sel?.kind !== "vertex")) return;
+        // The place it was clicked at: a component's body is listed once per placement.
+        const snap = s.snapshot, view = snap?.bodies.find((b) => b.name === sel.body && b.placement === p.placement);
+        if (!snap || !view) return;
+        const mesh = s.meshes.get(view.meshId), label = (sel.kind === "face" ? view.faces : view.vertices)?.[sel.index]?.label ?? view.name;
+        const at = [p.point.x, p.point.y, p.point.z] as const;
+        s.patchDialog(placedOn(dlg, snap, view, sel.kind === "face" ? onMesh(at) : at, sel.kind === "face" && mesh ? facePlane(view, mesh, sel.index) : null, label));
         return;
       }
       if (dlg?.kind === "coil" && dlg.pickProfile) {
@@ -915,8 +936,9 @@ export function Viewport() {
         if (dlg.placement === "point" && p?.sel.kind === "face") {
           const sel = p.sel;
           let pos: [number, number, number] = [p.point.x, p.point.y, p.point.z];
-          // Display-mesh triangles on cylindrical walls sag inward by up to MESH_TOLERANCE (0.01 mm), which can exceed
-          // facesAt's B-rep tolerance on small cylinders; project onto the exact cylinder carried on the face ref.
+          // Display-mesh triangles on cylindrical walls sag inward by up to displayTolerance (0.01 mm, more on a
+          // body over 200 mm: src/ops/replay.ts), which can exceed facesAt's B-rep
+          // tolerance; project onto the exact cylinder carried on the face ref.
           const wall = s.snapshot?.bodies.find((b) => b.name === sel.body)?.faces[sel.index]?.wall;
           if (wall) {
             const vx = pos[0] - wall.origin[0], vy = pos[1] - wall.origin[1], vz = pos[2] - wall.origin[2];

@@ -9,6 +9,13 @@ export type { Frame, Vec2, Vec3 };
 
 /** Lengths and rectangle sides below this are refused at every layer: OCCT never returns on an extrusion of ~1e-162 mm. */
 export const MIN_LENGTH_MM = 1e-6;
+/** The least size of a basic solid (mm): faces, edges and corners are matched by points within MIN_LENGTH_MM, so those of
+ *  a solid must lie well further apart than that to be told from one another. */
+export const MIN_SOLID_MM = 1e-5;
+
+/** Whether a torus's tube stays off its axis, by MIN_SOLID_MM at the least (1 and 0.99999 do, though their difference comes
+ *  out a little short of it). */
+export const clearsAxis = (major: number, minor: number): boolean => major - minor >= MIN_SOLID_MM - 1e-10;
 
 /** A shell's thinnest walls: below them the check of what OCCT built cannot tell a wall's two sides apart. */
 export const MIN_SHELL_MM = 1e-3;
@@ -58,9 +65,10 @@ export interface Body {
 export interface FaceInfo {
   readonly index: number;
   readonly role: string;
-  /** Of several that came to share a name, for each but the first: the name before it got its number (`top` of `top#2`), and
-   *  for each piece a fillet names after the faces it ends at, the name without them (`bottom` of `bottom@side:l2+side:l3`).
-   *  A face a step cut apart had that name on the body before, so its pieces are found (src/view/names.ts). */
+  /** The name the face had before this step numbered it among others of that name (`top` of `top#2`): a freed number is given
+   *  again, so `side#2` need not be the `side#2` of the step before. For each piece a fillet names after the faces it ends
+   *  at, the name without them (`bottom` of `bottom@side:l2+side:l3`). Absent where the step gave it neither. A face a step
+   *  cut apart had that name on the body before, so its pieces are found (src/view/names.ts). */
   readonly of?: string;
   /** The other faces a boolean merged into this one, as they were named before it: side by side on one surface, they are
    *  one face from then on, under the name of the first. */
@@ -232,7 +240,9 @@ export interface BooleanResult {
  *  for a face that goes all the way round (`fullTurn`); `rectangular` for a face whose outer loop is bounded by two
  *  circles round the axis and two lines along it, or by its two rims and its seam (upstream emboss.rs rectangular_wall,
  *  which also asks for no holes); `holes`, points along each inner loop (an emboss's footprint on the wall)), or any other
- *  surface by the kernel's name for its type. */
+ *  surface by the kernel's name for its type, with what tells the whole surface the face is cut from: `marks`, points of
+ *  it or of its axis, and `sizes`, its radii. They are the same for every piece of a sphere, a cone, a torus or a free-form
+ *  surface; the kernel may start another closed surface elsewhere on a piece, whose marks then differ. */
 /** What a face is, for matching a face of one read of a STEP file to a face of another (component.apply_link_update,
  *  extensions plan decision 55): its surface type, its area, and the axis and radius of a surface of revolution (a
  *  cylinder's, a cone's reference radius, a sphere's, a torus's major radius); its centroid and normal are its
@@ -261,7 +271,7 @@ export type FaceSurface =
       readonly rectangular: boolean;
       readonly holes: readonly (readonly Vec3[])[];
     }
-  | { readonly kind: "other"; readonly type: string };
+  | { readonly kind: "other"; readonly type: string; readonly marks: readonly Vec3[]; readonly sizes: readonly number[] };
 
 /** A cylinder's wall as a wrap reads it: its axis through `origin` and its `radius`. */
 export interface CylinderAxis {
@@ -515,6 +525,29 @@ export type StepUp = "z" | "y";
 /** Why a fillet or chamfer refuses a body without a solid; `resolve` looks for it in the step's error. */
 export const OPEN_BODY = "the body is a surface body (open edges), not a solid: thicken it first";
 
+/** A basic solid by its sizes in mm (GeometryKernel.primitive): a box's along the frame's x, y and normal. */
+export type PrimitiveSolid =
+  | { readonly kind: "box"; readonly size: Vec3 }
+  | { readonly kind: "cylinder"; readonly radius: number; readonly height: number }
+  | { readonly kind: "sphere"; readonly radius: number }
+  | { readonly kind: "torus"; readonly major: number; readonly minor: number };
+
+/** One of several faces of a body asked of together (GeometryKernel.facesAmong). */
+export interface FaceAmong {
+  /** A point on it (faceInside). */
+  readonly inside: Vec3;
+  readonly area: number;
+  /** Which of the others, by their place in what was asked, lie in its holes: on its surface, within its outer boundary, as
+   *  the disc in a round groove is wherever in the face the groove is. Not told of a hole that crosses the seam of a round
+   *  wall. Of a torus's face: which lie in its box. */
+  readonly round: readonly number[];
+  /** The body's faces it shares an edge with, by index. */
+  readonly beside: readonly number[];
+  /** The unit directions its surface's two parameters run in at one place of them, wherever the face's edges are: they turn
+   *  with the body, also where its shape doesn't show a turn (a ball). [0, 0, 0] where one has none (a cone at its tip). */
+  readonly axes: readonly [Vec3, Vec3];
+}
+
 export interface GeometryKernel {
   /** Extrude closed profiles on a frame into one body. Faces and edges of the result carry roles derived from the
    *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a
@@ -568,6 +601,13 @@ export interface GeometryKernel {
    *  the whole body. `shift` measures `a` moved by that vector (the closest points then lie on the moved `a`), without
    *  keeping the moved copy. A KernelFailure when the kernel cannot measure it or a face index is not on the body. */
   distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[], shift?: Vec3): BodyDistance;
+  /** Whether face `i` of `a` and face `j` of `b` have an area in common: "same" where they face the same way there,
+   *  "opposite" where they do not (a ball's outside and the wall of a hollow of its size), null for faces that only meet.
+   *  A KernelFailure when the kernel can't tell. */
+  facesShare(a: Body, i: number, b: Body, j: number): "same" | "opposite" | null;
+  /** Whether one and the same part of face `i` of `a` lies on face `j` of `b` and, for each of `between`, on one of its
+   *  `faces`. A KernelFailure when the kernel can't tell. */
+  faceStays(a: Body, i: number, b: Body, j: number, between: readonly { readonly body: Body; readonly faces: readonly number[] }[]): boolean;
   /** Chains of sketch segments, open or closed, swept straight along the frame's normal into a surface body: walls only,
    *  no caps (upstream extrude_sheet). Each face faces the curve's direction crossed with the frame's normal, so out of a
    *  profile traced counter-clockwise. Roles: `side:<curveId>` per wall; an edge two walls share `<roleA>|<roleB>`, a
@@ -686,6 +726,8 @@ export interface GeometryKernel {
   /** A point on face `index` of `body` itself (its centre may lie in a hole), by which faceGeometry and section find
    *  it again; null when the body has no such face. Asked for only where a face is read, never for every face. */
   faceInside(body: Body, index: number): Vec3 | null;
+  /** How the faces `indices` of `body` lie to one another, in their order. */
+  facesAmong(body: Body, indices: readonly number[]): FaceAmong[];
   /** The face of `body` that holds `at` (a face's reported centre), as a plane and loops; null when none does. */
   faceGeometry(body: Body, at: Vec3): FaceGeometry | null;
   /** The surface of each face of `body`, in face order (the order its Topology indexes). */
@@ -738,6 +780,11 @@ export interface GeometryKernel {
    *  `#2`, `#3`… after it: one wall a turn, but one for each Bézier piece of a spline a turn; `start` and `end` for the
    *  caps. */
   screwSweep(section: ProfileLoop, frame: Frame, axis: { readonly origin: Vec3; readonly direction: Vec3 }, pitch: number, turns: number): { body: Body; topology: Topology };
+  /** A basic solid on `frame` (OCCT BRepPrimAPI): a box from the frame's origin along its three axes, a cylinder along its
+   *  normal, a sphere and a torus about its origin. Faces (upstream lineage.rs): a box's `+x`, `-x`, `+y`, `-y`, `+z` and
+   *  `-z` by the frame's axes, a cylinder's `side`, `bottom` and `top`, a sphere's and a torus's `side`; the seams of a
+   *  round face `seam:side` (a torus's second, round the tube, `seam:side#2`). */
+  primitive(solid: PrimitiveSolid, frame: Frame): { body: Body; topology: Topology };
   /** A closed section on a frame's plane turned `angle` degrees (0 < angle ≤ 360, counter-clockwise about the axis's
    *  direction) about an axis in that plane into a solid (OCCT BRepPrimAPI_MakeRevol). The section lies on one side of the
    *  axis; a piece on the axis grows no face. Faces: `side:<curveId>` for the face each section piece turns, `start` and

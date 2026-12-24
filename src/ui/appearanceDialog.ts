@@ -101,6 +101,12 @@ function dialogKey(d: AppearanceState): string {
   return JSON.stringify([d.faces, d.bodies, d.picks.map((p) => [p.body, p.index]), d.look, d.color.toLowerCase(), d.opacity.trim()]);
 }
 
+/** `key` (dialogKey) with its bodies under the names `called` gives them. */
+export function renamedKey(key: string, called: (name: string) => string): string {
+  const [faces, bodies, picks, ...look] = JSON.parse(key) as [boolean, string[], [string, number][], ...unknown[]];
+  return JSON.stringify([faces, bodies.map(called), picks.map(([body, index]) => [called(body), index]), ...look]);
+}
+
 /** Whether the dialog shows what it opened on: OK then closes it without a step (a look shown, maybe from its component
  *  or the file the body came from, is not assigned to the body by accepting it). */
 export function unchanged(d: AppearanceState): boolean {

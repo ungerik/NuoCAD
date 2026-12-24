@@ -10,7 +10,7 @@ import { endTool } from "./sketch/tools";
 import { startReplay, stopReplay } from "./replay";
 import { dropVoice, settleVoice, voiceBusy } from "./voice";
 import { logIdOf, recorder } from "./track";
-import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
+import { onDesignLeft, REPLAYING, UNTITLED, unsaved, useStore } from "./store";
 import { addEvidence, EVIDENCE_INDEX, type EvidenceFile } from "../project/evidence";
 import { errorText } from "../util/error";
 import { isUnmet, type RequirementRow } from "../ops/requirements";
@@ -18,6 +18,7 @@ import { grantFolder, inTurn, prepareAlsoSave, type AlsoSaid, type FolderIO } fr
 import { alsoExportOf } from "../ops/metadata";
 import { markSavedHandles, noticeLinksOnOpen, pruneLinkHandles } from "./links";
 import { askInPage } from "./ask";
+import { reloadOnHotUpdate } from "./hot";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
 export interface PickedFile {
@@ -70,9 +71,12 @@ export function confirmUnmet(what: string, unmet: readonly RequirementRow[]): bo
   const more = unmet.length > 8 ? `\n…and ${unmet.length - 8} more` : "";
   return fileIO().confirm(`${what}: ${unmet.length === 1 ? "a requirement is" : `${unmet.length} requirements are`} not met:\n${lines.join("\n")}${more}\n\nExport anyway?`);
 }
-/** Counts the designs Open and New Design put in place of the open one: a Save that returns after one of them must not
- *  name the design that replaced it (two Saves of the same design leave it as it is). */
-let replaced = 0;
+/** Which design is open (AppState.designs): a Save that returns after another took its place must not name that one (two
+ *  Saves of the same design leave it as it is). */
+const openNow = (): number => useStore.getState().designs;
+
+// A voice note under way belongs to the design that closed, whoever opened the other one.
+onDesignLeft(dropVoice);
 
 /** Sets the browser IO (tests pass a stand-in). */
 export function setFileIO(x: FileIO | null): void {
@@ -96,16 +100,21 @@ function writeOff(project: Project): Promise<Uint8Array> {
   return io.write ? io.write(project) : Promise.resolve().then(() => writeProject(project));
 }
 
-/** Asks for a file of the kind `accept` names (Insert SVG); null when the user cancels. */
-export function pickFile(accept: FileAccept): Promise<PickedFile | null> {
-  return fileIO().pick(accept);
+/** Asks for a file of the kind `accept` names (Insert SVG) to bring into the open design; null when the user cancels, or
+ *  when another design was opened while the picker waited, which the status line says. */
+export async function pickFile(accept: FileAccept): Promise<PickedFile | null> {
+  const design = openNow();
+  const picked = await fileIO().pick(accept);
+  if (!picked || design === openNow()) return picked;
+  useStore.getState().say("The file was not brought in: another design was opened meanwhile", true);
+  return null;
 }
 
 /** An export's file (an STL, a DXF), saved where the person picks (a download where the browser has no picker): the
  *  name written, or null when they cancel. */
 export async function saveExport(suggestedName: string, bytes: Uint8Array, type: FileAccept): Promise<{ name: string; design: number } | null> {
   // The design the export is of: one opened while the picker waits must not get its record.
-  const design = replaced;
+  const design = openNow();
   const written = await fileIO().save(suggestedName, bytes, null, type);
   return written ? { name: written.name, design } : null;
 }
@@ -115,7 +124,7 @@ export async function saveExport(suggestedName: string, bytes: Uint8Array, type:
  *  does. `design` is what saveExport answered: when another design was opened while the picker waited, none is added.
  *  Answers the record's id, or why none was added (the export itself stands). */
 export function recordExport(command: string, params: Readonly<Record<string, unknown>>, rev: number, design: number, files: readonly EvidenceFile[], requirements: readonly RequirementRow[] = []): { id: string } | { error: string } {
-  if (design !== replaced) return { error: "another design was opened meanwhile, so no export record was added" };
+  if (design !== openNow()) return { error: "another design was opened meanwhile, so no export record was added" };
   const doc = useStore.getState().doc;
   // The requirements at that revision, and those it went out with unmet (the person chose to export anyway).
   const unmet = requirements.filter((r) => isUnmet(r.status)).map((r) => r.step);
@@ -144,7 +153,7 @@ export async function saveDesign(as = false): Promise<boolean> {
   const r = await s.fetchLog();
   if (!r.ok) return s.say(`Save: ${r.error.what}`, true), false;
   // The design the log is of: an Open or New Design queued before this Save has landed by now, so both name it.
-  const design = replaced;
+  const design = openNow();
   const doc = useStore.getState().doc;
   // The session track of this sitting goes in beside the log (sessions/<id>.jsonl); earlier sittings' stay as they were.
   const files = new Map(doc.project?.files ?? []);
@@ -179,13 +188,13 @@ export async function saveDesign(as = false): Promise<boolean> {
   // or New Design landing meanwhile puts its own design in the store, and a later Save that wrote a newer design has
   // the last word: either way nothing more of this Save is written.
   let alsoSaid: AlsoSaid | null = null;
-  if (formats.length && replaced === design) {
+  if (formats.length && openNow() === design) {
     const also = await prepareAlsoSave(io, formats, written.name, written.handle, state, project);
     if (also) {
       const handle = written.handle;
       const name = written.name;
       const out = await also.finish(
-        () => (replaced !== design ? "opened" : lastWritten > seq ? "later" : null),
+        () => (openNow() !== design ? "opened" : lastWritten > seq ? "later" : null),
         async (p) => (await io.save(name, await writeOff(p), handle)) !== null,
       );
       alsoSaid = out.said;
@@ -194,7 +203,7 @@ export async function saveDesign(as = false): Promise<boolean> {
   }
   // An Open or New Design that landed while the save waited (on its picker, a permission prompt) has its own file: the
   // saved design's name and handle must not be put on it, or the next Save writes it over this file.
-  if (replaced !== design) return s.say(`Saved ${written.name}; another design was opened meanwhile and keeps its own file`), true;
+  if (openNow() !== design) return s.say(`Saved ${written.name}; another design was opened meanwhile and keeps its own file`), true;
   // A later Save (a Save As… to another file, say) wrote the design while this one wrote its Also save as files: the
   // design keeps that Save's file, name and revision.
   if (lastWritten > seq) return s.say(alsoSaid?.text ? `Saved ${written.name}; ${alsoSaid.text}` : `Saved ${written.name}; a later Save wrote the design since`, alsoSaid?.error === true), true;
@@ -296,8 +305,6 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   endTool();
   const r = await s.replaceDocument({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
-  replaced++;
-  dropVoice(); // a note under way belongs to the design that closed (a refused file leaves it recording)
   // A bare log is saved as a project under a new name: its handle names a log file, not a project.
   const handle = read.zip ? (file.handle ?? null) : null;
   useStore.getState().setDoc({ name: designName(file.name), savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project: read.zip ? read.project : null, handle });
@@ -343,8 +350,6 @@ export async function openHandedOver(project: Project, name: string): Promise<re
   const s = useStore.getState();
   const r = await s.replaceDocument({ kind: "open", log: project.log, assets: assetsOf(project) });
   if (!r.ok) return s.say(`Take over: ${r.error.what}`, true), null;
-  replaced++;
-  dropVoice(); // a note under way belongs to the design that closed
   useStore.getState().setDoc({ name, savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project, handle: null });
   recorder.start();
   linksReplaced(project.log);
@@ -359,8 +364,6 @@ export async function newDesign(): Promise<boolean> {
   const s = useStore.getState();
   const r = await s.replaceDocument({ kind: "new" });
   if (!r.ok) return s.say(`New Design: ${r.error.what}`, true), false;
-  replaced++;
-  dropVoice(); // a note under way belongs to the design that closed
   useStore.getState().setDoc(UNTITLED);
   recorder.start();
   linksReplaced("");
@@ -531,3 +534,6 @@ function inWorker<T>(message: unknown, answer: (data: unknown) => T, onPage: () 
     }
   });
 }
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

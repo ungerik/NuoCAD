@@ -96,6 +96,22 @@ describe("the Mirror dialog's Operation", () => {
     expect(bodies()).toEqual(["Block", "Block (2)"]);
   });
 
+  it("keeps a choice made by hand while an agent renames the body", async () => {
+    const host = await open();
+    pick(10);
+    await settled();
+    choose(host, "new");
+    await settled();
+    const block = store().snapshot!.state.bodies.find((b) => b.name === "Block")!.step;
+    await act(async () => void (await mutated({ op: "amend", stepId: block, params: { name: "Brick" } }, "another name")));
+    await settled();
+    await act(() => new Promise<void>((r) => setTimeout(r, 50)));
+    expect(dialog()).toMatchObject({ bodies: ["Brick"], combine: false });
+    ok(host);
+    await landed();
+    expect(bodies()).toEqual(["Brick", "Brick (2)"]);
+  });
+
   it("is set the same for an OK pressed before the preview is in", async () => {
     const host = await open();
     pick(10);

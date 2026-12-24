@@ -93,6 +93,7 @@ export function kernelReads(k: typeof kernel): Pick<
   typeof kernel,
   | "edgeCurve"
   | "faceInside"
+  | "facesAmong"
   | "faceGeometry"
   | "section"
   | "silhouette"
@@ -102,6 +103,8 @@ export function kernelReads(k: typeof kernel): Pick<
   | "distance"
   | "faceSurfaces"
   | "faceDescriptors"
+  | "facesShare"
+  | "faceStays"
   | "facesAt"
   | "faceNormal"
   | "faceSlab"
@@ -109,6 +112,7 @@ export function kernelReads(k: typeof kernel): Pick<
   | "sweep"
   | "sweepPath"
   | "screwSweep"
+  | "primitive"
   | "revolve"
   | "extrudeSheet"
   | "thicken"
@@ -145,6 +149,7 @@ export function kernelReads(k: typeof kernel): Pick<
   return {
     edgeCurve: k.edgeCurve.bind(k),
     faceInside: k.faceInside.bind(k),
+    facesAmong: k.facesAmong.bind(k),
     faceGeometry: k.faceGeometry.bind(k),
     section: k.section.bind(k),
     silhouette: k.silhouette.bind(k),
@@ -154,6 +159,8 @@ export function kernelReads(k: typeof kernel): Pick<
     distance: k.distance.bind(k),
     faceSurfaces: k.faceSurfaces.bind(k),
     faceDescriptors: k.faceDescriptors.bind(k),
+    facesShare: k.facesShare.bind(k),
+    faceStays: k.faceStays.bind(k),
     facesAt: k.facesAt.bind(k),
     faceNormal: k.faceNormal.bind(k),
     faceSlab: k.faceSlab.bind(k),
@@ -161,6 +168,7 @@ export function kernelReads(k: typeof kernel): Pick<
     sweep: k.sweep.bind(k),
     sweepPath: k.sweepPath.bind(k),
     screwSweep: k.screwSweep.bind(k),
+    primitive: k.primitive.bind(k),
     revolve: k.revolve.bind(k),
     extrudeSheet: k.extrudeSheet.bind(k),
     thicken: k.thicken.bind(k),

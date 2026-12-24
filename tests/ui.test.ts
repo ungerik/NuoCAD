@@ -44,7 +44,7 @@ import { findDragSnap, movingPoints, releaseConstraint } from "../src/ui/sketch/
 import { applyDimensionEdit, dimensionAmend, dofLine, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
-import { mergeMeshes, picksEdge, previewKey, UNTITLED, unsaved, useStore, type Dialog } from "../src/ui/store.js";
+import { designNow, mergeMeshes, picksEdge, previewKey, UNTITLED, unsaved, useStore, type Dialog } from "../src/ui/store.js";
 import { pickAt, type PickInput } from "../src/ui/viewport/pick.js";
 import { hoverLit } from "../src/ui/viewport/hover.js";
 import { pixelSize, project, syncCamera, view } from "../src/ui/viewport/view.js";
@@ -56,6 +56,7 @@ import { axes, back, camera, cross, dot, gridStep, HOME, interpolate, lookFrom, 
 import viteConfig, { lgplSources, sourceOffer } from "../vite.config.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
+import { serializeLog } from "../src/log/file.js";
 
 const ICONS = path.resolve(import.meta.dirname, "../src/ui/assets/icons");
 const OWN_ICONS = path.resolve(import.meta.dirname, "../src/ui/assets/icons-nuocad");
@@ -850,12 +851,8 @@ function screenOf(id: string): { x: number; y: number } {
 }
 
 describe("another client of the runtime", () => {
-  // Value: protects=the app draws what another client of its runtime changed (an agent's server beside it, served over a
-  // port): the runtime pushes the revision, and the store fetches and adopts a snapshot; fails_when=the store ignores the
-  // push, adopts it into a client a later connect replaced, or the runtime pushes to nobody; why_new=further clients are
-  // new (docs/plans/2026-11-22-mcp-library.md); seam=a session of CadRuntime with a push; no_claim=the file name an
-  // agent's Open leaves the app with.
-  it("shows the design another client changed", async () => {
+  /** The store on a runtime that a second client, `agent`, shares. */
+  const shared = async () => {
     const rt = new CadRuntime(kernel, solver);
     const t: Transport = {
       onmessage: null,
@@ -869,13 +866,222 @@ describe("another client of the runtime", () => {
     endTool();
     useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null, replay: null });
     await useStore.getState().connect(t);
+    return { rt, agent: rt.connect() };
+  };
+
+  // Value: protects=the app draws what another client of its runtime changed (an agent's server beside it, served over a
+  // port): the runtime pushes the revision, and the store fetches and adopts a snapshot; fails_when=the store ignores the
+  // push, adopts it into a client a later connect replaced, or the runtime pushes to nobody; why_new=further clients are
+  // new (docs/plans/2026-11-22-mcp-library.md); seam=a session of CadRuntime with a push; no_claim=the file name an
+  // agent's Open leaves the app with.
+  it("shows the design another client changed", async () => {
+    const { rt, agent } = await shared();
     expect(useStore.getState().snapshot?.state.revision).toBe(0);
-    const agent = rt.connect();
     const r = rt.handle({ kind: "mutate", mutation: { call: { op: "sketch.create", params: { plane: "XY" } }, intent: "the agent's sketch", expectedRevision: 0 } }, agent);
     expect(r.kind === "mutated" && r.ok).toBe(true);
     await vi.waitFor(() => expect(useStore.getState().snapshot?.state.revision).toBe(1));
     expect(useStore.getState().snapshot?.state.activeSketch).not.toBeNull();
     expect(useStore.getState().tab).toBe("SKETCH");
+  });
+
+  /** The log of a design with a box A of `length`: two of them are at one revision, each with a body A. */
+  const design = (length: number) => {
+    const ops = new PilotCadOps(kernel, solver);
+    const r = ops.execute("solid.box", { length, width: 10, height: 10, name: "A" }, { intent: "a cube", expected_revision: 0, operationId: `cube ${length}` });
+    if (!r.ok) throw new Error(r.error.what);
+    return serializeLog(ops.entries(), new Date(0).toISOString());
+  };
+
+  // The dialog's cut was previewed on the one design and landed in the other.
+  it("closes a dialog when another client opens another design, and refuses a change meant for the one before", async () => {
+    const { rt, agent } = await shared();
+    const open = (length: number) => {
+      const r = rt.handle({ kind: "open", log: design(length) }, agent);
+      expect(r.kind === "opened" && r.ok).toBe(true);
+    };
+    const length = () => useStore.getState().snapshot?.state.bodies[0]?.measures.bbox.max[0];
+    open(10);
+    await vi.waitFor(() => expect(length()).toBeCloseTo(10, 6));
+    const step = useStore.getState().snapshot!.state.steps[0]!.stepId;
+    await editFeature(step);
+    useStore.getState().select({ kind: "body", body: "A" });
+    expect(useStore.getState().dialog).not.toBeNull();
+    // Sent before the app hears of the other design; the second waits until the first's answer has shown it.
+    open(20);
+    const cut = () => useStore.getState().mutate({ op: "execute", id: "solid.sphere", params: { radius: 2, operation: "cut", targets: ["A"] } }, "a cut in the first");
+    const refused = { ok: false, error: { code: "Conflict", what: "another design was opened meanwhile" } };
+    expect(await Promise.all([cut(), cut()])).toMatchObject([refused, refused]);
+    expect(rt.ops.getState().revision).toBe(1);
+    expect(length()).toBeCloseTo(20, 6);
+    expect(useStore.getState()).toMatchObject({ dialog: null, selection: [] });
+    await useStore.getState().settled();
+    expect((await useStore.getState().mutate({ op: "execute", id: "solid.sphere", params: { radius: 2, operation: "cut", targets: ["A"] } }, "a cut in the second")).ok).toBe(true);
+  });
+
+  // The finish was refused for the design before, and the dialog opened on the new one, where its OK made a body.
+  it.each(["solid.sphere", "solid.extrude", "solid.fillet", "solid.combine", "appearance.assign", "solid.move"])("does not open the dialog of %s when another design is opened while the sketch is finished", async (command) => {
+    const { rt, agent } = await shared();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "a square");
+    const designs = useStore.getState().designs;
+    const started = start(command);
+    expect(rt.handle({ kind: "open", log: design(10) }, agent).kind).toBe("opened");
+    await started;
+    await vi.waitFor(() => expect(useStore.getState().designs).toBeGreaterThan(designs));
+    await useStore.getState().settled();
+    expect(useStore.getState().dialog).toBeNull();
+    expect(rt.ops.getState().revision).toBe(1);
+  });
+
+  // The same design at an earlier revision has the same points: the release moved the one of the design just opened.
+  it("drops a drag, a tool's step and an image on its way when another client opens another design", async () => {
+    const { dragMove, dragPress, dragRelease } = await import("../src/ui/sketch/drag.js");
+    const { rt, agent } = await shared();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "a square");
+    const earlier = serializeLog(rt.ops.entries(), new Date(0).toISOString());
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [40, 0], radius: 3 } }, "a circle");
+    const corner = activeSketch()!.points.find((p) => p.pos[0] === 20 && p.pos[1] === 10)!;
+    const at = screenOf(corner.id);
+    const open = async () => {
+      const designs = useStore.getState().designs;
+      expect(rt.handle({ kind: "open", log: earlier }, agent).kind).toBe("opened");
+      await vi.waitFor(() => expect(useStore.getState().designs).toBeGreaterThan(designs));
+      await useStore.getState().settled();
+    };
+    expect(dragPress(at.x, at.y)).toBe(true);
+    dragMove(at.x + 40, at.y + 25);
+    await open();
+    await dragRelease();
+    await useStore.getState().settled();
+    expect(rt.ops.getState().revision).toBe(useStore.getState().snapshot!.state.revision);
+    expect(activeSketch()!.points.find((p) => p.id === corner.id)!.pos).toEqual([20, 10]);
+    expect(rt.ops.foldedSteps().map((s) => s.command)).not.toContain("sketch.drag");
+    // A line begun in the one design does not go on in the other.
+    startTool("sketch.line");
+    await place({ pos: [5, 5] });
+    expect(useTool.getState().pts).toHaveLength(1);
+    // Asked for in the old design, and still in the queue as the other one comes.
+    rt.handle({ kind: "open", log: earlier }, agent);
+    const before = useStore.getState().mutate({ op: "undo" }, "undo");
+    const image = useStore.getState().addAsset(new Uint8Array([1]));
+    expect((await before).ok).toBe(false);
+    expect(await image).toMatchObject({ ok: false, error: { code: "Conflict", what: "another design was opened meanwhile" } });
+    expect([useStore.getState().tool, useTool.getState().pts]).toEqual([null, []]);
+  });
+
+  // A file still being picked, an open value field, menu, question or model run went on in the other design.
+  it("ends what waits for a file, a value or an answer when another client opens another design", async () => {
+    const { setFileIO } = await import("../src/ui/file.js");
+    const { insertStep } = await import("../src/ui/stepFile.js");
+    const { useChoiceMenu } = await import("../src/ui/shell/ChoiceMenu.js");
+    const { useVectorize } = await import("../src/ui/vectorize.js");
+    const { askInPage, useAsk } = await import("../src/ui/ask.js");
+    const { recorder } = await import("../src/ui/track.js");
+    let choose: (f: { name: string; bytes: Uint8Array }) => void = () => undefined;
+    setFileIO({ pick: () => new Promise((done) => (choose = done)), save: async () => null, confirm: () => true });
+    try {
+      const { rt, agent } = await shared();
+      await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+      await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "a square");
+      const dim = await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"] } }, "its length");
+      const earlier = serializeLog(rt.ops.entries(), new Date(0).toISOString());
+      const id = activeSketch()!.constraints.at(-1)!.id, design = useStore.getState().designs;
+      expect(dim).toBeTruthy();
+      const inserting = insertStep(), answer = askInPage("Why?");
+      startDimensionEdit(id);
+      useDimEdit.setState({ text: "35 mm" });
+      useChoiceMenu.setState({ at: { x: 0, y: 0 }, items: [] });
+      useVectorize.setState({ open: true, stage: "failed" });
+      rt.handle({ kind: "open", log: earlier }, agent);
+      await vi.waitFor(() => expect(useStore.getState().designs).toBeGreaterThan(design));
+      const revision = rt.ops.getState().revision;
+      expect([useDimEdit.getState().id, useChoiceMenu.getState(), useVectorize.getState().open, useAsk.getState().question, await answer]).toEqual([null, null, false, null, null]);
+      await applyDimensionEdit();
+      recorder.start();
+      choose({ name: "part.step", bytes: new TextEncoder().encode("ISO-10303-21;") });
+      await inserting;
+      expect(useStore.getState().status).toMatchObject({ error: true, text: "The file was not brought in: another design was opened meanwhile" });
+      // What was asked for before the wait names its design.
+      const late = await useStore.getState().mutate({ op: "undo" }, "undo", design);
+      expect(late).toMatchObject({ ok: false, error: { code: "Conflict" } });
+      expect(await useStore.getState().addAsset(new Uint8Array([1]), design)).toMatchObject({ ok: false, error: { code: "Conflict" } });
+      expect(rt.ops.getState().revision).toBe(revision);
+      // The other design is saved with its session: what the first one's files are called is no part of it.
+      useStore.getState().say("Insert STEP: part.step: another design was opened meanwhile", true);
+      useStore.getState().select({ kind: "sketch", step: "x" });
+      expect(recorder.text("x")!.text).toContain(`"step":"x"`);
+      expect(recorder.text("x")!.text).not.toMatch(/part\.step|refused/);
+    } finally {
+      recorder.dispose();
+      setFileIO(null);
+    }
+  });
+
+  it("leaves a design once when the app opens another one itself", async () => {
+    const { onDesignLeft } = await import("../src/ui/store.js");
+    await shared();
+    const before = useStore.getState().designs;
+    let left = 0;
+    const stop = onDesignLeft(() => void left++);
+    try {
+      expect((await useStore.getState().replaceDocument({ kind: "open", log: design(10) })).ok).toBe(true);
+      await useStore.getState().settled();
+      expect([left, useStore.getState().designs - before]).toEqual([1, 1]);
+    } finally {
+      stop();
+    }
+  });
+
+  // The app kept the file of the design it showed before: Save wrote the agent's design over it.
+  it("does not save another client's design over the file of the one before, nor this sitting's session into it", async () => {
+    const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const { recorder } = await import("../src/ui/track.js");
+    const { newProject, writeProject } = await import("../src/project/container.js");
+    const saved: unknown[] = [];
+    setFileIO({ pick: async () => null, save: async (name, _, handle) => (saved.push([name, handle]), { name, handle }), confirm: () => true });
+    try {
+      const { rt, agent } = await shared();
+      expect(await openFile({ name: "mine.nuocad", bytes: writeProject(newProject(design(10))), handle: "mine" })).toBe(true);
+      expect(await saveDesign()).toBe(true);
+      expect(saved).toEqual([["mine.nuocad", "mine"]]);
+      useStore.getState().select({ kind: "body", body: "A" });
+      expect(recorder.text("x")!.text).toContain(`"body":"A"`);
+      const r = rt.handle({ kind: "open", log: design(20) }, agent);
+      expect(r.kind === "opened" && r.ok).toBe(true);
+      // Pressed while the app still shows the first: its log is gone from the runtime, so nothing is written.
+      expect(await saveDesign()).toBe(false);
+      expect(useStore.getState().status).toMatchObject({ error: true, text: "Save: another design was opened meanwhile" });
+      expect(saved).toHaveLength(1);
+      expect(useStore.getState().doc).toEqual(UNTITLED);
+      expect(recorder.text("x")!.text).not.toContain(`"body":"A"`);
+      expect(await saveDesign()).toBe(true);
+      expect(saved[1]).toEqual(["Untitled.nuocad", null]);
+    } finally {
+      recorder.dispose();
+      setFileIO(null);
+    }
+  });
+
+  it("keeps the other design apart from a Save whose picker was open when it came", async () => {
+    const { saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const { rt, agent } = await shared();
+    const first = rt.handle({ kind: "open", log: design(10) }, agent);
+    expect(first.kind).toBe("opened");
+    await vi.waitFor(() => expect(useStore.getState().snapshot?.state.bodies).toHaveLength(1));
+    const pickers: ((name: string) => void)[] = [];
+    setFileIO({ pick: async () => null, save: () => new Promise((done) => pickers.push((name) => done({ name, handle: "first" }))), confirm: () => true });
+    try {
+      const saving = saveDesign();
+      await vi.waitFor(() => expect(pickers).toHaveLength(1));
+      rt.handle({ kind: "open", log: design(20) }, agent);
+      await vi.waitFor(() => expect(useStore.getState().snapshot?.state.bodies[0]?.measures.bbox.max[0]).toBeCloseTo(20, 6));
+      pickers[0]!("first.nuocad");
+      expect(await saving).toBe(true);
+      expect(useStore.getState().doc).toEqual(UNTITLED);
+    } finally {
+      setFileIO(null);
+    }
   });
 });
 
@@ -917,7 +1123,7 @@ describe("app state and sketch tools", () => {
      *  the snap the move found). */
     const previewed = async (entity: string, from: readonly [number, number], to: readonly [number, number]) => {
       const g = { entity, from: [from[0], from[1]] as [number, number], with: [], sketch: sk.stepId };
-      const key = previewKey(dragCall(g, [to[0], to[1]], dragSnapAt(g, [to[0], to[1]], pixelSize(camera.get()), { ctrl: false, alt: false })), rev());
+      const key = previewKey(dragCall(g, [to[0], to[1]], dragSnapAt(g, [to[0], to[1]], pixelSize(camera.get()), { ctrl: false, alt: false })), designNow(useStore.getState().snapshot!.state));
       for (let i = 0; i < 50 && useStore.getState().previewFor !== key; i++) await new Promise((r) => setTimeout(r, 2));
       expect(useStore.getState().previewFor).toBe(key);
     };
@@ -1016,7 +1222,7 @@ describe("app state and sketch tools", () => {
     useStore.getState().requestPreview(dialogCall);
     await landingUnderDialog;
     // A preview asked while an edit is in flight waits for it to land and is built on the design as it then stands.
-    const asked = previewKey(dialogCall, useStore.getState().snapshot?.state.revision);
+    const asked = previewKey(dialogCall, designNow(useStore.getState().snapshot?.state));
     // A reset after the landing (the bug) runs in the same callback that answers this preview, so it never shows as asked.
     for (let i = 0; i < 50 && useStore.getState().previewFor !== asked; i++) await new Promise((r) => setTimeout(r, 2));
     expect(useStore.getState().previewFor).toBe(asked);
@@ -1944,7 +2150,7 @@ describe("app state and sketch tools", () => {
     const call: OpCall = { op: "solid.fillet", params: { edges: [{ step: e.feature, role: "side:l1|side:l2" }], radius: 3 } };
     s.openDialog({ kind: "fillet", edges: [{ body: "X", index: corner, ref: { step: e.feature, role: "side:l1|side:l2" }, label: "side:l1|side:l2" }], radius: "3 mm" });
     s.requestPreview(call);
-    const key = previewKey(call, s.snapshot!.state.revision);
+    const key = previewKey(call, designNow(s.snapshot!.state));
     for (let i = 0; i < 100 && useStore.getState().previewFor !== key; i++) await new Promise((r) => setTimeout(r, 5));
     const preview = useStore.getState().preview!;
     expect(preview.snapshot.bodies[0]!.meshId).not.toBe(committed[0]!.meshId);
@@ -2198,7 +2404,7 @@ describe("app state and sketch tools", () => {
     expect(dragPress(at.x, at.y)).toBe(true);
     dragMove(to.x, to.y);
     const call = dragCall({ entity: "p1", from: toSketch(sk, at.x, at.y)!, with: ["p2"], sketch: sk.stepId }, toSketch(sk, to.x, to.y)!);
-    const key0 = previewKey(call, rt.ops.getState().revision);
+    const key0 = previewKey(call, designNow(rt.ops.getState()));
     for (let i = 0; i < 50 && useStore.getState().previewFor !== key0; i++) await new Promise((r) => setTimeout(r, 2));
     expect(useStore.getState().previewFor).toBe(key0); // the preview is of the selection drag
     await dragRelease();
@@ -3018,21 +3224,21 @@ describe("app state and sketch tools", () => {
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     const a: OpCall = { op: "sketch.edit", command: "sketch.point", params: { point: [1, 1] } };
     const b: OpCall = { op: "sketch.edit", command: "sketch.point", params: { point: [2, 2] } };
-    const rev = () => useStore.getState().snapshot!.state.revision;
+    const now = () => designNow(useStore.getState().snapshot!.state);
     useStore.getState().requestPreview(a);
     useStore.getState().requestPreview(b); // waits behind a
     await new Promise((r) => setTimeout(r, 0));
     expect(useStore.getState().preview).not.toBeNull();
-    expect(useStore.getState().previewFor).toBe(previewKey(a, rev()));
-    expect(okState(previewKey(b, rev()), useStore.getState().previewFor, true, null)).toEqual({ enabled: true, current: false });
-    for (let i = 0; i < 20 && useStore.getState().previewFor !== previewKey(b, rev()); i++) await new Promise((r) => setTimeout(r, 2));
-    expect(useStore.getState().previewFor).toBe(previewKey(b, rev()));
+    expect(useStore.getState().previewFor).toBe(previewKey(a, now()));
+    expect(okState(previewKey(b, now()), useStore.getState().previewFor, true, null)).toEqual({ enabled: true, current: false });
+    for (let i = 0; i < 20 && useStore.getState().previewFor !== previewKey(b, now()); i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useStore.getState().previewFor).toBe(previewKey(b, now()));
     await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [5, 5] } }, "another edit underneath");
-    expect(useStore.getState().previewFor).not.toBe(previewKey(b, rev())); // the earlier design's preview
-    expect(okState(previewKey(b, rev()), previewKey(b, rev()), true, "too large")).toEqual({ enabled: false, current: true });
+    expect(useStore.getState().previewFor).not.toBe(previewKey(b, now())); // the earlier design's preview
+    expect(okState(previewKey(b, now()), previewKey(b, now()), true, "too large")).toEqual({ enabled: false, current: true });
     expect(okState(null, null, false, null).enabled).toBe(false);
-    expect(okState(previewKey(b, rev()), previewKey(b, rev()), true, null)).toEqual({ enabled: true, current: true }); // the clean preview of these fields
-    expect(okState(previewKey(b, rev()), previewKey(b, rev()), false, null)).toEqual({ enabled: false, current: true }); // answered without a preview
+    expect(okState(previewKey(b, now()), previewKey(b, now()), true, null)).toEqual({ enabled: true, current: true }); // the clean preview of these fields
+    expect(okState(previewKey(b, now()), previewKey(b, now()), false, null)).toEqual({ enabled: false, current: true }); // answered without a preview
     useStore.getState().requestPreview(null);
     expect(useStore.getState().previewFor).toBeNull();
   });

@@ -179,18 +179,41 @@ describe("inspect.compare: upstream's cases", () => {
       move(ops, ["Other", "A", "B"], [0, 0, 1]);
       move(ops, ["Other", "A", "B"], [0, 0, -1]);
     }
-    // 3 mm over the island's middle, and farther from the ring.
+    // 3 mm over the island's middle, and 6 mm beside and 3 mm over the ring round the groove.
     block(ops, "Probe", [19, 14, 13], [2, 2, 2]);
     const g = compare(ops, { a: "A", b: "B" }).regions[0]!;
     expect(g.faces_a).toHaveLength(1);
-    // The lookup of a name takes the ring for the island, so the ring has none; its index is still given.
-    expect(g.faces_a_named).toHaveLength(where.startsWith("on the ring") ? 0 : 1);
-    if (!g.faces_a_named.length) return;
+    // The lookup of a name tells the ring from the island by a point on it, so both have one.
+    expect(g.faces_a_named).toHaveLength(1);
     const { step, role } = g.faces_a_named[0]!, s = ops.getState().steps.find((x) => x.stepId === step)!;
     const { faces } = s.bodies?.find((x) => x.name === "A")?.topology ?? s.topology!;
     expect(alike(faces)).toHaveLength(2);
     expect(faces.findIndex((f) => f.role === role)).toBe(g.faces_a[0]);
-    expectClose((must(ops.read("inspect.gap", { a: "A", b: "Probe", a_faces: [{ step, role }] })) as { gap_mm: number }).gap_mm, 3, 1e-6);
+    expectClose((must(ops.read("inspect.gap", { a: "A", b: "Probe", a_faces: [{ step, role }] })) as { gap_mm: number }).gap_mm, where.startsWith("on the ring") ? Math.hypot(6, 3) : 3, 1e-6);
+  });
+
+  // A slot leaves the top of each box in two pieces that share the name's stem and are told apart by a number. The names
+  // the comparison gives must lead to the piece that differs, also after the two bodies have swapped their names.
+  it("names the piece of a basic solid's face that differs, though the bodies swapped names", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id))).feature;
+    const makers = ["A", "B"].map((name) => run("solid.box", { length: 40, width: 30, height: 10, name }));
+    run("solid.box", { length: 4, width: 30, height: 5, corner: [10, 0, 5], operation: "cut", targets: ["A", "B"] });
+    // Upright on the larger piece of B's top, x 14 to 40.
+    run("solid.cylinder", { radius: 3, height: 5, base: [30, 15, 5], operation: "cut", targets: ["B"] });
+    // A becomes B and B becomes A: the plain box is B now, the one with the hole A.
+    for (const [k, name] of [[0, "C"], [1, "A"], [0, "B"]] as const) must(ops.amend(makers[k]!, { name }, meta(ops, "another name")));
+    const g = compare(ops, { a: "B", b: "A" }).regions;
+    expect(g).toHaveLength(1);
+    expect(g[0]!.side).toBe("only_in_a");
+    expectClose(g[0]!.volume_mm3!, Math.PI * 9 * 5, 1e-3);
+    // 3 mm over the larger piece, and 16 mm beside the smaller one.
+    run("solid.box", { length: 2, width: 2, height: 2, corner: [26, 14, 13], name: "Probe" });
+    expect(g[0]!.faces_a_named).toHaveLength(1);
+    const gap = must(ops.read("inspect.gap", { a: "B", b: "Probe", a_faces: g[0]!.faces_a_named })) as { gap_mm: number };
+    expectClose(gap.gap_mm, 3, 1e-6);
+    // Of the other box, the hole's wall (which comes up to the top, 3 mm under the probe) and its floor.
+    expect(g[0]!.faces_b_named).toHaveLength(2);
   });
 
   it("names the eight faces with the most of a region, and lists them all by index", () => {
