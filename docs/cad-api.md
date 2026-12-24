@@ -314,7 +314,7 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
 + 6 non-catalogue), 203 params schemas (authored, code or registry), 362 of 565 fell
 back to a draft from the params doc (545 params were opaque and carry only a description; every draft
-validates as JSON Schema), 781,588 bytes of serialised tool definitions (767,853 earlier that day with 197 params
+validates as JSON Schema), 781,834 bytes of serialised tool definitions (767,853 earlier that day with 197 params
 schemas, before Compare Bodies, Shell and the basic solids; 739,579 on 2026-12-23 with 189 params
 schemas, before every command implemented by hand was described in full; 738,934 on 2026-12-22, before
 `solid.sweep`'s twist; 725,370 on 2026-12-21 with 182 params

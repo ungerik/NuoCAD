@@ -32006,7 +32006,8 @@
       "rejectedModes": [
         "corner and center together (upstream takes center)",
         "turn (upstream records it, and no call sends it): turn the box with solid.move",
-        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)"
+        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -33181,7 +33182,8 @@
       "rejectedModes": [
         "radius and diameter together (upstream takes radius)",
         "references: a cylinder placed on a face, an edge or a corner that it follows; give base and axis",
-        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)"
+        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -37354,7 +37356,8 @@
       ],
       "rejectedModes": [
         "radius and diameter together (upstream takes radius)",
-        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)"
+        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -38286,7 +38289,8 @@
       "rejectedModes": [
         "minor not less than major (the tube would cross itself)",
         "axis (upstream has none either): turn the ring with solid.move",
-        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)"
+        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
       ],
       "dependencies": [],
       "paramsSchema": {

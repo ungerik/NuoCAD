@@ -1055,10 +1055,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **As upstream has it** (`box_corner`, `crates/ui-egui/src/dialogs.rs`; owner, 2026-12-23): a box lies along the design's
   axes, so one placed on a sloped face is centred on the spot clicked and sinks into the body by half. `solid.move` turns
   it. A face that leans by less than 0.0026° counts as flat, so the box stands on it.
-- **A join that uses up a body of a component placed more than once** takes the body out of every placement without a
-  word, as upstream: a box that joins a plate to the first of two pins removes both. Every command that joins does so
-  (an extrude, a revolve, a pipe and the rest: `applyTool`, `src/ops/replay.ts`). `solid.combine` refuses it, here and
-  upstream. To be refused in all of them (owner, 2026-12-23), in a pull request of its own.
 - **An agent's save can overwrite its file with another client's design** (`file.save` without a path, `src/mcp/files.ts`):
   the file commands do not notice a design that another client of the same runtime opened. The app does
   (`leaveDocument`, `src/ui/store.ts`). It needs a program that embeds NuoCAD and lets the app and `nodeFileHandlers`
