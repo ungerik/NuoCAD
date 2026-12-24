@@ -763,12 +763,13 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   their looks (appearance.*), hidden-in-the-app flags and each face's, edge's and corner's `{step, role}` and label;
   where a body or a sketch of a component stands (`path`, the occurrence ids from the design down, and `place`, what
   that is called where there are several); the display meshes; the sketches the viewport shows (the open one, and the
-  finished ones no feature used up) as world polylines, 3D curves included; apart from them the used-up ones
-  (`usedSketches`), which the view draws only as the agent's mark, as the app does; the construction planes as the Home
-  view sizes them; which design it is (`Snapshot.design`); the key (that, the revision, meshes and looks, the bodies'
-  measures, the sketches' planes, points and curves, what is hidden, the open sketch); and the marks, resolved with
-  `resolveRef` as the app resolves them. A `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store
-  and `useAgentMarks` (`src/ui/agent/view.ts`), a headless runtime's from its snapshot (`src/view/headless.ts`).
+  finished ones no feature used up) as world polylines, 3D curves included (the snapshot has those where the component
+  is built, so the scene moves them to where it is drawn); apart from them the used-up ones (`usedSketches`), which the
+  view draws only as the agent's mark, as the app does; the construction planes as the Home view sizes them; which
+  design it is (`Snapshot.design`); the key (that, the revision, meshes and looks, the bodies' measures, the sketches'
+  planes, points and curves, what is hidden, the open sketch); and the marks, resolved with `resolveRef` as the app
+  resolves them. A `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
+  (`src/ui/agent/view.ts`), a headless runtime's from its snapshot (`src/view/headless.ts`).
 - **Highlights without a tab**: `HeadlessView` keeps the refs `view.highlight` lit (resolved again whenever the scene's
   key changes, so they follow the design, next) and the reply says they show in the live view only. A server that does
   not give that view (`nuocad-mcp --tools` without `show_design`, `headlessViewEndpoint` with `liveView: false`) refuses
@@ -836,14 +837,16 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
 - **A `view.highlight` that waited gives way** (`src/ui/agent/view.ts`): it waits up to 3 s for the app to show the
   caller's last change, and when a newer call came meanwhile, or the app opened another design, it lights nothing and
   answers `Busy`.
-- **What is lit is held by names that last** (`src/view/refs.ts` `heldRefs`). A face, an edge or a corner is held as a
-  pick is, by its body and its full name there: the agent may have given a face by its number, which another face takes
-  when the step is edited, or by a name that two bodies have. A body or a plane lit by its name is held by its step. An
-  agent names a body by its name, which a rename changes and another body may take, so `view.highlight` keeps the step
-  that made the body (`BodyView.maker`, the engine's own identity of a body) and a construction plane's step. The body
-  stays lit through a rename, goes dark when a join takes it in, and is lit again when that is undone. A plane named
-  like a step's id is not taken for that step's. The view's own memory of which bodies the user switched off, and its
-  picks, hold the same step.
+- **What is lit is held by names that last** (`src/view/refs.ts` `heldRefs`). A face, an edge or a corner is held by the
+  role and the step the agent gave, with the maker of each body it was found on, as a step may have given that role on
+  several. So what an older ref names stays lit as long as anything of it is left: lit as the pieces a slot had cut it
+  into, a face went dark when the slot was widened over one of them. Where the agent gave a number, which another face
+  takes when the step is edited, it is held as a pick is, by its body and its full name there. A body or a plane lit by
+  its name is held by its step. An agent names a body by its name, which a rename changes and another body may take, so
+  `view.highlight` keeps the step that made the body (`BodyView.maker`, the engine's own identity of a body) and a
+  construction plane's step. The body stays lit through a rename, goes dark when a join takes it in, and is lit again
+  when that is undone. A plane named like a step's id is not taken for that step's. The view's own memory of which
+  bodies the user switched off, and its picks, hold the same step.
 - **All of that holds within one design** (`Snapshot.design`: another after Open, New Design, or in another runtime). A
   copy of a file has the same step ids, and so has every recording, so ids alone would carry a pick, a highlight or a
   switched-off body over to something the user never meant. In another design they go, and the view frames it anew. What
@@ -881,10 +884,13 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   drawn at another. The model gets such a curve as `{sketch, curve}`, the form of a projection, a sweep's path and a
   revolve's axis. A pick that names nothing any more goes. The model gets a ref as a command takes it (`commandRef`):
   the role, or the number where there is no role, never both. What no command can name (a pipe's seam, which has only a
-  number by its place) comes without a ref and says so. It gets how many entities are picked and a line for each of the
-  first 200 (`src/mcp/app/viewer/context.ts`), as a grid of slots may leave hundreds of pieces; the view keeps them all.
-  When the client does not take the clearing of a pick, the view says that the agent may still have it, and the next
-  click beside the design tries again.
+  number by its place) comes without a ref and says so. So does a face, an edge or a corner whose role its step also
+  gave on another body, where a command takes the first body that has it (`SceneName.shared`): one cut through two
+  bodies names its walls alike on both. Of about 670 random designs (2026-12-24) no ref the view gave led a projection
+  to another entity; the refs as they were before did 8 times in 200 designs. It gets how many entities are picked and a
+  line for each of the first 200 (`src/mcp/app/viewer/context.ts`), as a grid of slots may leave hundreds of pieces; the
+  view keeps them all. When the client does not take the clearing of a pick, the view says that the agent may still have
+  it, and the next click beside the design tries again.
 - **A click picks only what shows there** (`view3d.ts` `pick`): a corner, an edge or a curve counts where no body covers
   its own point, looked up along the sight line, so a sheet of 1 mm covers what lies under it. (The app allows 2 % of
   the design's size, as upstream does.)

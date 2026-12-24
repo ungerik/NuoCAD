@@ -6,7 +6,7 @@ import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import type { Snapshot } from "../runtime/protocol.js";
 
 export interface ViewScene {
-  readonly snapshot: Pick<Snapshot, "state" | "steps" | "sketches" | "bodies" | "planes" | "built" | "design"> | null;
+  readonly snapshot: Pick<Snapshot, "state" | "steps" | "sketches" | "bodies" | "planes" | "built" | "design" | "placements"> | null;
   /** The display meshes by id. */
   readonly meshes: ReadonlyMap<string, DisplayTessellation>;
   /** Bodies the user hid: not drawn, not picked. */

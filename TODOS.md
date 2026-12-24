@@ -582,13 +582,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P2 — Other places that tell faces apart by their centre alone (2026-12-24)
 
 - **What:** a face picked in a view is named by its number since 2026-12-24 (`faceRefs`, `src/runtime/runtime.ts`), as a
-  pipe's bore and its outer wall, or a round groove's island and the ring round it, have one centre. The extent To a point
-  (`src/ops/replay.ts`, the `To` pick's `partTopology(…).faces.find`) still takes the first face with the centre of the one
-  hit, and an edge is named by its midpoint alone (`edgeRefs`, `src/runtime/runtime.ts`).
-- **Why:** an extrude to a point on the island may go to the ring, or a pick on one of two edges with one midpoint may name
-  the other, without a word.
-- **Context:** the drawn faces and the topology's have the same numbers on every body of the 141 designs in `tests/sessions`
-  and `tests/bench/sessions` (2,282 faces); the edges are sorted by name, so theirs differ. Write the session first.
+  pipe's bore and its outer wall, or a round groove's island and the ring round it, have one centre. The extent To a
+  point (`src/ops/replay.ts`, the `To` pick's `partTopology(…).faces.find`) still takes the first face with the centre
+  of the one hit, and an edge is named by its midpoint alone (`edgeRefs`, `src/runtime/runtime.ts`).
+- **Why:** an extrude to a point on the island may go to the ring, or a pick on one of two edges with one midpoint may
+  name the other, without a word.
+- **Context:** the drawn faces and the topology's have the same numbers on every body of the 141 designs in
+  `tests/sessions` and `tests/bench/sessions` (2,282 faces); the edges are sorted by name, so theirs differ. Write the
+  session first.
 - **Effort:** CC S. **Priority:** P2. **Depends on:** nothing.
 
 ## P2 — The scope by category (owner, 2026-12-04): what came into scope
@@ -1057,15 +1058,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   pairing leaves it answering `Unavailable` rather than working headless; after a move `nuocad-mcp` keeps the headless
   server's instructions.
 - **V11 (the live 3D view in the chat, an MCP App) built 2026-12-23**: `show_design`, the page's own tool `design_scene`
-  and the page (`src/mcp/app/viewer/`), `view.highlight` shown there with or without a tab, the user's clicks sent to the
-  model. Run by hand in T3 Code with Claude Code 2.1.354 the same day. Left: the plan's open decisions (editing from the
-  view: parameter sliders and Undo; one viewer with `DesignViewer` of `nuocad/viewer`, once PR #89 and it are in `main`);
-  every change sends every mesh again, and past 9 million characters the largest bodies and sketches are left out (Claude
-  Code 2.1.354 gives a view no answer past 10,485,760; the ten bodies of `components.nuocad` are 0.1 million): send only the
-  meshes the view does not hold, in parts, when large designs feel slow or miss a body; "Changes lost: revision N was not
-  saved" can be wrong after a gap in the view's polls (hidden, or idle), in which a file took that revision, and is missing
-  when a file with as many revisions or more is opened over unsaved work: for both, the server would have to say, with a
-  design it opened, what that replaced and whether it was saved; and the plugin's
+  and the page (`src/mcp/app/viewer/`), `view.highlight` shown there with or without a tab, the user's clicks sent to
+  the model. Run by hand in T3 Code with Claude Code 2.1.354 the same day. Left: the plan's open decisions (editing from
+  the view: parameter sliders and Undo; one viewer with `DesignViewer` of `nuocad/viewer`, once PR #89 and it are in
+  `main`); every change sends every mesh again, and past 9 million characters the largest bodies and sketches are left
+  out (Claude Code 2.1.354 gives a view no answer past 10,485,760; the ten bodies of `components.nuocad` are 0.1
+  million): send only the meshes the view does not hold, in parts, when large designs feel slow or miss a body; "Changes
+  lost: revision N was not saved" can be wrong after a gap in the view's polls (hidden, or idle), in which a file took
+  that revision, and is missing when a file with as many revisions or more is opened over unsaved work: for both, the
+  server would have to say, with a design it opened, what that replaced and whether it was saved; and the plugin's
   skills do not name `show_design` yet, since the plugin starts the last release, which lacks it: add it with the next.
 - **Refs a command refuses (found 2026-12-23 in V11's review)**: `selection.get`, `view.pick` and a screenshot's labels
   give a face's ref with its role and its number both (`{step, index, role}`, `src/runtime/runtime.ts` `faceRefs`), and
@@ -1076,14 +1077,24 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   the ref is the same in each, and a command given no `path` takes the first. The live 3D view gives the `path` beside
   the ref (`Picked.path`). And they give a sketch's curve as `{sketch, id}`, where a projection, a sweep's path and a
   revolve's axis take `{sketch, curve}` (`src/ops/links.ts` `parseLinkRef`), as the live 3D view gives it.
+- **A name that one step gave on two bodies finds the first (found 2026-12-24 in V11's review)**: a cut through two
+  bodies names its walls alike on both, and so does a move of a plate together with the pin that cut its hole. A command
+  takes `{step, role}` for the first body that has it (`src/ops/replay.ts` `partOf`), without a word, and turns a face's
+  number into its role first, so `{step, index}` is no way out. The live 3D view says of the other body's that no
+  command can name it yet (`SceneName.shared`); `selection.get`, `view.pick` and the labels give the ref all the same. A
+  ref that says which body it means would settle it (the maker, as `heldRefs` in `src/view/refs.ts` holds it); look at
+  upstream's entity refs first.
 - **3D curves of a component that was moved are drawn where it was made (found 2026-12-24 in V11's review)**: the
-  snapshot moves a sketch's frame to where its component stands (`src/runtime/runtime.ts` `placedInComponent`), but not its
-  3D curves (`SketchView.wires`), which the app and the live 3D view draw as they come: move a component by 50 mm, draw
-  a 3D line in it, and a pipe along the line stands 50 mm beside it. Look at upstream's `sketch_lines` first. Pictures
-  without the app leave 3D curves out.
-- **A sketch's box has only its points (found 2026-12-23 in V11's review)**: `sceneBounds` (`src/view/scene.ts`) takes a
-  circle by its centre, so the app's Fit and an agent's screenshot of a design that is one large circle frame its centre.
-  The live 3D view adds the curves (`src/view/scenePayload.ts` `drawnBounds`); look at upstream's `view_bounds` first.
+  snapshot moves a sketch's frame to where its component stands (`src/runtime/runtime.ts` `placedInComponent`), but not
+  its 3D curves (`SketchView.wires`), which the app draws as they come: move a component by 50 mm, draw a 3D line in it,
+  and a pipe along the line stands 50 mm beside it. The live 3D view moves them itself (`src/view/scenePayload.ts`): do
+  it in the snapshot, with the app's picks and drags of them, and take that out. Look at upstream's `sketch_lines`
+  first. Pictures without the app leave 3D curves out.
+- **The box of a design is not that of what is drawn (found 2026-12-23 in V11's review)**: `sceneBounds`
+  (`src/view/scene.ts`) takes a circle by its centre, so the app's Fit and an agent's screenshot of a design that is one
+  large circle frame its centre. And it takes a body where it was built (`measures.bbox`), so they frame a component
+  that was moved, and `view.fit` a body of it, at the place it left. The live 3D view measures the meshes and curves it
+  draws (`src/view/scenePayload.ts` `drawnBounds`); look at upstream's `view_bounds` first.
 - **V6 (Electron) built 2026-12-20** as the electron-edition plan's EL6 (PR #83): the bridge's relay in Electron's
   main process (`src/electron/agentServer.ts`: `/mcp`, `/mcp/status` and `/debug` on loopback, the bridge's client
   credential and port file), and the window linked over preload IPC (`src/ui/agent/windowLink.ts`), answering through

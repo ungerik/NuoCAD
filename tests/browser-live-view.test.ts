@@ -789,6 +789,20 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     expect((await picked(v.page))!.items).toMatchObject([{ kind: "face", body: "Slab", index: faceAt(await v.snapshot(), 12) }]);
   });
 
+  // An empty sketch has its origin alone, which the view would frame a few millimetres wide.
+  it("frames the first curves of a design whose sketch it showed while that was empty", async () => {
+    const v = await open({}, { design: designIn(new CadRuntime(kernel, solver)) });
+    await v.drawn();
+    const [sketch, ...rest] = box("Slab", [100, 100], [500, 400], 12);
+    await run(v, sketch!);
+    await v.drawn();
+    await run(v, ...rest);
+    await v.drawn();
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(() => picked(v.page)).not.toBeNull();
+    expect((await picked(v.page))!.items).toMatchObject([{ kind: "face", body: "Slab", index: faceAt(await v.snapshot(), 12) }]);
+  });
+
   it("does not say the agent has a pick the client refused", async () => {
     const v = await open({ view: "top" }, { refuse: true });
     await v.drawn();

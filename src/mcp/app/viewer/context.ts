@@ -17,7 +17,7 @@ function item(p: Picked): Record<string, unknown> {
   const at = p.path ? { path: p.path } : {};
   if (p.kind === "body") return { kind: "body", body: p.body, label: p.label, ...at };
   if (p.kind === "sketch_curve") return { kind: "sketch_curve", label: p.label, ref: { sketch: p.sketch, curve: p.id }, ...at };
-  const ref = commandRef(p.ref);
+  const ref = commandRef(p);
   return { kind: p.kind, body: p.body, index: p.index, label: p.label, ref, ...at, ...(ref ? {} : { note: UNNAMED }) };
 }
 
@@ -33,7 +33,7 @@ export function contextOf(picks: readonly Picked[]): { readonly text: string; re
     const of = listed.filter((p) => p.kind === kind);
     if (!of.length) continue;
     lines.push(`${HEADS[kind]}:`);
-    for (const p of of) lines.push(`- ${p.label}${p.kind === "sketch_curve" ? ` {sketch: ${p.sketch}, curve: ${p.id}}` : p.kind === "body" ? "" : refText(commandRef(p.ref))}${p.path ? ` path: ${JSON.stringify(p.path)}` : ""}`);
+    for (const p of of) lines.push(`- ${p.label}${p.kind === "sketch_curve" ? ` {sketch: ${p.sketch}, curve: ${p.id}}` : p.kind === "body" ? "" : refText(commandRef(p))}${p.path ? ` path: ${JSON.stringify(p.path)}` : ""}`);
   }
   if (picks.length > listed.length) lines.push(`(and ${picks.length - listed.length} more the user picked, not listed)`);
   return { text: lines.join("\n"), selection: { count: picks.length, items: listed.map(item) } };

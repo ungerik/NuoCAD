@@ -10,11 +10,21 @@ import { followFrom, followRef, makersAt, roleGiven, type Built, type EntityKind
 /** A stable reference as the commands take it: `{step, role}` (or `{step, index}`), null where the step names none. */
 export type SceneRef = { readonly step: string; readonly role?: string; readonly index?: number } | null;
 
-/** `r` as a command takes it: by its role, or by its number where it has none. The scene's refs hold both, so that a ref
- *  of either form finds its entity (resolveInScene); a command refuses the two together (sketchplane.ts parseFaceRef). Null
- *  for what no command can name: it has no ref, or a role by its place in a list, as a pipe's seam (cadops.ts
- *  numberedRole). */
-export const commandRef = (r: SceneRef): SceneRef => (r?.role === undefined ? r : POSITIONAL_ROLE.test(r.role) ? null : { step: r.step, role: r.role });
+/** What a face, an edge or a corner is named: its ref and the app's label ("Plate · face 3"). */
+export interface SceneName {
+  readonly ref: SceneRef;
+  readonly label: string;
+  /** The step gave another the same role, on another body it changed too (a hole's wall and the pin that cut it, moved
+   *  together), and a command takes the ref for that one. */
+  readonly shared?: true;
+}
+
+/** The ref of `e` as a command takes it: by its role, or by its number where it has none. The scene's refs hold both, so
+ *  that a ref of either form finds its entity (resolveInScene); a command refuses the two together (sketchplane.ts
+ *  parseFaceRef). Null for what no command can name: it has no ref, or a role by its place in a list, as a pipe's seam
+ *  (cadops.ts numberedRole), or one that a command takes for another's (its number is no way out: a command that is given
+ *  one goes by the role it stands for). */
+export const commandRef = ({ ref: r, shared }: Pick<SceneName, "ref" | "shared">): SceneRef => (r?.role === undefined ? r : shared || POSITIONAL_ROLE.test(r.role) ? null : { step: r.step, role: r.role });
 
 /** Where a body or a sketch stands. */
 export interface ScenePlace {
@@ -43,10 +53,10 @@ export interface SceneBody extends ScenePlace {
   readonly placement?: number;
   /** A mesh body: its faces name nothing a command takes. */
   readonly mesh?: true;
-  /** Per face, edge and corner of the display mesh: its ref and the app's label ("Plate · face 3"). */
-  readonly faces: readonly { readonly ref: SceneRef; readonly label: string }[];
-  readonly edges: readonly { readonly ref: SceneRef; readonly label: string }[];
-  readonly vertices: readonly { readonly ref: SceneRef; readonly label: string; readonly point: Vec3 }[];
+  /** Per face, edge and corner of the display mesh. */
+  readonly faces: readonly SceneName[];
+  readonly edges: readonly SceneName[];
+  readonly vertices: readonly (SceneName & { readonly point: Vec3 })[];
 }
 
 /** A display mesh (kernel DisplayTessellation), its arrays as base64. */
@@ -87,7 +97,8 @@ export interface ScenePayload {
   readonly units: "mm";
   /** Which design it is (Snapshot.design): another after Open or New Design, though its steps may have the same ids. */
   readonly design?: string;
-  /** The box of what is drawn, the sketches' curves too; null for an empty design. */
+  /** The box of what is drawn, the sketches' curves too; null while there is nothing, as in a design whose one sketch is
+   *  empty. */
   readonly bounds: { readonly min: Vec3; readonly max: Vec3 } | null;
   readonly bodies: readonly SceneBody[];
   /** The component each occurrence in the bodies' and sketches' paths is placed in: whether one went into another, or its place went. */
@@ -142,7 +153,7 @@ export interface SceneAnswer {
  *  it was picked at (ScenePlace.path), where its component stands in several: the ref is the same in each. */
 export type Picked =
   | { readonly kind: "body"; readonly body: string; readonly label: string; readonly path?: readonly string[] }
-  | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number; readonly label: string; readonly ref: SceneRef; readonly path?: readonly string[] }
+  | ({ readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number; readonly path?: readonly string[] } & SceneName)
   | { readonly kind: "sketch_curve"; readonly sketch: string; readonly id: string; readonly label: string; readonly path?: readonly string[] };
 
 /** What `p` is, to tell two picks apart. */
@@ -169,7 +180,7 @@ const partsOf = (b: SceneBody, kind: EntityKind): SceneBody["faces"] => (kind ==
 /** The pick of a face, an edge or a corner of the body `b` where it stands. */
 export function pickPart(b: SceneBody, kind: EntityKind, index: number): Picked {
   const e = partsOf(b, kind)[index];
-  return { kind, body: b.name, index, label: e?.label ?? `${pickBody(b).label} · ${kind} ${index + 1}`, ref: e?.ref ?? null, ...standing(b) };
+  return { kind, body: b.name, index, label: e?.label ?? `${pickBody(b).label} · ${kind} ${index + 1}`, ref: e?.ref ?? null, ...(e?.shared ? { shared: true as const } : {}), ...standing(b) };
 }
 
 /** A pick as the view holds it: what was clicked and the design it was clicked in. It is always followed from there, as a

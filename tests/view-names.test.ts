@@ -494,6 +494,27 @@ describe("a face cut into pieces", () => {
     expect(await held()).toEqual([[], []]);
   });
 
+  // Held as the pieces it was in, the highlight would go with them: nothing says which of the two the one left is.
+  it("is lit as long as anything of it is left, when it was lit in pieces by the ref of the whole", async () => {
+    const d = await plate();
+    const top = { step: d.step, role: "top" };
+    await d.run("sketch.create", { plane: { origin: [0, 0, 6], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } });
+    const sketch = await d.run("sketch.rectangle.two_point", { p0: [15, -5], p1: [20, 45] });
+    await d.run("sketch.finish", {});
+    const cut = await d.run("solid.extrude", { distance: 20, operation: "cut" });
+    const then = await d.snap(), { kept, lit } = lightRefs([{ face: top }], sceneOfSnapshot(then));
+    expect(lit).toBe(2);
+    const xs = async () => {
+      const s = await d.snap(), mesh = s.meshes[s.bodies[0]!.meshId]!;
+      return kept.flatMap((r) => resolveRef(r, sceneOfSnapshot(s), then.built)).map((f) => (f.kind === "face" ? mesh.faces[f.index]!.center[0] : NaN)).sort((a, b) => a - b);
+    };
+    expect(await xs()).toEqual([7.5, 30]);
+    await d.mutate({ op: "amend", stepId: sketch, params: { p1: [45, 45] } });
+    expect(await xs()).toEqual([7.5]);
+    await d.mutate({ op: "retract", stepId: cut });
+    expect(await xs()).toEqual([20]);
+  });
+
   it("has its edges found with it", async () => {
     const d = await plate();
     const edge = { step: d.step, role: "side:l1|top" };

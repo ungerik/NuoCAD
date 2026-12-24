@@ -6,6 +6,7 @@
 import type { Vec3 } from "../kernel/types.js";
 import type { BodyView, PickRef } from "../runtime/protocol.js";
 import { PLANE_ROLE } from "../ops/constructplane.js";
+import { POSITIONAL_ROLE } from "../ops/roles.js";
 import { followRef, fullRef, makersAt, refStands, roleGiven, type Built, type EntityKind } from "./names.js";
 import { originSize, type OrbitCamera } from "./orbit.js";
 import { planeQuad, planesInScene } from "./planes.js";
@@ -84,9 +85,12 @@ export const litHere = (m: { readonly design?: string }, s: ViewScene): boolean 
 
 /** `ref`, which names `found` now, as a highlight holds it: a body by the step that made it, and a sketch and a construction
  *  plane by theirs, so it stays on them when they are renamed, and never moves to another that takes the name or is called
- *  as the step was. A face, edge or corner by its full name on the body it is on now, as a pick is followed: what `ref` says
- *  may come to be another's when a step is edited (its number there), or be on another body that the step changed too. */
+ *  as the step was. A face, edge or corner by its role there and the body of the step that has it (heldRole): all of what an
+ *  older reference names, however later steps divide it. By its full name on the body it is on now where `ref` has no role:
+ *  its number there may come to be another's when a step is edited. */
 export function heldRefs(ref: unknown, found: readonly Found[], s: ViewScene): unknown[] {
+  const byRole = heldRole(ref, found, s);
+  if (byRole) return byRole;
   const snap = s.snapshot!;
   const held = found.flatMap((f): unknown[] => {
     if (f.kind === "cplane") return [{ step: f.step, role: PLANE_ROLE }];
@@ -98,6 +102,22 @@ export function heldRefs(ref: unknown, found: readonly Found[], s: ViewScene): u
     return full ? [{ [f.kind]: full }] : [];
   });
   return held.length < found.length ? [ref] : held;
+}
+
+/** `ref`, a face, edge or corner by its role at a step, with its kind and, as the step may have changed several bodies, the
+ *  maker of each on which it names some of `found`. Null for any other reference, for a role by a place in a list, and where
+ *  these do not find what `ref` did. */
+function heldRole(ref: unknown, found: readonly Found[], s: ViewScene): unknown[] | null {
+  const built = s.snapshot!.built, given = isObj(ref) ? (["face", "edge", "vertex"].map((kind) => ref[kind]).find(isObj) ?? ref) : {};
+  const { step, role, maker } = given;
+  if (!built || typeof step !== "string" || typeof role !== "string" || role === PLANE_ROLE || POSITIONAL_ROLE.test(role)) return null;
+  const kinds = [...new Set(found.map((f) => f.kind))];
+  const held = makersAt(step, built).filter((m) => maker === undefined || m === maker).flatMap((m) => kinds.map((kind) => {
+    const by = { [kind]: { step, maker: m, role } };
+    return { by, finds: resolveRef(by, s, built).map((f) => JSON.stringify(f)) };
+  })).filter((h) => h.finds.length);
+  const all = new Set(held.flatMap((h) => h.finds));
+  return found.length === all.size && found.every((f) => all.has(JSON.stringify(f))) ? held.map((h) => h.by) : null;
 }
 
 /** Points that bound `f` in world space (mm). */

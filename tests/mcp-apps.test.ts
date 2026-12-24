@@ -776,6 +776,68 @@ describe("what the user picked, after a change", () => {
     await project(second);
   });
 
+  // The plate's hole has the names of the pin that cut it, so a step that changes both gives each wall's name twice.
+  it("has no ref where a command would take it for the other body's of the same name", async () => {
+    const d = await motor();
+    await d.run("component.activate", { component: "root" });
+    const box = async (name: string, p0: [number, number], p1: [number, number], distance: number) => {
+      await d.run("sketch.create", { plane: "XY" });
+      await d.run("sketch.rectangle.two_point", { p0, p1 });
+      await d.run("sketch.finish", {});
+      await d.run("solid.extrude", { distance, name });
+    };
+    await box("Plate", [100, 0], [140, 30], 12);
+    await box("Pin", [110, 10], [120, 20], 20);
+    await d.run("solid.combine", { target: "Plate", tools: ["Pin"], operation: "cut", keep_tools: true });
+    await d.run("solid.move", { bodies: ["Pin"], translate: [0, 50, 0] });
+    await d.run("solid.move", { bodies: ["Plate", "Pin"], translate: [0, 0, 1] });
+    const s = await d.scene();
+    /** What the agent is told of the wall `side:l1` of the pin or of the hole it cut. */
+    const wall = (name: string) => {
+      const b = s.bodies.find((x) => x.name === name)!;
+      return contextOf([pickPart(b, "face", b.faces.findIndex((f) => f.ref!.role === s.bodies.find((x) => x.name === "Pin")!.faces.find((x) => x.ref!.role!.endsWith("side:l1"))!.ref!.role))]);
+    };
+    expect(wall("Pin").selection.items[0]).toMatchObject({ body: "Pin", ref: null, note: "no command can name it yet" });
+    expect(wall("Pin").text).toContain("(no command can name it yet)");
+    // The hole's is the one that a command finds.
+    const { ref } = wall("Plate").selection.items[0]!;
+    expect(ref).not.toBeNull();
+    await d.run("sketch.create", { plane: "XY" });
+    await d.run("sketch.project", { refs: [{ face: ref }] });
+    expect(new Set((await d.snapshot()).sketches.at(-1)!.points.slice(1).map((p) => Math.round(p.pos[1])))).toEqual(new Set([10]));
+    // What only the pin has keeps its ref.
+    const pin = s.bodies.find((b) => b.name === "Pin")!, top = pin.faces.findIndex((f) => f.ref!.role!.endsWith("top"));
+    expect(contextOf([pickPart(pin, "face", top)]).selection.items[0]!["ref"]).toMatchObject({ role: pin.faces[top]!.ref!.role });
+  });
+
+  it("is a sketch's 3D curve where its component is drawn, as a pipe along it is", async () => {
+    const d = await motor();
+    await d.run("sketch.create", { plane: "XY" });
+    await d.run("sketch.options", { sketch_3d: true });
+    await d.run("sketch.line3d", { points: [[0, 0, 40], [20, 0, 45]] });
+    await d.run("sketch.finish", {});
+    const drawn = async () => (await d.scene()).sketches[0]!;
+    expect((await drawn()).curves[0]!.points).toEqual([[0, 0, 40], [20, 0, 45]]);
+    const copy = await d.run("occurrence.copy", { component: "Motor", translate: [0, 50, 0] });
+    await d.run("component.activate", { component: "Motor", occurrence: copy });
+    const { path, curves } = await drawn();
+    expect(path).toEqual([copy]);
+    expect(curves[0]!.points).toEqual([[0, 50, 40], [20, 50, 45]]);
+    expect((await d.scene()).bounds).toMatchObject({ max: [20, 70, 45] });
+    // A component that stands in one place, but not where it was built.
+    await d.mutate({ op: "undo" });
+    const [occurrence] = (await d.scene()).bodies[0]!.path!;
+    await d.run("occurrence.ground", { occurrence, grounded: false });
+    await d.run("occurrence.move", { occurrence, translate: [0, 30, 0] });
+    const moved = await d.scene(), sketch = moved.sketches[0]!;
+    expect(sketch.curves[0]!.points).toEqual([[0, 30, 40], [20, 30, 45]]);
+    expect(moved.bounds!.min[1]).toBe(30);
+    await d.run("component.activate", { component: "Motor" });
+    await d.run("solid.pipe", { path_sketch: sketch.step, path: [sketch.curves[0]!.id], diameter: 2 });
+    const piped = await d.scene(), y = float32Of(piped.meshes[piped.bodies.at(-1)!.meshId]!.positions).filter((_, i) => i % 3 === 1);
+    expect((Math.min(...y) + Math.max(...y)) / 2).toBeCloseTo(30, 3);
+  });
+
   it("is a sketch's curve only while its sketch is drawn at the place it was clicked at", async () => {
     const d = await motor();
     await d.run("sketch.create", { plane: "XY" });
@@ -951,8 +1013,8 @@ describe("view.highlight without a tab", () => {
     expect(lit.structured).toMatchObject({ lit: 2, missing: [{ step: "nope", role: "x" }] });
     expect(lit.text).toContain("live 3D view");
     const a = (await call(SCENE_TOOL, {})).structured as SceneAnswer;
-    // Held by its body and its full name there, so it stays on the face when the design changes (view/refs.ts heldRefs).
-    expect(a.marks).toEqual({ refs: [{ face: { step: face.step, maker: plate.maker, role: `${plate.maker}:${face.role}` } }, { body: "Pin", maker: snap.bodies.find((b) => b.name === "Pin")!.maker }], note: "these two", found: [{ kind: "face", body: "Plate", index: k }, { kind: "body", body: "Pin" }] });
+    // Held with the body it is on, so it stays on the face when the design changes (view/refs.ts heldRefs).
+    expect(a.marks).toEqual({ refs: [{ face: { step: face.step, maker: plate.maker, role: face.role } }, { body: "Pin", maker: snap.bodies.find((b) => b.name === "Pin")!.maker }], note: "these two", found: [{ kind: "face", body: "Plate", index: k }, { kind: "body", body: "Pin" }] });
     // The marks come with every answer, the unchanged ones too, so a highlight shows at the next poll.
     expect(((await call(SCENE_TOOL, { since: a.key })).structured as SceneAnswer).marks?.found).toHaveLength(2);
     expect(code(await call("view", { id: "view.highlight", params: { refs: ["Nothing"] } }))).toBe("UnresolvedReference");

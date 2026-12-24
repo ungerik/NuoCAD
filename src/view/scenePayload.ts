@@ -3,8 +3,9 @@
 // and the agent's marks resolved as the app's AgentMarks.tsx resolves them. No DOM and no three.js, so the tab and a
 // runtime with no tab answer with the same code.
 
-import { arrayToBase64, placeLabel, type SceneAnswer, type SceneBody, type SceneFound, type SceneMarks, type ScenePayload, type ScenePlace, type ScenePlane, type SceneRef, type SceneSketch } from "../mcp/app/scene.js";
+import { arrayToBase64, placeLabel, type SceneAnswer, type SceneBody, type SceneFound, type SceneMarks, type SceneName, type ScenePayload, type ScenePlace, type ScenePlane, type SceneRef, type SceneSketch } from "../mcp/app/scene.js";
 import { toWorld } from "../geom/frame.js";
+import { applyPoint } from "../geom/placement.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import type { PickRef, Snapshot } from "../runtime/protocol.js";
 import { consumedSketches } from "../ops/views.js";
@@ -87,13 +88,35 @@ function builtWithin(built: Built, max: number): Built {
   return out;
 }
 
-/** The box of what the view draws: sceneBounds, which takes a sketch by its points alone (a circle by its centre), with
- *  every curve of `sketches` in it. */
+/** The box of what the view draws: the shown bodies' meshes and every curve of `sketches`. Not sceneBounds, which takes a
+ *  body where it was built, though its component stands elsewhere, and a sketch by its points alone: a circle by its
+ *  centre, and an empty sketch by its origin. Null while nothing has a size, so the view does not frame a point and keep
+ *  to it when the first curve comes. */
 function drawnBounds(s: ViewScene, sketches: readonly SceneSketch[]): ScenePayload["bounds"] {
-  const b = sceneBounds(s);
-  const min = [...(b?.min ?? [Infinity, Infinity, Infinity])], max = [...(b?.max ?? [-Infinity, -Infinity, -Infinity])];
-  for (const k of sketches) for (const c of k.curves) for (const p of c.points) for (let i = 0; i < 3; i++) (min[i] = Math.min(min[i]!, p[i]!)), (max[i] = Math.max(max[i]!, p[i]!));
-  return min[0]! <= max[0]! ? { min: min as unknown as Vec3, max: max as unknown as Vec3 } : null;
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const add = (p: ArrayLike<number>, at = 0) => {
+    for (let i = 0; i < 3; i++) (min[i] = Math.min(min[i]!, p[at + i]!)), (max[i] = Math.max(max[i]!, p[at + i]!));
+  };
+  for (const { positions } of new Set(s.snapshot!.bodies.flatMap((b) => (s.hiddenBodies.has(b.name) ? [] : (s.meshes.get(b.meshId) ?? []))))) for (let i = 0; i < positions.length; i += 3) add(positions, i);
+  for (const k of sketches) for (const c of k.curves) for (const p of c.points) add(p);
+  return max.some((x, i) => x > min[i]!) ? { min: min as unknown as Vec3, max: max as unknown as Vec3 } : null;
+}
+
+/** By a step and a kind, each role that the step gave to several, with the maker of the body a command takes it for: the
+ *  first that has it (replay.ts partOf); null where that body has it twice, so nothing tells the two apart. */
+function rolesTaken(snap: Pick<Snapshot, "state">): (step: string, kind: "faces" | "edges" | "vertices") => ReadonlyMap<string, string | null> {
+  const steps = new Map((snap.state.steps ?? []).map((x) => [x.stepId, x])), known = new Map<string, ReadonlyMap<string, string | null>>();
+  return (step, kind) => {
+    const key = `${kind} ${step}`, had = known.get(key);
+    if (had) return had;
+    const made = steps.get(step), makers = new Map<string, (string | null)[]>();
+    for (const { maker, topology } of made?.bodies ?? (made?.topology ? [{ maker: null, topology: made.topology }] : [])) {
+      for (const { role } of topology[kind] ?? []) void (makers.get(role)?.push(maker) ?? makers.set(role, [maker]));
+    }
+    const taken = new Map([...makers].flatMap(([role, [first, ...more]]) => (more.length ? [[role, more.includes(first!) ? null : first!] as const] : [])));
+    known.set(key, taken);
+    return taken;
+  };
 }
 
 /** Per sketch, the step that drew each of its curves: an id that an undo freed is given again, to another curve. */
@@ -135,15 +158,19 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
   };
   /** The place a component's sketches are drawn at: the active one, else the first (cadops.ts displayPlacements). */
   const drawnAt = (component: string | undefined): number => Math.max(0, placesOf(component).findIndex((x) => JSON.stringify(x.path) === active));
-  const drawn = (k: (typeof snap.sketches)[number]): SceneSketch => ({
-    step: k.stepId,
-    open: k.stepId === open,
-    ...placeOf(k.component, drawnAt(k.component)),
-    curves: [
-      ...k.curves.map((c) => ({ id: c.id, ...by(k.stepId, c.id), construction: c.construction, points: curvePolyline(k, c).map((p) => toWorld(k.frame, p)) })),
-      ...(k.wires ?? []).map((w) => ({ id: w.id, ...by(k.stepId, w.id), construction: false, points: w.pts.map((p) => [...p] as unknown as Vec3) })),
-    ],
-  });
+  const drawn = (k: (typeof snap.sketches)[number]): SceneSketch => {
+    // A snapshot has the frame of a sketch where its component is drawn, but its 3D curves where the component is built.
+    const world = k.component !== undefined ? snap.placements?.[k.component]?.drawn : undefined;
+    return {
+      step: k.stepId,
+      open: k.stepId === open,
+      ...placeOf(k.component, drawnAt(k.component)),
+      curves: [
+        ...k.curves.map((c) => ({ id: c.id, ...by(k.stepId, c.id), construction: c.construction, points: curvePolyline(k, c).map((p) => toWorld(k.frame, p)) })),
+        ...(k.wires ?? []).map((w) => ({ id: w.id, ...by(k.stepId, w.id), construction: false, points: w.pts.map((p) => (world ? applyPoint(world, p) : ([...p] as unknown as Vec3))) })),
+      ],
+    };
+  };
   const sketches = snap.sketches.filter(isShown).map(drawn), usedSketches = snap.sketches.filter((k) => !isShown(k)).map(drawn);
   // Planes as the Home view of the design sizes them (the viewport sizes them by its zoom; the view keeps one size).
   const home = turned(DEFAULT_CAMERA, "home", 16 / 10, sceneBounds(s));
@@ -155,10 +182,13 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
     quad: planeQuad(p).map((v) => [...v] as unknown as Vec3) as unknown as ScenePlane["quad"],
     hidden: hiddenPlanes.has(p.id),
   }));
-  const built = builtWithin(snap.built ?? {}, max / 4);
+  const built = builtWithin(snap.built ?? {}, max / 4), taken = rolesTaken(snap);
   const drawnBodies = snap.bodies.filter((b) => s.meshes.has(b.meshId)).map((b): SceneBody => {
     const look = b.looks?.body ?? null, at = placeOf(b.component, b.placement ?? 0);
-    const label = (p: { readonly label: string }) => placeLabel(p.label, at);
+    const name = (p: PickRef, kind: "faces" | "edges" | "vertices"): SceneName => {
+      const ref = refOf(p), by = ref?.role !== undefined ? taken(ref.step, kind).get(ref.role) : undefined;
+      return { ref, label: placeLabel(p.label, at), ...(by !== undefined && by !== b.maker ? { shared: true as const } : {}) };
+    };
     return {
       name: b.name,
       step: b.step,
@@ -171,9 +201,9 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
       ...(b.placement !== undefined ? { placement: b.placement } : {}),
       ...at,
       ...(b.mesh ? { mesh: true as const } : {}),
-      faces: b.faces.map((p) => ({ ref: refOf(p), label: label(p) })),
-      edges: b.edges.map((p) => ({ ref: refOf(p), label: label(p) })),
-      vertices: (b.vertices ?? []).map((p) => ({ ref: refOf(p), label: label(p), point: [...p.point] as unknown as Vec3 })),
+      faces: b.faces.map((p) => name(p, "faces")),
+      edges: b.edges.map((p) => name(p, "edges")),
+      vertices: (b.vertices ?? []).map((p) => ({ ...name(p, "vertices"), point: [...p.point] as unknown as Vec3 })),
     };
   });
 
