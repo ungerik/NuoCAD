@@ -17,7 +17,7 @@ jobs:
   nuocad:
     name: NuoCAD E2E
     runs-on: ubuntu-latest
-    # Each Node version installs the pinned runtime once (about 90 MB from registry.npmjs.org and github.com) and runs
+    # Each Node version installs the pinned runtime once (about 180 MB on disk, from registry.npmjs.org and github.com) and runs
     # both skills' worked examples against it.
     timeout-minutes: 20
     steps:

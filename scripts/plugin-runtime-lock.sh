@@ -11,7 +11,8 @@
 #
 # <version> is a released NuoCAD version (default: the VERSION file's). Its release tarball must exist: npm downloads it
 # to compute the integrity. The MCP SDK, replicad, replicad-opencascadejs and planegcs are pinned to the versions this
-# checkout has installed, so the plugin runs what the tests ran. Network. Exit 0 ok · 1 npm failed · 2 usage · 3 env.
+# checkout has installed, so the plugin runs what the tests ran. Run it with Node 20 first on PATH, the oldest the plugin
+# supports: npm picks package versions that run on the Node it runs on. Network. Exit 0 ok · 1 npm failed · 2 usage · 3 env.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)

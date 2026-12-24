@@ -257,7 +257,7 @@ connecting agents to the Electron desktop app, see the [desktop tutorial](docs/d
 To give a coding agent NuoCAD as a plugin, add this repository as a marketplace: in Claude Code
 `claude plugin marketplace add ungerik/NuoCAD` and then `claude plugin install nuocad@nuocad`, in Codex
 `codex plugin marketplace add ungerik/NuoCAD` and then `codex plugin add nuocad@nuocad`. The plugin runs the release its
-lockfile pins (`v0.1.0`); to run a checkout instead, see [plugins/nuocad/README.md](plugins/nuocad/README.md).
+lockfile pins (`v0.10.0`); to run a checkout instead, see [plugins/nuocad/README.md](plugins/nuocad/README.md).
 
 ### Tool Versions
 

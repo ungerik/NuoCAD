@@ -418,7 +418,8 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   NuoCAD tab is linked to the running `nuocad-bridge` (its port in `bridge-current.port` and the client credential in
   `bridge-mcp-token`, beside the bridge's state file), it relays to that tab; otherwise it starts on an empty design of
   its own and moves to a tab that links later, while it did no design work there (no change that may have landed, no
-  `file` call; after that it stays and says so once). The move sends `tools/list_changed`; the names stay the same (the
+  `file` call; after that it stays and says so once). Before it sends the credential, it asks `/v1/health` who listens
+  at that port, as a bridge that crashed leaves the file behind. The move sends `tools/list_changed`; the names stay the same (the
   headless list carries `ui`, `pending`, `cancel` and `running` too). Once in the tab it stays there: when the bridge
   restarts or drops its session, the call that found it gone answers `Unavailable` (side effects unknown) and a new
   bridge session opens once a tab is linked again, never a design of its own. It exits when the client closes its

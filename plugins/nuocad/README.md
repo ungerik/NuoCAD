@@ -2,12 +2,13 @@
 
 Lets a coding agent design parts in NuoCAD, a parametric CAD whose history replays. The agent sketches, constrains,
 extrudes, fillets and drills through NuoCAD's MCP tools, looks at the result in pictures NuoCAD draws, and measures
-it. Requirements such as "B keeps at least 0.5 mm from A" are kept in the design's history. NuoCAD checks them again
+it. It imports STEP files and exports STEP, STL and 3MF. Requirements such as "B keeps at least 0.5 mm from A" are kept in the design's history. NuoCAD checks them again
 whenever an earlier step changes, and an export is refused while one fails unless the agent is told to proceed.
 
 What it contains:
 
-- `nuocad`, an MCP server: NuoCAD's `nuocad-mcp` running locally over stdio, with no browser and no account.
+- `nuocad`, an MCP server: NuoCAD's `nuocad-mcp` running locally over stdio. It needs no browser and no account, and
+  works in the NuoCAD you have open when you let agents in there ("Working in the open app" below).
 - Two skills:
   - `design-part`: how to build and change a part so that later changes keep its intent.
   - `verify-design`: how to measure gaps and overlaps, and record what must stay true.
@@ -30,8 +31,9 @@ Start a new session afterwards. The skills appear as `nuocad:design-part` and `n
 > Use design-part to model a 60 × 40 × 5 mm mounting plate with four 3.4 mm holes 5 mm from each corner, then show
 > it from the top.
 
-It changes nothing on disk: the design lives in the server's memory until the agent is asked to save it, and then
-only as a `.nuocad` file in the folder under "Where files go".
+It changes nothing on disk: the design lives in the server's memory until the agent is asked to save or export it, and
+then only in the folder under "Where files go". With NuoCAD open and Agent access on, the plate is built in the design
+open there instead, where Undo takes it back.
 
 ## Prerequisites
 
@@ -41,28 +43,33 @@ only as a `.nuocad` file in the folder under "Where files go".
 
 ## Authentication
 
-None. The plugin asks for no credentials and stores none.
+None. The plugin asks for no credentials and stores none. To reach a NuoCAD open on this machine it reads the access
+token that `nuocad-bridge` or the desktop app made there ("What it runs and fetches").
 
 ## What it runs and fetches
 
 - **On start:** `node bin/nuocad-mcp.mjs`, the launcher in this folder. It runs `nuocad-mcp` from the runtime that
   `package.json` and `package-lock.json` in this folder pin, every package at an exact version with its sha512.
 - **The first start** installs that runtime, once: `npm ci --ignore-scripts` (no package's install scripts run) into
-  a cache folder outside the plugin, about 90 MB on disk. npm downloads:
+  a cache folder outside the plugin, about 180 MB on disk (35 MB to download). npm downloads:
   - NuoCAD's release tarball for the plugin's version, from GitHub
-    (`https://github.com/ungerik/NuoCAD/releases/download/v0.1.0/nuocad-0.1.0.tgz`);
-  - from registry.npmjs.org: `@modelcontextprotocol/sdk` 1.32.2, replicad and its OpenCASCADE WebAssembly (about
-    23 MB), planegcs, and the packages they depend on: 103 packages, 104 with the release tarball.
+    (`https://github.com/ungerik/NuoCAD/releases/download/v0.10.0/nuocad-0.10.0.tgz`);
+  - from registry.npmjs.org: `@modelcontextprotocol/sdk` 1.32.2, replicad and its OpenCASCADE WebAssembly (two
+    builds of about 23 MB each), planegcs, the libraries of NuoCAD's user interface, which its package names but this
+    server does not load (React, Base UI, Lucide's icons), and the packages all of these depend on: 120 packages, 121
+    with the release tarball.
 
   The cache folder is `NUOCAD_CACHE` when set (a relative path counts from the home folder), else `~/Library/Caches/nuocad` (macOS), `%LOCALAPPDATA%\nuocad\Cache`
   (Windows) or `~/.cache/nuocad` (elsewhere). Each lockfile gets its own `runtime-<version>-<hash>` folder there,
   which every start marks as used; an install removes runtimes of other lockfiles unused for 30 days, and any old one
   can be deleted by hand at any time. A runtime counts as installed only with the mark its install writes last, so a
   runtime a cache cleaner thinned out is moved aside and installed again.
-- **While it runs:** nothing beyond this machine. The design stays on the machine; files are read and written only in
-  the folder below. From the release after `v0.1.0` it also reads the port and access token `nuocad-bridge` keeps in
-  `~/.config/nuocad` and asks that bridge on `127.0.0.1` whether a NuoCAD tab is linked ("Working in the open app"
-  below). `PRIVACY.md` says the same as a privacy notice.
+- **While it runs:** nothing beyond this machine. The design stays on the machine; designs, imports and exports are
+  read and written only in the folder under "Where files go". To find a NuoCAD open on this machine, the server also
+  reads three files in `~/.config/nuocad` (`$XDG_CONFIG_HOME/nuocad` when that is set): the bridge's settings
+  (`bridge.json`, which may name another folder for the other two), and the port and access token that `nuocad-bridge`
+  or the desktop app keep there (`bridge-current.port`, `bridge-mcp-token`). When there are a port and a token, it asks
+  that program on `127.0.0.1` whether a NuoCAD tab or window is linked. `PRIVACY.md` says the same as a privacy notice.
 
 ## When something fails
 
@@ -81,6 +88,8 @@ None. The plugin asks for no credentials and stores none.
   "nothing was changed"; the design is as it was.
 - **An export while a requirement fails:** refused with `Disabled` until the design is
   fixed or the agent is told to proceed (`proceed: true`).
+- **The open NuoCAD goes away** (the tab or window is closed or reloads, or the bridge stops) while the agent works in
+  it: calls answer `Unavailable` until it is linked again. The server does not go on with a design of its own.
 
 ## Running it from a checkout
 
@@ -96,8 +105,9 @@ export NUOCAD_MCP="$PWD/src/lib/nuocad-mcp.ts"   # runs under bun, no build need
 
 ## Where files go
 
-The server works in one folder and nowhere else: it opens and saves `.nuocad` projects and `.jsonl` logs there, and
-reads the image files an agent names for a canvas there. The folder is:
+The server works in one folder and nowhere else. There it opens and saves `.nuocad` projects and `.jsonl` logs, writes
+exports (STL, 3MF, STEP and a sketch's DXF), and reads the STEP, mesh and image files an agent names. A save or an
+export replaces a file of the same name, but an export never replaces the open design's own file. The folder is:
 
 1. `NUOCAD_WORKSPACE`, when it is set;
 2. else the folder the harness was started in (Claude Code gives it directly; Codex starts the server with a cleared
@@ -112,15 +122,24 @@ harness shows in its MCP server log. Under Codex, `PWD` is the folder the shell 
 `cd project && codex`, wrong for `codex -C project` started elsewhere and often wrong in the IDE extension or the
 desktop app. There, set `NUOCAD_WORKSPACE`.
 
-## Not yet
+## Working in the open app
 
-- **Exports to disk.** `file.save_mesh` (STL, 3MF) returns the file's contents in the reply instead of writing a file.
-- **STEP** import and export (`file.insert_step`, `file.export_step`) are in NuoCAD since #66, after `v0.1.0`; the
-  plugin gets them with the next release, or now through `NUOCAD_MCP` from a checkout.
-- **Working in the open app.** Step V10 of `docs/plans/2026-12-18-agent-views.md` (in NuoCAD since #69, after
-  `v0.1.0`) lets the server start on a design of its own and move into the NuoCAD tab you have open once one links
-  to `nuocad-bridge` on this machine, as long as the agent has made no change yet. The plugin gets it with the next
-  release, or now through `NUOCAD_MCP` from a checkout.
+The server starts on an empty design of its own, which nobody sees. When a NuoCAD on this machine lets agents in, it
+works there instead, in the design you have open: you see each step as it lands, and Undo takes it back.
+
+- **Letting it in:** turn on "Let a local agent work in this tab (MCP)" in NuoCAD under Preferences › Compute & MCP (in
+  the desktop app it reads "in this window"). A browser tab also needs `nuocad-bridge` running and paired; the desktop
+  app needs nothing else. Help › MCP Tutorial in the app has the steps. Turned off, the agent keeps to a design of its
+  own.
+- **When it moves:** at the start, or later when a tab links, as long as the agent has changed nothing in its own design
+  and has opened, saved or exported no file yet. After that it stays with its own design and says so once. The reply
+  after a move says that it moved.
+- **Files:** in the open app the agent's commands save no files and open or import none: you do that in the app. An
+  export answers the agent with the file's contents, and linked STEP files can be read again where the browser already
+  lets the page read them.
+- **Mouse and keyboard:** off, unless you also turn on "Let the agent use the mouse and keyboard" on the same page. Then
+  the agent can click and type in the app as you do. That includes Ctrl+S, which saves the design to the file it is open
+  from, in whatever folder that file is.
 
 The plan for the plugin is `docs/plans/2026-12-20-agent-plugin.md`.
 
