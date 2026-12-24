@@ -193,6 +193,29 @@ describe("the basic solids' dialogs", () => {
     expect((sent() as { params: object }).params).toEqual({ diameter: 20, center: [20, 30, 5] });
   });
 
+  // The middle read from the mesh was off by single precision (1e-6 mm), and a lean under 1e-9 was taken off the axis: the
+  // kernel refused the one join, and left the wide one in two pieces.
+  it("joins a cylinder of the same width on the round top selected, also one that leans by less than a mesh shows", async () => {
+    await connected();
+    for (const [name, sizes, params] of [
+      ["Far", { diameter: "80", height: "10" }, { radius: 40, height: 10, base: [1023, 500, 0] }],
+      ["Wide", { diameter: "1000", height: "10" }, { radius: 1000, height: 500, axis: [8e-10, 0, 1] }],
+    ] as const) {
+      await make("solid.cylinder", { ...params, name });
+      const before = body(name).volume_mm3!;
+      useStore.setState({ dialog: null, selection: [{ kind: "face", body: name, index: faceTowards(name, [0, 0, 1]).index }] });
+      await start("solid.cylinder");
+      patch({ operation: "join", targets: [name], sizes });
+      const { base, axis } = (sent() as { params: { base: Vec3; axis?: Vec3 } }).params;
+      if (name === "Far") expect(base).toEqual([1023, 500, 10]);
+      else expect(axis![0]).toBeCloseTo(8e-10, 15);
+      expect((await apply()).warnings).toEqual([]);
+      const r = Number(sizes.diameter) / 2;
+      expect(body(name).volume_mm3! / (before + Math.PI * r * r * 10)).toBeCloseTo(1, 8);
+      expect(body(name).faces).toBe(name === "Far" ? 3 : 5);
+    }
+  });
+
   it("places on a ring's face at a point of the face, and leaves a curved one's normal out", async () => {
     await connected();
     await make("solid.cylinder", { diameter: 40, height: 5, name: "Ring" });

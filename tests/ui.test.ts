@@ -961,6 +961,7 @@ describe("another client of the runtime", () => {
     const { useChoiceMenu } = await import("../src/ui/shell/ChoiceMenu.js");
     const { useVectorize } = await import("../src/ui/vectorize.js");
     const { askInPage, useAsk } = await import("../src/ui/ask.js");
+    const { recorder } = await import("../src/ui/track.js");
     let choose: (f: { name: string; bytes: Uint8Array }) => void = () => undefined;
     setFileIO({ pick: () => new Promise((done) => (choose = done)), save: async () => null, confirm: () => true });
     try {
@@ -981,15 +982,22 @@ describe("another client of the runtime", () => {
       const revision = rt.ops.getState().revision;
       expect([useDimEdit.getState().id, useChoiceMenu.getState(), useVectorize.getState().open, useAsk.getState().question, await answer]).toEqual([null, null, false, null, null]);
       await applyDimensionEdit();
+      recorder.start();
       choose({ name: "part.step", bytes: new TextEncoder().encode("ISO-10303-21;") });
       await inserting;
-      expect(useStore.getState().status).toMatchObject({ error: true, text: "part.step was not brought in: another design was opened meanwhile" });
+      expect(useStore.getState().status).toMatchObject({ error: true, text: "The file was not brought in: another design was opened meanwhile" });
       // What was asked for before the wait names its design.
       const late = await useStore.getState().mutate({ op: "undo" }, "undo", design);
       expect(late).toMatchObject({ ok: false, error: { code: "Conflict" } });
       expect(await useStore.getState().addAsset(new Uint8Array([1]), design)).toMatchObject({ ok: false, error: { code: "Conflict" } });
       expect(rt.ops.getState().revision).toBe(revision);
+      // The other design is saved with its session: what the first one's files are called is no part of it.
+      useStore.getState().say("Insert STEP: part.step: another design was opened meanwhile", true);
+      useStore.getState().select({ kind: "sketch", step: "x" });
+      expect(recorder.text("x")!.text).toContain(`"step":"x"`);
+      expect(recorder.text("x")!.text).not.toMatch(/part\.step|refused/);
     } finally {
+      recorder.dispose();
       setFileIO(null);
     }
   });

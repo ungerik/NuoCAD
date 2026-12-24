@@ -106,7 +106,7 @@ export async function pickFile(accept: FileAccept): Promise<PickedFile | null> {
   const design = openNow();
   const picked = await fileIO().pick(accept);
   if (!picked || design === openNow()) return picked;
-  useStore.getState().say(`${picked.name} was not brought in: another design was opened meanwhile`, true);
+  useStore.getState().say("The file was not brought in: another design was opened meanwhile", true);
   return null;
 }
 

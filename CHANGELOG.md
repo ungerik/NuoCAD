@@ -43,9 +43,9 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   without a word. It is now the same as a new ring.
 - **Fixed, Save could overwrite a design's file with another design:** when an agent that shares the app's design opened
   another one, the app kept the file of the design it had shown, and the next Save wrote the agent's design over it, this
-  sitting's session included. The app now lets go of the file, and Save asks where the design goes. What was
-  under way (a drag, a sketch tool, a menu, a value being typed, a file being picked or read for an insert) ends with its
-  design too, instead of changing the other one.
+  sitting's session included. The app now lets go of the file, and Save asks where the design goes. What was under way
+  (a drag, a sketch tool, a menu, a value being typed, a file being picked or read for an insert) ends with its design
+  too, instead of changing the other one.
 - **Fixed, a parameter defined in a direction or a count** (`slope = 1` in a cylinder's axis) became a length in mm, which
   the field then refused.
 - **Fixed, an edit in the dialog of a step moved to another component** was refused when the step names its operation,

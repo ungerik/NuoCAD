@@ -70,17 +70,14 @@ export function newPrimitiveDialog(command: PrimitiveCommand, over: Partial<Omit
   return { kind: "primitive", command, sizes: Object.fromEntries(PRIMITIVE_FIELDS[command].fields.map(([k, , first]) => [k, first])), at: ZERO, centred: false, axis: "Z", ...over };
 }
 
-/** A unit vector within 1e-9 of an axis as that axis, any other as it is: a face turned by less than a display mesh can
- *  tell is still not square to the axis. */
-const alongAxis = (v: Vec3): Vec3 => {
-  const k = v.findIndex((_, i) => v.every((x, j) => i === j || Math.abs(x) < 1e-9));
-  return k < 0 ? v : ([0, 1, 2].map((i) => (i === k ? Math.sign(v[k]!) : 0)) as unknown as Vec3);
-};
+/** A direction without what rounding leaves: less than 1e-13 is 0, which over the widest body allowed is less than the
+ *  kernel tells apart. Any lean above that stays: a wide solid would stand off the face by it. */
+const clean = (v: Vec3): Vec3 => v.map((x) => (Math.abs(x) < 1e-13 ? 0 : x)) as unknown as Vec3;
 
 /** A direction as the dialog holds it: X, Y or Z along one of these, else itself. */
 function axisOf(v: Vec3): Axis {
-  const n = alongAxis(v), k = n.every((x) => x === 0 || x === 1) ? n.indexOf(1) : -1;
-  return k < 0 ? (n.map((x) => +x.toFixed(12) + 0) as unknown as Vec3) : (["X", "Y", "Z"] as const)[k]!;
+  const n = clean(v), k = n.findIndex((x, i) => x > 0 && n.every((y, j) => i === j || y === 0));
+  return k < 0 ? n : (["X", "Y", "Z"] as const)[k]!;
 }
 
 /** Whether the call changes the body picked, so the place is read where that body stands first, not where it was clicked. */
@@ -166,7 +163,7 @@ export const onMesh = (p: Vec3): Vec3 => p.map((x) => +x.toFixed(6)) as unknown 
 export function facePlane(view: BodyView, mesh: DisplayTessellation, face: number): FacePlane | null {
   const { flat, curved } = view.faces[face] ?? {};
   if (curved) return null;
-  if (flat) return { origin: flat.origin, normal: alongAxis(flat.normal) };
+  if (flat) return { origin: flat.origin, normal: clean(flat.normal) };
   const normal = flatNormal(mesh, face);
   return normal && { origin: mesh.faces[face]!.center, normal };
 }
@@ -188,25 +185,20 @@ export function flatNormal(mesh: DisplayTessellation, face: number): Vec3 | null
   return k < 0 ? out : ([0, 1, 2].map((i) => (i === k ? Math.sign(out[k]!) : 0)) as unknown as Vec3);
 }
 
-/** The middle of a flat face when it lies on the face, else the middle of its first triangle (a ring's middle is a hole):
- *  where a face selected before the dialog opened places the solid. */
+/** The middle of a flat face, as the kernel has it, when it lies on the face, else the middle of its first triangle (a
+ *  ring's middle is a hole): where a face selected before the dialog opened places the solid. */
 export function faceMiddle(mesh: DisplayTessellation, face: number): Vec3 | null {
   const range = mesh.faces[face], n = flatNormal(mesh, face);
   if (!range || !n) return null;
+  const middle = range.center;
   const triangles: [Vec3, Vec3, Vec3][] = [];
   for (let k = range.start; k + 2 < range.start + range.count; k += 3) triangles.push([0, 1, 2].map((j) => [0, 1, 2].map((i) => mesh.positions[3 * mesh.indices[k + j]! + i]!)) as unknown as [Vec3, Vec3, Vec3]);
-  let area = 0;
-  const sum = [0, 0, 0];
-  for (const [a, b, c] of triangles) {
-    const s = len3(cross(sub(b, a), sub(c, a)));
-    area += s;
-    for (const i of [0, 1, 2] as const) sum[i]! += (s * (a[i] + b[i] + c[i])) / 3;
-  }
-  if (!(area > 0)) return null;
-  const middle = sum.map((x) => x / area) as unknown as Vec3;
-  const holds = ([a, b, c]: readonly [Vec3, Vec3, Vec3]) => [[a, b], [b, c], [c, a]].map(([p, q]) => dot(cross(sub(q!, p!), sub(middle, p!)), n)).every((x, _, all) => x * Math.sign(all.find((y) => Math.abs(y) > 1e-9) ?? 1) >= -1e-9);
-  const first = triangles[0]!;
-  return onMesh(triangles.some(holds) ? middle : ([0, 1, 2].map((i) => (first[0][i]! + first[1][i]! + first[2][i]!) / 3) as unknown as Vec3));
+  const holds = ([a, b, c]: readonly [Vec3, Vec3, Vec3]) => {
+    const sides = [[a, b], [b, c], [c, a]].map(([p, q]) => dot(cross(sub(q!, p!), sub(middle, p!)), n)), turn = Math.sign(dot(cross(sub(b, a), sub(c, a)), n));
+    return turn !== 0 && sides.every((x) => x * turn >= -1e-9);
+  };
+  const [a, b, c] = triangles[0]!;
+  return triangles.some(holds) ? middle : onMesh([0, 1, 2].map((i) => (a[i]! + b[i]! + c[i]!) / 3) as unknown as Vec3);
 }
 
 /** The dialog's change for a face or a corner of `view` picked at the world point `at`: the solid is placed there, a box

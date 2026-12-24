@@ -209,7 +209,10 @@ export interface LinkOutcome {
   readonly warnings: readonly string[];
 }
 
-const settle = (o: LinkOutcome): LinkOutcome => {
+/** Shows `o`. When another design took the place of the one asked for (`design`, AppState.designs) meanwhile, only that is
+ *  said: its parts and files are not this one's, nor for its session track. */
+const settle = (o: LinkOutcome, design = useStore.getState().designs): LinkOutcome => {
+  if (design !== useStore.getState().designs) o = { text: "Update Links: another design was opened meanwhile", error: true, report: [], failed: [], unchanged: [], warnings: [] };
   useLinks.setState({ outcome: o });
   useStore.getState().say(o.text, o.error);
   void refreshLinks(true);
@@ -259,15 +262,15 @@ function updateText(updated: number, unchanged: number, failed: readonly { reado
 /** Update in the Update Links dialog: the ticked links' files read again, asking for permission where the browser wants
  *  it (which needs the click), and brought in (bringIn). */
 export async function updateLinks(links: readonly LinkEntry[]): Promise<LinkOutcome> {
-  const host = storeHost(useStore.getState().designs);
+  const design = useStore.getState().designs, host = storeHost(design);
   // Permission first, one file after another, while the click still counts (reading a large file could outlast it);
   // then the reads.
   for (const l of links) await grantLink(l);
   const reads: { l: LinkEntry; r: Read }[] = [];
   for (const l of links) reads.push({ l, r: await readLink(l, true) });
   const b = await bringIn(reads, host, (l, r) => `${fileName(l.file)}: ${r.reason}`);
-  if (b.refused) return settle({ text: `Update Links: ${b.refused.what.replace(/^component\.apply_link_update: /u, "")}`, error: true, report: [], failed: b.failed, unchanged: b.unchanged, warnings: [] });
-  return settle({ text: updateText(b.updated.length, b.unchanged.length, b.failed), error: b.failed.length > 0, report: b.report, failed: b.failed, unchanged: b.unchanged, warnings: b.warnings });
+  if (b.refused) return settle({ text: `Update Links: ${b.refused.what.replace(/^component\.apply_link_update: /u, "")}`, error: true, report: [], failed: b.failed, unchanged: b.unchanged, warnings: [] }, design);
+  return settle({ text: updateText(b.updated.length, b.unchanged.length, b.failed), error: b.failed.length > 0, report: b.report, failed: b.failed, unchanged: b.unchanged, warnings: b.warnings }, design);
 }
 
 /** Relink…: the file picked (its new place) becomes the link's, its handle kept under a new id; when its bytes differ
@@ -282,19 +285,19 @@ export async function relinkLink(l: LinkEntry): Promise<LinkOutcome | null> {
     return settle({ text: `Relink ${l.name}: ${errorText(e)}`, error: true, ...none });
   }
   if (!picked) return null;
-  const host = storeHost(useStore.getState().designs);
+  const design = useStore.getState().designs, host = storeHost(design);
   const link = await linkRecordFor(picked);
   const same = (await hashOf(picked.bytes)) === stepAssetHash(l.path);
   const asset = same ? l.path : await host.add(picked.bytes);
   if (typeof asset !== "string") {
     await forgetHandle(link.handle);
-    return settle({ text: `Relink ${l.name}: ${picked.name}: ${asset.error}`, error: true, ...none });
+    return settle({ text: `Relink ${l.name}: ${picked.name}: ${asset.error}`, error: true, ...none }, design);
   }
   const r = await host.apply([{ step: l.step, path: asset, link }], `Relink ${l.name} to ${picked.name}`);
   if (!r.ok) {
     if (!same) await host.drop(asset);
     await forgetHandle(link.handle);
-    return settle({ text: `Relink ${l.name}: ${r.error.what.replace(/^component\.apply_link_update: /u, "")}`, error: true, ...none });
+    return settle({ text: `Relink ${l.name}: ${r.error.what.replace(/^component\.apply_link_update: /u, "")}`, error: true, ...none }, design);
   }
   const failed = r.failed;
   // Not taken: its new record is not written either, so the handle kept for it goes (and the copy, unless the log names it).
@@ -303,7 +306,7 @@ export async function relinkLink(l: LinkEntry): Promise<LinkOutcome | null> {
     await forgetHandle(link.handle);
   }
   const text = failed.length ? `Relink ${l.name}: ${failed.map((f) => `${f.name} ${f.error}`).join("; ")}` : `Relinked ${l.name} to ${picked.name}${same ? " (the same file as its copy)" : ""}`;
-  return settle({ text, error: failed.length > 0, report: same ? [] : r.report, failed, unchanged: same ? [{ component: l.component, name: l.name }] : [], warnings: r.warnings });
+  return settle({ text, error: failed.length > 0, report: same ? [] : r.report, failed, unchanged: same ? [{ component: l.component, name: l.name }] : [], warnings: r.warnings }, design);
 }
 
 /** Break Link: the component keeps its bodies, faces and every reference, no longer read again (component.break_link). */
