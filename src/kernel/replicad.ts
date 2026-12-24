@@ -8178,6 +8178,31 @@ function isDrilledTip(src: ShellSource, k: number): boolean {
   return p !== undefined && others.reduce((sum, q) => sum + dot(sub(q.at, p.at), p.normal), 0) > 0;
 }
 
+/** A cone and a flat face beside it, along its axis, whose walls of `t` into the body would pinch the cavity off: at an end
+ *  the cone's far side is nearer to its axis than the flat face's, as at the waist of a part turned by less than a full
+ *  turn. OCCT's offset does not come back from many of these (14 minutes and more), and nothing can stop it. */
+function pinchedCone(src: ShellSource, t: number): readonly [cone: number, flat: number] | null {
+  for (const k of src.walls) {
+    const face = cast(src.faces[k]! as never) as unknown as ReplicadFace;
+    if (face.geomType !== "CONE") continue;
+    // Its axis, from the normals round it at one height, which meet on it: this OCCT build has no gp_Cone.
+    const at = [0.1, 0.5, 0.9].map((u) => tuple(face.pointOnSurface(u, 0.5))) as [Vec3, Vec3, Vec3], [n0, n1, n2] = at.map((p) => faceNormalNear(src.faces[k]!, p)) as [Vec3, Vec3, Vec3];
+    const turn = sub(n1, n0), axis = { origin: add(at[0], n0, -dot(sub(at[1], at[0]), turn) / dot(turn, turn)), direction: unit(cross(turn, sub(n2, n0))) };
+    const beside = src.edges.flatMap(({ edge, faces: [a, b] }) => (a === b || (a !== k && b !== k) ? [] : [{ m: a === k ? b : a, p: edgeMid(edge) }]));
+    const along = ({ m, p }: (typeof beside)[number]) => surfaceKind(src.faces[m]!) === "plane" && Math.abs(dot(faceNormalNear(src.faces[m]!, p), axis.direction)) < 1e-6;
+    // How far from the axis the far side ends, where it meets its neighbour's.
+    const ends = beside.filter((x) => !along(x)).map(({ m, p }) => {
+      const own = faceNormalNear(src.faces[k]!, p), next = faceNormalNear(src.faces[m]!, p), s = -t / (1 + dot(own, next));
+      const v = sub(add(add(p, own, s), next, s), axis.origin);
+      return Math.hypot(...add(v, axis.direction, -dot(v, axis.direction)));
+    });
+    const least = Math.min(...ends);
+    const flat = beside.filter(along).find(({ m, p }) => t + dot(sub(axis.origin, p), faceNormalNear(src.faces[m]!, p)) > least);
+    if (flat) return [k, flat.m];
+  }
+  return null;
+}
+
 /** Walls of `t` on one side of a solid, by the first way that makes them right; a KernelFailure that says why none does. */
 function solidWalls(src: ShellSource, t: number, side: 1 | -1, roleOf: (face: number) => string, whole: number, temps: Occ[], summary: string): ShellPart {
   const operation = "shell";
@@ -8190,6 +8215,8 @@ function solidWalls(src: ShellSource, t: number, side: 1 | -1, roleOf: (face: nu
   const pointed = src.walls.find((k) => isDrilledTip(src, k));
   if (pointed !== undefined) throw new KernelFailure(operation, `the kernel cannot build the wall round the point of the cone ${text(pointed)}; shell the body before it (a drilled hole's flat bottom, tip_angle 180, can stay)`, summary);
   if (side === -1 && !roomBehind(src, src.walls, t)) throw new KernelFailure(operation, `walls of ${size}${half} leave nothing to hollow out: they fill the body, which is nowhere thick enough for two of them and a cavity between; make them thinner`, summary);
+  const pinched = side === -1 ? pinchedCone(src, t) : null;
+  if (pinched) throw new KernelFailure(operation, `the kernel cannot build walls of ${size}${half} on the cone ${text(pinched[0])} beside the flat face ${text(pinched[1])}: where the cone is narrow they close the hollow off; make them thinner, or shell the body as a full turn and cut it after`, summary);
   const gap = (k: number) => Math.abs(roundRadius(src.faces[k]!, side) - t), least = Math.min(...src.walls.map(gap));
   const holes = side === -1 ? crowdedHoles(src, t) : [], crowded = holes.length >= SHELL_CROWD;
   const built = (pasts: readonly number[]): ShellPart | null => {

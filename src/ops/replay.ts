@@ -4946,6 +4946,8 @@ export class Replayer {
         const now = this.reads.faceSurfaces(body.body);
         k = k.filter((i) => { const x = now[i]; return x?.kind === "plane" && dot(x.normal, surface.normal) > 1 - 1e-9; });
       }
+      // A face that is gone, found again as the only one level with it, may be another, as the second of two bosses.
+      if (f.on !== body.body && !this.reads.facesAt(f.on, f.at, 1e-5).includes(f.index)) return failed(`${f.what} is no longer on ${body.name}, which has another face level with it: name the face to open`);
       // What is left of the face: those of its name that lie on it, or it on them where it grew. Cut apart since, it is no
       // longer one to open, and its middle does not say which piece is meant. What a later step put just there instead, as
       // a post level with the face round it, is another face.

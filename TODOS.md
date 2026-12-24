@@ -942,6 +942,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - walls thinner than 0.001 mm;
   - walls into the body round three or more round blind holes that run into each other or into a side's (through holes,
     pockets with corners and one or two such holes are tried, and the first two mostly work);
+  - walls into a part turned by less than a full turn, where a cone of it is so narrow that the walls on the two flat ends
+    close the hollow off (`pinchedCone`): OCCT's offset did not return from it in 14 minutes, and nothing can stop it. Of
+    170 random turned parts, 10 were such and 4 more that would build in 2 to 3 s are refused with them;
+  - a solid turned by exactly 180° about its own edge, closed: refused as "walls that run into each other", which is not
+    the cause (probably the two flat halves that lie in one plane). To see it: a half cylinder of radius 20 and height 30,
+    shelled closed at 0.2, 1 or 2 mm. At 179° it works;
+  - a sweep with a twist: refused with the wrong reason, a modeled thread or coil to cut after the shell (`hasScrewWall`
+    takes the twisted walls for a screw's). To see it: a 20 mm square swept 40 mm with a twist of 90°, shelled at 1 mm;
   - a body with a closed cavity inside, such as a closed shell's result (one with an opening works);
   - a wall exactly as thick as a round's radius, and two walls that would only just touch;
   - an opened face that runs smoothly into rounds on several sides, with walls outside or on both sides;
@@ -966,10 +974,28 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
   existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.
   Countersunk holes take OCCT's offset longer the more there are: four of them 15 s, one half a second.
+  Some refusals take long, and block every document meanwhile: turned parts of less than a full turn 7 to 32 s (as the
+  profile (0, 0) (10.5, 0) (10.7, 19.7) (10.7, 38.9) (0, 38.9) turned by 270°, closed, 2 mm), and an L-bracket with an 11.4°
+  draft and rounds, opened at a round with 4 mm walls outside, 171 s.
+- **Two hollows of one face may swap their names when the body is turned.** Where a wall's inner side is in two parts, they
+  are numbered by where they lie (`shellPieceOrder`), as split faces are everywhere in NuoCAD, so what stands on one can
+  move to the other without a conflict. To see it: a 60 × 30 × 20 mm box with a 10 mm slot off its middle that leaves a 3 mm
+  floor, turned by 10°, shelled closed at 2 mm, and a `surface.offset` on one of the two inner floors; amend the turn to 190°:
+  the offset goes from 416 to 676 mm². The rims of an opened face are numbered by the face's own edges and stay.
 - **In a construction replay the walls appear at once;** they do not grow as an extrude does.
 - **Why:** BenchCAD's 330 shelled parts are plain boxes and need none of this. The refusals matter for organic parts.
 - **Where to start:** `solidWalls` and `shellWays` in `src/kernel/replicad.ts`: a new way to build a wall joins
   `shellWays`, and `checkedShell` judges it like the others.
+- **Depends on:** nothing.
+
+## P2 — A linked STEP file with a cone on it cannot be updated
+
+- **What:** `faceDescriptors` (`src/kernel/replicad.ts`, `descriptorOf`) reads a cone's axis with `adaptor.Cone()`, but this
+  OCCT build has no `gp_Cone`: it throws "Cannot call GeomAdaptor_TransformedSurface.Cone due to unbound types". The matcher
+  that carries references over to a file's new revision (`src/ops/linkUpdate.ts`) calls it for every face.
+- **To see it:** `kernel.faceDescriptors` of any body with a cone, as a revolved (0, 0) (12, 0) (18, 15) (0, 15).
+- **Context:** Found while fixing the shell (2026-12-24); it is older than that and has nothing to do with it.
+- **Where to start:** the axis from three normals round the cone at one height, as `pinchedCone` in the same file reads it.
 - **Depends on:** nothing.
 
 ## P3 — Compare Bodies: what the port left out (2026-12-22)

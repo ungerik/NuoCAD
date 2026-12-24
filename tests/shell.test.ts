@@ -481,6 +481,22 @@ describe("solid.shell refusals", () => {
     for (const direction of ["inside", "outside"] as const) no(shell(ops, { thickness: 1, direction }), /a body with a closed cavity inside/);
   });
 
+  it("refuses a waisted part turned by less than a full turn, where OCCT would not come back", () => {
+    const ops = newOps();
+    must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a profile")));
+    must(ops.sketch.line({ points: [[0, 0], [12, 0], [18, 15], [8, 30], [12, 40], [0, 40], [0, 0]] }, meta(ops, "waisted")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const turned = must(ops.solid.revolve({ axis: "y", name: "Box" }, meta(ops, "a full turn"))).feature!;
+    const s = must(shell(ops, { body: "Box", thickness: 4 })).feature!;
+    expectClose(volume(ops), 13656.47, 1e-4);
+    must(ops.amend(turned, { angle: 270 }, meta(ops, "three quarters")));
+    expect(stepOf(ops, s)).toMatchObject({ status: "failed" });
+    expect(stepOf(ops, s).error).toMatch(/on the cone side:l\d beside the flat face \w+: where the cone is narrow they close the hollow off/);
+    // Thin enough for the waist, the walls are built.
+    must(ops.amend(s, { thickness: 2 }, meta(ops, "thinner")));
+    expect(stepOf(ops, s).status).toBe("ok");
+  });
+
   it("refuses a surface body and a modeled thread", () => {
     const ops = newOps();
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
@@ -717,6 +733,23 @@ describe("a shell's rims as references", () => {
     must(shell(ops, { faces: [{ step: bosses, role: one! }], thickness: 2 }));
     // Not the round one left at x = 20: open at the square one's end, 16 x 16 inside.
     expectClose(volume(ops), 80 * 40 * 10 + Math.PI * 144 * 10 + 4000 - (76 * 36 * 6 + Math.PI * 100 * 10 + 16 * 16 * 12));
+  });
+
+  it("does not open the second of two bosses when the first is gone", () => {
+    const ops = newOps();
+    box(ops, { p0: [-40, -20], p1: [40, 20], distance: 10 });
+    const on = (z: number, draw: () => void, params: object) => {
+      const sketch = must(ops.sketch.create({ plane: { origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "on the plate"))).feature!;
+      draw();
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      return { sketch, made: must(ops.solid.extrude({ distance: 10, targets: ["Box"], ...params } as never, meta(ops, "it"))).feature! };
+    };
+    const { made } = on(10, () => { must(circle(ops, [-20, 0], 8)()); must(circle(ops, [20, 0], 8)()); }, { operation: "join" });
+    const away = on(40, () => must(circle(ops, [-20, 0], 12)()), { operation: "cut" });
+    const s = must(shell(ops, { faces: [{ step: made, role: roles(ops, made).find((r) => r.endsWith(`${made}:top`))! }], thickness: 2 })).feature!;
+    must(ops.amend(away.sketch, { plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "the cut comes down on it")));
+    expect(stepOf(ops, s)).toMatchObject({ status: "failed" });
+    expect(stepOf(ops, s).error).toMatch(/is no longer on Box, which has another face level with it/);
   });
 
   it("asks for the face of what stands on walls that then grow outward, instead of turning it over", () => {
