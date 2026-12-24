@@ -4,6 +4,15 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## BenchCAD's twisted drills as test parts (2026-12-24)
+
+Tests only: nothing in the app changes, and this is no port iteration, so it names no solidcraft commit.
+
+- **Sweeping with a twist is checked against real parts:** two drills from BenchCAD are built, edited (a thicker rod; the
+  twist set from the drill's depth) and held to BenchCAD's STEP files. They are optional cases, run with
+  `scripts/test.sh --bench`; on a busy machine they need `--limit 300`.
+- **File size:** a twisted drill's two STEP files may take up to 500 kB together, as a part with a screw thread may.
+
 ## A live 3D view of the design in the chat (2026-12-23)
 
 An agent can show the design as a 3D view inside the conversation, in clients that show MCP Apps (Claude, VS Code, T3 Code
