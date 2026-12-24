@@ -723,12 +723,17 @@ export const useStore = create<AppState>()((set, get) => {
     set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), sketchReport: null });
   };
 
+  /** Whether `document` (Snapshot.document) is another design than the one shown; not where either is untold. */
+  const isAnother = (document: number | undefined): boolean => {
+    const shown = get().snapshot?.document;
+    return shown !== undefined && document !== undefined && document !== shown;
+  };
+
   /** Keeps tab, tool and selection consistent with the committed state after every snapshot (ui-egui lib.rs:754-759).
    *  `also` adds to the same store update (a replay's new position lands together with the prefix it shows). */
   const adopt = (snap: Snapshot, also?: (s: AppState) => Partial<AppState>): void => {
     // Another client opened another design: a dialog would go on with a design that is gone, on bodies of the same names.
-    const shown = get().snapshot?.document;
-    if (shown !== undefined && snap.document !== undefined && snap.document !== shown) leaveDocument();
+    if (isAnother(snap.document)) leaveDocument();
     const sketching = snap.state.activeSketch !== null;
     const bodies = new Set(snap.bodies.map((b) => b.name));
     // A retracted step (deleted, or gone with its sketch) is no longer selectable: Enter would edit it.
@@ -1138,7 +1143,7 @@ export const useStore = create<AppState>()((set, get) => {
           return { ok: false, error };
         }
         // adopt leaves the design before, where the snapshots tell one design from the next.
-        if (get().snapshot?.document === undefined || snap.document === undefined || snap.document === get().snapshot?.document) leaveDocument();
+        if (!isAnother(snap.document)) leaveDocument();
         set({ meshes: new Map() });
         adopt(snap);
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
@@ -1197,8 +1202,7 @@ export const useStore = create<AppState>()((set, get) => {
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
       return enqueue(async () => {
         const r = await c.request({ kind: "log" });
-        const shown = get().snapshot?.document;
-        if (r.kind === "log" && shown !== undefined && r.document !== undefined && r.document !== shown) {
+        if (r.kind === "log" && isAnother(r.document)) {
           // Another client opened another design, and its snapshot is still on the way: the log is not of the design shown.
           const fresh = await c.request({ kind: "snapshot" });
           if (fresh.kind === "snapshot") adopt(fresh.snapshot);

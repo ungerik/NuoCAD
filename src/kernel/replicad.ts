@@ -609,13 +609,16 @@ interface OcWall {
   BRepAdaptor_Surface: new (face: unknown, restriction: boolean) => { FirstUParameter(): number; LastUParameter(): number; FirstVParameter(): number; LastVParameter(): number; NbVKnots(): number; Value(u: number, v: number): OcPnt; delete(): void };
 }
 
-/** The volumes saidByVolume measured: what one boolean made, the next one changes. */
-const volumes = new WeakMap<Shape3D, number>();
-function volumeOf(shape: Shape3D): number {
-  const v = volumes.get(shape) ?? volumeProperties(shape).volume;
-  volumes.set(shape, v);
-  return v;
+/** The volumes and centres of mass measured: what one boolean made is measured as a body, and the next one changes it. */
+const volumes = new WeakMap<Shape3D, ReturnType<typeof volumeProperties>>();
+function volumePropertiesOf(shape: Shape3D): ReturnType<typeof volumeProperties> {
+  const known = volumes.get(shape) ?? volumeProperties(shape);
+  volumes.set(shape, known);
+  return known;
 }
+const volumeOf = (shape: Shape3D): number => volumePropertiesOf(shape).volume;
+/** How thick a body is: its volume by its area (mm). */
+const thicknessOf = (shape: Shape3D): number => volumeOf(shape) / measureArea(shape);
 
 /** What a boolean's volume says of its operands: that they overlap in part, that none meets another (`apart`), that one
  *  lies wholly in the other (`within`), or null where no such bodies leave it. OCCT can lose a body at a helical face, and
@@ -667,7 +670,7 @@ const EVEN = [0.8191725133961645, 0.6710436067037893, 0.5497004779019703] as con
  *  spread over where their boxes overlap. The volume takes OCCT seconds for free-form faces: a body with one is left out, and a
  *  fault smaller than LEAST_WRONG is not looked for. */
 function wrongPlainBoolean(kind: "fuse" | "cut" | "common", target: Shape3D, tools: readonly Shape3D[], made: Shape3D): boolean {
-  if (![target, ...tools].every((s) => { const faces = s.faces; return readAndFree(faces, () => faces.every((f) => ANALYTIC_SURFACES.includes(f.geomType))); })) return false;
+  if (![target, ...tools].every((s) => readAndFree(s.faces, (faces) => faces.every((f) => ANALYTIC_SURFACES.includes(f.geomType))))) return false;
   // Now and then a face is missing, and the kernel calls the open rest a valid solid.
   if (openEdgeCount(made) > 0) return true;
   const all = mostLeft(kind, target, tools), said = saidByVolume(kind, [target], tools, made, IMPOSSIBLE, all);
@@ -676,7 +679,7 @@ function wrongPlainBoolean(kind: "fuse" | "cut" | "common", target: Shape3D, too
   // Nothing left says that the tools cover the target, or that no two bodies meet, whatever their sizes: one place shows
   // that wrong.
   const nothing = solidCount(made.wrapped) === 0;
-  const thick = (x: Shape3D) => volumeOf(x) / measureArea(x), thinnest = Math.min(...[target, ...tools].map(thick));
+  const thinnest = Math.min(...[target, ...tools].map(thicknessOf));
   if (thinnest > 0 && thinnest < ASKED_THICK_MM) {
     // Asked of larger copies, whose places are the same ones.
     const by = ASKED_THICK_MM / thinnest, larger = [target, ...tools].map((x) => copyOfShape(x, by));
@@ -691,8 +694,12 @@ function misplaced(kind: "fuse" | "cut" | "common", target: Shape3D, tools: read
   const all = mostLeft(kind, target, tools), largest = [target, ...tools].reduce((x, y) => (volumeOf(y) > volumeOf(x) ? y : x));
   // Solid by solid: OCCT finds no point in a compound, which is what a boolean leaves.
   const solids = new Map([target, ...tools].map((x) => [x, explore(x.wrapped as unknown as Occ, "TopAbs_SOLID")]));
-  const thick = (x: Shape3D) => volumeOf(x) / measureArea(x);
-  const boxOf = (x: Shape3D) => { const [min, max] = x.boundingBox.bounds; return [0, 1, 2].map((k): [number, number] => [min[k]!, max[k]!]); };
+  const boxes = new Map<Shape3D, readonly [number, number][]>();
+  const boxOf = (x: Shape3D) => {
+    const [min, max] = boxes.has(x) ? [] : x.boundingBox.bounds;
+    if (min && max) boxes.set(x, [0, 1, 2].map((k): [number, number] => [min[k]!, max[k]!]));
+    return boxes.get(x)!;
+  };
   /** Whether enough of the places of `a` in `box` lie in one of `others` too (`inside`), or in none of them: as many as make
    *  the overlap (or what is left over) more than the volume can have missed. */
   const much = (a: Shape3D, others: readonly Shape3D[], box: readonly [number, number][], inside: boolean) => {
@@ -712,7 +719,7 @@ function misplaced(kind: "fuse" | "cut" | "common", target: Shape3D, tools: read
     if (within >= PLACES_INSIDE) return false;
     within = found = 0;
     let asked = 0;
-    return underFaces(a, thick(a), (p, spread) => {
+    return underFaces(a, thicknessOf(a), (p, spread) => {
       if (box.some(([lo, hi], k) => p[k]! < lo || p[k]! > hi)) return null;
       return wrong(p, () => volumeOf(a) / spread) || (within >= PLACES_INSIDE || ++asked >= PLACES_ASKED ? false : null);
     }) ?? false;
@@ -744,7 +751,7 @@ function underFaces(shape: Shape3D, thick: number, ask: (p: Vec3, spread: number
       let k = 0, left = ((i * GOLDEN) % 1) * total;
       while (k < faces.length - 1 && left >= areas[k]!) left -= areas[k++]!;
       let on = known.get(k);
-      if (!on) known.set(k, (on = { adaptor: new o.BRepAdaptor_Surface(faces[k]!.wrapped, false), range: faces[k]!.UVBounds })), temps.push(on.adaptor as unknown as { delete(): void });
+      if (!on) known.set(k, (on = { adaptor: new o.BRepAdaptor_Surface(faces[k]!.wrapped, false), range: faces[k]!.UVBounds })), temps.push(on.adaptor);
       const [s, t, deep] = EVEN.map((x) => (0.5 + i * x) % 1) as [number, number, number], { uMin, uMax, vMin, vMax } = on.range;
       const at = surfacePoint(on.adaptor, uMin + s * (uMax - uMin), vMin + t * (vMax - vMin)), answer = ask(add(at, unit(tuple(faces[k]!.normalAt([...at] as never))), -2 * deep * thick), i);
       if (answer !== null) return answer;
@@ -1410,6 +1417,8 @@ export class ReplicadKernel implements GeometryKernel {
       return readAndFree(brep(a, "facesShare").faces, (ours) => readAndFree(brep(b, "facesShare").faces, (theirs) => {
         const f = ours[i], g = theirs[j];
         if (!f || !g) throw new KernelFailure("facesShare", "no such face", summary);
+        // Flat faces whose boxes lie apart have no part in common.
+        if (f.geomType === "PLANE" && boxesApart(f.wrapped, g.wrapped, MIN_LENGTH_MM)) return null;
         const facing = (at: Vec3) => (dot(tuple(f.normalAt(at as never)), tuple(g.normalAt(at as never))) < 0 ? "opposite" : "same");
         return orByPoint(f, [[g]], () => onBoth(f, g, summary, (parts) => facing(insidePoint(parts[0]!))), facing);
       }));
@@ -2155,7 +2164,7 @@ export class ReplicadKernel implements GeometryKernel {
       // A shell whose faces close but which is no solid (a surface revolve or offset that stays a surface, upstream
       // stays_surface) is a surface body too: Stitch makes a solid of it.
       const closed = openEdgeCount(shape) === 0 && solidCount(shape.wrapped) > 0;
-      const props = closed ? volumeProperties(shape) : null;
+      const props = closed ? volumePropertiesOf(shape) : null;
       const [min, max] = shape.boundingBox.bounds;
       return {
         closed,
@@ -2332,20 +2341,12 @@ export class ReplicadKernel implements GeometryKernel {
       const o = occ(), all = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE"), keep = (x: Occ) => (temps.push(x), x);
       temps.push(...all);
       if (indices.some((k) => !all[k])) throw new KernelFailure("facesAmong", `the body has ${all.length} faces`, summary);
-      const buckets = new Map<number, { edge: Occ; at: number[] }[]>(), beside = all.map(() => new Set<number>());
-      all.forEach((f, k) => {
-        for (const edge of explore(f, "TopAbs_EDGE")) {
-          keep(edge);
-          const h = Number(o.ReplicadShapeHasher.HashCode(edge, HASH_CODE_MAX)), bucket = buckets.get(h) ?? [], known = bucket.find((x) => x.edge.IsSame(edge));
-          if (known) known.at.push(k);
-          else bucket.push({ edge, at: [k] }), buckets.set(h, bucket);
-        }
-      });
-      for (const bucket of buckets.values()) for (const { at } of bucket) for (const a of at) for (const b of at) if (a !== b) beside[a]!.add(b);
+      const beside = all.map(() => new Set<number>());
+      for (const { faces: at } of edgeOwners(all, temps)) for (const a of at) for (const b of at) if (a !== b) beside[a]!.add(b);
       return readAndFree(shape.faces, (faces) => {
         const inside = indices.map((k) => insidePoint(faces[k]!));
         return indices.map((k, i) => {
-          const f = faces[k]!, others = (on: (p: Vec3) => boolean) => inside.flatMap((p, j) => (j !== i && p && on(p) ? [j] : []));
+          const f = faces[k]!, others = (on: (p: Vec3) => boolean) => inside.flatMap((p, j) => (j !== i && on(p) ? [j] : []));
           let round: number[] = [];
           if (f.geomType === "TORUS") {
             // The two halves of a ring slit round about, or a piece of it and the rest, lie in no hole of one another.
@@ -5193,8 +5194,7 @@ function withSeams(shape: Occ): Shape3D | null {
  *  came from: 2 to 5% of the joins of a ring, which the kernel then took for whole when it was cut, and no other surface's
  *  in 1,000 pairs (measured 2026-12-24). */
 function hasRingOrBall(shape: Shape3D): boolean {
-  const faces = shape.faces;
-  return readAndFree(faces, () => faces.some((f) => f.geomType === "TORUS" || f.geomType === "SPHERE"));
+  return readAndFree(shape.faces, (faces) => faces.some((f) => f.geomType === "TORUS" || f.geomType === "SPHERE"));
 }
 
 /** One OCCT boolean of `args` with `tools`: the result and, for each of its faces, the role of the first operand face

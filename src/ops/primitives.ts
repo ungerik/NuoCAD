@@ -10,7 +10,7 @@ import { add, cross, dot, len3, scale, sub } from "../geom/vec3.js";
 import type { Frame, PrimitiveSolid, Vec3 } from "../kernel/types.js";
 import { clearsAxis, MIN_SOLID_MM } from "../kernel/types.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
-import { coilAxis, startOf } from "./coil.js";
+import { coilAxis, pointOf, startOf } from "./coil.js";
 
 type Length = number | string;
 type PointParam = readonly [Length, Length, Length] | { x: Length; y: Length; z: Length };
@@ -110,11 +110,6 @@ export function placeKey(command: PrimitiveCommand, p: Readonly<Record<string, u
 
 const POINT_KEYS: Readonly<Record<PrimitiveCommand, readonly string[]>> = { "solid.box": ["corner", "center"], "solid.cylinder": ["base"], "solid.sphere": ["center"], "solid.torus": ["center"] };
 
-function pointOf(v: unknown): Vec3 | null {
-  const xyz = Array.isArray(v) ? v : v !== null && typeof v === "object" && Object.keys(v).length === 3 ? ["x", "y", "z"].map((k) => (v as Record<string, unknown>)[k]) : [];
-  return xyz.length === 3 && xyz.every((x) => typeof x === "number" && Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM) ? [xyz[0] as number, xyz[1] as number, xyz[2] as number] : null;
-}
-
 /** Whether a cylinder's `axis` names a world axis (X, Y or Z in either case), which is no expression. */
 export const isAxisWord = (v: unknown): v is string => typeof v === "string" && /^\s*[xyz]\s*$/i.test(v);
 
@@ -166,7 +161,6 @@ export function turnOf(decided: Readonly<Record<string, unknown>> | undefined): 
 export function turnError(decided: Readonly<Record<string, unknown>> | undefined): string | null {
   if (decided?.["turn"] === undefined) return null;
   const t = turnOf(decided);
-  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   if (t && [dot(t.x_dir, t.x_dir) - 1, dot(t.y_dir, t.y_dir) - 1, dot(t.x_dir, t.y_dir)].every((e) => Math.abs(e) < 1e-6)) return null;
   return `the way the step is turned (decided.turn) is damaged: x_dir and y_dir must be unit directions at right angles, got ${JSON.stringify(decided["turn"])}`;
 }

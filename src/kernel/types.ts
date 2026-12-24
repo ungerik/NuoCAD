@@ -504,7 +504,7 @@ export type PrimitiveSolid =
 /** One of several faces of a body asked of together (GeometryKernel.facesAmong). */
 export interface FaceAmong {
   /** A point on it (faceInside). */
-  readonly inside: Vec3 | null;
+  readonly inside: Vec3;
   readonly area: number;
   /** Which of the others, by their place in what was asked, lie in its holes: on its surface, within its outer boundary, as
    *  the disc in a round groove is wherever in the face the groove is. Not told of a hole that crosses the seam of a round

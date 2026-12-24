@@ -5,7 +5,7 @@
 import { useStore } from "../store";
 import { Chip, Frame, OperationRows, useSolidApply } from "./Dialogs";
 import { SelectRow, TextRow } from "./HelixDialogs";
-import { axisNow, axisText, placeTexts, PRIMITIVE_FIELDS, primitiveCall, sizedBy, sizeFields, type PrimitiveDialogState } from "./primitiveCalls";
+import { axisNow, axisText, placeLabel, placeTexts, PRIMITIVE_FIELDS, primitiveCall, sizedBy, sizeFields, type PrimitiveDialogState } from "./primitiveCalls";
 
 export function PrimitiveDialog({ d }: { d: PrimitiveDialogState }) {
   const s = useStore.getState();
@@ -15,7 +15,6 @@ export function PrimitiveDialog({ d }: { d: PrimitiveDialogState }) {
   const at = placeTexts(d), axis = axisNow(d), custom = typeof axis !== "string";
   // Typed over, a picked place stays as the fields show it and follows the face no more.
   const typed = (p: Partial<PrimitiveDialogState>) => patch({ on: null, at, axis, ...p });
-  const named = d.command === "solid.cylinder" ? "Base" : d.command === "solid.box" && !d.centred ? "Corner" : "Center";
   return (
     <Frame title={`${d.editing ? "EDIT " : ""}${title.toUpperCase()}`} ok={ok}>
       <span className="lbl">Point</span>
@@ -30,7 +29,7 @@ export function PrimitiveDialog({ d }: { d: PrimitiveDialogState }) {
       />
       {d.command === "solid.box" && <SelectRow label="Placement" value={d.centred ? "center" : "corner"} options={[["corner", "Corner"], ["center", "Center"]]} set={(v) => patch({ centred: v === "center" })} />}
       {(["X", "Y", "Z"] as const).map((k, i) => (
-        <TextRow key={k} label={`${named} ${k}`} value={at[i]!} set={(v) => typed({ at: at.map((b, j) => (j === i ? v : b)) as [string, string, string] })} />
+        <TextRow key={k} label={`${placeLabel(d)} ${k}`} value={at[i]!} set={(v) => typed({ at: at.map((b, j) => (j === i ? v : b)) as [string, string, string] })} />
       ))}
       {d.command === "solid.cylinder" && (
         <SelectRow label="Axis" value={custom ? "custom" : axis} options={[["X", "X"], ["Y", "Y"], ["Z", "Z"], ...(custom ? ([["custom", axisText(axis)]] as const) : [])]} set={(v) => v !== "custom" && typed({ axis: v as "X" | "Y" | "Z" })} />

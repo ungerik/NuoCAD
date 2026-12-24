@@ -9,6 +9,7 @@ import { definition, withoutFormulaMarker } from "../../ops/expr";
 import { isAxisWord, placeKey, type PrimitiveCommand } from "../../ops/primitives";
 import type { BodyView, OpCall, Snapshot } from "../../runtime/protocol";
 import { parseLength, valueOrExpr } from "../sketch/snap";
+import { pointOnFace } from "../appearanceDialog";
 import type { Dialog } from "../store";
 import { fieldText, operationParams, OR_EXPR } from "./calls";
 import { dialogComponent, pickFrames } from "./frames";
@@ -60,6 +61,9 @@ export function sizedBy(sizes: PrimitiveDialogState["sizes"], by: "diameter" | "
   const value = !expression ? "" : size !== null ? text(by === "radius" ? size / 2 : size * 2) : (back ?? `(${expression}) ${by === "radius" ? "/" : "*"} 2`);
   return Object.fromEntries(Object.entries(sizes).map(([k, v]) => (k === from ? [by, value] : [k, v])));
 }
+
+/** What the dialog calls the point that places the solid. */
+export const placeLabel = (d: Pick<PrimitiveDialogState, "command" | "centred">): string => (d.command === "solid.cylinder" ? "Base" : d.command === "solid.box" && !d.centred ? "Corner" : "Center");
 
 const ZERO: Texts = ["0 mm", "0 mm", "0 mm"];
 
@@ -133,11 +137,14 @@ export function primitiveCall(d: PrimitiveDialogState): OpCall | string {
   return { op: "amend", stepId: d.editing, params: { operation: null, targets: null, ...params } };
 }
 
+/** The three values of a point or a direction given as a list or as {x, y, z}; null for anything else. */
+const xyzOf = (v: unknown): readonly unknown[] | null => (Array.isArray(v) ? v : v !== null && typeof v === "object" ? ["x", "y", "z"].map((k) => (v as Record<string, unknown>)[k]) : null);
+
 /** An edit's dialog (`step` null: the same fields for a call not made yet). `targets`: the target bodies by the names they
  *  hold now. */
 export function primitiveDialogFromParams(command: PrimitiveCommand, step: string | null, p: Readonly<Record<string, unknown>>, targets?: readonly string[]): PrimitiveDialogState {
-  const at = p[placeKey(command, p)], xyz = Array.isArray(at) ? at : at !== null && typeof at === "object" ? ["x", "y", "z"].map((k) => (at as Record<string, unknown>)[k]) : [];
-  const axis = p["axis"], direction = isAxisWord(axis) ? (axis.trim().toUpperCase() as "X" | "Y" | "Z") : Array.isArray(axis) ? (axis as unknown as Axis) : axis !== null && typeof axis === "object" ? (["x", "y", "z"].map((k) => (axis as Record<string, unknown>)[k]) as unknown as Axis) : "Z";
+  const xyz = xyzOf(p[placeKey(command, p)]) ?? [], axis = p["axis"];
+  const direction = isAxisWord(axis) ? (axis.trim().toUpperCase() as "X" | "Y" | "Z") : ((xyzOf(axis) as unknown as Axis | null) ?? "Z");
   const op = p["operation"], blank = newPrimitiveDialog(command);
   const sizes = command !== "solid.box" && command !== "solid.torus" && p["radius"] !== undefined ? { ...blank.sizes, diameter: undefined, radius: "" } : blank.sizes;
   return {
@@ -197,8 +204,7 @@ export function faceMiddle(mesh: DisplayTessellation, face: number): Vec3 | null
     const sides = [[a, b], [b, c], [c, a]].map(([p, q]) => dot(cross(sub(q!, p!), sub(middle, p!)), n)), turn = Math.sign(dot(cross(sub(b, a), sub(c, a)), n));
     return turn !== 0 && sides.every((x) => x * turn >= -1e-9);
   };
-  const [a, b, c] = triangles[0]!;
-  return triangles.some(holds) ? middle : onMesh([0, 1, 2].map((i) => (a[i]! + b[i]! + c[i]!) / 3) as unknown as Vec3);
+  return triangles.some(holds) ? middle : onMesh(pointOnFace(mesh, face)!);
 }
 
 /** The dialog's change for a face or a corner of `view` picked at the world point `at`: the solid is placed there, a box

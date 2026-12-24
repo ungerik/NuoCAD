@@ -15,7 +15,7 @@ import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
 import { keptAxisName } from "./dialogs/bodyMotion";
-import { axisNow, axisText, placeTexts, PRIMITIVE_FIELDS, sizeFields } from "./dialogs/primitiveCalls";
+import { axisNow, axisText, placeLabel, placeTexts, PRIMITIVE_FIELDS, sizeFields } from "./dialogs/primitiveCalls";
 import { isPrimitive } from "../ops/primitives";
 import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
 import { onPlane, view } from "./viewport/view";
@@ -73,6 +73,10 @@ export function picksFor(events: readonly TrackEvent[], rev: number): (Extract<T
 export function captionFor(events: readonly TrackEvent[], rev: number): string | null {
   return events.find((e): e is Extract<TrackEvent, { kind: "caption" }> => e.kind === "caption" && e.rev === rev - 1)?.text ?? null;
 }
+
+/** The rows of a dialog that joins, cuts or intersects, with the bodies it does that to; none for a new body. */
+const operationFields = (d: { readonly operation?: string | undefined; readonly targets?: readonly string[] | undefined }): [string, string][] =>
+  d.operation && d.operation !== "new" ? [["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")] as [string, string]] : [])] : [];
 
 /** A recorded dialog as label and value pairs, for the card a replay shows: what the step was made with. */
 export function dialogFields(d: Dialog): [string, string][] {
@@ -137,7 +141,7 @@ export function dialogFields(d: Dialog): [string, string][] {
       ];
     case "pipe":
     case "sweep": {
-      const op = d.operation && d.operation !== "new" ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")]] : [])] as [string, string][]) : [];
+      const op = operationFields(d);
       const path: [string, string] = ["Path", d.path.map((x) => x.curve).join(", ") || "none"];
       if (d.kind === "pipe") return [path, ["Diameter", d.diameter], ["Type", d.hollow ? "Hollow" : "Solid"], ...(d.hollow ? ([["Wall", d.wall]] as [string, string][]) : []), ...op];
       const orientation = d.orientation === "parallel" ? "Keep as Drawn" : d.orientation === "direction" ? "Follow Direction" : "Turn with Path";
@@ -233,14 +237,14 @@ export function dialogFields(d: Dialog): [string, string][] {
         ...(d.sizeBy !== "height" ? ([["Pitch", d.pitch]] as [string, string][]) : []),
         ...(d.sketch ? [] : ([["Section", `${d.section === "square" ? "Square" : d.section === "triangle" ? "Triangular" : "Circular"} ${d.sectionSize}`]] as [string, string][])),
         ...(d.clockwise ? ([["Direction", "Left Hand"]] as [string, string][]) : []),
-        ...(d.operation && d.operation !== "new" ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")]] : [])] as [string, string][]) : []),
+        ...operationFields(d),
       ];
     case "primitive":
       return [
         ...sizeFields(d).map(([k, label]) => [label, d.sizes[k] ?? ""] as [string, string]),
-        [d.command === "solid.cylinder" ? "Base" : d.command === "solid.box" && !d.centred ? "Corner" : "Center", placeTexts(d).join(", ")],
+        [placeLabel(d), placeTexts(d).join(", ")],
         ...(d.command === "solid.cylinder" ? ([["Axis", axisText(axisNow(d))]] as [string, string][]) : []),
-        ...(d.operation && d.operation !== "new" ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")]] : [])] as [string, string][]) : []),
+        ...operationFields(d),
       ];
     case "thread":
       return [

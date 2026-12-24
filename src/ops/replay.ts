@@ -34,7 +34,7 @@ import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type Boolea
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
-import { conflictKey, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
+import { conflictKey, refOfConflictKey, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
 import { faceFrame, facePlanePath, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { chamferSize } from "./chamfer.js";
@@ -67,7 +67,7 @@ import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearanc
 import { canonical } from "../util/json.js";
 import { readStepText, stepPaints, stepPartProperties, type StepPaint, type StepProduct as StepFileProduct, type StepText } from "./step.js";
 import { readStepAssembly, stepAssemblyPlan, type StepPlan } from "./stepAssembly.js";
-import { heldRefs, parseSources, type PickedPlace, type PickedPlaces, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
+import { heldRefs, parseSources, type PickedFace, type PickedPlace, type PickedPlaces, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
@@ -426,6 +426,9 @@ export class Replayer {
   private readonly topologies = new WeakMap<Body, Topology>();
   /** Reads of a pair of bodies (a distance, an overlap), by the two bodies and what was read. */
   private readonly pairCache = new WeakMap<Body, WeakMap<Body, Map<string, unknown>>>();
+  /** Which face a requirement saved without that had picked (PilotCadOps.foldOf), by the entry that sent the face: kept
+   *  here, since a player shows each position of a file with operations of its own. */
+  readonly recalls = new WeakMap<Entry, Map<string, PickedFace | null>>();
   /** What the constraints determine, by sketch content (display only, so a small cache). */
   private readonly determinations = new Map<string, Determination | null>();
   /** Which coordinates are free, by sketch content (reads only, so a small cache). */
@@ -6298,9 +6301,9 @@ export class Replayer {
     if (!s || s.status !== "ok") return { error: `step ${ref.step} ${s ? "did not build" : "is not on the path"}`, candidates: [] };
     // Where the body's moves since carried it (solid.move). A step that changed one body names only that body's faces: the
     // step's maker must be this body's.
-    const kept = state.parts.get(ref.step)?.find((x) => x.maker === b.maker);
+    const kept = partOn(state, ref.step, b.maker);
     if (!kept) return { error: `step ${ref.step} did not build ${name}`, candidates: [] };
-    const part = this.partAt(kept, state.motions, Infinity);
+    const part = this.partAt(kept, state.motions);
     const candidates = part.topology.faces.map((f) => f.role);
     const meant = ref.picked === undefined ? ref.role : this.pickedRole(state, b.maker, ref, ref.picked);
     if (meant === null) return { error: `face ${ref.role} of step ${ref.step} may be another face than the one picked: the step has several faces of that name, and an edit can number them anew. Pick the face again`, candidates };
@@ -6323,15 +6326,15 @@ export class Replayer {
   /** Which face `ref` names, for a reference that has to find it again (PickedFace): how it lay among the faces it shared a
    *  name with. Null where it names no face of the body `maker` made. */
   pickedFace(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }): PickedPlaces | null {
-    const part = state.parts.get(ref.step)?.find((x) => x.maker === maker);
-    return part && namesOf(part.topology).has(ref.role) ? this.numbered(state, maker, ref).map((x) => ({ step: x.step, of: x.faces.length, way: lies(x, x.at), ...besides(x, x.at) })) : null;
+    const part = partOn(state, ref.step, maker);
+    return part && namesOf(part.topology).has(ref.role) ? this.numbered(state, maker, ref).map((x) => ({ step: x.step, of: x.faces.length, way: lies(x, x.at), ...besides(x) })) : null;
   }
 
   /** The name now of the face a reference to `ref` meant when it was `picked`; null when that can't be told: another
    *  step cuts the face now, or one cuts it into more or fewer pieces, the pieces lie another way round one another, or
    *  `picked` is null: which face it was is not known. */
   pickedRole(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }, picked: PickedPlaces | null): string | null {
-    const part = state.parts.get(ref.step)?.find((x) => x.maker === maker);
+    const part = partOn(state, ref.step, maker);
     if (!part || !namesOf(part.topology).has(ref.role)) return picked ? null : ref.role;
     if (!picked) return null;
     const now = this.numbered(state, maker, ref);
@@ -6351,7 +6354,7 @@ export class Replayer {
     const out: Numbered[] = [];
     let at = state.steps.findIndex((x) => x.stepId === ref.step), role = ref.role;
     for (;;) {
-      const step = state.steps[at]!.stepId, part = state.parts.get(step)?.find((x) => x.maker === maker);
+      const step = state.steps[at]!.stepId, part = partOn(state, step, maker);
       if (!part) break;
       const from = (name: string) => earlierFace(state, at, maker, name), own = from(role);
       const mates = (rootsOf(part.topology).get(rootRole(role)) ?? []).filter((f) => {
@@ -6363,7 +6366,7 @@ export class Replayer {
         const name = role, nameAt = new Map(part.topology.faces.map((f) => [f.index - part.faceOffset, rootRole(f.role)]));
         const faces = this.reads.facesAmong(part.body, mates.map((f) => f.index - part.faceOffset)).map(({ inside, area, round, beside }, k): Mate => {
           const { center } = mates[k]!;
-          return { center, area, reach: inside ? dist3(center, inside) : 0, round, beside: new Set(beside.flatMap((i) => nameAt.get(i) ?? [])) };
+          return { center, area, reach: dist3(center, inside), round, beside: new Set(beside.flatMap((i) => nameAt.get(i) ?? [])) };
         });
         out.push({ step, faces, at: mates.findIndex((f) => f.role === name), carried: own === null && state.copied.has(step) });
       }
@@ -6381,17 +6384,17 @@ export class Replayer {
     const pieces = this.piecesOf(now, part.body, was);
     if (!pieces.length) return pieces;
     const between: { readonly body: Body; readonly faces: readonly number[] }[] = [];
-    let key = "", before = part.body, last: MaterialChange | null = null;
+    let key = "", before = part, last: MaterialChange | null = null;
     for (const s of state.steps.slice(state.steps.findIndex((x) => x.stepId === since) + 1)) {
-      const made = state.parts.get(s.stepId)?.find((x) => x.maker === part.maker), change = state.material.get(s.stepId) ?? "both";
+      const made = partOn(state, s.stepId, part.maker), change = state.material.get(s.stepId) ?? "both";
       if (!made || change === "none") continue;
       if (last !== null && (change === "both" || change !== last)) {
-        const faces = this.piecesOf(before, part.body, was);
+        const { body } = this.partAt(before, state.motions), faces = this.piecesOf(body, part.body, was);
         if (!faces.length) return faces;
-        between.push({ body: before, faces });
+        between.push({ body, faces });
         key += `\u0000${s.stepId}:${faces.join()}`;
       }
-      before = this.partAt(made, state.motions, Infinity).body;
+      before = made;
       last = change;
     }
     if (!between.length) return pieces;
@@ -6704,7 +6707,7 @@ function lies({ faces }: Numbered, at: number): readonly number[] {
 const BESIDE_KEPT = 24;
 
 /** What tells face `at` from the others by the faces beside it (PickedPlace). */
-function besides({ faces }: Numbered, at: number): Pick<PickedPlace, "by" | "not" | "size"> {
+function besides({ faces, at }: Numbered): Pick<PickedPlace, "by" | "not" | "size"> {
   const me = faces[at]!.beside, others = faces.filter((_, k) => k !== at);
   const by = [...me].filter((x) => others.some((f) => !f.beside.has(x))), not = [...new Set(others.flatMap((f) => [...f.beside]))].filter((x) => !me.has(x));
   return { by: by.sort().slice(0, BESIDE_KEPT), not: not.sort().slice(0, BESIDE_KEPT), size: by.length || not.length ? 0 : larger(faces, at) };
@@ -6737,6 +6740,9 @@ function placeOf({ of, way, by, not, size }: PickedPlace, numbered: Numbered): n
   return size * larger(faces, at) < 0 ? null : at;
 }
 
+/** The part of step `step` that is on the body `maker` made, as the step left it. */
+const partOn = (state: ReplayState, step: string, maker: string): StepPart | undefined => state.parts.get(step)?.find((x) => x.maker === maker);
+
 /** A face's name without the numbers after it (`side#2` is one of the `side`s). */
 const rootRole = (role: string) => role.replace(/(#\d+)+$/u, "");
 
@@ -6766,12 +6772,12 @@ function namesOf(t: Topology): ReadonlySet<string> {
 function earlierFace(state: ReplayState, at: number, maker: string, role: string): { readonly at: number; readonly maker: string; readonly role: string } | null {
   const step = state.steps[at]!.stepId, source = maker === step ? state.copied.get(step) : undefined;
   // What the step numbered had another name before it, whether or not a face then had the name it has now.
-  const had = (rootsOf(state.parts.get(step)?.find((x) => x.maker === maker)?.topology ?? { faces: [], edges: [] }).get(rootRole(role)) ?? []).find((f) => f.role === role)?.of ?? role;
+  const part = partOn(state, step, maker), had = (part && rootsOf(part.topology).get(rootRole(role)))?.find((f) => f.role === role)?.of ?? role;
   /** The face on the body of `m` as it stood last: by its name, or as the piece of a face that this step cut. */
   const on = (m: string, name: string) => {
     // A mirrored component's body follows its source, whose steps can come after it.
     for (let i = m === source && state.steps[at]!.command === "component.mirror.body" ? state.steps.length - 1 : at - 1; i >= 0; i--) {
-      const part = i === at ? undefined : state.parts.get(state.steps[i]!.stepId)?.find((x) => x.maker === m);
+      const part = i === at ? undefined : partOn(state, state.steps[i]!.stepId, m);
       if (!part) continue;
       const have = namesOf(part.topology), whole = name.replace(/#\d+$/u, "");
       return have.has(name) ? { at: i, maker: m, role: name } : have.has(whole) ? { at: i, maker: m, role: whole } : null;
