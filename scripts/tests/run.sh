@@ -1229,6 +1229,19 @@ expect "release: ... holding public/ alone: the app, its notices, its legal page
   grep -qx 'public/licences.txt' '$TMP/release.list' && ! grep -q '^public/sources/' '$TMP/release.list' &&
   grep -qx 'public/legal-notice/index.html' '$TMP/release.list' && grep -qx 'public/privacy/index.html' '$TMP/release.list' &&
   grep -q '^public/assets/replicad_single-.*\\.wasm\$' '$TMP/release.list'"
+# nuocad.com's host sends the .br file in place of the 23 MB one, so a wrong or missing copy is a broken or a slow start.
+release_occt_br() {
+  mkdir "$TMP/release-br" && tar -xzf "$TMP/release.tar.gz" -C "$TMP/release-br" || return 1
+  node -e '
+    const { readFileSync, readdirSync } = require("node:fs");
+    const dir = process.argv[1], names = readdirSync(dir), br = names.filter((name) => name.endsWith(".br"));
+    if (br.length !== 1 || !/^replicad_single-.*\.wasm\.br$/.test(br[0])) throw new Error("compressed files: " + br);
+    const wasm = readFileSync(dir + "/" + br[0].slice(0, -3)), packed = readFileSync(dir + "/" + br[0]);
+    if (!require("node:zlib").brotliDecompressSync(packed).equals(wasm)) throw new Error("other bytes than the .wasm");
+    if (packed.length > 0.22 * wasm.length) throw new Error(packed.length + " bytes: not the highest level");
+  ' "$TMP/release-br/public/assets"
+}
+expect "release: ... OpenCascade also as a Brotli file of the same bytes, at the highest level" 0 "" -- release_occt_br
 # Value: protects=nuocad.com's Help menu offers its legal notice (Impressum) and privacy policy: its release sets them;
 # fails_when=build-release.sh stops setting VITE_LEGAL_LINKS or main.tsx stops reading it, so the bundle drops both
 # pages; why_new=ui-about.test.ts sets them itself; seam=none; no_claim=the pages' content or that the menu renders them.
@@ -1291,6 +1304,7 @@ echo '<script type="module" src="/assets/index-0a1b2c3d.js"></script><link rel="
 echo 'export {}' > "$out/assets/index-0a1b2c3d.js"
 printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\nWritten offer of source (LGPL 2.1, section 6(c))\n... name the source release %s.\n' "$FAKE_TAG" "$FAKE_TAG" > "$out/licences.txt"
 echo icon > "$out/favicon.ico"
+echo occt > "$out/assets/replicad_single-0a1b2c3d.wasm"
 case "$FAKE_BUILD" in
   no-notices) rm "$out/licences.txt" ;;
   no-favicon) rm "$out/favicon.ico" ;;
@@ -1301,6 +1315,7 @@ case "$FAKE_BUILD" in
   outside-single) echo "<script src='https://cdn.example.invalid/x.js'></script>" >> "$out/index.html" ;;
   missing) echo '<link rel="stylesheet" href="/assets/index-0a1b2c3d.css">' >> "$out/index.html" ;;
   no-script) echo '<link rel="license" href="./licences.txt">' > "$out/index.html" ;;
+  no-occt) rm "$out"/assets/*.wasm ;;
   huge) head -c 100000100 /dev/urandom > "$out/assets/huge-0a1b2c3d.bin" ;;
   clash) mkdir "$out/privacy" && echo 'the build' > "$out/privacy/index.html" ;;
 esac
@@ -1318,6 +1333,7 @@ expect "release: index.html loading a file from outside assets/ is refused" 1 "l
 expect "release: ... with a single-quoted URL too" 1 "loads a file from outside the build's assets/: https://cdn.example.invalid/x.js" -- fake_release outside-single
 expect "release: index.html loading a file the build does not hold is refused" 1 "loads /assets/index-0a1b2c3d.css, which the build does not hold" -- fake_release missing
 expect "release: index.html loading no script is refused" 1 "loads no script from the build's assets/" -- fake_release no-script
+expect "release: a build without OpenCascade's file is refused" 1 "public/assets/ does not hold one replicad_single-" -- fake_release no-occt
 expect "release: a tar over the host's 100 MB is refused" 1 "the host takes at most 100 MB" -- fake_release huge
 expect "release: a page of site/ that would replace a file of the build is refused" 1 "site/privacy would replace public/privacy of the build" -- fake_release clash
 expect "sources: the release tag carries the hash of licenses/sources.txt" 0 "lgpl-sources-" -- "$S/lgpl-sources.sh" tag

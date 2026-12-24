@@ -12,7 +12,7 @@ import path from "node:path";
 import { build } from "vite";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside, relaunchOptions, reloadsPage } from "../src/electron/appFiles.js";
@@ -202,7 +202,10 @@ describe.skipIf(!binary || !display)("the desktop app", () => {
   let out = "";
   beforeAll(async () => {
     out = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-electron-"));
+    // As scripts/electron-package.ts builds it: without inline scripts, which the window's Content-Security-Policy refuses.
+    vi.stubEnv("VITE_EDITION", "desktop");
     await build({ configFile: "vite.config.ts", logLevel: "error", build: { outDir: path.join(out, "app"), emptyOutDir: true } });
+    vi.unstubAllEnvs();
     await build({ configFile: "vite.electron.config.ts", logLevel: "error", build: { outDir: path.join(out, "electron") } });
     await build({ configFile: "vite.electron.config.ts", mode: "preload", logLevel: "error", build: { outDir: path.join(out, "electron") } });
   }, 120_000);

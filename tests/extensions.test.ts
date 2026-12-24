@@ -212,6 +212,27 @@ describe("an extension step", () => {
     expect(ops.getState().revision).toBe(0);
   });
 
+  // A replay shares a sketch's model with what the replayer remembers of the step, so a read that tries something on the
+  // very sketch it was handed must not reach the design (nor any later replay of it).
+  it("hands a read sketches of its own to try things on", () => {
+    const id = "test.probe/shift";
+    registerExtension({ id: "test.probe", version: "1.0.0", commands: [defineCommand({
+      id, effects: "read-only", summary: "Moves every point of every sketch it is handed.", params: object({}), result: object({}),
+      read: (_p, doc) => {
+        for (const s of [...doc.state.sketches.values()]) s.model.points.forEach((p, i) => void (p.pos = [i, 1000]));
+        return { ok: true, value: {} };
+      },
+    })] });
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.execute("sketch.create", { plane: "XY" }, meta(ops, "sketch")));
+    must(ops.execute("sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 30] }, meta(ops, "outline")));
+    must(ops.read(id));
+    must(ops.execute("sketch.finish", {}, meta(ops, "finish")));
+    must(ops.read(id));
+    must(ops.execute("solid.extrude", { distance: 5, name: "Plate" }, meta(ops, "extrude")));
+    expectClose(volumes(ops)["Plate"]!, 40 * 30 * 5);
+  });
+
   // Value: protects=an extension's read answers from the document (here a plate step's values) through read(id), and a
   // log holding an extension step saves and opens again building the same plate without running the builder;
   // fails_when=read ignores registered reads, the loader refuses the extension command or the unit/owner fields, or

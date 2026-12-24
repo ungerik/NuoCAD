@@ -5,7 +5,8 @@
 // the report names the constraint itself.
 
 import type { Vec2 } from "../kernel/types.js";
-import { Algorithm, DebugMode, GcsWrapper, init_planegcs_module, SolveStatus } from "@salusoft89/planegcs";
+import { Algorithm, DebugMode, GcsWrapper, init_planegcs_module, is_sketch_geometry, SolveStatus } from "@salusoft89/planegcs";
+import { connectedGroups } from "./groups.js";
 import { coincidentGroups, constraintRefs, curveById, curvePoints, dist, isDimension, lineEnds, MODEL_RANGE_MM, pointById, radiusOf, refreshDriven, type SketchArc, type SketchCircle, type SketchConstraint, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport } from "./solver.js";
 import { len } from "./curves.js";
@@ -38,11 +39,44 @@ function pinRadius(m: SketchModel, L: EllipseLayouts, tag: string, c: SketchCurv
  *  NEARBY_STEP). */
 const NEARBY_STEP = 1e-4;
 
+/** The most connected groups an answer is kept for. */
+const GROUP_CACHE_LIMIT = 1000;
+
+/** The fewest points of a sketch whose solves leave out what stands (PlanegcsSolver.solve): a smaller one solves whole in
+ *  less than a millisecond. */
+const STILL_POINTS = 64;
+const NOTHING_STILL: ReadonlySet<string> = new Set();
+
+/** A connected group's content: groups with equal texts solve and read alike. */
+function contentOf({ counters: _, ...content }: SketchModel): string {
+  return JSON.stringify(content);
+}
+
+/** Keeps `value` as the latest: the groups of the sketches being edited stay, those of earlier states go. */
+function remember<T>(cache: Map<string, T>, key: string, value: T): void {
+  cache.delete(key);
+  cache.set(key, value);
+  if (cache.size > GROUP_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+}
+
+/** What a connected group solves to where it stands: its degrees of freedom when nothing in it moves, "redundant" when some
+ *  of its constraints are, null when it moves or does not solve. */
+type Standing = number | "redundant" | null;
+
+/** Whether `options` hold or drag something of a group. */
+function namedIn(group: SketchModel, { hold, holdRadii, toward }: SolveOptions): boolean {
+  if (!hold?.length && !holdRadii?.length && !toward) return false;
+  const points = new Set(group.points.map((p) => p.id)), curves = new Set(group.curves.map((c) => c.id));
+  return Boolean(hold?.some((id) => points.has(id)) || holdRadii?.some((id) => curves.has(id)) || toward?.points?.some(([id]) => points.has(id)) || toward?.radii?.some(([id]) => curves.has(id)));
+}
+
 /** A pose's dof readings (PlanegcsSolver.prober). */
 interface Prober {
   readonly model: SketchModel;
   readonly L: EllipseLayouts;
   readonly base: number;
+  /** The pose's system with extra primitives; the caller destroys it. */
+  system(extra: Primitive[]): System;
   dofWith(extra: Primitive[]): number;
 }
 
@@ -83,6 +117,12 @@ interface System {
   /** Whether the solve holds pattern copies (pattern relations in it), and how many points it has. */
   patternCopies: boolean;
   points: number;
+}
+
+/** The degrees of freedom planegcs reads for a system where it stands. */
+function dofOf(s: System): number {
+  s.gcs.solve();
+  return s.system.dof();
 }
 
 /** A solve's reason for failing when a pattern copy it places would leave the modelling range. */
@@ -144,23 +184,89 @@ export class PlanegcsSolver implements SketchSolver {
     }
   }
 
-  /** A sketch with offsets solves with their copies held, then the copies follow their sources (offset.ts). */
+  /**
+   * In a large sketch the connected groups that already stand solved, and that nothing holds or drags, are held as they
+   * are and their constraints left out (`still`): a solve moves nothing in them, and planegcs looks for redundant
+   * constraints over the whole system it is given, in time that grows with the cube of its size, until it runs out of
+   * memory at about 1800 unknowns. What is left lands where it always did, for its unknowns keep their places in the
+   * system (pushStill). The report can differ in rare cases: planegcs names some conflicts over the whole system that it
+   * does not find with the solved groups left out (2 of 738 solves of random sketches of 16 to 25 groups, 2026-12-23).
+   *
+   * Whether a group is left out depends on its content alone (standing), so a sketch solves alike when it is edited and
+   * when it is opened again. Nothing is left out of a sketch with patterns or offsets, whose copies are placed over the
+   * whole sketch, of one with a constraint among fixed geometry alone, or of one with redundant constraints: which of
+   * them planegcs names depends on the rest of the system.
+   */
   solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
     return this.guarded(() => {
       prunePatterns(model);
-      // A Tangent to a fit point spline holds the direction each solve starts from: solved again while it moves, some
-      // passes holding the spline's points or turning its end chord (planegcs-freeform.ts). The pass's own holds are not
-      // the caller's: a mirror axis still resists moving under them.
-      return solveFollowingFitEnds(model, (pass) => {
-        const once = (m: SketchModel, o: SolveOptions) => this.solveOnce(m, o, pass);
-        return model.offsets?.length ? solveFollowingSources(model, options, once) : once(model, options);
-      });
+      const { still, dof } = this.stillIn(model, options);
+      if (!still.size) return this.solveAsOne(model, options);
+      const before = structuredClone({ points: model.points, curves: model.curves });
+      const report = this.solveAsOne(model, options, still);
+      if (report.status !== "ok") return report;
+      if (!report.redundant.length) return { ...report, dof: report.dof + dof };
+      model.points = before.points;
+      model.curves = before.curves;
+      return this.solveAsOne(model, options);
+    });
+  }
+
+  /** The points, curves and constraints a solve may leave out (`solve`), by id, and the degrees of freedom they have. */
+  private stillIn(model: SketchModel, options: SolveOptions): { still: ReadonlySet<string>; dof: number } {
+    const none = { still: NOTHING_STILL, dof: 0 };
+    if (model.points.length < STILL_POINTS || model.patterns?.length || model.offsets?.length) return none;
+    const { groups, fixed } = connectedGroups(model);
+    if (groups.length < 2 || fixed.length) return none;
+    const still = new Set<string>();
+    let dof = 0;
+    for (const group of groups) {
+      const stands = this.standing(group);
+      if (stands === "redundant") return none;
+      if (stands === null || namedIn(group, options)) continue;
+      dof += stands;
+      for (const p of group.points) if (!p.fixed) still.add(p.id);
+      for (const x of [...group.curves, ...group.constraints]) still.add(x.id);
+    }
+    return { still, dof };
+  }
+
+  /** What was found for each connected group lately (standing), by the group's content, the latest last. */
+  private readonly standings = new Map<string, Standing>();
+
+  /** Whether a connected group solves where it stands, on its own, kept by its content. */
+  private standing(group: SketchModel): Standing {
+    const key = contentOf(group);
+    let found = this.standings.get(key);
+    if (found === undefined) {
+      const own = structuredClone(group);
+      try {
+        const report = this.solveAsOne(own);
+        found = report.redundant.length ? "redundant" : report.status === "ok" && contentOf(own) === key ? report.dof : null;
+      } catch (e) {
+        if (isAbort(e)) throw e;
+        found = null; // the solve of the whole says what is wrong with it
+      }
+    }
+    remember(this.standings, key, found);
+    return found;
+  }
+
+  /** A sketch with offsets solves with their copies held, then the copies follow their sources (offset.ts). */
+  private solveAsOne(model: SketchModel, options: SolveOptions = {}, still = NOTHING_STILL): SolveReport {
+    prunePatterns(model);
+    // A Tangent to a fit point spline holds the direction each solve starts from: solved again while it moves, some
+    // passes holding the spline's points or turning its end chord (planegcs-freeform.ts). The pass's own holds are not
+    // the caller's: a mirror axis still resists moving under them.
+    return solveFollowingFitEnds(model, (pass) => {
+      const once = (m: SketchModel, o: SolveOptions) => this.solveOnce(m, o, pass, still);
+      return model.offsets?.length ? solveFollowingSources(model, options, once) : once(model, options);
     });
   }
 
   /** One solve, an ellipse's axes tried the other way round where the first layout fails; `pass` is a fit point spline
-   *  Tangent's pass (solveFollowingFitEnds). */
-  private solveOnce(model: SketchModel, options: SolveOptions = {}, pass: FitPass = FREE_PASS): SolveReport {
+   *  Tangent's pass (solveFollowingFitEnds), `still` what is left out (`solve`). */
+  private solveOnce(model: SketchModel, options: SolveOptions = {}, pass: FitPass = FREE_PASS, still = NOTHING_STILL): SolveReport {
     // Upstream 2f2cf36d3 (#17852, #18189): a mirror axis resists moving, so it stays put when the geometry it mirrors is
     // edited. planegcs has no per-variable weights: the solve first holds the axes' ends, and its result stands when it
     // solves; an edit the axis must follow (a dimension on the axis itself) falls through to the ordinary solve. Not
@@ -170,7 +276,7 @@ export class PlanegcsSolver implements SketchSolver {
       const trial = structuredClone(model);
       const trialAims = aimsOf(trial, options);
       const trialLayouts = new Map([...trialAims].map(([id, aim]) => [id, layoutFor(aim)]));
-      const held = this.attempt(trial, options, pass, trialLayouts, trialAims, undefined, axes.flatMap((id) => pinPoint(`#axis.${id}`, id, pointById(model, id).pos)));
+      const held = this.attempt(trial, options, pass, trialLayouts, trialAims, undefined, axes.flatMap((id) => (still.has(id) ? [] : pinPoint(`#axis.${id}`, id, pointById(model, id).pos))), still);
       if (held.status === "ok") {
         model.points = trial.points;
         model.curves = trial.curves;
@@ -183,7 +289,7 @@ export class PlanegcsSolver implements SketchSolver {
     const aims = aimsOf(model, options);
     const layouts = new Map([...aims].map(([id, aim]) => [id, layoutFor(aim)]));
     const raw: string[] = [];
-    const first = this.attempt(model, options, pass, layouts, aims, raw);
+    const first = this.attempt(model, options, pass, layouts, aims, raw, [], still);
     // A layout holds an ellipse's axes in their order through a solve (planegcs-ellipse.ts): a target past the other
     // half-axis fails in the one chosen, and may hold in the other. One ellipse is flipped per try, the others keeping
     // theirs: flipping all would reseed an ellipse the step never touched (and reshape it). Ellipses a constraint or a
@@ -197,7 +303,8 @@ export class PlanegcsSolver implements SketchSolver {
     // layout's plain failure: the edit is then refused instead of landing unsolved.
     let ranged = first.reason ? first : null;
     for (const id of tries) {
-      const next = this.attempt(model, options, pass, new Map([...layouts].map(([e, major]) => [e, e === id ? !major : major])), aims);
+      if (still.has(id)) continue; // its layout changes nothing in this solve
+      const next = this.attempt(model, options, pass, new Map([...layouts].map(([e, major]) => [e, e === id ? !major : major])), aims, undefined, [], still);
       if (next.status === "ok") return next;
       ranged ??= next.reason ? next : null;
     }
@@ -206,7 +313,7 @@ export class PlanegcsSolver implements SketchSolver {
 
   /** One solve in layouts `L` and fit pass `pass`, with `pins` held too; `raw` receives planegcs's conflicting ids as it
    *  gives them (hidden ones too). */
-  private attempt(model: SketchModel, options: SolveOptions, pass: FitPass, L: EllipseLayouts, aims: ReadonlyMap<string, EllipseAim>, raw?: string[], pins: Primitive[] = []): SolveReport {
+  private attempt(model: SketchModel, options: SolveOptions, pass: FitPass, L: EllipseLayouts, aims: ReadonlyMap<string, EllipseAim>, raw?: string[], pins: Primitive[] = [], still = NOTHING_STILL): SolveReport {
     const extra: Primitive[] = [];
     for (const id of new Set([...(options.hold ?? []), ...pass.hold])) extra.push(...pinPoint(`#hold.${id}`, id, pointById(model, id).pos));
     for (const id of options.holdRadii ?? []) {
@@ -218,7 +325,7 @@ export class PlanegcsSolver implements SketchSolver {
     for (const [id, radius] of options.toward?.radii ?? []) extra.push(...pinRadius(model, L, `#drag.${id}`, curveById(model, id), radius, true));
     extra.push(...pins);
     const terms = offsetSolveTerms(model);
-    const built: SystemOptions = { turn: pass.turn, closing: closingArcsOnce(model, terms) };
+    const built: SystemOptions = { turn: pass.turn, closing: closingArcsOnce(model, terms), still };
     let s = this.system(model, extra, L, aims, terms, built);
     try {
       let status: number = s.gcs.solve();
@@ -323,21 +430,45 @@ export class PlanegcsSolver implements SketchSolver {
    * is the Jacobian's at one pose: where a dimension is at a turning point along a freedom (a distance at its longest),
    * that freedom leaves it unchanged to first order and what it does move reads as fixed. So the sketch is measured again
    * a short step along its freedoms, solved back onto its constraints, and only what is determined at both poses counts
-   * (upstream 91005b0bf, #17842, Nearby::determined).
+   * (upstream 91005b0bf, #17842, Nearby::determined). Each connected group is read on its own, as upstream reads each
+   * component, and its answer kept: an edit reads again only the group it touches.
    */
   determined(model: SketchModel): Determination {
-    return this.guarded(() => this.determinedNow(model));
+    return this.guarded(() => {
+      prunePatterns(model);
+      const points = new Set<string>(), curves = new Set<string>();
+      // Fixed points are determined, and so is what is built on them alone: neither is in a group on its own account.
+      for (const p of model.points) if (p.fixed) points.add(p.id);
+      for (const c of model.curves) if (c.type !== "circle" && c.type !== "ellipse" && curvePoints(c).every((p) => points.has(p))) curves.add(c.id);
+      for (const group of connectedGroups(model).groups) {
+        const found = this.determinedGroup(group);
+        for (const p of found.points) points.add(p);
+        for (const c of found.curves) curves.add(c);
+      }
+      const inOrder = (all: readonly { readonly id: string }[], of: Set<string>) => new Set(all.flatMap((x) => (of.has(x.id) ? [x.id] : [])));
+      return offsetDetermination(model, { points: inOrder(model.points, points), curves: inOrder(model.curves, curves) });
+    });
+  }
+
+  /** What was found for each connected group lately, by the group's content, the latest last. */
+  private readonly determinedGroups = new Map<string, Determination>();
+
+  /** determinedNow of a connected group, kept by its content. */
+  private determinedGroup(group: SketchModel): Determination {
+    const key = contentOf(group);
+    const found = this.determinedGroups.get(key) ?? this.determinedNow(group);
+    remember(this.determinedGroups, key, found);
+    return found;
   }
 
   private determinedNow(model: SketchModel): Determination {
-    prunePatterns(model);
     const here = this.determinedAt(model);
-    if (here.base === 0 || (here.points.size === 0 && here.curves.size === 0)) return offsetDetermination(model, here);
+    if (here.base === 0 || (here.points.size === 0 && here.curves.size === 0)) return here;
     const near = this.nearby(model);
-    if (!near) return offsetDetermination(model, here);
+    if (!near) return here;
     const there = this.determinedAt(near);
-    if (there.base !== here.base) return offsetDetermination(model, here);
-    return offsetDetermination(model, { points: new Set([...here.points].filter((p) => there.points.has(p))), curves: new Set([...here.curves].filter((c) => there.curves.has(c))) });
+    if (there.base !== here.base) return here;
+    return { points: new Set([...here.points].filter((p) => there.points.has(p))), curves: new Set([...here.curves].filter((c) => there.curves.has(c))) };
   }
 
   /** The sketch a short step along its freedoms, solved back onto its constraints (upstream Nearby): null when it does
@@ -397,60 +528,90 @@ export class PlanegcsSolver implements SketchSolver {
     // Built once per probe and pin: the arcs closing a cycle depend on the sketch's topology only. A fit point spline
     // Tangent is held by its chord angle as the sketch stands, an equation in both curves (planegcs-freeform.ts).
     const built: SystemOptions = { closing: closingArcsOnce(model, terms), turn: fitTurnAngles(model) };
+    const system = (extra: Primitive[]) => this.system(model, extra, L, aims, terms, built);
     const dofWith = (extra: Primitive[]): number => {
-      const s = this.system(model, extra, L, aims, terms, built);
+      const s = system(extra);
       try {
-        s.gcs.solve();
-        return s.system.dof();
+        return dofOf(s);
       } finally {
         s.gcs.destroy_gcs_module();
       }
     };
-    return { model, L, dofWith, base: dofWith([]) };
+    return { model, L, system, dofWith, base: dofWith([]) };
+  }
+
+  /**
+   * `f` with a reading of `pose` that adds each pin to one system and takes it away again, which costs far less than
+   * building the system once per pin (a solve leaves the system's positions as they were until apply_solution). A pin
+   * that changes more than the constraints has a system of its own: a pattern copy it would bring into the solve
+   * (patternPlan), an ellipse's radius (ellipseRadiusPrims may add geometry).
+   */
+  private probing<T>(pose: Prober, f: (dofWith: Prober["dofWith"]) => T): T {
+    const shared = pose.system([]);
+    const { gcs } = shared;
+    try {
+      return f((extra) => {
+        if (pose.model.patterns?.length || !extra.every((x) => x.type === "coordinate_x" || x.type === "coordinate_y" || x.type === "circle_radius")) return pose.dofWith(extra);
+        const tags: number[] = [];
+        try {
+          for (const x of extra) {
+            tags.push(gcs.sketch_index.counter() + 1); // the tag push_constraint gives it
+            gcs.push_primitive(x as never);
+          }
+          return dofOf(shared);
+        } finally {
+          for (const tag of tags) gcs.gcs.clear_by_id(tag);
+          for (const x of extra) gcs.sketch_index.delete_primitive(x.id);
+        }
+      });
+    } finally {
+      gcs.destroy_gcs_module();
+    }
   }
 
   /** What holding each point (and each circle's or ellipse's radius) in turn reads at this pose, and the dof (`base`). */
   private determinedAt(model: SketchModel): { points: Set<string>; curves: Set<string>; base: number } {
     prunePatterns(model);
-    const { L, dofWith, base } = this.prober(model);
-    const points = new Set<string>();
-    for (const p of model.points) {
-      if (p.fixed || base === 0) {
-        points.add(p.id);
-        continue;
+    const pose = this.prober(model);
+    const { L, base } = pose;
+    if (base === 0) return { points: new Set(model.points.map((p) => p.id)), curves: new Set(model.curves.map((c) => c.id)), base };
+    return this.probing(pose, (dofWith) => {
+      const points = new Set<string>();
+      for (const p of model.points) if (p.fixed || dofWith(pinPoint("#probe", p.id, p.pos)) === base) points.add(p.id);
+      const curves = new Set<string>();
+      for (const c of model.curves) {
+        if (!curvePoints(c).every((p) => points.has(p))) continue;
+        if ((c.type === "circle" || c.type === "ellipse") && dofWith(pinRadius(model, L, "#probe", c, c.r)) !== base) continue;
+        curves.add(c.id);
       }
-      const d = dofWith(pinPoint("#probe", p.id, p.pos));
-      if (d === base) points.add(p.id);
-    }
-    const curves = new Set<string>();
-    for (const c of model.curves) {
-      const own = curvePoints(c);
-      if (!own.every((p) => points.has(p))) continue;
-      if ((c.type === "circle" || c.type === "ellipse") && base !== 0 && dofWith(pinRadius(model, L, "#probe", c, c.r)) !== base) continue;
-      curves.add(c.id);
-    }
-    return { points, curves, base };
+      return { points, curves, base };
+    });
   }
 
   /** The planegcs system of the model and `extra`, each ellipse in its layout and seeded at its aim. */
   private system(model: SketchModel, extra: Primitive[], L: EllipseLayouts, aims: ReadonlyMap<string, EllipseAim>, terms: OffsetSolveTerms, built: SystemOptions = {}): System {
     const prims: Primitive[] = [];
+    const still = new Set<Primitive>();
+    const add = (id: string, of: Primitive[]) => {
+      prims.push(...of);
+      if (built.still?.has(id)) for (const x of of) still.add(x);
+    };
     // Pattern copies nothing else refers to are placed after the solve (planegcs-pattern.ts).
     const plan = patternPlan(model, extra);
     const { out } = plan;
     // The copies of an offset the solve reads are unknowns, though the offset marks them fixed (offset.ts solvedOffsets).
-    for (const p of model.points) if (!out.has(p.id)) prims.push({ id: p.id, type: "point", x: p.pos[0], y: p.pos[1], fixed: p.fixed && !terms.freed.has(p.id) });
+    for (const p of model.points) if (!out.has(p.id)) add(p.id, [{ id: p.id, type: "point", x: p.pos[0], y: p.pos[1], fixed: p.fixed && !terms.freed.has(p.id) }]);
     // The arc closing a cycle about one centre is held without its end's radius, which the cycle already holds
     // (planegcs-arcs.ts).
     const closing = (built.closing ?? closingArcsOnce(model, terms))(out);
-    for (const c of model.curves) if (!out.has(c.id)) prims.push(...curvePrims(model, c, L, aims, closing.has(c.id)));
+    for (const c of model.curves) if (!out.has(c.id)) add(c.id, curvePrims(model, c, L, aims, closing.has(c.id)));
     // Linked reference geometry keeps its size: its points are fixed, and a linked circle's radius is held (sketch/link.ts).
-    for (const c of model.curves) if (c.link !== undefined && c.type === "circle") prims.push(...pinRadius(model, L, `#link.${c.id}`, c, c.r));
+    for (const c of model.curves) if (c.link !== undefined && c.type === "circle") add(c.id, pinRadius(model, L, `#link.${c.id}`, c, c.r));
     // A mirrored arc's end its centre and other end already place is held by the arc's sweep (planegcs-mirror.ts).
     const mirrored = mirroredArcEnds(model, out);
     for (const c of model.constraints) {
       if (out.has(c.id) || terms.ignored.has(c.id)) continue;
-      prims.push(...(c.kind.kind === "pattern_point" ? patternPrims(model, c, plan.relaxed) : (mirrored.get(c.id) ?? constraintPrims(model, c, L, built.turn))));
+      add(c.id, c.kind.kind === "pattern_point" ? patternPrims(model, c, plan.relaxed) : (mirrored.get(c.id) ?? constraintPrims(model, c, L, built.turn)));
     }
     prims.push(...plan.extra);
     for (const id of terms.heldRadii) prims.push(...pinRadius(model, L, `#offset.${id}`, curveById(model, id), radiusOf(model, curveById(model, id))));
@@ -460,13 +621,26 @@ export class PlanegcsSolver implements SketchSolver {
     const gcs = new GcsWrapper(system as never);
     gcs.debug_mode = DebugMode.NoDebug; // FreeCAD's solver prints to stdout otherwise, which a stdio host cannot afford
     try {
-      gcs.push_primitives_and_params(prims as never);
+      for (const x of prims) still.has(x) ? pushStill(gcs, x) : gcs.push_primitive(x as never);
     } catch (e) {
       gcs.destroy_gcs_module();
       throw e;
     }
     return { gcs, system, patternCopies: model.constraints.some((c) => c.kind.kind === "pattern_point" && !out.has(c.id)), points: prims.filter((x) => x.type === "point").length };
   }
+}
+
+/**
+ * Adds a primitive that is left out of the solve: its unknowns as constants, a constraint as one that drives nothing, which
+ * planegcs neither solves nor looks at for redundancy. It is still added, for planegcs orders a group's unknowns by where
+ * they lie in memory, and which way an under-constrained group gives depends on that order: with everything allocated as
+ * for the whole solve, the unknowns that are left lie where they would lie there.
+ */
+function pushStill(gcs: GcsWrapper, x: Primitive): void {
+  const params = gcs.gcs;
+  const from = params.params_size();
+  gcs.push_primitive((is_sketch_geometry(x as never) ? x : { ...x, driving: false }) as never);
+  for (let i = from, end = params.params_size(); i < end; i++) params.set_p_param(i, params.get_p_param(i), true);
 }
 
 /**
@@ -513,6 +687,8 @@ function solvedOffsetPrims(m: SketchModel, o: SolvedOffset, tag: string): Primit
 /** How a system is built beyond the model: a fit point spline Tangent's turn pass (planegcs-freeform.ts), and the arcs
  *  closing a cycle for each set of pattern copies left out (closingArcsOnce), shared by the systems of one solve or probe. */
 interface SystemOptions {
+  /** Points, curves and constraints left out, held as they are (PlanegcsSolver.solve). */
+  readonly still?: ReadonlySet<string>;
   readonly turn?: ReadonlyMap<string, number>;
   readonly closing?: (out: ReadonlySet<string>) => ReadonlySet<string>;
 }

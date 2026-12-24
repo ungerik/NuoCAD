@@ -89,6 +89,12 @@ export function boxesMeet(a: { readonly min: Vec3; readonly max: Vec3 }, b: { re
   return true;
 }
 
+/** How far apart two boxes are: 0 when they meet. What they hold is at least as far apart. */
+export function boxDistance(a: { readonly min: Vec3; readonly max: Vec3 }, b: { readonly min: Vec3; readonly max: Vec3 }): number {
+  const gap = (k: 0 | 1 | 2) => Math.max(0, a.min[k] - b.max[k], b.min[k] - a.max[k]);
+  return Math.hypot(gap(0), gap(1), gap(2));
+}
+
 /** One side of a pair, as a requirement names it: the body's maker step (its identity through renames), the faces at the
  *  point (by the step that last built the body and their roles: two or three at an edge or a corner) and the point. */
 export interface PairSide {

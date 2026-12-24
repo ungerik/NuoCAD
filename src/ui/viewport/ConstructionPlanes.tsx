@@ -51,7 +51,7 @@ function PlaneSquare({ plane, xray, look }: { plane: DrawnPlane; xray: boolean; 
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(quad.flat(), 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
-    return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+    return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false }));
   }, [quad]);
   useEffect(() => () => (fill.geometry.dispose(), (fill.material as THREE.Material).dispose()), [fill]);
   useMemo(() => {

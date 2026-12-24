@@ -252,6 +252,25 @@ describe("solid.loft", () => {
     expectClose(m.center_of_mass!, gk.centre, 1e-10);
   });
 
+  // A hole through one wall trims it: that wall alone needs Gauss–Kronrod (volumeProperties), which took 2.3 s over the whole
+  // body and 80 ms over the wall. The two parts add up to the whole, far from the origin too, where the cones they are
+  // integrated as are large and cancel.
+  it.each([["at the origin", 0], ["far from it", 400]])("measures a smooth loft with a hole in one wall as Gauss–Kronrod does, %s", (_, x) => {
+    const ops = new PilotCadOps(kernel, solver);
+    const foot = sketch(ops, "Foot", at(0), (o) => must(o.sketch.rectangleTwoPoint({ p0: [x - 20, -20], p1: [x + 20, 20] }, meta(o, "the foot"))));
+    const waist = sketch(ops, "Waist", at(30), (o) => must(o.sketch.rectangleTwoPoint({ p0: [x - 12, -12], p1: [x + 12, 12] }, meta(o, "the waist"))));
+    const rim = sketch(ops, "Rim", at(60), (o) => must(o.sketch.rectangleTwoPoint({ p0: [x - 18, -18], p1: [x + 18, 18] }, meta(o, "the rim"))));
+    must(ops.solid.loft({ sections: [{ sketch: foot.id }, { sketch: waist.id }, { sketch: rim.id }], name: "Vase" }, meta(ops, "a vase")));
+    const whole = measures(ops, "Vase").volume_mm3!;
+    sketch(ops, "Bore", "XZ" /* its v axis is -Z */, (o) => must(o.sketch.circleCenter({ center: [x, -30], radius: 4 }, meta(o, "the bore"))));
+    must(ops.solid.extrude({ distance: 40, name: "Pin" }, meta(ops, "a pin through one wall")));
+    must(ops.solid.combine({ target: "Vase", tools: ["Pin"], operation: "cut" }, meta(ops, "bore it")));
+    const m = measures(ops, "Vase"), gk = gaussKronrod(ops, "Vase");
+    expect(m.volume_mm3!).toBeLessThan(whole - 100);
+    expectClose(m.volume_mm3!, gk.volume, 1e-10);
+    expectClose(m.center_of_mass!, gk.centre, 1e-9);
+  });
+
   // Value: protects=what is not ported is refused by name, a section of several profiles or a point between the ends
   // is refused before anything lands, and a loft joins as an extrude does; fails_when=an unported param is dropped
   // silently; why_new=T3; seam=loftParamsError, PilotCadOps.sectionsError.

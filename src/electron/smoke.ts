@@ -1,5 +1,5 @@
 // The desktop app's `--smoke` test driver (tests/electron.test.ts): opens on a fresh profile, waits for the CAD
-// runtime's first snapshot, prints the web APIs the window provides, and exits 0 (or 1 on failure/timeout). With
+// runtime with OpenCascade, prints the web APIs the window provides, and exits 0 (or 1 on failure/timeout). With
 // `NUOCAD_SMOKE_AGENT_PORT`, turns on Agent access on that port, reloads, prints "smoke: agent ready", and stays open
 // for the test's MCP client until stopped. Kept out of main.ts so the main entrypoint stays focused on the app's
 // security boundary and runtime lifecycle.

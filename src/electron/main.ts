@@ -9,7 +9,7 @@
 //   NUOCAD_DEV_URL   an unpackaged app loads this dev server (bun run electron:dev) instead of dist/app
 //   XDG_CONFIG_HOME  where the MCP client credential and the port file are kept, shared with nuocad-bridge (EL6;
 //                    default ~/.config/nuocad)
-//   --smoke          opens the window on a fresh profile, waits for the CAD runtime's first snapshot, prints the web
+//   --smoke          opens the window on a fresh profile, waits for the CAD runtime with OpenCascade, prints the web
 //                    APIs the app needs that the window has ("smoke: apis {…}"), then "smoke: ready" or
 //                    "smoke: failed: <why>", and exits 0 or 1 (tests/electron.test.ts)
 //   NUOCAD_SMOKE_AGENT_PORT   with --smoke: turns on Agent access on that port instead, reloads, prints

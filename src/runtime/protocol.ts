@@ -304,10 +304,25 @@ export interface Envelope<T> {
   readonly body: T;
 }
 
-/** The runtime's first message on each connection: ready, or why the WASM modules did not load. */
+/** The runtime's first message on each connection: ready, or why the WASM modules did not load. `kernel: "loading"`:
+ *  sketches are answered already, and a request that needs OCCT waits for it; a KernelArrival follows. */
 export type Hello =
-  | { readonly nuocad: typeof PROTOCOL; readonly kind: "ready" }
+  | { readonly nuocad: typeof PROTOCOL; readonly kind: "ready"; readonly kernel?: "loading" }
   | { readonly nuocad: typeof PROTOCOL; readonly kind: "failed"; readonly error: string };
+
+/** The client's first message: say hello again. A Worker delivers what it posts at once, to nobody while nobody listens,
+ *  so the hello of a runtime that was ready before its client was made is lost. */
+export interface HelloAsked {
+  readonly nuocad: typeof PROTOCOL;
+  readonly kind: "hello";
+}
+
+/** Follows a hello that said the kernel still loads: OCCT is there, or why it did not load (`error`). */
+export interface KernelArrival {
+  readonly nuocad: typeof PROTOCOL;
+  readonly kind: "kernel";
+  readonly error?: string;
+}
 
 /** What the runtime tells a client unasked: an envelope without an id. */
 export type Pushed =

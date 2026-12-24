@@ -581,11 +581,16 @@ DogLeg started from it converges (a sketch holding pattern copies takes the Leve
 lines is solved first with the lines' ends held (upstream's mirror-axis weight), never during a drag. A driven dimension is left out: planegcs
 counts a non-driving constraint's value as a free parameter (one more degree of freedom). Determination per
 point is measured by holding the point and comparing degrees of freedom, at the solved pose and again a short step
-along the freedoms (a dimension at a turning point reads as rigid to first order, upstream #17842); `sketch.inspect`
+along the freedoms (a dimension at a turning point reads as rigid to first order, upstream #17842), since 2026-12-22 in
+each connected group on its own, as upstream reads each component; `sketch.inspect`
 reports it. A drag (`src/sketch/drag.ts`) passes its
 targets as `SolveOptions.toward`, planegcs `temporary` constraints: FreeCAD's drag, solved as a least-squares subsystem
 under the sketch's constraints, so they add no degree of freedom and never conflict. The wrapper is created per solve and
-destroyed after (WASM memory). Measured: 8 ms module load, a small sketch solves in about 0.04 ms.
+destroyed after (WASM memory). Measured: 8 ms module load, a small sketch solves in about 0.04 ms. Since 2026-12-22 a
+sketch of 64 points or more solves only the connected groups (`src/sketch/groups.ts`) an edit reaches: the groups that
+already stand solved, and that nothing holds or drags, go to planegcs as constants (they still count towards the 2,000
+unknowns). A sketch with patterns, offsets, redundant constraints or a constraint among fixed geometry alone solves
+whole.
 
 ## 9. Feature semantics
 
@@ -755,8 +760,8 @@ default layout only.
   list of everything under the cursor, the active sketch first; hovering a row highlights it;
   clicking again on the same spot cycles (`select_other.rs:1-8`). In NuoCAD a pick resolves to a
   reference `(stepId, index, role)` through the roles the producing step exposes; the UI never
-  stores a point. Picking performance is upstream's concern (`pick_index.rs`, GPU pick buffer);
-  NuoCAD's is the browser's.
+  stores a point. Upstream picks fast through `pick_index.rs` and a GPU pick buffer; NuoCAD tests only the triangles
+  and edges near the pointer (`src/ui/viewport/pickMesh.ts`, 2026-12-22).
 - **The dialog pattern.** A command's dialog docks on the right, collects values and selection
   inputs (geometry picked in the viewport, never typed), and runs its command on OK; it never
   changes the design itself; things selected before the command starts become its input

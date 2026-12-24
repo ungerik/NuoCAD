@@ -6,7 +6,7 @@
 // dimension opens (Enter changes its value, Esc cancels). The other sketches show their standalone points (4 × 4 px in
 // `sketch`, upstream #3267).
 
-import { useEffect, useReducer, useRef } from "react";
+import { useEffect, useMemo, useReducer, useRef } from "react";
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
 import type { OpCall } from "../../runtime/protocol";
@@ -21,7 +21,7 @@ import { toScreen, view } from "../viewport/view";
 import { conflictHeld, glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
 import { LooseEndMarkers } from "./LooseEnds";
 import { controlPolygons, drawnPoints, pickWire } from "./wires";
-import { asModel, curvePolyline, pickSketch, pointAt, standalonePoints } from "../../sketch/geom";
+import { asModel, curvePolyline, pickSketch, planeOnScreen, pointAt, standalonePoints } from "../../sketch/geom";
 import { lineMidpoint, lineMidpointAt } from "./midpoints";
 import { draftView } from "./draft";
 import { dimensionBoxAt } from "./dims";
@@ -41,10 +41,24 @@ function mmPerPx(): number {
   return (2 * halfHeight(camera.get())) / Math.max(1, view.height);
 }
 
-export function annotations(sk: SketchView): { glyphs: Glyph[]; dims: DimView[] } {
-  const p = projector(sk);
-  const dims = layoutDimensions(sk, p, mmPerPx());
-  return { glyphs: layoutGlyphs(sk, p, dims), dims };
+interface Annotations {
+  readonly glyphs: readonly Glyph[];
+  readonly dims: readonly DimView[];
+}
+
+/** The last layout of each sketch, with what it was laid out for: the view and the preferences. */
+const laidOut = new WeakMap<SketchView, Annotations & { readonly plane: string | null; readonly px: number; readonly prefs: Prefs }>();
+
+/** The open sketch's glyphs and dimensions on screen, laid out again only when the sketch, the view or the preferences
+ *  changed: every pointer move picks among them, and every hover draws them. */
+export function annotations(sk: SketchView): Annotations {
+  const p = projector(sk), plane = planeOnScreen(p), px = mmPerPx(), pr = prefs();
+  const last = laidOut.get(sk);
+  if (last && plane !== null && last.plane === plane && last.px === px && last.prefs === pr) return last;
+  const dims = layoutDimensions(sk, p, px, pr);
+  const now = { glyphs: layoutGlyphs(sk, p, dims, pr.hide_constraint_glyphs_zoomed_out), dims, plane, px, prefs: pr };
+  laidOut.set(sk, now);
+  return now;
 }
 
 /** The entity of the open sketch under (x, y): a dimension's text, else a line's midpoint (upstream #5159), else a
@@ -408,8 +422,10 @@ export function SketchOverlay() {
   const hiddenProjected = useStore((x) => x.hiddenProjected);
   const preview = useStore((s) => s.preview);
   const sk = shownSketch(activeSketch(), preview?.snapshot.sketches);
+  // Found once per snapshot: only where they are on screen changes as the camera moves.
+  const loose = useMemo(() => (snap ? snap.sketches.filter((k) => k.stepId !== snap.state.activeSketch).map((k) => ({ sketch: k, points: standalonePoints(k) })).filter((k) => k.points.length) : []), [snap]);
   if (!snap) return null;
-  const standalone = snap.sketches.filter((k) => k.stepId !== snap.state.activeSketch).flatMap((k) => standalonePoints(k).map((pt) => projector(k)(pt.pos)));
+  const standalone = loose.flatMap(({ sketch, points }) => points.map((pt) => projector(sketch)(pt.pos)));
   const others = (
     <svg className="sketch-overlay" style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
       {standalone.map((s, i) => (s ? <rect key={i} x={s.x - 2} y={s.y - 2} width={4} height={4} fill="var(--sketch)" /> : null))}

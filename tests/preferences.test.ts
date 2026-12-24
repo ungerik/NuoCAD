@@ -25,7 +25,7 @@ import { dragSnapAt } from "../src/ui/sketch/drag.js";
 import { pixelSize } from "../src/ui/viewport/view.js";
 import { DEFAULT_VOICE, setVoiceSettings, useVoice } from "../src/ui/voice.js";
 import { cachedSketchSpanPx, dimensionText, glyphsVisibleAtScale, layoutDimensions, MIN_GLYPH_PX_PER_MM, MIN_GLYPH_SPAN_PX, sketchSpanPx } from "../src/ui/sketch/annotate.js";
-import { dimensionColour } from "../src/ui/sketch/SketchOverlay.js";
+import { annotations, dimensionColour } from "../src/ui/sketch/SketchOverlay.js";
 import { readoutText } from "../src/ui/sketch/readout.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { createSketchOn, finishSketch, start } from "../src/ui/actions.js";
@@ -436,6 +436,23 @@ describe("constraint glyphs and dimension text", () => {
     expect(cachedSketchSpanPx(sk, small)).toBe(span);
     expect(calls).toBe(4); // the four points that tell the view, and no curve
     expect(cachedSketchSpanPx(sk, at(1))).toBeCloseTo(2 * span, 9); // zoomed: measured again
+  });
+
+  it("lays the glyphs and dimensions out again only when the sketch, the view or a preference changed", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [30, 0]], infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 30 } }, "its length");
+    const sk = activeSketch()!;
+    const first = annotations(sk);
+    expect(annotations(sk)).toBe(first);
+    camera.set({ ...camera.get(), distance: camera.get().distance / 2 });
+    const zoomed = annotations(sk);
+    expect(zoomed.dims[0]!.at).not.toEqual(first.dims[0]!.at);
+    setPref("dimension_text_scale", 2);
+    expect(annotations(sk).dims[0]!.half.h).toBeCloseTo(2 * zoomed.dims[0]!.half.h, 9);
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 10], [30, 10]], infer: false } }, "another");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l2"], value: 30 } }, "its length");
+    expect(annotations(activeSketch()!).dims).toHaveLength(2);
   });
 });
 

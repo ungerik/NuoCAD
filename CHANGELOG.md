@@ -4,6 +4,72 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.5.0 (2026-12-24): a faster start, and large sketches stay fast
+
+- **Start:** on a first visit a sketch can be drawn after about one second instead of four: the app no longer waits for
+  OpenCascade, the 23 MB library that builds solids, and a line in the viewport says while it still loads.
+- **Speed:** drawing and changing dimensions in a large sketch, dragging its points, picking, and finding the nearest
+  parts.
+- **Fixed:** a long timeline widened the whole window, and what is fully determined could show wrong beside free parts of
+  the same sketch.
+
+Everything between this heading and `v0.4.0` is in this release.
+
+### Faster start, sketching and distances (2026-12-22)
+
+This is no port iteration, so it names no solidcraft commit. Every design solves, builds and measures as before: the
+recorded sessions, the demos and the oracle values are unchanged, with the one correction named below. Times are medians
+on an Apple M5 Pro, before and after measured the same way (`scripts/bench.ts`, `scripts/bench-startup.ts`, both new).
+
+| What | Before | After |
+|---|---|---|
+| First visit at 20 Mbit/s: first paint | 644 ms | 76 ms |
+| First visit at 20 Mbit/s: a sketch can be drawn | 4,383 ms | 965 ms |
+| First visit at 20 Mbit/s: a solid can be built | 4,383 ms | 4,214 ms |
+| Opened again from the cache: first paint, ready | 144 ms, 222 ms | 72 ms, 151 ms |
+| Draw the last of 36 rectangles in a sketch | 419 ms | 7 ms |
+| Change a dimension in it | 380 ms | 7 ms |
+| Drag a point in a sketch of 280 curves: mouse move to redraw | 52 ms | 17 ms |
+| Each of 36 parts' 3 nearest (`inspect.clearance`) | 2,665 ms | 1.4 ms |
+| Open the sweeping-and-lofting demo | 3,465 ms | 247 ms |
+| What is under the pointer, 25 pegs | 0.38 ms | 0.03 ms |
+
+- **The app starts before OpenCascade is there** (`src/runtime/answer.ts`, `lateKernel.ts`): its 23 MB load beside the
+  app, and the runtime says ready as soon as the sketch solver is. Sketches, parameters, origin and construction planes
+  work at once; what needs a solid waits, in order, and a line in the viewport says so. A download that breaks off is
+  asked for once more. A kernel that does not load is reported as before, and a sketch drawn meanwhile is kept. App code
+  that does not load is reported too.
+- **The first paint waits for no file** (`src/ui/index.html`, `src/ui/boot.ts`, `vite.config.ts`): the window's frame is
+  drawn from the page itself, in the chosen appearance; a tiny script starts the runtime's worker, and the app's code
+  loads beside it.
+- **nuocad.com's OpenCascade file comes compressed** (`scripts/build-release.sh`, `scripts/lib/brotli.ts`): the release
+  holds it as Brotli at the highest level too, 4.8 MB where the host's own compression makes 7.3 MB. Once the host sends
+  it (ungerik/website), a solid can be built a second earlier than in the table above.
+- **A solve costs what the edit touches** (`src/sketch/planegcs.ts`, `src/sketch/groups.ts`): in a sketch of 64 points or
+  more, the connected parts that already stand solved go to planegcs as constants. The answer was the same to the last
+  bit on 2,207 recorded sketches of several parts. It can differ where planegcs finds a conflict only over the whole
+  sketch: 2 of 738 solves of random large sketches did, one of them solving what the whole had refused. A sketch of 225
+  separate rectangles now solves; planegcs ran out of memory at about 140.
+- **Correction: what is fully determined** is read per connected part, as upstream reads it. Read over the whole sketch,
+  a finished part (a rounded corner between two lines on the axes) could show as free when several free parts lay beside
+  it.
+- **Replay** (`src/ops/replay.ts`): sketch models are shared and copied only before a write, and each is hashed once. The
+  hash and the text it is made from (`src/util/sha256.ts`, `src/util/json.ts`) are written for speed.
+- **Distances** (`inspect.clearance` with `nearest`): the other bodies are measured in the order of how close their boxes
+  come, up to the first whose box is too far to matter; before, every pair was measured.
+- **Volume of a loft with a cut wall** (`src/kernel/replicad.ts` `volumeProperties`): only the trimmed walls need the slow
+  integration.
+- **Pointer and picture** (`src/ui/viewport/pickMesh.ts`, `src/sketch/geom.ts`, `scene.tsx`): picking looks only at the
+  triangles and edges near the pointer; a sketch is put on screen once per camera; a body is drawn again only when it
+  changes.
+- **Fixed: a long timeline widened the whole window.** Past some forty steps the app grew as wide as its timeline, and the
+  model was drawn far off the middle, or outside the window.
+- **For embedding apps** ([docs/library.md](docs/library.md)): `RuntimeClient.kernel` settles once OpenCascade loaded, and
+  `kernelLoading` says whether it still does. A worker may be created long before NuoCAD is mounted on it.
+- **Tests:** `tests/late-kernel.test.ts`, `connected-groups.test.ts`, `ui-picking.test.ts`, `json.test.ts`; the nearest
+  list against every pair, a loft with a hole against Gauss–Kronrod, a browser test of a 60-step timeline, and the built
+  app starting in Chrome over a server that fails as a network or a host does (`tests/browser-start.test.ts`).
+
 ## v0.4.0 (2026-12-23): a twist along a sweep
 
 - **Modeling:** a sweep's profile can turn about the path on the way, for twisted bars, drill flutes and twisted rings, by an

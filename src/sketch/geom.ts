@@ -100,14 +100,52 @@ export function arcThrough(a: P2, b: P2, t: P2): P2[] | null {
   return arcPoints(cc.center, cc.r, a0, ccw ? a0 + span(a0, ang(b)) : a0 - span(ang(b), a0));
 }
 
+/** Where four points of the sketch plane land, as a text: they fix the plane's whole projection onto the screen, so two
+ *  projectors with equal texts put every point of the plane alike. Null when one of them is not on screen: the rest do
+ *  not tell the projection, and nothing may be kept by it. */
+export function planeOnScreen(project: Projector): string | null {
+  const at = ([[0, 0], [1, 0], [0, 1], [1, 1]] as P2[]).map(project);
+  return at.includes(null) ? null : at.map((s) => `${s!.x},${s!.y}`).join(";");
+}
+
+type Pixel = { readonly x: number; readonly y: number };
+
+/** A sketch as one projector puts it on screen: its points, and its curves as polylines with the pixels they span. */
+interface SketchOnScreen {
+  readonly plane: string | null;
+  readonly points: readonly (Pixel | null)[];
+  readonly curves: readonly { readonly line: readonly (Pixel | null)[]; readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }[];
+}
+
+/** Each sketch view as it was last put on screen: the pointer moves far more often than the sketch or the camera does. A
+ *  sketch view is a snapshot's, which nothing changes. */
+const onScreen = new WeakMap<SketchView, SketchOnScreen>();
+
+function sketchOnScreen(sk: SketchView, project: Projector): SketchOnScreen {
+  const plane = planeOnScreen(project);
+  const last = onScreen.get(sk);
+  if (last && plane !== null && last.plane === plane) return last;
+  const now: SketchOnScreen = {
+    plane,
+    points: sk.points.map((p) => project(p.pos)),
+    curves: sk.curves.map((c) => {
+      const line = curvePolyline(sk, c).map(project);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const s of line) if (s) x0 = Math.min(x0, s.x), y0 = Math.min(y0, s.y), x1 = Math.max(x1, s.x), y1 = Math.max(y1, s.y);
+      return { line, x0, y0, x1, y1 };
+    }),
+  };
+  onScreen.set(sk, now);
+  return now;
+}
+
 export type SketchHit = { readonly kind: "point"; readonly id: string } | { readonly kind: "curve"; readonly id: string };
 
-/** Distance in pixels from (x, y) to a projected polyline. */
-export function polylineDistance(pts: readonly P2[], project: Projector, x: number, y: number): number {
+/** Distance in pixels from (x, y) to a polyline on screen, broken where a point is not on it. */
+function pixelDistance(line: readonly (Pixel | null)[], x: number, y: number): number {
   let best = Infinity;
-  let prev: { x: number; y: number } | null = null;
-  for (const p of pts) {
-    const s = project(p);
+  let prev: Pixel | null = null;
+  for (const s of line) {
     if (!s) {
       prev = null;
       continue;
@@ -133,11 +171,12 @@ export const ACTIVE_PICK_BONUS_PX = 2;
 /** `skipLinked`: linked reference geometry is not picked (Projected Geometries off, tools.ts hidesLinked). */
 export function pickSketch(sk: SketchView, project: Projector, x: number, y: number, opts: { active?: boolean; points?: boolean; curves?: boolean; preferMovable?: boolean; skipLinked?: boolean } = {}): SketchHit | null {
   const bonus = opts.active === false ? 0 : ACTIVE_PICK_BONUS_PX;
+  const shown = sketchOnScreen(sk, project);
   if (opts.points !== false) {
     let best: { id: string; d: number; fixed: boolean } | null = null;
-    for (const p of sk.points) {
+    for (const [i, p] of sk.points.entries()) {
       if (opts.skipLinked && p.link !== undefined) continue;
-      const s = project(p.pos);
+      const s = shown.points[i];
       if (!s) continue;
       const d = Math.hypot(s.x - x, s.y - y);
       const fixed = p.fixed || p.id === ORIGIN;
@@ -150,10 +189,13 @@ export function pickSketch(sk: SketchView, project: Projector, x: number, y: num
   }
   if (opts.curves !== false) {
     let best: { id: string; d: number } | null = null;
-    for (const c of sk.curves) {
+    const reach = CURVE_PICK_PX + bonus;
+    for (const [i, c] of sk.curves.entries()) {
       if (opts.skipLinked && c.link !== undefined) continue;
-      const d = polylineDistance(curvePolyline(sk, c), project, x, y);
-      if (d <= CURVE_PICK_PX + bonus && (!best || d < best.d)) best = { id: c.id, d };
+      const { line, x0, y0, x1, y1 } = shown.curves[i]!;
+      if (x < x0 - reach || x > x1 + reach || y < y0 - reach || y > y1 + reach) continue;
+      const d = pixelDistance(line, x, y);
+      if (d <= reach && (!best || d < best.d)) best = { id: c.id, d };
     }
     if (best) return { kind: "curve", id: best.id };
   }
