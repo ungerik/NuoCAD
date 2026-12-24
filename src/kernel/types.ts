@@ -536,8 +536,8 @@ export interface GeometryKernel {
    *  "opposite" where they do not (a ball's outside and the wall of a hollow of its size), null for faces that only meet.
    *  A KernelFailure when the kernel can't tell. */
   facesShare(a: Body, i: number, b: Body, j: number): "same" | "opposite" | null;
-  /** Whether a part of face `i` of `a` lies on face `j` of `b` and, for each of `between`, on one of its `faces`: one and the
-   *  same part for a flat face; for a curved one, whose parts the kernel can miss (facesShare), a part for each. */
+  /** Whether one and the same part of face `i` of `a` lies on face `j` of `b` and, for each of `between`, on one of its
+   *  `faces`. A KernelFailure when the kernel can't tell. */
   faceStays(a: Body, i: number, b: Body, j: number, between: readonly { readonly body: Body; readonly faces: readonly number[] }[]): boolean;
   /** Chains of sketch segments, open or closed, swept straight along the frame's normal into a surface body: walls only,
    *  no caps (upstream extrude_sheet). Each face faces the curve's direction crossed with the frame's normal, so out of a

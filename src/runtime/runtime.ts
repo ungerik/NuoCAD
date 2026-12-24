@@ -221,7 +221,7 @@ export class CadRuntime {
         return r.ok ? { kind: "checked", ok: true, params: r.value } : { kind: "checked", ok: false, error: r.error };
       }
       case "log":
-        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.revision, assets: req.assets === false ? {} : Object.fromEntries(this.ops.assets.pick(this.ops.assetNames())) };
+        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.revision, document: this.documents, assets: req.assets === false ? {} : Object.fromEntries(this.ops.assets.pick(this.ops.assetNames())) };
       case "asset.add": {
         const r = this._ops.addAsset(req.bytes);
         if (r.ok) session.adds.push({ asset: r.value.asset, document: this.documents });

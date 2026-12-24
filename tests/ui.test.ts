@@ -883,14 +883,16 @@ describe("another client of the runtime", () => {
     expect(useStore.getState().tab).toBe("SKETCH");
   });
 
-  // Two designs at one revision, each with a body A: the dialog's cut was previewed on the one and landed in the other.
+  /** The log of a design with a box A of `length`: two of them are at one revision, each with a body A. */
+  const design = (length: number) => {
+    const ops = new PilotCadOps(kernel, solver);
+    const r = ops.execute("solid.box", { length, width: 10, height: 10, name: "A" }, { intent: "a cube", expected_revision: 0, operationId: `cube ${length}` });
+    if (!r.ok) throw new Error(r.error.what);
+    return serializeLog(ops.entries(), new Date(0).toISOString());
+  };
+
+  // The dialog's cut was previewed on the one design and landed in the other.
   it("closes a dialog when another client opens another design, and refuses a change meant for the one before", async () => {
-    const design = (length: number) => {
-      const ops = new PilotCadOps(kernel, solver);
-      const r = ops.execute("solid.box", { length, width: 10, height: 10, name: "A" }, { intent: "a cube", expected_revision: 0, operationId: `cube ${length}` });
-      if (!r.ok) throw new Error(r.error.what);
-      return serializeLog(ops.entries(), new Date(0).toISOString());
-    };
     const { rt, agent } = await shared();
     const open = (length: number) => {
       const r = rt.handle({ kind: "open", log: design(length) }, agent);
@@ -903,15 +905,67 @@ describe("another client of the runtime", () => {
     await editFeature(step);
     useStore.getState().select({ kind: "body", body: "A" });
     expect(useStore.getState().dialog).not.toBeNull();
-    // Sent before the app hears of the other design.
+    // Sent before the app hears of the other design; the second waits until the first's answer has shown it.
     open(20);
-    const late = await useStore.getState().mutate({ op: "execute", id: "solid.sphere", params: { radius: 2, operation: "cut", targets: ["A"] } }, "a cut in the first");
-    expect(late).toMatchObject({ ok: false, error: { code: "Conflict", what: "another design was opened meanwhile" } });
+    const cut = () => useStore.getState().mutate({ op: "execute", id: "solid.sphere", params: { radius: 2, operation: "cut", targets: ["A"] } }, "a cut in the first");
+    const refused = { ok: false, error: { code: "Conflict", what: "another design was opened meanwhile" } };
+    expect(await Promise.all([cut(), cut()])).toMatchObject([refused, refused]);
     expect(rt.ops.getState().revision).toBe(1);
     expect(length()).toBeCloseTo(20, 6);
     expect(useStore.getState()).toMatchObject({ dialog: null, selection: [] });
     await useStore.getState().settled();
     expect((await useStore.getState().mutate({ op: "execute", id: "solid.sphere", params: { radius: 2, operation: "cut", targets: ["A"] } }, "a cut in the second")).ok).toBe(true);
+  });
+
+  // The app kept the file of the design it showed before: Save wrote the agent's design over it.
+  it("does not save another client's design over the file of the one before, nor this sitting's session into it", async () => {
+    const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const { recorder } = await import("../src/ui/track.js");
+    const { newProject, writeProject } = await import("../src/project/container.js");
+    const saved: unknown[] = [];
+    setFileIO({ pick: async () => null, save: async (name, _, handle) => (saved.push([name, handle]), { name, handle }), confirm: () => true });
+    try {
+      const { rt, agent } = await shared();
+      expect(await openFile({ name: "mine.nuocad", bytes: writeProject(newProject(design(10))), handle: "mine" })).toBe(true);
+      expect(await saveDesign()).toBe(true);
+      expect(saved).toEqual([["mine.nuocad", "mine"]]);
+      useStore.getState().select({ kind: "body", body: "A" });
+      expect(recorder.text("x")!.text).toContain(`"body":"A"`);
+      const r = rt.handle({ kind: "open", log: design(20) }, agent);
+      expect(r.kind === "opened" && r.ok).toBe(true);
+      // Pressed while the app still shows the first: its log is gone from the runtime, so nothing is written.
+      expect(await saveDesign()).toBe(false);
+      expect(useStore.getState().status).toMatchObject({ error: true, text: "Save: another design was opened meanwhile" });
+      expect(saved).toHaveLength(1);
+      expect(useStore.getState().doc).toEqual(UNTITLED);
+      expect(recorder.text("x")!.text).not.toContain(`"body":"A"`);
+      expect(await saveDesign()).toBe(true);
+      expect(saved[1]).toEqual(["Untitled.nuocad", null]);
+    } finally {
+      recorder.dispose();
+      setFileIO(null);
+    }
+  });
+
+  it("keeps the other design apart from a Save whose picker was open when it came", async () => {
+    const { saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const { rt, agent } = await shared();
+    const first = rt.handle({ kind: "open", log: design(10) }, agent);
+    expect(first.kind).toBe("opened");
+    await vi.waitFor(() => expect(useStore.getState().snapshot?.state.bodies).toHaveLength(1));
+    const pickers: ((name: string) => void)[] = [];
+    setFileIO({ pick: async () => null, save: () => new Promise((done) => pickers.push((name) => done({ name, handle: "first" }))), confirm: () => true });
+    try {
+      const saving = saveDesign();
+      await vi.waitFor(() => expect(pickers).toHaveLength(1));
+      rt.handle({ kind: "open", log: design(20) }, agent);
+      await vi.waitFor(() => expect(useStore.getState().snapshot?.state.bodies[0]?.measures.bbox.max[0]).toBeCloseTo(20, 6));
+      pickers[0]!("first.nuocad");
+      expect(await saving).toBe(true);
+      expect(useStore.getState().doc).toEqual(UNTITLED);
+    } finally {
+      setFileIO(null);
+    }
   });
 });
 

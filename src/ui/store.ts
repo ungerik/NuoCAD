@@ -565,6 +565,9 @@ export interface AppState {
   readonly lookAtSketch: number;
   readonly fitRequest: number;
   readonly doc: DocFile;
+  /** Counts the designs that took the place of the open one (Open, New Design, another client's): work that waited on a
+   *  picker or a worker looks at it before it writes to `doc`. */
+  readonly designs: number;
   readonly replay: Replay | null;
 
   connect(transport: Transport): Promise<void>;
@@ -695,16 +698,20 @@ export function mergeMeshes(prev: ReadonlyMap<string, DisplayTessellation>, snap
 const SKETCH_ONLY_DIALOGS: ReadonlySet<string> = new Set(["sketchMove", "offset", "sketchPattern", "intersect"]);
 
 export const useStore = create<AppState>()((set, get) => {
-  /** Keeps tab, tool and selection consistent with the committed state after every snapshot (ui-egui lib.rs:754-759).
-   *  `also` adds to the same store update (a replay's new position lands together with the prefix it shows). */
-  /** Lets go of what belongs to the document shown: the dialogs, the selection, the tool, what is hidden. */
+  /** Lets go of what belongs to the document shown: its file, the dialogs, the selection, the tool, what is hidden. The
+   *  design that takes its place has no file until its opener names one (setDoc): Save would write it over the old one's. */
   const leaveDocument = (): void => {
+    // In one update, so nothing takes the closed dialog for one of the design that is left (the Edit Canvas card's
+    // changes land when it closes).
+    set((s) => ({ doc: { ...UNTITLED }, designs: s.designs + 1, dialog: null }));
     get().openDialog(null);
     get().openProperties(null);
     get().openParameters(null);
     set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), sketchReport: null });
   };
 
+  /** Keeps tab, tool and selection consistent with the committed state after every snapshot (ui-egui lib.rs:754-759).
+   *  `also` adds to the same store update (a replay's new position lands together with the prefix it shows). */
   const adopt = (snap: Snapshot, also?: (s: AppState) => Partial<AppState>): void => {
     // Another client opened another design: a dialog would go on with a design that is gone, on bodies of the same names.
     const shown = get().snapshot?.document;
@@ -843,6 +850,7 @@ export const useStore = create<AppState>()((set, get) => {
     lookAtSketch: 0,
     fitRequest: 0,
     doc: UNTITLED,
+    designs: 0,
     replay: null,
 
     async connect(transport) {
@@ -884,10 +892,12 @@ export const useStore = create<AppState>()((set, get) => {
       }
       const id = call.op === "execute" ? call.id : call.op === "sketch.edit" ? (call.command === "sketch.draw.dimensioned" ? call.params.command : call.command) : call.op === "undo" ? "edit.undo" : call.op === "redo" ? "edit.redo" : call.op;
       const name = id === "amend" ? "Edit Feature" : id === "retract" ? "Delete" : label(id);
+      // The design the change is meant for is the one shown now: another may be open once the ones queued have answered.
+      const document = get().snapshot?.document;
       const run = async (): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }> => {
         // The revision is read when the mutation is sent, after the ones queued before it have answered.
-        const shown = get().snapshot, expectedRevision = shown?.state.revision ?? 0;
-        const r = await c.request({ kind: "mutate", mutation: { call: asShown(call), intent, expectedRevision, ...(shown?.document !== undefined ? { document: shown.document } : {}) } });
+        const expectedRevision = get().snapshot?.state.revision ?? 0;
+        const r = await c.request({ kind: "mutate", mutation: { call: asShown(call), intent, expectedRevision, ...(document !== undefined ? { document } : {}) } });
         if (r.kind !== "mutated") {
           const error: ErrorBase = r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`);
           get().say(`${name}: ${error.what}`, true);
@@ -1167,6 +1177,13 @@ export const useStore = create<AppState>()((set, get) => {
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
       return enqueue(async () => {
         const r = await c.request({ kind: "log" });
+        const shown = get().snapshot?.document;
+        if (r.kind === "log" && shown !== undefined && r.document !== undefined && r.document !== shown) {
+          // Another client opened another design, and its snapshot is still on the way: the log is not of the design shown.
+          const fresh = await c.request({ kind: "snapshot" });
+          if (fresh.kind === "snapshot") adopt(fresh.snapshot);
+          return { ok: false as const, error: { code: "Conflict" as const, what: "another design was opened meanwhile", recovery: "look at the design that is open now, then retry", sideEffects: "none" as const, context: {} } };
+        }
         if (r.kind === "log") return { ok: true as const, log: r.log, revision: r.revision, assets: r.assets ?? {} };
         return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
       });

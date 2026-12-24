@@ -635,6 +635,8 @@ export class TrackRecorder {
   private settle: ReturnType<typeof setTimeout> | null = null;
   /** The highest revision an event was recorded at (the track's `to`). */
   private maxRev = 0;
+  /** The document recorded (Snapshot.document). */
+  private document: number | undefined;
   /** The press under way: where it started and the path so far (model coordinates). */
   private press: { path: V3[] } | null = null;
 
@@ -647,6 +649,7 @@ export class TrackRecorder {
     this.t0 = t;
     this.events = [];
     this.maxRev = 0;
+    this.document = useStore.getState().snapshot?.document;
     this.header = { kind: "track", schema: TRACK_SCHEMA, id: `s${new Date(t).toISOString().replace(/[-:.TZ]/g, "")}`, started: new Date(t).toISOString(), from: this.revision() };
     this.push({ kind: "viewport", width: view.width, height: view.height });
     this.push({ kind: "camera", camera: camera.goal() });
@@ -654,6 +657,8 @@ export class TrackRecorder {
     const offStore = useStore.subscribe((n, p) => {
       // A replay's shown prefix is not this sitting's work: neither its changes nor the step back to the open design.
       if (n.replay || p.replay) return;
+      // Another design is open: what was recorded is not its, and must not be saved into its file.
+      if (n.snapshot?.document !== this.document) return this.start();
       if (n.snapshot?.state.revision !== p.snapshot?.state.revision) this.push({ kind: "camera", camera: camera.goal() });
       if (n.selection !== p.selection) this.push({ kind: "selection", selection: n.selection });
       if (n.tool !== p.tool) this.push({ kind: "tool", tool: n.tool });

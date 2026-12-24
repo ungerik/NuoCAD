@@ -1264,27 +1264,7 @@ export class ReplicadKernel implements GeometryKernel {
         const f = ours[i], g = theirs[j];
         if (!f || !g) throw new KernelFailure("facesShare", "no such face", summary);
         const facing = (at: Vec3) => (dot(tuple(f.normalAt(at as never)), tuple(g.normalAt(at as never))) < 0 ? "opposite" : "same");
-        const common = faceBoolean("common", f, g, (faces) => (faces[0] ? facing(insidePoint(faces[0])) : null));
-        if (common) return common;
-        // Flat faces are told by that alone. Of two closed faces (a torus's, a cone's) the kernel can miss that parts lie on
-        // one another. It still cuts the one along the other's edges, so a part of the cut lies on the other face with all
-        // its edges, or off it: an edge clearly off it tells, else a point inside the part.
-        if (f.geomType === "PLANE" || g.geomType === "PLANE") return null;
-        const offBy = (at: Vec3) => pointDistance(g.wrapped as unknown as Occ, at);
-        return faceBoolean("cut", f, g, (faces) => {
-          let unsure = false;
-          for (const x of faces) {
-            // An edge can run beside its surface by the kernel's tolerance for it, never by this much.
-            const edgesOff = readAndFree(x.edges, (edges) => edges.map((e) => offBy(tuple(e.pointAt(0.5)))));
-            if (edgesOff.some((d) => d > 0.01 && d < Infinity)) continue;
-            const at = strictInsidePoint(x) ?? thinInsidePoint(x);
-            const off = at ? offBy(at) : Infinity;
-            if (at && off <= 2e-7) return facing(at);
-            unsure ||= off === Infinity;
-          }
-          if (unsure) throw new KernelFailure("facesShare", "the kernel finds no point inside a part of the face, or not where it lies", summary);
-          return null;
-        });
+        return orByPoint(f, [[g]], () => onBoth(f, g, summary, (parts) => facing(insidePoint(parts[0]!))), facing);
       }));
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
@@ -1300,17 +1280,15 @@ export class ReplicadKernel implements GeometryKernel {
       return readAndFree(brep(a, "faceStays").faces, (ours) => {
         const f = ours[i];
         if (!f) throw new KernelFailure("faceStays", "no such face", summary);
-        if (f.geomType !== "PLANE") return on.every((x) => x.faces.some((k) => this.facesShare(a, i, x.body, k) !== null));
-        /** Whether a part of `part` lies on the faces of every body of `on` from `n` on. */
-        const stays = (part: ReplicadFace, n: number): boolean => {
-          const next = on[n];
-          return !next || readAndFree(brep(next.body, "faceStays").faces, (theirs) => next.faces.some((k) => {
-            const g = theirs[k];
-            if (!g) throw new KernelFailure("faceStays", "no such face", summary);
-            return faceBoolean("common", part, g, (parts) => parts.some((p) => stays(p, n + 1)));
-          }));
-        };
-        return stays(f, 0);
+        const bodies = on.map((x) => brep(x.body, "faceStays").faces);
+        return readAndFree(bodies.flat(), () => {
+          const kept = on.map((x, n) => x.faces.map((k) => bodies[n]![k]));
+          if (!kept.every((faces): faces is ReplicadFace[] => faces.every((g) => g !== undefined))) throw new KernelFailure("faceStays", "no such face", summary);
+          /** Whether a part of `part` lies on the faces of every body from `n` on. */
+          const stays = (part: ReplicadFace, n: number): true | null =>
+            n === kept.length || kept[n]!.some((g) => onBoth(part, g, summary, (parts) => parts.some((p) => stays(p, n + 1)) || null)) || null;
+          return orByPoint(f, kept, () => stays(f, 0), () => true) ?? false;
+        });
       });
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
@@ -4888,6 +4866,83 @@ function faceBoolean<R>(kind: "cut" | "common", f: ReplicadFace, g: ReplicadFace
     // cast makes a handle of its own: the one Shape() returns is freed too.
     return readAndFree([builder.Shape() as { delete(): void }], ([made]) => readAndFree([cast(made as never) as unknown as Shape3D], ([shape]) => readAndFree(shape!.faces, read)));
   });
+}
+
+/** What `read` makes of the parts of `f` that lie on `g` (one or more), null when none do or it makes nothing of them. */
+function onBoth<R>(f: ReplicadFace, g: ReplicadFace, summary: string, read: (parts: ReplicadFace[]) => R | null): R | null {
+  const common = faceBoolean("common", f, g, (faces) => (faces.length ? read(faces) : null));
+  // Flat faces are told by that alone. Of two closed faces (a torus's, a cone's) the kernel can miss that parts lie on
+  // one another. It still cuts the one along the other's edges, so a part of the cut lies on the other face with all
+  // its edges, or off it: an edge clearly off it tells, else a point inside the part.
+  if (common !== null || f.geomType === "PLANE" || g.geomType === "PLANE") return common;
+  const offBy = (at: Vec3) => pointDistance(g.wrapped as unknown as Occ, at);
+  return faceBoolean("cut", f, g, (faces) => {
+    let unsure = false;
+    const on = faces.filter((x) => {
+      // An edge can run beside its surface by the kernel's tolerance for it, never by this much.
+      const edgesOff = readAndFree(x.edges, (edges) => edges.map((e) => offBy(tuple(e.pointAt(0.5)))));
+      if (edgesOff.some((d) => d > 0.01 && d < Infinity)) return false;
+      const at = strictInsidePoint(x) ?? thinInsidePoint(x);
+      const off = at ? offBy(at) : Infinity;
+      unsure ||= off === Infinity;
+      return off <= 2e-7;
+    });
+    const found = on.length ? read(on) : null;
+    if (found === null && unsure) throw new KernelFailure("facesShare", "the kernel finds no point inside a part of the face, or not where it lies", summary);
+    return found;
+  });
+}
+
+/** The points of a curved face pointOnAll tries at most: enough for a dozen cuts along the surface's own directions. */
+const MAX_FACE_POINTS = 600;
+
+/** A point inside curved face `f` that lies on a face of each of `on`, or null when none of the points tried does. They lie
+ *  between the corners of all these faces in the surface's own parameters, so a part bounded along those is not missed. */
+function pointOnAll(f: ReplicadFace, on: readonly (readonly ReplicadFace[])[]): Vec3 | null {
+  const turn = 2 * Math.PI, { uMin, uMax, vMin, vMax } = f.UVBounds;
+  const us = [uMin, uMax], vs = [vMin, vMax];
+  // An angle is found within one turn; the face's own range can start anywhere.
+  const add = (to: number[], x: number, lo: number, hi: number, angle: boolean) => {
+    for (const y of angle ? [x - turn, x, x + turn] : [x]) if (y > lo && y < hi) to.push(y);
+  };
+  const analytic = ANALYTIC_SURFACES.includes(f.geomType), torus = f.geomType === "TORUS";
+  for (const face of new Set([f, ...on.flat()])) {
+    for (const p of readAndFree(face.edges, (edges) => edges.flatMap((e) => [tuple(e.startPoint), tuple(e.pointAt(0.5)), tuple(e.endPoint)]))) {
+      const [u, v] = f.uvCoordinates([...p] as never) as [number, number];
+      add(us, u, uMin, uMax, analytic), add(vs, v, vMin, vMax, torus);
+    }
+  }
+  const spans = (xs: number[]) => {
+    xs.sort((a, b) => a - b);
+    return xs.slice(1).map((x, i) => ({ at: xs[i]!, by: x - xs[i]! })).filter((x) => x.by > 1e-6);
+  };
+  const cells = spans(us).flatMap((u) => spans(vs).map((v) => ({ u, v }))).sort((a, b) => b.u.by * b.v.by - a.u.by * a.v.by).slice(0, MAX_FACE_POINTS);
+  const adaptor = new (getOC() as unknown as OcSurface).BRepAdaptor_Surface(f.wrapped, false);
+  return readAndFree([adaptor], () => firstInside(f, function* () {
+    for (const { u, v } of cells) {
+      // Off the middle, where a slanted edge likes to pass.
+      const p = surfacePoint(adaptor, u.at + 0.44 * u.by, v.at + 0.56 * v.by);
+      if (on.every((faces) => faces.some((g) => pointDistance(g.wrapped as unknown as Occ, p) <= 2e-7))) yield p;
+    }
+  }));
+}
+
+/** What `read` answers of face `f` and those of `on`. For a curved face it answers nothing of (null, or a failure), the
+ *  kernel's booleans can have missed a part that lies on them all: a point on them shows one, and `at` answers for it. */
+function orByPoint<R>(f: ReplicadFace, on: readonly (readonly ReplicadFace[])[], read: () => R | null, at: (p: Vec3) => R): R | null {
+  let failed: unknown = null;
+  try {
+    const found = read();
+    if (found !== null || f.geomType === "PLANE") return found;
+  } catch (e) {
+    latchTrap(e);
+    if (f.geomType === "PLANE" || !(e instanceof KernelFailure)) throw e;
+    failed = e;
+  }
+  const p = pointOnAll(f, on);
+  if (p) return at(p);
+  if (failed) throw failed;
+  return null;
 }
 
 /** One OCCT boolean of `args` with `tools`: the result and, for each of its faces, the role of the first operand face

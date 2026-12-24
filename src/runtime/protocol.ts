@@ -287,7 +287,8 @@ export type Response =
   /** `revision`: the open document's revision (also while the client's own replay shows it a prefix). */
   | { readonly kind: "read"; readonly ok: true; readonly value: unknown; readonly revision: number }
   | { readonly kind: "read"; readonly ok: false; readonly error: ErrorBase }
-  | { readonly kind: "log"; readonly log: string; readonly revision: number; readonly assets: Readonly<Record<string, Uint8Array>> }
+  /** `document`: which of the documents opened in this runtime the log is of (Snapshot.document). */
+  | { readonly kind: "log"; readonly log: string; readonly revision: number; readonly document?: number; readonly assets: Readonly<Record<string, Uint8Array>> }
   | { readonly kind: "asset.added"; readonly ok: true; readonly asset: Asset }
   | { readonly kind: "asset.added"; readonly ok: false; readonly error: ErrorBase }
   /** `dropped`: false when this client holds no add of the asset in the open design, an entry names it, another add

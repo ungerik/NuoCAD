@@ -236,6 +236,31 @@ describe("inspect.gap", () => {
     expectClose(merged.top().gap_mm!, Math.hypot(18, 1));
   });
 
+  // The same on a wall that closes on itself, where the kernel's booleans miss that faces share a part: the halves of a pin
+  // cut away and put back one after the other are both the joins', and what no step touched is still found.
+  it("tells what stayed of a cylinder's side from what was put back", () => {
+    const pin = () => {
+      const ops = new PilotCadOps(kernel, solver);
+      const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+      const step = run("solid.cylinder", { radius: 10, height: 6, name: "Pin" }).feature;
+      run("solid.box", { length: 1, width: 1, height: 1, corner: [-0.5, -14, 0.5], name: "Probe" });
+      const box = (operation: string, corner: readonly number[], length: number, width: number, height: number) => run("solid.box", { length, width, height, corner, operation, targets: ["Pin"] });
+      return {
+        side: () => gap(ops, { a: "Pin", b: "Probe", a_faces: [{ step, role: "side" }] }),
+        cut: (z: number, height: number) => box("cut", [-11, -11, z], 22, 22, height),
+        restore: (z: number, height: number) => run("solid.cylinder", { radius: 10, height, base: [0, 0, z], operation: "join", targets: ["Pin"] }),
+        box,
+      };
+    };
+    const gone = pin();
+    gone.cut(3, 3), gone.restore(3, 3), gone.cut(0, 3), gone.restore(0, 3);
+    expect(gone.side().lost?.error).toContain("no longer on Pin");
+    // The lower band stays beside a block on the left half, under a middle band cut and put back.
+    const kept = pin();
+    kept.cut(2, 2), kept.box("join", [-11, -11, 0], 11, 22, 4), kept.restore(2, 4);
+    expectClose(kept.side().gap_mm!, 3);
+  });
+
   // A groove in a puck's top leaves a ring and a disc level with it: one centre, one normal, two faces. A ring read as its
   // disc let a requirement of 2 mm pass where the gap is 1.
   /** The names of the flat faces of `body` that face up at the height `z`. */

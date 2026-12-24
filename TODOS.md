@@ -873,8 +873,19 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   word, as upstream: a box that joins a plate to the first of two pins removes both. Every command that joins does so
   (an extrude, a revolve, a pipe and the rest: `applyTool`, `src/ops/replay.ts`). `solid.combine` refuses it, here and
   upstream. To be refused in all of them (owner, 2026-12-23), in a pull request of its own.
-- **Two older faults that basic solids share with an extrude and a revolve** (found in review, 2026-12-23; both on `main`
-  before, P2):
+- **An agent's save can overwrite its file with another client's design** (`file.save` without a path, `src/mcp/files.ts`):
+  the file commands do not notice a design that another client of the same runtime opened. The app does
+  (`leaveDocument`, `src/ui/store.ts`). It needs a program that embeds NuoCAD and lets the app and `nodeFileHandlers`
+  share a runtime: the `nuocad-mcp` server has one of its own. P3; `Snapshot.document` and the log's `document` tell
+  the designs apart.
+- **Three older faults that basic solids share with an extrude and a revolve** (found in review, 2026-12-23 and 2026-12-24;
+  all on `main` before, P2):
+  - **OCCT now and then answers a cut or a join with a wrong solid, and nothing says so:** about 1 in 3,000 steps in
+    chains of half and quarter cuts through a cylinder's axis, an extruded circle's as well as a `solid.cylinder`'s. A
+    radius of 10 and a height of 6, then boxes that cut y > 0 up to z = 2, x > 0 and y < 0 from 2 to 4, and y > 0 from 2
+    to 6: 1,570.8 mm³ are left instead of 785.4, as if the last cut put the half back. `BRepAlgoAPI_Cut` itself answers
+    so, before the faces are merged. `plausibleBoolean` (`src/kernel/replicad.ts`) catches a volume no such step can
+    leave, but runs for helical bodies only; for all it needs its cost measured.
   - **Names numbered by position can swap when a body moves or changes size:** two faces, edges or corners of one name
     straight above one another or round one centre (a ball slotted through its middle, the poles of a revolved ball, the two
     halves of a cylinder's wall cut across, extruded or basic, the ring and the disc beside a round groove) are numbered by
