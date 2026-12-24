@@ -205,6 +205,17 @@ describe("file.insert_mesh", () => {
     expect(bodies(ops)).toEqual([["Scan", 1000]]);
     expect(cut([0, 0], [40, 30], "a pocket through the scan")).toContain("Scan is a mesh body, and a cut needs a solid: use Convert Mesh");
   });
+
+  // Value: protects=a shell that names no body takes the component's one solid, a mesh body beside it not counted;
+  // fails_when=the closed mesh makes the choice ambiguous; why_new=review fix; seam=solidsOf.
+  it("leaves a mesh body out when a shell without a body looks for the component's one solid", () => {
+    const { ops, asset } = withAsset(cubeStl(10, [50, 0, 0]));
+    const r = must(ops.execute("file.insert_mesh", { path: asset, name: "Bracket", units: "mm", gap: 0 }, meta(ops, "a bracket")));
+    must(ops.component.activate({ component: r.component! }, meta(ops, "beside it")));
+    box(ops, { distance: 20 });
+    expect(must(ops.solid.shell({ thickness: 2 }, meta(ops, "hollow it"))).feature).toBeTruthy();
+    expect(ops.getState().steps.at(-1)).toMatchObject({ command: "solid.shell", status: "ok" });
+  });
 });
 
 describe("a design with a mesh import, saved and opened", () => {

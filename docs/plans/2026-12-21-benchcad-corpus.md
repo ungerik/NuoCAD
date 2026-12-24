@@ -153,7 +153,7 @@ it is run again after each port and the table moves with it. Every command below
 | `solid.chamfer` | `chamfer` | 5,010 | 64 (5 / 59) | 159 (T4 48, T5 63) | P1 |
 | `solid.move` (whole-part transforms; ported 2026-12-22, with five records in the core) | `rotate`, `translate` of the result | 0 | – | 115 (T2 103) | P2 |
 | `solid.coil`, `solid.thread` (a helix) | `makeHelix` and `sweep` | 405 | 4 (2 / 2) | 13 | P2 |
-| `solid.shell` | `shell` | 330 | 2 (2 / 0) | 12 | P2 |
+| `solid.shell` (ported 2026-12-23, with four records in the core) | `shell` | 330 | 2 (2 / 0) | 12 | P2 |
 | `construct.plane.offset`, `.at_angle` | `transformed(offset, rotate)` | 8,283 | 62 | (agents use explicit frames; none blocked) | P2 |
 | twist on `solid.sweep` (ported 2026-12-23; its records are all over 200 kB) | `twistExtrude` | 156 | 1 (1 / 0) | 6 | P3 |
 | `solid.mirror` (K2 of the extensions plan; ported 2026-12-22, with its one record under 200 kB in the core) | `mirror` of the result | 0 | – | 3 | P3 |
@@ -278,10 +278,10 @@ writing the calls files from the CadQuery; B4 and B5 are scoped by their own pla
 
 ## Agent parity
 
-The tests' comparison (`tests/bench/score.ts`) is test code, not a command: no user feature in the UI compares a body
-with a reference STEP today. An agent or a user asking "how far is my part from this STEP" gets a command by decision 3:
-a port of upstream's `inspect.compare`, after `solid.chamfer` and `solid.move`. B4, if it is taken up, must then
-withhold it from the agent under test, since it answers the task.
+The tests' comparison (`tests/bench/score.ts`) is test code, not a command. An agent or a user asking "how far is my
+part from this STEP" imports the file and compares the two bodies: `inspect.compare` and SOLID › INSPECT › Compare Bodies
+(decision 3, built 2026-12-22). B4, if it is taken up, must withhold that command from the agent under test, since it
+answers the task.
 
 ## Decisions
 
@@ -294,7 +294,7 @@ withhold it from the agent under test, since it answers the task.
    terms are not accepted.
 3. **A comparison command.** *(Decided 2026-12-22)* Yes, after `solid.chamfer` and `solid.move`: a port of upstream's
    `inspect.compare` (Compare Bodies; `crates/engine/src/cmd/compare.rs`), a port unit in a pull request of its own
-   (`TODOS.md`, "Compare Bodies"). It serves users checking a part against a supplier's STEP file, imported first, and
+   (built 2026-12-22; what it left out is in `TODOS.md`, "Compare Bodies"). It serves users checking a part against a supplier's STEP file, imported first, and
    agents checking their own work. After `solid.move`, because it compares two bodies where they stand and an imported
    part has to be lined up first.
 4. **When B4's paid runs happen, and their budget.** *(Decided 2026-12-22)* Not part of this work: BenchCAD is a source

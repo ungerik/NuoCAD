@@ -17,7 +17,7 @@
 
 import { KernelFailure, type Body } from "../../kernel/types.js";
 import { badParams, fail, ok, unresolvedReference } from "../errors.js";
-import { boxesMeet, measurePair, sideOf, type PairOutcome } from "../clearance.js";
+import { boxDistance, boxesMeet, measurePair, sideOf, type PairOutcome } from "../clearance.js";
 import { skipKeepsPair, worldBodies, worldState } from "../worldBodies.js";
 import { contactInfo, declaredContact } from "../requirements.js";
 import { defineCommand, type ReadContext } from "../registry.js";
@@ -139,6 +139,10 @@ export type ClearanceResult = Infer<typeof result>;
 /** The pair keys a measure reads (Replayer.pairKnown): an earlier call measured the pair when its distance is cached. */
 const DISTANCE_KEY = `distance\u0000${JSON.stringify([null, null])}`;
 
+/** How much further apart than the bodies their boxes may read, at most: a body's box is worked out to its exact faces'
+ *  extremes numerically (OCCT's AddOptimal). */
+const BOX_MARGIN_MM = 1e-4;
+
 /** inspect.clearance over a document: the selection rules, then each pair's measure (shared with requirements). */
 export function clearance(p: ClearanceParams, doc: ReadContext) {
   const started = performance.now();
@@ -258,8 +262,19 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
   if (nearestCount > 0) {
     for (const i of subjects) {
       const rows: { body: string; distance_mm: number }[] = [];
-      for (let j = 0; j < all.length; j++) {
-        if (!allowed(i, j)) continue;
+      // The others by how close their boxes come, which no measure can be below (a distance below the tolerance measures
+      // 0): once the count is filled, a body whose box is further away than the last of them is not measured. Every pair
+      // would otherwise cost an exact distance.
+      const others = all.flatMap((_, j) => {
+        if (!allowed(i, j)) return [];
+        const apart = boxDistance(boxOf(i), boxOf(j)) - BOX_MARGIN_MM;
+        return [{ j, atLeast: apart < tolerance ? 0 : apart }];
+      });
+      others.sort((x, y) => x.atLeast - y.atLeast || x.j - y.j);
+      let last = Infinity; // the distance of the nearestCount-th nearest so far
+      const found: number[] = [];
+      for (const { j, atLeast } of others) {
+        if (atLeast > last) break;
         const key = `${Math.min(i, j)},${Math.max(i, j)}`;
         if (failed.has(key)) continue;
         let d = known.get(key);
@@ -276,6 +291,9 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
           known.set(key, d);
         }
         rows.push({ body: name(j), distance_mm: d });
+        found.push(d);
+        found.sort((x, y) => x - y);
+        last = found[nearestCount - 1] ?? Infinity;
       }
       rows.sort((x, y) => x.distance_mm - y.distance_mm || index.get(x.body)! - index.get(y.body)!);
       nearestRows.set(name(i), rows.slice(0, nearestCount));

@@ -36,9 +36,11 @@ function withOwn(commands: readonly Command[]): Command[] {
 }
 
 /** Commands the registry leaves placeless that NuoCAD's toolbar shows until the ribbon is built from upstream's
- *  `SECTIONS`: 3D Sketch sits by Create Sketch, as in upstream's MODEL › SKETCH section (workspace.rs at b01cd951). */
+ *  `SECTIONS`: 3D Sketch sits by Create Sketch, as in upstream's MODEL › SKETCH section, and Compare Bodies in INSPECT, as
+ *  in its INSPECT › CHECK section (workspace.rs at b01cd951). */
 const NUOCAD_PLACES: Readonly<Record<string, { readonly tab: string; readonly panel: string }>> = {
   "sketch.create3d": { tab: "SOLID", panel: "CREATE" },
+  "inspect.compare": { tab: "SOLID", panel: "INSPECT" },
 };
 
 const PLACES = { ...OLD_PLACES, ...NUOCAD_PLACES };
@@ -126,9 +128,11 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "solid.sphere",
   "solid.torus",
   "solid.thread",
+  "solid.shell",
   "solid.hole",
   "inspect.measure",
   "inspect.interference",
+  "inspect.compare",
   "sketch.inspect",
   "sketch.toggle_driven",
   "sketch.delete",
@@ -277,6 +281,8 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
   // Six more (upstream f11ad0ce, #4592); the tools are not ported yet, so they show with the disabled reason.
   // en.json help.parameters.change (upstream #2758).
   "parameters.change": "Opens the table of named values and expressions that drive the dimensions of the design. Use it to change a size in one place and let every feature that uses it follow.",
+  // en.json help.inspect.compare at b01cd951, with what lines the bodies up.
+  "inspect.compare": "Compares two bodies and shows where one has material the other does not, with volume and deviation. Use it to check a changed or imported part against the original. The bodies are compared where they stand: line them up with Move/Copy first.",
   "solid.combine": "Joins bodies, cuts them out of a target body, or keeps only the volume they share, and can keep the tool bodies. Use it to merge parts, to cut one shape with another or to find where two bodies overlap.",
   "solid.loft": "Blends a smooth solid between two or more sketch profiles, or from a profile to a point. Use it for transitions, funnels, handles and any shape that changes section along its length.",
   // Upstream says "bodies or features"; NuoCAD's Mirror takes bodies (features are not ported).

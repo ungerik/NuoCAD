@@ -20,7 +20,8 @@ import { findDragSnap, movingPoints, pointLocked, releaseConstraint, type DragSn
 import { sketchSelAt } from "./SketchOverlay";
 import type { SketchView } from "../../ops/cadops";
 import type { SnapCurve } from "./snap";
-import { activeSketch, hidesLinked, snapCurves, toSketch, type Mods } from "./tools";
+import { snapCurves } from "./snapCurves";
+import { activeSketch, hidesLinked, toSketch, type Mods } from "./tools";
 import { pointAt, type P2 } from "../../sketch/geom";
 import { heldMidpoint } from "./midpoints";
 import { isWireId } from "./wires";

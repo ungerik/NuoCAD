@@ -31,6 +31,11 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   agent can say so too; without it a recorded name keeps its body, as before, and the reply warns when another body has
   that name now. Requirements read their bodies the same way, and an open dialog follows its bodies when an agent renames
   them.
+- **Changed, Shell follows the same rule:** since v0.9.0 an agent's edit of a shell that sent its recorded `body` moved the
+  shell to another body when that one had taken the name. It now keeps its body and says so, and `current_names` picks
+  the other. The dialog works as before.
+- **Compare Bodies names more faces:** a face that shares its centre and its direction with another, such as the ring round
+  a groove and the island in it, had no name in the result, only its index. Both are named now.
 - **Fixed, a preview of definitions that read one another:** `len = 10` in one field and `wide = len / 2` in the next was
   refused by the preview, so a dialog could not be confirmed, though the command took it.
 - **Fixed, OK could land another change than the preview showed** when another component, or another placement of one, was
@@ -90,6 +95,284 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
 - **BenchCAD:** the battery holder and the table are built a second time from basic solids and measure the same against
   BenchCAD's files, before and after their edits.
 - **A demo**, Basic solids: a drawer knob.
+
+## v0.9.0 (2026-12-24): Shell, a body hollowed out
+
+- **Shell:** a body becomes a box, tray, cover or enclosure with walls of a given thickness, open at the faces you pick, by
+  an agent and in the Shell dialog. The faces it makes can be used by later steps, and follow when the design changes.
+- **Walls that cannot be built are refused** with the reason.
+- **Fixed:** a sketch, a plane or an offset on a narrow ring-shaped face, such as a rim, finds that face.
+- **Known limits:** a plate with holes and round bosses closer together than two walls can crash the geometry kernel;
+  nothing can be built then until NuoCAD restarts. Some parts turned by less than a full turn take a minute or longer.
+
+Everything between this heading and `v0.8.0` is in this release.
+
+### Shells, ported from b01cd951 (2026-12-23)
+
+A body hollowed out, with walls of a given thickness and the faces you pick left open: boxes, trays, covers and
+enclosures. Ported from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`features.rs` shell, `eval.rs`, `dialogs.rs`), and
+checked against the six shell parts upstream's own tests measure.
+
+- **Shell** (`solid.shell`, SOLID › MODIFY › Shell, and a face's right-click menu): the walls grow into the body, out of it,
+  or half to each side. Without a face picked the body becomes a closed hollow one; a body is picked in the browser.
+  `tangent_chain` also opens the faces a picked one runs smoothly into. The thickness may be an expression.
+- **Later steps can use what it makes.** Every outer face keeps its name, the inner side of a wall is named after its outer
+  face (`<step>:inner(<face>)`), and the rim keeps the name of the face that was opened. Holes, sketches and fillets on
+  them follow when the thickness or the body underneath changes.
+- **Walls that cannot be built are refused, with the reason.** OCCT often returns a wrong or broken solid here and reports
+  success, so each result is checked against the body it came from: closed and valid, every kept face still there, the
+  walls as thick as asked. Refused among others: walls thicker than a round's radius where the round cannot shrink, or
+  than a narrow part; the pointed bottom of a drilled hole; blind holes so close together that the walls round them meet; a waisted part turned by
+  less than a full turn, where the kernel would never come back; a wall drawn as a spline through points (one with control points works).
+  `TODOS.md` has the list.
+- **Fixed with it:** a narrow ring-shaped face, such as a rim, could not be used by a later step, or stood for the face in
+  its middle: a sketch, a plane or an offset on it now finds it.
+- **BenchCAD:** three enclosures and a sheet metal tray are built, edited and held to the reference in the core set.
+
+## v0.8.0 (2026-12-24): every command described to agents
+
+- **For agents:** `describe_command` answers in full for every command: a sentence, each parameter's type, unit, range and
+  default, which ones go together, and what is refused. 157 commands came back as a bare list of parameter names before.
+- **Wrong values are refused** where some calls ignored or misread them, for example a misspelled `type` of a sketch
+  dimension. The message names the parameter. Saved designs open as they were.
+- **Fixed:** changing a sketch dimension keeps the point on its side, and moving only its text no longer changes the
+  drawing.
+- **Fixed:** renaming a parameter can no longer leave a design that does not open again.
+
+Everything between this heading and `v0.7.1` is in this release.
+
+### Every command described in full to agents (2026-12-23)
+
+`describe_command` gave 157 of the commands, `solid.chamfer` and `solid.extrude` among them, as a list of param names
+without a sentence, types or units. Every command is described in full now. This is no port iteration, so it names no
+solidcraft commit.
+
+- **What an agent reads:** a sentence on what the command does; each param's type, unit, range and default; which params
+  are required and which go together (a chamfer's `distance2` or `angle`, not both); the forms a reference may take; and
+  the variants the command takes and refuses. The result is described for 54 of the 157; for the others `result` stays
+  null. `list_commands` shows the sentence and marks optional params.
+- **One source:** the catalogue overlay (`docs/cad-catalogue.overlay.json`) holds it, `scripts/gen-catalogue.ts` writes
+  `src/runtime/generated/command-docs.json` from it, and the doc checks fail while that is stale or a command has no
+  sentence or schema.
+- **`registered: false`** now says only that the command is still implemented by hand, so its schema describes the call
+  and other code checks it. It no longer means that types are missing.
+- **Tests** send every such command calls its description excludes and expect a refusal. They found ten commands that
+  took some of them; the next point is what became of those.
+- **Wrong values refused:** these calls landed and left the value out, or read it as another one. Now they are refused
+  with the param's name. Designs saved with such a value still open as they were: only calls and amends are checked.
+  - `parameters.add`, `.change`, `.favorite`, `.move` and `.group.create`: an optional param of another type, such as
+    `delete: true` beside an expression, which deleted nothing. The words are upstream's strict check's. Null leaves a
+    param out, so `parameters.favorite` with `favorite: null` marks the parameter, where it unmarked it.
+  - `parameters.change`: a `unit` without `expression` or `value`. Beside a comment, a favourite or a new name the call
+    landed and the unit stayed as it was. This departs from upstream, which skips the unit there. So a rename no longer
+    records the parameter's unit, and its step can be sent again as it is recorded. Beside `delete` and `changes`, which
+    read no other param, such a unit is refused too, and so are an empty `name` or `delete` and a text past its limit.
+  - `parameters.import`: `path` beside `text`.
+  - `sketch.dimension`: a `type` or `orientation` that is no known word. `type: "raduis"` on a circle set its diameter.
+    This departs from upstream, which NuoCAD followed here since 2026-11-22. An expression for an angle is read in
+    degrees with `type: "Angle"` as with `angle`; `45 deg` was refused there as no length.
+    The log now records both words in lower case; a design saved with another case opens as it was.
+  - `sketch.insert_svg` and `sketch.insert_dxf`: with a sketch open, a `plane` or `name` that could be neither. A good
+    one is still left unused there, as upstream does.
+  - `component.metadata.set` was right and its description wrong: a number, true or false in `properties` is kept as text.
+    So were its limit of 4096 characters a property, the description of `document.metadata.set`, which left out the list
+    `also_export` takes, and those of the parameters commands, which allowed no name past 64 characters. Only a new name
+    is held to that, without the blanks around it; one that a renamed namespace made longer takes a new value again. The
+    limit counts bytes (an ä takes two), as a comment's 4096 does, and the descriptions say so.
+    `all_bodies_touched` of `solid.extrude` said it narrows a cut or an intersect to the bodies they touch, but it only
+    widens a join. `solid.move` takes expressions of 4096 bytes, as every command does, where its description said 2000
+    characters. `solid.extrude`, `surface.patch` and a network of `surface.boundary` take a sketch by its step id only.
+- **Fixed on the way:** these gave a wrong design without an error.
+  - An amend of a distance that can be turned over keeps the point on the side it stands on now, whatever it measures from
+    then on: only a negative value turns it over, as upstream's value edits do. The value's sign was read against the
+    first drawing before, so the text moved a little, a distance that is zero for now, a formula, `type: "Auto"`, an
+    entity named otherwise or a later step that had turned the line round could put the point on the wrong side.
+    A distance made much smaller could go past zero to the other side too, and one taken to zero by a formula or a value
+    lost its side; the point starts at its new size on its side now, and a free line goes along with its middle. An amend
+    is refused only where the solver finds no place for the point on that side from there either; the point went to the
+    other side without a word.
+  - An amend that names nothing else to measure leaves what a dimension with a value measures, and moves nothing but by its
+    value: moving the text of a dimension that had scaled the drawing scaled it again, the text of an angle opened to 120
+    degrees turned it to 60, and the text of a distance between two lines that no step held parallel any more made its
+    15 mm an angle of 15 degrees. With type `auto` the text's place still says which way two points are measured, by
+    where they stand now too, not only by where they were drawn.
+  - A dimension that fails since an earlier step joined its point to another is mended by an amend: by a new value alone,
+    or by anything else on the side its step records.
+  - The middle of a line turned over opens there again: the saved design opened with it on its old side. It is measured from
+    where its line is, also once an earlier step has moved the line, and keeps its id when an amend names the two lines in
+    the other order, so a later step does not go to the other line. A new straight distance, or one to a line, can still
+    leave a point that its shape holds, such as that middle or a rectangle's corner, on its old side, as upstream's can;
+    the description of `value` says so.
+  - A straight distance turned over can be amended to zero, which was refused. With `if_redundant: "driven"` it became a
+    reference there; it drives now.
+  - A dimension of a design saved before that was turned over, or measures to a line's middle, opens as it was, and goes on
+    by the rules of then until an amend makes it measure something else or takes its value away.
+  - An angle keeps the sign of its expression: a line dimensioned with `-45 deg`, or with a parameter that is negative,
+    stood at 45, while the number -45 was right. A design saved with one opens as it was, until its value is typed again or
+    the dimension is made to measure something else.
+  - An amend that leaves a value of another kind behind, such as `type: "auto"` on an angle of `45 deg`, is refused. It
+    landed as a step that failed.
+  - `parameters.rename` and the other renames are refused when the new name makes a step's expression longer than 4096
+    bytes. They landed, and the saved design did not open again. One that fits is no longer refused because another
+    parameter's expression reads the renamed one many times.
+  - The preview of an amend that types a definition such as `w = 10` into a dimension turned over was refused, though the
+    amend itself lands.
+
+## v0.7.1 (2026-12-24): a join no longer deletes parts placed elsewhere
+
+- **Fixed:** joining bodies no longer deletes a part that stands in the design more than once from all of its places. Such
+  a join is refused, and the message names the part.
+- **Saved designs** with such a join still open: that step shows an error and the deleted parts are back. Leave the part out
+  of the join's target bodies to repair it.
+
+Everything between this heading and `v0.7.0` is in this release.
+
+### A join no longer removes a part from all its places (2026-12-24)
+
+A component can stand in a design several times. A join that used up one of its bodies took the body out of every place
+without a word: a block extruded to join a plate to the first of two pins removed both pins. Such a join is now refused.
+This is no port iteration; it differs from solidcraft, which refuses this in Combine alone (`eval.rs`, at `b01cd951`).
+
+- **Every command that joins** refuses it: Extrude, Revolve, Loft, Sweep, Pipe, Coil, Thicken and Emboss. The reason
+  names the body: "`Pin` is placed more than once, and this join would remove all of its placements: name the target
+  bodies without it, or make a new body". The dialogs show it in the preview.
+- **Also for a component inside another:** a pin placed once in a frame that is placed twice shows twice too. Combine
+  missed this case and now refuses it as well.
+- **Also for a later change:** an edit, a parameter or a move that would make an earlier join or Combine use up a body
+  whose component has been placed again since is refused, and nothing changes. So is one that would join the body to a
+  target placed less often than the one it is part of. A join that had used the body up already
+  builds again once a wrong value that broke it, or a step before it, is put back.
+- **Saved designs:** a design that already holds such a join opens with that step failed and the reason beside it. The parts
+  it removed are back in every place, and steps built on the joined body wait until the join's target bodies are changed.
+- **Still allowed:** a join within one component, or within a frame that holds both bodies, however often it is placed;
+  and placing a component again after a join has used up its body.
+
+## v0.7.0 (2026-12-24): fillets keep the holes they run over
+
+- **Fixed:** a fillet no longer loses a hole or pocket that its round runs over. The hole stays, open on the round.
+- **Fixed:** a fillet that would lose a boss or another part of the body now fails and names the edge, where it could say ok
+  before. A saved design with such a fillet still opens and shows the error at that step.
+
+Everything between this heading and `v0.6.0` is in this release.
+
+### Fillets over holes and bosses (2026-12-23)
+
+A fillet no longer loses a hole its round runs over, and no longer lands a wrong shape as if it were right. This is no port
+iteration; it was checked against solidcraft at `b01cd9515700fedc2f2bc2051b472dc93859d65e`, where the last one stands.
+
+- **Fixed: a round over a hole keeps the hole** (`solid.fillet`), open on the round, whether it is blind, through, stepped,
+  threaded or a pocket. Before, a blind hole vanished and a through hole left a body without a volume, while the step said
+  ok. A hole, notch or slot that lies wholly in the material the round takes away still goes with it.
+- **A fillet that does not fit now fails and says why**, naming the edge: a round that would swallow a boss standing beside
+  it, run on into one at the body's corner, cover a hole beside an inside edge, fill what should stay of a notch open at
+  the body's side, break into a hollow behind the wall, or run into another round.
+- **Your saved designs:** they open as before. A fillet over a hole gets its hole back, so the body's volume changes. A
+  fillet that had been wrong all along may now show an error; steps that use its faces or edges wait until it is repaired,
+  the others still build. To repair it, make the radius smaller, or remove the hole or boss and make it
+  again after the fillet. Fillets that were right keep their shape and their names.
+- **Time:** a few thousandths of a second more on an ordinary fillet. A round over a hole takes about three times as
+  long as before (0.35 s instead of 0.11 s on a plate with 60 holes), one that takes a notch whole on a free-form rim
+  up to 3 s longer, one that cuts into ball-shaped bumps about 0.1 s for each, one that cuts into a free-form bore up to
+  2 s, and one that only touches the wall of such a bore about 0.3 s. One that is refused is tried
+  again on fewer edges to find the one at fault. That takes up to about 2 s on most parts, 4 s for the rims of 100 holes
+  picked at once and most of a minute for 400.
+
+## v0.6.0 (2026-12-24): Compare Bodies
+
+- **Inspect:** what is different between two bodies where they stand: the volume, area and centre of mass, how far apart
+  their surfaces are, and each place where only one of them has material, by an agent and in the Compare Bodies dialog.
+- **Fixed:** warning headings in the Interference dialog stand out again.
+
+Everything between this heading and `v0.5.0` is in this release.
+
+### Compare Bodies, ported from b01cd951 (2026-12-22)
+
+How far one body is from another where the two stand, such as a changed part from its original, or a remodelled one from
+a supplier's STEP file imported beside it. Ported from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e`
+(`crates/engine/src/cmd/compare.rs`, `crates/geom/src/compare.rs`), and checked against pairs of BenchCAD parts whose
+volumes are known.
+
+- **`inspect.compare`** gives the difference in volume, area and centre of mass, the largest and mean distance between the
+  surfaces, and each place where only one body has material, with its volume, centre and faces. It changes nothing and
+  aligns nothing: `solid.move` lines the bodies up first.
+- **Compare Bodies** (SOLID › INSPECT › Compare Bodies): pick two bodies and a tolerance. The view shows material only the
+  first body has in red and material only the second has in green; a click on a place in the list shows it alone.
+- **Where a number is approximate, the reply says so.** The places are found on the bodies' meshes. Their volumes are
+  exact, from the kernel's cuts, only where a cut agrees with the meshes; the kernel sometimes answers a cut wrongly.
+  Otherwise, and for mesh bodies and bodies of more than 300 faces together, the volume is estimated on the meshes.
+- **Not taken:** `color`, which paints the faces that differ, is refused by name (`TODOS.md`). `max_points` is
+  400,000 unless given and at most 2 million (upstream: 8 and 50 million), as the work runs on one thread; for the
+  same reason bodies of hundreds of thin layers one behind another can be refused. `a` and `b` in the reply hold what
+  `inspect.measure` gives, so some of upstream's fields (`vertices`, `face_types`, `kernel`, `measured_by`, `notes`) are
+  missing, as are `colored_faces` and `param_warnings`.
+- **Fixed:** the Interference dialog's headings "Too close" and "could not be checked" now stand out as warnings; their
+  style was written for another class name.
+
+## v0.5.0 (2026-12-24): a faster start, and large sketches stay fast
+
+- **Start:** on a first visit a sketch can be drawn after about one second instead of four: the app no longer waits for
+  OpenCascade, the 23 MB library that builds solids, and a line in the viewport says while it still loads.
+- **Speed:** drawing and changing dimensions in a large sketch, dragging its points, picking, and finding the nearest
+  parts.
+- **Fixed:** a long timeline widened the whole window, and what is fully determined could show wrong beside free parts of
+  the same sketch.
+
+Everything between this heading and `v0.4.0` is in this release.
+
+### Faster start, sketching and distances (2026-12-22)
+
+This is no port iteration, so it names no solidcraft commit. Every design solves, builds and measures as before: the
+recorded sessions, the demos and the oracle values are unchanged, with the one correction named below. Times are medians
+on an Apple M5 Pro, before and after measured the same way (`scripts/bench.ts`, `scripts/bench-startup.ts`, both new).
+
+| What | Before | After |
+|---|---|---|
+| First visit at 20 Mbit/s: first paint | 644 ms | 76 ms |
+| First visit at 20 Mbit/s: a sketch can be drawn | 4,383 ms | 965 ms |
+| First visit at 20 Mbit/s: a solid can be built | 4,383 ms | 4,214 ms |
+| Opened again from the cache: first paint, ready | 144 ms, 222 ms | 72 ms, 151 ms |
+| Draw the last of 36 rectangles in a sketch | 419 ms | 7 ms |
+| Change a dimension in it | 380 ms | 7 ms |
+| Drag a point in a sketch of 280 curves: mouse move to redraw | 52 ms | 17 ms |
+| Each of 36 parts' 3 nearest (`inspect.clearance`) | 2,665 ms | 1.4 ms |
+| Open the sweeping-and-lofting demo | 3,465 ms | 247 ms |
+| What is under the pointer, 25 pegs | 0.38 ms | 0.03 ms |
+
+- **The app starts before OpenCascade is there** (`src/runtime/answer.ts`, `lateKernel.ts`): its 23 MB load beside the
+  app, and the runtime says ready as soon as the sketch solver is. Sketches, parameters, origin and construction planes
+  work at once; what needs a solid waits, in order, and a line in the viewport says so. A download that breaks off is
+  asked for once more. A kernel that does not load is reported as before, and a sketch drawn meanwhile is kept. App code
+  that does not load is reported too.
+- **The first paint waits for no file** (`src/ui/index.html`, `src/ui/boot.ts`, `vite.config.ts`): the window's frame is
+  drawn from the page itself, in the chosen appearance; a tiny script starts the runtime's worker, and the app's code
+  loads beside it.
+- **nuocad.com's OpenCascade file comes compressed** (`scripts/build-release.sh`, `scripts/lib/brotli.ts`): the release
+  holds it as Brotli at the highest level too, 4.8 MB where the host's own compression makes 7.3 MB. Once the host sends
+  it (ungerik/website), a solid can be built a second earlier than in the table above.
+- **A solve costs what the edit touches** (`src/sketch/planegcs.ts`, `src/sketch/groups.ts`): in a sketch of 64 points or
+  more, the connected parts that already stand solved go to planegcs as constants. The answer was the same to the last
+  bit on 2,207 recorded sketches of several parts. It can differ where planegcs finds a conflict only over the whole
+  sketch: 2 of 738 solves of random large sketches did, one of them solving what the whole had refused. A sketch of 225
+  separate rectangles now solves; planegcs ran out of memory at about 140.
+- **Correction: what is fully determined** is read per connected part, as upstream reads it. Read over the whole sketch,
+  a finished part (a rounded corner between two lines on the axes) could show as free when several free parts lay beside
+  it.
+- **Replay** (`src/ops/replay.ts`): sketch models are shared and copied only before a write, and each is hashed once. The
+  hash and the text it is made from (`src/util/sha256.ts`, `src/util/json.ts`) are written for speed.
+- **Distances** (`inspect.clearance` with `nearest`): the other bodies are measured in the order of how close their boxes
+  come, up to the first whose box is too far to matter; before, every pair was measured.
+- **Volume of a loft with a cut wall** (`src/kernel/replicad.ts` `volumeProperties`): only the trimmed walls need the slow
+  integration.
+- **Pointer and picture** (`src/ui/viewport/pickMesh.ts`, `src/sketch/geom.ts`, `scene.tsx`): picking looks only at the
+  triangles and edges near the pointer; a sketch is put on screen once per camera; a body is drawn again only when it
+  changes.
+- **Fixed: a long timeline widened the whole window.** Past some forty steps the app grew as wide as its timeline, and the
+  model was drawn far off the middle, or outside the window.
+- **For embedding apps** ([docs/library.md](docs/library.md)): `RuntimeClient.kernel` settles once OpenCascade loaded, and
+  `kernelLoading` says whether it still does. A worker may be created long before NuoCAD is mounted on it.
+- **Tests:** `tests/late-kernel.test.ts`, `connected-groups.test.ts`, `ui-picking.test.ts`, `json.test.ts`; the nearest
+  list against every pair, a loft with a hole against Gauss–Kronrod, a browser test of a 60-step timeline, and the built
+  app starting in Chrome over a server that fails as a network or a host does (`tests/browser-start.test.ts`).
 
 ## v0.4.0 (2026-12-23): a twist along a sweep
 

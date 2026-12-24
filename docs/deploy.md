@@ -18,7 +18,9 @@ elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/websit
   build), checks that `index.html`, `licences.txt`, `favicon.ico` and the legal pages are there, that `licences.txt`
   links the source archives' release and carries the written offer of source (below), that every file `index.html`
   loads is in the build, below `/assets/` (or `licences.txt`), that the tar holds only plain files and directories and
-  stays under the host's 100 MB, and writes the tar. It is kept as the workflow artifact `release`.
+  stays under the host's 100 MB, writes OpenCascade's file a second time compressed with Brotli at its highest level
+  (`scripts/lib/brotli.ts`, checked to decompress to the same bytes), and writes the tar. It is kept as the workflow
+  artifact `release`.
 - **sources**, only while the source archives' release (below) is not public with every file as pinned (a missing
   release, a draft, an upload that broke off, or a file with other bytes, by the SHA-256 GitHub reports for it):
   publishes it, or completes and publishes the one an earlier run left unfinished, uploading only the files it lacks.
@@ -46,7 +48,7 @@ and the re-run uploads nothing (its commit is not the head of `main`), so re-run
 | `DEPLOY_KNOWN_HOSTS` | The server's host key line(s), as `ssh-keygen -F <host>` prints them, checked against the server by hand. |
 
 To build a release by hand: `scripts/build-release.sh "$(git rev-parse HEAD)" release.tar.gz` (offline, a few
-seconds). To check a build as a visitor gets it, serve the build directory with a static file server that has no
+seconds; half a minute more when OpenCascade's file is new, whose Brotli copy is then kept in `node_modules/.cache/`). To check a build as a visitor gets it, serve the build directory with a static file server that has no
 fallback to `index.html` (Caddy has none), at a port other than nuocad-bridge's 8765.
 
 ## What the host serves
@@ -58,6 +60,11 @@ fallback to `index.html` (Caddy has none), at a port other than nuocad-bridge's 
   fonts, `replicad_single-*.wasm` and `planegcs-*.wasm`, the demos' `.nuocad` files and pictures). The manifest's
   `ImmutablePaths` is `["/assets/*"]`: cached for a year, and carried into the next release so a page opened before a
   switch can still load them.
+- `/assets/replicad_single-*.wasm.br`: OpenCascade's 22.9 MB as Brotli at its highest level, 4.8 MB. A host that sends
+  the `.br` file beside a file (Caddy's `file_server` with `precompressed br`) answers the `.wasm` address with it. A
+  host that compresses for each visitor has time for a low level only: 7.3 MB. At 20 Mbit/s the first solid can be built
+  a second earlier (`scripts/bench-startup.ts`: 3.0 instead of 4.0 s). Without that setting the file is only unused, and
+  a browser that does not take Brotli gets what it got before.
 - No cross-origin isolation headers are needed, and nothing is loaded from another site. The app reaches another
   address only when the visitor turns it on: Agent access and the Local bridge (nuocad-bridge on `127.0.0.1`), or a
   Hugging Face Space or Endpoint for Vectorize (Preferences › Compute & MCP). nuocad-bridge allows `https://nuocad.com` by

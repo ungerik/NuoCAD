@@ -76,8 +76,9 @@ the parts below talk to the runtime through the protocol only, so stage 2 enrich
   the context is passed when they are listed and called (`listTools(tools, ctx)`, `callTool(tools, name, args, ctx)`,
   a handler's second argument), so `createServer` takes `context` beside `tools`. Reason: a tool is then a value independent of
   any runtime, as principle 1 has it, and a host tool's handler gets the context the same way NuoCAD's do.
-- **Until stage 2:** a command the registry does not hold yet is listed as mutating with its keys only;
-  `describe_command` says so (`registered: false`) and `check` checks its keys only.
+- **Until stage 2:** a command the registry does not hold yet is listed as mutating, and `check` checks its keys only
+  (`registered: false`). *(Changed 2026-12-23: `list_commands` and `describe_command` give its sentence and full schema
+  too, generated from the catalogue overlay; before, they gave its keys only.)*
 - **Also changed:** `streamableHttpHandler` takes the server's options, not a built server: an SDK server holds one
   transport, so the handler builds one per client session. zod is not a peer of NuoCAD's: the SDK depends on it and
   declares it as its own peer, and NuoCAD imports none of it.

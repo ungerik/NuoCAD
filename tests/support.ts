@@ -5,7 +5,8 @@ import { beforeAll, expect } from "vitest";
 import { initReplicadKernel } from "../src/kernel/replicad.js";
 import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
 import { getOC } from "replicad";
-import type { Meta, OpResult, PilotCadOps } from "../src/ops/cadops.js";
+import { parseLog, serializeLog } from "../src/log/file.js";
+import { loadableCommands, loadedParamsError, PilotCadOps, type Meta, type OpResult } from "../src/ops/cadops.js";
 import type { ErrorBase, ErrorCode, Result } from "../src/ops/errors.js";
 import type { ReplayState } from "../src/ops/replay.js";
 
@@ -34,6 +35,14 @@ export function refused<T>(r: Result<T>, code: ErrorCode): ErrorBase {
   expect(r.error.code).toBe(code);
   expect(r.error.sideEffects).toBe("none");
   return r.error;
+}
+
+/** The design as it opens from its saved log: with other `entries` than it holds, or its text changed by `edit`, as an
+ *  older version saved it. */
+export function reopened(ops: PilotCadOps, { entries = ops.entries(), edit = (text) => text }: { entries?: ReturnType<PilotCadOps["entries"]>; edit?: (text: string) => string } = {}): PilotCadOps {
+  const saved = parseLog(edit(serializeLog(entries, "2026-12-23T00:00:00.000Z")), loadableCommands(), loadedParamsError);
+  if (!saved.ok) throw new Error(saved.error.what);
+  return PilotCadOps.fromEntries(kernel, solver, saved.log.entries.map((e) => e.entry));
 }
 
 /** `actual` within `tol` (relative past 1) of `expected`, element by element. A null `actual` (a surface body's volume
@@ -75,6 +84,7 @@ export function kernelReads(k: typeof kernel): Pick<
   | "section"
   | "silhouette"
   | "boolean"
+  | "lumps"
   | "meets"
   | "distance"
   | "faceSurfaces"
@@ -82,6 +92,7 @@ export function kernelReads(k: typeof kernel): Pick<
   | "facesShare"
   | "faceStays"
   | "facesAt"
+  | "faceNormal"
   | "faceSlab"
   | "wrap"
   | "sweep"
@@ -117,6 +128,7 @@ export function kernelReads(k: typeof kernel): Pick<
   | "boundaryNetwork"
   | "surfaceCorner"
   | "chamfer"
+  | "shell"
   | "fairFaces"
   | "matchSurface"
 > {
@@ -128,6 +140,7 @@ export function kernelReads(k: typeof kernel): Pick<
     section: k.section.bind(k),
     silhouette: k.silhouette.bind(k),
     boolean: k.boolean.bind(k),
+    lumps: k.lumps.bind(k),
     meets: k.meets.bind(k),
     distance: k.distance.bind(k),
     faceSurfaces: k.faceSurfaces.bind(k),
@@ -135,6 +148,7 @@ export function kernelReads(k: typeof kernel): Pick<
     facesShare: k.facesShare.bind(k),
     faceStays: k.faceStays.bind(k),
     facesAt: k.facesAt.bind(k),
+    faceNormal: k.faceNormal.bind(k),
     faceSlab: k.faceSlab.bind(k),
     wrap: k.wrap.bind(k),
     sweep: k.sweep.bind(k),
@@ -169,6 +183,7 @@ export function kernelReads(k: typeof kernel): Pick<
     boundaryNetwork: k.boundaryNetwork.bind(k),
     surfaceCorner: k.surfaceCorner.bind(k),
     chamfer: k.chamfer.bind(k),
+    shell: k.shell.bind(k),
     fairFaces: k.fairFaces.bind(k),
     matchSurface: k.matchSurface.bind(k),
     extend: k.extend.bind(k),

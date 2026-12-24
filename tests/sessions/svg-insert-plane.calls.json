@@ -1,5 +1,5 @@
 {
-  "description": "sketch.insert_svg with no sketch open (upstream's plane and name): a drawing inserted onto the XZ plane as a sketch named Bracket, in one step and one undo; its place amended, an amend of its plane refused (the sketch it made is a sketch.create step of its own); undo and redo taking the sketch and the drawing together; the outline extruded; a taken name and a bad plane refused, leaving no sketch behind; a second drawing inserted onto the extrude's top face as a sketch named Mark.",
+  "description": "sketch.insert_svg with no sketch open (upstream's plane and name): a drawing inserted onto the XZ plane as a sketch named Bracket, in one step and one undo; its place amended, an amend of its plane refused (the sketch it made is a sketch.create step of its own); undo and redo taking the sketch and the drawing together; the outline extruded; a taken name and a bad plane refused, leaving no sketch behind; a second drawing inserted onto the extrude's top face as a sketch named Mark; a plane that could be none refused while it is open.",
   "calls": [
     {
       "intent": "Insert SVG bracket.svg",
@@ -78,6 +78,7 @@
         }
       }
     },
+    { "intent": "a plane that could be none, while Mark is open", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.insert_svg", "params": { "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"6mm\" height=\"6mm\" viewBox=\"0 0 6 6\"><circle cx=\"3\" cy=\"3\" r=\"1\"/></svg>", "plane": true } } },
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }

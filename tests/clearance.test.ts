@@ -96,6 +96,47 @@ describe("inspect.clearance", () => {
     expect(clearance(ops, { bodies: ["A"] }).note).toMatch(/nothing was checked/);
   });
 
+  // The nearest are found by measuring the others in the order of how close their boxes come and stopping at the first
+  // whose box is too far: what is listed is what measuring every pair lists, ties by the design's order included.
+  it("lists the nearest that measuring every pair finds, and measures few", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const places = [[0, 0], [30, 0], [60, 0], [0, 25], [30, 32], [75, 30], [0, 70], [31, 61], [60, 60]] as const;
+    places.forEach(([x, y], i) => box(ops, { p0: [x, y], p1: [x + 10, y + 10], distance: 10, name: `B${i}` }));
+    // One body whose box is far closer to the others than it is itself: an L round an empty corner.
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "an L")));
+    for (const [p0, p1] of [[[-20, -20], [-15, 90]], [[-15, -20], [100, -15]]] as [[number, number], [number, number]][]) must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "a leg")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.execute("solid.extrude", { distance: 10, name: "L" }, meta(ops, "the L")));
+    const measured = vi.spyOn(kernel, "distance");
+    const names = clearance(ops, { nearest: 1 }).nearest;
+    const pairs = (places.length * (places.length + 1)) / 2;
+    expect(measured.mock.calls.length).toBeLessThan(pairs / 2);
+    measured.mockRestore();
+    const bodies = Object.keys(names);
+    for (const nearest of [1, 3, bodies.length]) {
+      const got = clearance(ops, { nearest }).nearest;
+      for (const [i, a] of bodies.entries()) {
+        const every = bodies
+          .filter((b) => b !== a)
+          .map((b) => ({ body: b, distance_mm: clearance(ops, { pairs: [[a, b]], clearance: 1000 }).near[0]!.distance_mm, at: bodies.indexOf(b) }))
+          .sort((x, y) => x.distance_mm - y.distance_mm || x.at - y.at)
+          .slice(0, nearest);
+        expect(got[a]!.map((x) => x.body), `${a} (${i}), ${nearest} nearest`).toEqual(every.map((x) => x.body));
+        expectClose(got[a]!.map((x) => x.distance_mm), every.map((x) => x.distance_mm), 1e-9);
+      }
+    }
+  });
+
+  it("keeps the design's order among the nearest that the tolerance counts as touching", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { p0: [0, 0], p1: [10, 10], distance: 10, name: "A" });
+    box(ops, { p0: [10.5, 0], p1: [20.5, 10], distance: 10, name: "B" });
+    box(ops, { p0: [0, 10.1], p1: [10, 20.1], distance: 10, name: "C" });
+    const nearest = (n: number) => clearance(ops, { nearest: n, tolerance: 1 }).nearest["A"];
+    expect(nearest(2)).toEqual([{ body: "B", distance_mm: 0 }, { body: "C", distance_mm: 0 }]);
+    expect(nearest(1)).toEqual([{ body: "B", distance_mm: 0 }]);
+  });
+
   // Value: protects=upstream's refusals: `pairs` with `bodies`, a body paired with itself, a clearance out of range, and a
   // name that is no body (NuoCAD: UnresolvedReference listing the bodies); fails_when=any is accepted; why_new=as above;
   // seam=the schema and clearance(); no_claim=the wording beyond the pointer.

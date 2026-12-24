@@ -35,6 +35,7 @@ import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDi
 import { coilDialogFromParams, threadDialogFromParams } from "../dialogs/helixCalls";
 import { primitiveDialogFromParams } from "../dialogs/primitiveCalls";
 import { isPrimitive } from "../../ops/primitives";
+import { shellDialogFromParams } from "../dialogs/shellCalls";
 import { SHOW_UNPORTED, unported } from "../unported";
 import { BADGE_TEXT, BADGE_TIP, breakLink, openUpdateLinks, relinkLink, useLinks, watchLinks } from "../links";
 
@@ -825,6 +826,10 @@ export async function editFeature(step: string): Promise<void> {
   }
   if (params.command === "solid.thread") {
     s.openDialog(threadDialogFromParams(step, params.params));
+    return;
+  }
+  if (params.command === "solid.shell") {
+    s.openDialog(shellDialogFromParams(step, params.params, params));
     return;
   }
   if (isPlaneCommand(params.command)) {

@@ -186,7 +186,7 @@ describe("the basic solids", () => {
     run(ops, "solid.box", { length: 4, width: 4, height: 4, corner: [Array(65).fill("w").join("+"), 0, 0], name: "A" });
     const before = ops.entries().length;
     const said = refused(ops.parameters.rename({ name: "w", new_name: "w".repeat(64) }, meta(ops, "a long name")), "BadParams");
-    expect(JSON.stringify(said)).toMatch(/corner.*at most 4096 bytes/);
+    expect(JSON.stringify(said)).toMatch(/corner.*longer than 4096 bytes/);
     expect(ops.entries().length).toBe(before);
     for (const o of [ops, reopened(ops)]) expectClose(measured(o, "A").bbox.min, [65, 0, 0], 1e-6);
     // One that still fits goes through, and opens.

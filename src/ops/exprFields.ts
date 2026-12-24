@@ -7,7 +7,8 @@
 //
 // Lengths come out in mm, angles in degrees (porting guide §5); a bare number is mm or degrees as the field takes it.
 
-import { definition, evaluate, evaluateAs, evaluateCount, kindOf, references, renameReference, type Lookup } from "./expr.js";
+import { definition, evaluate, evaluateAs, evaluateCount, kindOf, references, renameReferences, utf8Length, type Lookup } from "./expr.js";
+import { MAX_EXPRESSION_BYTES } from "./parameters.js";
 import type { ObjectSchema, Schema } from "./schema.js";
 import { isAngle, isDimension, type SketchConstraint } from "../sketch/model.js";
 
@@ -34,6 +35,7 @@ export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandFi
   "solid.cylinder": { radius: "length", diameter: "length", height: "length", base: "length", axis: (p) => (typeof p["axis"] === "string" ? null : "unitless") },
   "solid.sphere": { radius: "length", diameter: "length", center: "length" },
   "solid.torus": { major: "length", minor: "length", center: "length" },
+  "solid.shell": { thickness: "length" },
   "surface.thicken": { thickness: "length" },
   "surface.extrude": { distance: "length" },
   "construct.plane.offset": { offset: "length" },
@@ -231,21 +233,14 @@ export function renameInStep(command: string, params: Readonly<Record<string, un
   return Object.fromEntries([...touched].map((k) => [k, copy[k]]));
 }
 
-/** `renameReference` over a map of names (old → new), all at once. */
+/** The first of the texts that is longer than an expression may be: a design that held it would not open again. */
+export function overlong<F extends { readonly text: string }>(fields: readonly F[]): F | undefined {
+  return fields.find((f) => utf8Length(f.text) > MAX_EXPRESSION_BYTES);
+}
+
+/** `renameReferences` over a map of names (old → new), all at once. */
 export function renamer(map: ReadonlyMap<string, string>): (text: string) => string {
-  return (text) => {
-    let out = text;
-    const holds: [string, string][] = [];
-    let i = 0;
-    for (const [from, to] of map) {
-      const hold = `__nuocad_rename_${i++}__`;
-      const next = renameReference(out, from, hold);
-      if (next !== out) holds.push([hold, to]);
-      out = next;
-    }
-    for (const [hold, to] of holds) out = renameReference(out, hold, to);
-    return out;
-  };
+  return (text) => renameReferences(text, (name) => map.get(name) ?? null);
 }
 
 /** The definitions typed as values (`width = 80`, `#width = 80`): where, the name, its expression and the field's kind. */

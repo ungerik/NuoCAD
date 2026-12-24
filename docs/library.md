@@ -89,6 +89,12 @@ const app = mountNuoCAD(document.getElementById("root")!, { runtime });
 await app.ready; // the runtime answered its first snapshot, or the app shows why it did not start
 ```
 
+`app.ready` comes with the sketch solver. OpenCascade (23 MB) may still load then: sketches, parameters and planes work
+already, a call that needs a solid is answered once it is there, with every later call of any client behind it, and the
+app says so. A client of your own sees it as `RuntimeClient.kernelLoading`, and `RuntimeClient.kernel` settles when it
+loaded or did not. Create the worker as early as you can, before the code that mounts NuoCAD has loaded: the client asks a
+runtime that was ready first for its hello.
+
 Vite: set `worker.format: "es"` and add `nuocad`, `replicad-opencascadejs` and `@salusoft89/planegcs` to
 `optimizeDeps.exclude`; pre-bundling moves the files their `new URL(…, import.meta.url)` points at. (The app's
 project worker, which reads the file Open picks and writes the file Save writes, does that work on the page when its
@@ -238,8 +244,12 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   template's `{name}` segments reach `read`, each one segment decoded: a `/` in it matches nothing),
   `definePrompt({name, arguments, render})` a prompt; NuoCAD ships none.
 
-Until stage 2 of the agent-interface plan moves NuoCAD's mutating commands into the registry, `describe_command` gives
-their param names without types (`registered: false`); an extension's commands are described in full.
+`describe_command` answers every command in full: a sentence, its params as JSON Schema (types, units, defaults, which
+are required and which go together) and the forms it takes and refuses, and its result where that is described: `result` is
+null for most commands implemented by hand. `registered: true` says the params are the schema that checks the call, as an
+extension's commands' are. `registered: false` says the command is still implemented by hand (stage 2 of the
+agent-interface plan moves these into the registry): its schema is written beside the code that checks the call, tests
+hold the two together, and the runtime's `check` tests the param names only.
 
 ## Extensions: commands of your own
 

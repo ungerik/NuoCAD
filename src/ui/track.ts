@@ -11,6 +11,7 @@ import { MODEL_RANGE_MM } from "../sketch/model";
 import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
 import { MAX_EXPRESSION_BYTES } from "../ops/parameters";
 import { CHAMFER_TYPES } from "./dialogs/calls";
+import { SHELL_DIRECTIONS } from "./dialogs/shellCalls";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
@@ -129,6 +130,8 @@ export function dialogFields(d: Dialog): [string, string][] {
         ...(d.size !== "equal" && d.flip ? ([["Flip", "yes"]] as [string, string][]) : []),
         ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"],
       ];
+    case "shell":
+      return [["Faces/Body", d.faces.map((f) => f.label).join(", ") || (d.body ?? "none")], ["Thickness", d.thickness], ["Direction", SHELL_DIRECTIONS[d.direction]], ...(d.tangentChain ? ([["Tangent Chain", "yes"]] as [string, string][]) : [])];
     case "measure":
       return [["Items", String(d.items.length)]];
     case "engrave":
@@ -220,6 +223,8 @@ export function dialogFields(d: Dialog): [string, string][] {
       ];
     case "interference":
       return [["Bodies", d.bodies.join(", ") || "All bodies"], ["Clearance", d.clearance]];
+    case "compareBodies":
+      return [["First", d.a ?? "none"], ["Second", d.b ?? "none"], ["Tolerance", d.tolerance]];
     case "appearance":
       return [
         [d.faces ? "Faces" : "Bodies", d.faces ? d.picks.map((p) => p.label).join(", ") || "none" : d.bodies.join(", ") || "none"],
@@ -281,6 +286,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   extrude: "Extrude",
   fillet: "Fillet",
   chamfer: "Chamfer",
+  shell: "Shell",
   combine: "Combine",
   emboss: "Emboss",
   engrave: "Engrave",
@@ -309,6 +315,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   saveMesh: "Save As Mesh",
   insertMesh: "Insert Mesh",
   interference: "Interference",
+  compareBodies: "Compare Bodies",
   moveOccurrence: "Move",
   appearance: "Appearance",
   updateLinks: "Update Links",
@@ -459,6 +466,10 @@ function dialogShapeOk(d: unknown): boolean {
       return (d["size"] === "equal" || d["size"] === "two" || d["size"] === "angle")
         && str(d["distance"]) && str(d["distance2"]) && str(d["angle"]) && typeof d["flip"] === "boolean"
         && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
+    case "shell":
+      return str(d["thickness"]) && (d["body"] === null || (str(d["body"]) && (d["body"] as string).length <= 200))
+        && (d["direction"] === "inside" || d["direction"] === "outside" || d["direction"] === "both") && typeof d["tangentChain"] === "boolean"
+        && list(d["faces"]) && (d["faces"] as unknown[]).every((f) => obj(f) && str(f["label"]) && (f["label"] as string).length <= 200);
     case "primitive":
       return typeof d["command"] === "string" && isPrimitive(d["command"]) && obj(d["sizes"]) && Object.keys(d["sizes"]).length <= 10 && Object.values(d["sizes"]).every((t) => str(t) && t.length <= MAX_EXPRESSION_BYTES)
         && Array.isArray(d["at"]) && d["at"].length === 3 && d["at"].every((t) => str(t) && t.length <= MAX_EXPRESSION_BYTES) && typeof d["centred"] === "boolean"
@@ -567,6 +578,9 @@ function dialogShapeOk(d: unknown): boolean {
       return list(d["bodies"]) && (d["bodies"] as unknown[]).every((b) => str(b) && (b as string).length <= 200)
         && (d["pair"] === null || (str(d["pair"]) && (d["pair"] as string).length <= 500))
         && ["clearance", "reason", "minimum", "prose"].every((k) => str(d[k]) && (d[k] as string).length <= 500);
+    case "compareBodies":
+      return ["a", "b"].every((k) => d[k] === null || (str(d[k]) && (d[k] as string).length <= 200)) && (d["active"] === "a" || d["active"] === "b")
+        && str(d["tolerance"]) && (d["tolerance"] as string).length <= 500 && (d["region"] === null || num(d["region"]));
     case "appearance": {
       const spot = (v: unknown) => obj(v) && ((str(v["step"]) && str(v["role"])) || (str(v["body"]) && v3(v["point"])));
       return typeof d["faces"] === "boolean"

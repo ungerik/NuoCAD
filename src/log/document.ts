@@ -283,6 +283,7 @@ export class DocumentLog {
     return this.entries.filter((e) => e.revision > revision);
   }
 
+  /** The design's steps where the log stands, or as they were at the entry `head`. */
   fold(head = this._head): Folded {
     const steps: FoldedStep[] = [];
     const byStep = new Map<string, number>();

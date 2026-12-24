@@ -17,6 +17,9 @@ export const MIN_SOLID_MM = 1e-5;
  *  out a little short of it). */
 export const clearsAxis = (major: number, minor: number): boolean => major - minor >= MIN_SOLID_MM - 1e-10;
 
+/** A shell's thinnest walls: below them the check of what OCCT built cannot tell a wall's two sides apart. */
+export const MIN_SHELL_MM = 1e-3;
+
 /** A profile boundary piece in sketch coordinates; `curveId` names the sketch curve it came from. */
 export type ProfileSegment =
   | { readonly kind: "line"; readonly from: Vec2; readonly to: Vec2; readonly curveId: string }
@@ -183,6 +186,22 @@ export interface ChamferSize {
   readonly distance2: number | null;
   readonly angle: number | null;
   readonly flip: boolean;
+}
+
+/** How a solid is hollowed out (upstream solid.shell): walls `thickness` thick, into the body, out of it, or half to each
+ *  side; `tangentChain` also opens every face an opened one runs smoothly into. */
+export interface ShellOptions {
+  readonly thickness: number;
+  readonly direction: "inside" | "outside" | "both";
+  readonly tangentChain: boolean;
+}
+
+/** How a shell names its faces: the input body's topology, and from the role of a face the role of its wall's inner side
+ *  and of the side of the opening cut through it. */
+export interface ShellNames {
+  readonly topology: Topology;
+  readonly inner: (role: string) => string;
+  readonly opening: (role: string) => string;
 }
 
 export interface RoledBody {
@@ -529,8 +548,11 @@ export interface GeometryKernel {
    *  edge it replaced and a corner patch `names.blend(<corner role>)` (upstream `F<feature>:blend(<edge>)`); a face the
    *  history does not explain is numbered `face:<k>`. Without `names`, the body's own topology (topology) and `blend(…)`.
    *  Midpoint `i` is of an edge of `namedOn[i]`, the body as an earlier step made it (default: `body`): what is left of
-   *  such an edge now is rounded, every piece of it. A KernelFailure for a surface body, and when a given edge is gone or
-   *  takes no fillet (a seam, faces that meet smoothly). */
+   *  such an edge now is rounded, every piece of it. A hole or pocket the round runs over stays, open on the round; one that
+   *  lies wholly in the material the round takes goes with it. A KernelFailure for a surface body, when a given edge is
+   *  gone or takes no fillet (a seam, faces that meet smoothly), and, naming the edge, when the round does not fit: it would
+   *  drop a boss or fill a hole, or runs into another part of the body or another round. A round OCCT gives up on fails
+   *  with OCCT's own error, which names no edge. */
   fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology };
   /** A flat bevel on the edges whose midpoints are given and on each one's whole tangent chain (every edge that takes one
    *  when `edgeMidpoints` is "all"). Faces are named as a fillet's are, each edge of a chain giving its bevel its own
@@ -538,11 +560,23 @@ export interface GeometryKernel {
    *  of such an edge now is chamfered, every piece of it. A KernelFailure for a surface body, and when a given edge is gone or takes no chamfer (a
    *  seam, faces that meet smoothly) or the size does not fit. */
   chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology };
+  /** The body hollowed out, the faces in `open` (indices) left open; none leaves a closed cavity. The walls' faces meet at
+   *  their intersections, sharp. The outer side of a wall keeps the role of the body's face, also where the walls grew
+   *  outward, its inner side takes `names.inner(<role>)`, and the rim round an opening the opened face's own role, numbered
+   *  where it falls apart; the opening has a side of its own, `names.opening(<role>)`, only where the opened face runs
+   *  smoothly into a wall. Every wall is checked to be `thickness` thick: a KernelFailure says why it cannot be (a round of
+   *  just that radius, a body too thin), and refuses a surface body, a modeled thread, and opening every face. A body
+   *  in several pieces is hollowed in the pieces with an opened face, in all when none is opened; `pieces` counts the
+   *  result's, which a cavity can cut apart. */
+  shell(body: Body, open: readonly number[], options: ShellOptions, names?: ShellNames): { body: Body; topology: Topology; pieces: number };
   /** The target joined with, cut by, or intersected with the tools (OCCT BRepAlgoAPI_Fuse, _Cut, _Common; an intersect's
    *  tools are joined first and act as one body), coplanar and tangent faces left by the operation merged. Every operand
    *  must be a closed solid. Faces keep the roles of the operand faces they came from (BooleanResult). A KernelFailure
    *  when the operation fails or leaves an invalid shape. */
   boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult;
+  /** The separate solids of a body, each a body of its own (what a cut left in several pieces, upstream Body::lumps); a
+   *  mesh body is one. Empty for a surface body. */
+  lumps(body: Body): Body[];
   /** Whether two bodies touch or overlap (their distance is within the kernel's tolerance, or one lies inside the
    *  other). */
   meets(a: Body, b: Body): boolean;
@@ -689,8 +723,12 @@ export interface GeometryKernel {
   /** Each face of `body`, in face order, as matching faces across two reads of a file needs it (FaceDescriptor). */
   faceDescriptors(body: Body): FaceDescriptor[];
   /** The faces of `body` that hold `at`, within the body's size × 1e-4 (at least 1e-5 mm) of the trimmed face, by index
-   *  in face order (upstream Body::faces_within at Body::size() * 1e-4): two where `at` is on the edge between them. */
-  facesAt(body: Body, at: Vec3): number[];
+   *  in face order (upstream Body::faces_within at Body::size() * 1e-4): two where `at` is on the edge between them.
+   *  `within` (mm) instead of that distance. */
+  facesAt(body: Body, at: Vec3, within?: number): number[];
+  /** Which way face `index` of `body` faces at the point of it nearest to `at`, out of a solid; null when the body has no
+   *  such face. */
+  faceNormal(body: Body, index: number, at: Vec3): Vec3 | null;
   /** The flat face of `body` that holds `at`, swept along its outward normal from `from` to `to` mm off it (`from` < `to`)
    *  into a solid slab: caps `top` (at `to`) and `bottom` (at `from`), walls `wall:<k>`. A curved face, or none at `at`,
    *  is a KernelFailure. */

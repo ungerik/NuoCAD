@@ -26,7 +26,7 @@ The release workflow (`.github/workflows/release.yml`) builds one installer per 
 
 | Command | Action |
 |---|---|
-| `bun run build:electron` | Builds `dist/app` (`vite build`), `dist/electron/main.js` (ESM), and `dist/electron/preload.cjs` (CommonJS) |
+| `bun run build:electron` | Builds `dist/app` (`vite build` with `VITE_EDITION=desktop`), `dist/electron/main.js` (ESM), and `dist/electron/preload.cjs` (CommonJS) |
 | `bun run electron` | Runs `bun run build:electron` and launches `electron dist/electron/main.js` |
 | `bun run electron:dev` | Builds main + preload, starts Vite's dev server, and opens Electron against it via `NUOCAD_DEV_URL` (`scripts/electron-dev.ts`) |
 | `bun run package:desktop [flags]` | Runs `node --import tsx scripts/electron-package.ts` to stage `dist/desktop-app/` and build packages in `dist/desktop/` |
@@ -59,7 +59,7 @@ Exit codes: `0` success, `1` check failed or trust cancelled, `2` usage error, `
 | Argument | Effect |
 |---|---|
 | `<file>.nuocad ...` | Opens the given `.nuocad` file paths in the window (Windows and Linux; on macOS the OS delivers paths via the `open-file` event). Non-`.nuocad` arguments and flags starting with `-` are ignored (`designPaths` in `src/electron/appFiles.ts`). |
-| `--smoke` | Runs the smoke driver (`src/electron/smoke.ts`): uses a fresh temporary `userData` directory, skips single-instance locking and update checks, waits up to 60 s for the CAD runtime's first snapshot, prints `smoke: apis {...}` and `smoke: ready`, and exits `0` (or `1` on failure/timeout). |
+| `--smoke` | Runs the smoke driver (`src/electron/smoke.ts`): uses a fresh temporary `userData` directory, skips single-instance locking and update checks, waits up to 60 s for the CAD runtime to load, OpenCascade included, prints `smoke: apis {...}` and `smoke: ready`, and exits `0` (or `1` on failure/timeout). |
 
 ## Environment Variables
 
@@ -76,7 +76,7 @@ Exit codes: `0` success, `1` check failed or trust cancelled, `2` usage error, `
 
 | Variable | Where Used | Effect |
 |---|---|---|
-| `VITE_EDITION=desktop` | `scripts/electron-package.ts`, `vite.config.ts`, `src/ui/main.tsx` | Produces desktop `licences.txt` (app wording, Electron licence, LGPL 2.1 §6(c) written offer for FFmpeg/Chromium) and enables online legal links to `https://nuocad.com/`. |
+| `VITE_EDITION=desktop` | `scripts/electron-package.ts`, `bun run build:electron`, `vite.config.ts`, `src/ui/main.tsx` | Produces desktop `licences.txt` (app wording, Electron licence, LGPL 2.1 §6(c) written offer for FFmpeg/Chromium) and enables online legal links to `https://nuocad.com/`. Leaves out of `index.html` the inline script that draws the first frame in the light theme: the app's Content-Security-Policy allows no inline script. |
 | `VITE_DESKTOP_RELEASE=github` | `scripts/electron-package.ts --release`, `src/ui/main.tsx` | Bundles visitor wording (`src/ui/unportedVisitor.ts`) instead of developer ledger wording (`ledger: not_started`). |
 | `CSC_LINK`, `CSC_KEY_PASSWORD` | `scripts/electron-package.ts` (macOS) | Base64-encoded Developer ID `.p12` certificate and password. When set, enables `hardenedRuntime: true`, `forceCodeSigning: true`, notarization, and `"install"` update mode. Empty strings are stripped. |
 | `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | `scripts/electron-package.ts` (macOS) | App Store Connect API `.p8` key file path, Key ID, and Issuer ID for notarization. |
@@ -146,7 +146,7 @@ Defined in `src/electron/api.ts` and exposed via `contextBridge.exposeInMainWorl
 | `edition` | `"desktop"` | Constant marker checked by `src/ui/desktop.ts` |
 | `version` | `string` | App version, compiled in from the `VERSION` file (`src/version.ts`) |
 | `platform` | `string` | `process.platform` (`"darwin"`, `"win32"`, or `"linux"`) |
-| `ready(problem)` | `(problem: string \| null) => void` | Sent once after mount; `problem` truncated to 2000 chars. Releases queued `open-file` designs. |
+| `ready(problem)` | `(problem: string \| null) => void` | Sent once, when the CAD runtime has loaded, OpenCascade included, or did not start (`problem` says why, truncated to 2000 chars). Releases queued `open-file` designs. |
 | `document(name, edited)` | `(name: string, edited: boolean) => void` | Updates window title (`name` truncated to `MAX_TITLE = 200` chars) and macOS document-edited dot (or `• ` prefix on Windows/Linux). |
 | `onOpenFile(open)` | `(open: (file: GivenFile) => void) => void` | Registers callback for `{ name: string, bytes: Uint8Array }` designs opened from the OS. |
 | `compute` | `DesktopCompute` | Main-process compute host interface |
@@ -191,7 +191,7 @@ Defined in `src/electron/api.ts` and exposed via `contextBridge.exposeInMainWorl
 
 | Channel | Direction | Purpose |
 |---|---|---|
-| `nuocad:ready` | renderer → main | First runtime snapshot ready (or startup error) |
+| `nuocad:ready` | renderer → main | Runtime loaded, OpenCascade included (or startup error) |
 | `nuocad:document` | renderer → main | Design name and unsaved flag for window title |
 | `nuocad:open-file` | main → renderer | Deliver `.nuocad` file opened by OS |
 | `nuocad:compute.config` | renderer → main | Provider settings (excluding tokens) |

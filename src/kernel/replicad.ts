@@ -58,6 +58,7 @@ import {
   MIN_LENGTH_MM,
   MIN_SOLID_MM,
   clearsAxis,
+  MIN_SHELL_MM,
   OPEN_BODY,
   type Body,
   type BooleanOperation,
@@ -66,6 +67,8 @@ import {
   type RoledBody,
   type ChamferSize,
   type FilletNames,
+  type ShellNames,
+  type ShellOptions,
   type EdgeCurve,
   type EdgeInfo,
   type FaceGeometry,
@@ -121,6 +124,7 @@ import {
   type Vec3,
   type VertexInfo,
 } from "./types.js";
+import { hasRoom, measureTriangles, solidBehindWalls, type FaceTriangles } from "./shellSamples.js";
 import { errorText } from "../util/error.js";
 import { add, cross, dot, sub } from "../geom/vec3.js";
 
@@ -141,15 +145,33 @@ const MODELLING_RANGE_MM = 1e7;
 let ocReady: Promise<void> | null = null;
 let oc: { getExceptionMessage?: (e: unknown) => unknown } | null = null;
 
+/** How the OCCT module finds its .wasm: where it is (`locateFile`), or the module itself, compiled already or still
+ *  compiling (`module`), so a worker can fetch it before this file's own code has loaded. */
+export interface OcctSource {
+  readonly locateFile?: (file: string) => string;
+  readonly module?: Promise<WebAssembly.Module>;
+}
+
 /** Loads the OCCT module once per process (≈80 ms in bun for the 23 MB wasm, measured 2026-10-19). A browser
  *  bundle passes `locateFile` with the wasm URL its bundler emitted. */
-export async function initReplicadKernel(options?: { locateFile?: (file: string) => string }): Promise<ReplicadKernel> {
+export async function initReplicadKernel(options?: OcctSource): Promise<ReplicadKernel> {
   if (!ocReady) {
     ocReady = (async () => {
       // OCCT's STEP reader and writer print their progress and statistics to standard output (an MCP server's stdout
       // is its protocol stream): its stdout is dropped; its error stream stays.
-      const instance = await opencascade({ ...options, print: () => {} } as never);
-      setOC(instance);
+      const { module, ...rest } = options ?? {};
+      // Emscripten's instantiateWasm answers through a callback and hears of no failure: a module that does not compile
+      // or instantiate rejects the load here instead of leaving it waiting.
+      let instantiateFailed: (e: unknown) => void = () => undefined;
+      const failed = new Promise<never>((_, reject) => (instantiateFailed = reject));
+      const given = module && {
+        instantiateWasm: (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance, m: WebAssembly.Module) => void) => {
+          module.then(async (m) => done(await WebAssembly.instantiate(m, imports), m)).catch(instantiateFailed);
+          return {};
+        },
+      };
+      const instance = await Promise.race([failed, opencascade({ ...rest, ...given, print: () => {} } as never)]);
+      setOC(instance as Parameters<typeof setOC>[0]);
       oc = instance as typeof oc;
     })();
   }
@@ -245,12 +267,38 @@ function explain(operation: string, e: unknown, input: string): KernelFailure {
 /** Frees `xs` on the way out of a failure: never on a trapped instance (its heap is suspect), and a failure to free
  *  never hides the failure being thrown, though a trap while freeing is latched as explain latches one. */
 function freeAfterFailure(...xs: unknown[]): void {
+  freeListAfterFailure(xs);
+}
+
+/** freeAfterFailure for a list that grows with the body: a call takes only so many arguments. */
+function freeListAfterFailure(xs: readonly unknown[]): void {
   if (trapped) return;
   try {
-    free(...xs);
+    for (const x of xs) free(x);
   } catch (e) {
     latchTrap(e);
   }
+}
+
+/** `work` with a list for the handles it makes, which are freed after it. A trap while they are freed is thrown when all
+ *  went well before: nothing more may run on that instance. After a failure it is latched, and the failure thrown. */
+function withTemps<T>(work: (temps: Occ[]) => T): T {
+  const temps: Occ[] = [];
+  let out: T;
+  try {
+    out = work(temps);
+  } catch (e) {
+    latchTrap(e); // before the free: never on a trapped instance
+    freeListAfterFailure(temps.reverse());
+    throw e;
+  }
+  for (const x of temps.reverse()) free(x);
+  return out;
+}
+
+/** Takes the answer out of the handles withTemps frees. */
+function keepFrom(temps: Occ[], shape: Shape3D): void {
+  temps.splice(temps.indexOf(shape as unknown as Occ), 1);
 }
 
 /** Latches a trap as explain does, for a failure rethrown as it is. */
@@ -370,56 +418,58 @@ const MEASURE_EPS = 1e-9;
  *  emboss's faces are non-rational B-splines trimmed by their outline, where fixed order is off by 1e-2 of the face's
  *  share: they keep Gauss–Kronrod. A smooth loft's walls are non-rational B-splines of one knot span each way with
  *  their natural bounds: Gauss–Kronrod takes one to several seconds for such a body, and fixed order matches it to
- *  rounding (untrimmedPatch), so a body whose free-form faces are all such patches is integrated by fixed order. A
+ *  rounding (untrimmedPatch), so such patches are integrated by fixed order, and beside other free-form faces (a smooth
+ *  loft with a hole cut in one wall) only those by Gauss–Kronrod: 1e-15 of the volume off Gauss–Kronrod over the whole of
+ *  the sweeping-and-lofting demo's loft with a rounded hole, in 80 ms instead of 2.3 s (measured 2026-12-22). A
  *  helical sweep's walls (screwSweep) of a round section are rational over many knot spans, where fixed order is off by
  *  1e-3; OCCT's adaptive integration gets them, and the analytic faces they trim, right to the walls' own error (4e-7
  *  of the volume) in hundredths of a second (measured 2026-12-22). It is off by up to 13 % over an extruded spline, so a
  *  body with helical walls has its other free-form faces integrated apart, as in a body without them. */
 function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 } {
   const faces = shape.faces;
-  try {
+  return withTemps((own) => {
+    own.push(...(faces as unknown as Occ[]));
     const screw = faces.map(screwSurface);
     const freeForm = faces.filter((f, i) => !screw[i] && !ANALYTIC_SURFACES.includes(f.geomType));
-    const rest = freeForm.every(untrimmedPatch) || freeForm.some(rationalSpline) ? "fixed" : "gauss-kronrod";
-    if (!screw.includes(true)) return volumeBy(rest, shape);
+    const patches = freeForm.filter(untrimmedPatch);
+    const rest = patches.length === freeForm.length || freeForm.some(rationalSpline) ? "fixed" : "gauss-kronrod";
+    const helical = screw.includes(true);
+    if (!helical && (rest === "fixed" || !patches.length || holdsFaceTwice(shape, faces.length))) return volumeBy(rest, shape);
     if (!freeForm.length) return volumeBy("adaptive", shape);
     // What some of the faces add is the signed volume between them and a point, and both parts must take it from the same
     // one: OCCT takes it from the mean of a shape's vertices, so each part also holds those of the faces it leaves out.
-    const apart = (of: readonly ReplicadFace[], method: "fixed" | "gauss-kronrod" | "adaptive") => {
-      const temps: Occ[] = [];
-      try {
-        const corners = faces.filter((f) => !of.includes(f)).flatMap((f) => explore(f.wrapped as unknown as Occ, "TopAbs_VERTEX"));
-        temps.push(...corners);
-        return volumeBy(method, { wrapped: compoundOf([...of.map((f) => f.wrapped as unknown as Occ), ...corners], temps) });
-      } finally {
-        freeAll(temps);
-      }
-    };
-    const p = apart(freeForm, rest), q = apart(faces.filter((f) => !freeForm.includes(f)), "adaptive"), volume = p.volume + q.volume;
+    const apart = (of: readonly ReplicadFace[], method: "fixed" | "gauss-kronrod" | "adaptive") => withTemps((temps) => {
+      const corners = faces.filter((f) => !of.includes(f)).flatMap((f) => explore(f.wrapped as unknown as Occ, "TopAbs_VERTEX"));
+      temps.push(...corners);
+      return volumeBy(method, { wrapped: compoundOf([...of.map((f) => f.wrapped as unknown as Occ), ...corners], temps) });
+    });
+    const first = helical ? freeForm : patches, others = faces.filter((f) => !first.includes(f));
+    const p = apart(first, helical ? rest : "fixed"), q = apart(others, helical ? "adaptive" : "gauss-kronrod"), volume = p.volume + q.volume;
     const mean = (k: 0 | 1 | 2) => (volume === 0 ? 0 : (p.centerOfMass[k] * p.volume + q.centerOfMass[k] * q.volume) / volume);
     return { volume, centerOfMass: [mean(0), mean(1), mean(2)] };
-  } finally {
-    free(...faces);
-  }
+  });
+}
+
+/** Whether a shape holds one of its `distinct` faces a second time, which its list of faces does not show. */
+function holdsFaceTwice(shape: Shape3D, distinct: number): boolean {
+  const all = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+  freeAll(all);
+  return all.length !== distinct;
 }
 
 /** The volume and centre of mass of a shape, or what the faces of a compound add to them, by one of OCCT's integrations. */
 function volumeBy(method: "fixed" | "gauss-kronrod" | "adaptive", shape: { readonly wrapped: unknown }): { volume: number; centerOfMass: Vec3 } {
   const o = getOC() as unknown as OcProps;
   const props = new o.GProp_GProps();
-  try {
+  return withTemps((temps) => {
+    temps.push(props as unknown as Occ);
     if (method === "fixed") o.BRepGProp.VolumeProperties(shape.wrapped, props, false, false, false);
     else if (method === "adaptive") o.BRepGProp.VolumeProperties(shape.wrapped, props, SCREW_MEASURE_EPS, false, false);
     else o.BRepGProp.VolumePropertiesGK(shape.wrapped, props, MEASURE_EPS, false, true, true, false, false);
     const c = props.CentreOfMass();
-    try {
-      return { volume: props.Mass(), centerOfMass: [c.X(), c.Y(), c.Z()] };
-    } finally {
-      c.delete();
-    }
-  } finally {
-    props.delete();
-  }
+    temps.push(c as unknown as Occ);
+    return { volume: props.Mass(), centerOfMass: [c.X(), c.Y(), c.Z()] };
+  });
 }
 
 /** Surface area. OCCT's fixed order is off by 1.6e-4 over a round section's helical wall (rational over many knot spans),
@@ -455,18 +505,14 @@ function screwSurface(f: ReplicadFace): boolean {
   const o = getOC() as unknown as OcRational;
   // Through the adaptor: a face a boolean merged lies on a trimmed surface, which wraps the B-spline.
   const adaptor = new o.BRepAdaptor_Surface(f.wrapped, true);
-  try {
+  return withTemps((temps) => {
+    temps.push(adaptor as unknown as Occ);
     if (adaptor.VDegree() !== 5 || adaptor.NbVKnots() < 3) return false;
     const s = adaptor.BSpline();
-    try {
-      for (let k = s.NbVKnots() - 1; k > 1; k--) if (s.VMultiplicity(k) !== 3) return false;
-      return true;
-    } finally {
-      s.delete();
-    }
-  } finally {
-    adaptor.delete();
-  }
+    temps.push(s as unknown as Occ);
+    for (let k = s.NbVKnots() - 1; k > 1; k--) if (s.VMultiplicity(k) !== 3) return false;
+    return true;
+  });
 }
 
 /** How near two surfaces count as one in a boolean on a helical sweep: a helical wall lies this close to the cylinder it
@@ -476,11 +522,10 @@ const SCREW_FUZZY_MM = 1e-5;
 /** Whether a shape has a wall of screwSweep. */
 function hasScrewWall(shape: Shape3D): boolean {
   const faces = shape.faces;
-  try {
+  return withTemps((temps) => {
+    temps.push(...(faces as unknown as Occ[]));
     return faces.some(screwSurface);
-  } finally {
-    free(...faces);
-  }
+  });
 }
 
 /** The most two bars of one reach may turn against each other about a shared axis (degrees). Past it OCCT mostly answers a
@@ -509,56 +554,53 @@ const WALL_STEPS = 32;
 
 /** Where a vertex is. */
 function vertexPoint(v: Occ): Vec3 {
-  const o = occ(), vertex = o.TopoDS.Vertex(v), p = o.BRep_Tool.Pnt(vertex);
-  try {
+  return withTemps((temps) => {
+    const o = occ(), vertex = o.TopoDS.Vertex(v), p = o.BRep_Tool.Pnt(vertex);
+    temps.push(vertex, p);
     return [Number(p.X()), Number(p.Y()), Number(p.Z())];
-  } finally {
-    p.delete(), vertex.delete();
-  }
+  });
 }
 
 /** The windings of a shape's walls of screwSweep and of a twisted sweep along a straight path. */
 function windings(shape: Shape3D): Winding[] {
   const o = getOC() as unknown as OcWall, faces = shape.faces, walls = faces.filter(screwSurface);
   const corners = walls.length ? explore(shape.wrapped as unknown as Occ, "TopAbs_VERTEX") : [];
-  try {
+  return withTemps((temps) => {
+    temps.push(...(faces as unknown as Occ[]), ...corners);
     const ends = corners.map(vertexPoint);
-    return walls.flatMap((f): Winding[] => {
+    return walls.flatMap((f): Winding[] => withTemps((own) => {
       const wall = new o.BRepAdaptor_Surface(f.wrapped, false), left = new o.BRepAdaptor_Surface(f.wrapped, true);
-      try {
-        // Two steps a span: a span turns by 30 degrees at the most.
-        const n = 2 * (wall.NbVKnots() - 1), v0 = wall.FirstVParameter(), dv = (wall.LastVParameter() - v0) / n;
-        const [a, b] = [wall.FirstUParameter(), wall.LastUParameter()].map((u) => Array.from({ length: n + 1 }, (_, i): Vec3 => {
-          const p = wall.Value(u, v0 + i * dv);
-          try { return [p.X(), p.Y(), p.Z()]; } finally { p.delete(); }
-        })) as [Vec3[], Vec3[]];
-        // From one corner to the other, which only turns: its changes are square to the axis.
-        const chord = a.map((p, i) => sub(b[i]!, p)), change = chord.slice(1).map((c, i) => sub(c, chord[i]!));
-        const across = cross(change[0]!, change[1]!), size = Math.hypot(...across);
-        if (!(size > 1e-12)) return [];
-        let axis = scale3(across, 1 / size);
-        if (dot(axis, sub(a[n]!, a[0]!)) < 0) axis = scale3(axis, -1);
-        if (change.some((c) => Math.abs(dot(c, axis)) > 1e-6 * (1 + Math.hypot(...c)))) return [];
-        const flat = (p: Vec3) => add(p, axis, -dot(p, axis)), angle = (p: Vec3, q: Vec3) => Math.atan2(dot(cross(p, q), axis), dot(p, q));
-        // The point the corners turn about, from the step that turns most: along a curve drawn straight the steps differ.
-        const steps = chord.slice(1).map((c, i) => angle(flat(chord[i]!), flat(c))), most = steps.reduce((k, t, i) => (Math.abs(t) > Math.abs(steps[k]!) ? i : k), 0);
-        const p = flat(a[most]!), q = flat(a[most + 1]!), on = add(scale3(add(p, q), 0.5), cross(axis, sub(q, p)), 0.5 / Math.tan(steps[most]! / 2)), turn = steps.reduce((sum, t) => sum + t, 0);
-        const [pa, pb] = [sub(flat(a[0]!), on), sub(flat(b[0]!), on)], u0 = wall.FirstUParameter(), du = (wall.LastUParameter() - u0) / WALL_STEPS;
-        // Step by step: an arc can take up more than half a turn.
-        const seen = Array.from({ length: WALL_STEPS + 1 }, (_, i) => { const at = wall.Value(u0 + i * du, v0); try { return sub(flat([at.X(), at.Y(), at.Z()]), on); } finally { at.delete(); } });
-        const [low, high] = [dot(a[0]!, axis), dot(a[n]!, axis)];
-        // A cut leaves the wall's surface whole: what is left of it, and no further than the body's own corners reach.
-        const along = (v: number) => { const at = wall.Value(u0, v); try { return dot([at.X(), at.Y(), at.Z()], axis); } finally { at.delete(); } }, heights = ends.map((e) => dot(e, axis));
-        const from = Math.max(along(left.FirstVParameter()), Math.min(...heights)), to = Math.min(along(left.LastVParameter()), Math.max(...heights));
-        const rate = turn / (high - low), back = (p: Vec3) => add(scale3(p, Math.cos(-rate * low)), cross(axis, p), Math.sin(-rate * low));
-        return [{ on, axis, reaches: [Math.hypot(...pa), Math.hypot(...pb)], corners: [back(pa), back(pb)], rate, from, to, wide: seen.slice(1).reduce((sum, c, i) => sum + angle(seen[i]!, c), 0) }];
-      } finally {
-        wall.delete(), left.delete();
-      }
-    });
-  } finally {
-    free(...faces), freeAll(corners);
-  }
+      own.push(wall as unknown as Occ, left as unknown as Occ);
+      const at = (u: number, v: number) => withTemps((point): Vec3 => {
+        const p = wall.Value(u, v);
+        point.push(p as unknown as Occ);
+        return [p.X(), p.Y(), p.Z()];
+      });
+      // Two steps a span: a span turns by 30 degrees at the most.
+      const n = 2 * (wall.NbVKnots() - 1), v0 = wall.FirstVParameter(), dv = (wall.LastVParameter() - v0) / n;
+      const [a, b] = [wall.FirstUParameter(), wall.LastUParameter()].map((u) => Array.from({ length: n + 1 }, (_, i) => at(u, v0 + i * dv))) as [Vec3[], Vec3[]];
+      // From one corner to the other, which only turns: its changes are square to the axis.
+      const chord = a.map((p, i) => sub(b[i]!, p)), change = chord.slice(1).map((c, i) => sub(c, chord[i]!));
+      const across = cross(change[0]!, change[1]!), size = Math.hypot(...across);
+      if (!(size > 1e-12)) return [];
+      let axis = scale3(across, 1 / size);
+      if (dot(axis, sub(a[n]!, a[0]!)) < 0) axis = scale3(axis, -1);
+      if (change.some((c) => Math.abs(dot(c, axis)) > 1e-6 * (1 + Math.hypot(...c)))) return [];
+      const flat = (p: Vec3) => add(p, axis, -dot(p, axis)), angle = (p: Vec3, q: Vec3) => Math.atan2(dot(cross(p, q), axis), dot(p, q));
+      // The point the corners turn about, from the step that turns most: along a curve drawn straight the steps differ.
+      const steps = chord.slice(1).map((c, i) => angle(flat(chord[i]!), flat(c))), most = steps.reduce((k, t, i) => (Math.abs(t) > Math.abs(steps[k]!) ? i : k), 0);
+      const p = flat(a[most]!), q = flat(a[most + 1]!), on = add(scale3(add(p, q), 0.5), cross(axis, sub(q, p)), 0.5 / Math.tan(steps[most]! / 2)), turn = steps.reduce((sum, t) => sum + t, 0);
+      const [pa, pb] = [sub(flat(a[0]!), on), sub(flat(b[0]!), on)], u0 = wall.FirstUParameter(), du = (wall.LastUParameter() - u0) / WALL_STEPS;
+      // Step by step: an arc can take up more than half a turn.
+      const seen = Array.from({ length: WALL_STEPS + 1 }, (_, i) => sub(flat(at(u0 + i * du, v0)), on));
+      const [low, high] = [dot(a[0]!, axis), dot(a[n]!, axis)];
+      // A cut leaves the wall's surface whole: what is left of it, and no further than the body's own corners reach.
+      const along = (v: number) => dot(at(u0, v), axis), heights = ends.map((e) => dot(e, axis));
+      const from = Math.max(along(left.FirstVParameter()), Math.min(...heights)), to = Math.min(along(left.LastVParameter()), Math.max(...heights));
+      const rate = turn / (high - low), back = (p: Vec3) => add(scale3(p, Math.cos(-rate * low)), cross(axis, p), Math.sin(-rate * low));
+      return [{ on, axis, reaches: [Math.hypot(...pa), Math.hypot(...pb)], corners: [back(pa), back(pb)], rate, from, to, wide: seen.slice(1).reduce((sum, c, i) => sum + angle(seen[i]!, c), 0) }];
+    }));
+  });
 }
 
 /** Whether bodies have walls that go round one axis and turn about it in opposite hands, with corners at the same reach,
@@ -789,20 +831,11 @@ const LOST_AT_HELIX = "the kernel lost part of a body at the helical or twisted 
  *  (booleanDoubts), the solids themselves are asked. Triangles left on the bodies would show in their boxes and pictures. */
 function lostMaterial(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D): boolean {
   // Solid by solid: beside a large solid of the same body a small one would not be looked at closely.
-  const parts = [...args, ...tools].map((x) => explore(x.wrapped as unknown as Occ, "TopAbs_SOLID").map(ownShape));
-  try {
+  const parts = [...args, ...tools].map((x) => explore(x.wrapped as unknown as Occ, "TopAbs_SOLID").map(castOwned));
+  return withTemps((temps) => {
+    temps.push(...(parts.flat() as unknown as Occ[]));
     return lostSolid(kind, parts.slice(0, args.length).flat(), parts.slice(args.length).flat(), parts.flatMap((p, i) => p.map(() => i)), made);
-  } finally {
-    free(...parts.flat());
-  }
-}
-/** A shape OCCT handed out, as replicad's, which has a handle of its own: the one it came by would keep it in memory. */
-function ownShape(handed: Occ): Shape3D {
-  try {
-    return cast(handed as never) as unknown as Shape3D;
-  } finally {
-    free(handed);
-  }
+  });
 }
 /** A copy of a shape that shares nothing with it, its faces in the same order: what the kernel does to the one leaves the
  *  other as it is. `by`: how many times as large, seen from the origin. */
@@ -811,7 +844,7 @@ function copyOfShape(shape: Shape3D, by = 1): Shape3D {
   if (by !== 1) size.SetValues(by, 0, 0, 0, 0, by, 0, 0, 0, 0, by, 0);
   const op = new o.BRepBuilderAPI_Transform(shape.wrapped, size, true, false);
   try {
-    return ownShape(op.Shape() as unknown as Occ);
+    return castOwned(op.Shape());
   } finally {
     op.delete(), size.delete();
   }
@@ -821,13 +854,12 @@ function lostSolid(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], to
   const size = (s: Shape3D) => { const [min, max] = s.boundingBox.bounds; return Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]); };
   const triangles = (s: Shape3D, tolerance: number): Triangles => {
     if (solidCount(s.wrapped) === 0) return { points: [], corners: [] };
-    const copy = copyOfShape(s);
-    try {
+    return withTemps((temps) => {
+      const copy = copyOfShape(s);
+      temps.push(copy as unknown as Occ);
       const m = copy.mesh({ tolerance, angularTolerance: 0.3 });
       return { points: m.vertices, corners: m.triangles };
-    } finally {
-      free(copy);
-    }
+    });
   };
   const bodies = [...args, ...tools], own = bodies.map((s) => CHECK_DEFLECTION * size(s));
   let seen = bodies.map((s, i) => triangles(s, own[i]!));
@@ -873,7 +905,8 @@ function lostSolid(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], to
     // it, if they are finer. Not that it has too much: two bodies that share a round wall have a gap between their triangles.
     return ![...targets, ...others, ...result].some((x) => { const far = pointDistance(x, p); return far > 0 && far <= ON_WALL_MM; }) || (stays && apart(p)) || null;
   };
-  try {
+  return withTemps((temps) => {
+    temps.push(...result, ...walls);
     return doubted.some(({ doubts, share }) => {
       // Spread evenly over the doubts' length, as many as it takes to tell the least loss from none.
       const count = Math.max(4, Math.min(Math.floor(CHECK_POINTS / doubted.length), Math.ceil((3 * share) / LEAST_LOST))), total = doubts.reduce((sum, d) => sum + d.length, 0);
@@ -888,32 +921,25 @@ function lostSolid(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], to
       }
       return false;
     });
-  } finally {
-    freeAll(result), freeAll(walls);
-  }
+  });
 }
 
 /** Whether a point lies inside one of some solids, by OCCT's own search on their exact faces. The one that holds it moves
  *  to the front of `solids`, since the next point is likely in it as well. */
 function insideAny(solids: Occ[], p: Vec3): boolean {
   if (!solids.length) return false;
-  const o = occ(), pnt = new o.gp_Pnt(p[0], p[1], p[2]), mk = new o.BRepBuilderAPI_MakeVertex(pnt), v = mk.Vertex();
-  try {
-    const holder = solids.findIndex((s) => {
-      // The search takes long over a helical wall, and the boxes tell most apart.
-      if (boxesApart(v, s, 0)) return false;
+  return withTemps((temps) => {
+    const o = occ(), pnt = new o.gp_Pnt(p[0], p[1], p[2]), mk = new o.BRepBuilderAPI_MakeVertex(pnt), v = mk.Vertex();
+    temps.push(pnt, mk, v);
+    // The search takes long over a helical wall, and the boxes tell most apart.
+    const holder = solids.findIndex((s) => !boxesApart(v, s, 0) && withTemps((own) => {
       const d = new o.BRepExtrema_DistShapeShape(v, s);
-      try {
-        return Boolean((d as unknown as { InnerSolution(): boolean }).InnerSolution());
-      } finally {
-        d.delete();
-      }
-    });
+      own.push(d);
+      return Boolean((d as unknown as { InnerSolution(): boolean }).InnerSolution());
+    }));
     if (holder > 0) solids.unshift(...solids.splice(holder, 1));
     return holder >= 0;
-  } finally {
-    v.delete(), mk.delete(), pnt.delete();
-  }
+  });
 }
 
 /** The surfaces OCCT's fixed-order integration measures exactly. */
@@ -924,11 +950,10 @@ function rationalSpline(f: ReplicadFace): boolean {
   if (f.geomType !== "BSPLINE_SURFACE") return false;
   const o = getOC() as unknown as OcRational;
   const adaptor = new o.BRepAdaptor_Surface(f.wrapped, true);
-  try {
+  return withTemps((temps) => {
+    temps.push(adaptor as unknown as Occ);
     return adaptor.IsURational() || adaptor.IsVRational();
-  } finally {
-    adaptor.delete();
-  }
+  });
 }
 
 /** The highest degree, each way, of a patch untrimmedPatch hands to fixed order: OCCT's loft (ThruSections) builds walls
@@ -944,8 +969,8 @@ const PATCH_MAX_DEGREE = 8;
 function untrimmedPatch(f: ReplicadFace): boolean {
   if (f.geomType !== "BSPLINE_SURFACE") return false;
   const o = getOC() as unknown as OcPatch;
-  const temps: { delete(): void }[] = [];
-  try {
+  return withTemps((own) => {
+    const temps = own as unknown as { delete(): void }[];
     const face = o.TopoDS.Face(f.wrapped);
     const loc = new o.TopLoc_Location();
     temps.push(face, loc);
@@ -979,9 +1004,7 @@ function untrimmedPatch(f: ReplicadFace): boolean {
       if (sides === 0) return false;
     }
     return true;
-  } finally {
-    for (const t of temps.reverse()) t.delete();
-  }
+  });
 }
 
 /** The OCCT classes untrimmedPatch reads (replicad wraps only the surface type). */
@@ -1165,66 +1188,14 @@ export class ReplicadKernel implements GeometryKernel {
       // silent drop would build a different part than the one asked for.
       const picked = edgeMidpoints === "all" ? shape.edges : namedEdges("fillet", shape, edgeMidpoints, earlierBodies("fillet", body, namedOn));
       const names: FilletNames = given ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` };
-      const o = getOC() as unknown as OcFillet;
-      // replicad's own fillet builder (filletShape), kept here for its history.
-      const builder = new o.BRepFilletAPI_MakeFillet(shape.wrapped, o.ChFi3d_FilletShape.ChFi3d_Rational);
-      const inputFaces = shape.faces;
-      try {
+      const made = withTemps((temps) => {
+        temps.push(...(picked as unknown as Occ[]));
         if (!picked.length) throw new KernelFailure("fillet", "no edge to round", summary);
-        for (const e of picked) builder.Add(radius, e.wrapped);
-        // OCCT leaves out an edge it cannot round without a word: a picked one is refused by name.
-        const left = edgeMidpoints === "all" ? undefined : picked.find((e) => !(Number(builder.Contour(e.wrapped)) > 0));
-        if (left) {
-          const mid = tuple(left.pointAt(0.5));
-          const role = names.topology.edges.find((x) => dist(x.midpoint, mid) < EPS)?.role;
-          throw new KernelFailure("fillet", `${role ?? `the edge at ${pointText(mid)} mm`} takes no fillet: its faces meet smoothly along it, or it is a seam of one face`, summary);
-        }
-        const made = cast(builder.Shape() as never) as unknown as Shape3D;
-        const resultFaces = made.faces;
-        try {
-          const roles: (string | null)[] = resultFaces.map(() => null);
-          const claim = (images: readonly OcShape[], role: string) => {
-            for (const image of images) {
-              const at = resultFaces.findIndex((r) => image.IsSame(r.wrapped));
-              if (at >= 0 && roles[at] === null) roles[at] = role;
-            }
-          };
-          // A face of the input keeps its role, trimmed or as it was.
-          const inputRoles = new Map(names.topology.faces.map((f) => [f.index, f.role]));
-          inputFaces.forEach((f, k) => {
-            if (builder.IsDeleted(f.wrapped)) return;
-            const modified = listed(builder.Modified(f.wrapped));
-            claim(modified.length ? modified : [f.wrapped as unknown as OcShape], inputRoles.get(k) ?? `face:${k}`);
-            free(...modified);
-          });
-          // A round is named after the edge it replaced (upstream `F<feature>:blend(<edge>)`).
-          for (const e of picked) {
-            const mid = tuple(e.pointAt(0.5));
-            const edge = names.topology.edges.find((x) => dist(x.midpoint, mid) < EPS);
-            const generated = listed(builder.Generated(e.wrapped));
-            if (edge) claim(generated, names.blend(edge.role));
-            free(...generated);
-          }
-          // A corner patch where rounds meet: after the corner it rounds (upstream names it after one of the edges).
-          const raw = resultFaces.map((f, index) => {
-            const center = tuple(f.center);
-            let role = roles[index] ?? null;
-            if (role === null) {
-              // Only a face around a corner: anything else the history did not explain stays numbered.
-              const corner = nearest(names.topology.vertices ?? [], center);
-              role = corner && dist(corner.point, center) <= 2 * radius ? names.blend(corner.role) : `face:${index}`;
-            }
-            return { index, role: role as string, center, normal: tuple(f.normalAt()) };
-          });
-          return { body: { __brand: "Body", shape: made } as ReplicadBody, topology: namedTopology(made, raw) };
-        } finally {
-          free(...resultFaces);
-        }
-      } finally {
-        free(...inputFaces, ...picked);
-        builder.delete();
-      }
+        return filletedShape(shape, picked, edgeMidpoints === "all", radius, names, summary);
+      });
+      return { body: { __brand: "Body", shape: made.shape } as ReplicadBody, topology: made.topology };
     } catch (e) {
+      latchTrap(e);
       if (e instanceof KernelFailure) throw e;
       throw explain("fillet", e, summary);
     }
@@ -1233,6 +1204,11 @@ export class ReplicadKernel implements GeometryKernel {
   chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology } {
     refuseIfTrapped("chamfer");
     return chamferedShape(brep(body, "chamfer"), earlierBodies("chamfer", body, namedOn), edgeMidpoints, size, names ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` });
+  }
+
+  shell(body: Body, open: readonly number[], options: ShellOptions, names?: ShellNames): { body: Body; topology: Topology; pieces: number } {
+    refuseIfTrapped("shell");
+    return shelledShape(brep(body, "shell"), open, options, names ?? { topology: this.topology(body), inner: (role) => `inner(${role})`, opening: (role) => `opening(${role})` });
   }
 
   boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult {
@@ -1286,6 +1262,22 @@ export class ReplicadKernel implements GeometryKernel {
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
       throw explain("boolean", e, summary);
+    }
+  }
+
+  lumps(body: Body): Body[] {
+    refuseIfTrapped("lumps");
+    if (isMeshBody(body)) return [body];
+    const solids: Occ[] = [];
+    try {
+      solids.push(...explore((body as ReplicadBody).shape.wrapped as unknown as Occ, "TopAbs_SOLID"));
+      const bodies = solids.map((x): ReplicadBody => ({ __brand: "Body", shape: cast(x as never) as unknown as Shape3D }));
+      freeAll(solids);
+      return bodies;
+    } catch (e) {
+      const failure = explain("lumps", e, "1 body");
+      freeAfterFailure(...solids);
+      throw failure;
     }
   }
 
@@ -2379,6 +2371,22 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  faceNormal(body: Body, index: number, at: Vec3): Vec3 | null {
+    refuseIfTrapped("faceNormal");
+    const shape = brep(body, "faceNormal");
+    try {
+      const faces = shape.faces;
+      try {
+        const face = faces[index];
+        return face ? faceNormalNear(face.wrapped as unknown as Occ, at) : null;
+      } finally {
+        free(...faces);
+      }
+    } catch (e) {
+      throw explain("faceNormal", e, `face ${index}`);
+    }
+  }
+
   edgeCurve(body: Body, at: Vec3): EdgeCurve | null {
     refuseIfTrapped("edgeCurve");
     const shape = brep(body, "edgeCurve");
@@ -2440,14 +2448,17 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  facesAt(body: Body, at: Vec3): number[] {
+  facesAt(body: Body, at: Vec3, within?: number): number[] {
     refuseIfTrapped("facesAt");
     const shape = brep(body, "facesAt");
     try {
-      // Upstream Body::size: the bounding box's diagonal, 1 for an empty or broken box.
-      const [min, max] = shape.boundingBox.bounds;
-      const diagonal = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
-      const tolerance = Math.max((Number.isFinite(diagonal) && diagonal > 0 ? diagonal : 1) * 1e-4, 1e-5);
+      let tolerance = within;
+      if (tolerance === undefined) {
+        // Upstream Body::size: the bounding box's diagonal, 1 for an empty or broken box.
+        const [min, max] = shape.boundingBox.bounds;
+        const diagonal = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+        tolerance = Math.max((Number.isFinite(diagonal) && diagonal > 0 ? diagonal : 1) * 1e-4, 1e-5);
+      }
       const found = new FaceFinder().near([...at], tolerance).find(shape as never) as unknown as ReplicadFace[];
       return readAndFree(found, () => readAndFree(shape.faces, (faces) => faces.flatMap((f, k) => (found.some((g) => g.isSame(f as never)) ? [k] : []))));
     } catch (e) {
@@ -4550,11 +4561,10 @@ interface OcWrap {
 /** Whether OCCT's checker finds the shape valid (geometry included). */
 function validShape(shape: Shape3D): boolean {
   const check = new (getOC() as unknown as OcBoolean).BRepCheck_Analyzer(shape.wrapped, true);
-  try {
+  return withTemps((temps) => {
+    temps.push(check as unknown as Occ);
     return check.IsValid();
-  } finally {
-    check.delete();
-  }
+  });
 }
 
 /** Most turns one helical sweep makes: a face per section piece and turn, and what a boolean on it costs, grow with them. */
@@ -4750,14 +4760,22 @@ function free(...xs: unknown[]): void {
   for (const x of xs) (x as { delete?: () => void } | null | undefined)?.delete?.();
 }
 
+/** Where a face is sampled, in parts of the range of its parameters. */
+const FACE_SAMPLES: readonly (readonly [number, number])[] = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25], [0.1, 0.1], [0.9, 0.9], [0.1, 0.9], [0.9, 0.1], [0.5, 0.05], [0.05, 0.5], [0.5, 0.95], [0.95, 0.5]];
+
+/** The point at (u, v), each from 0 to 1, of the range of a face's parameters, or null where that is off the face. */
+function pointOnFace(f: ReplicadFace, u: number, v: number): Vec3 | null {
+  const p = tuple(f.pointOnSurface(u, v));
+  return pointDistance(f.wrapped as unknown as Occ, p) < EPS ? p : null;
+}
+
 /** A point verified to lie on face `f`, off its boundary, or null when every fixed UV sample misses (e.g. a narrow planar
  *  annulus). A sample on an edge (the middle of an L-shaped face's range is its inside corner) would name the faces
- *  that meet there too, and is passed over. */
-function strictInsidePoint(f: ReplicadFace, off?: number): Vec3 | null {
-  const samples: [number, number][] = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25], [0.1, 0.1], [0.9, 0.9], [0.1, 0.9], [0.9, 0.1], [0.5, 0.05], [0.05, 0.5], [0.5, 0.95], [0.95, 0.5]];
+ *  that meet there too, and is passed over: it must be `clearOf` mm off every edge (default: a part of the face's size). */
+function strictInsidePoint(f: ReplicadFace, clearOf?: number): Vec3 | null {
   return firstInside(f, function* () {
-    for (const [u, v] of samples) yield tuple(f.pointOnSurface(u, v));
-  }, off);
+    for (const [u, v] of FACE_SAMPLES) yield tuple(f.pointOnSurface(u, v));
+  }, clearOf);
 }
 
 /** The first of `points` that lies on face `f`, off its boundary: by a share of its size, or by `off`. */
@@ -4787,27 +4805,6 @@ function firstInside(f: ReplicadFace, points: (margin: () => number) => Iterable
   });
 }
 
-/** A point on a face too thin for strictInsidePoint (a cup's rim, a strip along a thread): its centre where that is on it,
- *  else a step in from the middle of one of its edges, halved until it lands on the face. Null when none does. */
-function thinInsidePoint(f: ReplicadFace, off?: number): Vec3 | null {
-  const flat = f.geomType === "PLANE";
-  const adaptor = new (getOC() as unknown as OcSurface).BRepAdaptor_Surface(f.wrapped, false);
-  // A step along a curved face leaves it: its foot on the surface counts.
-  const onto = (p: Vec3): Vec3 => {
-    if (flat) return p;
-    const [u, v] = f.uvCoordinates([...p] as never) as [number, number];
-    return surfacePoint(adaptor, u, v);
-  };
-  return readAndFree([adaptor], () => firstInside(f, function* (margin) {
-    yield tuple(f.center);
-    const starts = readAndFree(f.edges, (edges) => edges.map((e) => ({ at: tuple(e.pointAt(0.5)), along: tuple(e.tangentAt(0.5)), length: e.length })));
-    for (const { at, along, length } of starts.sort((x, y) => y.length - x.length).slice(0, 8)) {
-      const inward = unit(cross(tuple(f.normalAt([...at] as never)), along));
-      for (let step = length / 2; step > margin(); step /= 2) yield onto(add(at, inward, step)), yield onto(add(at, inward, -step));
-    }
-  }, off));
-}
-
 /** A 2D point in the revolved section plane for a face whose fixed UV samples missed (such as a narrow planar annulus
  *  `cbore:floor`): average the unique edge midpoints/endpoints mapped back into the section plane, which lands at the
  *  exact midpoint of the generating segment regardless of annulus width. */
@@ -4834,25 +4831,62 @@ function revolvedFacePoint2d(f: ReplicadFace, back: (p: Vec3) => Vec2): Vec2 {
   return back(tuple(f.center));
 }
 
+/** A point on a face too thin for strictInsidePoint (a cup's rim, a strip along a thread): its centre where that is on it,
+ *  else a step in from the middle of one of its edges, halved until it lands on the face. Null when none does. */
+function thinInsidePoint(f: ReplicadFace, off?: number): Vec3 | null {
+  const flat = f.geomType === "PLANE";
+  const adaptor = new (getOC() as unknown as OcSurface).BRepAdaptor_Surface(f.wrapped, false);
+  // A step along a curved face leaves it: its foot on the surface counts.
+  const onto = (p: Vec3): Vec3 => {
+    if (flat) return p;
+    const [u, v] = f.uvCoordinates([...p] as never) as [number, number];
+    return surfacePoint(adaptor, u, v);
+  };
+  return readAndFree([adaptor], () => firstInside(f, function* (margin) {
+    yield tuple(f.center);
+    const starts = readAndFree(f.edges, (edges) => edges.map((e) => ({ at: tuple(e.pointAt(0.5)), along: tuple(e.tangentAt(0.5)), length: e.length })));
+    for (const { at, along, length } of starts.sort((x, y) => y.length - x.length).slice(0, 8)) {
+      const inward = unit(cross(tuple(f.normalAt([...at] as never)), along));
+      for (let step = length / 2; step > margin(); step /= 2) yield onto(add(at, inward, step)), yield onto(add(at, inward, -step));
+    }
+  }, off));
+}
+
 /** A point on face `f`: the middle of its parameter range, or the first of a few other samples that lies on the face
- *  (the middle of a plate with a hole lies in the hole), or one just inside an edge of a thin flat one; its centre, on it
- *  or not, when none is found. */
+ *  (the middle of a plate with a hole lies in the hole). A narrow ring, the rim of a shell, is missed by them all, and
+ *  its centre lies in the opening or on whatever stands there: the point is then found from its edges. */
 function insidePoint(f: ReplicadFace): Vec3 {
-  return strictInsidePoint(f) ?? (f.geomType === "PLANE" ? thinInsidePoint(f) : null) ?? tuple(f.center);
+  const inside = strictInsidePoint(f);
+  if (inside) return inside;
+  const center = tuple(f.center), face = f.wrapped as unknown as Occ;
+  return pointDistance(face, center) < EPS ? center : (spreadPoints(face, 1)[0] ?? (f.geomType === "PLANE" ? thinInsidePoint(f) : null) ?? center);
 }
 
 /** The distinct corner points of a shape: its edges' ends. */
 function cornersOf(shape: Shape3D): Vec3[] {
-  const out: Vec3[] = [];
-  const ends = readAndFree(shape.edges, (edges) => edges.flatMap((e) => [tuple(e.startPoint), tuple(e.endPoint)]));
-  for (const p of ends) if (!out.some((q) => dist(p, q) < EPS)) out.push(p);
-  return out;
+  return withTemps((temps) => {
+    const out: Vec3[] = [];
+    const edges = shape.edges;
+    temps.push(...(edges as unknown as Occ[]));
+    for (const e of edges) {
+      for (const p of [tuple(e.startPoint), tuple(e.endPoint)]) if (!out.some((q) => dist(p, q) < EPS)) out.push(p);
+    }
+    return out;
+  });
 }
 
 /** Per face of `shape`, in face order, the middle and ends of each of its edges; the face and edge wrappers read are
  *  freed. One pass serves an extrude's edge roles and its corner roles. */
 function faceEdgePoints(shape: Shape3D): { mid: Vec3; start: Vec3; end: Vec3 }[][] {
-  return readAndFree(shape.faces, (faces) => faces.map((f) => readAndFree(f.edges, (edges) => edges.map((e) => ({ mid: tuple(e.pointAt(0.5)), start: tuple(e.startPoint), end: tuple(e.endPoint) })))));
+  const faces = shape.faces;
+  return withTemps((temps) => {
+    temps.push(...(faces as unknown as Occ[]));
+    return faces.map((f) => withTemps((own) => {
+      const edges = f.edges;
+      own.push(...(edges as unknown as Occ[]));
+      return edges.map((e) => ({ mid: tuple(e.pointAt(0.5)), start: tuple(e.startPoint), end: tuple(e.endPoint) }));
+    }));
+  });
 }
 
 /** What `read` gives of `xs`, which are freed after it. A trap, while reading or freeing, is latched and ends the build:
@@ -4906,10 +4940,16 @@ function numberDuplicateRoles<T extends { role: string }>(items: readonly T[], o
   }
 }
 
-/** numberDuplicateRoles for faces, by where their centres lie; each one numbered keeps the name it had (FaceInfo.of). */
-function numberFaces(faces: readonly { role: string; of?: string; readonly center: Vec3 }[]): void {
+/** A face before its role is numbered. */
+type RawFace = { index: number; role: string; of?: string; center: Vec3; normal: Vec3 };
+
+const byPosition = (a: { readonly center: Vec3 }, b: { readonly center: Vec3 }) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2];
+
+/** numberDuplicateRoles for faces, by where their centres lie unless `order` says otherwise; each one numbered keeps the
+ *  name it had (FaceInfo.of). */
+function numberFaces<T extends { role: string; of?: string; readonly center: Vec3 }>(faces: readonly T[], order: (a: T, b: T) => number = byPosition): void {
   const had = faces.map((f) => f.role);
-  numberDuplicateRoles(faces, (a, b) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2]);
+  numberDuplicateRoles(faces, order);
   faces.forEach((f, k) => { if (f.role !== had[k]) f.of = had[k]!; });
 }
 
@@ -4917,9 +4957,10 @@ function numberFaces(faces: readonly { role: string; of?: string; readonly cente
  *  after the first in position order (two caps, a wall a fuse split, a face a cut left in two pieces); edges are named
  *  `<roleA>|<roleB>` by the two faces that hold them (roles sorted; `open:<face>` for an open edge of one face, `edge:<k>`
  *  for a seam), sorted by role;
- *  corners by the faces that meet there (vertexRoles). `raw`'s roles are numbered in place. */
-function namedTopology(shape: Shape3D, raw: { index: number; role: string; of?: string; center: Vec3; normal: Vec3 }[]): Topology {
-  numberFaces(raw);
+ *  corners by the faces that meet there (vertexRoles). `raw`'s roles are numbered in place, in `order` where position
+ *  order would not do. */
+function namedTopology(shape: Shape3D, raw: RawFace[], order?: (a: RawFace, b: RawFace) => number): Topology {
+  numberFaces(raw, order);
   const faces: FaceInfo[] = raw;
   const faceRoles = new Map(faces.map((f) => [f.index, f.role]));
   // Edge roles from the two faces that contain the edge (matched by a point on it).
@@ -4996,6 +5037,7 @@ interface OcBooleanBuilder {
   SetTools(l: OcShapeList): void;
   SetRunParallel(f: boolean): void;
   SetFuzzyValue(mm: number): void;
+  SetToFillHistory(f: boolean): void;
   Build(): void;
   HasErrors(): boolean;
   SimplifyResult(edges?: boolean, faces?: boolean, angular?: number): void;
@@ -5011,6 +5053,9 @@ interface OcFillet {
     Add(radius: number, edge: unknown): void;
     /** The chain an edge is rounded with, from 1; 0 for an edge that was left out. */
     Contour(edge: unknown): unknown;
+    NbContours(): number;
+    NbEdges(contour: number): number;
+    Edge(contour: number, k: number): unknown;
     Shape(): unknown;
     Modified(s: unknown): OcShapeList;
     Generated(s: unknown): OcShapeList;
@@ -5034,30 +5079,36 @@ const UNIFY_ANGLE = 1e-3;
 function solidCount(shape: unknown): number {
   const o = getOC() as unknown as OcBoolean;
   const ex = new o.TopExp_Explorer(shape, o.TopAbs_ShapeEnum.TopAbs_SOLID);
-  let n = 0;
-  try {
+  return withTemps((temps) => {
+    temps.push(ex as unknown as Occ);
+    let n = 0;
     for (; ex.More(); ex.Next()) n++;
-  } finally {
-    ex.delete();
-  }
-  return n;
+    return n;
+  });
 }
 
 /** The shapes of an OCCT list, read from a copy (the list a builder answers belongs to it). */
 function listed(list: OcShapeList): OcShape[] {
   const o = getOC() as unknown as OcBoolean;
   const copy = new o.NCollection_List_TopoDS_Shape(list);
-  const out: OcShape[] = [];
-  try {
+  return withTemps((temps) => {
+    temps.push(list as unknown as Occ, copy as unknown as Occ);
+    const out: OcShape[] = [];
     while (copy.Size() > 0) {
       out.push(copy.First());
       copy.RemoveFirst();
     }
-  } finally {
-    copy.delete();
-    list.delete();
-  }
-  return out;
+    return out;
+  });
+}
+
+/** What a builder made as a body, the builder's own handle of it released: `cast` makes another one, and either keeps the
+ *  whole shape in memory. */
+function castOwned(made: unknown): Shape3D {
+  return withTemps((temps) => {
+    temps.push(made as Occ);
+    return cast(made as never) as unknown as Shape3D;
+  });
 }
 
 /** What `read` gives of the faces a boolean of face `f` with face `g` leaves; the handles made are freed. */
@@ -5208,9 +5259,13 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
   const a = new o.NCollection_List_TopoDS_Shape(), t = new o.NCollection_List_TopoDS_Shape();
   // The bodies are the design's, and other steps read them: the kernel gets copies of those it would change.
   const copies = new Map<Shape3D, Shape3D>(), given = (x: Shape3D) => copies.get(x) ?? x;
-  let answer: Occ | null = null;
-  try {
-    for (const x of [...args, ...tools]) if (!copies.has(x.shape) && hasRingOrBall(x.shape)) copies.set(x.shape, copyOfShape(x.shape));
+  return withTemps((temps) => {
+    temps.push(...([builder, t, a] as unknown as Occ[]));
+    for (const { shape } of [...args, ...tools]) {
+      if (copies.has(shape) || !hasRingOrBall(shape)) continue;
+      const copy = copyOfShape(shape);
+      copies.set(shape, copy), temps.push(copy as unknown as Occ);
+    }
     for (const x of args) a.Append(given(x.shape).wrapped);
     for (const x of tools) t.Append(given(x.shape).wrapped);
     builder.SetArguments(a);
@@ -5228,64 +5283,72 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     // Faces a boolean leaves side by side on one surface (a join's flush bottoms) become one; the builder's history
     // follows the merge.
     builder.SimplifyResult(true, merge, UNIFY_ANGLE);
-    answer = builder.Shape() as Occ;
+    const answer = builder.Shape() as Occ;
     let whole: Shape3D | null = null;
     if (merge) {
       const faces = explore(answer, "TopAbs_FACE");
-      if (readAndFree(faces, () => faces.some(edgeless)) && !(whole = withSeams(answer))) return runBoolean(kind, args, tools, false);
+      if (readAndFree(faces, () => faces.some(edgeless)) && !(whole = withSeams(answer))) {
+        temps.push(answer);
+        return runBoolean(kind, args, tools, false);
+      }
+      if (whole) temps.push(whole as unknown as Occ);
     }
     // A helical body's end that is flush with a flat face leaves its edge inside that face, where it bounds nothing, and
     // the body would read as open. Removed in place: the faces stay the builder's own, so its history still finds them.
     if (helical) (o as unknown as OcInternals).BRepTools.RemoveInternals(answer, false);
-    const shape = cast(answer as never) as unknown as Shape3D;
+    const shape = castOwned(answer);
+    temps.push(shape as unknown as Occ);
     if (helical) {
       const [a, b] = [args, tools].map((side) => side.map((x) => x.shape)) as [Shape3D[], Shape3D[]];
       // The volume is not enough: see booleanCheck.ts.
-      if (saidByVolume(kind, a, b, shape, VOLUME_EXACT) === null || lostMaterial(kind, a, b, shape)) {
-        free(shape);
-        throw new KernelFailure("boolean", LOST_AT_HELIX, `a ${kind} with a helical body`);
-      }
+      if (saidByVolume(kind, a, b, shape, VOLUME_EXACT) === null || lostMaterial(kind, a, b, shape)) throw new KernelFailure("boolean", LOST_AT_HELIX, `a ${kind} with a helical body`);
     } else if (args.length === 1 && wrongPlainBoolean(kind, args[0]!.shape, tools.map((x) => x.shape), whole ?? shape)) {
-      free(shape, ...(whole ? [whole] : []));
       throw new KernelFailure("boolean", WRONG_SOLID, `a ${kind}`);
     }
     const resultFaces = shape.faces;
+    temps.push(...(resultFaces as unknown as Occ[]));
     const roles: (string | null)[] = resultFaces.map(() => null);
-    try {
-      for (const operand of [...args, ...tools]) {
-        const faces = given(operand.shape).faces;
-        try {
-          faces.forEach((f, k) => {
-            const role = operand.roles[k] ?? `face:${k}`;
-            if (builder.IsDeleted(f.wrapped)) return;
-            const made = listed(builder.Modified(f.wrapped));
-            // Not modified and not deleted: the face is in the result as it was.
-            const images = made.length ? made : [f.wrapped as unknown as OcShape];
-            for (const image of images) {
-              const at = resultFaces.findIndex((r) => image.IsSame(r.wrapped));
-              if (at >= 0 && roles[at] === null) roles[at] = role;
-            }
-            for (const m of made) m.delete?.();
-          });
-        } finally {
-          free(...faces);
+    for (const operand of [...args, ...tools]) {
+      const faces = given(operand.shape).faces;
+      temps.push(...(faces as unknown as Occ[]));
+      faces.forEach((f, k) => {
+        const role = operand.roles[k] ?? `face:${k}`;
+        if (builder.IsDeleted(f.wrapped)) return;
+        const made = listed(builder.Modified(f.wrapped));
+        // Not modified and not deleted: the face is in the result as it was.
+        const images = made.length ? made : [f.wrapped as unknown as OcShape];
+        for (const image of images) {
+          const at = resultFaces.findIndex((r) => image.IsSame(r.wrapped));
+          if (at >= 0 && roles[at] === null) roles[at] = role;
         }
-      }
-    } finally {
-      free(...resultFaces);
+        for (const m of made) m.delete?.();
+      });
     }
-    if (whole) {
-      free(shape);
-      return { shape: whole, roles };
-    }
+    keepFrom(temps, whole ?? shape);
+    if (whole) return { shape: whole, roles };
     return { shape, roles };
-  } finally {
-    a.delete();
-    t.delete();
-    builder.delete();
-    // cast makes a handle of its own.
-    free(...copies.values(), ...(answer ? [answer] : []));
-  }
+  });
+}
+
+/** The faces of the part of `face` that lies inside a solid ("common") or outside it ("cut"), which the caller frees:
+ *  runBoolean without names, which would list every face of the solid for each face asked about. */
+function clippedFace(kind: "cut" | "common", face: Occ, solid: Shape3D, helical: boolean): Occ[] {
+  return withTemps((temps) => {
+    const o = getOC() as unknown as OcBoolean;
+    const keep = <T>(x: T): T => (temps.push(x as Occ), x);
+    const builder = keep(kind === "cut" ? new o.BRepAlgoAPI_Cut() : new o.BRepAlgoAPI_Common());
+    const a = keep(new o.NCollection_List_TopoDS_Shape()), t = keep(new o.NCollection_List_TopoDS_Shape());
+    a.Append(face);
+    t.Append(solid.wrapped);
+    builder.SetArguments(a);
+    builder.SetTools(t);
+    builder.SetRunParallel(false);
+    builder.SetToFillHistory(false);
+    if (helical) builder.SetFuzzyValue(SCREW_FUZZY_MM);
+    builder.Build();
+    if (builder.HasErrors()) throw new Error(`the ${kind} of a face did not build (OCCT reported errors)`);
+    return explore(keep(builder.Shape()) as Occ, "TopAbs_FACE");
+  });
 }
 
 // ---- Ruled surfaces (surfaces plan slice T4; upstream crates/kernel-solidcore/src/surface_ruled.rs) ----
@@ -6326,6 +6389,1250 @@ function fairFaceShapes(source: NamedBody, faces: readonly number[] | "all", opt
   }
 }
 
+// ---- Fillet: a round on a solid's edges ----
+
+/** What OCCT's fillet left, its faces named. */
+interface Rounded {
+  readonly shape: Shape3D;
+  readonly topology: Topology;
+  /** Per face of the input, the faces of `shape` it became (by index): none when it is gone. */
+  readonly images: readonly (readonly number[])[];
+  /** The faces of `shape` the round made, by index. */
+  readonly made: ReadonlySet<number>;
+  /** The input's edges that were rounded: the picked ones and those that run smoothly on from them. */
+  readonly chain: readonly Occ[];
+  /** Per face the round made along an edge, the edges of `chain` it came from (by index); a corner patch has none. Empty
+   *  where holes were cut again after the round. */
+  readonly from: ReadonlyMap<number, readonly number[]>;
+}
+
+/** OCCT's round of `radius` on `picked`, its result named from the builder's history and not checked. The handles of
+ *  `chain` go into `temps`. */
+function roundedEdges(shape: Shape3D, picked: readonly Edge[], all: boolean, radius: number, names: FilletNames, summary: string, temps: Occ[]): Rounded {
+  return withTemps((own) => {
+    const o = getOC() as unknown as OcFillet;
+    // replicad's own fillet builder (filletShape), kept here for its history.
+    const builder = new o.BRepFilletAPI_MakeFillet(shape.wrapped, o.ChFi3d_FilletShape.ChFi3d_Rational);
+    own.push(builder as unknown as Occ);
+    const inputFaces = shape.faces;
+    own.push(...(inputFaces as unknown as Occ[]));
+    for (const e of picked) builder.Add(radius, e.wrapped);
+    // OCCT leaves out an edge it cannot round without a word: a picked one is refused by name.
+    const left = all ? undefined : picked.find((e) => !(Number(builder.Contour(e.wrapped)) > 0));
+    if (left) throw new KernelFailure("fillet", `${edgeName(names, tuple(left.pointAt(0.5)))} takes no fillet: its faces meet smoothly along it, or it is a seam of one face`, summary);
+    const chain: Occ[] = [];
+    for (let c = 1; c <= builder.NbContours(); c++) for (let i = 1; i <= builder.NbEdges(c); i++) chain.push(builder.Edge(c, i) as Occ);
+    temps.push(...chain);
+    const made = castOwned(builder.Shape());
+    own.push(made as unknown as Occ);
+    const resultFaces = made.faces;
+    own.push(...(resultFaces as unknown as Occ[]));
+    const roles: (string | null)[] = resultFaces.map(() => null);
+    const indicesOf = (images: readonly OcShape[]) => images.map((image) => resultFaces.findIndex((r) => image.IsSame(r.wrapped))).filter((k) => k >= 0);
+    const claim = (at: readonly number[], role: string) => {
+      for (const k of at) roles[k] ??= role;
+    };
+    // A face of the input keeps its role, trimmed or as it was.
+    const inputRoles = new Map(names.topology.faces.map((f) => [f.index, f.role]));
+    const images = inputFaces.map((f, k) => {
+      if (builder.IsDeleted(f.wrapped)) return [];
+      const modified = listed(builder.Modified(f.wrapped));
+      const at = indicesOf(modified.length ? modified : [f.wrapped as unknown as OcShape]);
+      claim(at, inputRoles.get(k) ?? `face:${k}`);
+      free(...modified);
+      return at;
+    });
+    // A round is named after the edge it replaced (upstream `F<feature>:blend(<edge>)`).
+    for (const e of picked) {
+      const mid = tuple(e.pointAt(0.5));
+      const edge = names.topology.edges.find((x) => dist(x.midpoint, mid) < EPS);
+      const generated = listed(builder.Generated(e.wrapped));
+      if (edge) claim(indicesOf(generated), names.blend(edge.role));
+      free(...generated);
+    }
+    // A corner patch where rounds meet: after the corner it rounds (upstream names it after one of the edges).
+    const raw = resultFaces.map((f, index) => {
+      const center = tuple(f.center);
+      let role = roles[index] ?? null;
+      if (role === null) {
+        // Only a face around a corner: anything else the history did not explain stays numbered.
+        const corner = nearest(names.topology.vertices ?? [], center);
+        role = corner && dist(corner.point, center) <= 2 * radius ? names.blend(corner.role) : `face:${index}`;
+      }
+      return { index, role: role as string, center, normal: tuple(f.normalAt()) };
+    });
+    const kept = new Set(images.flat());
+    const from = new Map<number, number[]>();
+    chain.forEach((e, i) => {
+      const generated = listed(builder.Generated(e));
+      for (const k of indicesOf(generated)) from.set(k, [...(from.get(k) ?? []), i]);
+      free(...generated);
+    });
+    keepFrom(own, made);
+    return { shape: made, topology: namedTopology(made, raw), images, made: new Set([...resultFaces.keys()].filter((k) => !kept.has(k))), chain, from };
+  });
+}
+
+/** An edge in a message: its role, or where it is. */
+function edgeName(names: FilletNames, mid: Vec3): string {
+  return names.topology.edges.find((x) => dist(x.midpoint, mid) < EPS)?.role ?? `the edge at ${pointText(mid)} mm`;
+}
+
+/** Why OCCT's fillet is not the part: `unsound` when it is no closed solid, a round runs through another face, or a part of
+ *  the body is cut off beside the round; `lost` when it is sound but a face of the input is gone that the round does not
+ *  rightly take. */
+type RoundFlaw = "unsound" | "lost";
+
+/** What is wrong with a round, which OCCT calls done all the same: null when nothing is. */
+function roundFlaw(input: Shape3D, rounded: Rounded): RoundFlaw | null {
+  if (!soundRound(input, rounded)) return "unsound";
+  const gone = [...rounded.images.keys()].filter((k) => !rounded.images[k]!.length);
+  return withTemps((temps) => {
+    const faces = explore(input.wrapped as unknown as Occ, "TopAbs_FACE");
+    temps.push(...faces);
+    const skin = { faces, owners: edgeOwners(faces, temps) };
+    if (cutsPartOff(skin, rounded)) return "unsound";
+    if (!gone.length) return null;
+    const left = gone.filter((k) => !takenByRound(skin, k, rounded));
+    return left.length && !notchesTaken(skin, left, rounded) ? "lost" : null;
+  });
+}
+
+/** The faces of a body and which of them each of its edges joins. */
+type Skin = { readonly faces: readonly Occ[]; readonly owners: readonly { readonly edge: Occ; readonly faces: readonly number[] }[] };
+
+/** Whether a fillet left as many solids as it was given, closed, and no round of it runs through a face. */
+function soundRound(input: Shape3D, { shape, images, made }: Rounded): boolean {
+  return withTemps((temps) => {
+    const faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+    temps.push(...faces);
+    if (solidCount(shape.wrapped) !== solidCount(input.wrapped) || !soundFaces(input, shape, faces, images, temps)) return false;
+    if ([...made].some((k) => inventedEdge(faces[k]!))) return false;
+    return !newFaceCrosses(faces, new Set([...faces.keys()].filter((k) => !made.has(k))), onlyTouch);
+  });
+}
+
+/** How far an edge may be off the faces it joins: this many mm, or this part of its length where that is more, but never
+ *  more than the last. */
+const EDGE_OFF_MM = 1e-3, EDGE_OFF_PART = 0.05, EDGE_OFF_MOST_MM = 0.1;
+
+/** Whether an edge of `face` does not lie on the faces it joins. Where a round runs on into a boss at a corner of the body
+ *  and OCCT finds no line in which the two meet, it makes one up and gives it a tolerance of several mm, which every other
+ *  check then grants it. An edge that is one is exact to 1e-4 mm, in a few free-form cases to 1e-2. */
+function inventedEdge(face: Occ): boolean {
+  return withTemps((temps) => {
+    const o = occ();
+    const edges = explore(face, "TopAbs_EDGE");
+    temps.push(...edges);
+    return edges.some((shape) => {
+      const e = o.TopoDS.Edge(shape);
+      temps.push(e);
+      const off = Number(o.BRep_Tool.Tolerance(e));
+      return off > EDGE_OFF_MOST_MM || (off > EDGE_OFF_MM && off > EDGE_OFF_PART * (cast(shape as never) as unknown as ReplicadEdge).length);
+    });
+  });
+}
+
+/** Whether face `k` of the input, which is gone, is one the round rightly takes whole: a face beside a rounded edge as wide
+ *  as the round reaches (the top of a pin rounded by its radius, the floor of a pocket). Then the face lies where the
+ *  round took material away, or in what it put on where the edge is an inside one. */
+function takenByRound({ faces, owners }: Skin, k: number, { shape: result, chain }: Rounded): boolean {
+  return withTemps((temps) => {
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const beside = owners.filter((x) => x.faces.includes(k) && x.faces.length === 2 && chain.some((e) => x.edge.IsSame(e)));
+    if (!beside.length) return false;
+    const convex = beside.map((x) => isConvex(x.edge, faces[k]!, faces[x.faces.find((f) => f !== k)!]!));
+    if (convex.some((c) => c !== convex[0])) return false;
+    const inner = strictInsidePoint(cast(faces[k]! as never) as unknown as ReplicadFace, EPS);
+    const points = outlinePoints(faces[k]!, keep);
+    const { clear, inside } = solidSides(result, keep);
+    return !!inner && [inner, ...points].every((p) => !clear(p) || inside(p) !== convex[0]);
+  });
+}
+
+/** A distance (shapeDistance, pointDistance) that a check goes by: they answer Infinity when OCCT finds none, which would
+ *  read as clear of everything. */
+function told(distance: number): number {
+  if (!Number.isFinite(distance)) throw new Error("the kernel could not tell how far two parts of the rounded body are apart");
+  return distance;
+}
+
+/** Where a point lies to a solid's skin. */
+interface SolidSides {
+  /** How far it is off the skin, in mm. */
+  readonly offSkin: (p: Vec3) => number;
+  /** Whether that is farther than its inside is told apart to. */
+  readonly clear: (p: Vec3) => boolean;
+  /** For a point that is clear of the skin, whether it lies in the solid. */
+  readonly inside: (p: Vec3) => boolean;
+  /** How deep it lies in the solid, negative outside; told right next to the skin as well. */
+  readonly depth: (p: Vec3) => number;
+}
+
+function solidSides(solid: Shape3D, keep: (x: Occ) => Occ): SolidSides {
+  const solids = explore(solid.wrapped as unknown as Occ, "TopAbs_SOLID").map(keep);
+  const shells = explore(solid.wrapped as unknown as Occ, "TopAbs_SHELL").map(keep);
+  const offSkin = (p: Vec3) => Math.min(...shells.map((x) => told(pointDistance(x, p))));
+  const inside = (p: Vec3) => solids.some((x) => told(pointDistance(x, p)) < EPS);
+  let faces: Occ[] | undefined;
+  const depth = (p: Vec3): number => {
+    const off = offSkin(p);
+    if (off > 2 * INSIDE_TOLERANCE_MM) return inside(p) ? off : -off;
+    if (off <= EPS) return 0;
+    // Here OCCT counts a point outside as inside: the nearest face tells. Of several that meet nearest to the point, one
+    // can lean over it; the one it stands farthest over or under tells.
+    faces ??= explore(solid.wrapped as unknown as Occ, "TopAbs_FACE").map(keep);
+    let over = 0;
+    for (const face of faces) {
+      if (told(pointDistance(face, p)) > off + EPS) continue;
+      const foot = nearestOn(face, p);
+      if (!foot) throw new Error("the kernel could not tell on which side of the rounded body a point lies");
+      const height = dot([p[0] - foot[0], p[1] - foot[1], p[2] - foot[2]], faceNormalNear(face, foot));
+      if (Math.abs(height) > Math.abs(over)) over = height;
+    }
+    return over > 0 ? -off : off;
+  };
+  return { offSkin, clear: (p) => offSkin(p) > 2 * INSIDE_TOLERANCE_MM, inside, depth };
+}
+
+/** On which side of a face something lies: `behind` it, where the material is, or `before` it. */
+type FaceSide = "behind" | "before";
+
+/** The wedges between the rounds of a fillet and the faces they run between: what the round takes away at an outer edge
+ *  and puts on at an inside one. */
+interface RoundWedges {
+  /** On which side of face `k` of the input the points lie, `across` when on both or in it. `slack` is how exact the points
+   *  are, here and below (edgeSlack). */
+  readonly lie: (at: readonly Vec3[], k: number, slack?: number) => FaceSide | "across";
+  /** Per round that a point lies straight over (under, for `before`), whether it is in the wedge there: on `side` of the
+   *  faces the round runs between, and on the round's side of `ends`. */
+  readonly over: (p: Vec3, side: FaceSide, ends: readonly number[], slack?: number) => boolean[];
+  /** `over` with the faces each round ends at itself. */
+  readonly overOwn: (p: Vec3, side: FaceSide, slack?: number) => boolean[];
+  /** Whether a point can be in the wedge of the round nearest to it, straight over it or not: past a round's end that
+   *  leans, or in a corner. */
+  readonly nearest: (p: Vec3, side: FaceSide, slack?: number) => boolean;
+  /** Whether a point past the end of a round is in the wedge that a straight edge it rounds ran on along: a tab there that
+   *  was flush with both faces was a part of that edge. */
+  readonly along: (p: Vec3, side: FaceSide, slack?: number) => boolean;
+  /** The faces that the rounds nearest to some points run between and end at. */
+  readonly boundsAt: (at: readonly Vec3[]) => number[];
+}
+
+/** The wedges of a fillet of the body with this skin; `now` are the faces of its result. */
+function roundWedges({ faces, owners }: Skin, now: readonly Occ[], { images, made, chain, from }: Rounded, temps: Occ[]): RoundWedges {
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  const lie = (at: readonly Vec3[], k: number, slack = 0): FaceSide | "across" => {
+    const heights = at.map((p) => heightOver(faces[k]!, p)).filter((h) => h !== null), off = LIE_TOLERANCE_MM + slack;
+    if (heights.every((h) => Math.abs(h) < off)) return "across";
+    return heights.every((h) => h < off) ? "behind" : heights.every((h) => h > -off) ? "before" : "across";
+  };
+  const meets = edgeOwners(now, temps).map((x) => x.faces);
+  const next = (m: number) => [...new Set(meets.filter((f) => f.includes(m)).flat())].filter((f) => f !== m);
+  // The faces each rounded edge joins, and whether it is an outer one.
+  const edges = chain.map((e) => {
+    const joins = owners.find((x) => x.edge.IsSame(e))?.faces ?? [];
+    return { joins, convex: joins.length !== 2 || isConvex(e, faces[joins[0]!]!, faces[joins[1]!]!) };
+  });
+  const rounds = [...made].map((m) => {
+    // A round runs between the faces of its edge, or of one of its edges where they run on smoothly. A corner patch lies
+    // between the faces of all the rounds that meet in it; of any of them where outer and inside ones do.
+    const own = from.get(m);
+    const met = (own ?? next(m).flatMap((f) => from.get(f) ?? [])).map((i) => edges[i]!);
+    const patch = !own && met.every((e) => e.convex === met[0]!.convex);
+    const sides = patch ? [[...new Set(met.flatMap((e) => e.joins))]] : met.map((e) => e.joins);
+    const at = outlinePoints(now[m]!, keep), exact = edgeSlack([now[m]!]);
+    const beside = new Set(sides.flat());
+    // The faces it ends at. One that it runs on past is none of them.
+    const ends = next(m).flatMap((f) => [...images.keys()].filter((k) => !beside.has(k) && images[k]!.includes(f))).filter((k) => lie(at, k, exact) !== "across");
+    const box = (cast(now[m]! as never) as unknown as ReplicadFace).boundingBox;
+    const [min, max] = box.bounds as [Vec3, Vec3];
+    box.delete();
+    const straight = (own ?? []).map((i) => chain[i]!).filter((e) => (cast(e as never) as unknown as ReplicadEdge).geomType === "LINE");
+    return { face: now[m]!, at, exact, lies: new Map<number, FaceSide | "across">(), sides, ends, straight, min, max };
+  });
+  type Round = (typeof rounds)[number];
+  const signOf = (side: FaceSide) => (side === "behind" ? 1 : -1);
+  // Past the stretch of a curved face that the round runs between, its surface carried on tells: a lug that runs out past the
+  // end of an arc stands in front of that. A face the round ends at (one of `ends`) has all of the round on one side of it,
+  // and the wedge with it.
+  const within = ({ sides, at, exact, lies }: Round, p: Vec3, foot: Vec3, side: FaceSide, ends: readonly number[], slack: number): boolean => {
+    if (!sides.some((ks) => ks.every((k) => signOf(side) * (heightOver(faces[k]!, p) ?? heightOver(faces[k]!, p, true) ?? 0) < LIE_TOLERANCE_MM + slack))) return false;
+    return ends.every((k) => {
+      const here = lie([p], k, slack), whole = lies.get(k) ?? lie(at, k, exact);
+      lies.set(k, whole);
+      if (here === "across") return true;
+      if (whole !== "across") return here === whole;
+      // A round along an arc can come round to the other side of the face: then the place under the point counts, or if
+      // that is on the face itself, the nearest one that is not.
+      const near = [foot, ...[...at].sort((a, b) => dist(a, foot) - dist(b, foot))].map((q) => lie([q], k, exact)).find((x) => x !== "across");
+      return near === undefined || here === near;
+    });
+  };
+  const answer = (round: Round, p: Vec3, side: FaceSide, ends: readonly number[], slack: number): boolean[] => {
+    const foot = nearestOn(round.face, p);
+    if (!foot) return [];
+    const n = faceNormalNear(round.face, foot);
+    const v: Vec3 = [p[0] - foot[0], p[1] - foot[1], p[2] - foot[2]];
+    if (Math.hypot(...cross(v, n)) >= LIE_TOLERANCE_MM || signOf(side) * dot(v, n) <= -LIE_TOLERANCE_MM - slack) return [];
+    return [within(round, p, foot, side, ends, slack)];
+  };
+  const answers = (p: Vec3, side: FaceSide, slack: number, endsOf: (round: Round) => readonly number[]) => rounds.flatMap((round) => answer(round, p, side, endsOf(round), slack));
+  // The rounds nearest to a point, each with its nearest place, from the nearest box on: a round whose box is farther off than
+  // the nearest place so far is not asked.
+  const known = new Map<string, { round: Round; foot: Vec3 }[]>();
+  const closest = (p: Vec3) => {
+    const key = p.join(), before = known.get(key);
+    if (before) return before;
+    const off = ({ min, max }: Round) => Math.hypot(...p.map((x, i) => Math.max(min[i]! - x, 0, x - max[i]!)));
+    const feet: { round: Round; foot: Vec3 }[] = [];
+    let least = Infinity;
+    for (const { round, away } of rounds.map((round) => ({ round, away: off(round) })).sort((a, b) => a.away - b.away)) {
+      if (away > least + EPS) break;
+      const foot = nearestOn(round.face, p);
+      if (!foot) continue;
+      feet.push({ round, foot });
+      least = Math.min(least, dist(foot, p));
+    }
+    const nearest = feet.filter((x) => dist(x.foot, p) < least + EPS);
+    known.set(key, nearest);
+    return nearest;
+  };
+  // Moved along the edge to the middle of the round, a point is told as one straight over it.
+  const along = (p: Vec3, side: FaceSide, slack = 0) => rounds.some((round) => round.straight.some((edge) => {
+    const e = cast(edge as never) as unknown as ReplicadEdge;
+    const foot = nearestOn(edge, p), middle = nearestOn(edge, [0, 1, 2].map((i) => (round.min[i]! + round.max[i]!) / 2) as unknown as Vec3);
+    if (!foot || !middle || Math.abs(dot([p[0] - foot[0], p[1] - foot[1], p[2] - foot[2]], unit(tuple(e.tangentAt(0.5))))) >= LIE_TOLERANCE_MM + slack) return false;
+    return answer(round, [p[0] + middle[0] - foot[0], p[1] + middle[1] - foot[1], p[2] + middle[2] - foot[2]], side, [], slack).includes(true);
+  }));
+  return {
+    lie,
+    along,
+    boundsAt: (at) => [...new Set(at.flatMap((p) => closest(p).flatMap(({ round }) => [...round.sides.flat(), ...round.ends])))],
+    over: (p, side, ends, slack = 0) => answers(p, side, slack, () => ends),
+    overOwn: (p, side, slack = 0) => answers(p, side, slack, (round) => round.ends),
+    nearest: (p, side, slack = 0) => closest(p).some(({ round, foot }) => within(round, p, foot, side, round.ends, slack)),
+  };
+}
+
+/** Whether a fillet cut off, or filled up, a part of a face that it left the rest of, and that part does not lie in the
+ *  wedge between the round and the faces it runs between: a boss that stands out over the round and reaches into a notch
+ *  beside it keeps only what is in the notch. The faces that are gone whole are for notchesTaken to tell. */
+function cutsPartOff({ faces, owners }: Skin, round: Rounded): boolean {
+  const { shape: result, images, chain } = round;
+  return withTemps((temps) => {
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const rounded = owners.filter((x) => chain.some((e) => x.edge.IsSame(e)));
+    const beside = new Set(rounded.flatMap((x) => x.faces));
+    const now = explore(result.wrapped as unknown as Occ, "TopAbs_FACE").map(keep);
+    const changed = new Set([...faces.keys()].filter((k) => !beside.has(k) && images[k]!.length && !images[k]!.some((f) => now[f]!.IsSame(faces[k]!))));
+    if (!changed.size) return false;
+    const isLeft = edgeFinder(explore(result.wrapped as unknown as Occ, "TopAbs_EDGE").map(keep));
+    const { overOwn, nearest, boundsAt } = roundWedges({ faces, owners }, now, round, temps);
+    const places = [
+      ...owners.filter((x) => x.faces.some((k) => changed.has(k)) && isLeft(x.edge) === undefined)
+        .map((x) => ({ of: x.faces, faces: [], edges: [x], at: spread(edgePoints(x.edge)) })),
+      ...[...changed].filter((k) => bulges(faces[k]!)).map((k) => ({
+        of: [k], faces: [k], edges: [],
+        at: spread(facePlaces(faces[k]!)).map(([u, v]) => pointOnFace(cast(faces[k]! as never) as unknown as ReplicadFace, u, v)).filter((p) => p !== null),
+      })),
+    ];
+    // A place on what is left of its face was not cut off: most are, and which round is nearest to a place, and whether it
+    // lies in the wedge there, takes the kernel far longer to tell. Of the hundreds along the edge where two surfaces meet
+    // some do: a part between two of them stands out over the surfaces near it, and farthestPoints looks at all.
+    const points = places.flatMap(({ of, faces: bulging, edges, at }) => {
+      const cut = of.filter((k) => changed.has(k)), left = cut.flatMap((k) => images[k]!.map((f) => now[f]!));
+      const slack = edgeSlack([...cut.map((k) => faces[k]!), ...left]);
+      const isOff = (p: Vec3) => !left.some((f) => pointDistance(f, p) <= SKIN_TOLERANCE_MM + slack);
+      const far = bulging.length || edgeParts(edges[0]!.edge) > STRAIGHT_PARTS ? farthestPoints(faces, bulging, edges, boundsAt(at)) : [];
+      return distinctPoints([...at, ...far]).filter(isOff).map((p) => ({ p, slack }));
+    });
+    // Where the round ends in a groove, a place beside it is straight over no round, or over another one far below.
+    const inWedge = (p: Vec3, side: FaceSide, slack: number) => nearest(p, side, slack) || overOwn(p, side, slack).includes(true);
+    // Asked first for the side the first round is on: the solid itself takes the kernel long to ask where it has a thread.
+    const [first] = rounded.filter((x) => x.faces.length === 2);
+    const usual: FaceSide = first && !isConvex(first.edge, faces[first.faces[0]!]!, faces[first.faces[1]!]!) ? "before" : "behind";
+    const { depth } = solidSides(result, keep);
+    return points.some(({ p, slack }) => {
+      if (inWedge(p, usual, slack)) return false;
+      const deep = depth(p);
+      if (Math.abs(deep) <= SKIN_TOLERANCE_MM + slack) return false;
+      const side: FaceSide = deep < 0 ? "behind" : "before";
+      return side === usual || !inWedge(p, side, slack);
+    });
+  });
+}
+
+/** Whether the faces `gone` of the input, none of which the round takes by itself (takenByRound), are notches, slots or
+ *  holes that lie wholly in the material it takes away; at an inside edge, ribs that lie wholly in what it puts on. That is
+ *  the wedge between the round and the two faces it runs between. Such a part lies behind every face beside a rounded edge
+ *  that it ends on (a rib in front), straight over the round, on the round's side of the other faces it ends on, and every
+ *  face of it lies outside the result (a rib's inside). A boss the round lost lies in front of the face it stood on; a tab
+ *  on the end of the body, flush with its top, past the round's end. */
+function notchesTaken({ faces, owners }: Skin, gone: readonly number[], rounded: Rounded): boolean {
+  const { shape: result, chain } = rounded;
+  return withTemps((temps) => {
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const beside = new Set(owners.filter((x) => chain.some((e) => x.edge.IsSame(e))).flatMap((x) => x.faces));
+    if (gone.some((k) => beside.has(k))) return false;
+    const { offSkin, depth } = solidSides(result, keep);
+    const around = (face: Occ) => outlinePoints(face, keep);
+    const now = explore(result.wrapped as unknown as Occ, "TopAbs_FACE").map(keep);
+    const { lie, along, over, nearest } = roundWedges({ faces, owners }, now, rounded, temps);
+    const helical = [...gone.map((k) => faces[k]!), ...now].some((f) => screwSurface(cast(f as never) as unknown as ReplicadFace));
+    const left = new Set(gone);
+    while (left.size) {
+      // The faces that hang together, and the edges they end at on a face beside a rounded edge.
+      const part = new Set([[...left][0]!]);
+      for (const k of part) for (const x of owners) if (x.faces.includes(k)) for (const f of x.faces) if (left.has(f)) part.add(f);
+      for (const k of part) left.delete(k);
+      const bulging = [...part].filter((k) => bulges(faces[k]!));
+      const neighbours = [...new Set(owners.flatMap(({ faces: [a, b] }) => (a === undefined || b === undefined || part.has(a) === part.has(b) ? [] : [part.has(a) ? b : a])))];
+      const edges = owners.filter((x) => x.faces.some((k) => part.has(k)));
+      const inside = (k: number, places: readonly (readonly [number, number])[]) =>
+        places.map(([u, v]) => pointOnFace(cast(faces[k]! as never) as unknown as ReplicadFace, u, v)).filter((p) => p !== null);
+      const fine = bulging.map((k) => facePlaces(faces[k]!)), alongEdges = edges.map((x) => edgePoints(x.edge));
+      // Where the body's end leans over, the wedge reaches past the round there: a part behind all it ends on is no tab,
+      // nor is a cavity that ends on nothing.
+      const others = neighbours.filter((k) => !beside.has(k));
+      // A point past the stretch of a curved one of them is behind it or not by what the nearest round runs between.
+      const known = (p: Vec3) => neighbours.every((k) => heightOver(faces[k]!, p) !== null);
+      const past = (p: Vec3, side: FaceSide) => (side === "before" ? -depth(p) : depth(p));
+      const slack = edgeSlack([...part].map((k) => faces[k]!));
+      /** The side of the faces beside a rounded edge that the points lie on, null when the round does not take them all. */
+      const taken = (points: readonly Vec3[]): FaceSide | null => {
+        // Behind such a face or in front of it with every point: a boss in a notch can stand out of it. A cavity that ends
+        // on none lies in the material.
+        const ends = neighbours.filter((k) => beside.has(k)).map((k) => lie(points, k, slack));
+        const side = ends[0] ?? "behind";
+        if (side === "across" || ends.some((x) => x !== side)) return null;
+        const behindAll = (ends.length || !neighbours.length) && neighbours.every((k) => lie(points, k, slack) === side);
+        // A rounded edge that ran on along the part ends at it; a tab beside that one is a feature of its own.
+        const ranOn = points.some((p) => chain.some((e) => dist(nearestOn(e, p) ?? [Infinity, 0, 0], p) < LIE_TOLERANCE_MM));
+        const inWedge = (p: Vec3) => over(p, side, others, slack).includes(true) || (ranOn && along(p, side, slack)) || (behindAll && (known(p) || nearest(p, side, slack)));
+        return points.every((p) => inWedge(p) && past(p, side) <= SKIN_TOLERANCE_MM + slack) ? side : null;
+      };
+      // Where there are hundreds of places to look at, a few of them tell most parts that stay.
+      const many = fine.some((x) => x.length > FACE_SAMPLES.length) || alongEdges.some((x) => x.length > MOST_PLACES);
+      if (many && !taken([...alongEdges.flatMap((x) => spread(x)), ...bulging.flatMap((k) => inside(k, FACE_SAMPLES))])) return false;
+      const inner = bulging.map((k, i) => inside(k, fine[i]!));
+      if (inner.some((at) => !at.length)) return false;
+      const farthest = farthestPoints(faces, [...part], edges, neighbours);
+      const side = taken(distinctPoints([...alongEdges.flat(), ...inner.flat(), ...farthest]));
+      if (!side) return false;
+      if (bulging.some((k) => {
+        const p = extremePoint(faces[k]!, (x) => past(x, side));
+        return !p || past(p, side) > SKIN_TOLERANCE_MM + slack;
+      })) return false;
+      for (const k of part) {
+        // What of the face is on the wrong side of the result's skin: none of it may be farther off than the skin is exact.
+        const rest = clippedFace(side === "behind" ? "common" : "cut", faces[k]!, result, helical).map(keep);
+        const at = rest.flatMap((f) => [strictInsidePoint(cast(f as never) as unknown as ReplicadFace), ...around(f)]).filter((p) => p !== null);
+        if (distinctPoints(at).some((p) => offSkin(p) > SKIN_TOLERANCE_MM + slack)) return false;
+      }
+    }
+    return true;
+  });
+}
+
+/** Surfaces made of straight lines. */
+const RULED_SURFACES: readonly string[] = ["PLANE", "CYLINDRE", "CONE", "EXTRUSION_SURFACE"];
+
+/** Whether a face can bulge out between its edges, as half a ball does whose only edge lies flat on the body. */
+function bulges(face: Occ): boolean {
+  return !RULED_SURFACES.includes((cast(face as never) as unknown as ReplicadFace).geomType);
+}
+
+/** Into how many parts an edge is split to look at the places between them: a straight one, a curved one, and each span of
+ *  a spline, whose curve can turn in every one of them. */
+const STRAIGHT_PARTS = 4, CURVED_PARTS = 24, SPAN_PARTS = 12;
+
+/** The most spans of a spline that are looked at one by one: the edge where two surfaces meet has hundreds, and so has a
+ *  scanned surface. One with more gets as many places as this many spans, spread evenly. */
+const MOST_SPANS = 40;
+
+/** The most places on an edge or a face that the result is asked about one by one. */
+const MOST_PLACES = 100;
+
+/** Into how many parts an edge is split to look at the places between them. */
+function edgeParts(edge: Occ): number {
+  const { geomType } = cast(edge as never) as unknown as ReplicadEdge;
+  if (geomType === "LINE") return STRAIGHT_PARTS;
+  if (geomType !== "BSPLINE_CURVE") return CURVED_PARTS;
+  return withTemps((temps) => {
+    const o = occ();
+    const e = o.TopoDS.Edge(edge);
+    temps.push(e);
+    const curve = new o.BRepAdaptor_Curve(e);
+    temps.push(curve);
+    return Math.max(CURVED_PARTS, SPAN_PARTS * Math.min(Number(curve.NbKnots()) - 1, MOST_SPANS));
+  });
+}
+
+/** The most places along one range of a face's parameters that are looked at. */
+const MOST_LINES = 4 * MOST_SPANS;
+
+/** The places from 0 to 1 along each range of a face's parameters to look at it at: `parts` parts of it, and `perSpan` parts
+ *  of each span of a spline, which can bulge out in every one of them. */
+function parameterLines(face: Occ, parts: number, perSpan: number): [number[], number[]] {
+  const f = cast(face as never) as unknown as ReplicadFace;
+  const even = (n: number) => Array.from({ length: Math.min(n, MOST_LINES) + 1 }, (_, i) => i / Math.min(n, MOST_LINES));
+  if (f.geomType !== "BSPLINE_SURFACE") {
+    // A spline turned or drawn out: its edges have as many spans.
+    const spans = [...RULED_SURFACES, "SPHERE", "TORUS"].includes(f.geomType) ? 1 : withTemps((temps) => {
+      const edges = explore(face, "TopAbs_EDGE");
+      temps.push(...edges);
+      return Math.max(1, ...edges.map((e) => edgeParts(e) / SPAN_PARTS));
+    });
+    const lines = even(Math.max(parts, perSpan * spans));
+    return [lines, lines];
+  }
+  return withTemps((temps) => {
+    const o = occ();
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const spline = keep(keep(new o.BRepAdaptor_Surface(keep(o.TopoDS.Face(face)), true)).BSpline());
+    const { uMin, uMax, vMin, vMax } = f.UVBounds;
+    const lines = (count: number, knot: (k: number) => number, min: number, max: number) => {
+      const ends = [0, ...Array.from({ length: count }, (_, i) => (knot(i + 1) - min) / (max - min)).filter((t) => t > EPS && t < 1 - EPS), 1];
+      const each = Math.max(perSpan, Math.ceil(parts / (ends.length - 1)));
+      if ((ends.length - 1) * each > MOST_LINES) return even(MOST_LINES);
+      return [0, ...ends.slice(1).flatMap((end, i) => Array.from({ length: each }, (_, n) => ends[i]! + ((end - ends[i]!) * (n + 1)) / each))];
+    };
+    return [lines(Number(spline.NbUKnots()), (k) => Number(spline.UKnot(k)), uMin, uMax), lines(Number(spline.NbVKnots()), (k) => Number(spline.VKnot(k)), vMin, vMax)];
+  });
+}
+
+/** Where a face that bulges out between its edges is looked at first: FACE_SAMPLES, and places in every span of one with
+ *  several. */
+function facePlaces(face: Occ): readonly (readonly [number, number])[] {
+  const [us, vs] = parameterLines(face, 4, 2);
+  return us.length > 5 || vs.length > 5 ? [...FACE_SAMPLES, ...us.flatMap((u) => vs.map((v) => [u, v] as const))] : FACE_SAMPLES;
+}
+
+/** Places along an edge, both its ends among them. */
+function edgePoints(edge: Occ): Vec3[] {
+  const e = cast(edge as never) as unknown as ReplicadEdge, parts = edgeParts(edge);
+  return Array.from({ length: parts + 1 }, (_, i) => tuple(e.pointAt(i / parts)));
+}
+
+/** At most MOST_PLACES of some places, spread evenly over them. */
+function spread<T>(places: readonly T[]): T[] {
+  return places.filter((_, i) => i % Math.ceil(places.length / MOST_PLACES) === 0);
+}
+
+/** Places along the edges of a face, their handles for `keep`. */
+function outlinePoints(face: Occ, keep: (x: Occ) => Occ): Vec3[] {
+  return explore(face, "TopAbs_EDGE").flatMap((e) => edgePoints(keep(e)));
+}
+
+/** The places on a curved edge where `value` is greatest: from every place of edgeParts that is no lower than those beside
+ *  it uphill in ever smaller steps. None on a straight edge, where an end is. */
+function extremePointsOnEdge(edge: Occ, value: (p: Vec3) => number): Vec3[] {
+  const e = cast(edge as never) as unknown as ReplicadEdge, parts = edgeParts(edge);
+  if (parts === STRAIGHT_PARTS) return [];
+  const at = (t: number) => {
+    const p = tuple(e.pointAt(t));
+    return { t, p, value: value(p) };
+  };
+  const places = Array.from({ length: parts + 1 }, (_, i) => at(i / parts));
+  return places.filter((x, i) => x.value >= (places[i - 1]?.value ?? -Infinity) && x.value >= (places[i + 1]?.value ?? -Infinity) && x.value > -Infinity).map((top) => {
+    let best = top;
+    for (let step = 0.5 / parts; step > 1e-7; step /= 2) {
+      for (const t of [best.t - step, best.t + step]) {
+        const next = t < 0 || t > 1 ? best : at(t);
+        if (next.value > best.value) best = next;
+      }
+    }
+    return best.p;
+  });
+}
+
+/** The places of some faces and edges of a skin that stand farthest over each of its surfaces `under`, and farthest below
+ *  it: on a curved edge, or on a face that bulges out between its edges, such a place can lie between those that are looked
+ *  at. What lies on a surface stands nowhere off it. */
+function farthestPoints(skin: readonly Occ[], some: readonly number[], edges: Skin["owners"], under: readonly number[]): Vec3[] {
+  const bulging = some.filter((k) => bulges(skin[k]!));
+  return under.flatMap((k) => {
+    // Most places are asked about for either side.
+    const heights = new Map<string, number | null>();
+    return [1, -1].flatMap((sign) => {
+      const height = (p: Vec3) => {
+        const key = p.join();
+        if (!heights.has(key)) heights.set(key, heightOver(skin[k]!, p));
+        return sign * (heights.get(key) ?? -Infinity * sign);
+      };
+      return [
+        ...edges.filter((e) => !e.faces.includes(k)).flatMap((e) => extremePointsOnEdge(e.edge, height)),
+        ...bulging.filter((f) => f !== k).map((f) => extremePoint(skin[f]!, height)).filter((p) => p !== null),
+      ];
+    });
+  });
+}
+
+/** The place on a face where `value` is greatest, to a hundred-thousandth of the face: from the best sample uphill in ever smaller
+ *  steps. Null when no sample lies on the face. */
+function extremePoint(face: Occ, value: (p: Vec3) => number): Vec3 | null {
+  const f = cast(face as never) as unknown as ReplicadFace;
+  let best: { readonly u: number; readonly v: number; readonly p: Vec3; readonly value: number } | null = null;
+  const better = (u: number, v: number): boolean => {
+    if (u < 0 || u > 1 || v < 0 || v > 1) return false;
+    const p = tuple(f.pointOnSurface(u, v)), here = value(p);
+    if ((best && here <= best.value) || !pointOnFace(f, u, v)) return false;
+    best = { u, v, p, value: here };
+    return true;
+  };
+  for (const [u, v] of facePlaces(face)) better(u, v);
+  for (let step = 0.125; best && step > 1e-5; step /= 2) {
+    // A few steps of each size: more only where the last ones went uphill.
+    for (let k = 0; k < 8; k++) {
+      const { u, v }: { u: number; v: number } = best;
+      if (![[step, 0], [-step, 0], [0, step], [0, -step]].some(([du, dv]) => better(u + du!, v + dv!))) break;
+    }
+  }
+  return (best as { p: Vec3 } | null)?.p ?? null;
+}
+
+/** Each of `points` once: an edge is sampled with either of the faces it joins, a corner with every edge that ends there. */
+function distinctPoints(points: readonly Vec3[]): Vec3[] {
+  return [...new Map(points.map((p) => [pointText(p), p])).values()];
+}
+
+/** The planes of flat faces by their handle, null for a face that is not flat: a check asks for the same few planes
+ *  thousands of times. */
+const planes = new WeakMap<Occ, { readonly at: Vec3; readonly normal: Vec3 } | null>();
+
+/** The plane a flat face lies on, its normal out of the material. */
+function planeOf(face: Occ): { readonly at: Vec3; readonly normal: Vec3 } | null {
+  let plane = planes.get(face);
+  if (plane === undefined) {
+    const f = cast(face as never) as unknown as ReplicadFace;
+    const at = f.geomType === "PLANE" ? tuple(f.pointOnSurface(0.5, 0.5)) : null;
+    plane = at && { at, normal: faceNormalNear(face, at) };
+    planes.set(face, plane);
+  }
+  return plane;
+}
+
+/** How far a point lies in front of the surface a face lies on, negative behind it, where the material is. Null where a
+ *  curved surface says nothing about it: the nearest point of the surface lies past the face's own stretch of it (the flat
+ *  side a rounded corner runs into), or there is no single nearest one (on a cylinder's axis). With `beyond` the surface
+ *  counts past that stretch as well. */
+function heightOver(face: Occ, p: Vec3, beyond = false): number | null {
+  const plane = planeOf(face);
+  if (plane) return dot([p[0] - plane.at[0], p[1] - plane.at[1], p[2] - plane.at[2]], plane.normal);
+  const f = cast(face as never) as unknown as ReplicadFace;
+  const { uMin, uMax, vMin, vMax } = f.UVBounds;
+  let uv: [number, number];
+  try {
+    uv = surfaceParameters(face, p);
+  } catch (e) {
+    if (e instanceof WebAssembly.RuntimeError || trapped) throw e;
+    return null;
+  }
+  const within = (t: number, min: number, max: number) => [t - 2 * Math.PI, t, t + 2 * Math.PI].some((x) => x > min - 1e-6 && x < max + 1e-6);
+  if (!beyond && !(within(uv[0], uMin, uMax) && within(uv[1], vMin, vMax))) return null;
+  const { at: foot, normal } = surfaceAt(face, uv[0], uv[1]);
+  return dot([p[0] - foot[0], p[1] - foot[1], p[2] - foot[2]], normal);
+}
+
+/** How near a solid's skin OCCT counts a point as on it (BRepExtrema_DistShapeShape's search for one inside a solid). */
+const INSIDE_TOLERANCE_MM = 1e-3;
+
+/** How far a point may lie past a face it is said to be behind, in mm: what the kernel's own places are exact to. */
+const LIE_TOLERANCE_MM = EPS;
+
+/** How exactly a boolean's cut follows a solid's skin, with room to spare: it leaves nothing at all of a rightly taken notch. */
+const SKIN_TOLERANCE_MM = 1e-5;
+
+/** The most that the kernel's own word for how far an edge lies off its faces is believed. */
+const EDGE_SLACK_MOST_MM = 1e-2;
+
+/** How far, by the kernel's own word, the edges of some faces can lie off the surfaces they join: next to nothing between
+ *  flat and round faces, 1e-4 mm on a free-form one and now and then 1e-2. A place on such an edge is no more exact than that. */
+function edgeSlack(faces: readonly Occ[]): number {
+  return withTemps((temps) => {
+    const o = occ();
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const off = faces.flatMap((f) => explore(f, "TopAbs_EDGE").map((e) => Number(o.BRep_Tool.Tolerance(keep(o.TopoDS.Edge(keep(e)))))));
+    return Math.min(EDGE_SLACK_MOST_MM, Math.max(0, ...off));
+  });
+}
+
+/** Whether the material's corner along the edge between two faces is an outer one. */
+function isConvex(edge: Occ, a: Occ, b: Occ): boolean {
+  const e = cast(edge as never) as unknown as ReplicadEdge;
+  const at = tuple(e.pointAt(0.5));
+  const side = unit(cross(faceNormalNear(b, at), unit(tuple(e.tangentAt(0.5)))));
+  const off = (k: number) => pointDistance(b, [at[0] + k * side[0], at[1] + k * side[1], at[2] + k * side[2]]);
+  // Which way b runs from the edge: behind a at an outer corner.
+  return dot(side, faceNormalNear(a, at)) * (off(1e-3) <= off(-1e-3) ? 1 : -1) < 0;
+}
+
+/** Whether a fillet's result is a closed solid whose faces OCCT's checker finds sound, but for two things it calls invalid
+ *  that are no fault of the fillet: a face that was so before it, and a face whose outline only touches itself (a round
+ *  that ends just where a hole beside it begins). */
+function soundFaces(input: Shape3D, shape: Shape3D, faces: readonly Occ[], images: readonly (readonly number[])[], temps: Occ[]): boolean {
+  // OCCT's checker calls a solid with a face missing valid.
+  const open = freeEdgeShapes(shape.wrapped as unknown as Occ);
+  temps.push(...open);
+  if (open.length) return false;
+  if (validShape(shape)) return true;
+  const o = occ();
+  const invalid = (of: Shape3D, fs: readonly Occ[]): number[] => {
+    const check = new o.BRepCheck_Analyzer(of.wrapped, true);
+    temps.push(check);
+    return [...fs.keys()].filter((k) => !check.IsValid(fs[k]!));
+  };
+  const inputFaces = explore(input.wrapped as unknown as Occ, "TopAbs_FACE");
+  temps.push(...inputFaces);
+  const before = validShape(input) ? null : new Set(invalid(input, inputFaces).flatMap((k) => images[k]!));
+  const now = invalid(shape, faces).filter((k) => !before?.has(k));
+  if (!now.length && !before) return false;
+  return now.every((k) => outlineOnlyTouches(faces[k]!, temps));
+}
+
+/** Whether the edges of a face touch somewhere but at their ends, and cross or overlap nowhere. */
+function outlineOnlyTouches(face: Occ, temps: Occ[]): boolean {
+  const o = occ();
+  const edges = explore(face, "TopAbs_EDGE").map((edge) => {
+    const box = new o.Bnd_Box();
+    o.BRepBndLib.Add(edge, box, false);
+    temps.push(edge, box);
+    return { edge, box };
+  });
+  let touches = false;
+  for (let i = 0; i < edges.length; i++) {
+    for (let j = i + 1; j < edges.length; j++) {
+      const a = edges[i]!, b = edges[j]!;
+      if (a.edge.IsSame(b.edge) || a.box.IsOut(b.box) || told(shapeDistance(a.edge, b.edge)) >= EPS) continue;
+      const points = touchPoints(a.edge, b.edge, true);
+      if (points === null) return false;
+      // Two edges that only follow each other share a corner and touch nowhere: that is no reason for an invalid face.
+      if (points > 0) touches = true;
+    }
+  }
+  return touches;
+}
+
+/** Where on an edge a point lies, from 0 at its start to 1 at its end as `pointAt` takes it, or null off the edge. */
+function edgeParameter(edge: Occ, p: Vec3): number | null {
+  const e = cast(edge as never) as unknown as ReplicadEdge;
+  if (dist(tuple(e.startPoint), p) < EPS) return 0;
+  if (dist(tuple(e.endPoint), p) < EPS) return 1;
+  return withTemps((temps) => {
+    const o = occ();
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const d = keep(new o.BRepExtrema_DistShapeShape(edge, keep(keep(new o.BRepBuilderAPI_MakeVertex(keep(new o.gp_Pnt(...p)))).Vertex())));
+    if (!d.IsDone() || !(Number(d.Value()) < EPS)) return null;
+    const curve = keep(new o.BRepAdaptor_Curve(keep(o.TopoDS.Edge(edge))));
+    const first = Number(curve.FirstParameter()), last = Number(curve.LastParameter());
+    return (Number(d.ParOnEdgeS1(1).t) - first) / (last - first);
+  });
+}
+
+/** The sine of the angle under which two curves that meet can count as running the same way there. */
+const TOUCH_SINE = 0.01;
+
+/** How far two curves that touch may overlap, in mm. A true touch measures below 1e-12; this leaves room for a design whose
+ *  numbers are rounded. */
+const TOUCH_DEPTH_MM = EPS;
+
+/** The shortest way from a point where two curves meet at which their distance still tells an overlap, in mm. */
+const OVERLAP_STEP_MM = 0.01;
+
+/** How far on, in parts of the edge, two curves that touch are looked at to have parted. */
+const PART_STEPS = [0.02, 0.04, 0.08, 0.16, 0.32];
+
+/** Two places nearer to each other are one to OCCT (Precision::Confusion), in mm. */
+const SAME_POINT_MM = 1e-7;
+
+/** The place `t` of an edge, from 0 to 1, a closed edge running on past its start; null past an end. */
+function onEdge(e: ReplicadEdge, t: number): number | null {
+  if (e.isClosed) return t - Math.floor(t);
+  return t < 0 || t > 1 ? null : t;
+}
+
+/** Whether two faces that meet do so only where they touch (touchPoints), and neither runs through the other between
+ *  those places: the wall of a bore that is wider in its middle than at its ends. */
+function onlyTouch(a: Occ, b: Occ): boolean {
+  return touchPoints(a, b, false) !== null && !([[a, b], [b, a]] as const).some(([x, y]) => reachesPast(x, y, 1) && reachesPast(x, y, -1));
+}
+
+/** Into how many parts each range of a face's parameters is cut to look for the places nearest to passing another face, and
+ *  each span of a spline surface at least. */
+const REACH_GRID = 12, REACH_SPAN = 4;
+
+/** How many of these places are followed uphill, and one more for each span of the surface. */
+const REACH_STARTS = 4;
+
+/** Whether a place on `face` lies in front of `other` (`sign` 1) or behind it (−1), straight over it, by more than two
+ *  faces that touch may overlap. */
+function reachesPast(face: Occ, other: Occ, sign: 1 | -1): boolean {
+  const f = cast(face as never) as unknown as ReplicadFace;
+  const over = (u: number, v: number): number => {
+    if (u < 0 || u > 1 || v < 0 || v > 1) return -Infinity;
+    const p = tuple(f.pointOnSurface(u, v));
+    const foot = nearestOn(other, p);
+    if (!foot) throw new Error("the kernel could not tell how two faces of the rounded body lie to each other");
+    const n = faceNormalNear(other, foot);
+    const off: Vec3 = [p[0] - foot[0], p[1] - foot[1], p[2] - foot[2]];
+    return Math.hypot(...cross(off, n)) < LIE_TOLERANCE_MM ? sign * dot(off, n) : -Infinity;
+  };
+  const past = (value: number, u: number, v: number) => value > TOUCH_DEPTH_MM && pointOnFace(f, u, v) !== null;
+  const [us, vs] = parameterLines(face, REACH_GRID, REACH_SPAN);
+  const size = us.length;
+  const grid: number[] = [];
+  for (const v of vs) {
+    for (const u of us) {
+      const here = over(u, v);
+      if (past(here, u, v)) return true;
+      grid.push(here);
+    }
+  }
+  const around = (k: number) => [-1, 0, 1].flatMap((dv) => [-1, 0, 1].map((du) => [(k % size) + du, Math.floor(k / size) + dv] as const))
+    .filter(([i, j]) => i >= 0 && i < size && j >= 0 && j < vs.length).map(([i, j]) => grid[j * size + i]!);
+  const tops = [...grid.keys()].filter((k) => grid[k]! > -Infinity && around(k).every((x) => x <= grid[k]!)).sort((a, b) => grid[b]! - grid[a]!);
+  const gap = (lines: readonly number[], i: number) => Math.max((lines[i + 1] ?? 0) - lines[i]!, lines[i]! - (lines[i - 1] ?? 1));
+  return tops.slice(0, REACH_STARTS + Math.max(size, vs.length) - REACH_GRID - 1).some((k) => {
+    const i = k % size, j = Math.floor(k / size);
+    let u = us[i]!, v = vs[j]!, best = grid[k]!;
+    for (let step = 0.5; step > 1e-4; step /= 2) {
+      const du = step * gap(us, i), dv = step * gap(vs, j);
+      // A few steps of each size: more only where the last ones went uphill.
+      for (let n = 0; n < 8; n++) {
+        let moved = false;
+        for (const [a, b] of [[du, 0], [-du, 0], [0, dv], [0, -dv]] as const) {
+          const here = over(u + a, v + b);
+          if (here <= best) continue;
+          [u, v, best, moved] = [u + a, v + b, here, true];
+          if (past(best, u, v)) return true;
+        }
+        if (!moved) break;
+      }
+    }
+    return false;
+  });
+}
+
+/** How deep the curves of two edges overlap that meet at parameter `t` of the first, running nearly the same way there.
+ *  From how far the first is off the second a short way before and after that point: by the angle between them once to the
+ *  one side and once to the other, by their curvature both times to the same. Two large curves cross at a tiny angle and
+ *  still overlap by much. */
+function overlapDepth({ e, t }: { readonly e: ReplicadEdge; readonly t: number }, other: Occ): number {
+  const theirs = cast(other as never) as unknown as ReplicadEdge;
+  const off = (t: number): Vec3 | null => {
+    const at = onEdge(e, t);
+    if (at === null) return null;
+    const p = tuple(e.pointAt(at));
+    const foot = nearestOn(other, p);
+    const along = foot && edgeParameter(other, foot);
+    // Past the end of the other edge its nearest point is that end, and says nothing.
+    return !foot || along === null || (!theirs.isClosed && (along <= 0 || along >= 1)) ? null : [p[0] - foot[0], p[1] - foot[1], p[2] - foot[2]];
+  };
+  // A short way on the shorter of the two, so that neither turns far on it.
+  let step = 0.02 * Math.min(1, theirs.length / e.length);
+  let before = off(t - step), after = off(t + step);
+  // Near an end of either edge both sides are there only a shorter way off.
+  while ((!before || !after) && step * e.length > 2 * OVERLAP_STEP_MM) {
+    step /= 2;
+    [before, after] = [off(t - step), off(t + step)];
+  }
+  const depth = (angle: number, curve: number) => angle ** 2 / (4 * Math.max(Math.abs(curve), 1e-12));
+  const signed = (v: Vec3, as: Vec3) => Math.hypot(...v) * Math.sign(dot(as, v));
+  if (before && after) {
+    const a = signed(before, before), b = signed(after, before);
+    return depth((a - b) / 2, (a + b) / 2);
+  }
+  // At the very end there is only one side: the same from one step and two steps that way.
+  for (const way of [step, -step]) {
+    const one = off(t + way), two = off(t + 2 * way);
+    if (!one || !two) continue;
+    const a = signed(one, one), b = signed(two, one);
+    return depth((4 * a - b) / 2, (b - 2 * a) / 2);
+  }
+  // Too short to tell, or both end here: no touch that is known to be one.
+  return Infinity;
+}
+
+/** An edge and a place on it, from 0 to 1. */
+interface EdgePlace {
+  readonly shape: Occ;
+  readonly e: ReplicadEdge;
+  readonly t: number;
+}
+
+/** Whether a corner, where the edges `ends` of one shape end, only touches the edge `along` of `other`: none of them runs
+ *  on along that edge, nor, where `other` is a face, over it. */
+function cornerTouches(ends: readonly EdgePlace[], along: EdgePlace, p: Vec3, other: Occ, isFace: boolean): boolean {
+  const u = unit(tuple(along.e.tangentAt(along.t)));
+  const ways = ends.map(({ e, t }) => scale3(unit(tuple(e.tangentAt(t))), t === 0 ? 1 : -1));
+  if (ways.some((d) => Math.hypot(...cross(d, u)) <= TOUCH_SINE)) return false;
+  if (!isFace) return true;
+  const n = faceNormalNear(other, p), side = unit(cross(n, u));
+  const off = (k: number) => told(pointDistance(other, add(p, side, k)));
+  const onto = off(1e-3) <= off(-1e-3) ? 1 : -1;
+  return ways.every((d) => Math.abs(dot(d, n)) > TOUCH_SINE || onto * dot(d, side) < 0);
+}
+
+/** At how many points two edges or faces that meet touch, or null when they meet in another way: they touch where an edge of
+ *  one meets an edge of the other at a single point, both running the same way there, or where a corner of one lies on an
+ *  edge of the other (cornerTouches). With `ends`, for edges, corners the two share are passed over. */
+function touchPoints(a: Occ, b: Occ, ends: boolean): number | null {
+  const o = occ();
+  return withTemps((temps) => {
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const d = keep(new o.BRepExtrema_DistShapeShape(a, b));
+    if (!d.IsDone()) return null;
+    const [as, bs] = [a, b].map((x) => explore(x, "TopAbs_EDGE").map(keep)) as [Occ[], Occ[]];
+    let points = 0;
+    const faces = !ends;
+    const [av, bv] = ends ? [a, b].map((x) => explore(x, "TopAbs_VERTEX").map(keep)) as [Occ[], Occ[]] : [[], []];
+    const corners = av.filter((v) => bv.some((w) => w.IsSame(v)));
+    for (let n = 1; n <= Number(d.NbSolution()); n++) {
+      const at = keep(d.PointOnShape1(n));
+      const p: Vec3 = [Number(at.X()), Number(at.Y()), Number(at.Z())];
+      if (corners.some((v) => told(pointDistance(v, p)) < EPS)) continue;
+      const through = (edges: readonly Occ[]): EdgePlace[] => edges.flatMap((shape) => {
+        const t = edgeParameter(shape, p);
+        return t === null ? [] : [{ shape, e: cast(shape as never) as unknown as ReplicadEdge, t }];
+      });
+      const ours = through(as), theirs = through(bs);
+      const touch = ours.some((x) => theirs.some((y) => {
+        const [u, v] = [x, y].map(({ e, t }) => unit(tuple(e.tangentAt(t)))) as [Vec3, Vec3];
+        if (Math.hypot(...cross(u, v)) > TOUCH_SINE || overlapDepth(x, y.shape) > TOUCH_DEPTH_MM) return false;
+        // At a point, not along a stretch: to either side they part, two curves of nearly the same radius only farther on.
+        return [-1, 1].every((way) => onEdge(x.e, x.t + way * PART_STEPS[0]!) === null || PART_STEPS.some((step) => {
+          const t = onEdge(x.e, x.t + way * step);
+          return t !== null && told(pointDistance(y.shape, tuple(x.e.pointAt(t)))) >= SAME_POINT_MM;
+        }));
+      }));
+      const isEnd = ({ e, t }: EdgePlace) => !e.isClosed && (t === 0 || t === 1);
+      const corner = () => ([[ours, theirs, b], [theirs, ours, a]] as const).some(([ends, [along, ...more], other]) =>
+        ends.length > 0 && ends.every(isEnd) && along !== undefined && !more.length && !isEnd(along) && cornerTouches(ends, along, p, other, faces));
+      if (!touch && !corner()) return null;
+      points++;
+    }
+    return points;
+  });
+}
+
+/** A hole, pocket or boss of a body as a solid of its own: the faces that stand inside an opening of another face, and a
+ *  cap on each such opening. */
+interface Feature {
+  readonly shape: Shape3D;
+  /** Per face of `shape` its role, CAP for a cap. */
+  readonly roles: readonly string[];
+  /** The body's faces it is made of, by index. */
+  readonly faces: ReadonlySet<number>;
+  /** Whether it is a cavity (a hole or pocket), not a boss. */
+  readonly cavity: boolean;
+}
+
+/** The role of a cap while a fillet is built. No step can give a face this one. */
+const CAP = "\0cap";
+
+/** Which of `edges` an edge is, by index, or undefined. */
+function edgeFinder(edges: readonly Occ[]): (e: Occ) => number | undefined {
+  const o = occ();
+  const hashOf = (e: Occ) => Number(o.ReplicadShapeHasher.HashCode(e, HASH_CODE_MAX));
+  const buckets = new Map<number, number[]>();
+  edges.forEach((e, k) => {
+    const h = hashOf(e);
+    buckets.set(h, [...(buckets.get(h) ?? []), k]);
+  });
+  return (e) => buckets.get(hashOf(e))?.find((k) => edges[k]!.IsSame(e));
+}
+
+/** The holes, pockets and bosses of `shape` whose opening on a face OCCT's fillet dropped, or null when one of them does
+ *  not stand clear of the rounded edges (or of the faces beside them). Their shapes go into `temps`. */
+function droppedFeatures(shape: Shape3D, rounded: Rounded, roleOf: (face: number) => string, temps: Occ[]): Feature[] | null {
+  const o = occ();
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  const listOf = (of: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_WIRE"): Occ[] => explore(of, type).map(keep);
+  const faces = listOf(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+  const result = listOf(rounded.shape.wrapped as unknown as Occ, "TopAbs_FACE");
+  const owners = edgeOwners(faces, temps);
+  const indexOf = edgeFinder(owners.map((x) => x.edge));
+  const edgesOf = (of: Occ): number[] => listOf(of, "TopAbs_EDGE").map((e) => indexOf(e)).filter((k) => k !== undefined);
+
+  // The openings: every wire of a face but its outer one.
+  type Opening = { readonly face: number; readonly wire: Occ; readonly edges: readonly number[] };
+  const openings: Opening[] = [];
+  const openingAt = new Map<number, Opening>();
+  faces.forEach((f, face) => {
+    const wires = listOf(f, "TopAbs_WIRE");
+    if (wires.length < 2) return;
+    const outer = keep(o.BRepTools.OuterWire(keep(o.TopoDS.Face(f))));
+    for (const wire of wires) {
+      if (wire.IsSame(outer)) continue;
+      const opening = { face, wire, edges: edgesOf(wire) };
+      openings.push(opening);
+      for (const e of opening.edges) openingAt.set(e, opening);
+    }
+  });
+  const rounds = new Set(rounded.chain.map(indexOf));
+  const beside = new Set([...rounds].flatMap((k) => (k === undefined ? [] : owners[k]!.faces)));
+  // Whether an edge of a face is still on what became of it, looked up once for a face: it can have hundreds of openings.
+  const finders = new Map<number, (e: Occ) => boolean>();
+  const isLeft = (face: number, images: readonly Occ[]): ((e: Occ) => boolean) => {
+    const known = finders.get(face);
+    if (known) return known;
+    const find = edgeFinder(images.flatMap((f) => listOf(f, "TopAbs_EDGE")));
+    const left = (e: Occ) => find(e) !== undefined;
+    finders.set(face, left);
+    return left;
+  };
+  const dropped = openings.filter(({ face, edges }) => {
+    if (edges.some((k) => rounds.has(k))) return false;
+    const images = rounded.images[face]!.map((k) => result[k]!);
+    if (images.some((f) => f.IsSame(faces[face]!))) return false;
+    const left = isLeft(face, images);
+    return !edges.some((k) => left(owners[k]!.edge));
+  });
+
+  const features: Feature[] = [];
+  for (const from of dropped) {
+    const start = from.edges.flatMap((k) => owners[k]!.faces.filter((f) => f !== from.face));
+    if (features.some((x) => start.some((f) => x.faces.has(f)))) continue;
+    // From the opening's walls on over every edge that is not an opening of the face beyond it.
+    const own = new Set(start);
+    const mouths = new Set([from]);
+    for (const f of own) {
+      for (const k of edgesOf(faces[f]!)) {
+        for (const next of owners[k]!.faces) {
+          const opening = openingAt.get(k);
+          if (opening?.face === next) mouths.add(opening);
+          else own.add(next);
+        }
+      }
+    }
+    if ([...own].some((f) => beside.has(f))) return null;
+    const feature = featureSolid(faces, own, [...mouths].filter((m) => !own.has(m.face)), roleOf, temps);
+    if (!feature) return null;
+    features.push(feature);
+  }
+  // A boss on the floor of a pocket that went with it is part of the pocket.
+  return features.filter((x) => !features.some((y) => y.faces.size > x.faces.size && [...x.faces].every((f) => y.faces.has(f))));
+}
+
+/** The faces `own` of a body closed by a cap on each of the openings they stand in, or null when they do not close. */
+function featureSolid(faces: readonly Occ[], own: ReadonlySet<number>, mouths: readonly { readonly face: number; readonly wire: Occ }[], roleOf: (face: number) => string, temps: Occ[]): Feature | null {
+  const o = occ();
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  const sewing = keep(new o.BRepBuilderAPI_Sewing(1e-6, true, true, true, false));
+  const parts: { face: Occ; role: string }[] = [...own].map((k) => ({ face: faces[k]!, role: roleOf(k) }));
+  for (const { face, wire } of mouths) {
+    const maker = keep(new o.BRepBuilderAPI_MakeFace(keep(o.BRep_Tool.Surface(keep(o.TopoDS.Face(faces[face]!)))), keep(o.TopoDS.Wire(wire)), true));
+    if (!maker.IsDone()) return null;
+    parts.push({ face: keep(maker.Face()), role: CAP });
+  }
+  for (const p of parts) sewing.Add(p.face);
+  sewing.Perform(keep(new o.Message_ProgressRange()));
+  const shells = explore(keep(sewing.SewedShape()), "TopAbs_SHELL").map(keep);
+  if (shells.length !== 1 || Number(sewing.NbFreeEdges()) > 0) return null;
+  const solid = keep(keep(new o.BRepBuilderAPI_MakeSolid(keep(o.TopoDS.Shell(shells[0]!)))).Solid());
+  o.BRepLib.OrientClosedSolid(solid);
+  // cast makes a handle of its own.
+  const shape = cast(solid as never) as unknown as Shape3D;
+  keep(shape as unknown as Occ);
+  const now = parts.map((p) => ({ face: keep(sewing.ModifiedSubShape(p.face)), role: p.role }));
+  const faced = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE").map(keep);
+  const roles = faced.map((f) => now.find((p) => p.face.IsSame(f))?.role);
+  // A point on one of the faces. Any face will do, so a shallow wall that no sample hits passes the question on.
+  let from = 0, at: Vec3 | null = null;
+  while (from < own.size && !(at = strictInsidePoint(cast(parts[from]!.face as never) as unknown as ReplicadFace, EPS))) from++;
+  if (!at || !validShape(shape) || roles.some((r) => r === undefined)) return null;
+  // Out of the solid is out of a boss's material, and into the material round a cavity.
+  const skin = faced.find((f) => f.IsSame(now[from]!.face))!;
+  const cavity = dot(faceNormalNear(parts[from]!.face, at), faceNormalNear(skin, at)) < 0;
+  return { shape, roles: roles as string[], faces: own, cavity };
+}
+
+/** The fillet built round the features OCCT dropped: `shape` without them is rounded and each hole and pocket cut out of
+ *  it again, so it opens on the round. `plain`, OCCT's own answer, when none of them is left: they lie wholly in the
+ *  material the round takes away or puts on. Otherwise null, or the feature in the way: a boss that would stand on the
+ *  round, or an opening the round covers. */
+function roundedAroundFeatures(shape: Shape3D, picked: readonly Edge[], all: boolean, radius: number, names: FilletNames, summary: string, plain: Rounded, flaw: RoundFlaw): Rounded | { inTheWay: Feature } | null {
+  return withTemps((temps) => {
+    const inputRoles = new Map(names.topology.faces.map((f) => [f.index, f.role]));
+    const roles = plain.images.map((_, k) => inputRoles.get(k) ?? `face:${k}`);
+    const features = droppedFeatures(shape, plain, (k) => roles[k]!, temps);
+    if (!features?.length) return null;
+    const cavities = features.filter((x) => x.cavity), bosses = features.filter((x) => !x.cavity);
+
+    // The body without the features: every other face must still have its name. A boss whose hole reaches below its foot
+    // is no solid that can be taken off; the round still drops it.
+    const stuck = bosses[0] ? { inTheWay: bosses[0] } : null;
+    let bare: { shape: Shape3D; roles: readonly (string | null)[] } = { shape, roles };
+    for (const [kind, tools] of [["fuse", cavities], ["cut", bosses]] as const) {
+      if (!tools.length) continue;
+      try {
+        bare = runBoolean(kind, [{ shape: bare.shape, roles: bare.roles as readonly string[] }], tools);
+      } catch (e) {
+        // A cut or join refused as wrong: these features do not come off (as such a boss does not).
+        if (e instanceof KernelFailure && !trapped) return stuck;
+        throw e;
+      }
+      temps.push(bare.shape as unknown as Occ);
+      if (bare.roles.includes(null)) return stuck;
+    }
+    const others = roles.filter((_, k) => !features.some((x) => x.faces.has(k)));
+    if (bare.roles.includes(CAP) || others.some((r) => !bare.roles.includes(r))) return stuck;
+
+    // Rounded, its faces named as the fillet's always are.
+    const edges = bare.shape.edges;
+    temps.push(...(edges as unknown as Occ[]));
+    const again = picked.map((e) => {
+      const mid = tuple(e.pointAt(0.5));
+      return edges.find((x) => dist(tuple(x.pointAt(0.5)), mid) < EPS);
+    });
+    if (again.includes(undefined)) return null;
+    const faces = names.topology.faces.length ? bare.roles.map((role, index) => ({ ...names.topology.faces[0]!, index, role: role as string })) : [];
+    // A corner patch is named after the nearest corner: not one of a hole that is not there.
+    const corners = cornersOf(bare.shape);
+    const vertices = names.topology.vertices?.filter((v) => corners.some((p) => dist(p, v.point) < EPS));
+    const topology: Topology = { ...names.topology, faces, ...(vertices ? { vertices } : {}) };
+    const rounded = roundedEdges(bare.shape, again as Edge[], all, radius, { ...names, topology }, summary, temps);
+    temps.push(rounded.shape as unknown as Occ);
+    if (roundFlaw(bare.shape, rounded)) return null;
+    // Whether a feature has a place inside a solid (1) or outside it (-1): OCCT's cut misses some that only just have one,
+    // and a ball that stands well out of the round now and then.
+    const reaches = (x: Feature, solid: Shape3D, side: 1 | -1, of: (role: string) => boolean = () => true) => {
+      const keep = (h: Occ): Occ => (temps.push(h), h);
+      const { depth } = solidSides(solid, keep);
+      const past = (p: Vec3) => side * depth(p);
+      const faces = explore(x.shape.wrapped as unknown as Occ, "TopAbs_FACE").map(keep).filter((_, k) => x.roles[k] !== CAP && of(x.roles[k]!));
+      return faces.some((face) => {
+        if (outlinePoints(face, keep).some((p) => past(p) > SKIN_TOLERANCE_MM)) return true;
+        // Each such question of a helical wall takes the kernel a quarter of a second.
+        if (screwSurface(cast(face as never) as unknown as ReplicadFace)) return false;
+        const most = extremePoint(face, past);
+        return most ? past(most) > SKIN_TOLERANCE_MM : bulges(face);
+      });
+    };
+    for (const boss of bosses) {
+      const left = runBoolean("cut", [boss], [{ shape: rounded.shape, roles: [] }]);
+      temps.push(left.shape as unknown as Occ);
+      if (solidCount(left.shape.wrapped) > 0 || reaches(boss, rounded.shape, -1)) return { inTheWay: boss };
+    }
+    if (!cavities.length) return flaw === "lost" ? plain : null;
+
+    // The cavities again. A face the round made is told from the body's by a mark, whatever its name.
+    const mark = "\0round:";
+    const marked = rounded.topology.faces.map((f) => (rounded.made.has(f.index) ? mark + f.role : f.role));
+    const cut = runBoolean("cut", [{ shape: rounded.shape, roles: marked }], cavities.map((x, i) => ({ shape: x.shape, roles: x.roles.map((r) => (r === CAP ? CAP + i : r)) })));
+    temps.push(cut.shape as unknown as Occ);
+    const covered = cavities.find((_, i) => cut.roles.includes(CAP + i));
+    if (covered) return { inTheWay: covered };
+    if (cut.roles.includes(null) || marked.some((r) => !cut.roles.includes(r))) return null;
+    const cutRoles = cut.roles as string[];
+    // A face of a cavity that is not there lies outside the round: or OCCT's cut missed it, as it does where the round only
+    // just opens a dimple.
+    if (cavities.some((x) => reaches(x, cut.shape, 1, (role) => !cutRoles.includes(role)))) return null;
+    if (flaw === "lost" && !cavities.some((x) => x.roles.some((r) => cutRoles.includes(r)))) return plain;
+    const resultFaces = cut.shape.faces;
+    temps.push(...(resultFaces as unknown as Occ[]));
+    const made = new Set([...resultFaces.keys()].filter((k) => cutRoles[k]!.startsWith(mark)));
+    const raw = resultFaces.map((f, index) => {
+      const role = cutRoles[index]!.replace(mark, "");
+      return { index, role: made.has(index) && role.startsWith("face:") ? `face:${index}` : role, center: tuple(f.center), normal: tuple(f.normalAt()) };
+    });
+    const images = roles.map((role) => [...resultFaces.keys()].filter((k) => cutRoles[k] === role));
+    // A cavity can leave a round in pieces: what is left of it among the cavity's walls alone, on the top of an island in a
+    // pocket. The round can leave a face of a cavity in pieces too, as the floor of a pocket that goes round a corner. Each is
+    // named after all the faces it ends at besides. That is told from the piece itself, not from the others there are, so it
+    // never takes the name of one that goes. Of the round's other pieces, those that rounding alone tells apart lie level.
+    const around = faceEdgePoints(cut.shape);
+    const walls = new Set(cavities.flatMap((x) => x.roles.filter((r) => r !== CAP)));
+    const beside = (k: number) => [...resultFaces.keys()].filter((j) => j !== k && around[j]!.some((o) => around[k]!.some((e) => dist(o.mid, e.mid) < EPS)));
+    const pieces = new Map<number, string>();
+    for (const left = new Set(made); left.size; ) {
+      const piece = new Set([[...left][0]!]), ends = new Set<string>();
+      for (const k of piece) for (const j of beside(k)) made.has(j) ? piece.add(j) : ends.add(cutRoles[j]!);
+      for (const k of piece) left.delete(k);
+      if ([...ends].every((r) => walls.has(r))) for (const k of piece) pieces.set(k, [...ends].sort().join("+"));
+    }
+    for (const role of walls) {
+      const all = [...resultFaces.keys()].filter((k) => cutRoles[k] === role);
+      if (all.length > 1) for (const k of all) pieces.set(k, [...new Set(beside(k).filter((j) => !made.has(j)).map((j) => cutRoles[j]!))].filter((r) => r !== role).sort().join("+"));
+    }
+    // Pieces that end at the same faces, as those along one curved wall do, cannot be told apart: a number, which no
+    // reference takes, stands for the faces.
+    const named = [...pieces].map(([k, ends]) => ({ k, role: `${raw[k]!.role}@${ends}`, ends }));
+    for (const { k, role, ends } of named) raw[k]!.role = ends && named.filter((x) => x.role === role).length === 1 ? role : `${raw[k]!.role}@face:${k}`;
+    const level = (a: number, b: number) => (Math.abs(a - b) < SKIN_TOLERANCE_MM ? 0 : a - b);
+    const order = (a: RawFace, b: RawFace) => level(a.center[0], b.center[0]) || level(a.center[1], b.center[1]) || level(a.center[2], b.center[2]);
+    const out: Rounded = { shape: cut.shape, topology: namedTopology(cut.shape, raw, order), images, made, chain: plain.chain, from: new Map() };
+    if (!soundRound(shape, out)) return null;
+    keepFrom(temps, cut.shape);
+    return out;
+  });
+}
+
+/** The most halves of the picked edges a fillet tries to name the one that does not fit: enough for one edge among 256. */
+const MAX_HALVES_TRIED = 16;
+
+/** fillet: OCCT's round of `picked`, and where that is not the part (it can lose a hole or boss the round runs over, or run
+ *  through one, and call itself done), the round built around what it lost. A KernelFailure naming the edge when neither is. */
+function filletedShape(shape: Shape3D, picked: readonly Edge[], all: boolean, radius: number, names: FilletNames, summary: string): Rounded {
+  const attempt = (edges: readonly Edge[]): Rounded | { inTheWay: Feature } | null => withTemps((temps) => {
+    const plain = roundedEdges(shape, edges, all, radius, names, summary, temps);
+    temps.push(plain.shape as unknown as Occ);
+    const flaw = roundFlaw(shape, plain);
+    let answer: Rounded | { inTheWay: Feature } | null = null;
+    try {
+      answer = flaw ? roundedAroundFeatures(shape, edges, all, radius, names, summary, plain, flaw) : plain;
+    } catch (e) {
+      // The way around did not build: the round is refused for what is wrong with OCCT's. Not after a trap, be it one that
+      // the clean-up after another failure ran into.
+      if (e instanceof WebAssembly.RuntimeError || trapped) throw e;
+    }
+    if (answer === plain) keepFrom(temps, plain.shape);
+    return answer;
+  });
+  let answer = attempt(picked);
+  if (answer && "shape" in answer) return answer;
+  // Which edge does not fit: halves of the picked ones, as long as one of them does not fit either.
+  let tries = MAX_HALVES_TRIED;
+  const culprit = (edges: readonly Edge[]): Edge | undefined => {
+    if (edges.length === 1) return edges[0];
+    const middle = Math.ceil(edges.length / 2);
+    for (const half of [edges.slice(0, middle), edges.slice(middle)]) {
+      if (tries-- <= 0) return undefined;
+      let got: typeof answer = null;
+      try {
+        got = attempt(half);
+      } catch (err) {
+        if (err instanceof WebAssembly.RuntimeError || trapped) throw err;
+        // An edge of {all} that takes no round.
+        if (all && half.length === 1) continue;
+      }
+      if (got && "shape" in got) {
+        free(got.shape);
+        continue;
+      }
+      const found = culprit(half);
+      if (!found) continue;
+      // What is in the way of all the rounds together need not be at this edge.
+      if (half.length === 1) answer = got;
+      return found;
+    }
+    return undefined;
+  };
+  const bad = culprit(picked);
+  const amount = `${radius} mm`;
+  if (!bad) {
+    const few = "make them smaller or round fewer edges";
+    throw new KernelFailure("fillet", tries < 0 ? `the rounds of ${amount} do not fit: one of them runs into another part of the body, or they run into each other; ${few}` : `the rounds of ${amount} do not fit together: they run into each other; ${few}`, summary);
+  }
+  const where = `a round of ${amount} does not fit at ${edgeName(names, tuple(bad.pointAt(0.5)))}`;
+  if (answer && "inTheWay" in answer) {
+    const { cavity, roles } = answer.inTheWay;
+    throw new KernelFailure("fillet", `${where}: it runs over ${cavity ? "a hole or pocket" : "a boss"} (${roles.find((r) => r !== CAP)}), which would be lost; make it smaller, or make the ${cavity ? "hole or pocket" : "boss"} after the fillet`, summary);
+  }
+  throw new KernelFailure("fillet", `${where}: it needs more room than the faces beside the edge have, or runs into another part of the body; make it smaller`, summary);
+}
+
 // ---- Chamfer: a flat bevel on a solid's edges ----
 
 /** The most chains tried one by one to name the one a chamfer does not fit. */
@@ -6434,37 +7741,32 @@ function edgesNow(operation: string, faces: readonly Occ[], owners: readonly { e
 
 /** `edgesNow` on a shape, as edges of their own (the caller frees them). */
 function namedEdges(operation: string, shape: Shape3D, midpoints: readonly Vec3[], namedOn: readonly (Shape3D | null)[]): Edge[] {
-  const temps: Occ[] = [];
-  try {
+  return withTemps((temps) => {
     const faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
     temps.push(...faces);
     const owners = edgeOwners(faces, temps);
     return edgesNow(operation, faces, owners, midpoints, namedOn, temps).map((k) => cast(occ().TopoDS.Edge(owners[k]!.edge) as never) as unknown as Edge);
-  } finally {
-    freeAfterFailure(...temps);
-  }
+  });
 }
 
 /** Whether the bounding boxes of two shapes are more than `gap` apart. The boxes hold their shapes with room to spare. */
 function boxesApart(a: unknown, b: unknown, gap: number): boolean {
   const o = occ();
   const p = new o.Bnd_Box(), q = new o.Bnd_Box();
-  try {
+  return withTemps((temps) => {
+    temps.push(p, q);
     o.BRepBndLib.Add(a, p, false);
     o.BRepBndLib.Add(b, q, false);
     p.Enlarge(gap);
     return Boolean(p.IsOut(q));
-  } finally {
-    p.delete(), q.delete();
-  }
+  });
 }
 
 /** Whether a face of `faces` that is not in `old` touches a face it shares no corner with: a bevel that runs into a hole or
  *  a pocket behind it, which OCCT leaves crossing (a chamfer trims only the faces beside its edges and at their ends). */
-function newFaceCrosses(faces: readonly Occ[], old: ReadonlySet<number>): boolean {
+function newFaceCrosses(faces: readonly Occ[], old: ReadonlySet<number>, allowed?: (a: Occ, b: Occ) => boolean): boolean {
   const o = occ();
-  const temps: Occ[] = [];
-  try {
+  return withTemps((temps) => {
     const boxes = faces.map((f) => {
       const box = new o.Bnd_Box();
       temps.push(box);
@@ -6482,13 +7784,12 @@ function newFaceCrosses(faces: readonly Occ[], old: ReadonlySet<number>): boolea
       for (let j = 0; j < faces.length; j++) {
         if (j === k || (!old.has(j) && j < k) || boxes[k]!.IsOut(boxes[j]!)) continue;
         if (cornersOf(k).some((v) => cornersOf(j).some((w) => v.IsSame(w)))) continue;
-        if (shapeDistance(faces[k]!, faces[j]!) < EPS) return true;
+        const apart = shapeDistance(faces[k]!, faces[j]!);
+        if ((allowed ? told(apart) : apart) < EPS && !allowed?.(faces[k]!, faces[j]!)) return true;
       }
     }
     return false;
-  } finally {
-    freeAfterFailure(...temps);
-  }
+  });
 }
 
 /** chamfer (upstream chamfer and chamfer_sides, crates/kernel-solidcore/src/blend.rs at b01cd951): BRepFilletAPI_MakeChamfer
@@ -6701,6 +8002,867 @@ function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | unde
   }
 }
 
+// ---- Shell: a solid hollowed out, leaving walls (upstream kernel::shell and eval.rs's Shell arm at b01cd951) ----
+
+/** How far a point of a shell may lie from where its wall puts it. */
+const SHELL_TOL = 1e-4;
+/** Samples a side of a face's parameter range is tried at, for the points a shell is checked below. */
+const SHELL_GRID = [0.5, 0.17, 0.83, 0.34, 0.66] as const;
+/** The most points one face is checked below. */
+const SHELL_SAMPLES = 9;
+
+/** One solid being shelled: its faces, which of them are opened, and what the check reads of them, worked out once. */
+interface ShellSource {
+  readonly solid: Shape3D;
+  readonly faces: readonly Occ[];
+  /** The faces' indices in the body. */
+  readonly index: readonly number[];
+  /** Positions in `faces`. */
+  readonly open: readonly number[];
+  readonly walls: readonly number[];
+  readonly wallShape: Occ;
+  readonly volume: number;
+  /** Its bounding box's diagonal. */
+  readonly size: number;
+  readonly areas: readonly number[];
+  /** Points off the boundary of each face, with the outward normal there. */
+  samples(face: number): readonly { at: Vec3; normal: Vec3 }[];
+  /** The edges two faces share, and the pairs of faces that run smoothly into each other along one. */
+  readonly edges: readonly { edge: Occ; faces: readonly [number, number] }[];
+  readonly pairs: readonly (readonly [number, number])[];
+  /** The faces' triangles, for walls of `t`. */
+  triangles(t: number): readonly FaceTriangles[];
+}
+
+/** The triangles of each of a shape's faces, no farther from them than `tolerance`: of a copy, as meshing leaves its
+ *  triangles on the shape. */
+function faceTriangles(shape: Shape3D, tolerance: number): FaceTriangles[] {
+  const copy = copied(shape), faces = copy.faces;
+  try {
+    const at = new Map(faces.map((f, k) => [f.hashCode, k]));
+    const { vertices, triangles, faceGroups } = copy.mesh({ tolerance, angularTolerance: 0.2 });
+    const out = faces.map(() => new Float64Array(0));
+    for (const { faceId, start, count } of faceGroups) {
+      const k = at.get(faceId);
+      if (k !== undefined) out[k] = Float64Array.from({ length: count * 3 }, (_, i) => vertices[3 * triangles[start + Math.floor(i / 3)]! + (i % 3)]!);
+    }
+    return out;
+  } catch (e) {
+    latchTrap(e); // before the free
+    throw e;
+  } finally {
+    freeAfterFailure(...faces, copy);
+  }
+}
+
+/** How far the triangles a shell of `t` is checked on may lie from its faces, on a body of `size`. Not finer for walls
+ *  much thinner than the body: the triangles of a round grow without end then, and the check with them (a rounded 40 mm
+ *  box took 108 s at 0.01 mm). */
+const shellMeshTolerance = (t: number, size: number): number => Math.max(t / 100, size * 2e-5);
+
+/** What a face of one side's walls is: a face of the body the wall stands on (`wall`), what is left of an opened face
+ *  or, on walls grown outward, their end beside it (`rim`), the wall's far side (`offset`), or the side of an opening cut
+ *  straight out where the opened face runs smoothly into a wall (`opening`). `face` is a position in ShellSource.faces. */
+interface ShellFace {
+  readonly kind: "wall" | "rim" | "offset" | "opening";
+  readonly face: number;
+}
+
+/** A shell of one solid, each of its faces explained. */
+interface ShellPart {
+  readonly shape: Shape3D;
+  readonly faces: readonly ShellFace[];
+}
+
+/** An offset exactly as deep as a round's radius, or to where two walls' far sides coincide, leaves nothing there, or two
+ *  faces in one place, and OCCT fails on it. One that goes farther, by these parts of the thickness, and back does not. */
+const SHELL_DETOURS = [0.1, 0.5] as const;
+
+/** How near (mm) the walls' thickness is to a round's radius where OCCT's plain offset can fail on what is left of its far
+ *  side: seen up to 0.0005 mm. */
+const SHELL_NEAR_ROUND = 0.002;
+
+/** From how many crowdedHoles on a cavity is not made on its own: one fewer than OCCT was seen to trap on. */
+const SHELL_CROWD = 3;
+
+type ShellOffset = readonly [join: "GeomAbs_Intersection" | "GeomAbs_Arc", intersection: boolean];
+/** How OCCT's offset is asked, in the order tried: its faces meet at their intersections, sharp, as upstream's do. The
+ *  second finds the cavity of a wall thicker than a round, whose inner side is gone. The last rounds what it grows apart
+ *  at a corner, which the check refuses; where nothing grows apart it answers bodies the others do not (a loop of rounds
+ *  whose corners are sharp). */
+const SHELL_OFFSETS: readonly ShellOffset[] = [["GeomAbs_Intersection", false], ["GeomAbs_Intersection", true], ["GeomAbs_Arc", true]];
+
+/** How far a point lies from the whole surface a face is on, past the face's own edges. */
+function surfaceDistance(face: Occ, p: Vec3): number {
+  const o = occ();
+  const asFace = o.TopoDS.Face(face);
+  const loc = new o.TopLoc_Location();
+  const surface = o.BRep_Tool.Surface(asFace, loc);
+  const pnt = new o.gp_Pnt(p[0], p[1], p[2]);
+  const placed = loc.Transformation(), trsf = placed.Inverted();
+  const local = pnt.Transformed(trsf);
+  const project = new o.GeomAPI_ProjectPointOnSurf(local, surface);
+  try {
+    return Number(project.NbPoints()) > 0 ? Number(project.LowerDistance()) : Infinity;
+  } finally {
+    free(project, local, trsf, placed, pnt, surface, loc, asFace);
+  }
+}
+
+/** Whether an edge is only a point in space, as at a cone's tip. */
+function isDegenerated(edge: Occ): boolean {
+  const o = occ(), asEdge = o.TopoDS.Edge(edge);
+  try {
+    return Boolean(o.BRep_Tool.Degenerated(asEdge));
+  } finally {
+    asEdge.delete();
+  }
+}
+
+interface FaceBox {
+  readonly low: Vec3;
+  readonly high: Vec3;
+}
+
+/** The box round a face. */
+function boxOf(face: Occ): FaceBox {
+  const box = (cast(face as never) as unknown as ReplicadFace).boundingBox;
+  try {
+    const [low, high] = box.bounds;
+    return { low: tuple(low), high: tuple(high) };
+  } finally {
+    box.delete();
+  }
+}
+
+/** How far apart two boxes lie, 0 where they meet: what is in them is at least as far apart. */
+const boxGap = (a: FaceBox, b: FaceBox): number => Math.hypot(...[0, 1, 2].map((i) => Math.max(0, a.low[i]! - b.high[i]!, b.low[i]! - a.high[i]!)));
+
+/** Points of a face off its boundary, up to `most`, spread over it: from a grid of its parameters, or, on a face a grid
+ *  misses (the rim of a shell), a little in from the middles of its edges: on a rim far narrower than long, by parts of its
+ *  width. */
+function spreadPoints(face: Occ, most: number): Vec3[] {
+  const f = cast(face as never) as unknown as ReplicadFace;
+  const edges = explore(face, "TopAbs_EDGE");
+  const temps: Occ[] = [...edges];
+  try {
+    const margin = Math.max(1e-6, bodySize(f as unknown as Shape3D) * 1e-4);
+    const outline = compoundOf(edges, temps);
+    const out: Vec3[] = [];
+    const take = (p: Vec3, off = margin) => {
+      if (pointDistance(face, p) < SHELL_TOL / 10 && pointDistance(outline, p) > off) out.push(p);
+    };
+    for (const i of SHELL_GRID) for (const j of SHELL_GRID) if (out.length < most) take(tuple(f.pointOnSurface(i, j)));
+    if (out.length) return out;
+    // A band is about as wide as twice its area over its outline.
+    const width = (2 * measureArea(f as never)) / edges.reduce((sum, e) => sum + (cast(e as never) as unknown as ReplicadEdge).length, 0);
+    const steps = [100 * margin, 10 * margin, 2 * margin, 0.2 * margin, width / 4, width / 40];
+    for (const e of edges) {
+      if (isDegenerated(e)) continue;
+      const edge = cast(e as never) as unknown as ReplicadEdge;
+      const mid = tuple(edge.pointAt(0.5)), across = unit(cross(tuple(edge.tangentAt(0.5)), faceNormalNear(face, mid)));
+      for (const step of steps) for (const side of [1, -1]) if (out.length < most) take(add(mid, across, side * step), Math.min(margin, step / 2));
+    }
+    return out;
+  } catch (e) {
+    latchTrap(e); // before the free
+    throw e;
+  } finally {
+    freeAfterFailure(...temps);
+  }
+}
+
+/** The boolean of two shapes whose faces need no names. */
+function plainBoolean(kind: "fuse" | "cut", a: Shape3D, b: Shape3D): Shape3D {
+  return runBoolean(kind, [{ shape: a, roles: [] }], [{ shape: b, roles: [] }]).shape;
+}
+
+/** The closed offset of a solid by `distance` (inward when negative), and what became of each face in `follow`. Null when
+ *  OCCT answers nothing, or nothing a boolean could take. */
+function closedOffset(solid: Shape3D, distance: number, [join, intersection]: ShellOffset, follow: readonly Occ[], temps: Occ[]): { shape: Shape3D; images: Occ[][] } | null {
+  const o = occ();
+  const mk = new o.BRepOffsetAPI_MakeOffsetShape();
+  const range = new o.Message_ProgressRange();
+  temps.push(mk, range);
+  mk.PerformByJoin(solid.wrapped, distance, 1e-7, o.BRepOffset_Mode.BRepOffset_Skin, intersection, false, o.GeomAbs_JoinType[join], false, range);
+  if (!mk.IsDone()) return null;
+  const made = mk.Shape();
+  temps.push(made);
+  if (made.IsNull()) return null;
+  const shape = closedShellsSolid(made);
+  temps.push(shape as unknown as Occ);
+  if (solidCount(shape.wrapped) === 0 || !validShape(shape) || !(volumeBy("fixed", shape).volume > 0)) return null;
+  // The far side of a round of just this radius: a face without an area.
+  const own = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+  temps.push(...own);
+  if (own.some((f) => !(measureArea(cast(f as never) as never) > SHELL_TOL * SHELL_TOL))) return null;
+  const images = follow.map((f) => {
+    const out = offsetImages(mk, f, "TopAbs_FACE");
+    temps.push(...out);
+    return out;
+  });
+  return { shape, images };
+}
+
+/** The closed offset of a solid inward by `t`, nowhere nearer to the solid's faces than that, or null. With `past`, the way
+ *  round a round of just that radius, whose far side is a line OCCT cannot build: offset too far, where the round is
+ *  gone, and back, its neighbours meeting sharp. */
+function insetOf(solid: Shape3D, t: number, how: ShellOffset, past: number, follow: readonly Occ[], temps: Occ[]): { shape: Shape3D; images: Occ[][] } | null {
+  let out = closedOffset(solid, -t * (1 + past), how, follow, temps);
+  if (out && past > 0) {
+    const far = out, back = closedOffset(far.shape, t * past, how, far.images.flat(), temps);
+    let at = 0;
+    out = back && { shape: back.shape, images: far.images.map((x) => back.images.slice(at, (at += x.length)).flat()) };
+  }
+  if (!out) return null;
+  const faces = [out.shape, solid].map((s) => explore(s.wrapped as unknown as Occ, "TopAbs_FACE"));
+  temps.push(...faces.flat());
+  return facesApart(faces[0]!, faces[1]!, temps) < t - shellSlack(t) ? null : out;
+}
+
+/** How far apart two sets of faces lie. OCCT throws on two spheres or cylinders about one centre or axis, which are as far
+ *  apart everywhere: each pair is then measured on its own, and one it throws on between points of the two. */
+function facesApart(a: readonly Occ[], b: readonly Occ[], temps: Occ[]): number {
+  const measured = (x: Occ, y: Occ): number | null => {
+    try {
+      return shapeDistance(x, y);
+    } catch (e) {
+      if (e instanceof WebAssembly.RuntimeError) throw e;
+      return null;
+    }
+  };
+  const whole = measured(compoundOf(a, temps), compoundOf(b, temps));
+  if (whole !== null) return whole;
+  const between = (x: Occ, y: Occ) => Math.min(...[[x, y], [y, x]].flatMap(([from, to]) => spreadPoints(from!, SHELL_SAMPLES).map((p) => pointDistance(to!, p))));
+  if (a.length === 1 && b.length === 1) return between(a[0]!, b[0]!);
+  const boxed = (faces: readonly Occ[]) => faces.map((face) => ({ face, box: boxOf(face) }));
+  const boxedB = boxed(b);
+  // The pairs whose boxes lie nearest first: most of the others are then farther apart than what is found already.
+  const pairs = boxed(a).flatMap((x) => boxedB.map((y) => ({ x: x.face, y: y.face, atLeast: boxGap(x.box, y.box) })));
+  let least = Infinity;
+  for (const { x, y, atLeast } of pairs.sort((p, q) => p.atLeast - q.atLeast)) {
+    if (atLeast >= least) break;
+    least = Math.min(least, measured(x, y) ?? between(x, y));
+  }
+  return least;
+}
+
+/** Whether two solids share a point, one wholly inside the other included. */
+function solidsMeet(a: Shape3D, b: Shape3D, temps: Occ[]): boolean {
+  const faces = [a, b].map((s) => explore(s.wrapped as unknown as Occ, "TopAbs_FACE"));
+  temps.push(...faces.flat());
+  if (facesApart(faces[0]!, faces[1]!, temps) < SHELL_TOL) return true;
+  const within = (inner: readonly Occ[], outer: Shape3D) => spreadPoints(inner[0]!, 1).some((p) => insideAny([outer.wrapped as unknown as Occ], p));
+  return within(faces[0]!, b) || within(faces[1]!, a);
+}
+
+/** How much nearer than `t` a wall's other side may be measured. */
+function shellSlack(t: number): number {
+  return Math.max(SHELL_TOL, 1e-5 * t);
+}
+
+/** A face swept straight along `along`. */
+function sweptFace(face: Occ, along: Vec3, temps: Occ[]): Shape3D {
+  const o = occ();
+  const v = new o.gp_Vec(along[0], along[1], along[2]);
+  const mk = new o.BRepPrimAPI_MakePrism(face, v, false, true);
+  const range = new o.Message_ProgressRange();
+  temps.push(v, mk, range);
+  mk.Build(range);
+  // cast makes a handle of its own.
+  const raw = mk.Shape(), prism = cast(raw as never) as unknown as Shape3D;
+  temps.push(raw, prism as unknown as Occ);
+  return prism;
+}
+
+/** `base` joined to the faces swept straight along `along`. */
+function sweptOn(base: Shape3D, faces: readonly { face: Occ; along: Vec3 }[], temps: Occ[]): Shape3D {
+  return faces.reduce((out, { face, along }) => {
+    const joined = plainBoolean("fuse", out, sweptFace(face, along, temps));
+    temps.push(joined as unknown as Occ);
+    return joined;
+  }, base);
+}
+
+/** Runs one way of building a shell: null where OCCT answers nothing or throws, but a trap is thrown on. What the way
+ *  allocates is freed, all but what it returns. */
+function attempt(build: (temps: Occ[]) => Shape3D | null): Shape3D | null {
+  const temps: Occ[] = [];
+  let made: Shape3D | null = null;
+  try {
+    return (made = build(temps));
+  } catch (e) {
+    latchTrap(e); // before the free: never on a trapped instance
+    if (trapped) throw e;
+    return null;
+  } finally {
+    const kept = made as unknown;
+    freeAfterFailure(...temps.filter((t) => t !== kept).reverse());
+  }
+}
+
+/** One way of building a side's walls. */
+interface ShellWay {
+  readonly build: (temps: Occ[]) => Shape3D | null;
+  /** Whether the way itself has checked the cavity's distance from the walls, closed, before it was opened. */
+  readonly inset: boolean;
+}
+
+/** The ways one side of a solid's walls is built, tried in order until one passes checkedShell: OCCT's thick solid, which
+ *  opens a face itself, then the cavity (or the grown body) made apart and cut. `side` is −1 for walls inside the body, 1
+ *  for walls grown out of it; `smooth`: an opened face runs smoothly into a wall; `pasts`: by how much more than `t`, as
+ *  parts of it, an offset into the body goes before it comes back (SHELL_DETOURS), 0 for straight there. OCCT traps on some
+ *  offsets that have no answer, and its module is lost then, so a way is left out where it cannot be right: the cavity where
+ *  the holes are `crowded` (crowdedHoles). What only a later way needs to know is worked out when it is its turn: mostly the
+ *  first one is right. */
+function* shellWays(src: ShellSource, t: number, side: 1 | -1, smooth: boolean, pasts: readonly number[], crowded: () => boolean): Generator<ShellWay, void> {
+  const o = occ();
+  const flat = src.open.every((k) => surfaceKind(src.faces[k]!) === "plane");
+  const outward = src.open.map((k) => src.samples(k)[0]?.normal ?? faceNormalNear(src.faces[k]!, faceCenter(src.faces[k]!)));
+  /** The solid and its opened faces, copied: an offset that fails can leave the shape it was given changed. */
+  const own = (temps: Occ[]): { solid: Shape3D; open: Occ[] } => {
+    const solid = copied(src.solid);
+    const faces = explore(solid.wrapped as unknown as Occ, "TopAbs_FACE");
+    temps.push(solid as unknown as Occ, ...faces);
+    return { solid, open: src.open.map((k) => faces[k]!) };
+  };
+  const way = (inset: boolean, build: ShellWay["build"]): ShellWay => ({ build, inset });
+  // On a free-form wall each way takes seconds, and the others fail where the first does.
+  const offsets = src.walls.some((k) => surfaceKind(src.faces[k]!) === "free") ? SHELL_OFFSETS.slice(0, 1) : SHELL_OFFSETS;
+  // A flat opened face that runs smoothly into a wall comes back from OCCT's own operation without a cavity.
+  if (src.open.length && pasts.includes(0) && !(side === -1 && flat && smooth)) {
+    for (const [join, intersection] of offsets) yield way(false, (temps) => {
+      const { solid, open } = own(temps);
+      const list = new o.NCollection_List_TopoDS_Shape();
+      const mk = new o.BRepOffsetAPI_MakeThickSolid();
+      const range = new o.Message_ProgressRange();
+      temps.push(list, mk, range);
+      for (const f of open) list.Append(f);
+      mk.MakeThickSolidByJoin(solid.wrapped, list, side * t, 1e-7, o.BRepOffset_Mode.BRepOffset_Skin, intersection, false, o.GeomAbs_JoinType[join], false, range);
+      if (!mk.IsDone()) return null;
+      const made = mk.Shape();
+      temps.push(made);
+      return made.IsNull() ? null : (cast(made as never) as unknown as Shape3D);
+    });
+  }
+  if (!flat || (side === -1 && crowded())) return;
+  // Far sides that run into each other need their faces' intersections worked out; without, OCCT finds none, or traps.
+  const apart = () => (offsets.length > 1 && !meetingWalls(src, t).next().done ? offsets.slice(1) : offsets);
+  if (side === -1) {
+    const straight = pasts.includes(0) ? apart() : offsets;
+    for (const past of pasts) {
+      const hows = past ? offsets.slice(1) : straight;
+      // An offset too deep for the body has no answer to come back from.
+      if (past && !roomBehind(src, src.walls, t * (1 + past))) continue;
+      // The whole body's inset, the open faces' own insets carried straight out: where the closed body has room for one.
+      if (!src.open.length || roomBehind(src, src.faces.map((_, k) => k), t * (1 + past))) for (const how of hows) yield way(true, (temps) => {
+        const { solid, open } = own(temps);
+        const cavity = insetOf(solid, t, how, past, open, temps);
+        if (!cavity || cavity.images.some((x) => !x.length)) return null;
+        const opened = sweptOn(cavity.shape, cavity.images.flatMap((x, k) => x.map((face) => ({ face, along: scale3(outward[k]!, 2 * t + 1) }))), temps);
+        return plainBoolean("cut", solid, opened);
+      });
+      // The body carried on straight past its open faces, so that a hole or a step close to one is offset whole.
+      if (src.open.length && !smooth) for (const how of hows) yield way(true, (temps) => {
+        const { solid, open } = own(temps);
+        const longer = sweptOn(solid, open.map((face, k) => ({ face, along: scale3(outward[k]!, 3 * t + 1) })), temps);
+        const pieces = explore(longer.wrapped as unknown as Occ, "TopAbs_SOLID");
+        temps.push(...pieces);
+        if (pieces.length !== 1) return null;
+        const cavity = insetOf(cast(pieces[0]! as never) as unknown as Shape3D, t, how, past, [], temps);
+        return cavity && plainBoolean("cut", solid, cavity.shape);
+      });
+    }
+    return;
+  }
+  // The grown body less the body, cut off at each opened face's plane, which nothing of the body may reach past.
+  const reach = 2 * (bodySize(src.solid) + 4 * t + 1);
+  const at = src.open.map((k) => src.samples(k)[0]?.at ?? null);
+  if (at.some((p, k) => p === null || pastPlane(src.solid, p, outward[k]!))) return;
+  for (const how of apart()) yield way(false, (temps) => {
+    const { solid } = own(temps);
+    const grown = closedOffset(solid, t, how, [], temps);
+    if (!grown) return null;
+    let out = plainBoolean("cut", grown.shape, solid);
+    at.forEach((p, k) => {
+      temps.push(out as unknown as Occ);
+      const n = outward[k]!, u = unit(Math.abs(n[2]) < 0.9 ? cross(n, [0, 0, 1]) : cross(n, [1, 0, 0])), v = cross(n, u);
+      const corner = (i: number, j: number): Vec3 => add(add(p!, u, i * reach), v, j * reach);
+      const edges = [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]].map(([i, j, l, m]) => makeLine([...corner(i!, j!)], [...corner(l!, m!)]));
+      const wire = assembleWire(edges), face = makeFace(wire);
+      temps.push(...(edges as unknown as Occ[]), wire as unknown as Occ, face as unknown as Occ);
+      out = plainBoolean("cut", out, sweptFace(face.wrapped as unknown as Occ, scale3(n, reach), temps));
+    });
+    return out;
+  });
+}
+
+/** Whether some point inside a solid lies farther than `t` from all of the faces `from` (hasRoom), each point the
+ *  triangles offer measured on the shapes. */
+function roomBehind(src: ShellSource, from: readonly number[], t: number): boolean {
+  const own = [src.solid.wrapped as unknown as Occ], temps: Occ[] = [];
+  const flat = src.faces.every((f) => surfaceKind(f) === "plane");
+  const wall = from.length === src.walls.length ? src.wallShape : compoundOf(from.map((k) => src.faces[k]!), temps);
+  try {
+    return hasRoom(src.triangles(t), from, t, SHELL_TOL * 10, flat ? 0 : 2 * shellMeshTolerance(t, src.size), (q) => pointDistance(wall, q) > t + SHELL_TOL && insideAny(own, q));
+  } catch (e) {
+    latchTrap(e); // before the free
+    throw e;
+  } finally {
+    freeAfterFailure(...temps.reverse());
+  }
+}
+
+/** The pairs of walls without a common edge that lie nearer to each other than two thicknesses, so that their far sides may
+ *  meet. */
+function* meetingWalls(src: ShellSource, t: number): Generator<readonly [number, number]> {
+  const beside = new Set(src.edges.flatMap(({ faces: [a, b] }) => [`${a},${b}`, `${b},${a}`]));
+  const boxes = src.walls.map((k) => ({ k, box: boxOf(src.faces[k]!) }));
+  for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) {
+    if (beside.has(`${a.k},${b.k}`) || boxGap(a.box, b.box) >= 2 * t) continue;
+    if (facesApart([src.faces[a.k]!], [src.faces[b.k]!], []) < 2 * t) yield [a.k, b.k];
+  }
+}
+
+/** The round holes with a flat bottom whose walls run into another wall, by the face round each. A cavity between three of
+ *  them OCCT never finds, and between four its offset traps on one body in four; between through holes or pockets it
+ *  does. */
+function crowdedHoles(src: ShellSource, t: number): number[] {
+  const next = new Map<number, Set<number>>();
+  for (const { faces: [a, b] } of src.edges) for (const [k, m] of [[a, b], [b, a]] as const) if (k !== m) next.set(k, (next.get(k) ?? new Set()).add(m));
+  const holes = new Map(src.walls.flatMap((k) => {
+    if (surfaceKind(src.faces[k]!) === "plane" || roundRadius(src.faces[k]!, 1) === Infinity) return [];
+    const bottom = [...(next.get(k) ?? [])].find((m) => surfaceKind(src.faces[m]!) === "plane" && next.get(m)!.size === 1);
+    return bottom === undefined ? [] : [[k, bottom] as const];
+  }));
+  if (holes.size < SHELL_CROWD) return [];
+  // What lies behind a hole's bottom does not count: the cavity goes round the hole.
+  const level = (k: number, m: number) => surfaceKind(src.faces[m]!) === "plane" && Math.abs(dot(faceNormalNear(src.faces[k]!, faceCenter(src.faces[k]!)), faceNormalNear(src.faces[m]!, faceCenter(src.faces[m]!)))) > 1 - 1e-6;
+  const crowded = new Set<number>();
+  for (const [a, b] of meetingWalls(src, t)) for (const [k, m] of [[a, b], [b, a]] as const) if (holes.has(k) && !level(holes.get(k)!, m)) crowded.add(k);
+  return [...crowded];
+}
+
+/** Two walls whose far sides only just touch at a thickness of `t`, or null: over the whole of the first (`whole`, as of a
+ *  bore and the cylinder round it), or else only somewhere, as along a line. */
+function wallsTouch(src: ShellSource, t: number, side: 1 | -1): { walls: readonly [number, number]; whole: boolean } | null {
+  let somewhere: readonly [number, number] | null = null;
+  for (const k of src.walls) {
+    const touched = src.samples(k).map(({ at, normal }) => {
+      const q = add(at, normal, side * t);
+      return src.walls.find((m) => m !== k && Math.abs(pointDistance(src.faces[m]!, q) - t) < SHELL_TOL && dot(normal, faceNormalNear(src.faces[m]!, q)) < 0);
+    });
+    const other = touched.find((m) => m !== undefined);
+    if (other === undefined) continue;
+    if (touched.every((m) => m === other)) return { walls: [k, other], whole: true };
+    somewhere ??= [k, other];
+  }
+  return somewhere && { walls: somewhere, whole: false };
+}
+
+/** Whether a corner of a shape, or the middle of an edge of it, lies past the plane through `p` with normal `n`. */
+function pastPlane(shape: Shape3D, p: Vec3, n: Vec3): boolean {
+  const edges = shape.edges;
+  try {
+    return edges.some((e) => [0, 0.25, 0.5, 0.75, 1].some((s) => dot(sub(tuple(e.pointAt(s)), p), n) > SHELL_TOL));
+  } finally {
+    free(...edges);
+  }
+}
+
+/** What each face of a solid's walls is, read from where it lies, or null when one is nothing a shell has: OCCT answers
+ *  walls that cross or bulge, with success. The walls go `t` to one side of the body's faces (`side`: −1 into the body). */
+function shellFaces(src: ShellSource, result: readonly Occ[], t: number, side: 1 | -1, smooth: ReadonlySet<number>): ShellFace[] | null {
+  const facing = (k: number, q: Vec3, n: Vec3) => dot(n, faceNormalNear(src.faces[k]!, q));
+  const on = (k: number, q: Vec3) => pointDistance(src.faces[k]!, q) < SHELL_TOL;
+  const onSurface = (k: number, q: Vec3) => surfaceDistance(src.faces[k]!, q) < SHELL_TOL;
+  /** The nearest to `q` of the faces, the first of two as near. */
+  const nearestOf = (ks: readonly number[], q: Vec3): number | undefined => {
+    if (ks.length < 2) return ks[0];
+    return ks.map((k) => ({ k, d: pointDistance(src.faces[k]!, q) })).sort((x, y) => x.d - y.d || x.k - y.k)[0]!.k;
+  };
+  const out: ShellFace[] = [];
+  for (const face of result) {
+    const p = spreadPoints(face, 1)[0];
+    if (!p) return null;
+    const n = faceNormalNear(face, p);
+    // The far side of a wall stands off it by the thickness, the wall's material between them.
+    const foot = add(p, n, -t);
+    const find = (): ShellFace | null => {
+      const wall = src.walls.find((k) => on(k, p) && -side * facing(k, p, n) > 1 - SHELL_TOL);
+      if (wall !== undefined) return { kind: "wall", face: wall };
+      const left = src.open.find((k) => on(k, p) && facing(k, p, n) > 1 - SHELL_TOL);
+      if (left !== undefined) return { kind: "rim", face: left };
+      const across = src.walls.find((k) => on(k, foot) && side * facing(k, foot, n) > 1 - SHELL_TOL);
+      if (across !== undefined) return { kind: "offset", face: across };
+      // Past the edges of the face it goes with, on the surface that face is part of.
+      const end = side === 1 ? nearestOf(src.open.filter((k) => facing(k, p, n) > 1 - SHELL_TOL && onSurface(k, p)), p) : undefined;
+      if (end !== undefined) return { kind: "rim", face: end };
+      const past = nearestOf(src.walls.filter((k) => onSurface(k, foot) && Math.abs(surfaceDistance(src.faces[k]!, p) - t) < SHELL_TOL), foot);
+      if (past !== undefined) return { kind: "offset", face: past };
+      // An opening has a side of its own only where the opened face runs smoothly into a wall.
+      const opening = side === -1 ? nearestOf(src.open.filter((k) => smooth.has(k) && Math.abs(facing(k, p, n)) < SHELL_TOL), p) : undefined;
+      return opening === undefined ? null : { kind: "opening", face: opening };
+    };
+    const found = find();
+    if (!found) return null;
+    out.push(found);
+  }
+  return out;
+}
+
+/** The shell of one side of a solid's walls when it is what a shell is, each face explained; null when it is not. Checked
+ *  against what the word means, not against how OCCT made it: every face of the body that stays is there whole, the
+ *  other side of the walls is nowhere nearer to them than the thickness, and what lies deeper than the thickness is
+ *  gone. `inset`: the cavity's distance from the walls was checked before it was opened. */
+function checkedShell(src: ShellSource, made: Shape3D, t: number, side: 1 | -1, smooth: ReadonlySet<number>, inset: boolean): ShellPart | null {
+  const temps: Occ[] = [];
+  try {
+    const solids = explore(made.wrapped as unknown as Occ, "TopAbs_SOLID");
+    temps.push(...solids);
+    if (!solids.length || !validShape(made)) return null;
+    // The fixed-order integral: the adaptive one can run forever on a face an offset left without an area.
+    const { volume } = volumeBy("fixed", made);
+    if (!(volume > 0) || (side === -1 && !(volume < src.volume * (1 - 1e-9)))) return null;
+    const faces = explore(made.wrapped as unknown as Occ, "TopAbs_FACE");
+    temps.push(...faces);
+    const areas = faces.map((f) => measureArea(cast(f as never) as never));
+    if (areas.some((a) => !(a > SHELL_TOL * SHELL_TOL))) return null;
+    // Walls that touch along a line share an edge four faces meet at: such a body encloses no volume (measure).
+    if (openEdgeCount(made) > 0) return null;
+    const said = shellFaces(src, faces, t, side, smooth);
+    if (!said) return null;
+    // The walls whole: neither a hole's lost nor one cut short.
+    const left = src.faces.map(() => 0);
+    said.forEach((s, k) => { if (s.kind === "wall" || s.kind === "rim") left[s.face]! += areas[k]!; });
+    const near = (a: number, b: number) => Math.abs(a - b) <= 1e-4 * b + SHELL_TOL;
+    if (!src.walls.every((k) => near(left[k]!, src.areas[k]!))) return null;
+    // An opened face that is still whole was not opened. A flat one's area is exact, and a slit in it may be tiny.
+    const whole = (k: number) => (surfaceKind(src.faces[k]!) === "plane" ? src.areas[k]! - left[k]! < 1e-9 * src.areas[k]! + SHELL_TOL * SHELL_TOL : near(left[k]!, src.areas[k]!));
+    if (side === -1 && src.open.some(whole)) return null;
+    const others = faces.filter((_, k) => said[k]!.kind === "offset");
+    if (!others.length) return null;
+    // An opening cut straight out beside a round it runs into comes nearer to it than that, down to nothing at its end.
+    if (!(inset && smooth.size) && facesApart(others, src.walls.map((k) => src.faces[k]!), temps) < t - shellSlack(t)) return null;
+    // It comes nearer to no other wall: beside one that leans, straight out would cut into it.
+    const straight = faces.filter((_, k) => said[k]!.kind === "opening");
+    const rounds = new Set(smooth);
+    for (const k of rounds) for (const [a, b] of src.pairs) if (a === k) rounds.add(b); else if (b === k) rounds.add(a);
+    const beside = src.walls.filter((k) => !rounds.has(k)).map((k) => src.faces[k]!);
+    if (straight.length && beside.length && facesApart(straight, beside, temps) < t - shellSlack(t)) return null;
+    const own = [src.solid.wrapped as unknown as Occ];
+    const step = Math.max(SHELL_TOL * 10, 1e-3 * t);
+    const wall = (at: Vec3): boolean => pointDistance(src.wallShape, at) > t + step / 2;
+    // Where two walls turn away from each other, their far sides meet sharp, farther from the edge between them than the
+    // thickness; beside an opened face that leans, a wall's far side runs on past the wall's own edge. Only there, right
+    // beside that edge, may the walls be thicker.
+    const sharp = (at: Vec3): boolean => src.edges.some(({ edge, faces: [a, b] }) => {
+      const walls = [a, b].filter((k) => src.walls.includes(k));
+      if (!walls.length || pointDistance(edge, at) > 10 * t) return false;
+      const mid = edgeMid(edge), turn = dot(faceNormalNear(src.faces[a]!, mid), faceNormalNear(src.faces[b]!, mid));
+      const corner = walls.length === 2 ? 2 / Math.sqrt(Math.max(0, (1 + turn) / 2)) : 1.5 / Math.sqrt(Math.max(0, 1 - turn * turn));
+      return pointDistance(edge, at) <= corner * t && walls.every((k) => {
+        const d = surfaceDistance(src.faces[k]!, at);
+        return d < t + step / 2 || d === Infinity;
+      });
+    });
+    /** Whether the shell holds a point it should not: deeper than the walls are thick. */
+    const leftSolid = (q: Vec3): boolean => insideAny(own, q) === (side === -1) && wall(q) && insideAny(solids, q) && !sharp(q);
+    for (let k = 0; k < src.faces.length; k++) {
+      const opened = src.open.includes(k);
+      for (const { at, normal } of src.samples(k)) {
+        const q = add(at, normal, side * (opened ? step : t + step));
+        if (opened && side === 1 ? insideAny(solids, q) : leftSolid(q)) return null;
+      }
+    }
+    // Every face as large as its triangles, and the body as they enclose it: OCCT can cut a face along the wrong edges and
+    // call it valid, and its area and the body's volume are then another shape's.
+    const fine = shellMeshTolerance(t, src.size), meshed = faceTriangles(made, fine), told = meshed.map(measureTriangles);
+    // Triangles cut the corners of a round outline, by their tolerance along its length, and flatten a bent face.
+    const off = (k: number) => {
+      const edges = explore(faces[k]!, "TopAbs_EDGE");
+      temps.push(...edges);
+      const outline = edges.reduce((sum, e) => sum + (cast(e as never) as unknown as ReplicadEdge).length, 0);
+      return outline * fine + areas[k]! * (surfaceKind(faces[k]!) === "plane" ? 1e-6 : 0.03) + SHELL_TOL;
+    };
+    if (told.some((m, k) => Math.abs(m.area - areas[k]!) > off(k))) return null;
+    const enclosed = told.reduce((sum, m) => sum + m.volume, 0), skin = areas.reduce((sum, a) => sum + a, 0);
+    if (Math.abs(enclosed - volume) > skin * fine + 1e-4 * volume) return null;
+    // The same all over the walls: a room OCCT left solid is a sound body in itself, and may lie between those points.
+    const flat = src.walls.every((k) => surfaceKind(src.faces[k]!) === "plane"), more = flat ? t * 0.01 : 5 * fine;
+    if (solidBehindWalls(src.triangles(t), src.walls, meshed, side, t, more).some(leftSolid)) return null;
+    return { shape: made, faces: said };
+  } catch (e) {
+    latchTrap(e); // before the free
+    if (trapped) throw e;
+    return null;
+  } finally {
+    freeAfterFailure(...temps);
+  }
+}
+
+/** The pairs of faces that run smoothly into each other: along an edge they share their normals agree at its middle. */
+function smoothPairs(faces: readonly Occ[], edges: ShellSource["edges"]): (readonly [number, number])[] {
+  return edges.flatMap(({ edge, faces: [a, b] }) => {
+    const mid = edgeMid(edge);
+    return dot(faceNormalNear(faces[a]!, mid), faceNormalNear(faces[b]!, mid)) > Math.cos(1e-3) ? [[a, b] as const] : [];
+  });
+}
+
+/** The radius of a face that is a round bent toward `side`: a cylinder's, a sphere's, or the small one of a torus (a
+ *  filleted rim). Infinity for any other face. Read from how its normal turns: this OCCT build has no gp_Torus. */
+function roundRadius(face: Occ, side: 1 | -1): number {
+  const f = cast(face as never) as unknown as ReplicadFace;
+  const type = f.geomType;
+  if (type !== "CYLINDRE" && type !== "SPHERE" && type !== "TORUS") return Infinity;
+  // Two points of the round's own circle, at most half a turn apart.
+  const [p, q] = [0.25, 0.75].map((x) => tuple(type === "CYLINDRE" ? f.pointOnSurface(x, 0.5) : f.pointOnSurface(0.5, x))) as [Vec3, Vec3];
+  const across = sub(q, p), turn = (-side * dot(sub(faceNormalNear(face, q), faceNormalNear(face, p)), across)) / dot(across, across);
+  return turn > 0 ? 1 / turn : Infinity;
+}
+
+/** Whether a face's surface is pieced together without a common derivative across its joints, which OCCT refuses to
+ *  offset. A spline through more than two fitted points sweeps one. */
+function isKinked(face: Occ): boolean {
+  const o = occ();
+  const asFace = o.TopoDS.Face(face), adaptor = new o.BRepAdaptor_Surface(asFace, true);
+  try {
+    const sharp = o.GeomAbs_Shape.GeomAbs_C0;
+    return adaptor.UContinuity() === sharp || adaptor.VContinuity() === sharp;
+  } finally {
+    freeAll([adaptor, asFace]);
+  }
+}
+
+/** Whether a face is a cone that runs to its point (a drilled hole's bottom). */
+function hasTip(face: Occ): boolean {
+  if ((cast(face as never) as unknown as ReplicadFace).geomType !== "CONE") return false;
+  const edges = explore(face, "TopAbs_EDGE");
+  try {
+    return edges.some(isDegenerated);
+  } finally {
+    freeAll(edges);
+  }
+}
+
+/** Whether a face is the pointed bottom of a hole (hasTip), the body all round it: OCCT cannot offset it to either side,
+ *  and takes minutes to find out. A body's own point, as a solid cone's, it can. */
+function isDrilledTip(src: ShellSource, k: number): boolean {
+  if (!hasTip(src.faces[k]!)) return false;
+  // Seen from the body's side, such a face rises from its tangent plane, and a body's own point falls away from it.
+  const [p, ...others] = src.samples(k);
+  return p !== undefined && others.reduce((sum, q) => sum + dot(sub(q.at, p.at), p.normal), 0) > 0;
+}
+
+/** A cone and a flat face beside it, along its axis, whose walls of `t` into the body would pinch the cavity off: at an end
+ *  the cone's far side is nearer to its axis than the flat face's, as at the waist of a part turned by less than a full
+ *  turn. OCCT's offset does not come back from many of these (14 minutes and more), and nothing can stop it. */
+function pinchedCone(src: ShellSource, t: number): readonly [cone: number, flat: number] | null {
+  for (const k of src.walls) {
+    const face = cast(src.faces[k]! as never) as unknown as ReplicadFace;
+    if (face.geomType !== "CONE") continue;
+    // Its axis, from the normals round it at one height, which meet on it: this OCCT build has no gp_Cone.
+    const at = [0.1, 0.5, 0.9].map((u) => tuple(face.pointOnSurface(u, 0.5))) as [Vec3, Vec3, Vec3], [n0, n1, n2] = at.map((p) => faceNormalNear(src.faces[k]!, p)) as [Vec3, Vec3, Vec3];
+    const turn = sub(n1, n0), axis = { origin: add(at[0], n0, -dot(sub(at[1], at[0]), turn) / dot(turn, turn)), direction: unit(cross(turn, sub(n2, n0))) };
+    const beside = src.edges.flatMap(({ edge, faces: [a, b] }) => (a === b || (a !== k && b !== k) ? [] : [{ m: a === k ? b : a, p: edgeMid(edge) }]));
+    const along = ({ m, p }: (typeof beside)[number]) => surfaceKind(src.faces[m]!) === "plane" && Math.abs(dot(faceNormalNear(src.faces[m]!, p), axis.direction)) < 1e-6;
+    // How far from the axis the far side ends, where it meets its neighbour's.
+    const ends = beside.filter((x) => !along(x)).map(({ m, p }) => {
+      const own = faceNormalNear(src.faces[k]!, p), next = faceNormalNear(src.faces[m]!, p), s = -t / (1 + dot(own, next));
+      const v = sub(add(add(p, own, s), next, s), axis.origin);
+      return Math.hypot(...add(v, axis.direction, -dot(v, axis.direction)));
+    });
+    const least = Math.min(...ends);
+    const flat = beside.filter(along).find(({ m, p }) => t + dot(sub(axis.origin, p), faceNormalNear(src.faces[m]!, p)) > least);
+    if (flat) return [k, flat.m];
+  }
+  return null;
+}
+
+/** Walls of `t` on one side of a solid, by the first way that makes them right; a KernelFailure that says why none does. */
+function solidWalls(src: ShellSource, t: number, side: 1 | -1, roleOf: (face: number) => string, whole: number, temps: Occ[], summary: string): ShellPart {
+  const operation = "shell";
+  const isOpen = (k: number) => src.open.includes(k);
+  const tangent = src.pairs.filter(([a, b]) => isOpen(a) !== isOpen(b)).map(([a, b]) => (isOpen(a) ? { open: a, wall: b } : { open: b, wall: a }));
+  const smooth = new Set(tangent.map((x) => x.open));
+  const size = `${Number(t.toPrecision(6))} mm`, half = whole !== t ? ` (half of the ${Number(whole.toPrecision(6))} mm, on each side of the faces)` : "";
+  const text = (k: number) => roleOf(src.index[k]!);
+  // Known before anything is built: on each, OCCT can take minutes, or trap.
+  const pointed = src.walls.find((k) => isDrilledTip(src, k));
+  if (pointed !== undefined) throw new KernelFailure(operation, `the kernel cannot build the wall round the point of the cone ${text(pointed)}; shell the body before it (a drilled hole's flat bottom, tip_angle 180, can stay)`, summary);
+  if (side === -1 && !roomBehind(src, src.walls, t)) throw new KernelFailure(operation, `walls of ${size}${half} leave nothing to hollow out: they fill the body, which is nowhere thick enough for two of them and a cavity between; make them thinner`, summary);
+  const pinched = side === -1 ? pinchedCone(src, t) : null;
+  if (pinched) throw new KernelFailure(operation, `the kernel cannot build walls of ${size}${half} on the cone ${text(pinched[0])} beside the flat face ${text(pinched[1])}: where the cone is narrow they close the hollow off; make them thinner, or shell the body as a full turn and cut it after`, summary);
+  const gap = (k: number) => Math.abs(roundRadius(src.faces[k]!, side) - t), least = Math.min(...src.walls.map(gap));
+  let crowd: number[] | null = null;
+  const holes = () => (crowd ??= side === -1 ? crowdedHoles(src, t) : []), crowded = () => holes().length >= SHELL_CROWD;
+  const built = (pasts: readonly number[]): ShellPart | null => {
+    for (const way of shellWays(src, t, side, smooth.size > 0, pasts, crowded)) {
+      const made = attempt(way.build);
+      if (!made) continue;
+      const part = checkedShell(src, made, t, side, smooth, way.inset);
+      if (part) {
+        temps.push(made as unknown as Occ);
+        return part;
+      }
+      freeAfterFailure(made);
+    }
+    return null;
+  };
+  const free = src.walls.some((k) => surfaceKind(src.faces[k]!) === "free");
+  const pasts = free || least > SHELL_NEAR_ROUND ? [0] : least > SHELL_TOL ? [0, ...SHELL_DETOURS] : SHELL_DETOURS;
+  const straight = built(pasts);
+  if (straight) return straight;
+  const touching = least > SHELL_NEAR_ROUND ? wallsTouch(src, t, side) : null;
+  const detour = touching?.whole && side === -1 && !free ? built(SHELL_DETOURS) : null;
+  if (detour) return detour;
+  // The cause, from the body: OCCT answers none.
+  const round = src.walls.find((k) => gap(k) <= SHELL_NEAR_ROUND);
+  if (round !== undefined) throw new KernelFailure(operation, `walls of ${size}${half} are as thick as the radius of ${text(round)}, whose far side shrinks to a line the kernel cannot build; make them a little thinner or thicker, or change the round`, summary);
+  const kinked = src.walls.find((k) => isKinked(src.faces[k]!));
+  if (kinked !== undefined) throw new KernelFailure(operation, `the kernel cannot build the wall on ${text(kinked)}, a face whose curvature jumps along it, as a spline's through fitted points does; draw it with control points (sketch.spline.control_point), arcs or lines`, summary);
+  const tip = src.walls.find((k) => hasTip(src.faces[k]!));
+  if (tip !== undefined) throw new KernelFailure(operation, `the kernel cannot build the wall round the point of the cone ${text(tip)}; shell the body before it`, summary);
+  if (tangent[0]) throw new KernelFailure(operation, `the opened face ${text(tangent[0].open)} runs smoothly into ${text(tangent[0].wall)}, and walls of ${size}${half} cannot be cut off there; open the faces it runs into as well (tangent_chain), ${side === 1 ? "grow the walls inward (direction inside), " : ""}or shell the body before that round`, summary);
+  if (src.open.some((k) => surfaceKind(src.faces[k]!) !== "plane")) throw new KernelFailure(operation, `the kernel cannot open ${src.open.filter((k) => surfaceKind(src.faces[k]!) !== "plane").map(text).join(", ")} between walls of ${size}${half}: a curved face opens only where the walls beside it meet it at an edge and go on past it; open a flat face instead, or cut the opening after the shell`, summary);
+  if (side === -1) for (const k of src.open) {
+    if (src.samples(k).every(({ at, normal }) => pointDistance(src.wallShape, add(at, normal, -SHELL_TOL * 10)) < t))
+      throw new KernelFailure(operation, `the opened face ${text(k)} is too narrow to open between walls of ${size}${half}: they close over it; make them thinner or open a wider face`, summary);
+  }
+  if (touching) throw new KernelFailure(operation, `walls of ${size}${half} on ${text(touching.walls[0])} and ${text(touching.walls[1])} would only just touch, along a line or a face the kernel cannot build; make them a little thinner or thicker`, summary);
+  if (crowded()) throw new KernelFailure(operation, `walls of ${size}${half} round ${holes().length} blind holes run into each other or into other walls, where the kernel cannot build a cavity (${holes().map(text).join(", ")}); make them thinner, or shell the body before those holes`, summary);
+  const shells = shellsOf(src.solid);
+  temps.push(...shells);
+  if (shells.length > 1) throw new KernelFailure(operation, `the kernel cannot build walls of ${size}${half} on a body with a closed cavity inside; open the cavity first (a shell that made it: name a face to open), or shell the body before the cavity is made`, summary);
+  throw new KernelFailure(operation, `the kernel cannot build walls of ${size}${half} on this body: somewhere they run into each other, or are thicker than a round or a narrow part has room for; make them thinner, or shell the body before its rounds and holes`, summary);
+}
+
+/** The order the pieces of one face are numbered in, the same at every thickness. The rims an opened face leaves (`opened`,
+ *  by role), one round its outline and one round each hole in it, may have one centre, which leaves nothing to order
+ *  them by but the last digits: they go by the first of the face's own edges on each, in the face's order of them, which
+ *  neither the thickness nor a turn of the body changes. Other pieces go by their centres, equal up to rounding taken as equal, then the larger first. */
+function shellPieceOrder<T extends { index: number; role: string; center: Vec3 }>(raw: readonly T[], faces: readonly Occ[], opened: ReadonlyMap<string, Occ>, temps: Occ[]): (a: T, b: T) => number {
+  // Cut off between round numbers, where no drawn part has its centre.
+  const cell = (x: number) => Math.floor(x / 1e-5 + 0.3183);
+  const byPlace = (p: Vec3, q: Vec3) => cell(p[0]) - cell(q[0]) || cell(p[1]) - cell(q[1]) || cell(p[2]) - cell(q[2]);
+  const shared = new Set(raw.map((f) => f.role).filter((role, k, all) => all.indexOf(role) !== k));
+  const keys = new Map<T, { edge: number; size: number }>();
+  const edgesOf = new Map([...shared].map((role) => {
+    const face = opened.get(role), edges = face ? explore(face, "TopAbs_EDGE") : [];
+    temps.push(...edges);
+    return [role, edges.map(edgeMid)] as const;
+  }));
+  for (const f of raw) {
+    if (!shared.has(f.role)) continue;
+    const edge = edgesOf.get(f.role)!.findIndex((p) => pointDistance(faces[f.index]!, p) < SHELL_TOL);
+    keys.set(f, { edge: edge < 0 ? Infinity : edge, size: bodySize(cast(faces[f.index]! as never) as unknown as Shape3D) });
+  }
+  return (a, b) => {
+    const x = keys.get(a)!, y = keys.get(b)!;
+    return (x.edge === y.edge ? 0 : x.edge - y.edge) || byPlace(a.center, b.center) || cell(y.size) - cell(x.size);
+  };
+}
+
+/** shell (upstream kernel::shell, offset_faces and eval.rs's Shell arm at b01cd951): the body hollowed out, `open` (face
+ *  indices) opened. A body in several pieces is hollowed in those the opened faces are on, in all when none is opened. */
+function shelledShape(shape: Shape3D, open: readonly number[], options: ShellOptions, names: ShellNames): { body: Body; topology: Topology; pieces: number } {
+  const o = occ();
+  const operation = "shell";
+  const { thickness, direction, tangentChain } = options;
+  const summary = `walls of ${thickness} mm ${direction}, ${open.length === 1 ? "1 opened face" : `${open.length} opened faces`}`;
+  if (!(Number.isFinite(thickness) && thickness >= MIN_SHELL_MM)) throw new KernelFailure(operation, `the thickness must be finite and at least ${MIN_SHELL_MM} mm`, summary);
+  refuseOpen(operation, shape, summary);
+  if (hasScrewWall(shape)) throw new KernelFailure(operation, "the body has a modeled thread or coil, whose faces the kernel cannot offset; shell it before the thread is cut", summary);
+  const temps: Occ[] = [];
+  let made: Shape3D | null = null;
+  try {
+    const inputFaces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+    temps.push(...inputFaces);
+    const roles = new Map(names.topology.faces.map((f) => [f.index, f.role]));
+    const roleOf = (k: number) => roles.get(k) ?? `face:${k}`;
+    const picked = open.length ? pickedFaces(inputFaces.length, open, operation, summary) : [];
+    if (picked.length === inputFaces.length) throw new KernelFailure(operation, "opening every face leaves no walls: open fewer faces, or none for a closed hollow body", summary);
+    const opened = tangentChain && picked.length ? smoothChain(shape, inputFaces, picked) : picked;
+    if (opened.length === inputFaces.length) throw new KernelFailure(operation, "tangent_chain opens every face of this body, leaving no walls: turn it off to open only the picked faces", summary);
+    const solids = explore(shape.wrapped as unknown as Occ, "TopAbs_SOLID");
+    temps.push(...solids);
+    const parts: { shape: Shape3D; roles: string[] }[] = [];
+    solids.forEach((solid) => {
+      const faces = explore(solid, "TopAbs_FACE");
+      temps.push(...faces);
+      const index = faces.map((f) => inputFaces.findIndex((x) => x.IsSame(f)));
+      const own = [...faces.keys()];
+      const openHere = own.filter((k) => opened.includes(index[k]!)), walls = own.filter((k) => !openHere.includes(k));
+      const asShape = cast(solid as never) as unknown as Shape3D;
+      if (picked.length && !openHere.length) return void parts.push({ shape: asShape, roles: index.map(roleOf) });
+      if (!walls.length) throw new KernelFailure(operation, "opening every face of a piece of the body leaves it no walls: open fewer faces", summary);
+      const seen = new Map<number, { at: Vec3; normal: Vec3 }[]>(), meshed = new Map<number, FaceTriangles[]>();
+      const edges = edgeOwners(faces, temps).flatMap(({ edge, faces: [a, b, ...more] }) => (b === undefined || more.length ? [] : [{ edge, faces: [a!, b] as const }]));
+      const size = bodySize(asShape);
+      const src: ShellSource = {
+        edges, pairs: smoothPairs(faces, edges),
+        triangles: (t) => {
+          let m = meshed.get(t);
+          if (!m) meshed.set(t, (m = faceTriangles(asShape, shellMeshTolerance(t, size))));
+          return m;
+        },
+        solid: asShape, faces, index, open: openHere, walls,
+        wallShape: compoundOf(walls.map((k) => faces[k]!), temps),
+        volume: volumeProperties(asShape).volume,
+        size,
+        areas: faces.map((f) => measureArea(cast(f as never) as never)),
+        samples: (k) => {
+          let s = seen.get(k);
+          if (!s) seen.set(k, (s = spreadPoints(faces[k]!, SHELL_SAMPLES).map((at) => ({ at, normal: faceNormalNear(faces[k]!, at) }))));
+          return s;
+        },
+      };
+      /** The walls of `t` to one side, each face named. */
+      const side = (t: number, s: 1 | -1) => {
+        const part = solidWalls(src, t, s, roleOf, thickness, temps, summary);
+        return {
+          shape: part.shape,
+          roles: part.faces.map(({ kind, face }) => {
+            const role = roleOf(index[face]!);
+            return kind === "rim" ? role : kind === "opening" ? names.opening(role) : (kind === "offset") === (s === 1) ? role : names.inner(role);
+          }),
+        };
+      };
+      if (direction !== "both") return void parts.push(side(thickness, direction === "outside" ? 1 : -1));
+      // Half to each side: the two walls meet all over the body's own faces, which end up inside the joined one.
+      const grown = side(thickness / 2, 1), cavity = side(thickness / 2, -1);
+      const joined = runBoolean("fuse", [grown], [cavity]);
+      temps.push(joined.shape as unknown as Occ);
+      const [whole, sum] = [volumeProperties(joined.shape).volume, volumeProperties(grown.shape).volume + volumeProperties(cavity.shape).volume];
+      if (!validShape(joined.shape) || openEdgeCount(joined.shape) > 0 || Math.abs(whole - sum) > 1e-6 * sum || joined.roles.includes(null)) throw new KernelFailure(operation, `the kernel cannot join the ${thickness / 2} mm walls inside and outside the body's faces; use direction inside or outside`, summary);
+      parts.push({ shape: joined.shape, roles: joined.roles as string[] });
+    });
+    // The pieces of a body are shelled each on its own: walls grown outward must not run into another piece.
+    if (direction !== "inside" && parts.some((a, i) => parts.slice(i + 1).some((b) => solidsMeet(a.shape, b.shape, temps))))
+      throw new KernelFailure(operation, `the body is in ${parts.length} pieces, and walls of ${thickness} mm grown ${direction === "both" ? "to both sides" : "outward"} on one run into another; use direction inside, make them thinner, or shell the pieces as bodies of their own`, summary);
+    made = cast(compoundOf(parts.map((p) => p.shape.wrapped as unknown as Occ), temps) as never) as unknown as Shape3D;
+    const resultFaces = explore(made.wrapped as unknown as Occ, "TopAbs_FACE");
+    temps.push(...resultFaces);
+    const said = parts.flatMap((p) => p.roles);
+    if (said.length !== resultFaces.length) throw new KernelFailure(operation, "the walls do not carry the faces they were built with", summary);
+    const raw = resultFaces.map((f, index) => {
+      const r = cast(f as never) as unknown as ReplicadFace;
+      return { index, role: said[index]!, center: tuple(r.center), normal: tuple(r.normalAt()) };
+    });
+    numberDuplicateRoles(raw, shellPieceOrder(raw, resultFaces, new Map(opened.map((k) => [roleOf(k), inputFaces[k]!])), temps));
+    const out = { body: { __brand: "Body", shape: made } as ReplicadBody as Body, topology: namedTopology(made, raw), pieces: solidCount(made.wrapped) };
+    made = null;
+    return out;
+  } catch (e) {
+    latchTrap(e); // before the free: never on a trapped instance
+    if (made) freeAfterFailure(made);
+    if (e instanceof KernelFailure) throw e;
+    throw explain(operation, e, summary);
+  } finally {
+    if (!trapped) for (const t of temps.reverse()) t.delete();
+  }
+}
+
 // ---- Surface fillet and chamfer: a round or bevel where two bodies meet ----
 
 /** The faces of `shape` beside each of its distinct edges: for each edge, the indices (in `faces`) of the faces that
@@ -6729,13 +8891,32 @@ function edgeOwners(faces: readonly Occ[], temps: Occ[]): { edge: Occ; faces: nu
 /** The unit normal of a face at the point on it nearest `at`, turned the way the face faces. A cone's comes from OCCT with
  *  the length of its radius, so normals compared with each other must be made unit first. */
 function faceNormalNear(face: Occ, at: Vec3): Vec3 {
-  const f = cast(face as never) as unknown as ReplicadFace;
-  const n = f.normalAt([...at] as never);
-  try {
-    return unit(tuple(n));
-  } finally {
-    free(n);
-  }
+  return surfaceAt(face, ...surfaceParameters(face, at)).normal;
+}
+
+/** The point of a face's surface at these of its own parameters, and the unit normal there, turned the way the face faces. */
+function surfaceAt(face: Occ, u: number, v: number): { readonly at: Vec3; readonly normal: Vec3 } {
+  return withTemps((temps) => {
+    const o = occ();
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const p = keep(new o.gp_Pnt()), n = keep(new o.gp_Vec());
+    keep(new o.BRepGProp_Face(keep(o.TopoDS.Face(face)), false)).Normal(u, v, p, n);
+    const [at, normal] = [p, n].map((x): Vec3 => [Number(x.X()), Number(x.Y()), Number(x.Z())]) as [Vec3, Vec3];
+    return { at, normal: unit(normal) };
+  });
+}
+
+/** The parameters of the point of a face's surface nearest `p`: replicad's uvCoordinates, which frees what it searches
+ *  with only when the garbage collector next runs. For a free-form surface that is some 17 MB a call, and a check that asks
+ *  for a few hundred points would fill the kernel's 4 GB before it returns. */
+function surfaceParameters(face: Occ, p: Vec3): [number, number] {
+  return withTemps((temps) => {
+    const o = occ();
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const surface = keep(o.BRep_Tool.Surface(keep(o.TopoDS.Face(face))));
+    const { U, V } = keep(new o.GeomAPI_ProjectPointOnSurf(keep(new o.gp_Pnt(...p)), surface, o.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad)).LowerDistanceParameters(0, 0) as unknown as { U: number; V: number };
+    return [U, V];
+  });
 }
 
 /** Seam edges joined end to end, as groups of their indices (upstream: a seam is a chain of edges between the two). */
@@ -6970,7 +9151,7 @@ function surfaceCornerShapes(a: CornerSide, b: CornerSide, corner: CornerShape, 
  *  number or boolean it returns is read with Number() or as a truth value, an enum value (an object, one per value) is
  *  compared with ===. */
 type OccMember =
-  | "Add" | "AddWire" | "Axis" | "Build" | "Current" | "Cylinder" | "Direction" | "Edge" | "Face" | "First" | "Generated"
+  | "Add" | "AddWire" | "Axis" | "Build" | "Current" | "Cylinder" | "Direction" | "Edge" | "Face" | "First" | "Generated" | "Tolerance"
   | "GetType" | "HashCode" | "Init" | "IsDone" | "IsSame" | "Location" | "Modified" | "More" | "Next" | "Perform"
   | "PerformByJoin" | "FixOrientation" | "Radius" | "RemoveFirst" | "Reversed" | "SewedShape" | "Shape" | "ShapeType" | "Shell" | "Size"
   | "Normal" | "Solid" | "UVBounds" | "Wire" | "X" | "Y" | "Z" | "delete" | "Append" | "SetArguments"
@@ -6989,18 +9170,20 @@ type OccMember =
   | "Triangle" | "Transformation" | "Transformed" | "Orientation" | "TopAbs_REVERSED" | "Surface" | "isNull" | "IsIdentity" | "gp_Trsf" | "SetValues"
   | "NewShape" | "AddComponent" | "UpdateAssemblies" | "TopoDS_Shell" | "MakeShell" | "BRepOffsetAPI_MakeFilling" | "GeomAbs_Shape" | "GeomAbs_C0"
   | "GeomAbs_G1" | "GeomAbs_G2" | "G0Error" | "BRepBuilderAPI_MakeFace" | "Vertex" | "Pnt" | "BRepBuilderAPI_Transform" | "ModifiedShape"
-  | "GeomAPI_ProjectPointOnSurf" | "NbPoints" | "NearestPoint" | "LowerDistanceParameters" | "Get" | "IsUPeriodic" | "IsVPeriodic"
+  | "GeomAPI_ProjectPointOnSurf" | "Extrema_ExtAlgo" | "Extrema_ExtAlgo_Grad" | "NbPoints" | "NearestPoint" | "LowerDistanceParameters" | "Get" | "IsUPeriodic" | "IsVPeriodic"
   | "BRepBuilderAPI_MakeEdge" | "TopAbs_VERTEX" | "BRepBuilderAPI_MakeVertex" | "BRepExtrema_DistShapeShape" | "Bounds" | "UPeriod" | "VPeriod"
   | "BRepAlgoAPI_Splitter" | "SetTools" | "OuterWire" | "TopAbs_WIRE" | "ShapeUpgrade_UnifySameDomain" | "AllowInternalEdges" | "Surface_1" | "D1"
   | "D2" | "gp_Pnt2d" | "Geom2d_Line" | "gp_Dir2d" | "gp_Lin2d" | "Geom2dAPI_PointsToBSpline" | "Curve" | "NCollection_Array1_gp_Pnt2d"
   | "NCollection_Array1_gp_Pnt" | "NCollection_Array2_gp_Pnt" | "SetValue" | "GeomAPI_PointsToBSplineSurface" | "GeomAPI_PointsToBSpline"
-  | "Interpolate" | "IsUClosed" | "IsVClosed" | "BRepLib" | "BRepBndLib" | "Bnd_Box" | "Enlarge" | "IsOut" | "BuildCurves3d" | "EvalD0" | "EvalD1" | "EvalD2" | "D1U" | "D1V" | "D2U" | "D2V" | "UIso"
+  | "Interpolate" | "IsUClosed" | "IsVClosed" | "BRepLib" | "BRepBndLib" | "Bnd_Box" | "Enlarge" | "IsOut" | "BuildCurves3d" | "NbKnots" | "BSpline" | "NbUKnots" | "UKnot" | "NbVKnots" | "VKnot" | "EvalD0" | "EvalD1" | "EvalD2" | "D1U" | "D1V" | "D2U" | "D2V" | "UIso"
   | "VIso" | "FirstParameter" | "LastParameter" | "BRepBuilderAPI_MakePolygon" | "Close" | "Edge_1" | "GeomAbs_BSplineSurface"
   | "GeomAbs_BezierSurface" | "gp_Ax1" | "SetRotation" | "BRepPrimAPI_MakeRevol" | "BRepOffsetAPI_MakePipeShell" | "SetTransitionMode"
   | "BRepBuilderAPI_TransitionMode" | "BRepBuilderAPI_RightCorner" | "BRepBuilderAPI_Transformed" | "SetMode" | "gp_Ax2" | "Law_Linear" | "SetLaw"
   | "MakeSolid" | "FirstShape" | "LastShape" | "AddVertex" | "CheckCompatibility" | "GeneratedFace" | "ShapeType" | "BRepFilletAPI_MakeFillet"
   | "BRepFilletAPI_MakeChamfer" | "ChFi3d_FilletShape" | "ChFi3d_Rational" | "IsDeleted" | "AddDA" | "Geom_BSplineSurface" | "NbUPoles" | "NbVPoles"
-  | "NbContours" | "Contour" | "NbEdges" | "UDegree" | "VDegree" | "UKnotSequence" | "VKnotSequence" | "Pole" | "SetPole" | "Lower" | "Upper" | "SameParameter" | "LowerDistance";
+  | "NbContours" | "Contour" | "NbEdges" | "UDegree" | "VDegree" | "UKnotSequence" | "VKnotSequence" | "Pole" | "SetPole" | "Lower" | "Upper" | "SameParameter" | "LowerDistance"
+  | "InnerSolution" | "Inverted" | "GeomAbs_Arc" | "BRepOffsetAPI_MakeThickSolid" | "MakeThickSolidByJoin" | "GeomAbs_Cone" | "UContinuity" | "VContinuity"
+  | "NbFreeEdges" | "ModifiedSubShape" | "OrientClosedSolid" | "BRepCheck_Analyzer" | "IsValid" | "NbSolution" | "PointOnShape1" | "ParOnEdgeS1" | "t" | "BRepAdaptor_Curve";
 type Occ = { readonly [K in OccMember]: Occ } & {
   (...args: unknown[]): Occ;
   new (...args: unknown[]): Occ;
@@ -7021,13 +9204,12 @@ function listItems(l: Occ): Occ[] {
 function explore(shape: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_WIRE" | "TopAbs_SHELL" | "TopAbs_SOLID" | "TopAbs_VERTEX"): Occ[] {
   const o = occ();
   const ex = new o.TopExp_Explorer(shape, o.TopAbs_ShapeEnum[type], o.TopAbs_ShapeEnum.TopAbs_SHAPE);
-  const out: Occ[] = [];
-  try {
+  return withTemps((temps) => {
+    temps.push(ex);
+    const out: Occ[] = [];
     for (; ex.More(); ex.Next()) out.push(ex.Current());
-  } finally {
-    ex.delete();
-  }
-  return out;
+    return out;
+  });
 }
 
 /** The edges of `shape` that bound a face on one side only (upstream open_edge_count). A periodic face's seam is used
@@ -8550,9 +10732,13 @@ function copied(shape: Shape3D): Shape3D {
   const o = occ();
   const trsf = new o.gp_Trsf();
   const mk = new o.BRepBuilderAPI_Transform(shape.wrapped, trsf, true);
+  let raw: Occ | null = null;
   try {
-    return cast(mk.Shape() as never) as unknown as Shape3D;
+    // cast makes a handle of its own.
+    raw = mk.Shape();
+    return cast(raw as never) as unknown as Shape3D;
   } finally {
+    raw?.delete();
     mk.delete();
     trsf.delete();
   }
@@ -8881,23 +11067,34 @@ function toolWord(tool: TrimTool): string {
 
 /** How far a point lies from a shape (OCCT BRepExtrema); infinite when OCCT finds no answer. */
 function pointDistance(shape: Occ, p: Vec3): number {
-  const o = occ();
-  const pnt = new o.gp_Pnt(p[0], p[1], p[2]);
-  const mk = new o.BRepBuilderAPI_MakeVertex(pnt);
-  const v = mk.Vertex();
-  const d = new o.BRepExtrema_DistShapeShape(v, shape);
-  return readAndFree([d, v, mk, pnt], () => (d.IsDone() ? Number(d.Value()) : Infinity));
+  return withTemps((temps) => {
+    const o = occ();
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const d = keep(new o.BRepExtrema_DistShapeShape(keep(keep(new o.BRepBuilderAPI_MakeVertex(keep(new o.gp_Pnt(...p)))).Vertex()), shape));
+    return d.IsDone() ? Number(d.Value()) : Infinity;
+  });
+}
+
+/** The point of `shape` nearest to `p`, or null when OCCT finds none. */
+function nearestOn(shape: Occ, p: Vec3): Vec3 | null {
+  return withTemps((temps) => {
+    const o = occ();
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const d = keep(new o.BRepExtrema_DistShapeShape(shape, keep(keep(new o.BRepBuilderAPI_MakeVertex(keep(new o.gp_Pnt(...p)))).Vertex())));
+    if (!d.IsDone()) return null;
+    const at = keep(d.PointOnShape1(1));
+    return [Number(at.X()), Number(at.Y()), Number(at.Z())];
+  });
 }
 
 /** How far apart two shapes lie (OCCT BRepExtrema); infinite when OCCT finds no answer. */
 function shapeDistance(a: Occ, b: Occ): number {
   const d = new (occ().BRepExtrema_DistShapeShape)(a, b);
-  try {
+  return withTemps((temps) => {
+    temps.push(d);
     // Of two walls round one axis it can find no nearest points, and its value throws then.
     return d.IsDone() && Number(d.NbSolution()) > 0 ? Number(d.Value()) : Infinity;
-  } finally {
-    d.delete();
-  }
+  });
 }
 
 /** The index of the face of `faces` nearest `p` within `tol`, or −1. */

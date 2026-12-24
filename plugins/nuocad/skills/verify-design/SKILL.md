@@ -18,6 +18,10 @@ All through `read`; each answer names the revision it measured.
 - `inspect.interference`: the volume two bodies share.
 - `inspect.gap`: the gap between two bodies, or chosen faces of them, optionally `along` a direction.
 - `inspect.measure`: volume, area and bounding box of a body.
+- `inspect.compare`: how body `b` differs from body `a` where the two stand: volume, area, the largest distance between
+  their surfaces, and each place where only one has material. Use it to check a changed part against its original, or a
+  part against a STEP file (`file.insert_step`). It aligns nothing: line the bodies up with `solid.move` first. A volume
+  with `measured_by: "sampled"` is approximate.
 - A `screenshot` with `labels: "bodies"` shows which bodies are where and which are hidden from that side.
 
 ## Record what must stay true

@@ -385,6 +385,17 @@ export type Dialog =
       readonly editing?: string;
       readonly all?: string;
     }
+  | {
+      /** Shell (dialogs.rs Kind::Shell, src/ui/dialogs/ShellDialog.tsx): Faces/Body is the faces to open, or without any the
+       *  body to hollow closed, Thickness as typed, Direction and Tangent Chain. */
+      readonly kind: "shell";
+      readonly faces: readonly EdgePick[];
+      readonly body: string | null;
+      readonly thickness: string;
+      readonly direction: "inside" | "outside" | "both";
+      readonly tangentChain: boolean;
+      readonly editing?: string;
+    }
   | { readonly kind: "measure"; readonly items: readonly Sel[] }
   /** Offset Plane and Plane at Angle (dialogs/planes.ts). */
   | OffsetPlaneState
@@ -393,6 +404,8 @@ export type Dialog =
    *  none), the clearance as typed, the listed pair chosen (by its "a · b" label), why it is meant as typed, and NuoCAD's
    *  Make requirement fields: the minimum gap as typed and the requirement's prose. */
   | InterferenceState
+  /** Compare Bodies (src/ui/compareBodies.ts): the two bodies picked, the tolerance typed and the place shown alone. */
+  | CompareBodiesState
   /** Appearance (ui-egui dialogs_appearance.rs, src/ui/appearanceDialog.ts): a library look or a colour and opacity, on
    *  the bodies or faces picked. */
   | AppearanceState
@@ -439,12 +452,24 @@ export interface InterferenceState {
   readonly prose: string;
 }
 
+export interface CompareBodiesState {
+  readonly kind: "compareBodies";
+  readonly a: string | null;
+  readonly b: string | null;
+  /** The input a body clicked goes to. */
+  readonly active: "a" | "b";
+  readonly tolerance: string;
+  /** The place of the result shown alone in the view, by its number; null: all of them. */
+  readonly region: number | null;
+}
+
 /** What the viewport draws over the design for a check (src/ui/interference.ts): the volumes two bodies share in red,
- *  and the closest points of a gap joined by a line (green when it holds, red when not). Drawn only while the design is
+ *  and the closest points of a gap joined by a line (green when it holds, red when not). A comparison
+ *  (src/ui/compareBodies.ts) draws material only its second body has in green (`tone`). Drawn only while the design is
  *  at `revision`, so it never shows over a design it was not worked out for. */
 export interface Overlay {
   readonly revision: number;
-  readonly meshes: readonly { readonly positions: readonly number[]; readonly indices: readonly number[] }[];
+  readonly meshes: readonly { readonly positions: readonly number[]; readonly indices: readonly number[]; readonly tone?: "error" | "success" }[];
   readonly gaps: readonly { readonly from: readonly [number, number, number]; readonly to: readonly [number, number, number]; readonly ok: boolean }[];
 }
 
@@ -507,8 +532,14 @@ export interface Replay {
 /** Why a change to the construction is refused while a replay runs. */
 export const REPLAYING = "a replay is running (Esc or End Replay ends it)";
 
+/** Settles once OCCT loaded or failed to (`startError` then says why): at once when the app waits for none. */
+let kernelEnd: Promise<void> = Promise.resolve();
+export const kernelSettled = (): Promise<void> => kernelEnd;
+
 export interface AppState {
+  /** The runtime answers: sketches always, solids once `kernelLoading` is false (they wait until then). */
   readonly ready: boolean;
+  readonly kernelLoading: boolean;
   readonly startError: string | null;
   readonly snapshot: Snapshot | null;
   readonly meshes: ReadonlyMap<string, DisplayTessellation>;
@@ -829,6 +860,7 @@ export const useStore = create<AppState>()((set, get) => {
 
   return {
     ready: false,
+    kernelLoading: false,
     startError: null,
     snapshot: null,
     meshes: new Map(),
@@ -888,14 +920,23 @@ export const useStore = create<AppState>()((set, get) => {
       }
       clients.set(transport, c);
       client = c;
-      set({ ready: false, startError: null });
+      set({ ready: false, kernelLoading: false, startError: null });
       try {
         await c.ready;
         const r = await c.request({ kind: "snapshot" });
         if (client !== c) return; // a later connect (the app mounted again) owns the state now
         if (r.kind === "failed") throw new Error(r.error.what);
         if (r.kind === "snapshot") adopt(r.snapshot);
-        set({ ready: true });
+        // OCCT came or failed already, perhaps while the snapshot was answered: a failure is shown as one of the start is.
+        if (!c.kernelLoading) await c.kernel;
+        if (client !== c) return;
+        // OCCT may still load: the app sketches already, and what needs a solid waits in the runtime (runtime/answer.ts).
+        set({ ready: true, kernelLoading: c.kernelLoading });
+        if (c.kernelLoading)
+          kernelEnd = c.kernel.then(
+            () => void (client === c && set({ kernelLoading: false })),
+            (e: unknown) => void (client === c && set({ ready: false, kernelLoading: false, startError: e instanceof Error ? e.message : String(e) })),
+          );
       } catch (e) {
         if (client === c) set({ startError: e instanceof Error ? e.message : String(e) });
       }

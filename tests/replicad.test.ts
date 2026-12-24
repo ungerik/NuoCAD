@@ -245,12 +245,100 @@ describe("a WebAssembly trap", () => {
     }
     refusesEverything(k);
   });
+  // The round itself went well: what the clean-up after it, or after one of its checks, runs into still ends the build there.
+  it.each(["BRepFilletAPI_MakeFillet", "Bnd_Box"])("in freeing a fillet's %s", async (name) => {
+    const k = await fresh();
+    const { body, topology } = k.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" });
+    const edge = topology.edges.find((e) => e.role === "side:l1|side:l2")!.midpoint;
+    const prototype = (getOC() as unknown as Record<string, { prototype: { delete(): void } }>)[name]!.prototype;
+    const spy = vi.spyOn(prototype, "delete").mockImplementationOnce(() => { throw trap(); });
+    try {
+      expect(failure(() => k.fillet(body, [edge], 3)).detail).toContain("signature");
+      // Nothing of that kind is touched after the trap.
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+    refusesEverything(k);
+  });
+  /** A plate with a square hole through it, and two edges of its top; a 12 mm round of the first runs over the hole. */
+  const holed = (k: Awaited<ReturnType<typeof fresh>>) => {
+    const up = (w: number, h: number, at: Frame) => k.extrude(rect(w, h), at, { type: "distance", distance: 20, direction: "positive" });
+    const plate = up(40, 30, XY), pin = up(4, 4, { ...XY, origin: [18, 6, 0] });
+    const roled = ({ body, topology }: typeof plate) => ({ body, faceRoles: topology.faces.map((f) => f.role) });
+    const edges = ["side:l1", "side:l3"].map((side) => plate.topology.edges.find((e) => e.role.split("|").includes("top") && e.role.split("|").includes(side))!.midpoint);
+    return { body: k.boolean("cut", roled(plate), [roled(pin)]).body!, edges };
+  };
+  const occt = () => getOC() as unknown as Record<string, { prototype: Record<"delete" | "Build" | "HasErrors" | "Shape", () => unknown> }>;
+  // The round drops the hole, and the way around that fails to build. Which of the two edges is at fault would then be looked
+  // for by rounding each alone, but not on a kernel that trapped while the failed attempt was cleaned up.
+  it("in the clean-up after a fillet that failed", async () => {
+    const k = await fresh();
+    const { body, edges } = holed(k);
+    const o = occt();
+    let failed = false, trapped = false;
+    const rounds = vi.spyOn(o.BRepFilletAPI_MakeFillet!.prototype, "Shape");
+    const errors = vi.spyOn(o.BRepAlgoAPI_Fuse!.prototype, "HasErrors").mockImplementation(() => (failed = true));
+    const release = o.TopoDS_Shape!.prototype.delete;
+    const freed = vi.spyOn(o.TopoDS_Shape!.prototype, "delete").mockImplementation(function (this: unknown) {
+      if (!failed || trapped) return release.call(this);
+      trapped = true;
+      throw trap();
+    });
+    try {
+      failure(() => k.fillet(body, edges, 12));
+      expect(trapped).toBe(true);
+      expect(rounds).toHaveBeenCalledTimes(1);
+    } finally {
+      for (const s of [rounds, errors, freed]) s.mockRestore();
+    }
+    refusesEverything(k);
+  });
+  // What is freed on a trapped kernel can throw an error of its own, which would stand in for the trap.
+  it("in the boolean that builds a fillet around a hole", async () => {
+    const k = await fresh();
+    const { body, edges } = holed(k);
+    const o = occt();
+    let trapped = false;
+    const rounds = vi.spyOn(o.BRepFilletAPI_MakeFillet!.prototype, "Shape");
+    const build = vi.spyOn(o.BRepAlgoAPI_Fuse!.prototype, "Build").mockImplementation(() => {
+      trapped = true;
+      throw trap();
+    });
+    const release = o.TopoDS_Shape!.prototype.delete;
+    const freed = ["BRepAlgoAPI_Fuse", "NCollection_List_TopoDS_Shape"].map((name) => vi.spyOn(o[name]!.prototype, "delete").mockImplementation(function (this: unknown) {
+      if (trapped) throw new Error("freed on a trapped kernel");
+      return release.call(this);
+    }));
+    try {
+      expect(failure(() => k.fillet(body, edges, 12)).detail).toContain("signature");
+      expect(trapped).toBe(true);
+      expect(rounds).toHaveBeenCalledTimes(1);
+    } finally {
+      for (const s of [rounds, build, ...freed]) s.mockRestore();
+    }
+    refusesEverything(k);
+  });
   it("in the plain sweep a twisted one takes its names from", async () => {
     const k = await fresh(), sweep = k.sweepPath.bind(k);
     // The twisted sweep asks for the same one without a twist.
     k.sweepPath = (section, path, orientation, twist) => (twist ? sweep(section, path, orientation, twist) : (k.measure(trapping) as never));
     const pieces = [{ kind: "line", from: [0, 0, 0], to: [0, 0, 10], curveId: "a" }, { kind: "line", from: [0, 0, 10], to: [0, 0, 20], curveId: "b" }] as const;
     expect(failure(() => k.sweepPath({ frame: XY, outer: rect(4, 4)[0]!.outer, holes: [] }, { pieces }, "perpendicular", 30)).detail).toContain("signature");
+    refusesEverything(k);
+  });
+  it("while the solids of a body are freed", async () => {
+    const k = await fresh(), { body } = k.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" });
+    // Every solid it finds traps when it is deleted.
+    const { getOC } = await import("replicad"), explorer = (getOC() as unknown as { TopExp_Explorer: { prototype: { Current(): { delete(): void } } } }).TopExp_Explorer.prototype;
+    const current = explorer.Current;
+    // With the bindings' own properties: they look their overloads up there.
+    explorer.Current = Object.assign(function (this: never) { return Object.assign(current.call(this), { delete: () => { throw trap(); } }); }, current);
+    try {
+      expect(failure(() => k.lumps(body)).detail).toContain("signature");
+    } finally {
+      explorer.Current = current;
+    }
     refusesEverything(k);
   });
   it("leaves the shared kernel alone", () => {

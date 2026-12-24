@@ -203,14 +203,22 @@ means an asset.
    naming the case folder and commit; `source` fields in `expected.json` left intact.
 4. If the unit is a command: its entry in `docs/cad-catalogue.overlay.json` gets an authored `paramsSchema`
    (and `"authored": true`, which `gen-catalogue.ts` keeps) naming exactly the keys the command takes, with
-   their types, ranges and defaults; then `bun scripts/gen-catalogue.ts` re-renders `docs/generated/cad-tools.md`.
+   their types, units, ranges, defaults and which go together, each with a `description`, and a `summary` (one
+   sentence): `describe_command` shows both to agents. Then `bun scripts/gen-catalogue.ts` re-renders
+   `docs/generated/cad-tools.md` and `src/runtime/generated/command-docs.json`, and its `--check` fails while either is missing.
    A command defined in the registry (§4 rule 4) gets no authored schema: `gen-catalogue.ts` writes its entry from the
-   definition (`"registry": true`, `"authored": false`).
+   definition (`"registry": true`, `"authored": false`). One implemented by hand whose params `src/ops` checks with the
+   schema builder (`CODE_SCHEMAS` in `gen-catalogue.ts`: three `appearance.*` commands and the two that change intended
+   contacts) gets its `paramsSchema` from there and needs only the `summary`.
    `tests/params-schema.test.ts` fails a sketch command the ledger shows `ported` or `reconciled` without one,
    checks the schema's keys against the command's, and validates every call the recorded sessions and oracle
    cases make; `tests/hostile-params.test.ts` sends upstream's hostile values to every command with a schema. A
    sketch command also adds a call that lands to `SEEDS` in `tests/hostile-params.test.ts`, so the hostile
    values reach its own checks.
+   `tests/command-docs.test.ts` fails a command with a param of no type or no explanation.
+   `tests/command-docs-recorded.test.ts` sends a recorded call of every command implemented by hand again, one param
+   changed at a time, and fails where the command takes what its schema excludes; a command no recorded log holds goes
+   into `tests/command-docs-unrecorded.ts`, with calls of its own in `CASES` of `tests/command-docs.test.ts`.
 5. No file from the §2.6 list.
 
 ## 3. Layer map
@@ -257,8 +265,8 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
    `measure` tool is `inspect_measure`, its `screenshot` is `view_screenshot` when that unit lands.
 4. **Params keep upstream's names and become typed objects.** `p0`, `p1`, `distance`, `radius`,
    `edges`, `sketch`, `name`, `expected_revision`… Expression strings stay strings (`Expr = number |
-   string`). The contract is the overlay's `paramsSchema`; upstream's one-line `params` doc is
-   documentation and the source of the draft schema until a unit authors the real one. A command
+   string`). The contract is the overlay's `paramsSchema`, which `describe_command` answers with; upstream's
+   one-line `params` doc is documentation and the source of the draft schema until a unit authors the real one. A command
    defined in the registry (`src/ops/commands/`, one file per command: id, effects, params and result
    schemas, variants, and the function that answers it) has its schemas, `effects` and variants
    generated into the overlay from that definition (`"registry": true`); a new definition's params
@@ -411,10 +419,18 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   where rounds meet is `<filletStep>:blend(<cornerRole>)` after its corner (upstream names it after one of the edges
   it joins, with the others as aliases; NuoCAD has no aliases). A face the history does not explain is `face:<k>`, which
   references refuse. The round's role is qualified by the fillet's step, so a later boolean keeps it as it is. Faces,
-  edges and corners of a `solid.fillet` step are references as an extrude's are. **A chamfer** (2026-12-22;
+  edges and corners of a `solid.fillet` step are references as an extrude's are. Since 2026-12-23 OCCT's answer is checked
+  (`filletedShape` in `src/kernel/replicad.ts`), because it reports success on a body with a hole dropped or with no
+  volume: a hole or pocket the round runs over is taken out, the body rounded and the hole cut again, its names kept; what
+  would lose a boss or run a round through something else fails, naming the edge. What is left of a round on top of an
+  island in a pocket, and each piece of a pocket's face the round cuts in several, adds the faces it ends at to its name,
+  `<role>@<faceRole>+<faceRole>`; where several pieces end at the same faces it is `<role>@face:<k>`, which references
+  refuse (2026-12-24). **A chamfer** (2026-12-22;
   `GeometryKernel.chamfer`, `BRepFilletAPI_MakeChamfer`) names its bevels and corner patches the same way, and gives
-  every edge of a picked edge's tangent chain a bevel named after that edge. Upstream's `inner:<face>` (a shell's
-  inner wall) waits for shell.
+  every edge of a picked edge's tangent chain a bevel named after that edge. **A shell** (2026-12-23;
+  `GeometryKernel.shell`) names the inner side of a wall `<shellStep>:inner(<role>)` after its outer face (upstream
+  `inner:<face>`), and the rim round an opening keeps the opened face's role, `#2`, `#3` where it falls into parts. Where the
+  opened face runs smoothly into a wall, the strip that ends the wall is `<shellStep>:opening(<role>)`.
 - **A construction plane exposes one role, `plane`** (2026-12-22; `src/ops/constructplane.ts`). A sketch's `plane` and
   another plane's `base` name it by its bare step id. When it is gone, the step that names it is a `conflict` keyed
   `owner:<plane step>:plane`, answered by another construction plane, a flat face or a retract. A plane measured from a face,
@@ -581,11 +597,16 @@ DogLeg started from it converges (a sketch holding pattern copies takes the Leve
 lines is solved first with the lines' ends held (upstream's mirror-axis weight), never during a drag. A driven dimension is left out: planegcs
 counts a non-driving constraint's value as a free parameter (one more degree of freedom). Determination per
 point is measured by holding the point and comparing degrees of freedom, at the solved pose and again a short step
-along the freedoms (a dimension at a turning point reads as rigid to first order, upstream #17842); `sketch.inspect`
+along the freedoms (a dimension at a turning point reads as rigid to first order, upstream #17842), since 2026-12-22 in
+each connected group on its own, as upstream reads each component; `sketch.inspect`
 reports it. A drag (`src/sketch/drag.ts`) passes its
 targets as `SolveOptions.toward`, planegcs `temporary` constraints: FreeCAD's drag, solved as a least-squares subsystem
 under the sketch's constraints, so they add no degree of freedom and never conflict. The wrapper is created per solve and
-destroyed after (WASM memory). Measured: 8 ms module load, a small sketch solves in about 0.04 ms.
+destroyed after (WASM memory). Measured: 8 ms module load, a small sketch solves in about 0.04 ms. Since 2026-12-22 a
+sketch of 64 points or more solves only the connected groups (`src/sketch/groups.ts`) an edit reaches: the groups that
+already stand solved, and that nothing holds or drags, go to planegcs as constants (they still count towards the 2,000
+unknowns). A sketch with patterns, offsets, redundant constraints or a constraint among fixed geometry alone solves
+whole.
 
 ## 9. Feature semantics
 
@@ -615,7 +636,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Thread` | `solid.thread` (`features.rs`) | none when cosmetic; modelled: `screwSweep` + `boolean cut` | `op solid.thread {face, designation, series, class, hand, starts, extent, length, offset, from, modeled, to_bottom}` (2026-12-22); face roles `root`, `lower`, `upper` |
 | `Loft` | `solid.loft` (`features.rs`) | `loft` (`loftProfiles`: OCCT's `BRepOffsetAPI_ThruSections`, ruled between two sections, smooth through more, a sketch point as an apex) + `boolean` | `op solid.loft {sections, operation, targets, touching, name}` (surfaces plan, slice T3) |
 | `Sweep` | `solid.sweep`, `solid.pipe` via `Pipe` (`features.rs`) | `sweep`, `sweep_with`, `sweep_path` (`sweepPath`: OCCT's `BRepOffsetAPI_MakePipeShell` along a `SpacePath`) | `op solid.sweep {sketch, profiles, path_sketch, path, orientation, operation, targets, name}` (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`); `twist` since 2026-12-23 (`src/kernel/twist.ts`: B-spline walls of the motion itself, not OCCT's pipe shell; refused round corners); `scale` and `rails` refused |
-| `Shell` | `solid.shell` (`features.rs`) | `shell` (`shell`) | `op solid.shell {faces: refs, thickness}` |
+| `Shell` | `solid.shell` (`features.rs`) | `shell` (`shell`: OCCT's `BRepOffsetAPI_MakeThickSolid` with sharp corners, each result checked against the body) | `op solid.shell {faces, body, thickness, direction, tangent_chain}` (2026-12-23); faces by reference; a result in pieces stays one body with a warning |
 | `Draft` | `solid.draft` (`features.rs`) | `draft` (`draft`) | `op solid.draft {faces: refs, angle, neutral, pull}` |
 | `ConstructionPlane` | `construct.plane.*` (8 commands; `construct.rs`) | none (geometry only) | `op construct.plane.<kind>`; exposes role `plane`. `offset` and `at_angle` ported 2026-12-22 (`src/ops/constructplane.ts`): references, never a frame; a sketch's `plane` is the plane's step id |
 | `ConstructionAxis` | `construct.axis.*` (5; `construct.rs`) | none | `op construct.axis.<kind>`; role `axis` |
@@ -719,7 +740,8 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
   command's own live parameter check (`loadedParamsError` in `src/ops/cadops.ts`), and refuses a file that fails it
   (owner decision, 2026-11-18). A port that tightens that check (a key, a range, `MODEL_RANGE_MM`, a `MAX_*` bound)
   ships a log migration with it, so designs saved under the looser rule still open; the recorded sessions under
-  `tests/sessions/` fail first when one is missing.
+  `tests/sessions/` fail first when one is missing. The stricter checks of 2026-12-23 needed none: they are held
+  against calls and amends only, outside `loadedParamsError` (`docs/cad-api.md` §1, "Commands implemented by hand").
 - **A test before a port.** No unit's ledger row moves to `ported` without a vitest case that
   pins its behaviour against an oracle value or an upstream test's expectation (§14).
 - **Amend and replay when a port changes what a step records.** A port that changes a step's params or
@@ -755,8 +777,8 @@ default layout only.
   list of everything under the cursor, the active sketch first; hovering a row highlights it;
   clicking again on the same spot cycles (`select_other.rs:1-8`). In NuoCAD a pick resolves to a
   reference `(stepId, index, role)` through the roles the producing step exposes; the UI never
-  stores a point. Picking performance is upstream's concern (`pick_index.rs`, GPU pick buffer);
-  NuoCAD's is the browser's.
+  stores a point. Upstream picks fast through `pick_index.rs` and a GPU pick buffer; NuoCAD tests only the triangles
+  and edges near the pointer (`src/ui/viewport/pickMesh.ts`, 2026-12-22).
 - **The dialog pattern.** A command's dialog docks on the right, collects values and selection
   inputs (geometry picked in the viewport, never typed), and runs its command on OK; it never
   changes the design itself; things selected before the command starts become its input
@@ -1106,8 +1128,9 @@ The list, with receipts, is `docs/solidcraft-investigation.md` §16; filing them
 2. **A retry that may apply a mutation twice** (`Remote::call`): NuoCAD's `operationId` makes every
    retry idempotent; the recipe in §12 replaces upstream's "inspect the design before sending it
    again".
-3. **Unvalidated command params**: the overlay's `paramsSchema` is the contract; `execute` validates
-   against it; `BadParams` names the JSON pointer.
+3. **Unvalidated command params**: the overlay's `paramsSchema` is the contract; `execute` refuses what it
+   excludes (a registry command by the schema itself, one implemented by hand by its own checks, which the tests of
+   §2.7 step 4 hold to it); `BadParams` names the JSON pointer.
 4. **Stale skill text** (edge picks "no distance limit" while the code refuses far picks): skills
    are tested against the catalogue and the implementation; picks do not exist (references do).
 5. **Two batch caps** (1,000 JSON-RPC messages vs 10,000 steps): one cap, declared in the overlay.

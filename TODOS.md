@@ -275,6 +275,28 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - Upstream's `sketch.toggle_driven` `name` (name a dimension as it is switched), S.
   - A dimension whose expression comes to a negative value keeps the side its step recorded: a value edit typed negative
     flips, an expression changing sign later does not (replay.ts `dimensionValued`), S-M.
+  - A new dimension with a negative value on a line's middle moves the middle alone before the solve, as upstream does, so
+    the solver may pull it back to its line: a straight distance or one to a line often leaves it on the old side, bent out
+    of its length and direction (now and then a rectangle's corner too); `horizontal` and `vertical` turn it over. An amend
+    tries taking the line along when that happens (`placeFreeSide` in `src/sketch/negativeDimension.ts`) and is refused
+    where the shape still holds the point. As the first try of a new dimension that (tried 2026-12-24) refuses valid
+    values on a polygon's or slot's side and turns lines with a shared end the wrong way, M.
+  - A new straight distance or one to a line, a formula or a parameter that makes one much smaller than it was drawn can
+    take the point past zero to the other side, as upstream's can. A point at (60, 45) dimensioned `distance` 3 from the
+    origin lands at (-1.7, -2.5), and one at `w` = 75 does when `w` becomes 3. Only an amend of the dimension checks the
+    side and starts the point at its size there (`onKeptSide` in `src/ops/dimensionAmend.ts`), S-M.
+  - A straight distance turned over by an amend can land across the way it stood instead of straight back, where a shape
+    holds the point: a rectangle from (10, 10) to (40, 30), `distance` 20 from the origin to its first corner, amended to
+    -20 puts that corner at (10.8, -16.9), as in v0.4.0. It counts as turned over as soon as it runs back at all
+    (`wayKept` in `src/ops/dimensionAmend.ts`), S.
+  - A parameter name past 64 bytes is refused with "parameter names are at most 64 characters"
+    (`src/ops/expr.ts`, upstream's words), though an ä counts as two, S.
+  - An angle dimension saved before 2026-12-24 with `type: "Angle"` refuses an amend to `60 deg` with "expected a length,
+    got an angle", without saying what helps: `{value: 60}` or `{type: "angle", value: "60 deg"}` lands. The recorded word
+    is read as it was typed (`HAND_FIELDS` in `src/ops/exprFields.ts`), so that saved designs open as they were; the amend
+    could record it in lower case beside a new value, S.
+  - `parameters.group.rename` on a namespace can make its parameters' names longer than the 64 bytes a new name may have,
+    as before; they go on working and take new values, S.
   - `ops.parameters.preview` runs no extension builder, so extension steps keep what they generated in a preview, S-M.
   - A read that looks up another step's values in `doc.folded` gets an extension or registry step's expression as its
     text (`evaluatedView` in `src/ops/cadops.ts` evaluates only the hand-written tools' fields, `HAND_FIELDS`), so a
@@ -436,9 +458,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - Mesh bodies reach the new surface operations through direct casts rather than `brep()`, so a mesh operand fails
     with OCCT's error, not a refusal by name.
   - OCCT handles leak in several surface kernel paths (temporaries not freed on the error path).
-  - The shape a builder's `Shape()` returns leaks wherever it goes straight into `cast` (eight places in
-    `src/kernel/replicad.ts`, a fillet, a sweep and a revolve among them), since `cast` makes a handle of its own. `prismOf`
-    and `primitive` free theirs.
+    `cast(builder.Shape())` keeps the builder's own handle of its result, too, and with it the whole shape: `castOwned`
+    releases it for a fillet and a boolean; the chamfer, a move, a revolve and a sweep still keep one each.
+    replicad keeps more: each listing of a shape's `.faces` or `.edges` leaves a small handle per face or edge for good
+    (`explore` with `free` does not; a refused fillet lists them again for every try on fewer edges), and `face.uvCoordinates(p)` and `face.normalAt(p)` hold what they searched with,
+    17 MB each on a free-form surface, until the garbage collector runs, which it cannot within a command
+    (`surfaceParameters` and `faceNormalNear` do not). The fillet's checks use the clean ones; other loops over points of
+    a free-form face should move to them.
   - `measure().closed` now reads a sewn shell's closure, not only a solid's; callers that read it as "is a solid"
     should be checked.
   - `surface.match`: a far side that should leave along a tangent may leave the wrong way round (not reproduced);
@@ -712,7 +738,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Decided 2026-12-22:** the BenchCAD files live in this repository, under `tests/fixtures/benchcad/` with an
   attribution notice (the plan's decision 1); a core set of at most 40 cases (2 s each, 60 s together) runs every
   time, the rest only with `scripts/test.sh --bench` (the plan's "Run time"); no BenchCAD 2.x (decision 2); a
-  comparison command as a port (decision 3: "Compare Bodies" below); no paid agent runs for now (decision 4).
+  comparison command as a port (decision 3: `inspect.compare`, ported 2026-12-22); no paid agent runs for now (decision 4).
 
 ## P1 — Features BenchCAD's parts need, each with the BenchCAD tests it lands with (2026-12-21)
 
@@ -747,11 +773,75 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     - `solid.fillet` still names the rounds of a chain's unpicked edges after a corner or `face:<k>`; a chamfer names
       each after its own edge, which the fillet could take over (it moves the names in saved designs, so it needs a
       decision).
-    - **`solid.fillet` loses a hole its round runs over** (review of PR #95; older than the chamfer): it takes OCCT's
-      result unchecked. The same box with a hole of diameter 6 at (20, 8) and a 12 mm round on `top|side:l1`: 8 mm deep,
-      status ok with the hole gone; 20 mm deep (through), status ok with a null volume. It needs the chamfer's checks (a
-      valid shape, the same solids, every input face kept, no new face through another: `chamferedShape`), which makes some saved designs that build
-      today fail.
+    - **`solid.fillet` lost a hole its round runs over: fixed 2026-12-23.** It keeps the hole, open on the round, as
+      upstream does, and fails with the edge's name instead of landing a wrong shape (CHANGELOG "Fillets over holes and
+      bosses"). **Left, where upstream builds and NuoCAD refuses** (it never lands another shape silently):
+      - A boss that stands on the round: upstream extends it down to the round. NuoCAD refuses, naming the boss.
+      - On an inside edge, whose round adds material: a hole the round covers (upstream fills a blind one and cuts a through
+        one on through the round) and a boss that stands out of the round (upstream drops it).
+      - A notch or slot open at the body's side that the round takes only in part. OCCT fills what should stay of it, so it is
+        refused; one the round takes whole goes with it. Upstream keeps the rest of a corner notch, and refuses a side slot.
+      - A hole or boss across the seam of a round face (OCCT starts a cylinder's face at +X, so a hole along X in a pin's side
+        is one): its opening is no closed line inside the face, so it is not found to be cut again. A quarter turn further
+        the same hole is kept.
+      - A hole or boss the round's end line only crosses or touches, a full round, and a radius equal to a face's width: OCCT
+        mostly gives up (`StdFail_NotDone`), as before. Some of the holes it does round, with the end line bent round the
+        hole's rim in several pieces, where upstream rolls on past the hole; that shape is as it was before the checks.
+      - A hole whose floor meets the round in a single point is refused by the new checks.
+      - A round-bottomed dimple that reaches only a little past the round, up to some tenths of a mm depending on how the
+        ball is turned: where OCCT's cut finds nothing to cut there, the fillet is refused instead of losing it.
+      - A dimple like that which hangs together with a hole that stays is refused the same way.
+      - A tab on the body's end, flush with its top, that reaches further back than the round: OCCT runs the round on along
+        the tab's top, as before the checks. On the 40 × 30 × 20 box with a tab at x 39 to 50, y 3 to 20, z 10 to 20, a
+        10 mm round takes 920.76 mm³ instead of the 858.41 along the box alone.
+      - The other half of an edge that a slot across the body splits in two, when only one half is picked: a round larger than
+        the slot is deep runs on past the slot and along that half too, as before the checks. On the box with a slot at x 16
+        to 24, 5 mm deep, an 8 mm round on the half from x 0 to 16 takes 444.1 mm³ instead of 219.7.
+      - A free-form face is looked at in every span of its spline, up to 160 places each way: on one of more than about 40
+        spans (a scan, say) a feature narrower than the gap between two places can still be missed. A round
+        that cuts into a bore lofted through 37 sections takes 2 s, 0.1 s before the checks.
+      - Where the kernel places an edge off a free-form face, by up to 0.01 mm, a part that stands out of the round by no
+        more than that is not told from the kernel's own error.
+    - **OCCT never comes back from some fillets** (found 2026-12-23, older than the checks): a box 40 × 12 × 10 with a hole
+      of radius 3 from below at (6.5, 9), 3.5 mm deep, so its wall touches the box's back, and a 2 mm round on the rim of
+      the hole's floor. The call had not returned after four minutes; it needs a time limit or a check beforehand.
+      A chamfer can take as long (found 2026-12-24): 5 mm on `{all}` edges of an L-shaped body whose rounded hole a pocket
+      cuts through was refused after nine minutes.
+    - **A round larger than the rounded corner it runs over** (8 mm over a 3 mm corner; found 2026-12-23, older than the
+      checks): no ball fits there, and OCCT closes the corner with a free-form patch. The body is sound and the patch's
+      outline always the same, but how far it bulges depends on the order of the body's edges: 23,046.224 or 23,050.711 mm³
+      on the 40 × 30 × 20 box, 23,054.191 in upstream's kernel.
+    - **A separate lump of the body inside the material a round adds** at an inside edge (found 2026-12-23, older than the
+      checks): it stays a second solid inside the first, the step says ok and the volume counts the lump twice. The checks
+      see that the number of solids is the same and that no faces cross; a point of one solid inside another would tell.
+    - **The ball in a rounded corner can be named after a hole beside it** (found 2026-12-23, older than the checks): it takes
+      the name of the nearest corner within twice the radius, and the rim of a hole counts as one. With corners rounded by
+      10 mm and a 2 mm hole at (5, 11), the ball is `blend(side:c1|top)`; when the hole moves to another corner, a feature on
+      that face goes along. The corner the rounded edges share would tell, but it renames the face in saved designs. A hole
+      that the round runs over no longer does this.
+    - **The pieces of a split face can trade names** (found 2026-12-24, older than the checks): the kernel numbers them
+      by the position of their centres, X first, and a small change elsewhere can turn that order round. A slot along X
+      splits the box's top in two halves level in X; a 2.6 mm hole through the front one moved from x = 20 to 19.7 makes
+      that half `top#2` instead of `top`, and a later step on `top` goes to the other half. A general rule (the piece
+      that holds the old centre, say) renames faces in saved designs.
+    - **The one piece a round leaves on an island can pass its name on** (found 2026-12-24; new with the checks, before
+      them the pocket was lost): what a round leaves on an island in a pocket, and the pieces of a pocket's face that a
+      round cuts, are named after the faces they end at. Two along the same walls hold a number, which references
+      refuse, but one that is there alone has no other to be told from. On a 60 × 30 × 20 box with a pocket (5, 2) to
+      (55, 11.5) down to z = 14 and an island from z = 13 to 16.5 drawn by a spline through (10, 10), (18, 4.2), (29,
+      8.8), (41, 3), (50, 10) and closed by a line, a 12 mm round leaves one piece at x = 41. With the 4.2 and the 3
+      swapped in one change it leaves one at x = 18 under the same name, and a later step on the piece goes there
+      without an error.
+    - **A refused fillet leaves OCCT handles behind** (found 2026-12-24; the leak is older, the checks' retries multiply
+      it): every attempt names all faces and edges of its body, also one that is thrown away, and replicad's own listing
+      of them frees nothing. Counted at `TopExp_Explorer.Current` on a box with a round boss: 321 handles after a
+      refused fillet of one edge, 818 after one of two edges. Name the faces only once an attempt holds, and list them
+      with handles that are freed (`explore`).
+    - **The volume of a body with a wide hole through a round is off** (found 2026-12-23, older than the checks, and the same
+      when the hole is made after the round): OCCT's fixed-order integration, which `volumeProperties` uses for a body
+      without a free-form face, is right to 1e-8 for a 6 mm hole through a 12 mm round, but off by 1e-3 on a 12.1 mm cube
+      with an 11.6 mm hole and a 12 mm round (354.57 to 355.97 mm³ instead of 355.07). OCCT's adaptive integration gets that
+      one right, in 30 ms.
   - **P2 `solid.move`: ported, with its BenchCAD cases** (2026-12-22, `about` with it; what is left of it is in "Moving
     and mirroring bodies"): whole-part transforms. **103 of the 104 T2 edit records** ("Rotate the
     entire part by 90 degrees about the X axis"; "copying it 50 mm along +X and uniting with the original") need it,
@@ -767,9 +857,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     `worm_screw`, a true screw of a trapezoid, is wound from a sketch's profile
     (`topup_worm_screw_top_slot` and `topup_worm_screw_top_slot_rev`, T4, a slot added and removed; optional set, their
     files, 371 kB, inside the 500 kB accepted for threads, owner, 2026-12-22). Three more of its records are candidates.
-  - **P2 `solid.shell`**: **330 parts, every part of `enclosure` and `sheet_metal_tray`**; 12 edit records. Lands
-    with: one original of each, `enclosure_box_z_f130` (T1, a box dimension under the shell), `t2med_enclosure` (T3,
-    the wall from the height) and `enclosure_box_z_f130_compute` (T4, the shell removed: a retract).
+  - **P2 `solid.shell`: ported, with its BenchCAD cases** (2026-12-23, solidcraft `b01cd951`): **330 parts, every part of
+    `enclosure` and `sheet_metal_tray`**; 12 edit records. In the core: `enclosure_box_z_f130` (T1, a box dimension under
+    the shell), `t2med_enclosure` (T3, the wall from the height), `enclosure_box_z_f130_compute` (T4, the shell removed)
+    and `sheet_metal_tray_box_y_f70` (T1). The two T5 records are over 200 kB. What is left of it is in "Shell: what the
+    2026-12-23 port left".
   - **P2 offset and angled construction planes: done 2026-12-22, commands and cases.** CadQuery's
     `transformed(offset=…, rotate=…)` workplanes, in **8,283 parts of 62 families**, are `construct.plane.offset` and
     `construct.plane.at_angle`; what the port left is in "Construction planes: what the 2026-12-22 port left". The
@@ -832,19 +924,113 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** S to M per item. **Priority:** P3. **Depends on:** construction axes and points for `leave`; `carry` can take
   the planes now.
 
-## P2 — Compare Bodies: `inspect.compare`, after chamfer and move (2026-12-22)
+## P3 — Shell: what the 2026-12-23 port left
 
-- **What:** port upstream's `inspect.compare` (Compare Bodies; `crates/engine/src/cmd/compare.rs` at the pin, its tests in
-  `compare_tests.rs`): two bodies where they stand, with the difference in volume, area and centre of mass, the largest
-  and mean distance between their surfaces, and each place where only one has material (volume, centre, faces). To check
-  a part against a supplier's STEP file, import the file first (`file.insert_step`).
-- **Why:** a person sees how far a remodelled part is from the one it copies, or what changed between two versions; an
-  agent gets numbers to correct its own work by, which a picture does not give.
-- **Watch:** OCCT's booleans failed or answered wrongly on 14 of 348 BenchCAD records and cannot be interrupted, so the
-  places come from the sampled surfaces, as upstream finds them, and the exact cuts only measure them. Colouring the
-  places (`color`, which upstream makes an undo step) may follow separately.
-- **Priority:** P2 (owner, 2026-12-22: the BenchCAD plan's decision 3). **Depends on:** `solid.chamfer` and `solid.move`,
-  both ported 2026-12-22; the move lines up an imported part, since the command does no aligning. Its own pull request.
+- **What:** `solid.shell` is ported (`src/ops/shell.ts`, solidcraft `b01cd951`) with its tool and dialog. Refused by
+  name, or different from upstream:
+  - **Faces by a world point** and a `name` of the feature: a shell names its faces by step and role, and only bodies
+    have names. A face twice in the list is refused, and the list ends at 1000 faces (upstream: 4096).
+  - **A result in several pieces stays one body,** with a warning. Upstream makes a body of each piece.
+  - **Faces of another component,** surface bodies and mesh bodies.
+  - **Bodies with a modeled thread or coil:** shell the body before the thread is cut.
+  - **A body in several pieces, walls outside or on both sides, where one piece's walls reach another's.** Each piece is
+    shelled on its own; joining their walls is not done.
+- **Shapes OCCT cannot offset.** Each is refused with its cause, never landed wrong:
+  - a wall on a spline through fitted points, whose curvature jumps (a control-point spline works), and on many free-form
+    lofts;
+  - a wall round the pointed bottom of a drilled hole, refused before OCCT tries it for minutes (a flat bottom works, and
+    so does a solid cone's own point);
+  - walls thinner than 0.001 mm;
+  - walls into the body round three or more round blind holes that run into each other or into a side's (through holes,
+    pockets with corners and one or two such holes are tried, and the first two mostly work);
+  - walls into a part turned by less than a full turn, where a cone of it is so narrow that the walls on the two flat ends
+    close the hollow off (`pinchedCone`): OCCT's offset did not return from it in 14 minutes, and nothing can stop it. Of
+    170 random turned parts, 10 were such and 4 more that would build in 2 to 3 s are refused with them;
+  - a solid turned by exactly 180° about its own edge, closed: refused as "walls that run into each other", which is not
+    the cause (probably the two flat halves that lie in one plane). To see it: a half cylinder of radius 20 and height 30,
+    shelled closed at 0.2, 1 or 2 mm. At 179° it works;
+  - a sweep with a twist: refused with the wrong reason, a modeled thread or coil to cut after the shell (`hasScrewWall`
+    takes the twisted walls for a screw's). To see it: a 20 mm square swept 40 mm with a twist of 90°, shelled at 1 mm;
+  - a body with a closed cavity inside, such as a closed shell's result (one with an opening works);
+  - a wall exactly as thick as a round's radius, and two walls that would only just touch;
+  - an opened face that runs smoothly into rounds on several sides, with walls outside or on both sides;
+    `tangent_chain` opens the rounds as well;
+  - an opened face that runs smoothly into a round and leans against another wall beside it: the opening is cut straight
+    out there and would thin that wall, or leave a lip beside the round (up to about 1 mm at a draft of 10°; at 1° and 2° the
+    lip is smaller and let through: 12 mm³ on a 60 mm box);
+  - an opened curved face, unless the walls beside it meet it at an edge and go on past it;
+  - walls outside or on both sides of rounds that meet at sharp corners, as when the four top edges of a box are rounded
+    and its upright ones are not (inside works, and so does rounding the upright edges too).
+- **How a wrong result is found:** `checkedShell` tries points all over the walls (`src/kernel/shellSamples.ts`, up to 3000),
+  since OCCT can leave a whole room solid and report success. On a very large body with very thin walls the points lie
+  farther apart, so a room smaller than that could be missed.
+- **OCCT can trap on an offset that has no answer,** and the process then builds nothing more until it is restarted: "One
+  document's WebAssembly trap stops every document" below, whose decision is the real fix. `shellWays` leaves out the
+  offsets known to trap: with no room for a cavity, without intersections where walls meet, and the cavity between three
+  or more blind holes whose walls run together (`crowdedHoles`; it trapped on one plate in eight there and built one shell
+  in a hundred). About 1600 random plates with holes then ran without a trap. **Still open:** blind or through holes and
+  round bosses packed closer than two walls trapped on 6 of 1,102 plates. *(Decided by the owner, 2026-12-24)*: a known
+  limit until the kernel is isolated; refusing them would turn away 87 of those plates that build. One that traps: 100 × 60 × 14.8 mm, flat holes of 6.6 mm at (65.1, 35.6) 6.3 deep and (55.4, 45.3) 8.4 deep,
+  bosses of 6.6 mm, 4 mm high, at (74.8, 35.6) and (65.1, 45.3), opened at the top with 2.8 mm walls.
+- **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
+  existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.
+  Countersunk holes take OCCT's offset longer the more there are: four of them 15 s, one half a second.
+  Some refusals take long, and block every document meanwhile: turned parts of less than a full turn 7 to 32 s (as the
+  profile (0, 0) (10.5, 0) (10.7, 19.7) (10.7, 38.9) (0, 38.9) turned by 270°, closed, 2 mm), and with a waist up to 95 s
+  ((0, 0) (14.6, 0) (7.6, 12.3) (7.5, 31.7) (16.4, 49.1) (0, 49.1) by 180°, closed, 3 mm). Some that build are slow too: (0, 0)
+  (9.1, 0) (23.7, 10.1) (23.6, 26) (0, 26) by 300°, closed, 2 mm, 53 s. Also refused slowly: an L-bracket with an 11.4°
+  draft and rounds, opened at a round with 4 mm walls outside, 171 s.
+- **Two hollows of one face may swap their names when the body is turned.** Where a wall's inner side is in two parts, they
+  are numbered by where they lie (`shellPieceOrder`), as split faces are everywhere in NuoCAD, so what stands on one can
+  move to the other without a conflict. To see it: a 60 × 30 × 20 mm box with a 10 mm slot off its middle that leaves a 3 mm
+  floor, turned by 10°, shelled closed at 2 mm, and a `surface.offset` on one of the two inner floors; amend the turn to 190°:
+  the offset goes from 416 to 676 mm². The rims of an opened face are numbered by the face's own edges and stay.
+- **In a construction replay the walls appear at once;** they do not grow as an extrude does.
+- **Why:** BenchCAD's 330 shelled parts are plain boxes and need none of this. The refusals matter for organic parts.
+- **Where to start:** `solidWalls` and `shellWays` in `src/kernel/replicad.ts`: a new way to build a wall joins
+  `shellWays`, and `checkedShell` judges it like the others.
+- **Depends on:** nothing.
+
+## P2 — A linked STEP file with a cone on it cannot be updated
+
+- **What:** `faceDescriptors` (`src/kernel/replicad.ts`, `descriptorOf`) reads a cone's axis with `adaptor.Cone()`, but this
+  OCCT build has no `gp_Cone`: it throws "Cannot call GeomAdaptor_TransformedSurface.Cone due to unbound types". The matcher
+  that carries references over to a file's new revision (`src/ops/linkUpdate.ts`) calls it for every face.
+- **To see it:** `kernel.faceDescriptors` of any body with a cone, as a revolved (0, 0) (12, 0) (18, 15) (0, 15).
+- **Context:** Found while fixing the shell (2026-12-24); it is older than that and has nothing to do with it.
+- **Where to start:** the axis from three normals round the cone at one height, as `pinchedCone` in the same file reads it.
+- **Depends on:** nothing.
+
+## P3 — Compare Bodies: what the port left out (2026-12-22)
+
+- **What:** `inspect.compare` and its dialog (SOLID › INSPECT › Compare Bodies) are built, without:
+  - **`color`** (upstream: the faces that differ painted red and green, one undo step), refused by name. NuoCAD's reads
+    never change the design, so it would be a command of its own or an "Apply colors" button that sends
+    `appearance.assign` for the faces the reply names (`faces_a_named`, `faces_b_named`).
+  - **A further place of a component's body in the dialog.** A pick names the body, not the place, so the dialog
+    compares first places only, says so, and refuses a click on a further one; an agent names any place ("Block (Bracket:2)").
+  - **Exact volumes for very detailed bodies:** above 300 faces together, or with very detailed free-form faces, the
+    volumes come from the meshes (within about 1 %) and the reply says so, because OCCT's cut can take minutes there and
+    cannot be stopped.
+  - **A name for one of two faces that share centre and direction** (a ring and the island in its middle): the reply
+    gives its index only, because the lookup below takes its name for the other face.
+- **Effort:** human S / CC S each. **Priority:** P3. **Depends on:** nothing.
+
+## P2 — A named face can be taken for another after a later step (2026-12-23)
+
+- **What:** `inspect.gap` and clearance requirements find a face named by step and role with `Replayer.faceIndexOn`: the
+  one face with the old centre and normal, else the one face at the old centre. Three cases go wrong, and a clearance
+  requirement that is violated can then pass:
+  - A ring and the island in its middle share both, so the ring's name gives the island.
+  - A pocket is cut in the middle of a named top and a post joined in it, flush with the top: the name gives the post
+    (block 40 × 30 × 10, pocket 24 × 20 × 5 at [5, 5, 5], post 8 × 8 × 5 at [16, 11, 5], probe 2 mm over the top's
+    corner: `inspect.gap` gives 18.138 mm).
+  - A face cut in two gives the part that holds the old centre, or is lost when the cut ran through it.
+- **Tried in the Compare Bodies pull request and taken out again:** the face that covers most of the old one's surface,
+  by points spread over it. Material joined later can cover more than what is left of the old face, thin rims fall between
+  the points, and the lookup then needs meshes, which can fail. What should hold is to follow the face through every
+  shape its body had (`ReplayState.history`) and to say that it is lost when that is not sure.
+- **Effort:** human M / CC M. **Priority:** P2. **Depends on:** nothing.
 
 ## P3 — Basic solids: what is left (2026-12-23)
 
@@ -958,7 +1144,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `b01cd951`, 2026-12-17) marks `not_started`, grouped by feature. The
-  table lists all 393 units once each: 361 commands and 32 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 390 units once each: 359 commands and 31 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -975,10 +1161,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | **BenchCAD's parts need these** | | | | |
 | Chamfer of a solid's corner | `solid.vertex_chamfer` | 1 | not counted apart (`solid.chamfer`, ported 2026-12-22, covered the 5,010 parts) | P3 |
 | Align a body | `solid.align`, `Align` (feature) | 2 | — (BenchCAD's 115 whole-part edits need `solid.move`, ported 2026-12-22) | — |
-| Shell | `solid.shell`, `Shell` (feature) | 2 | 330 (2); 12 edits | P2 |
 | Construction planes, axes and points | `construct.plane`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 25 | —. The offset and angled planes BenchCAD uses (8,283 parts, 62 families) are ported | — |
 | Cone and wedge | `solid.cone`, `Cone` (feature), `solid.wedge` | 3 | — (BenchCAD uses neither; the box, cylinder, sphere and torus, ported 2026-12-23, covered the 11,431 parts) | P3 |
-| Compare two designs | `inspect.compare` | 1 | none blocked; next after `solid.chamfer` and `solid.move`, both ported (owner, 2026-12-22; the section "Compare Bodies") | P2 |
 | **Solid features** | | | | |
 | Patterns of bodies or features | `solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`, `Pattern` (feature) | 4 | none blocked: BenchCAD's `rarray` (1,242 parts) and `polarArray` (519) place sketch points, which `sketch.pattern.*` covers | — |
 | Draft | `solid.draft`, `Draft` (feature) | 2 | — | — |
@@ -1666,6 +1850,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Pros:** The decision shapes the runtime's process model, so it is cheap to make before the MCP server exists.
 - **Cons:** A worker per document costs ~25 MB of WASM each.
 - **Context:** /ship adversarial review 2026-10-19 (Step 11, item 14). The latch is `src/kernel/replicad.ts` `refuseIfTrapped`; `tests/replicad.test.ts` covers it.
+- **Seen since:** `solid.shell` on plates with holes and bosses packed closer than two walls (2026-12-23; "Shell: what the 2026-12-23 port left"
+  has a plate that traps). The failed shell lands nothing, but every open document needs a restart. The owner accepted
+  that for the shell on 2026-12-24.
 - **Effort:** human M / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
 
 ## P2 — Incremental replay
@@ -1696,7 +1883,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — Lazy fillet topology, cheaper topology extraction, planegcs component split
 
-- **What:** Fillet results compute their topology eagerly though nothing references a fillet's edges yet; `extrudeTopology` matches every edge against every face's edges (O(faces × edges)); planegcs solves a whole sketch as one system instead of per connected component.
+- **What:** Fillet results compute their topology eagerly though nothing references a fillet's edges yet; `extrudeTopology` matches every edge against every face's edges (O(faces × edges)); ~~planegcs solves a whole sketch as one system~~ (done 2026-12-22 for the parts an edit leaves alone).
 - **Why:** Each is CPU spent on every new body or solve.
 - **Pros:** Faster replays once bodies get larger than a box.
 - **Cons:** None of them matters at pilot sizes.
@@ -1716,19 +1903,44 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** Replay and preview work that grows with the sketch. Measured by the 2026-10-21 /ship re-run review (performance specialist):
   - **Two replays per edit:** every typed sketch edit, and every amend of one, replays the whole log twice: first the trial, which refuses an edit the sketch cannot take and records what it decided, then the real append. A preview does both inside its draft, so a one-point preview on a 100-rectangle sketch takes 76 ms (355 ms at 200). It also leaves two memo entries, each holding a full model copy, under a step id that never lands, and they push useful entries out. Fix: return the trial's draft state in preview mode, skip the alias for preview-only steps, and adopt the trial's state for a commit whose recorded decision is the trial's.
-  - **A model clone per edit:** the replayer `structuredClone`s the sketch model on each edit's miss and hit, so an all-hit replay of a sketch with k edits copies it k times. 100 rectangles take 30 ms, 23 ms of it cloning; 200 take 168 ms, 121 ms of it cloning. Memory grows O(k²) as well. Fix: keep memo models frozen and copy on write: clone once before the first write on a miss, the finish solve or the drivenIfRedundant retry.
-  - **Two hashes per finish:** `sketch.finish` hashes the whole serialised model twice on every replay (the memo key and the content hash): 8 of 36 ms for 8 sketches of 25 rectangles. Fix: key it on the edit chain hash (`target.hash`) and reuse `key` in `chain()` when there is no prior.
+  - ~~**A model clone per edit**~~ and ~~**two hashes per finish**~~: done 2026-12-22 (CHANGELOG "Faster start, sketching and distances": models are shared and copied before a write, each hashed once).
   - **Uncoalesced dry runs:** the Dimension tool's re-derivation sends a `dryRun` on every pointer move that crosses an orientation boundary. Unlike `requestPreview`, these are not coalesced, so they queue in the single worker ahead of Enter. Fix: one request in flight with the latest pending, and drop an answer whose text position no longer matches.
-  - **Viewport rebuilds:** the Viewport builds a new `sketches` array on every render, so while the Extrude dialog is open its sketch re-tessellates, re-triangulates and re-uploads on every hover change, preview answer and status chip; the open sketch does the same on every hover change between curves. Fix: memoise `sketches`, and memoise geometry apart from highlighting.
-  - **Standalone points per tick:** `SketchOverlay` recomputes the other sketches' standalone points on every camera tick, also in solid mode. Fix: memoise them on the snapshot and only project per tick.
+  - ~~**Viewport rebuilds**~~ and ~~**standalone points per tick**~~: done 2026-12-22 (the same entry).
 - **Why:** Drawing in the browser feels it first: each click costs two replays of the path, and big sketches slow every orbit and hover.
-- **Pros:** Halves the replay work per edit; less garbage per step; steady frame times with a dialog open.
-- **Cons:** The trial state must be provably the state the append would build (same revision, same step id); copy-on-write needs every write site to clone first.
-- **Context:** /ship pre-landing review 2026-10-20 (performance, deferred item 14), and the 2026-10-21 re-run (D1 item 12, deferred). The memo keeps solves down; the walk, the clones and the hashes remain. Related: "Incremental replay".
+- **Pros:** Halves the replay work per edit.
+- **Cons:** The trial state must be provably the state the append would build (same revision, same step id).
+- **Context:** /ship pre-landing review 2026-10-20 (performance, deferred item 14), and the 2026-10-21 re-run (D1 item 12, deferred). The memo keeps solves down; the walk and the second replay remain. Related: "Incremental replay".
 - **Effort:** human M / CC M. **Priority:** P2. **Depends on:** nothing.
+
+## P3 — The app loads every command's description at its start
+
+- **What:** the app's worker carries `src/runtime/generated/command-docs.json` (399 kB), which only `list_commands` and
+  `describe_command` read. Load it when an agent first asks for one of them.
+- **Why:** measured 2026-12-24 on the app build: 61 kB of the worker's 754 kB compressed, so about 25 ms of a first visit at
+  20 Mbit/s, and about 5 ms of every start to parse it. A visitor without an agent never uses it.
+- **Pros:** the start loses nothing to a file it does not need.
+- **Cons:** `CadRuntime.handle` answers at once, and `nuocad` exports `CadRuntime`: an app that makes one itself would have
+  to load the descriptions first, which changes the package's interface.
+- **Context:** tried in the 2026-12-24 clean-up with `import()` in `src/runtime/commands.ts`, awaited in `answer.ts` before the
+  `commands` and `describe` requests and in `loadCadRuntime`, and taken out again for that reason.
+- **Effort:** S. **Priority:** P3. **Depends on:** the owner's word on the interface.
+
+## P3 — An amended dimension's further trials rebuild the solids after its sketch
+
+- **What:** where the solver leaves a point on the wrong side, an amend of `sketch.dimension` is tried from up to three other
+  starts (`src/ops/dimensionAmend.ts`). Each trial replays the whole design, though it reads only the sketch. End a trial's
+  replay once the last step of that sketch has its result.
+- **Why:** a triangle's extrude with 8 holes, its distance amended from 75 to 10, was built 4 times where once is enough
+  (2026-12-24). In a design whose rebuild takes seconds the amend takes several times that. It is rare: 75 to 40 needs no
+  second trial.
+- **Pros:** refused sketch amends get cheaper too.
+- **Cons:** a replay that stops early must not drop the later steps' memo entries (`evictStale`), and has to run whole where a
+  sketch reads across mirrored components.
+- **Effort:** S-M. **Priority:** P3. **Depends on:** nothing.
 
 ## P2 — planegcs runs out of memory far below MAX_ENTITIES
 
+- **Since 2026-12-22** this holds for one connected part of a sketch, not for the sketch: parts that already stand solved go to planegcs as constants (`PlanegcsSolver.solve`), and 225 separate rectangles solve in 28 ms. `checkSize` still counts those constants, so a sketch past `MAX_SOLVE_UNKNOWNS` (2,000 in all, 250 rectangles) is refused although it would solve. A single part past the limit, a sketch with patterns or offsets, and one with a redundant constraint still solve whole.
 - **What:** The vendored planegcs WASM build has a fixed heap (its `emscripten_resize_heap` stub calls `abort("OOM")`). A solve aborts at about 1,800 entities: 140 disjoint rectangles (1,681 entities) solve in 29 ms, and 150 (1,801) throw `Aborted(OOM)`. `MAX_ENTITIES` (src/sketch/model.ts) allows 10,000. Past the limit, every solve aborts:
   - constraints and dimensions are refused;
   - geometry lands unsolved;

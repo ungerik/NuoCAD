@@ -1042,6 +1042,18 @@ move's `translate`/`origin` as typed), which old logs simply lack.
     - **Combine** (eval.rs 34879): a combine that consumes a tool of another part placed more than
       once is refused with upstream's reason ("`<tool>` is placed more than once, and combining it
       would remove all of its placements: keep the tools"); `keep_tools` makes it.
+      *(Decided 2026-12-23)* Every command that joins refuses it too (`applyTool`), where upstream
+      takes the body out of every placement without a word. The rule is `losesPlacements`
+      (`src/ops/frames.ts`): the used-up body's component, or one that holds it below the lowest
+      component it shares with the body that takes the result, is placed more than once. So a part
+      placed once in a part placed twice counts, which upstream's Combine misses. A step counts
+      the placements made before it. A call that would leave a body of an earlier step in fewer places
+      than it stood in, as itself or as a part of the step's result, is refused (`placementsLost`,
+      `src/ops/cadops.ts`): one that uses up a body placed again since, or that joins it to a target
+      placed less often. A change that repairs a broken step is compared with the design before the
+      break (`beforeBreak`): a join that had used the body up in the same places loses nothing and
+      builds again (owner). A design saved before with such a join
+      opens with that step failed (owner).
     - **Picks by a point** (an extrude's or a hole's To point): a body of another component is
       picked where its placement puts it, the point taken from the world into that component's
       frame; a body of the reading step's own component is picked by the point as it is.

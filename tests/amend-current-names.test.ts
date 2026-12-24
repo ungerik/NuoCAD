@@ -101,6 +101,23 @@ describe("an amend that gives a body name another body has taken", () => {
     expect(a()).toBe("A");
   });
 
+  // A shell without faces to open names the body it hollows, by the step that made it, as the others do.
+  it("solid.shell hollows the body picked", () => {
+    const { ops, step } = swapped((o) => run(o, "solid.shell", { body: "A", thickness: 1 }).feature);
+    const HOLLOW = CUBE - 8 ** 3;
+    expectClose(bodies(ops)["C"]!.volume_mm3, HOLLOW, 1e-6);
+    const kept = must(ops.amend(step, { body: "A" }, meta(ops, "the same body")));
+    expect(kept.warnings).toEqual([expect.stringContaining("now called C")]);
+    expect(names(ops, step)).toEqual({ target: "C" });
+    expectClose(bodies(ops)["A"]!.volume_mm3, CUBE, 1e-6);
+    must(ops.amend(step, { body: "A" }, meta(ops, "the other cube"), { current_names: true }));
+    for (const o of [ops, reopened(ops)]) {
+      expectClose(bodies(o)["C"]!.volume_mm3, CUBE, 1e-6);
+      expectClose(bodies(o)["A"]!.volume_mm3, HOLLOW, 1e-6);
+      expect(names(o, step)).toEqual({ target: "A" });
+    }
+  });
+
   it("solid.move and solid.remove take the body picked", () => {
     const moved = swapped((ops) => run(ops, "solid.move", { bodies: ["A"], translate: [0, 100, 0] }).feature);
     must(moved.ops.amend(moved.step, { bodies: ["A"] }, meta(moved.ops, "the other cube"), { current_names: true }));

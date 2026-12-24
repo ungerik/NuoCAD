@@ -108,7 +108,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 - **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade WASM via `replicad` with extrude (including
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
   (`solid.combine` and the extrude's join, cut and intersect), basic solids in one step (`solid.box`, `solid.cylinder`,
-  `solid.sphere`, `solid.torus`, with their dialogs), fillet, chamfer (equal, two distances, or a distance and an angle), revolve and loft (`solid.revolve`, `solid.loft`),
+  `solid.sphere`, `solid.torus`, with their dialogs), fillet, chamfer (equal, two distances, or a distance and an angle), shell (`solid.shell`: walls inward, outward or to both sides, with the picked faces open), revolve and loft (`solid.revolve`, `solid.loft`),
   holes (`solid.hole`: simple,
   drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, tapped with a
   cosmetic or modelled thread, and sketch-point placement), springs, worms and helical grooves (`solid.coil`, of a wire or a sketched shape), screw threads on
@@ -136,7 +136,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   design's user and text parameters (`parameters.*` and `expr.evaluate`: add, change, rename, delete, groups,
   favourites, import and export as text), each change a log step that replay applies before any other step, so a
   change re-evaluates every step that reads it; expressions with units and functions, or a definition such as
-  `w = 80`, in the extrude's, fillet's, chamfer's, hole's, coil's, thread's, basic solid's, move's, thicken's, construction
+  `w = 80`, in the extrude's, fillet's, chamfer's, shell's, hole's, coil's, thread's, basic solid's, move's, thicken's, construction
   plane's and sketch dimension's values, in extension steps and in the registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
   Change Parameters, File › Change Parameters…).
 - **Surface bodies and surface tools** (`src/ops/surfacetools.ts`, `src/ops/surfaceshape.ts`, `src/kernel/fair.ts`,
@@ -159,6 +159,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 - **Clearance, interference and requirements** (`src/ops/clearance.ts`, `src/ops/requirements.ts`,
   [docs/plans/2026-12-16-clearance-requirements.md](docs/plans/2026-12-16-clearance-requirements.md)):
   `inspect.clearance`, `inspect.interference` and NuoCAD's directional `inspect.gap`, measured on the exact faces;
+  `inspect.compare`, where and by how much two bodies differ (SOLID › INSPECT › Compare Bodies);
   upstream's intended contacts; requirements in the log (`requirement.clearance`, `requirement.no_overlap`,
   `requirement.rationale`) checked again on every replay, never loosened without a reason; and the Interference dialog
   (SOLID › INSPECT) with Make requirement, beside a Requirements folder in the browser.
@@ -201,16 +202,16 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   server, and two skills (`design-part`, `verify-design`) whose worked examples run in the tests.
 - **Verification corpus** (`tests/`, [tests/sessions/README.md](tests/sessions/README.md)): SolidCraft
   oracle cases, hostile-parameter and schema tests, kernel/solver/runtime/UI suites, recorded
-  `.nuocad` sessions checked against golden files on every run, and thirty-one parts of the public BenchCAD dataset, built and
+  `.nuocad` sessions checked against golden files on every run, and thirty-five parts of the public BenchCAD dataset, built and
   edited with NuoCAD's commands and compared with its STEP files
-  ([tests/fixtures/benchcad/README.md](tests/fixtures/benchcad/README.md); twenty-two run every time, the others
+  ([tests/fixtures/benchcad/README.md](tests/fixtures/benchcad/README.md); twenty-six run every time, the others
   with `scripts/test.sh --bench`).
 
 ### Planned / in progress
 
 Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 
-- **Broader 3D solid modelling**: shell, patterns, and construction axes and points. Of the surface commands,
+- **Broader 3D solid modelling**: patterns, and construction axes and points. Of the surface commands,
   `surface.morph`, `surface.offset_curve` and `surface.midsurface` are not ported yet, with the reasons in
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md).
 - **Assemblies, part libraries & mesh primitives**: part libraries, linked designs with parameter values, and
@@ -266,8 +267,9 @@ upstream build, which read the pinned revision's `rust-version` and report the `
 run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference
 screenshots; `ffmpeg` too for its crops and clips). `uv` is needed only by `scripts/benchcad-lift.py`, which adds
 BenchCAD test cases. TypeScript 7.0.2 comes from `bun.lock`.
-Chrome or Chromium is optional: `tests/browser-parity.test.ts` and `tests/browser-input.test.ts` run the app in a
-headless one and are skipped without it (`NUOCAD_CHROME` names one the tests do not find on their own).
+Chrome or Chromium is optional: `tests/browser-parity.test.ts`, `tests/browser-input.test.ts` and
+`tests/browser-start.test.ts` run the app in a headless one and are skipped without it (`NUOCAD_CHROME` names one the
+tests do not find on their own).
 
 ## Documentation & Repository Map
 

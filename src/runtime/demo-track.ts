@@ -21,6 +21,7 @@ import { chamferFields, extrudeDirection, extrudeExtentFields } from "../ui/dial
 import { coilDialogFromParams, threadDialogFromParams } from "../ui/dialogs/helixCalls.js";
 import { primitiveDialogFromParams } from "../ui/dialogs/primitiveCalls.js";
 import { isPrimitive } from "../ops/primitives.js";
+import { shellDialogFromParams } from "../ui/dialogs/shellCalls.js";
 import { editPlaneDialog } from "../ui/dialogs/planes.js";
 import type { Dialog } from "../ui/store.js";
 import type { TrackEvent } from "../ui/track.js";
@@ -116,6 +117,7 @@ export function dialogOf(call: OpCall): Dialog | null {
       if (call.id === "solid.coil") return coilDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>);
       if (isPrimitive(call.id)) return primitiveDialogFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["targets"]) ? call.params["targets"].map(String) : undefined);
       if (call.id === "solid.thread") return threadDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>);
+      if (call.id === "solid.shell") return shellDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>);
       if (call.id === "solid.move" || call.id === "solid.mirror") {
         const p = (call.params ?? {}) as Record<string, unknown>;
         const bodies = Array.isArray(p["bodies"]) ? p["bodies"].map(String) : [];
@@ -324,6 +326,8 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       if (call.id === "surface.thicken") for (const b of [...(Array.isArray(p["bodies"]) ? p["bodies"] : []), ...(Array.isArray(p["targets"]) ? p["targets"] : [])]) out.push(named(b));
       // The round wall a thread runs on; the bodies a coil or a basic solid is applied to.
       if (call.id === "solid.thread") out.push(at({ face: p["face"] }));
+      // The faces a shell opens, or the body it hollows without an opening.
+      if (call.id === "solid.shell") for (const f of Array.isArray(p["faces"]) && p["faces"].length ? p["faces"].map((face) => at({ face })) : [named(p["body"])]) out.push(f);
       if (call.id === "solid.coil" || isPrimitive(call.id)) for (const t of Array.isArray(p["targets"]) ? p["targets"] : []) out.push(named(t));
       // A pipe's or a sweep's path curves, each at its middle, then its target bodies.
       if (call.id === "solid.pipe" || call.id === "solid.sweep") {

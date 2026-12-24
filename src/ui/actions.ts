@@ -14,12 +14,14 @@ import { activeSketch, endTool, preselectionCall, resetToolPending, seedPicks, s
 import { modelRef, referencePreselection } from "./sketch/reference";
 import { newPatternDialog } from "./dialogs/pattern";
 import { newMoveDialog } from "./dialogs/sketchMove";
+import { newCompareDialog } from "./compareBodies";
 import { newInterferenceDialog } from "./interference";
 import { newHoleDialog } from "./dialogs/calls";
 import { dialogComponent, pickFrames } from "./dialogs/frames";
 import { coilFromWall, newCoilDialog, newThreadDialog } from "./dialogs/helixCalls";
 import { primitiveOnSelection } from "./dialogs/primitiveCalls";
 import { PRIMITIVES, type PrimitiveCommand } from "../ops/primitives";
+import { newShellDialog, shellPreselection } from "./dialogs/shellCalls";
 import { newMirrorBodies, newMoveBodies } from "./dialogs/bodyMotion";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
 import { planePreselection } from "./dialogs/planePicks";
@@ -36,7 +38,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.move", "solid.mirror", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.move", "solid.mirror", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -200,12 +202,16 @@ export function disabledReason(id: string): string | null {
     }
     case "solid.thread":
       return s.snapshot?.bodies.length ? null : "no body to thread yet";
+    case "solid.shell":
+      return s.snapshot?.bodies.length ? null : "no body to shell yet";
     case "solid.hole":
       return s.snapshot?.bodies.length ? null : "no body to drill yet";
     case "inspect.measure":
       return state.bodies.length ? null : "no body to measure yet";
     case "inspect.interference":
       return state.bodies.length >= 2 ? null : "interference needs two bodies";
+    case "inspect.compare":
+      return state.bodies.length >= 2 ? null : "comparing needs two bodies";
     case "appearance.assign":
       return state.bodies.length ? null : "there is no body to give a look yet";
     case "file.save_mesh":
@@ -450,6 +456,11 @@ export async function start(id: string): Promise<void> {
       s.openDialog(newThreadDialog(f?.wall && f.ref?.role !== undefined ? { face: { ref: { step: f.ref.step, role: f.ref.role }, label: `${f.label} (${f.ref.role})` } } : {}));
       return;
     }
+    case "solid.shell": {
+      if (sketching) await finishSketch();
+      s.openDialog(newShellDialog(shellPreselection(s.selection, useStore.getState().snapshot!.bodies)), true);
+      return;
+    }
     case "solid.hole": {
       if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const snap = useStore.getState().snapshot!;
@@ -598,6 +609,13 @@ export async function start(id: string): Promise<void> {
       const bodies = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
       s.select(null);
       s.openDialog(newInterferenceDialog(bodies));
+      return;
+    }
+    case "inspect.compare": {
+      // The two bodies selected, else the design's only two (upstream compare.rs pair).
+      const bodies = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      s.select(null);
+      s.openDialog(newCompareDialog(bodies, s.snapshot?.state.bodies.map((b) => b.name) ?? []));
       return;
     }
     case "sketch.intersect": {

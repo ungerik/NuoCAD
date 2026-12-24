@@ -257,6 +257,7 @@ describe("execute as the generic entry", () => {
       "solid.sphere",
       "solid.torus",
       "solid.thread",
+      "solid.shell",
       "solid.engrave",
       "solid.revolve",
       "solid.loft",
@@ -371,6 +372,7 @@ describe("execute as the generic entry", () => {
       "appearance.favorite",
       "inspect.silhouette",
       "inspect.compare_picture",
+      "inspect.compare",
       "sketch.picture",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });

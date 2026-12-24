@@ -1,5 +1,5 @@
 {
-  "description": "The design's parameters (step P1 of the extensions plan): a plate whose sketch dimensions and thickness read user parameters (one built from another), a driven dimension named and following a change, the thickness renamed (the extrude's value rewritten in the same step), favourite, move, comment, a group made, assigned, renamed and deleted, a text parameter built from a number, a CSV import and a delete, a batch change, a delete refused while a step reads the name, an amend of a parameter step refused, an amend of the extrude to an expression, a boss whose height is a definition typed as its value (`boss_h = 5`, one step with the extrude), the reads (list, users, graph, export, complete, expr.evaluate), undo and redo.",
+  "description": "The design's parameters (step P1 of the extensions plan): a plate whose sketch dimensions and thickness read user parameters (one built from another), a driven dimension named and following a change, the thickness renamed (the extrude's value rewritten in the same step), favourite, move, comment, a group made, assigned, renamed and deleted, a text parameter built from a number, a CSV import and a delete, a batch change, a delete refused while a step reads the name, an amend of a parameter step refused, an amend of the extrude to an expression, a boss whose height is a definition typed as its value (`boss_h = 5`, one step with the extrude), the reads (list, users, graph, export, complete, expr.evaluate), undo and redo; a delete given as true, a unit without a value and an import with a path beside its text refused.",
   "calls": [
     { "intent": "the plate's width", "call": { "op": "execute", "id": "parameters.add", "params": { "name": "width", "expression": "40 mm", "comment": "overall" } } },
     { "intent": "its height, three quarters of the width", "call": { "op": "execute", "id": "parameters.add", "params": { "name": "height", "expression": "width * 3 / 4" } } },
@@ -40,6 +40,9 @@
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
     { "intent": "the boss's height, named as it is typed", "call": { "op": "solid.extrude", "params": { "distance": "boss_h = 5", "name": "Boss" } } },
     { "intent": "undo the boss", "call": { "op": "undo" } },
-    { "intent": "redo the boss", "call": { "op": "redo" } }
+    { "intent": "redo the boss", "call": { "op": "redo" } },
+    { "intent": "a delete takes the parameter's name, not true", "call": { "op": "execute", "id": "parameters.change", "params": { "name": "boss_h", "expression": "6 mm", "delete": true } }, "refused": "BadParams" },
+    { "intent": "a unit needs the value it is for", "call": { "op": "execute", "id": "parameters.change", "params": { "name": "boss_h", "comment": "above the plate", "unit": "deg" } }, "refused": "BadParams" },
+    { "intent": "an import takes the file's text, not its path beside it", "call": { "op": "execute", "id": "parameters.import", "params": { "text": "name,expression\nrib,2 mm\n", "path": "table.csv" } }, "refused": "BadParams" }
   ]
 }

@@ -23,6 +23,7 @@ export type Effects = "read-only" | "mutating" | "file-io" | "external";
 /** What a read may see, and no more: the replay state, the folded path (each step's params, intent and name), the log's
  *  revision and head, the design's assets, and the replayer's caches. */
 export interface ReadContext {
+  /** For an extension's read, with copies of the sketches: solving or changing one changes nothing in the design. */
   readonly state: ReplayState;
   readonly folded: Folded;
   readonly revision: number;
@@ -51,8 +52,10 @@ export interface ReadContext {
     | "distanceBetween"
     | "overlapOf"
     | "overlapMesh"
+    | "compareBodies"
     | "pairKnown"
     | "facesNamedAt"
+    | "facesNamed"
     | "gapAlong"
     | "faceIndexOn"
     | "faceNormal"

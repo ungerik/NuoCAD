@@ -3,9 +3,14 @@
 //   spec/cad-catalogue.generated.ts   CommandId union + COMMAND_CATALOGUE (one entry per in-scope id)
 //   docs/cad-catalogue.overlay.json   one entry per in-scope id keyed by upstreamId; authored fields kept
 //   docs/generated/cad-tools.md       the method → MCP tool table that docs/cad-api.md links
+//   src/runtime/generated/command-docs.json   what list_commands and describe_command say of the commands implemented by
+//                                     hand (neither in the registry nor NuoCAD's own): the overlay's summary, schemas,
+//                                     variants and modes
 // Inputs: docs/solidcraft-port-ledger.json (scope block), docs/generated/solidcraft-commands.json (D8) and the command
 // registry (src/ops/commands/): a command defined there gets its paramsSchema, resultSchema, effects and variants from its
-// definition, marked "registry": true, and a schema written by hand earlier gives way to it.
+// definition, marked "registry": true, and a schema written by hand earlier gives way to it. A command implemented by hand
+// whose params src/ops checks with the schema builder (CODE_SCHEMAS) gets its paramsSchema from there. Every other one
+// needs a summary and a paramsSchema written in the overlay: a run names one without them, and --check fails on it.
 // Deterministic: sorted by id; re-running without upstream or overlay changes rewrites nothing. An authored
 // overlay entry whose id left the scope is carried to its new id when the ledger's `renames` names one;
 // otherwise the run stops (exit 1) unless --allow-drop says the hand-written fields may go.
@@ -14,8 +19,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { APPEARANCE_PARAMS } from "../src/ops/appearance-params.js";
+import { COMMAND_IDS } from "../src/ops/cadops.js";
 import { REGISTRY } from "../src/ops/commands/index.js";
-import { toJsonSchema } from "../src/ops/schema.js";
+import { OWN_BY_ID } from "../src/ops/own-commands.js";
+import { CONTACT_PARAMS } from "../src/ops/requirement-params.js";
+import { toJsonSchema, type Schema } from "../src/ops/schema.js";
 import { registryTakesExpressions, withExpressionsJson } from "../src/ops/exprFields.js";
 import { inScope, type LedgerScope } from "./lib/ledger-model.js";
 
@@ -36,6 +45,8 @@ export interface OverlayEntry {
   toolName: string;
   method: string;
   namespace: string;
+  /** One sentence, written here for a command implemented by hand; a registry command's is in its definition. */
+  summary?: string;
   effects: "read-only" | "mutating" | "file-io" | "external";
   batchable: boolean;
   supportedVariants: string[];
@@ -53,6 +64,9 @@ const ledger = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/solidcraft-port-
 const registry = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/generated/solidcraft-commands.json"), "utf8")) as { sha: string; commands: UpstreamCommand[] };
 const overlayPath = path.join(ROOT, "docs/cad-catalogue.overlay.json");
 const existing: Record<string, OverlayEntry> = fs.existsSync(overlayPath) ? (JSON.parse(fs.readFileSync(overlayPath, "utf8")) as { entries: Record<string, OverlayEntry> }).entries : {};
+
+/** The params of commands implemented by hand that src/ops already checks with a schema of the builder. */
+const CODE_SCHEMAS = new Map<string, Schema<unknown>>(Object.entries({ ...APPEARANCE_PARAMS, ...CONTACT_PARAMS }));
 
 const covered = inScope(registry.commands, ledger.scope).sort((a, b) => (a.id < b.id ? -1 : 1));
 
@@ -90,6 +104,7 @@ for (const c of covered) {
     toolName: toolOf(c.id),
     method: methodOf(c.id),
     namespace: c.id.split(".")[0]!,
+    ...(prev?.summary ? { summary: prev.summary } : {}),
     effects: effectsOf(c.id),
     batchable: batchableOf(c.id, effectsOf(c.id)),
     supportedVariants: [],
@@ -107,7 +122,10 @@ for (const c of covered) {
   if (def) {
     const params = toJsonSchema(def.params);
     Object.assign(e, { effects: def.effects, supportedVariants: [...(def.supported ?? [])], rejectedModes: [...(def.rejected ?? [])], paramsSchema: registryTakesExpressions(def) ? withExpressionsJson(params) : params, resultSchema: toJsonSchema(def.result), authored: false, registry: true });
+    delete e.summary;
   } else delete e.registry;
+  const held = CODE_SCHEMAS.get(c.id);
+  if (held) e.paramsSchema = toJsonSchema(held);
   e.batchable = batchableOf(c.id, e.effects); // always derived, authored or not
   if (e.note === undefined) delete e.note;
   entries[c.id] = e;
@@ -119,7 +137,7 @@ for (const [id, prev] of Object.entries(existing)) {
   const to = ledger.renames?.[id];
   const target = to ? entries[to] : undefined;
   if (target && !target.authored) {
-    const carried: OverlayEntry = { ...target, supportedVariants: prev.supportedVariants, rejectedModes: prev.rejectedModes, dependencies: prev.dependencies, paramsSchema: prev.paramsSchema, resultSchema: prev.resultSchema, authored: true, note: [prev.note, `renamed upstream from ${id}`].filter(Boolean).join(" ") };
+    const carried: OverlayEntry = { ...target, ...(prev.summary ? { summary: prev.summary } : {}), supportedVariants: prev.supportedVariants, rejectedModes: prev.rejectedModes, dependencies: prev.dependencies, paramsSchema: CODE_SCHEMAS.has(to!) ? target.paramsSchema : prev.paramsSchema, resultSchema: prev.resultSchema, authored: true, note: [prev.note, `renamed upstream from ${id}`].filter(Boolean).join(" ") };
     entries[to!] = carried;
     process.stderr.write(`carried authored entry ${id} → ${to} (ledger renames)\n`);
   } else dropped.push(id);
@@ -185,18 +203,31 @@ export const COMMAND_IDS: readonly CommandId[] = Object.keys(COMMAND_CATALOGUE) 
 // Rows are keyed by the upstream id (the overlay key); the canonical id may diverge from it later.
 const byNs = new Map<string, [string, OverlayEntry][]>();
 for (const [id, e] of Object.entries(entries)) byNs.set(e.namespace, [...(byNs.get(e.namespace) ?? []), [id, e]]);
-let md = `# Method → MCP tool table\n\nGenerated by \`scripts/gen-catalogue.ts\` from the catalogue overlay at upstream \`${ledger.pin.slice(0, 12)}\`; ${covered.length} in-scope commands. Do not edit. Columns: upstream id, CadOps method, MCP tool, effects, batchable, params schema (registry: generated from src/ops/commands/).\n`;
+let md = `# Method → MCP tool table\n\nGenerated by \`scripts/gen-catalogue.ts\` from the catalogue overlay at upstream \`${ledger.pin.slice(0, 12)}\`; ${covered.length} in-scope commands. Do not edit. Columns: upstream id, CadOps method, MCP tool, effects, batchable, params schema (registry: generated from src/ops/commands/; code: from the schema src/ops checks the params with).\n`;
 for (const ns of [...byNs.keys()].sort()) {
   md += `\n## ${ns} (${byNs.get(ns)!.length})\n\n| Upstream id | Method | Tool | Effects | Batchable | Schema |\n|---|---|---|---|---|---|\n`;
   for (const [id, e] of byNs.get(ns)!.sort(([a], [b]) => (a < b ? -1 : 1))) {
-    md += `| \`${id}\` | \`${e.method}\` | \`${e.toolName}\` | ${e.effects} | ${e.batchable ? "yes" : "no"} | ${e.registry ? "registry" : e.paramsSchema ? "authored" : "draft from params doc"} |\n`;
+    md += `| \`${id}\` | \`${e.method}\` | \`${e.toolName}\` | ${e.effects} | ${e.batchable ? "yes" : "no"} | ${e.registry ? "registry" : CODE_SCHEMAS.has(id) ? "code" : e.paramsSchema ? "authored" : "draft from params doc"} |\n`;
   }
 }
+
+// The commands implemented by hand, one line each, so a change of one is a one-line diff.
+const undescribed: string[] = [];
+const docs = [...COMMAND_IDS].filter((id) => !REGISTRY.has(id) && !OWN_BY_ID.has(id)).sort().flatMap((id) => {
+  const e = entries[id];
+  if (!e?.summary || !e.paramsSchema) {
+    undescribed.push(id);
+    return [];
+  }
+  return [`${JSON.stringify(id)}: ${JSON.stringify({ summary: e.summary, params: e.paramsSchema, result: e.resultSchema, supported: e.supportedVariants, rejected: e.rejectedModes })}`];
+});
+const docsOut = `{\n${docs.join(",\n")}\n}\n`;
 
 const outputs: [string, string][] = [
   [overlayPath, overlayOut],
   [path.join(ROOT, "spec/cad-catalogue.generated.ts"), tsOut],
   [path.join(ROOT, "docs/generated/cad-tools.md"), md],
+  [path.join(ROOT, "src/runtime/generated/command-docs.json"), docsOut],
 ];
 let changed = 0;
 for (const [file, content] of outputs) {
@@ -210,4 +241,5 @@ for (const [file, content] of outputs) {
   }
 }
 process.stderr.write(`${covered.length} in-scope commands, ${Object.values(entries).filter((e) => e.authored).length} authored entries, ${changed} file(s) ${check ? "stale" : "written"}\n`);
-if (check && changed) process.exit(1);
+for (const id of undescribed) process.stderr.write(`${id} is implemented by hand, but its entry in docs/cad-catalogue.overlay.json has no ${entries[id]?.summary ? "paramsSchema" : "summary"}: describe_command would have nothing to say of it\n`);
+if (check && (changed || undescribed.length)) process.exit(1);

@@ -254,7 +254,12 @@ kernel seam to say more (stage 3).
 Stage 3 uses only the read path of stage 1, so it can run beside stage 2. Stage 4 is the first
 that needs an owner decision on timing (open decision 1). Built so far: stage 1 (#29, 2026-11-21) and stage 4's
 adapter as a library, ahead of stage 2 (#41, 2026-11-23; `2026-11-22-mcp-library.md`, "Built so far"), whose
-tools reach the runtime through its protocol only, so stage 2 enriches them without changing them.
+tools reach the runtime through its protocol only, so stage 2 enriches them without changing them. The descriptions did
+not wait for stage 2 (2026-12-23): `scripts/gen-catalogue.ts` writes the overlay's sentence, schemas and variants of every
+command implemented by hand to `src/runtime/generated/command-docs.json`, which `describe_command` and `list_commands`
+answer from, and `tests/command-docs.test.ts` and `tests/command-docs-recorded.test.ts` hold them to the code. What stage
+2 still brings these commands: one definition that checks the call and describes it, the schema in every refusal, a dry
+run and `expect`.
 
 | Stage | What it adds | Depends on | Effort (human / CC) |
 |---|---|---|---|

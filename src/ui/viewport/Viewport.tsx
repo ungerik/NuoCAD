@@ -17,6 +17,7 @@ import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { dialogComponent, pickFrames } from "../dialogs/frames";
 import { coilFromWall, threadClick } from "../dialogs/helixCalls";
 import { facePlane, onMesh, placedOn } from "../dialogs/primitiveCalls";
+import { picksFace, shelledBody, shellFacePick } from "../dialogs/shellCalls";
 import { SketchReportWindow } from "../dialogs/SketchReport";
 import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
 import { AskWindow } from "../dialogs/AskWindow";
@@ -190,7 +191,7 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
     : s.dialog?.kind === "emboss" || s.dialog?.kind === "engrave" ? (s.dialog.pickFace ? ["face"] : [])
-    : s.dialog?.kind === "thread" || (s.dialog?.kind === "coil" && s.dialog.pickAxis) ? ["face"]
+    : s.dialog?.kind === "shell" || s.dialog?.kind === "thread" || (s.dialog?.kind === "coil" && s.dialog.pickAxis) ? ["face"]
     : s.dialog?.kind === "primitive" && s.dialog.pickPoint ? ["vertex", "face"]
     : s.dialog?.kind === "hole" ? (s.dialog.pickTo ? ["vertex", "face"] : s.dialog.placement === "point" ? ["face"] : [])
     : s.dialog?.kind === "extrude" && s.dialog.pickTo ? ["vertex", "face"]
@@ -276,12 +277,22 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     s.patchDialog({ edges });
     return;
   }
+  if (d?.kind === "shell") {
+    if (p?.sel.kind !== "face" || !s.snapshot) return;
+    const sel = p.sel;
+    const view = s.snapshot.bodies.find((b) => b.name === sel.body);
+    if (!view) return;
+    const picked = shellFacePick(d, s.snapshot, view, sel.index);
+    if (typeof picked === "string") s.say(meshFaceRefusal("Shell", sel.body) ?? picked, true);
+    else s.patchDialog(picked);
+    return;
+  }
   if ((d?.kind === "moveBodies" && d.active === "about") || (d?.kind === "mirrorBodies" && d.active === "plane")) {
     if (p?.sel.kind === "face" || p?.sel.kind === "edge") pickMotionRef(d, p.sel);
     return;
   }
-  if (d?.kind === "combine" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || d?.kind === "interference" || (d?.kind === "appearance" && !d.faces)) {
-    if (p?.sel.kind === "body") pickBody(p.sel.body);
+  if (d?.kind === "combine" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || d?.kind === "interference" || d?.kind === "compareBodies" || (d?.kind === "appearance" && !d.faces)) {
+    if (p?.sel.kind === "body") pickBody(p.sel.body, p.placement);
     return;
   }
   if (d?.kind === "appearance") {
@@ -532,6 +543,7 @@ export function Viewport() {
   const fitReq = useStore((s) => s.fitRequest);
   const ready = useStore((s) => s.ready);
   const startError = useStore((s) => s.startError);
+  const kernelLoading = useStore((s) => s.kernelLoading);
   const [, setNow] = useState(0);
 
   // Canvas size → camera frustum and line widths.
@@ -608,7 +620,7 @@ export function Viewport() {
   const lit: Sel[] = useMemo(() => {
     if (!dialog) return pickedModel(toolPicks, bodies.map((b) => b.view)).edges; // a constraint tool's
     if (dialog?.kind === "measure") return [...dialog.items];
-    if (dialog?.kind === "combine" || dialog?.kind === "moveBodies" || dialog?.kind === "mirrorBodies" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "coil" || dialog?.kind === "primitive" || dialog?.kind === "interference") return pickedBodies(dialog);
+    if (dialog?.kind === "combine" || dialog?.kind === "moveBodies" || dialog?.kind === "mirrorBodies" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "coil" || dialog?.kind === "primitive" || dialog?.kind === "interference" || dialog?.kind === "compareBodies") return pickedBodies(dialog);
     if (dialog?.kind === "emboss" || dialog?.kind === "engrave" || dialog?.kind === "thread") {
       // The Target Face, or a thread's, found again on its body by its reference.
       const f = dialog.face?.ref;
@@ -620,6 +632,8 @@ export function Viewport() {
       const scene = { snapshot: snap, meshes, hiddenBodies: hidden };
       return [dialog.base, ...(dialog.kind === "offsetPlane" ? [dialog.through] : [dialog.axis, dialog.pivot])].flatMap((p) => (p && typeof p.ref === "object" ? resolveRef(p.ref, scene).filter((f) => f.kind !== "sketch") : []));
     }
+    const maker = dialog?.kind === "shell" ? shelledBody(dialog, snap)?.maker : undefined;
+    if (dialog?.kind === "shell") return [...pickedBodies(dialog), ...bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (dialog.faces.some((f) => picksFace(f, b.name, x.ref, maker)) ? [{ kind: "face" as const, body: b.name, index: k }] : [])))];
     if (dialog?.kind !== "fillet" && dialog?.kind !== "chamfer") return [];
     const out: Sel[] = [];
     for (const { view: b } of bodies) {
@@ -629,6 +643,8 @@ export function Viewport() {
     }
     return out;
   }, [dialog, bodies, snap, meshes, hidden, toolPicks]);
+  // One list until it changes: every body is drawn again when it does (scene.tsx Body).
+  const litSelection = useMemo(() => (lit.length ? [...selection, ...lit] : selection), [selection, lit]);
   const consumed = useMemo(() => consumedSketches(snap?.steps ?? []), [snap]);
   const dialogSketch =
     dialog?.kind === "extrude" || dialog?.kind === "emboss"
@@ -1077,6 +1093,7 @@ export function Viewport() {
         { label: "Create Sketch", icon: "sketch", run: () => { const sel = p.sel as { body: string; index: number }; const face = faceRef(sel.body, sel.index); if (face) void createSketchOn({ face: face.ref }, face.label); else s.say(meshFaceRefusal("Create Sketch", sel.body) ?? "Create Sketch: this face has no stable reference yet (it was not made by an extrude)", true); } },
         ...(SHOW_UNPORTED ? [{ label: "Extrude", icon: "extrude", key: "E", unported: unported().extrudeFace }] : []),
         { label: "Offset Plane", icon: "plane", run: () => void start("construct.plane.offset") },
+        { label: "Shell", icon: "shell", run: () => void start("solid.shell") },
         "sep",
         { label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") },
         "sep",
@@ -1179,7 +1196,7 @@ export function Viewport() {
         <CanvasImages />
         {bodies.map(({ view: b, tint, added }) => {
           const m = meshOf(b.meshId);
-          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b} mesh={m} tint={tint} added={added} hover={hovered.body} selection={lit.length ? [...selection, ...lit] : selection} style={visualStyle} /> : null;
+          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b} mesh={m} tint={tint} added={added} hover={hovered.body && "body" in hovered.body && hovered.body.body === b.name ? hovered.body : null} selection={litSelection} style={visualStyle} /> : null;
         })}
         {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
           ? <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />
@@ -1226,7 +1243,8 @@ export function Viewport() {
       <WheelHintNotice />
       <LinksNotice />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
-      {!ready && <div className={`startup ${startError ? "error" : ""}`}>{startError ?? "Starting the CAD runtime (OpenCascade and planegcs)…"}</div>}
+      {!ready && <div className={`startup ${startError ? "error" : ""}`}>{startError ?? "Starting the CAD runtime…"}</div>}
+      {kernelLoading && <div className="kernel-loading" role="status">Sketching is ready. Solid modelling is still loading (OpenCascade)…</div>}
     </div>
   );
 }

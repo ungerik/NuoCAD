@@ -1,0 +1,10 @@
+{
+  "record_id": "enclosure_box_z_f130",
+  "family": "enclosure",
+  "standard": null,
+  "category": "T1",
+  "edit_type": "dim",
+  "instruction": "Increase the box Z dimension from 20.6 to 26.78.",
+  "iou": 0.34652406417112297,
+  "edit_from": 5
+}

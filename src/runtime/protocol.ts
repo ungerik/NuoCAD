@@ -98,7 +98,7 @@ export interface StepParams {
   /** The extension step that generated this one (a file.insert_step's bodies and component): the timeline lists that
    *  step, and Delete retracts it, as only its owner's rebuild or retract changes a generated step. */
   readonly owner?: string;
-  /** What an extrude's or fillet's picks mean (cadops.ts foldedSteps): the {curves} regions an extrude's index picks or
+  /** What an extrude's, fillet's or shell's picks mean (cadops.ts foldedSteps): the {curves} regions an extrude's index picks or
    *  default recorded; for a fillet, per pick, the edge a rebind answering it names, else the edge it recorded, else the pick. */
   readonly picks?: readonly unknown[];
   /** An extrude that recorded the default rule ("nested": loops inside are holes); an older extrude that names no
@@ -114,6 +114,10 @@ export interface StepParams {
   readonly threaded?: { readonly axis_point: readonly [number, number, number]; readonly axis: readonly [number, number, number] };
   /** A box or torus Paste New brought into a component placed turned: its own axes are not the component's. */
   readonly turned?: true;
+  /** The body a shell hollows, by its name now, the step that made it, and the step that names its faces as the shell met
+   *  them: the shell itself or a later step names them in the view. `prefixed`: the roles that step names with the maker's
+   *  id before them (`<maker>:top` for `top`), as a boolean or a hole leaves them; on a copied body some are, some not. */
+  readonly shelled?: { readonly body: string; readonly maker: string; readonly before: string; readonly prefixed: readonly string[] };
 }
 
 export interface Snapshot {
@@ -240,22 +244,23 @@ export type Request =
 export interface CommandSummary {
   readonly id: string;
   readonly effects: Effects;
-  /** One sentence; empty for a command not in the registry yet (stage 2 of the agent-interface plan moves them). */
+  /** One sentence. */
   readonly summary: string;
-  /** `id(key, key?)`: the params' keys, `?` marking an optional one (unmarked for a command not in the registry yet). */
+  /** `id(key, key?)`: the params' keys, `?` marking an optional one. */
   readonly signature: string;
 }
 
 /** A command as describe_command shows it. */
 export interface CommandDescription extends CommandSummary {
-  /** JSON Schema 2020-12 of the params. A command not in the registry yet has only its keys, without types. */
+  /** JSON Schema 2020-12 of the params. */
   readonly params: Readonly<Record<string, unknown>>;
   /** JSON Schema 2020-12 of the result, or null where it is not described yet. */
   readonly result: Readonly<Record<string, unknown>> | null;
   /** What the port covers and refuses of the upstream command. */
   readonly supported: readonly string[];
   readonly rejected: readonly string[];
-  /** Whether a definition in the registry describes it: false for an implemented command stage 2 has not moved yet. */
+  /** Whether `params` is the very schema that checks a call (a definition in the registry). False for a command
+   *  implemented by hand, whose description is written beside the code that checks it: `check` then tests only the keys. */
   readonly registered: boolean;
 }
 
@@ -325,10 +330,25 @@ export interface Envelope<T> {
   readonly body: T;
 }
 
-/** The runtime's first message on each connection: ready, or why the WASM modules did not load. */
+/** The runtime's first message on each connection: ready, or why the WASM modules did not load. `kernel: "loading"`:
+ *  sketches are answered already, and a request that needs OCCT waits for it; a KernelArrival follows. */
 export type Hello =
-  | { readonly nuocad: typeof PROTOCOL; readonly kind: "ready" }
+  | { readonly nuocad: typeof PROTOCOL; readonly kind: "ready"; readonly kernel?: "loading" }
   | { readonly nuocad: typeof PROTOCOL; readonly kind: "failed"; readonly error: string };
+
+/** The client's first message: say hello again. A Worker delivers what it posts at once, to nobody while nobody listens,
+ *  so the hello of a runtime that was ready before its client was made is lost. */
+export interface HelloAsked {
+  readonly nuocad: typeof PROTOCOL;
+  readonly kind: "hello";
+}
+
+/** Follows a hello that said the kernel still loads: OCCT is there, or why it did not load (`error`). */
+export interface KernelArrival {
+  readonly nuocad: typeof PROTOCOL;
+  readonly kind: "kernel";
+  readonly error?: string;
+}
 
 /** What the runtime tells a client unasked: an envelope without an id. */
 export type Pushed =
