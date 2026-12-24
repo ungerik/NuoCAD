@@ -8686,9 +8686,8 @@ type OccMember =
   | "MakeSolid" | "FirstShape" | "LastShape" | "AddVertex" | "CheckCompatibility" | "GeneratedFace" | "ShapeType" | "BRepFilletAPI_MakeFillet"
   | "BRepFilletAPI_MakeChamfer" | "ChFi3d_FilletShape" | "ChFi3d_Rational" | "IsDeleted" | "AddDA" | "Geom_BSplineSurface" | "NbUPoles" | "NbVPoles"
   | "NbContours" | "Contour" | "NbEdges" | "UDegree" | "VDegree" | "UKnotSequence" | "VKnotSequence" | "Pole" | "SetPole" | "Lower" | "Upper" | "SameParameter" | "LowerDistance"
-  | "NbFreeEdges" | "ModifiedSubShape" | "OrientClosedSolid" | "BRepCheck_Analyzer" | "IsValid" | "NbSolution" | "PointOnShape1" | "ParOnEdgeS1" | "t" | "BRepAdaptor_Curve"
-  | "InnerSolution" | "Inverted" | "GeomAbs_Arc" | "BRepOffsetAPI_MakeThickSolid" | "MakeThickSolidByJoin" | "GeomAbs_Sphere" | "Sphere" | "GeomAbs_Cone" | "UContinuity" | "VContinuity"
-  | ;
+  | "InnerSolution" | "Inverted" | "GeomAbs_Arc" | "BRepOffsetAPI_MakeThickSolid" | "MakeThickSolidByJoin" | "GeomAbs_Cone" | "UContinuity" | "VContinuity"
+  | "NbFreeEdges" | "ModifiedSubShape" | "OrientClosedSolid" | "BRepCheck_Analyzer" | "IsValid" | "NbSolution" | "PointOnShape1" | "ParOnEdgeS1" | "t" | "BRepAdaptor_Curve";
 type Occ = { readonly [K in OccMember]: Occ } & {
   (...args: unknown[]): Occ;
   new (...args: unknown[]): Occ;

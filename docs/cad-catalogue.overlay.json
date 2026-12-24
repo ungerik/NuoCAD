@@ -36542,22 +36542,25 @@
       "toolName": "solid_shell",
       "method": "ops.solid.shell",
       "namespace": "solid",
+      "summary": "Hollows out one solid body, leaving walls of one thickness (mm) and opening the faces picked; with none picked it becomes a closed hollow body.",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "faces: [{step, role}] (the faces to open, all on one body)",
-        "faces empty or absent: a closed hollow body, `body` naming which",
-        "direction inside (default: the walls grow into the body), outside (the body becomes the cavity) or both (half to each side)",
+        "faces: [{step, role}] (the faces to open, all of one body, which is the one hollowed)",
+        "no faces, or an empty list: a closed hollow body; body names it when the component has several solids",
+        "thickness: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)",
+        "direction: inside (the default: the outer faces stay where they are), outside (the walls grow out of the body, which becomes the hollow) or both (half to each side)",
         "tangent_chain: true also opens every face a picked one runs smoothly into",
-        "names: outer faces keep their roles; the inner side of a wall is <step>:inner(<face role>); the rim round an opening keeps the opened face's role (#2, #3 where it falls into parts)",
-        "thickness: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
+        "faces named: an outer face keeps its role, the inner side of a wall is <step>:inner(<face role>), the rim round an opening keeps the opened face's role",
+        "a result in several pieces stays one body, with a warning"
       ],
       "rejectedModes": [
-        "faces as points [x, y, z] (named by reference)",
-        "name (a feature has no name of its own in NuoCAD)",
-        "faces of several bodies, or a body of another component",
-        "surface bodies and mesh bodies (thicken a surface, convert a mesh first)",
-        "walls that do not fit (thicker than a round's radius or a narrow part), a drilled hole's pointed bottom, a face whose curvature jumps, a free-form face the kernel cannot offset, modeled threads and coils: refused with the reason, and nothing lands"
+        "faces as points [x, y, z] on them (named by reference)",
+        "name (a shell changes a body and names none; a feature has no name of its own in NuoCAD)",
+        "faces of several bodies, or of another body than `body` (shell one body at a time)",
+        "a body of another component (activate that component first)",
+        "surface bodies and mesh bodies (thicken a surface, convert a mesh first), and bodies with modeled threads or coils (shell first)",
+        "walls the kernel cannot build are refused with the reason and nothing lands, among them: walls that fill the body, or thicker than a round or a narrow part has room for; walls that only just touch; three or more blind holes whose walls run together; the pointed bottom of a drilled hole (shell first, or tip_angle 180); a face whose curvature jumps, as a spline through fitted points (control points work); a free-form face the kernel cannot offset; a waisted part turned by less than a full turn"
       ],
       "dependencies": [
         "solid.extrude"
@@ -36572,6 +36575,7 @@
           "faces": {
             "type": "array",
             "maxItems": 1000,
+            "uniqueItems": true,
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -36593,22 +36597,34 @@
                   "minimum": 0
                 }
               },
-              "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)"
+              "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)",
+              "oneOf": [
+                {
+                  "required": [
+                    "role"
+                  ]
+                },
+                {
+                  "required": [
+                    "index"
+                  ]
+                }
+              ]
             },
-            "description": "the faces to open, all on one body, each once; empty or absent: none, a closed hollow body"
+            "description": "the faces to open, all on one solid body, each once: that body is hollowed. Omitted or empty: none is opened and the body becomes a closed hollow one"
           },
           "body": {
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "the body to hollow, by name; needed only without faces"
+            "description": "the solid body to hollow, by name (recorded by the step that made it, so a rename keeps it). Needed only without faces while the active component has several solids; with faces it must be the body they are on"
           },
           "thickness": {
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1000000,
-                "minimum": 0.001
+                "minimum": 0.001,
+                "maximum": 1000000
               },
               {
                 "type": "string",
@@ -36618,22 +36634,21 @@
                 "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
               }
             ],
-            "description": "mm: how thick the walls are"
+            "description": "mm, how thick the walls are; with direction both the total, half to each side of the faces"
           },
           "direction": {
-            "type": "string",
             "enum": [
               "inside",
               "outside",
               "both"
             ],
             "default": "inside",
-            "description": "where the walls grow from the body's faces: into it, out of it, or half to each side"
+            "description": "where the walls grow from the body's faces: inside keeps the outer size, outside keeps the body's size as the hollow, both puts half on each side"
           },
           "tangent_chain": {
             "type": "boolean",
             "default": false,
-            "description": "also open every face a picked one runs smoothly into"
+            "description": "true: also open every face a picked one runs smoothly into, and on from there; false: only the picked faces"
           }
         }
       },
