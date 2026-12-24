@@ -832,6 +832,21 @@ describe("a requirement on one of several faces of one name", () => {
     }
   });
 
+  // The halves of a ball beside a groove a little off its middle are alike in all but the way they lie, and so is the ball turned over.
+  it.each([[0.4], [0]])("does not pass on the other half of a grooved ball that is turned over, the groove %s mm off its middle", (off) => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.execute("solid.sphere", { radius: 20, name: "C" }, meta(ops, "a ball")));
+    must(ops.execute("solid.torus", { major: 20, minor: 1, center: [0, 0, off], name: "Ring" }, meta(ops, "a ring")));
+    const turned = must(ops.execute("solid.move", { bodies: ["C", "Ring"], axis: [1, 0, 0], angle: 1 }, meta(ops, "both turned"))) as OpResult;
+    must(ops.execute("solid.combine", { target: "C", tools: ["Ring"], operation: "cut" }, meta(ops, "a groove")));
+    const r = pickedAt(ops, [0, 0, 20], [0, 0, -21.5], "P");
+    expect(statusOf(ops, r).nominal_mm!).toBeGreaterThan(20);
+    must(ops.amend(turned.feature, { angle: 5 }, meta(ops, "a little further")));
+    expect(statusOf(ops, r).nominal_mm!).toBeGreaterThan(20);
+    must(ops.amend(turned.feature, { angle: 181 }, meta(ops, "turned over")));
+    expect(statusOf(ops, r)).toMatchObject({ status: "conflict", nominal_mm: null });
+  });
+
   it("stays on the face picked on the opposite hand of a component", () => {
     const ops = new PilotCadOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part", activate: true }, meta(ops, "a part"))).component!;

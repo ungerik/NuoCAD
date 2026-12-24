@@ -896,7 +896,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     halves of a cylinder's wall cut across, extruded or basic, the ring and the disc beside a round groove) are numbered by
     X, then Y, then Z, and X and Y differ by rounding alone.
     A step that refers to one of them (an extrude up to a pole, a modelled thread on the upper half) then goes to the
-    other: a cylinder of 20 mm made 23 mm high has its thread at the other end. A requirement does not, but for the grooved ball below: it records how
+    other: a cylinder of 20 mm made 23 mm high has its thread at the other end. A requirement does not: it records how
     the one picked lay among them at the step that numbered them (`PickedFace`, `src/ops/sources.ts`), which the steps'
     references could do too. A whole `solid.sphere` is right. A tolerant order would swap the names in designs saved before, so it needs a version in the
     file or a migration (`numberDuplicateRoles`, `src/kernel/replicad.ts`).
@@ -906,14 +906,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     the source would wait for itself, `src/ops/replay.ts`). To see it: mirror a component, draw a second box in the
     mirrored one, cut all of its bodies with one box that names none, then add a ball to the component mirrored: the
     mirrored body is whole again.
-- **A clearance can pass on the other half of a grooved ball** (found in the last review, 2026-12-24, and left; before this
-  requirements had no such check at all). Where two faces of one name have the same faces beside them and nearly the same size,
-  only the way they lie from one another tells them apart (`placeOf`, `src/ops/replay.ts`), and a body turned over before
-  the cut shows them the other way round. To see it: `solid.sphere` of radius 20, `solid.torus` 20 / 1 at `[0, 0, 0.4]`,
-  `solid.move` of both by 0.001° about X, `solid.combine` cut, a cube of 1 mm at `[0, 0, -21.5]`, a clearance of 3 mm from
-  the ball's upper face to it, then the move amended to 180°: it passes at 28.96 mm, and the face picked is 1 mm away.
-  Fix: record the directions of the face's surface too, which turn with the body, and ask for the face again when only the
-  way it lies tells it and they have turned (S, tried and right on this case). P2.
 - **Differences to know:** a size that defines a parameter (`h = 20`) places the box by the parameter, where upstream
   places it by the value and the box leaves the face when `h` changes (owner, 2026-12-23);
   a radius and a diameter together, or a corner and a centre, are refused, where upstream takes

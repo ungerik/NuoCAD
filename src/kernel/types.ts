@@ -512,6 +512,9 @@ export interface FaceAmong {
   readonly round: readonly number[];
   /** The body's faces it shares an edge with, by index. */
   readonly beside: readonly number[];
+  /** The unit directions its surface's two parameters run in at one place of them, wherever the face's edges are: they turn
+   *  with the body, also where its shape doesn't show a turn (a ball). [0, 0, 0] where one has none (a cone at its tip). */
+  readonly axes: readonly [Vec3, Vec3];
 }
 
 export interface GeometryKernel {

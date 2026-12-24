@@ -1,0 +1,134 @@
+{
+  "description": "A requirement on the upper half of a ball with a groove round its middle. Both halves look alike, and turned over before the groove is cut the ball does too: the requirement asks for the face again and does not measure from the half that lies on top now.",
+  "calls": [
+    {
+      "intent": "a ball",
+      "call": {
+        "op": "execute",
+        "id": "solid.sphere",
+        "params": {
+          "radius": 20,
+          "name": "Ball"
+        }
+      }
+    },
+    {
+      "intent": "a ring round its middle",
+      "call": {
+        "op": "execute",
+        "id": "solid.torus",
+        "params": {
+          "major": 20,
+          "minor": 1,
+          "name": "Ring"
+        }
+      }
+    },
+    {
+      "intent": "both leaning a little",
+      "call": {
+        "op": "execute",
+        "id": "solid.move",
+        "params": {
+          "bodies": [
+            "Ball",
+            "Ring"
+          ],
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "angle": 1
+        }
+      }
+    },
+    {
+      "intent": "the groove",
+      "call": {
+        "op": "execute",
+        "id": "solid.combine",
+        "params": {
+          "target": "Ball",
+          "tools": [
+            "Ring"
+          ],
+          "operation": "cut"
+        }
+      }
+    },
+    {
+      "intent": "a cube over the ball",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "center": [
+            0,
+            0,
+            21.5
+          ],
+          "length": 1,
+          "width": 1,
+          "height": 1,
+          "name": "Cube"
+        }
+      }
+    },
+    {
+      "intent": "the upper half clears the cube",
+      "call": {
+        "op": "execute",
+        "id": "requirement.clearance",
+        "params": {
+          "prose": "the ball turns under the cube",
+          "a": "Ball",
+          "b": "Cube",
+          "a_faces": [
+            {
+              "step": "$3",
+              "role": "01KDVDNAZ89HZNGVX2Z66Z1C02:side"
+            }
+          ],
+          "min_mm": 3
+        }
+      }
+    },
+    {
+      "intent": "the upper half is 1 mm away",
+      "read": "requirement.list",
+      "params": {},
+      "expect": {
+        "counts": {
+          "fail": 1
+        }
+      }
+    },
+    {
+      "intent": "turned over",
+      "call": {
+        "op": "amend",
+        "stepId": "$2",
+        "params": {
+          "angle": 181
+        }
+      }
+    },
+    {
+      "intent": "the face is asked for again",
+      "read": "requirement.list",
+      "params": {},
+      "expect": {
+        "counts": {
+          "conflict": 1
+        },
+        "requirements": [
+          {
+            "status": "conflict",
+            "nominal_mm": null
+          }
+        ]
+      }
+    }
+  ]
+}

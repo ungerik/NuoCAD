@@ -2365,7 +2365,10 @@ export class ReplicadKernel implements GeometryKernel {
               }
             }
           }
-          return { inside: inside[i]!, area: measureArea(f as never), round, beside: [...beside[k]!].sort((a, b) => a - b) };
+          const surface = keep(new o.BRepAdaptor_Surface(f.wrapped, false)) as unknown as SurfaceAdaptor;
+          const place = (a: number, b: number): Vec3 => { const p = surface.Value(a, b); try { return [p.X(), p.Y(), p.Z()]; } finally { p.delete(); } };
+          const from = place(0, 0), axis = (to: Vec3): Vec3 => { const d = sub(to, from), long = Math.hypot(...d); return long > MIN_LENGTH_MM ? [d[0] / long, d[1] / long, d[2] / long] : [0, 0, 0]; };
+          return { inside: inside[i]!, area: measureArea(f as never), round, axes: [axis(place(1, 0)), axis(place(0, 1))], beside: [...beside[k]!].sort((a, b) => a - b) };
         });
       });
     } catch (e) {

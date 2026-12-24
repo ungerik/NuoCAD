@@ -194,6 +194,9 @@ export interface PickedPlace {
   /** Where those names tell nothing (a cap a round groove cuts off a ball and the rest of it): above 0 when more of the others
    *  are clearly smaller than larger, below 0 when more are larger. 0 otherwise. */
   readonly size: number;
+  /** The directions of its surface (FaceAmong.axes). Where none of the above but `way` tells it from another, it is known
+   *  only while these stay: a ball with a groove round it, turned over before the groove is cut, looks the same. */
+  readonly axes: readonly (readonly number[])[];
 }
 /** At each step that numbered them, the first one first; empty for a face that never shared its name. */
 export type PickedPlaces = readonly PickedPlace[];
@@ -207,7 +210,7 @@ export interface PickedFace {
 }
 
 const isPlace = (x: Partial<PickedPlace> | null): boolean =>
-  typeof x?.step === "string" && Number.isInteger(x.of) && Array.isArray(x?.way) && x.way.length === 4 && x.way.every(Number.isFinite) && Number.isFinite(x.size) && [x.by, x.not].every((v) => Array.isArray(v) && v.every((name) => typeof name === "string"));
+  typeof x?.step === "string" && Number.isInteger(x.of) && Array.isArray(x?.way) && x.way.length === 4 && x.way.every(Number.isFinite) && Number.isFinite(x.size) && Array.isArray(x.axes) && x.axes.length === 2 && x.axes.every((a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite)) && [x.by, x.not].every((v) => Array.isArray(v) && v.every((name) => typeof name === "string"));
 
 /** The picked faces recorded with a requirement, by refKey; a hand-written record of another shape is none. */
 export function recordedPicked(step: { readonly decided?: Readonly<Record<string, unknown>> | undefined }): Map<string, PickedFace> {

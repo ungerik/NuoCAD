@@ -6327,7 +6327,7 @@ export class Replayer {
    *  name with. Null where it names no face of the body `maker` made. */
   pickedFace(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }): PickedPlaces | null {
     const part = partOn(state, ref.step, maker);
-    return part && namesOf(part.topology).has(ref.role) ? this.numbered(state, maker, ref).map((x) => ({ step: x.step, of: x.faces.length, way: lies(x, x.at), ...besides(x) })) : null;
+    return part && namesOf(part.topology).has(ref.role) ? this.numbered(state, maker, ref).map((x) => ({ step: x.step, of: x.faces.length, way: lies(x, x.at), ...besides(x), axes: x.faces[x.at]!.axes.map((a) => a.map((c) => Math.round(c * 1e5) / 1e5 || 0)) })) : null;
   }
 
   /** The name now of the face a reference to `ref` meant when it was `picked`; null when that can't be told: another
@@ -6364,9 +6364,9 @@ export class Replayer {
       });
       if (mates.length > 1) {
         const name = role, nameAt = new Map(part.topology.faces.map((f) => [f.index - part.faceOffset, rootRole(f.role)]));
-        const faces = this.reads.facesAmong(part.body, mates.map((f) => f.index - part.faceOffset)).map(({ inside, area, round, beside }, k): Mate => {
+        const faces = this.reads.facesAmong(part.body, mates.map((f) => f.index - part.faceOffset)).map(({ inside, area, round, beside, axes }, k): Mate => {
           const { center } = mates[k]!;
-          return { center, area, reach: dist3(center, inside), round, beside: new Set(beside.flatMap((i) => nameAt.get(i) ?? [])) };
+          return { center, area, reach: dist3(center, inside), round, beside: new Set(beside.flatMap((i) => nameAt.get(i) ?? [])), axes };
         });
         out.push({ step, faces, at: mates.findIndex((f) => f.role === name), carried: own === null && state.copied.has(step) });
       }
@@ -6664,13 +6664,15 @@ type StepChange = { readonly name: string; readonly maker: string; readonly body
 const LEVEL_MM = 1e-6;
 
 /** A face among others of its name: its centre, how far from it a point of the face lies (none of a ring's is near),
- *  which of the others lie in its holes, and the names, without their numbers, of the faces it shares an edge with. */
+ *  which of the others lie in its holes, the names, without their numbers, of the faces it shares an edge with, and the
+ *  directions of its surface (FaceAmong.axes). */
 interface Mate {
   readonly center: Vec3;
   readonly area: number;
   readonly reach: number;
   readonly round: readonly number[];
   readonly beside: ReadonlySet<string>;
+  readonly axes: readonly [Vec3, Vec3];
 }
 
 /** A step that numbered a face among others of its name: its id, the faces, which of them it is, and whether the step is a
@@ -6718,6 +6720,11 @@ const CLEARLY_LARGER = 1.05;
 /** How many of the others are clearly smaller than face `at`, less how many are larger. */
 const larger = (faces: readonly Mate[], at: number) => faces.reduce((n, f) => n + Number(faces[at]!.area > CLEARLY_LARGER * f.area) - Number(f.area > CLEARLY_LARGER * faces[at]!.area), 0);
 
+/** How near the fourth numbers of `lies` are for two faces that lie alike in and round the others. */
+const LIKE = 1e-3;
+/** The cosine of how far a surface may be turned for the directions between its faces to be told by: 25 degrees. */
+const UNTURNED = 0.9;
+
 /** The least of `off`, where it is clearly less than every other; else null. */
 function least(off: readonly number[], clearly: number): number | null {
   const best = off.indexOf(Math.min(...off));
@@ -6729,15 +6736,20 @@ function least(off: readonly number[], clearly: number): number | null {
  *  longer beside it, or one that told the others apart is: a strip cut in two has one wall at each piece, with one strip of
  *  a plate gone and another there the one picked lies on the other side of its fellow, and turned about, a slot has its
  *  other wall beside it. Null too when the small one of two
- *  would be the large one now, and nothing else tells them apart: a groove moved across a ball. */
-function placeOf({ of, way, by, not, size }: PickedPlace, numbered: Numbered): number | null {
+ *  would be the large one now, and nothing else tells them apart: a groove moved across a ball. Where only the way it lies
+ *  tells it from another, as the halves of a ball with a groove round its middle or the inner ones of a row, null too when
+ *  its surface is turned. */
+function placeOf({ of, way, by, not, size, axes }: PickedPlace, numbered: Numbered): number | null {
   const { faces } = numbered;
   if (of !== faces.length) return null;
-  const lying = least(faces.map((_, at) => Math.hypot(...lies(numbered, at).map((x, i) => x - way[i]!))), CLEARLY);
+  const ways = faces.map((_, at) => lies(numbered, at)), lying = least(ways.map((w) => Math.hypot(...w.map((x, i) => x - way[i]!))), CLEARLY);
   const changed = faces.map(({ beside }) => by.filter((x) => !beside.has(x)).length + not.filter((x) => beside.has(x)).length), beside = least(changed, 1);
   const at = lying ?? beside;
   if (at === null || changed[at]) return null;
-  return size * larger(faces, at) < 0 ? null : at;
+  if (size * larger(faces, at) < 0) return null;
+  const like = (k: number) => !changed[k] && Math.abs(ways[k]![3]! - way[3]!) < LIKE && (by.length > 0 || not.length > 0 || Math.sign(larger(faces, k)) === Math.sign(size));
+  const told = faces.every((_, k) => like(k) === (k === at));
+  return told || faces[at]!.axes.every((a, i) => a.reduce((sum, c, d) => sum + c * axes[i]![d]!, 0) > UNTURNED || (!Math.hypot(...a) && !Math.hypot(...axes[i]!))) ? at : null;
 }
 
 /** The part of step `step` that is on the body `maker` made, as the step left it. */
