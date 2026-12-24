@@ -150,6 +150,23 @@ describe("a demo's generated track", () => {
     expect(cards(bad)).toEqual([]);
   });
 
+  it("keeps a recorded Compare Bodies dialog and lists its fields, and drops one of another shape", () => {
+    const call = { op: "solid.combine", params: { target: "A", tools: ["B"] } };
+    const log = '{"kind":"header"}\n{"entry":{"operationId":"op-0"}}\n';
+    const text = demoTrack([{ rev: 0, say: "s", sketch: null, call: call as never }], log);
+    // A comparison changes nothing, so no call of a demo opens the dialog: a recording of the app holds it.
+    const cards = (d: object) => {
+      const at = JSON.stringify(dialogOf(call as never));
+      expect(text).toContain(at);
+      const r = parseTrack(text.replace(at, JSON.stringify(d)), logIdOf(log));
+      if (!r.ok) throw new Error(r.what);
+      return r.events.flatMap((e) => (e.kind === "dialog" && e.dialog !== null ? [dialogFields(e.dialog)] : []));
+    };
+    const d = { kind: "compareBodies", a: "A", b: null, active: "b", tolerance: "0.01", region: null };
+    expect(cards(d)).toEqual([[["First", "A"], ["Second", "none"], ["Tolerance", "0.01"]]]);
+    for (const bad of [{ a: 1 }, { active: "c" }, { tolerance: 0.01 }, { region: "1" }]) expect(cards({ ...d, ...bad }), JSON.stringify(bad)).toEqual([]);
+  });
+
   it("gives a mirror its card, and a copy turned about no named axis its own", () => {
     const mirrored = { op: "execute", id: "solid.mirror", params: { bodies: ["A"], plane: { face: { step: "s", role: "top" } }, combine: true } };
     const turned = { op: "execute", id: "solid.move", params: { bodies: ["A"], angle: 30, copy: true } };

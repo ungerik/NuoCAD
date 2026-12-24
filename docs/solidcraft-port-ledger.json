@@ -1911,11 +1911,11 @@
       "id": "inspect.compare",
       "kind": "command",
       "source": "crates/engine/src/cmd/compare.rs:27",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.compare.ts",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: color refused by name; no selection in the core (the Compare Bodies dialog names the bodies); cuts left out above 300 faces and checked against the sampled volumes; evidence and named faces are NuoCAD's"
     },
     {
       "id": "inspect.compare_picture",

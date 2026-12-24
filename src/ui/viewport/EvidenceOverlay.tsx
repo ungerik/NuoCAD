@@ -1,6 +1,7 @@
 // A check's evidence over the design (store `overlay`, src/ui/interference.ts): each volume two bodies share drawn in
 // red through the bodies (it lies inside both), as upstream's Interference dialog shows its overlap meshes, and each gap
-// as a line between its closest points, green when it holds and red when not. Only while the design is at the revision
+// as a line between its closest points, green when it holds and red when not. A comparison of two bodies
+// (src/ui/compareBodies.ts) draws the material only the second has in green. Only while the design is at the revision
 // it was worked out for.
 
 import { useEffect, useMemo } from "react";
@@ -43,7 +44,7 @@ export function EvidenceOverlay() {
   return (
     <group>
       {overlay.meshes.map((m, k) => (
-        <SharedVolume key={k} mesh={m} color={t.error} />
+        <SharedVolume key={k} mesh={m} color={m.tone === "success" ? t.form_success : t.error} />
       ))}
       {overlay.gaps.length > 0 && <Gaps gaps={overlay.gaps} ok={t.form_success} bad={t.error} />}
     </group>

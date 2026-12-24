@@ -61,7 +61,7 @@ export interface PickInput {
 export interface Pick {
   readonly sel: Sel;
   readonly point: THREE.Vector3;
-  /** The further place of its component the face, edge or corner was picked in (BodyView.placement), which `sel` does not say;
+  /** The further place of its component the body, face, edge or corner was picked in (BodyView.placement), which `sel` does not say;
    *  absent in the first. */
   readonly placement?: number;
 }
@@ -149,7 +149,7 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
   const through = plane !== null && input.planesXray && face !== null && depth > face.distance + slack;
   if (face && !through && face.distance <= depth + slack) {
     if (input.accept.has("face")) return { sel: { kind: "face", body: face.body, index: face.index }, point: face.point, ...(face.placement !== undefined ? { placement: face.placement } : {}) };
-    if (input.accept.has("body")) return { sel: { kind: "body", body: face.body }, point: face.point };
+    if (input.accept.has("body")) return { sel: { kind: "body", body: face.body }, point: face.point, ...(face.placement !== undefined ? { placement: face.placement } : {}) };
   }
   return plane;
 }

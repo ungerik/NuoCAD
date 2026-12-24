@@ -24,6 +24,7 @@ import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawi
 import type { SketchSweepParams, SketchSwept } from "./commands/sketch.sweep.js";
 import type { SketchPictureParams, SketchPictureResult } from "./commands/sketch.picture.js";
 import type { SilhouetteParams, SilhouetteResult } from "./commands/inspect.silhouette.js";
+import type { CompareParams, CompareResult } from "./commands/inspect.compare.js";
 import type { ComparePictureParams, ComparedPicture } from "./commands/inspect.compare_picture.js";
 import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
 import type { ExportStepParams, ExportedStep } from "./commands/file.export_step.js";
@@ -781,6 +782,8 @@ export interface CadOps {
     silhouette(params?: SilhouetteParams): Result<SilhouetteResult>;
     /** inspect.compare_picture, a read (src/ops/commands/inspect.compare_picture.ts): the outline against a reference picture. */
     comparePicture(params: ComparePictureParams): Result<ComparedPicture>;
+    /** inspect.compare, a read (src/ops/commands/inspect.compare.ts): where two bodies differ, and by how much. */
+    compare(params?: CompareParams): Result<CompareResult>;
   };
   readonly file: {
     /** file.save_mesh, a read (src/ops/commands/file.save_mesh.ts): the bodies as an STL file, no log entry. */
@@ -2451,6 +2454,7 @@ export class PilotCadOps implements CadOps {
     interference: (params: InterferenceParams = {}): Result<InterferenceResult> => this.read("inspect.interference", params) as Result<InterferenceResult>,
     silhouette: (params: SilhouetteParams = {}): Result<SilhouetteResult> => this.read("inspect.silhouette", params) as Result<SilhouetteResult>,
     comparePicture: (params: ComparePictureParams): Result<ComparedPicture> => this.read("inspect.compare_picture", params) as Result<ComparedPicture>,
+    compare: (params: CompareParams = {}): Result<CompareResult> => this.read("inspect.compare", params) as Result<CompareResult>,
   };
 
   readonly file = {

@@ -214,6 +214,8 @@ export function dialogFields(d: Dialog): [string, string][] {
       ];
     case "interference":
       return [["Bodies", d.bodies.join(", ") || "All bodies"], ["Clearance", d.clearance]];
+    case "compareBodies":
+      return [["First", d.a ?? "none"], ["Second", d.b ?? "none"], ["Tolerance", d.tolerance]];
     case "appearance":
       return [
         [d.faces ? "Faces" : "Bodies", d.faces ? d.picks.map((p) => p.label).join(", ") || "none" : d.bodies.join(", ") || "none"],
@@ -295,6 +297,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   saveMesh: "Save As Mesh",
   insertMesh: "Insert Mesh",
   interference: "Interference",
+  compareBodies: "Compare Bodies",
   moveOccurrence: "Move",
   appearance: "Appearance",
   updateLinks: "Update Links",
@@ -546,6 +549,9 @@ function dialogShapeOk(d: unknown): boolean {
       return list(d["bodies"]) && (d["bodies"] as unknown[]).every((b) => str(b) && (b as string).length <= 200)
         && (d["pair"] === null || (str(d["pair"]) && (d["pair"] as string).length <= 500))
         && ["clearance", "reason", "minimum", "prose"].every((k) => str(d[k]) && (d[k] as string).length <= 500);
+    case "compareBodies":
+      return ["a", "b"].every((k) => d[k] === null || (str(d[k]) && (d[k] as string).length <= 200)) && (d["active"] === "a" || d["active"] === "b")
+        && str(d["tolerance"]) && (d["tolerance"] as string).length <= 500 && (d["region"] === null || num(d["region"]));
     case "appearance": {
       const spot = (v: unknown) => obj(v) && ((str(v["step"]) && str(v["role"])) || (str(v["body"]) && v3(v["point"])));
       return typeof d["faces"] === "boolean"

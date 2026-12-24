@@ -1163,6 +1163,22 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  lumps(body: Body): Body[] {
+    refuseIfTrapped("lumps");
+    if (isMeshBody(body)) return [body];
+    const solids: Occ[] = [];
+    try {
+      solids.push(...explore((body as ReplicadBody).shape.wrapped as unknown as Occ, "TopAbs_SOLID"));
+      const bodies = solids.map((x): ReplicadBody => ({ __brand: "Body", shape: cast(x as never) as unknown as Shape3D }));
+      freeAll(solids);
+      return bodies;
+    } catch (e) {
+      const failure = explain("lumps", e, "1 body");
+      freeAfterFailure(...solids);
+      throw failure;
+    }
+  }
+
   transform(body: Body, m: readonly number[]): Body {
     refuseIfTrapped("transform");
     if (m.length !== 12 || !m.every(Number.isFinite)) throw new KernelFailure("transform", "the matrix must be 12 finite numbers", JSON.stringify(m));

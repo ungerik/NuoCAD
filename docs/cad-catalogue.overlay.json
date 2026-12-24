@@ -11252,12 +11252,1229 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "a, b (bodies by name; a further place of a component's body by its world name, \"Block (Bracket:2)\"; neither: the design's only two)",
+        "tolerance, spacing (mm), max_points, max_regions, measure_regions",
+        "faces_a_named, faces_b_named on each region (NuoCAD's): its faces by {step, role}",
+        "evidence (NuoCAD's): the triangles of each region measured on the cut, for a view to draw"
+      ],
+      "rejectedModes": [
+        "color (colouring the faces that differ; appearance.assign colours them)",
+        "the app's selection when a and b are left out (the Compare Bodies dialog names the bodies)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 18664,
+                "x-kind": "text",
+                "description": "the first body, by name (the original); give both `a` and `b`, or neither for the design's only two bodies"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "b": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 18664,
+                "x-kind": "text",
+                "description": "the second body, by name (the changed one): `difference` is b less a"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "minimum": 0.001,
+                    "maximum": 10
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "mm (default 0.01): surfaces closer than this agree"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "spacing": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "minimum": 0.01,
+                    "maximum": 1000
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "mm (default 0.5): the largest piece of a face sampled as one point; a narrower difference can go unseen, so give less to look closer; coarser for a body that would need more than `max_points`"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "max_points": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "minimum": 10000,
+                    "maximum": 2000000
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "samples per body, about (default 400000)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "max_regions": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "minimum": 1,
+                    "maximum": 1000
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "regions listed and measured, largest first (default 50); more are counted in `unlisted_regions`"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [
+                  false
+                ],
+                "x-kind": "flag",
+                "description": "not ported: only false is taken"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "measure_regions": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "false: the regions and deviations without the regions' volumes, faster (default true)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "NuoCAD's: each region measured on the cut carries `evidence_mesh`, its material's triangles, for a view to draw"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "x-kind": "text"
+              },
+              "closed": {
+                "type": "boolean",
+                "x-kind": "flag"
+              },
+              "volume_mm3": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "area_mm2": {
+                "type": "number",
+                "x-kind": "number"
+              },
+              "center_of_mass": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "bbox": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "min": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  "max": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple"
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "x-kind": "object"
+              },
+              "faces": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "edges": {
+                "type": "integer",
+                "x-kind": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "closed",
+              "volume_mm3",
+              "area_mm2",
+              "center_of_mass",
+              "bbox",
+              "faces",
+              "edges"
+            ],
+            "x-kind": "object",
+            "description": "a's measures, as inspect.measure gives them"
+          },
+          "b": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "x-kind": "text"
+              },
+              "closed": {
+                "type": "boolean",
+                "x-kind": "flag"
+              },
+              "volume_mm3": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "area_mm2": {
+                "type": "number",
+                "x-kind": "number"
+              },
+              "center_of_mass": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "bbox": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "min": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  "max": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple"
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "x-kind": "object"
+              },
+              "faces": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "edges": {
+                "type": "integer",
+                "x-kind": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "closed",
+              "volume_mm3",
+              "area_mm2",
+              "center_of_mass",
+              "bbox",
+              "faces",
+              "edges"
+            ],
+            "x-kind": "object",
+            "description": "b's measures, as inspect.measure gives them"
+          },
+          "difference": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "volume_mm3": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "volume_percent": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "of a's volume"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "area_mm2": {
+                "type": "number",
+                "x-kind": "number"
+              },
+              "center_of_mass": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "center_of_mass_distance_mm": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "bbox_min": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "tuple"
+              },
+              "bbox_max": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "tuple"
+              }
+            },
+            "required": [
+              "volume_mm3",
+              "volume_percent",
+              "area_mm2",
+              "center_of_mass",
+              "center_of_mass_distance_mm",
+              "bbox_min",
+              "bbox_max"
+            ],
+            "x-kind": "object",
+            "description": "b less a; null where a body encloses no volume"
+          },
+          "tolerance_mm": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "the tolerance used: larger than asked for when the bodies are too large or detailed for it, which `warnings` then says"
+          },
+          "deviation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "a_to_b": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "max_mm": {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  "mean_mm": {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  "at": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple",
+                    "description": "where the largest is"
+                  },
+                  "area_beyond_mm2": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "the surface further away than the tolerance"
+                  },
+                  "area_mm2": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "the surface sampled"
+                  },
+                  "points": {
+                    "type": "integer",
+                    "x-kind": "integer",
+                    "description": "samples"
+                  }
+                },
+                "required": [
+                  "max_mm",
+                  "mean_mm",
+                  "at",
+                  "area_beyond_mm2",
+                  "area_mm2",
+                  "points"
+                ],
+                "x-kind": "object",
+                "description": "from a's surface to b's"
+              },
+              "b_to_a": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "max_mm": {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  "mean_mm": {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  "at": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple",
+                    "description": "where the largest is"
+                  },
+                  "area_beyond_mm2": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "the surface further away than the tolerance"
+                  },
+                  "area_mm2": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "the surface sampled"
+                  },
+                  "points": {
+                    "type": "integer",
+                    "x-kind": "integer",
+                    "description": "samples"
+                  }
+                },
+                "required": [
+                  "max_mm",
+                  "mean_mm",
+                  "at",
+                  "area_beyond_mm2",
+                  "area_mm2",
+                  "points"
+                ],
+                "x-kind": "object",
+                "description": "from b's surface to a's"
+              },
+              "max_mm": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "the larger of the two"
+              }
+            },
+            "required": [
+              "a_to_b",
+              "b_to_a",
+              "max_mm"
+            ],
+            "x-kind": "object",
+            "description": "how far each surface is from the other"
+          },
+          "identical": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "no sampled place differs by more than the tolerance, and both bodies enclose a volume or neither does; a difference narrower than `sampling.spacing_mm` can go unseen where nothing near it shows that it is there"
+          },
+          "verdict": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the comparison in a sentence"
+          },
+          "regions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "from 1, largest first"
+                },
+                "side": {
+                  "enum": [
+                    "only_in_a",
+                    "only_in_b"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "material_of": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the body that has the material"
+                },
+                "volume_mm3": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "null when it is not measured"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "measured_by": {
+                  "enum": [
+                    "boolean",
+                    "sampled",
+                    "not measured"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "boolean: exact, on the cut of the two bodies; sampled: approximate, from their meshes, usually within 1 %"
+                },
+                "not_measured": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "why there is no volume"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "area_mm2": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "its surface on both bodies"
+                },
+                "area_a_mm2": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "area_b_mm2": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "max_deviation_mm": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "how far apart the surfaces are here, at most: within the tolerance where one body is hollow just under the other's surface"
+                },
+                "at": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "tuple",
+                  "description": "where that is"
+                },
+                "center": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "tuple",
+                      "description": "its centre of volume"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "bbox": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "tuple"
+                    },
+                    "max": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "tuple"
+                    }
+                  },
+                  "required": [
+                    "min",
+                    "max"
+                  ],
+                  "x-kind": "object"
+                },
+                "faces_a": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "x-kind": "integer"
+                  },
+                  "x-kind": "array",
+                  "description": "the faces of a it lies on, by index in the body's face order"
+                },
+                "faces_b": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "x-kind": "integer"
+                  },
+                  "x-kind": "array",
+                  "description": "the faces of b it lies on"
+                },
+                "faces_a_named": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "role": {
+                        "type": "string",
+                        "x-kind": "text"
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "role"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "up to 8 of a's faces here by {step, role}, the one with the most of the region first; a face whose name would lead to another one is left out"
+                },
+                "faces_b_named": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "role": {
+                        "type": "string",
+                        "x-kind": "text"
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "role"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "up to 8 of b's faces here by {step, role}, the one with the most of the region first; a face whose name would lead to another one is left out"
+                },
+                "resolution": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "along": {
+                      "enum": [
+                        "X",
+                        "Y",
+                        "Z"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "line_spacing_mm": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": false,
+                      "x-kind": "tuple"
+                    },
+                    "lines": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "0 when no volume was sampled"
+                    },
+                    "skipped_lines": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "lines left out: they crossed a gap in a surface"
+                    }
+                  },
+                  "required": [
+                    "along",
+                    "line_spacing_mm",
+                    "lines",
+                    "skipped_lines"
+                  ],
+                  "x-kind": "object",
+                  "description": "the lines the sampled volume was taken along"
+                },
+                "evidence_mesh": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "positions": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      "x-kind": "array",
+                      "description": "xyz per vertex, mm"
+                    },
+                    "indices": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "x-kind": "integer"
+                      },
+                      "x-kind": "array",
+                      "description": "three vertex indices per triangle"
+                    }
+                  },
+                  "required": [
+                    "positions",
+                    "indices"
+                  ],
+                  "x-kind": "object",
+                  "description": "with `evidence`, on a region measured on the cut"
+                }
+              },
+              "required": [
+                "index",
+                "side",
+                "material_of",
+                "volume_mm3",
+                "measured_by",
+                "not_measured",
+                "area_mm2",
+                "area_a_mm2",
+                "area_b_mm2",
+                "max_deviation_mm",
+                "at",
+                "center",
+                "bbox",
+                "faces_a",
+                "faces_b",
+                "faces_a_named",
+                "faces_b_named",
+                "resolution"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the places where only one body has material, largest first; places of one side whose boxes overlap are one region"
+          },
+          "only_in_a": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "regions": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many, the unlisted ones included"
+              },
+              "volume_mm3": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "null when one of them is not listed or not measured"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              }
+            },
+            "required": [
+              "regions",
+              "volume_mm3"
+            ],
+            "x-kind": "object",
+            "description": "the regions with material only in a, together"
+          },
+          "only_in_b": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "regions": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many, the unlisted ones included"
+              },
+              "volume_mm3": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "null when one of them is not listed or not measured"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              }
+            },
+            "required": [
+              "regions",
+              "volume_mm3"
+            ],
+            "x-kind": "object",
+            "description": "the regions with material only in b, together"
+          },
+          "unlisted_regions": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "regions beyond `max_regions`, not measured"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "what makes the comparison less certain: a volume that is sampled and why, a tolerance raised, surfaces too near the tolerance to tell, an open body"
+          },
+          "sampling": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "spacing_mm": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "the sample spacing used"
+              },
+              "chord_mm": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "about how closely the meshes follow the surfaces"
+              },
+              "triangles_a": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "triangles_b": {
+                "type": "integer",
+                "x-kind": "integer"
+              }
+            },
+            "required": [
+              "spacing_mm",
+              "chord_mm",
+              "triangles_a",
+              "triangles_b"
+            ],
+            "x-kind": "object"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "difference",
+          "tolerance_mm",
+          "deviation",
+          "identical",
+          "verdict",
+          "regions",
+          "only_in_a",
+          "only_in_b",
+          "unlisted_regions",
+          "warnings",
+          "sampling"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.compare_picture": {
       "canonicalId": "inspect.compare_picture",

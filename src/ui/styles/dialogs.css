@@ -942,7 +942,38 @@
     padding: 0 6px;
   }
 
-  .dialog .results .group.warn .head {
+  .dialog .compare-results .group.success .head {
+    color: var(--color-success-foreground);
+  }
+
+  .dialog .compare-results .row.place {
+    width: 100%;
+    border: none;
+    border-radius: 2px;
+    background: none;
+    padding: 1px 4px;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .dialog .compare-results .row.place:hover {
+    background: var(--color-accent);
+  }
+
+  .dialog .compare-results .row.place[aria-pressed="true"] {
+    background: var(--color-accent);
+    font-weight: 600;
+  }
+
+  .dialog .compare-results .row.place:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 1px;
+  }
+
+  .dialog .results .group.warn .head,
+  .dialog .results .group.warning .head {
     color: var(--color-primary);
   }
 
