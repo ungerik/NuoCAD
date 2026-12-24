@@ -174,7 +174,7 @@ export interface DesktopApi {
   readonly version: string;
   /** The operating system: "darwin", "win32" or "linux". */
   readonly platform: string;
-  /** The app mounted and its runtime answered its first snapshot (null), or did not start (why). */
+  /** The app mounted and its runtime loaded, OpenCascade included (null), or did not start (why). */
   ready(problem: string | null): void;
   /** The open design's name and whether it has changes not saved: the window's title, and on macOS its edited mark. */
   document(name: string, edited: boolean): void;

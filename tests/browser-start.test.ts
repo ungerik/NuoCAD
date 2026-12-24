@@ -1,0 +1,150 @@
+// The built app starting in a headless Chrome (tests/browser/chrome.ts), over a server that can fail as a network or a
+// host does: what a visitor sees when a file breaks off, is missing, comes late or under another content type. The other
+// browser tests run the app from Vite's dev server, which has neither the build's index.html (vite.config.ts firstPaint)
+// nor its chunks. A machine without Chrome skips it (NUOCAD_CHROME names one).
+
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { build } from "vite";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { appFile, APP_ORIGIN, contentType } from "../src/electron/appFiles.js";
+import { findChrome, launchChrome, type Chrome, type Page } from "./browser/chrome.js";
+
+const CHROME = findChrome();
+const OCCT = /\/replicad_single-[\w-]+\.wasm$/;
+const APP = /\/assets\/main-[\w-]+\.js$/;
+
+/** What the page shows once it settled: the app running with solids, or why not. */
+const SETTLED = `(async () => {
+  for (let i = 0; i < 900; i++) {
+    const text = (s) => document.querySelector(s)?.textContent ?? null;
+    const failed = text(".startup.error") ?? (text("#frame [role=status]")?.startsWith("Loading") === false ? text("#frame [role=status]") : null);
+    if (failed) return failed;
+    if (document.querySelector(".viewport") && !document.querySelector(".startup, .kernel-loading")) return "runs";
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return "still loading: " + document.body.innerText.slice(0, 300);
+})()`;
+
+describe.skipIf(!CHROME)("the built app starting", () => {
+  let out = "", origin = "";
+  let server: http.Server, chrome: Chrome, page: Page | null = null;
+  /** Answers a request in the server's place when it returns true. */
+  let fault: (url: string, file: string, res: http.ServerResponse) => boolean = () => false;
+  /** The files asked for since the test began. */
+  let asked: string[] = [];
+
+  beforeAll(async () => {
+    out = mkdtempSync(path.join(tmpdir(), "nuocad-start-"));
+    await build({ configFile: "vite.config.ts", logLevel: "error", build: { outDir: out, emptyOutDir: true } });
+    server = http.createServer((req, res) => {
+      const url = req.url!.split("?")[0]!;
+      const file = appFile(out, APP_ORIGIN + url);
+      asked.push(url);
+      if (!file || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end();
+      if (!fault(url, file, res)) res.writeHead(200, { "content-type": contentType(file), "cache-control": "no-store" }).end(readFileSync(file));
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    chrome = await launchChrome(CHROME!);
+  }, 300_000);
+
+  afterEach(async () => {
+    fault = () => false;
+    asked = [];
+    await page?.close();
+    page = null;
+  });
+
+  afterAll(async () => {
+    await chrome?.close();
+    server?.closeAllConnections();
+    await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
+    rmSync(out, { recursive: true, force: true });
+  });
+
+  const settled = async (): Promise<string> => {
+    page = await chrome.open(origin);
+    return page.evaluate<string>(SETTLED, 95_000);
+  };
+
+  it("draws its frame from index.html alone and asks for the app's files with it", () => {
+    const html = readFileSync(path.join(out, "index.html"), "utf8");
+    const boot = /<script type="module" async[^>]*src="[^"]*(\/assets\/[\w-]+\.js)"/.exec(html)?.[1];
+    expect(boot).toBeTruthy();
+    expect(html).not.toMatch(/<link rel="stylesheet"/); // one would hold back the first paint
+    const preloaded = [...html.matchAll(/<link rel="(modulepreload|preload)"[^>]*href="[^"]*(\/assets\/[^"]+)"/g)].map((m) => m[2]!);
+    expect(preloaded.some((f) => APP.test(f)), preloaded.join(" ")).toBe(true);
+    expect(preloaded.some((f) => f.endsWith(".css")), preloaded.join(" ")).toBe(true);
+    for (const f of preloaded) expect(existsSync(path.join(out, f)), f).toBe(true);
+    expect(html).toContain("Loading NuoCAD…");
+  });
+
+  it("runs, and asks for OpenCascade once", async () => {
+    expect(await settled()).toBe("runs");
+    expect(asked.filter((u) => OCCT.test(u))).toHaveLength(1);
+    expect(page!.errors).toEqual([]);
+  }, 120_000);
+
+  it("runs when the download of OpenCascade breaks off once", async () => {
+    let broken = 0;
+    fault = (url, file, res) => {
+      if (!OCCT.test(url) || broken++ > 0) return false;
+      const bytes = readFileSync(file);
+      res.writeHead(200, { "content-type": "application/wasm", "content-length": bytes.length });
+      res.write(bytes.subarray(0, bytes.length >> 2), () => res.destroy());
+      return true;
+    };
+    expect(await settled()).toBe("runs");
+    expect(broken).toBe(2);
+  }, 120_000);
+
+  it.each(["application/wasm; charset=utf-8", "application/octet-stream"])("runs when the host sends OpenCascade as %s", async (type) => {
+    fault = (url, file, res) => {
+      if (!OCCT.test(url)) return false;
+      res.writeHead(200, { "content-type": type }).end(readFileSync(file));
+      return true;
+    };
+    expect(await settled()).toBe("runs");
+    expect(asked.filter((u) => OCCT.test(u))).toHaveLength(1);
+  }, 120_000);
+
+  it("says why when OpenCascade is not there", async () => {
+    fault = (url, _file, res) => OCCT.test(url) && !!res.writeHead(404).end();
+    expect(await settled()).toMatch(/^the CAD runtime did not start: .*replicad_single.*HTTP 404/);
+  }, 120_000);
+
+  it("says so in the page's frame when the app's own code did not load, light for who chose Light", async () => {
+    fault = (url, _file, res) => APP.test(url) && !!res.writeHead(404).end();
+    const frame = `document.getElementById("frame").className`;
+    expect(await settled()).toBe("NuoCAD did not load. Check your connection and reload the page.");
+    expect(await page!.evaluate(frame)).toBe("");
+    await page!.evaluate(`localStorage.setItem("nuocad.prefs", JSON.stringify({ preferences: { theme: "light" } }))`);
+    await page!.close();
+    try {
+      await settled();
+      expect(await page!.evaluate(frame)).toBe("light");
+    } finally {
+      await page!.evaluate(`localStorage.clear()`);
+    }
+  }, 120_000);
+
+  // From the browser's cache the app's code can be there before the page's body is: it has nothing to render into yet.
+  it("runs when its code is there before the page's body", async () => {
+    fault = (url, file, res) => {
+      if (url !== "/") return false;
+      const html = readFileSync(file, "utf8");
+      const body = html.indexOf("<body>");
+      res.writeHead(200, { "content-type": contentType(file), "cache-control": "no-store" });
+      res.write(html.slice(0, body));
+      const rest = () => (asked.some((u) => OCCT.test(u)) && asked.some((u) => APP.test(u)) ? setTimeout(() => res.end(html.slice(body)), 1_500) : setTimeout(rest, 50));
+      rest();
+      return true;
+    };
+    expect(await settled()).toBe("runs");
+    expect(page!.errors).toEqual([]);
+  }, 120_000);
+});

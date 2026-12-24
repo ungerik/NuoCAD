@@ -1201,6 +1201,16 @@ const AHEAD_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.emb
 /** Each state's component places in the world (componentInstances), worked out once per state. */
 const INSTANCES = new WeakMap<ReplayState, Map<string, Instance[]>>();
 
+/** The state as an extension's read gets it: with copies of the sketches, which it may solve in place to try something
+ *  (Replayer.solveSketch). The state's own are the replayer's memo too (SketchState.model). */
+function withOwnSketches(state: ReplayState): ReplayState {
+  return {
+    ...state,
+    sketches: new Map([...state.sketches].map(([id, s]) => [id, { ...s, model: structuredClone(s.model) }])),
+    projected: new Map([...state.projected].map(([id, m]) => [id, structuredClone(m)])),
+  };
+}
+
 export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
@@ -5052,7 +5062,8 @@ export class PilotCadOps implements CadOps {
     }
     const bad = validate(id, def.params, params) ?? def.check?.(params);
     if (bad) return fail(bad);
-    const doc: ReadContext = { state: this.state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates() };
+    const state = def.extension ? withOwnSketches(this.state) : this.state;
+    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates() };
     const resolved = resolveReferences(def, params as Record<string, unknown>, doc);
     if (!resolved.ok) return resolved;
     const r = def.read!(resolved.value, doc);

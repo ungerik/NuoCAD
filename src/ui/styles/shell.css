@@ -5,6 +5,8 @@
 @layer components {
   .app {
     display: grid;
+    /* Never wider than its place: a long timeline scrolls in its strip rather than widen the viewport with it. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 36px 92px 1fr 30px 42px;
     height: 100%;
     background: var(--color-background);

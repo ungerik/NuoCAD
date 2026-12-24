@@ -14,12 +14,17 @@ export interface WasmLocations {
   readonly planegcs?: string;
 }
 
+/** OCCT and planegcs, both loading: what a CadRuntime is made of. */
+export function loadParts({ occt, planegcs }: WasmLocations = {}): { readonly kernel: ReturnType<typeof initReplicadKernel>; readonly solver: ReturnType<typeof initPlanegcsSolver> } {
+  return {
+    kernel: initReplicadKernel(occt === undefined ? undefined : { locateFile: () => occt }),
+    solver: initPlanegcsSolver(planegcs === undefined ? undefined : { locateFile: () => planegcs }),
+  };
+}
+
 /** A CadRuntime with an empty document. OCCT and planegcs load once per process (or worker); a second call shares them. */
 export async function loadCadRuntime(wasm: WasmLocations = {}, options: OpsOptions = {}): Promise<CadRuntime> {
-  const { occt, planegcs } = wasm;
-  const [kernel, solver] = await Promise.all([
-    initReplicadKernel(occt === undefined ? undefined : { locateFile: () => occt }),
-    initPlanegcsSolver(planegcs === undefined ? undefined : { locateFile: () => planegcs }),
-  ]);
+  const parts = loadParts(wasm);
+  const [kernel, solver] = await Promise.all([parts.kernel, parts.solver]);
   return new CadRuntime(kernel, solver, options);
 }

@@ -4,7 +4,7 @@
 // host's, and is ignored.
 
 import { internal } from "../ops/errors.js";
-import { isTagged, PROTOCOL, type Envelope, type Hello, type Pushed, type Request, type Response } from "./protocol.js";
+import { isTagged, PROTOCOL, type Envelope, type Hello, type HelloAsked, type KernelArrival, type Pushed, type Request, type Response } from "./protocol.js";
 
 export interface Transport {
   postMessage(message: unknown): void;
@@ -24,7 +24,13 @@ export class RuntimeClient {
   private readonly listeners = new Set<(p: Pushed) => void>();
   /** The hello came: requests post at once from then on. */
   private started = false;
+  /** Resolves with the runtime's hello: from then on it answers. OCCT may still load (see `kernel`). */
   readonly ready: Promise<void>;
+  /** Resolves once OCCT loaded, so solids are answered without waiting; rejects with why it did not, or as `ready` does. */
+  readonly kernel: Promise<void>;
+  /** The hello said OCCT still loads, and it has not come yet. */
+  kernelLoading = false;
+  private kernelCame: (error?: string) => void = () => undefined;
   private refuseReady: (e: Error) => void = () => undefined;
 
   private readonly transport: Transport;
@@ -33,6 +39,13 @@ export class RuntimeClient {
   constructor(transport: Transport | Worker | MessagePort) {
     // A Worker's and a MessagePort's onmessage take a MessageEvent, which carries the `data` a Transport's is called with.
     this.transport = transport as Transport;
+    const arrival = new Promise<void>((resolve, reject) => {
+      this.kernelCame = (error) => {
+        this.kernelLoading = false;
+        if (error === undefined) resolve();
+        else reject(new Error(error));
+      };
+    });
     this.ready = new Promise((resolve, reject) => {
       this.refuseReady = reject;
       const transport = this.transport;
@@ -51,7 +64,12 @@ export class RuntimeClient {
           return reject(new Error(this.dead));
         }
         transport.onmessage = (m) => {
-          if (!isTagged(m.data) || typeof m.data["body"] !== "object" || m.data["body"] === null) return;
+          if (!isTagged(m.data)) return;
+          if (m.data["kind"] === "kernel") {
+            const { error } = m.data as unknown as KernelArrival;
+            return this.kernelCame(error === undefined ? undefined : `the CAD runtime did not start: ${error}`);
+          }
+          if (typeof m.data["body"] !== "object" || m.data["body"] === null) return;
           if (typeof m.data["id"] !== "number") {
             for (const listen of this.listeners) listen(m.data["body"] as Pushed);
             return;
@@ -62,11 +80,20 @@ export class RuntimeClient {
           done?.(body);
         };
         this.started = true;
+        if (hello.kernel === "loading") this.kernelLoading = true;
+        else this.kernelCame();
         resolve();
       };
+      // A Worker's runtime may have said it before this client was made (protocol.ts HelloAsked). One that has not yet,
+      // says it when it is ready, whether it hears this or not; a second hello is ignored. A MessagePort keeps what it
+      // got until it is listened to, and a host's own Transport is the host's.
+      if (typeof Worker === "function" && transport instanceof Worker) transport.postMessage({ nuocad: PROTOCOL, kind: "hello" } satisfies HelloAsked);
     });
     // A request awaits `ready` itself; a client nobody awaits must not report its stop as an unhandled rejection.
     this.ready.catch(() => undefined);
+    this.kernel = this.ready.then(() => arrival);
+    this.kernel.catch(() => undefined);
+    arrival.catch(() => undefined); // stopped before the hello, `ready` rejects first and nothing awaits this one
   }
 
   /** Says goodbye to the runtime (it stops pushing to this client and ends a replay the client runs), then closes a
@@ -83,6 +110,7 @@ export class RuntimeClient {
     if (this.dead) return;
     this.dead = why;
     this.refuseReady(new Error(why));
+    this.kernelCame(why);
     for (const done of this.waiting.values()) done(this.failed());
     this.waiting.clear();
   }

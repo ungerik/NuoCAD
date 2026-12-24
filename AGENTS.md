@@ -50,6 +50,9 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 - `bun install --frozen-lockfile` once (network), then `scripts/test.sh --all`: type check, vitest, app build, doc checks, fixtures; no cargo, no network.
 - Lanes: `bun run check` (tsc), `bun run test` (vitest, `tests/**/*.test.ts`), `scripts/test.sh --docs`, `scripts/test.sh --fixtures`.
 - CI (`.github/workflows/checks.yml`) runs `--all` as five jobs: four shares of vitest (`scripts/test.sh --vitest --shard <i>/4`, `tests/shards.ts`) and the rest (`--no-vitest`). A failing share runs the same way locally.
+- Speed: `node --import tsx scripts/bench.ts` (editing, distances, opening, the pointer) and, on a build,
+  `scripts/bench-startup.ts` (first paint to first solid). Compare only runs made side by side on one machine; a faster
+  way must give the same answers (the golden sessions, and the old code beside the new one on recorded sketches).
 - Conventions: vitest `describe`/`it`, assertions against upstream oracle values with explicit tolerances, ops called through `PilotCadOps` as an agent would; negative script fixtures in `scripts/tests/run.sh` assert an exit code and a stderr substring.
 - A port unit lands with its test (porting guide §10); never commit a failing test.
 - Recorded sessions (`tests/sessions/`, its README says how): a new or changed command lands with a session that uses it, and a bug shown by a sequence of steps with a session that replays it. A failing golden file names the first entry whose design moved: fix the code, or record again when the move is meant and say why in the commit.

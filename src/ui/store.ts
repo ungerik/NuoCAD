@@ -470,8 +470,14 @@ export interface Replay {
 /** Why a change to the construction is refused while a replay runs. */
 export const REPLAYING = "a replay is running (Esc or End Replay ends it)";
 
+/** Settles once OCCT loaded or failed to (`startError` then says why): at once when the app waits for none. */
+let kernelEnd: Promise<void> = Promise.resolve();
+export const kernelSettled = (): Promise<void> => kernelEnd;
+
 export interface AppState {
+  /** The runtime answers: sketches always, solids once `kernelLoading` is false (they wait until then). */
   readonly ready: boolean;
+  readonly kernelLoading: boolean;
   readonly startError: string | null;
   readonly snapshot: Snapshot | null;
   readonly meshes: ReadonlyMap<string, DisplayTessellation>;
@@ -755,6 +761,7 @@ export const useStore = create<AppState>()((set, get) => {
 
   return {
     ready: false,
+    kernelLoading: false,
     startError: null,
     snapshot: null,
     meshes: new Map(),
@@ -813,14 +820,23 @@ export const useStore = create<AppState>()((set, get) => {
       }
       clients.set(transport, c);
       client = c;
-      set({ ready: false, startError: null });
+      set({ ready: false, kernelLoading: false, startError: null });
       try {
         await c.ready;
         const r = await c.request({ kind: "snapshot" });
         if (client !== c) return; // a later connect (the app mounted again) owns the state now
         if (r.kind === "failed") throw new Error(r.error.what);
         if (r.kind === "snapshot") adopt(r.snapshot);
-        set({ ready: true });
+        // OCCT came or failed already, perhaps while the snapshot was answered: a failure is shown as one of the start is.
+        if (!c.kernelLoading) await c.kernel;
+        if (client !== c) return;
+        // OCCT may still load: the app sketches already, and what needs a solid waits in the runtime (runtime/answer.ts).
+        set({ ready: true, kernelLoading: c.kernelLoading });
+        if (c.kernelLoading)
+          kernelEnd = c.kernel.then(
+            () => void (client === c && set({ kernelLoading: false })),
+            (e: unknown) => void (client === c && set({ ready: false, kernelLoading: false, startError: e instanceof Error ? e.message : String(e) })),
+          );
       } catch (e) {
         if (client === c) set({ startError: e instanceof Error ? e.message : String(e) });
       }

@@ -137,15 +137,33 @@ const MODELLING_RANGE_MM = 1e7;
 let ocReady: Promise<void> | null = null;
 let oc: { getExceptionMessage?: (e: unknown) => unknown } | null = null;
 
+/** How the OCCT module finds its .wasm: where it is (`locateFile`), or the module itself, compiled already or still
+ *  compiling (`module`), so a worker can fetch it before this file's own code has loaded. */
+export interface OcctSource {
+  readonly locateFile?: (file: string) => string;
+  readonly module?: Promise<WebAssembly.Module>;
+}
+
 /** Loads the OCCT module once per process (≈80 ms in bun for the 23 MB wasm, measured 2026-10-19). A browser
  *  bundle passes `locateFile` with the wasm URL its bundler emitted. */
-export async function initReplicadKernel(options?: { locateFile?: (file: string) => string }): Promise<ReplicadKernel> {
+export async function initReplicadKernel(options?: OcctSource): Promise<ReplicadKernel> {
   if (!ocReady) {
     ocReady = (async () => {
       // OCCT's STEP reader and writer print their progress and statistics to standard output (an MCP server's stdout
       // is its protocol stream): its stdout is dropped; its error stream stays.
-      const instance = await opencascade({ ...options, print: () => {} } as never);
-      setOC(instance);
+      const { module, ...rest } = options ?? {};
+      // Emscripten's instantiateWasm answers through a callback and hears of no failure: a module that does not compile
+      // or instantiate rejects the load here instead of leaving it waiting.
+      let instantiateFailed: (e: unknown) => void = () => undefined;
+      const failed = new Promise<never>((_, reject) => (instantiateFailed = reject));
+      const given = module && {
+        instantiateWasm: (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance, m: WebAssembly.Module) => void) => {
+          module.then(async (m) => done(await WebAssembly.instantiate(m, imports), m)).catch(instantiateFailed);
+          return {};
+        },
+      };
+      const instance = await Promise.race([failed, opencascade({ ...rest, ...given, print: () => {} } as never)]);
+      setOC(instance as Parameters<typeof setOC>[0]);
       oc = instance as typeof oc;
     })();
   }
@@ -366,7 +384,9 @@ const MEASURE_EPS = 1e-9;
  *  emboss's faces are non-rational B-splines trimmed by their outline, where fixed order is off by 1e-2 of the face's
  *  share: they keep Gauss–Kronrod. A smooth loft's walls are non-rational B-splines of one knot span each way with
  *  their natural bounds: Gauss–Kronrod takes one to several seconds for such a body, and fixed order matches it to
- *  rounding (untrimmedPatch), so a body whose free-form faces are all such patches is integrated by fixed order. A
+ *  rounding (untrimmedPatch), so such patches are integrated by fixed order, and beside other free-form faces (a smooth
+ *  loft with a hole cut in one wall) only those by Gauss–Kronrod: 1e-15 of the volume off Gauss–Kronrod over the whole of
+ *  the sweeping-and-lofting demo's loft with a rounded hole, in 80 ms instead of 2.3 s (measured 2026-12-22). A
  *  helical sweep's walls (screwSweep) of a round section are rational over many knot spans, where fixed order is off by
  *  1e-3; OCCT's adaptive integration gets them, and the analytic faces they trim, right to the walls' own error (4e-7
  *  of the volume) in hundredths of a second (measured 2026-12-22). It is off by up to 13 % over an extruded spline, so a
@@ -376,8 +396,10 @@ function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 
   try {
     const screw = faces.map(screwSurface);
     const freeForm = faces.filter((f, i) => !screw[i] && !ANALYTIC_SURFACES.includes(f.geomType));
-    const rest = freeForm.every(untrimmedPatch) || freeForm.some(rationalSpline) ? "fixed" : "gauss-kronrod";
-    if (!screw.includes(true)) return volumeBy(rest, shape);
+    const patches = freeForm.filter(untrimmedPatch);
+    const rest = patches.length === freeForm.length || freeForm.some(rationalSpline) ? "fixed" : "gauss-kronrod";
+    const helical = screw.includes(true);
+    if (!helical && (rest === "fixed" || !patches.length || holdsFaceTwice(shape, faces.length))) return volumeBy(rest, shape);
     if (!freeForm.length) return volumeBy("adaptive", shape);
     // What some of the faces add is the signed volume between them and a point, and both parts must take it from the same
     // one: OCCT takes it from the mean of a shape's vertices, so each part also holds those of the faces it leaves out.
@@ -391,12 +413,20 @@ function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 
         freeAll(temps);
       }
     };
-    const p = apart(freeForm, rest), q = apart(faces.filter((f) => !freeForm.includes(f)), "adaptive"), volume = p.volume + q.volume;
+    const first = helical ? freeForm : patches, others = faces.filter((f) => !first.includes(f));
+    const p = apart(first, helical ? rest : "fixed"), q = apart(others, helical ? "adaptive" : "gauss-kronrod"), volume = p.volume + q.volume;
     const mean = (k: 0 | 1 | 2) => (volume === 0 ? 0 : (p.centerOfMass[k] * p.volume + q.centerOfMass[k] * q.volume) / volume);
     return { volume, centerOfMass: [mean(0), mean(1), mean(2)] };
   } finally {
     free(...faces);
   }
+}
+
+/** Whether a shape holds one of its `distinct` faces a second time, which its list of faces does not show. */
+function holdsFaceTwice(shape: Shape3D, distinct: number): boolean {
+  const all = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+  freeAll(all);
+  return all.length !== distinct;
 }
 
 /** The volume and centre of mass of a shape, or what the faces of a compound add to them, by one of OCCT's integrations. */

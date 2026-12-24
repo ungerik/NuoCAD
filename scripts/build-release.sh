@@ -2,7 +2,7 @@
 # Builds the release of nuocad.com for one commit (docs/deploy.md): one gzipped tar holding
 #
 #   public/                 the built app (vite build): index.html, licences.txt, favicon.ico and the content-hashed
-#                           files in assets/
+#                           files in assets/, OpenCascade's 23 MB also as .wasm.br, which the host sends as it is
 #   public/legal-notice/    nuocad.com's legal notice (Impressum) and privacy policy, copied from site/: pages
 #   public/privacy/         of this site alone, so only its release holds them
 #
@@ -26,7 +26,7 @@ ROOT=$(cd "$HERE/.." && pwd)
 . "$HERE/lib/errors.sh"
 
 USAGE="usage: scripts/build-release.sh <40-char commit sha> <out.tar.gz>"
-case "${1:-}" in -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+case "${1:-}" in -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
 [ $# -eq 2 ] || usage_fail "$USAGE"
 SHA=$1 OUT=$2
 printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' || usage_fail "$USAGE" "not a full commit sha: $SHA"
@@ -79,6 +79,12 @@ while IFS= read -r ref; do
 done <<EOF
 $refs
 EOF
+
+# OpenCascade is most of what a first visit loads. Its Brotli copy is made here, at the highest level, because a server
+# compressing it for each visitor has time for a low one only (5 MB instead of 7). Half a minute, the first time.
+occt=$(find "$STAGE/public/assets" -name 'replicad_single-*.wasm')
+[ -f "$occt" ] || { echo "public/assets/ does not hold one replicad_single-*.wasm (OpenCascade)" >&2; exit 1; }
+bun "$HERE/lib/brotli.ts" "$occt"
 
 # COPYFILE_DISABLE: macOS's tar would add ._ files with extended attributes; Linux's ignores it.
 COPYFILE_DISABLE=1 tar -C "$STAGE" -czf "$OUT" public

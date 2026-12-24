@@ -524,6 +524,7 @@ export function Viewport() {
   const fitReq = useStore((s) => s.fitRequest);
   const ready = useStore((s) => s.ready);
   const startError = useStore((s) => s.startError);
+  const kernelLoading = useStore((s) => s.kernelLoading);
   const [, setNow] = useState(0);
 
   // Canvas size → camera frustum and line widths.
@@ -621,6 +622,8 @@ export function Viewport() {
     }
     return out;
   }, [dialog, bodies, snap, meshes, hidden, toolPicks]);
+  // One list until it changes: every body is drawn again when it does (scene.tsx Body).
+  const litSelection = useMemo(() => (lit.length ? [...selection, ...lit] : selection), [selection, lit]);
   const consumed = useMemo(() => consumedSketches(snap?.steps ?? []), [snap]);
   const dialogSketch =
     dialog?.kind === "extrude" || dialog?.kind === "emboss"
@@ -1157,7 +1160,7 @@ export function Viewport() {
         <CanvasImages />
         {bodies.map(({ view: b, tint, added }) => {
           const m = meshOf(b.meshId);
-          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b} mesh={m} tint={tint} added={added} hover={hovered.body} selection={lit.length ? [...selection, ...lit] : selection} style={visualStyle} /> : null;
+          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b} mesh={m} tint={tint} added={added} hover={hovered.body && "body" in hovered.body && hovered.body.body === b.name ? hovered.body : null} selection={litSelection} style={visualStyle} /> : null;
         })}
         {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
           ? <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />
@@ -1204,7 +1207,8 @@ export function Viewport() {
       <WheelHintNotice />
       <LinksNotice />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
-      {!ready && <div className={`startup ${startError ? "error" : ""}`}>{startError ?? "Starting the CAD runtime (OpenCascade and planegcs)…"}</div>}
+      {!ready && <div className={`startup ${startError ? "error" : ""}`}>{startError ?? "Starting the CAD runtime…"}</div>}
+      {kernelLoading && <div className="kernel-loading" role="status">Sketching is ready. Solid modelling is still loading (OpenCascade)…</div>}
     </div>
   );
 }

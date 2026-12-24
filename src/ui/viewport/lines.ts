@@ -59,11 +59,16 @@ export function disposeMaterial(m: LineMaterial): void {
   m.dispose();
 }
 
+/** `positions` as the geometry's buffer: a Float32Array is drawn from as it is, not copied. */
+function floats(positions: ArrayLike<number>): Float32Array {
+  return positions instanceof Float32Array ? positions : Float32Array.from(positions);
+}
+
 /** Segment pairs as one fat-line object drawn with a material the caller keeps (and frees with disposeMaterial); free the
  *  object's geometry alone with `l.geometry.dispose()`. */
 export function segmentsWith(positions: ArrayLike<number>, material: LineMaterial): LineSegments2 {
   const g = new LineSegmentsGeometry();
-  g.setPositions(Array.from(positions));
+  g.setPositions(floats(positions));
   const l = new LineSegments2(g, material);
   if (material.dashed) l.computeLineDistances();
   return l;
@@ -78,7 +83,7 @@ export function disposeLine(l: LineSegments2): void {
 /** Segment pairs (x,y,z, x,y,z, …) as one fat-line object. */
 export function lineSegments(positions: ArrayLike<number>, style: LineStyle): LineSegments2 {
   const g = new LineSegmentsGeometry();
-  g.setPositions(Array.from(positions));
+  g.setPositions(floats(positions));
   const l = new LineSegments2(g, lineMaterial(style));
   if (style.dashed) l.computeLineDistances();
   return l;
