@@ -964,11 +964,11 @@ async function addInferred(i: Inference, line: string): Promise<void> {
   const call = inferenceConstraint(i, line);
   const before = activeSketch()?.report;
   if (!call || !before || before.status !== "ok") return;
-  const revision = useStore.getState().snapshot?.state.revision;
+  const { snapshot, designs } = useStore.getState(), revision = snapshot?.state.revision;
   const r = await useStore.getState().dryRun(call);
   // Anything that landed meanwhile (an Undo of the line, the next segment) makes the dry run's answer stale: the
   // constraint is left out rather than put on a line that may be gone.
-  if (useStore.getState().snapshot?.state.revision !== revision) return;
+  if (useStore.getState().snapshot?.state.revision !== revision || useStore.getState().designs !== designs) return;
   const after = r?.kind === "preview" && r.ok ? r.preview.sketches.find((k) => k.stepId === activeSketch()?.stepId)?.report : null;
   if (!after || after.status !== "ok" || after.dof >= before.dof) return;
   await edit(call, `${line} ${i.kind === "extension" ? "on the extension of" : i.kind === "center" ? "through the centre of" : `${i.kind} to`} ${i.curve} (inferred)`);

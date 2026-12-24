@@ -954,6 +954,46 @@ describe("another client of the runtime", () => {
     expect([useStore.getState().tool, useTool.getState().pts]).toEqual([null, []]);
   });
 
+  // A file still being picked, an open value field, menu, question or model run went on in the other design.
+  it("ends what waits for a file, a value or an answer when another client opens another design", async () => {
+    const { setFileIO } = await import("../src/ui/file.js");
+    const { insertStep } = await import("../src/ui/stepFile.js");
+    const { useChoiceMenu } = await import("../src/ui/shell/ChoiceMenu.js");
+    const { useVectorize } = await import("../src/ui/vectorize.js");
+    const { askInPage, useAsk } = await import("../src/ui/ask.js");
+    let choose: (f: { name: string; bytes: Uint8Array }) => void = () => undefined;
+    setFileIO({ pick: () => new Promise((done) => (choose = done)), save: async () => null, confirm: () => true });
+    try {
+      const { rt, agent } = await shared();
+      await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+      await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "a square");
+      const dim = await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"] } }, "its length");
+      const earlier = serializeLog(rt.ops.entries(), new Date(0).toISOString());
+      const id = activeSketch()!.constraints.at(-1)!.id, design = useStore.getState().designs;
+      expect(dim).toBeTruthy();
+      const inserting = insertStep(), answer = askInPage("Why?");
+      startDimensionEdit(id);
+      useDimEdit.setState({ text: "35 mm" });
+      useChoiceMenu.setState({ at: { x: 0, y: 0 }, items: [] });
+      useVectorize.setState({ open: true, stage: "failed" });
+      rt.handle({ kind: "open", log: earlier }, agent);
+      await vi.waitFor(() => expect(useStore.getState().designs).toBeGreaterThan(design));
+      const revision = rt.ops.getState().revision;
+      expect([useDimEdit.getState().id, useChoiceMenu.getState(), useVectorize.getState().open, useAsk.getState().question, await answer]).toEqual([null, null, false, null, null]);
+      await applyDimensionEdit();
+      choose({ name: "part.step", bytes: new TextEncoder().encode("ISO-10303-21;") });
+      await inserting;
+      expect(useStore.getState().status).toMatchObject({ error: true, text: "part.step was not brought in: another design was opened meanwhile" });
+      // What was asked for before the wait names its design.
+      const late = await useStore.getState().mutate({ op: "undo" }, "undo", design);
+      expect(late).toMatchObject({ ok: false, error: { code: "Conflict" } });
+      expect(await useStore.getState().addAsset(new Uint8Array([1]), design)).toMatchObject({ ok: false, error: { code: "Conflict" } });
+      expect(rt.ops.getState().revision).toBe(revision);
+    } finally {
+      setFileIO(null);
+    }
+  });
+
   // The app kept the file of the design it showed before: Save wrote the agent's design over it.
   it("does not save another client's design over the file of the one before, nor this sitting's session into it", async () => {
     const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");

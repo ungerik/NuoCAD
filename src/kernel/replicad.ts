@@ -618,14 +618,6 @@ function plausibleBoolean(kind: "fuse" | "cut" | "common", args: readonly Shape3
   return v >= least - off && v <= most + off;
 }
 
-/** Whether a ring or a ball that a join closed again (one face, without an edge) lies outside `tools` somewhere: a cut with
- *  them leaves something of it. OCCT answers such a cut with nothing now and then. */
-function standsOut(x: Shape3D, tools: readonly Shape3D[]): boolean {
-  // No edge bounds the face, so all of its surface is the solid's.
-  const points = readAndFree(x.faces, (faces) => faces.flatMap((f) => (readAndFree(f.edges, (edges) => edges.length) ? [] : [0.1, 0.35, 0.6, 0.85].map((u) => tuple(f.pointOnSurface(u, 0.3))))));
-  return points.some((p) => tools.every((t) => pointDistance(t.wrapped as unknown as Occ, p) > ON_WALL_MM));
-}
-
 /** The triangles compared (lostMaterial) lie off the bodies by at most CHECK_DEFLECTION of the smallest body's size, and
  *  are as fine as CHECK_TRIANGLES of them allow, down to CHECK_FINEST_MM, where the kernel's own edges are no truer. A body
  *  thinner than that shows (CHECK_ROUGHEST by its volume by area, a quarter of a square bar's width whatever its length)
@@ -1116,7 +1108,6 @@ export class ReplicadKernel implements GeometryKernel {
       // The result is returned only as a body: an empty or invalid one is freed here.
       if (pieces === 0) {
         free(made.shape);
-        if (operation === "cut" && standsOut(t.shape, rest.map((x) => x.shape))) throw new KernelFailure("boolean", "the kernel lost the body: what the cut takes away does not cover it", summary);
         return { body: null, topology: { faces: [], edges: [], vertices: [] }, pieces: 0 };
       }
       const check = new (getOC() as unknown as OcBoolean).BRepCheck_Analyzer(made.shape.wrapped, true);
@@ -4964,9 +4955,39 @@ function orByPoint<R>(f: ReplicadFace, on: readonly (readonly ReplicadFace[])[],
   return null;
 }
 
+/** Whether a face has no edge at all. Merging the faces of a ring cut open and joined whole again leaves it so: OCCT makes
+ *  no triangles for it, and a later cut of it can answer nothing. */
+function edgeless(face: Occ): boolean {
+  const o = occ(), edges = new o.TopExp_Explorer(face, o.TopAbs_ShapeEnum.TopAbs_EDGE, o.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  return readAndFree([edges], () => !edges.More());
+}
+
+/** `shape` with each solid that is one edgeless face made again with its seams, as a new ring has them, its faces in the
+ *  same order; null when an edgeless face is one of several of its solid. */
+function withSeams(shape: Occ): Shape3D | null {
+  const o = occ(), temps: Occ[] = [];
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  return readAndFree(temps, () => {
+    const solids: Occ[] = [];
+    for (const solid of explore(shape, "TopAbs_SOLID").map(keep)) {
+      const faces = explore(solid, "TopAbs_FACE").map(keep);
+      if (!faces.some(edgeless)) {
+        solids.push(solid);
+        continue;
+      }
+      if (faces.length > 1) return null;
+      const maker = keep(new o.BRepBuilderAPI_MakeFace(keep(o.BRep_Tool.Surface(keep(o.TopoDS.Face(faces[0]!)))), 1e-7));
+      if (!maker.IsDone()) return null;
+      const shell = keep(shellOf([keep(maker.Face())]) as unknown as Occ) as unknown as Shape3D;
+      solids.push(keep(solidOfShell(shell.wrapped as unknown as Occ)));
+    }
+    return cast(compoundOf(solids, temps) as never) as unknown as Shape3D;
+  });
+}
+
 /** One OCCT boolean of `args` with `tools`: the result and, for each of its faces, the role of the first operand face
- *  (arguments before tools, in order) it came from. */
-function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Shape3D; roles: readonly string[] }[], tools: readonly { shape: Shape3D; roles: readonly string[] }[]): { shape: Shape3D; roles: (string | null)[] } {
+ *  (arguments before tools, in order) it came from. `merge`: whether faces side by side on one surface become one. */
+function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Shape3D; roles: readonly string[] }[], tools: readonly { shape: Shape3D; roles: readonly string[] }[], merge = true): { shape: Shape3D; roles: (string | null)[] } {
   const o = getOC() as unknown as OcBoolean;
   const builder = kind === "fuse" ? new o.BRepAlgoAPI_Fuse() : kind === "cut" ? new o.BRepAlgoAPI_Cut() : new o.BRepAlgoAPI_Common();
   const a = new o.NCollection_List_TopoDS_Shape(), t = new o.NCollection_List_TopoDS_Shape();
@@ -4987,8 +5008,13 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     if (builder.HasErrors()) throw new Error(`the ${kind} did not build (OCCT reported errors)`);
     // Faces a boolean leaves side by side on one surface (a join's flush bottoms) become one; the builder's history
     // follows the merge.
-    builder.SimplifyResult(true, true, UNIFY_ANGLE);
+    builder.SimplifyResult(true, merge, UNIFY_ANGLE);
     const answer = builder.Shape();
+    let whole: Shape3D | null = null;
+    if (merge) {
+      const faces = explore(answer as Occ, "TopAbs_FACE");
+      if (readAndFree(faces, () => faces.some(edgeless)) && !(whole = withSeams(answer as Occ))) return runBoolean(kind, args, tools, false);
+    }
     // A helical body's end that is flush with a flat face leaves its edge inside that face, where it bounds nothing, and
     // the body would read as open. Removed in place: the faces stay the builder's own, so its history still finds them.
     if (helical) (o as unknown as OcInternals).BRepTools.RemoveInternals(answer, false);
@@ -5025,6 +5051,10 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
       }
     } finally {
       free(...resultFaces);
+    }
+    if (whole) {
+      free(shape);
+      return { shape: whole, roles };
     }
     return { shape, roles };
   } finally {

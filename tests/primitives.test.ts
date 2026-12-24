@@ -314,23 +314,51 @@ describe("a basic solid on the bodies there are", () => {
     }
   });
 
-  // OCCT answers a cut of a ring that was cut open and joined whole with nothing at all: the ring was gone, and every step
-  // was fine. A cut that covers the body still leaves none.
-  it("refuse a cut that the kernel loses the body in, and take one that covers it", () => {
-    const ops = fresh();
-    const ring = { major: 10, minor: 3 };
-    const quarter = (corner: readonly number[], height: number) => ({ length: 14, width: 14, height, corner, operation: "cut", targets: ["Ring"] });
-    run(ops, "solid.torus", { ...ring, name: "Ring" });
-    run(ops, "solid.box", quarter([0, 0, -4], 8));
-    run(ops, "solid.torus", { ...ring, operation: "join", targets: ["Ring"] });
-    const whole = measured(ops, "Ring").volume_mm3!;
-    expectClose(whole, 2 * PI * PI * 10 * 9, 1e-6);
-    const half = ops.execute("solid.box", quarter([-14, 0, 0], 4), meta(ops, "a quarter of the upper half"));
-    expect([half.ok, half.ok ? "" : half.error.what]).toEqual([false, expect.stringContaining("the kernel lost the body")]);
-    expect(measured(ops, "Ring").volume_mm3).toBe(whole);
-    run(ops, "solid.torus", { ...ring, center: [50, 0, 0], name: "Other" });
-    run(ops, "solid.box", { length: 40, width: 40, height: 10, corner: [30, -20, -5], operation: "cut", targets: ["Other"] });
-    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Ring"]);
+  // Merging the faces of a ring cut open and joined whole again left one face without an edge: it had no triangles to show
+  // or print, and OCCT answered a later cut of it with nothing, or with a wrong volume.
+  it("makes a ring that was cut open and joined whole again as sound as a new one", () => {
+    const size = { major: 10, minor: 3 }, whole = 2 * PI * PI * 10 * 9;
+    const rejoined = () => {
+      const ops = fresh();
+      run(ops, "solid.torus", { ...size, name: "Ring" });
+      run(ops, "solid.box", { length: 14, width: 14, height: 8, corner: [0, 0, -4], operation: "cut", targets: ["Ring"] });
+      run(ops, "solid.torus", { ...size, operation: "join", targets: ["Ring"] });
+      return ops;
+    };
+    const ops = rejoined();
+    expectClose(measured(ops, "Ring").volume_mm3, whole, 1e-6);
+    const { faces, vertices } = topologyOf(ops, "Ring");
+    expect([faces.map((f) => f.role.split(":").at(-1)), vertices!.length]).toEqual([["side"], 1]);
+    expect(kernel.tessellate(ops.displayBodies()[0]!.body, "print", 0.05).indices.length).toBeGreaterThan(1000);
+    // Two quarters, one of them the part joined back, half a ring's height, and a box the ring reaches out of on one side.
+    for (const box of [
+      { length: 14, width: 14, height: 4, corner: [-14, 0, 0] },
+      { length: 14, width: 14, height: 8, corner: [0, 0, -4] },
+      { length: 28, width: 28, height: 4, corner: [-14, -14, 0] },
+      { length: 24, width: 28, height: 8, corner: [-10, -14, -4] },
+    ]) {
+      const again = rejoined(), fromNew = fresh();
+      run(fromNew, "solid.torus", { ...size, name: "Ring" });
+      for (const o of [again, fromNew]) run(o, "solid.box", { ...box, operation: "cut", targets: ["Ring"] });
+      // The kernel measures the sliver the last box leaves to 5e-5 of its volume, a new ring's as well.
+      expectClose(measured(again, "Ring").volume_mm3, measured(fromNew, "Ring").volume_mm3!, 1e-4);
+      expect(measured(again, "Ring").volume_mm3).toBeLessThan(0.9 * whole);
+    }
+    // One that covers it takes all of it.
+    run(ops, "solid.box", { length: 40, width: 40, height: 10, corner: [-20, -20, -5], operation: "cut", targets: ["Ring"] });
+    expect(ops.getState().bodies).toEqual([]);
+  });
+
+  it("keeps the seams of a ring's hollow that was filled in part and cut whole again", () => {
+    const ops = fresh(), size = { major: 10, minor: 3 }, hollow = 2 * PI * PI * 10 * 9;
+    run(ops, "solid.box", { length: 40, width: 40, height: 10, corner: [-20, -20, -5], name: "Block" });
+    run(ops, "solid.torus", { ...size, operation: "cut", targets: ["Block"] });
+    run(ops, "solid.box", { length: 14, width: 14, height: 8, corner: [0, 0, -4], operation: "join", targets: ["Block"] });
+    expectClose(measured(ops, "Block").volume_mm3, 16000 - 0.75 * hollow, 1e-8);
+    run(ops, "solid.torus", { ...size, operation: "cut", targets: ["Block"] });
+    expectClose(measured(ops, "Block").volume_mm3, 16000 - hollow, 1e-8);
+    run(ops, "solid.box", { length: 40, width: 20, height: 10, corner: [-20, 0, -5], operation: "cut", targets: ["Block"] });
+    expectClose(measured(ops, "Block").volume_mm3, 8000 - hollow / 2, 1e-8);
   });
 
   it("names the cut's faces after the step, and an amend of the ball keeps a fillet on its rim", () => {

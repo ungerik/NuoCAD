@@ -579,7 +579,9 @@ export interface AppState {
   readonly replay: Replay | null;
 
   connect(transport: Transport): Promise<void>;
-  mutate(call: OpCall, intent: string): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }>;
+  /** Sends a change to the design. `design` (AppState.designs) is the one it is meant for when something was awaited since
+   *  the person asked for it (a file picker, a file being read): refused when another took its place. */
+  mutate(call: OpCall, intent: string, design?: number): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }>;
   /** Resolves once the mutations queued so far have answered and their snapshots are adopted. */
   settled(): Promise<void>;
   requestPreview(call: OpCall | null): void;
@@ -626,8 +628,9 @@ export interface AppState {
    *  selection, dialog, preview and hidden bodies belonging to the old design go. A refused file leaves it as it was. */
   replaceDocument(req: { kind: "open"; log: string; assets?: Readonly<Record<string, Uint8Array>> } | { kind: "new" }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
   /** An image's bytes into the open design's assets (PNG or JPEG; an SVG is drawn into a PNG first, canvasSvg.ts): the
-   *  asset's name for canvas.insert's `path`, its format and size. Queued behind the mutations, as the insert after it. */
-  addAsset(bytes: Uint8Array): Promise<Result<Asset>>;
+   *  asset's name for canvas.insert's `path`, its format and size. Queued behind the mutations, as the insert after it;
+   *  `design` as in mutate. */
+  addAsset(bytes: Uint8Array, design?: number): Promise<Result<Asset>>;
   /** Lets an asset go that no step names (the call it was added for was refused), so a refused file does not stay in
    *  memory; the runtime keeps one a log entry names. Queued as addAsset is. */
   dropAsset(name: string): Promise<void>;
@@ -893,7 +896,7 @@ export const useStore = create<AppState>()((set, get) => {
       }
     },
 
-    mutate(call, intent) {
+    mutate(call, intent, design = get().designs) {
       const c = client;
       if (!c) return Promise.resolve({ ok: false, error: internalError("the CAD runtime is not connected") });
       if (get().replay) {
@@ -902,6 +905,10 @@ export const useStore = create<AppState>()((set, get) => {
       }
       const id = call.op === "execute" ? call.id : call.op === "sketch.edit" ? (call.command === "sketch.draw.dimensioned" ? call.params.command : call.command) : call.op === "undo" ? "edit.undo" : call.op === "redo" ? "edit.redo" : call.op;
       const name = id === "amend" ? "Edit Feature" : id === "retract" ? "Delete" : label(id);
+      if (get().designs !== design) {
+        get().say(`${name}: ${ANOTHER_DESIGN.what}`, true);
+        return Promise.resolve({ ok: false, error: ANOTHER_DESIGN });
+      }
       // The design the change is meant for is the one shown now: another may be open once the ones queued have answered.
       const document = get().snapshot?.document;
       const run = async (): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }> => {
@@ -1138,10 +1145,9 @@ export const useStore = create<AppState>()((set, get) => {
       return enqueue(run);
     },
 
-    addAsset(bytes) {
+    addAsset(bytes, design = get().designs) {
       const c = client;
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
-      const design = get().designs;
       return enqueue(async () => {
         // The file was picked for the design that was open then.
         if (get().designs !== design) return { ok: false as const, error: ANOTHER_DESIGN };

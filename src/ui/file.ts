@@ -100,9 +100,14 @@ function writeOff(project: Project): Promise<Uint8Array> {
   return io.write ? io.write(project) : Promise.resolve().then(() => writeProject(project));
 }
 
-/** Asks for a file of the kind `accept` names (Insert SVG); null when the user cancels. */
-export function pickFile(accept: FileAccept): Promise<PickedFile | null> {
-  return fileIO().pick(accept);
+/** Asks for a file of the kind `accept` names (Insert SVG) to bring into the open design; null when the user cancels, or
+ *  when another design was opened while the picker waited, which the status line says. */
+export async function pickFile(accept: FileAccept): Promise<PickedFile | null> {
+  const design = openNow();
+  const picked = await fileIO().pick(accept);
+  if (!picked || design === openNow()) return picked;
+  useStore.getState().say(`${picked.name} was not brought in: another design was opened meanwhile`, true);
+  return null;
 }
 
 /** An export's file (an STL, a DXF), saved where the person picks (a download where the browser has no picker): the

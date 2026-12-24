@@ -19,7 +19,8 @@ import { DEFAULT_FILTER } from "../sketch/svgFilter";
 import { canvasAssets, canvasById } from "./canvasActions";
 import { computeHost, computeSettings, computeUnready, shownError } from "./compute";
 import { newInsertSvgDialog, type InsertSvgState } from "./dialogs/insertSvg";
-import { useStore } from "./store";
+import { reloadOnHotUpdate } from "./hot";
+import { onDesignLeft, useStore } from "./store";
 
 export interface VectorizeState {
   readonly open: boolean;
@@ -98,6 +99,10 @@ export function closeVectorize(): void {
   if (useVectorize.getState().stage === "running" || useVectorize.getState().stage === "preparing") return cancelVectorize();
   useVectorize.setState(CLOSED);
 }
+
+onDesignLeft(closeVectorize);
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);
 
 /** The explicit plane sketch.create takes for a canvas's plane. */
 export function planeOf(f: Frame): { origin: readonly number[]; x_dir: readonly number[]; y_dir: readonly number[] } {

@@ -115,7 +115,7 @@ export async function landInsertMesh(d: InsertMeshState): Promise<void> {
     await s.dropAsset(added.value.asset);
     return s.setDialogError(made.error);
   }
-  const r = await s.mutate({ op: "execute", id: "file.insert_mesh", params: made.params }, `insert ${d.file}`);
+  const r = await s.mutate({ op: "execute", id: "file.insert_mesh", params: made.params }, `insert ${d.file}`, s.designs);
   if (!r.ok) {
     await s.dropAsset(added.value.asset);
     return s.setDialogError(r.error.what.replace(/^file\.insert_mesh: /, ""));

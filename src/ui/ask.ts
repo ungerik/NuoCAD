@@ -3,6 +3,8 @@
 // both editions. One question at a time: a new one cancels the one still open.
 
 import { create } from "zustand";
+import { reloadOnHotUpdate } from "./hot";
+import { onDesignLeft } from "./store";
 
 export interface AskState {
   /** The open question, each its own instance (`gen`), or none. */
@@ -30,3 +32,10 @@ export function answerAsk(answer: string | null): void {
   useAsk.setState({ question: null });
   r?.(answer);
 }
+
+// A question is about the design it was asked in.
+onDesignLeft(() => {
+  if (pending) answerAsk(null);
+});
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);
