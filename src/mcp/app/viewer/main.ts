@@ -10,7 +10,7 @@ import { contextOf } from "./context.js";
 import { Host, HostRefused, type CallToolResult, type DisplayMode, type HostContext } from "./host.js";
 import { Pace } from "./pace.js";
 import { View3D, VIEWS } from "./view3d.js";
-import { pickedKey, repickAll, resolveInScene, type Picked, type SceneAnswer, type ScenePayload } from "../scene.js";
+import { followPicks, holdPick, picksOf, resolveInScene, togglePick, type HeldPick, type Picked, type SceneAnswer, type ScenePayload } from "../scene.js";
 
 declare const __NUOCAD_VERSION__: string;
 const VERSION = typeof __NUOCAD_VERSION__ === "string" ? __NUOCAD_VERSION__ : "dev";
@@ -81,9 +81,9 @@ class ViewerApp {
   private key: string | null = null;
   /** The last scene that held something, which the camera was framed on; null until there is one. */
   private framed: ScenePayload | null = null;
+  /** What the user clicked, and what that is now, the replays' scenes left aside. */
+  private clicked: readonly HeldPick[] = [];
   private picks: Picked[] = [];
-  /** The scene the picks are of: the last one that no replay showed. */
-  private pickedIn: ScenePayload | null = null;
   private replaying = false;
   /** Whether the client may hold picks for the model, and how often it was told of them: an answer to an older one says
    *  nothing any more. */
@@ -295,11 +295,10 @@ class ViewerApp {
    *  on: until it ends the picks stay as they are, unlit, and no new one is made. */
   private followPicks(): void {
     if (this.replaying) return this.view?.setSelection([]);
-    const before = this.pickedIn, now = this.scene;
-    this.pickedIn = now;
-    const picks = before && now ? repickAll(this.picks, before, now) : this.picks;
-    if (JSON.stringify(picks) !== JSON.stringify(this.picks)) this.select(picks);
-    else this.view?.setSelection(picks);
+    const clicked = this.scene ? followPicks(this.clicked, this.scene) : this.clicked;
+    if (JSON.stringify(picksOf(clicked)) !== JSON.stringify(this.picks)) return this.select(clicked);
+    this.clicked = clicked;
+    this.view?.setSelection(this.picks);
   }
 
   /** The view and refs show_design was called with. */
@@ -347,7 +346,7 @@ class ViewerApp {
       if (e.button === 0) down = { x: e.clientX, y: e.clientY };
     });
     this.canvas.addEventListener("pointerup", (e) => {
-      if (e.button !== 0 || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || !this.view) return;
+      if (e.button !== 0 || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || !this.view || !this.scene) return;
       down = null;
       if (this.replaying) return;
       const r = this.canvas.getBoundingClientRect();
@@ -357,9 +356,7 @@ class ViewerApp {
         if (!add) this.select([]);
         return;
       }
-      const k = pickedKey(p);
-      if (add) this.select(this.picks.some((x) => pickedKey(x) === k) ? this.picks.filter((x) => pickedKey(x) !== k) : [...this.picks, p]);
-      else this.select([p]);
+      this.select(add ? togglePick(this.clicked, p, this.scene) : [holdPick(p, this.scene)]);
     });
     this.canvas.addEventListener("keydown", (e) => {
       if (e.key === "Escape") this.select([]);
@@ -367,10 +364,11 @@ class ViewerApp {
   }
 
   /** The user's picks: lit here, named in the chip, and sent to the model for the next message. */
-  private select(picks: Picked[]): void {
+  private select(clicked: readonly HeldPick[]): void {
     // A click beside the design, with nothing picked: there is nothing to tell, unless the client did not take the last clear.
-    if (!picks.length && !this.picks.length && !this.held) return;
-    this.picks = picks;
+    if (!clicked.length && !this.picks.length && !this.held) return;
+    this.clicked = clicked;
+    this.picks = picksOf(clicked);
     this.view?.setSelection(this.picks);
     const some = this.picks.length > 0;
     const name = this.picks.length === 1 ? this.picks[0]!.label : `${this.picks.length} picked`;

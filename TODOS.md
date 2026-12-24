@@ -1072,7 +1072,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `sketch.create` and the other commands take one of the two (`src/ops/sketchplane.ts` `parseFaceRef`), so an agent that
   passes the ref on as it stands is refused and has to drop the number. The live 3D view gives the role alone
   (`src/mcp/app/scene.ts` `commandRef`): do the same in the three, and in the refs that recorded calls expect
-  (`tests/calls-export.test.ts`).
+  (`tests/calls-export.test.ts`). Nor do the three say which place of a component was meant, one that stands in several:
+  the ref is the same in each, and a command given no `path` takes the first. The live 3D view gives the `path` beside
+  the ref (`Picked.path`).
 - **A sketch's box has only its points (found 2026-12-23 in V11's review)**: `sceneBounds` (`src/view/scene.ts`) takes a
   circle by its centre, so the app's Fit and an agent's screenshot of a design that is one large circle frame its centre.
   The live 3D view adds the curves (`src/view/scenePayload.ts` `drawnBounds`); look at upstream's `view_bounds` first.

@@ -144,8 +144,15 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
     hidden: hiddenPlanes.has(p.id),
   }));
   const built = builtWithin(snap.built ?? {}, max / 4);
+  /** Where the body stands (SceneBody.path), and what that place is called where there are several. */
+  const placeOf = (b: (typeof snap.bodies)[number]): Pick<SceneBody, "path" | "place"> => {
+    const places = b.component !== undefined ? (snap.state.instances?.[b.component] ?? []) : [], path = places[b.placement ?? 0]?.path;
+    const name = (id: string) => snap.state.occurrences?.find((o) => o.id === id)?.name ?? id;
+    return path ? { path, ...(places.length > 1 ? { place: path.map(name).join("/") } : {}) } : {};
+  };
   const drawnBodies = snap.bodies.filter((b) => s.meshes.has(b.meshId)).map((b): SceneBody => {
-    const look = b.looks?.body ?? null;
+    const look = b.looks?.body ?? null, at = placeOf(b);
+    const label = (p: { readonly label: string }) => p.label + (at.place !== undefined ? ` (${at.place})` : "");
     return {
       name: b.name,
       step: b.step,
@@ -157,10 +164,11 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
       hidden: s.hiddenBodies.has(b.name),
       ...(b.component !== undefined ? { component: b.component } : {}),
       ...(b.placement !== undefined ? { placement: b.placement } : {}),
+      ...at,
       ...(b.mesh ? { mesh: true as const } : {}),
-      faces: b.faces.map((p) => ({ ref: refOf(p), label: p.label })),
-      edges: b.edges.map((p) => ({ ref: refOf(p), label: p.label })),
-      vertices: (b.vertices ?? []).map((p) => ({ ref: refOf(p), label: p.label, point: [...p.point] as unknown as Vec3 })),
+      faces: b.faces.map((p) => ({ ref: refOf(p), label: label(p) })),
+      edges: b.edges.map((p) => ({ ref: refOf(p), label: label(p) })),
+      vertices: (b.vertices ?? []).map((p) => ({ ref: refOf(p), label: label(p), point: [...p.point] as unknown as Vec3 })),
     };
   });
 

@@ -10,7 +10,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { APP_MIME, appOnly, modelTools, uiMeta } from "../src/mcp/apps.js";
-import { float32Of, repick, repickAll, resolveInScene, uint32Of, type Picked, type SceneAnswer, type ScenePayload, type SceneRef } from "../src/mcp/app/scene.js";
+import { float32Of, followPicks, holdPick, pickBody, picksOf, pickPart, repick, resolveInScene, togglePick, uint32Of, type Picked, type SceneAnswer, type SceneBody, type ScenePayload, type SceneRef } from "../src/mcp/app/scene.js";
 import { viewerResource } from "../src/mcp/app/resource.js";
 import { contextOf, MAX_LISTED } from "../src/mcp/app/viewer/context.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
@@ -23,7 +23,7 @@ import { SCENE_TOOL, SHOW_TOOL, VIEWER_URI, viewTools } from "../src/mcp/view.js
 import { createAutoServer, headlessUpstream } from "../src/mcp/auto.js";
 import { recordCalls } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import type { Snapshot } from "../src/runtime/protocol.js";
+import type { OpCall, Snapshot } from "../src/runtime/protocol.js";
 import { headlessViewEndpoint } from "../src/view/headless.js";
 import type { Built, BuiltBody } from "../src/view/names.js";
 import { resolveRef } from "../src/view/refs.js";
@@ -72,6 +72,33 @@ function served() {
   const tools = viewTools(endpoint);
   const call = (name: string, args: Record<string, unknown>) => callTool(tools, name, args, ctx);
   return { ctx, endpoint, tools, call, snapshot };
+}
+
+/** A design with one component, a housing 20 × 20 × 10, active as it was made, and what a test does to it. */
+async function motor() {
+  const ops = new CadRuntime(kernel, solver);
+  ops.handle({ kind: "new" });
+  const ctx = toolContext(ops);
+  const change = async (f: () => ReturnType<typeof ctx.execute>): Promise<string> => {
+    await ctx.state(); // the revision the change is decided on
+    const r = await f();
+    if (!r.ok) throw new Error(r.error.what);
+    return r.value.feature ?? "";
+  };
+  const run = (id: string, params: Record<string, unknown>) => change(() => ctx.execute(id, params, ctx.meta(id)));
+  const mutate = (call: OpCall) => change(() => ctx.mutate(call, ctx.meta(call.op)));
+  const snapshot = async (): Promise<Snapshot> => {
+    const r = await ctx.request({ kind: "snapshot" });
+    if (r.kind !== "snapshot") throw new Error(r.kind);
+    return r.snapshot;
+  };
+  const component = await run("component.create", { name: "Motor" });
+  await run("sketch.create", { plane: "XY" });
+  await run("sketch.rectangle.two_point", { p0: [0, 0], p1: [20, 20] });
+  await run("sketch.finish", {});
+  await run("solid.extrude", { distance: 10, name: "Housing" });
+  const scene = async () => sceneAnswer(sceneOfSnapshot(await snapshot()), null, null, "headless").scene!;
+  return { component, run, mutate, snapshot, scene };
 }
 
 const code = (r: ToolResult) => (r.structured as { error?: { code: string } }).error?.code;
@@ -218,25 +245,11 @@ describe("the live 3D view's tools", () => {
   });
 
   it("design_scene lists a component placed twice at both places, and a ref names it once", async () => {
-    const ops = new CadRuntime(kernel, solver);
-    ops.handle({ kind: "new" });
-    const ctx = toolContext(ops);
-    const run = async (id: string, params: Record<string, unknown>) => {
-      await ctx.state(); // the revision the change is decided on
-      const r = await ctx.execute(id, params, ctx.meta(id));
-      if (!r.ok) throw new Error(`${id}: ${r.error.what}`);
-    };
-    await run("component.create", { name: "Motor" });
-    await run("sketch.create", { plane: "XY" });
-    await run("sketch.rectangle.two_point", { p0: [0, 0], p1: [20, 20] });
-    await run("sketch.finish", {});
-    await run("solid.extrude", { distance: 10, name: "Housing" });
+    const { run, snapshot } = await motor();
     await run("component.activate", { component: "root" });
     await run("occurrence.copy", { component: "Motor", translate: [0, 50, 0] });
-    const r = await ctx.request({ kind: "snapshot" });
-    if (r.kind !== "snapshot") throw new Error(r.kind);
-    const s = sceneOfSnapshot(r.snapshot), scene = sceneAnswer(s, null, null, "headless").scene!;
-    expect(scene.bodies.map((b) => [b.maker === scene.bodies[0]!.maker, b.placement])).toEqual([[true, undefined], [true, 1]]);
+    const s = sceneOfSnapshot(await snapshot()), scene = sceneAnswer(s, null, null, "headless").scene!;
+    expect(scene.bodies.map((b) => [b.maker === scene.bodies[0]!.maker, b.placement, b.place])).toEqual([[true, undefined, "Motor:1"], [true, 1, "Motor:2"]]);
     // Each place has a mesh where it stands.
     const lowest = scene.bodies.map((b) => Math.min(...Array.from(float32Of(scene.meshes[b.meshId]!.positions)).filter((_, i) => i % 3 === 1)));
     expect(lowest).toEqual([0, 50]);
@@ -610,11 +623,12 @@ describe("what the user picked, after a change", () => {
     const picks: Picked[] = [{ kind: "body", body: "Plate", label: "Plate" }, { kind: "face", body: "Plate", index: 0, label: "Plate · face 1", ref: before.bodies[0]!.faces[0]!.ref }];
     await call("view", { id: "view.highlight", params: { refs: ["Plate"] } });
     expect(((await call(SCENE_TOOL, {})).structured as SceneAnswer).marks?.found).toHaveLength(1);
-    expect(repickAll(picks, before, await scene())).toEqual(picks);
+    const held = picks.map((p) => holdPick(p, before));
+    expect(picksOf(followPicks(held, await scene()))).toEqual(picks);
     expect((await ctx.request({ kind: "open", log })).kind).toBe("opened"); // a copy: every step id is the same
     const after = await scene();
     expect(after.bodies.map((b) => b.maker)).toEqual(before.bodies.map((b) => b.maker));
-    expect(repickAll(picks, before, after)).toEqual([]);
+    expect(followPicks(held, after)).toEqual([]);
     // What the agent lit was a body of the other design too.
     expect(((await call(SCENE_TOOL, {})).structured as SceneAnswer).marks).toBeNull();
   });
@@ -633,7 +647,8 @@ describe("what the user picked, after a change", () => {
     // A chamfer first, so the face the slot cuts has another ref than the one that was clicked.
     await run("solid.chamfer", { edges: [plate.edges.find((e) => e.ref?.role === "bottom|side:l1")!.ref], distance: 2 });
     const chamfered = await scene();
-    const kept = repickAll([pick], before, chamfered);
+    let held = followPicks([holdPick(pick, before)], chamfered);
+    const kept = picksOf(held);
     expect(kept).toMatchObject([{ kind: "face", body: "Plate" }]);
     expect(kept).not.toEqual([pick]);
     await run("sketch.create", { plane: "XY" });
@@ -641,17 +656,24 @@ describe("what the user picked, after a change", () => {
     await run("sketch.finish", {});
     await run("solid.extrude", { distance: 30, operation: "cut" });
     const cut = await scene();
-    const pieces = repickAll(kept, chamfered, cut);
+    held = followPicks(held, cut);
+    const pieces = picksOf(held);
     expect(pieces.map((p) => (p.kind === "face" ? p.ref!.role!.replace(/^.*:/, "") : p.kind)).sort()).toEqual(["top", "top#2"]);
+
+    // The user takes one piece out: the other is a pick of its own from then on.
+    const one = togglePick(held, pieces[0]!, cut);
+    expect(picksOf(one)).toEqual([pieces[1]]);
+    expect(picksOf(togglePick(one, pieces[0]!, cut))).toEqual([pieces[1], pieces[0]]);
 
     const undo = () => change(() => ctx.mutate({ op: "undo" }, ctx.meta("undo")));
     await undo();
     const whole = await scene();
-    expect(repickAll(pieces, cut, whole)).toEqual(kept);
-    // One of the pieces alone, which the user had left picked, is that face now too.
-    expect(repickAll(pieces.slice(1), cut, whole)).toEqual(kept);
+    expect(picksOf(followPicks(held, whole))).toEqual(kept);
+    // One of the pieces alone, which the user had left picked, is that face now too, and both are it once.
+    expect(picksOf(followPicks(one, whole))).toEqual(kept);
+    expect(picksOf(followPicks(togglePick(one, pieces[0]!, cut), whole))).toEqual(kept);
     while ((await scene()).bodies.find((b) => b.name === "Plate")!.faces.length > 6) await undo();
-    expect(repickAll(kept, whole, await scene())).toEqual([pick]);
+    expect(picksOf(followPicks(held, await scene()))).toEqual([pick]);
   });
 
   it("is a sketch's curve as long as the step that drew it stands, not another that got its id", async () => {
@@ -670,12 +692,60 @@ describe("what the user picked, after a change", () => {
     await run("sketch.line", { points: [[0, 20], [12, 20]] });
     await run("sketch.dimension", { entities: [id], value: 15 });
     const longer = await scene();
-    expect(repickAll([pick], before, longer)).toEqual([pick]);
+    expect(repick(pick, before, longer)).toEqual([pick]);
     for (let i = 0; i < 3; i++) await change(() => ctx.mutate({ op: "undo" }, ctx.meta("undo")));
     await run("sketch.line", { points: [[100, 100], [120, 120]] });
     const redrawn = await scene();
     expect(redrawn.sketches.find((k) => k.open)!.curves.map((c) => c.id)).toEqual([id]);
-    expect(repickAll([pick], longer, redrawn)).toEqual([]);
+    expect(repick(pick, longer, redrawn)).toEqual([]);
+  });
+
+  it("is at the place it was clicked at, of a component that stands in several, which the agent is told as a command takes it", async () => {
+    const d = await motor();
+    const front = (b: SceneBody) => b.faces.findIndex((f) => f.ref?.role?.endsWith("side:l1"));
+    // In one place there is nothing to tell apart.
+    const once = await d.scene(), only = pickPart(once.bodies[0]!, "face", front(once.bodies[0]!));
+    expect(only).not.toHaveProperty("path");
+    await d.run("component.activate", { component: "root" });
+    const copy = await d.run("occurrence.copy", { component: "Motor", translate: [0, 50, 0] });
+    const twice = await d.scene(), [first, second] = twice.bodies as [SceneBody, SceneBody];
+    expect(second.path).toEqual([copy]);
+    expect(repick(only, once, twice)).toEqual([pickPart(first, "face", front(first))]);
+
+    const pick = pickPart(second, "face", front(second)), held = [holdPick(pick, twice)];
+    expect(pick).toMatchObject({ body: "Housing", path: [copy], label: expect.stringMatching(/ \(Motor:2\)$/) });
+    expect(picksOf([...held, holdPick(pickPart(first, "face", front(first)), twice)])).toHaveLength(2);
+    const { text, selection } = contextOf([pick]);
+    expect(text).toContain(`path: ["${copy}"]`);
+    expect(text).toContain("A path names the place the user clicked");
+    expect(selection.items).toMatchObject([{ path: [copy] }]);
+    // A sketch on the face with that path stands where the user clicked, 50 mm from the first place.
+    const { ref, path } = selection.items[0]!;
+    await d.run("sketch.create", { plane: { face: ref, path } });
+    await d.run("sketch.finish", {});
+    expect((await d.snapshot()).sketches.at(-1)!.frame.origin[1]).toBeCloseTo(50, 6);
+
+    // It stays in its place when the component changes, and goes with the place.
+    await d.run("component.activate", { component: "Motor" });
+    await d.run("solid.chamfer", { edges: [{ step: pick.kind === "face" && pick.ref!.step, role: "bottom|side:l3" }], distance: 2 });
+    const [kept, ...more] = picksOf(followPicks(held, await d.scene()));
+    expect(more).toEqual([]);
+    expect(kept).toMatchObject({ kind: "face", body: "Housing", path: [copy] });
+    await d.mutate({ op: "undo" });
+    await d.mutate({ op: "retract", stepId: copy });
+    expect(followPicks(held, await d.scene())).toEqual([]);
+  });
+
+  it("is on the body where its component went, into another one", async () => {
+    const d = await motor();
+    await d.run("component.activate", { component: "root" });
+    const rig = await d.run("component.create", { name: "Rig" });
+    await d.run("component.activate", { component: "root" });
+    const before = await d.scene(), housing = before.bodies[0]!, picks = [pickBody(housing), pickPart(housing, "face", 2)];
+    await d.run("occurrence.reparent", { occurrence: housing.path![0], parent: rig });
+    const after = await d.scene();
+    expect(after.bodies[0]!.path).toHaveLength(2);
+    expect(picks.flatMap((p) => repick(p, before, after))).toEqual(picks);
   });
 
   it("follows a body that was renamed", async () => {

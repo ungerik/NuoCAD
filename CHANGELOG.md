@@ -15,10 +15,11 @@ and others). This is no port iteration, so it names no solidcraft commit.
 - **The agent points:** what `view.highlight` lights shows in this view, with the agent's note. With no NuoCAD open it
   was refused before.
 - **You point:** click a face, an edge, a corner, a sketch curve or (⌥) a body, and the agent knows which one you mean
-  in your next message, by a reference its commands take. The pick stays on its face when the design changes, on every
-  piece when a cut splits it and on the one face again when that is undone. It goes when another design is opened, and
-  when an earlier step is edited or deleted so that nothing says which piece of a face, or which of two joined bodies,
-  it was. While the open app plays a replay, picking is off. Your selection in the app is left alone.
+  in your next message, by a reference its commands take, and at which place when the body's component stands in
+  several. The pick stays on its face when the design changes, on every piece when a cut splits it and on the one face
+  again when that is undone. It goes when another design is opened, and when an earlier step is edited or deleted so
+  that nothing says which piece of a face, or which of two joined bodies, it was. While the open app plays a replay,
+  picking is off. Your selection in the app is left alone.
 - **Highlights stay on their face, edge or corner** while its body is chamfered, joined, cut or undone, in this view and
   in the app. Before, a lit face went dark with the next change of its body. A face that a later step split stays lit in
   every piece. `view.fit` takes such older references too. A body or a construction plane lit by its name stays lit when

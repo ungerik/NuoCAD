@@ -36,7 +36,8 @@ export interface BuiltBody {
    *  with several that are one now: the pieces of what it cut apart, and what it joined. Those of a face that is new at the
    *  step, as of a slot's wall across an earlier slot, with the name of the whole. A name that more than one of the bodies
    *  may have had says whose it was (onBody). What kept its name, but not its middle, is given with that same name: a part
-   *  of it may be gone. Null where nothing says what it was. Every other name is as it was, or new. */
+   *  of it may be gone. Null where nothing says what it was, and an empty list where two of its edges have the name
+   *  (Told.twice). Every other name is as it was, or new. */
   readonly was?: Readonly<Record<string, string | readonly string[] | null>>;
   /** Of an import's step: the file it reads and the body in it (sources.ts importSource). The names of its faces are their
    *  numbers in that file, so another file's (a link that was updated) are other faces. */
@@ -60,6 +61,8 @@ export function fullName(role: string, maker: string, isStep: (id: string) => bo
 const joined = (parts: readonly string[]): string => [...parts].sort().join("|");
 /** An edge of one face: an open one (`open:<face>`), or where the face meets itself (`seam:<face>`). */
 const ONE_FACE = /^(?:open|seam):/;
+/** The same behind the step a boolean or a stitch wrote before it. */
+const ONE_FACE_IN = /(^|:)(?:open|seam):/;
 /** The step comes before the face's own name: `open:<maker>:top`, however the boolean or the stitch wrote it. */
 const fullPart = (part: string, maker: string, isStep: (id: string) => boolean): string => {
   const colon = part.indexOf(":"), named = colon > 0 && isStep(part.slice(0, colon));
@@ -88,11 +91,15 @@ function stepsOf(part: string, isStep: (id: string) => boolean): string[] {
  *  `f:top` is never a name of the copy whose face is `c:f:top`. */
 const frontOf = (part: string, isStep: (id: string) => boolean): string => stepsOf(part, isStep).join(":");
 
-/** What the names of a body's faces tell of. */
+/** What the names on a body tell of. */
 export interface Told {
+  /** What stands in front of its faces' names (frontOf). */
   readonly fronts: ReadonlySet<string>;
   /** The steps in the fronts. */
   readonly steps: ReadonlySet<string>;
+  /** The full names that two of its edges have: one that was open already, and one that another Unstitch opened beside the
+   *  same face, which the step names in two ways (`f:open:top`, `open:f:top`). Nothing tells them apart in full. */
+  readonly twice: readonly string[];
 }
 export function toldBy(t: Topology, maker: string, isStep: (id: string) => boolean): Told {
   const fronts = new Set([maker]), steps = new Set([maker]);
@@ -101,8 +108,15 @@ export function toldBy(t: Topology, maker: string, isStep: (id: string) => boole
     fronts.add(ids.join(":"));
     for (const id of ids) steps.add(id);
   }
-  return { fronts, steps };
+  const open = t.edges.flatMap((e) => (ONE_FACE_IN.test(e.role) ? [fullName(e.role, maker, isStep)] : []));
+  const seen = new Set<string>();
+  return { fronts, steps, twice: open.filter((n): n is string => n !== null && (seen.has(n) || !seen.add(n))) };
 }
+/** BuiltBody.was, `was` with the names that two edges have. */
+export const withTwice = (was: BuiltBody["was"], told: Told): Pick<BuiltBody, "was"> => {
+  const all = { ...was, ...Object.fromEntries(told.twice.map((n) => [n, []])) };
+  return Object.keys(all).length ? { was: all } : {};
+};
 
 /** BuiltBody.beside and BuiltBody.fronts of the body that `at.step` left with names that tell of `told`. `read`: the bodies
  *  the step is known to have read and kept (cadops BodyMade.read). With those, of the `others` there were, each with what
@@ -120,22 +134,22 @@ export function besides<T extends BodyStep & { readonly told: Told }>(at: BodySt
 }
 
 type Line = readonly [Vec3, Vec3];
-/** The ends of a straight edge of `t`: the corners on both its faces that its midpoint lies half way between, the nearest
- *  such. Null for any other edge. */
+/** The ends of a straight edge of `t`: the corners on both its faces (on the one of an open edge) that its midpoint lies
+ *  half way between, the nearest such. Null for any other edge. */
 function endsOn(t: Topology): (e: EdgeInfo) => Line | null {
   const on = new Map<string, Vec3[]>();
   for (const v of t.vertices ?? []) {
     const parts = roleParts(v.of ?? v.role);
     for (const [i, a] of parts.entries()) {
-      for (const b of parts.slice(i + 1)) {
-        const key = joined([a, b]), points = on.get(key);
+      for (const b of parts.slice(i)) {
+        const key = a === b ? a : joined([a, b]), points = on.get(key);
         if (points) points.push(v.point);
         else on.set(key, [v.point]);
       }
     }
   }
   return (e) => {
-    const m = e.midpoint, corners = (on.get(joined(roleParts(e.of ?? e.role))) ?? []).map((at) => ({ at, far: distance(at, m) })).sort((a, b) => a.far - b.far);
+    const m = e.midpoint, corners = (on.get(joined(roleParts((e.of ?? e.role).replace(ONE_FACE_IN, "$1")))) ?? []).map((at) => ({ at, far: distance(at, m) })).sort((a, b) => a.far - b.far);
     for (const [i, { at, far }] of corners.entries()) {
       const across: Vec3 = [2 * m[0] - at[0], 2 * m[1] - at[1], 2 * m[2] - at[2]];
       // The other end is as far away, so it comes right after this one.
@@ -251,13 +265,14 @@ export function namesBefore(now: Topology, maker: string, before: readonly { rea
   const follow = (kind: "edge" | "vertex", spots: (t: Topology) => readonly Spot[]) => {
     const mark = kind === "vertex" ? cornerName : undefined;
     type Then = Spot & Had;
-    const groups = new Map<string, Then[]>(), names = new Set<string>();
+    const groups = new Map<string, Then[]>(), names = new Map<string, Then[]>();
     for (const o of before) {
       for (const x of spots(o.topology)) {
         const key = fullName(x.of ?? x.role, o.maker, isStep), name = fullName(x.role, o.maker, isStep);
         if (key === null || name === null) continue;
-        names.add(name);
-        push(groups, key, { ...x, name, maker: o.maker });
+        const then = { ...x, name, maker: o.maker };
+        push(names, name, then);
+        push(groups, key, then);
       }
     }
     /** What lay between the same faces was called one of these; the first by the faces' own names. None when they are too many. */
@@ -283,8 +298,11 @@ export function namesBefore(now: Topology, maker: string, before: readonly { rea
         // New at this step, and not what had its name or its number before: on a new face, a piece of what lies there (as a
         // new face's pieces are), else nothing says. Nor is one where two faces meet anew the one that an earlier step
         // took away between them (a chamfered edge).
-        const piece = fresh.length > 0 && !names.has(key);
-        if (key !== name || names.has(name) || !fresh.length) note(x.role, piece ? [{ maker, name: key }] : [], mark);
+        const piece = fresh.length > 0 && !names.has(key), kept = names.get(name)?.filter((n) => samePlace(n.at, x.at)) ?? [];
+        // The step gave it the name with the number it had, and no more than that.
+        for (const n of kept) taken.add(n);
+        if (kept.length) note(x.role, kept, mark);
+        else if (key !== name || names.has(name) || !fresh.length) note(x.role, piece ? [{ maker, name: key }] : [], mark);
       } else {
         const same = group.filter((g) => samePlace(g.at, x.at));
         const then = same.length ? same : group.filter((g) => x.ends && g.ends && overlap(x.ends, g.ends));
@@ -381,8 +399,9 @@ function nameNow(now: Ref, kind: EntityKind, body: LiveBody, built: Built): stri
     const name = now.role === undefined ? null : fullName(now.role, maker, (id) => Object.hasOwn(built, id));
     return name !== null && kind === "vertex" ? cornerName(name) : name;
   };
-  const name = nameOn(body.maker);
-  if (name === null || now.step === body.step) return name;
+  const name = nameOn(body.maker), was = partOf(built, body)?.was;
+  if (name === null || (was && Object.hasOwn(was, name) && was[name]?.length === 0)) return null;
+  if (now.step === body.step) return name;
   for (const p of partsOf(built, now.step)) {
     const steps = since({ step: now.step, maker: p.maker }, body, built);
     const then = steps && nameOn(p.maker);

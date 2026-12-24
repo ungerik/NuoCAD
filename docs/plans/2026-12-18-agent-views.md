@@ -760,13 +760,14 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   while the key holds, so a poll is a few hundred bytes). `show_design` is a tool of its own rather than `_meta` on
   `screenshot` or `view`: an agent takes many screenshots to check its work, and each would open a view in the chat.
 - **The scene** (`src/view/scenePayload.ts`, the view core, wire format in `src/mcp/app/scene.ts`): the bodies with
-  their looks (appearance.*), hidden-in-the-app flags and each face's, edge's and corner's `{step, role}` and label; the
-  display meshes; the sketches the viewport shows (the open one, and the finished ones no feature used up) as world
-  polylines, 3D curves included; apart from them the used-up ones (`usedSketches`), which the view draws only as the
-  agent's mark, as the app does; the construction planes as the Home view sizes them; which design it is
-  (`Snapshot.design`); the key (that, the revision, meshes and looks, the bodies' measures, the sketches' planes, points
-  and curves, what is hidden, the open sketch); and the marks, resolved with `resolveRef` as the app resolves them. A
-  `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
+  their looks (appearance.*), hidden-in-the-app flags and each face's, edge's and corner's `{step, role}` and label;
+  where a body of a component stands (`path`, the occurrence ids from the design down, and `place`, what that is called
+  where there are several); the display meshes; the sketches the viewport shows (the open one, and the finished ones no
+  feature used up) as world polylines, 3D curves included; apart from them the used-up ones (`usedSketches`), which the
+  view draws only as the agent's mark, as the app does; the construction planes as the Home view sizes them; which
+  design it is (`Snapshot.design`); the key (that, the revision, meshes and looks, the bodies' measures, the sketches'
+  planes, points and curves, what is hidden, the open sketch); and the marks, resolved with `resolveRef` as the app
+  resolves them. A `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
   (`src/ui/agent/view.ts`), a headless runtime's from its snapshot (`src/view/headless.ts`).
 - **Highlights without a tab**: `HeadlessView` keeps the refs `view.highlight` lit (resolved again whenever the scene's
   key changes, so they follow the design, next) and the reply says they show in the live view only. This departs from
@@ -785,15 +786,19 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   neighbour. Two faces in one plane that a join merges are one face from then on, under the name the kernel keeps; it
   notes the other (`FaceInfo.also`), so either is found as the one they became, and that one as both when the join is
   undone. A piece of it, or what a later step left of it, may have been of either body, and no name says of which, so it
-  is not found once the join is gone. A corner may have the role of an edge or a face (where a hole's rim closes, or
-  where an open sheet's one face ends), so the record keeps the names of corners apart. A face that an Unstitch takes
-  out is found on the body it made. A role that its step never gave names nothing, though a body joined later may have
-  it (`roleGiven`). A wall that a tool cut and was kept has the name of the tool's own wall, and is not taken for it.
-  Where a tool is used on a body a second time, both have the name before the step: the face in the same place is the
-  one, and the record says whose it was. Compared with the commands' own search (`faceIndexOn`) at up to 22 revisions of
-  each of the 131 designs in `tests/sessions/`, on 2026-12-23: 18,722 faces both found, each the same one. Compared with
-  the geometry through random slots, pockets, bosses, chamfers, moves and undos the same day: about 50,000 lookups of
-  faces in 66 designs, every one the pieces of its face.
+  is not found once the join is gone. An intersect with several tools joins those first, and nothing says which tool's
+  part of such a face it kept, so there it notes none. A corner may have the role of an edge or a face (where a hole's
+  rim closes, or where an open sheet's one face ends), so the record keeps the names of corners apart, and a ref that
+  says which of the two it means (`{vertex: …}`) finds that one alone. An open edge has one face, whose corners say how
+  far it reaches. Where a second Unstitch opens another edge beside the same face, both have one full name: the record
+  says so (`Told.twice`, an empty list in `was`), and neither is found by it. A face that an Unstitch takes out is found
+  on the body it made. A role that its step never gave names nothing, though a body joined later may have it
+  (`roleGiven`). A wall that a tool cut and was kept has the name of the tool's own wall, and is not taken for it. Where
+  a tool is used on a body a second time, both have the name before the step: the face in the same place is the one, and
+  the record says whose it was. Compared with the commands' own search (`faceIndexOn`) at up to 22 revisions of each of
+  the 131 designs in `tests/sessions/`, on 2026-12-23: 18,722 faces both found, each the same one. Compared with the
+  geometry through random slots, pockets, bosses, chamfers, moves and undos the same day: about 50,000 lookups of faces
+  in 66 designs, every one the pieces of its face.
 - **Edits of earlier steps.** Deleting or editing a step makes the steps after it number the pieces of a cut face anew,
   so `top#2` may be another piece than before. A highlight and a pick therefore keep what the steps had built when they
   were made (`Snapshot.built` of then), and each step's record of then is compared with the one of now (`names.ts`
@@ -812,7 +817,11 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   picked edges, flush joins, joins with the mirror image and kept tools (about 400 designs, 245,000 lookups of faces,
   310,000 of edges): none was found as another face or edge. And once more the same day with two and three bodies at a
   time, their joins and mirror images deleted again and tools used twice (550 designs, 82,000 lookups of faces and
-  edges): all that was found lay on the face or edge that was picked, or was a piece of one it had become part of.
+  edges): all that was found lay on the face or edge that was picked, or was a piece of one it had become part of. A
+  last run, of picks held as below with open edges, intersects and sketches on faces as well (over 1,200 designs,
+  307,000 lookups), had one report, which is meant: a pick is the face, not the spot on it. Of a face that a cut or an
+  intersect had left a part of, the pick is the whole face once that step is deleted, and whatever later steps leave of
+  it, though they may take away just the part that was clicked.
 - **A `view.highlight` that waited gives way** (`src/ui/agent/view.ts`): it waits up to 3 s for the app to show the
   caller's last change, and when a newer call came meanwhile, or the app opened another design, it lights nothing and
   answers `Busy`.
@@ -841,15 +850,19 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   most a quarter (the last of 40 slots across a plate adds 2,600 characters): past that the names that the older steps'
   pieces had are left out, with a digest in their place (`BuiltBody.unsure`) that tells when an edit changed them, and
   the view follows no ref through those.
-- **A pick follows its entity** (`src/mcp/app/scene.ts` `repick`). A change numbers a body's faces anew, so after each
-  change the view finds a pick by its ref, as a highlight is found (on the body that took it in, and back again after an
-  undo), and a body by the step that made it, and tells the model its new ref. A face that a cut splits is every piece
-  of it, as a highlight is: nothing says which one the user meant. While the open app plays a replay, picking is off: a
-  ref of an earlier step or another file may name something else in the design the agent works on. The user's picks are
-  back, followed, when the replay ends. When the cut is undone, the pieces are the one face again: a ref of an undone
-  step is followed back to what the entity was before it. A sketch's curve is held with the step that drew it
-  (`SceneSketch.curves[].by`), as an undo gives its id to the next curve. A pick that names nothing any more goes. The
-  model gets a ref as a command takes it (`commandRef`): the role, or the number where there is no role, never both.
+- **A pick follows its entity** (`src/mcp/app/scene.ts` `followPicks`). A change numbers a body's faces anew, so after
+  each change the view finds a pick by its ref, as a highlight is found (on the body that took it in, and back again
+  after an undo), and a body by the step that made it, and tells the model its new ref. A face that a cut splits is
+  every piece of it, as a highlight is: nothing says which one the user meant. While the open app plays a replay,
+  picking is off: a ref of an earlier step or another file may name something else in the design the agent works on. The
+  user's picks are back, followed, when the replay ends. When the cut is undone, the pieces are the one face again: a
+  ref of an undone step is followed back to what the entity was before it. The view holds each pick with the scene it
+  was clicked in (`HeldPick`) and follows it from there every time. Followed from change to change, it took in the face
+  that a join made one with it, and kept that one after the join was undone. A pick on a component that stands in
+  several places is one in the place that was clicked: lit there alone, followed there, and told to the model with its
+  `path`, which a sketch's plane and a projection take beside the ref. A sketch's curve is held with the step that drew
+  it (`SceneSketch.curves[].by`), as an undo gives its id to the next curve. A pick that names nothing any more goes.
+  The model gets a ref as a command takes it (`commandRef`): the role, or the number where there is no role, never both.
   What no command can name (a pipe's seam, which has only a number by its place) comes without a ref and says so. It
   gets how many entities are picked and a line for each of the first 200 (`src/mcp/app/viewer/context.ts`), as a grid of
   slots may leave hundreds of pieces; the view keeps them all. When the client does not take the clearing of a pick, the

@@ -35,7 +35,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { float32Of, pickedKey, uint32Of, type SceneBody, type SceneFound, type Picked, type SceneMarks, type ScenePayload, type SceneSketch } from "../scene.js";
+import { float32Of, pickBody, pickedKey, pickedOn, pickPart, uint32Of, type SceneBody, type SceneFound, type Picked, type SceneMarks, type ScenePayload, type SceneSketch } from "../scene.js";
 
 type V3 = readonly [number, number, number];
 
@@ -213,7 +213,7 @@ export class View3D {
 
   /** The bodies, for the list, with whether each is shown. */
   bodyList(): { name: string; color: string; shown: boolean; hiddenInApp: boolean }[] {
-    return this.bodies.map((d) => ({ name: d.body.name + (d.body.placement ? ` (${d.body.placement + 1})` : ""), color: d.body.color, shown: d.mesh.visible, hiddenInApp: d.body.hidden }));
+    return this.bodies.map((d) => ({ name: pickBody(d.body).label, color: d.body.color, shown: d.mesh.visible, hiddenInApp: d.body.hidden }));
   }
 
   setShown(index: number, shown: boolean): void {
@@ -368,8 +368,8 @@ export class View3D {
     return { x: ((p.x + 1) / 2) * this.width, y: ((1 - p.y) / 2) * this.height };
   }
 
-  /** Draws `f` lit: the agent's mark (`rim`) in the first place of its body, as the app draws it, a pick in every place
-   *  the body is shown, since it names the same face or edge in each. */
+  /** Draws `f` lit: the agent's mark (`rim`) in the first place of its body, as the app draws it, a pick in the place it was
+   *  made at. */
   private drawEntity(into: Group, f: SceneFound | Picked, color: string, rim: boolean): void {
     const line = (pos: number[]) => {
       if (rim) into.add(this.fatLine(pos, AGENT_RIM, 6, 8));
@@ -392,7 +392,7 @@ export class View3D {
       return;
     }
     const first = this.firstPlace(f.body);
-    const places = rim ? (first ? [first] : []) : this.bodies.filter((x) => x.body.name === f.body && x.mesh.visible);
+    const places = rim ? (first ? [first] : []) : this.bodies.filter((x) => pickedOn(f, x.body) && x.mesh.visible);
     if (f.kind === "edge") {
       const pos = places.flatMap((d) => this.pointsOf(f, d)).flat();
       if (pos.length) line(pos);
@@ -524,7 +524,7 @@ export class View3D {
         for (const [index, v] of d.body.vertices.entries()) {
           const s = screen(v.point);
           const dist = Math.hypot(s.x - x, s.y - y);
-          if (dist < 7 && seen(s.depth)) corners.push({ d: dist, depth: s.depth, at: s.at, p: { kind: "vertex", body: d.body.name, index, label: v.label, ref: v.ref } });
+          if (dist < 7 && seen(s.depth)) corners.push({ d: dist, depth: s.depth, at: s.at, p: pickPart(d.body, "vertex", index) });
         }
       const corner = nearestSeen(corners);
       if (corner) return corner;
@@ -534,7 +534,7 @@ export class View3D {
           for (let i = start; i + 1 < start + count; i += 2) {
             const a = screen([d.lines[3 * i]!, d.lines[3 * i + 1]!, d.lines[3 * i + 2]!]), b = screen([d.lines[3 * i + 3]!, d.lines[3 * i + 4]!, d.lines[3 * i + 5]!]);
             const n = nearestOn(a, b, x, y);
-            if (n.d < 5 && seen(n.depth)) edges.push({ ...n, p: { kind: "edge", body: d.body.name, index, label: d.body.edges[index]?.label ?? `${d.body.name} · edge ${index + 1}`, ref: d.body.edges[index]?.ref ?? null } });
+            if (n.d < 5 && seen(n.depth)) edges.push({ ...n, p: pickPart(d.body, "edge", index) });
           }
         });
       const edge = nearestSeen(edges);
@@ -543,11 +543,10 @@ export class View3D {
     if (!hit) return null;
     const d = visible.find((v) => v.mesh === hit.object);
     if (!d) return null;
-    if (wholeBody || d.body.mesh) return { kind: "body", body: d.body.name, label: d.body.name };
+    if (wholeBody || d.body.mesh) return pickBody(d.body);
     const tri = (hit.faceIndex ?? 0) * 3;
     const index = d.faceRanges.findIndex(([start, count]) => tri >= start && tri < start + count);
-    if (index < 0) return { kind: "body", body: d.body.name, label: d.body.name };
-    return { kind: "face", body: d.body.name, index, label: d.body.faces[index]?.label ?? `${d.body.name} · face ${index + 1}`, ref: d.body.faces[index]?.ref ?? null };
+    return index < 0 ? pickBody(d.body) : pickPart(d.body, "face", index);
   }
 
   /** Draws when something changed since it last drew, and says whether it did: an open chat may show its view for hours. */

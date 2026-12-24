@@ -33,6 +33,10 @@ export interface SceneBody {
   readonly component?: string;
   /** A further place of its component (step A1), from 1; absent for the first. */
   readonly placement?: number;
+  /** Which place that is: the occurrence ids from the design down, as a command takes them (`path` beside a ref). */
+  readonly path?: readonly string[];
+  /** What the place is called ("Bracket:2"), where the component stands in several; its labels say it too. */
+  readonly place?: string;
   /** A mesh body: its faces name nothing a command takes. */
   readonly mesh?: true;
   /** Per face, edge and corner of the display mesh: its ref and the app's label ("Plate · face 3"). */
@@ -127,20 +131,71 @@ export interface SceneAnswer {
   readonly replaying?: true;
 }
 
-/** An entity the user picked in the view: as the app's selection names it, with the ref a command takes. */
+/** An entity the user picked in the view: as the app's selection names it, with the ref a command takes. `path`: the place
+ *  it was picked at (SceneBody.path), where its component stands in several: the ref is the same in each. */
 export type Picked =
-  | { readonly kind: "body"; readonly body: string; readonly label: string }
-  | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number; readonly label: string; readonly ref: SceneRef }
+  | { readonly kind: "body"; readonly body: string; readonly label: string; readonly path?: readonly string[] }
+  | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number; readonly label: string; readonly ref: SceneRef; readonly path?: readonly string[] }
   | { readonly kind: "sketch_curve"; readonly sketch: string; readonly id: string; readonly label: string };
 
 /** What `p` is, to tell two picks apart. */
-export const pickedKey = (p: Picked): string => JSON.stringify(p.kind === "body" ? [p.kind, p.body] : p.kind === "sketch_curve" ? [p.kind, p.sketch, p.id] : [p.kind, p.body, p.index]);
+export const pickedKey = (p: Picked): string => JSON.stringify(p.kind === "body" ? [p.kind, p.body, p.path] : p.kind === "sketch_curve" ? [p.kind, p.sketch, p.id] : [p.kind, p.body, p.index, p.path]);
 
-/** The picks made on the design `before` in the design `after`, each entity once: two pieces of a face are one again when
- *  the cut between them is undone. None in another design, whose steps may have the same ids. */
-export function repickAll(picks: readonly Picked[], before: ScenePayload, after: ScenePayload): Picked[] {
-  if (before.design !== after.design) return [];
-  return [...new Map(picks.flatMap((p) => repick(p, before, after)).map((p) => [pickedKey(p), p])).values()];
+const samePath = (a: readonly string[] = [], b: readonly string[] = []): boolean => a.length === b.length && a.every((id, i) => id === b[i]);
+
+/** Whether `p` was picked on `b`: on that body, in that place. */
+export const pickedOn = (p: { readonly body: string; readonly path?: readonly string[] }, b: SceneBody): boolean => b.name === p.body && (p.path === undefined || samePath(b.path, p.path));
+
+/** The pick of the body `b` where it stands. */
+export const pickBody = (b: SceneBody): Picked => ({ kind: "body", body: b.name, label: b.name + (b.place !== undefined ? ` (${b.place})` : ""), ...(b.place !== undefined ? { path: b.path! } : {}) });
+
+const partsOf = (b: SceneBody, kind: EntityKind): SceneBody["faces"] => (kind === "face" ? b.faces : kind === "edge" ? b.edges : b.vertices);
+
+/** The pick of a face, an edge or a corner of the body `b` where it stands. */
+export function pickPart(b: SceneBody, kind: EntityKind, index: number): Picked {
+  const e = partsOf(b, kind)[index];
+  return { kind, body: b.name, index, label: e?.label ?? `${pickBody(b).label} · ${kind} ${index + 1}`, ref: e?.ref ?? null, ...(b.place !== undefined ? { path: b.path! } : {}) };
+}
+
+/** A pick as the view holds it: what was clicked and the design it was clicked in. It is always followed from there, as a
+ *  highlight is from the reference the agent gave. Followed from change to change, it would take in what a join made one
+ *  with it, and keep that once the join is undone. `now`: what it is in the design as it stands. */
+export interface HeldPick {
+  readonly pick: Picked;
+  readonly from: ScenePayload;
+  readonly now: readonly Picked[];
+}
+
+/** What `held` picks in the design as it stands, each entity once: two picks may have become one. */
+export const picksOf = (held: readonly HeldPick[]): Picked[] => [...new Map(held.flatMap((h) => h.now).map((p) => [pickedKey(p), p])).values()];
+
+/** `p`, clicked in the design `scene`. */
+export const holdPick = (p: Picked, scene: ScenePayload): HeldPick => ({ pick: p, from: scene, now: [p] });
+
+/** The picks in the design `after` a change: one that names nothing there goes, and all of them in another design, whose
+ *  steps may have the same ids. */
+export function followPicks(held: readonly HeldPick[], after: ScenePayload): HeldPick[] {
+  return held.flatMap((h) => {
+    const now = h.from.design === after.design ? repick(h.pick, h.from, after) : [];
+    return now.length ? [{ ...h, now }] : [];
+  });
+}
+
+/** Adds `p`, clicked in `scene`, to the picks, or takes it out when it is one. Of a pick that a cut left in pieces, the
+ *  other pieces stay, each held by itself from then on. */
+export function togglePick(held: readonly HeldPick[], p: Picked, scene: ScenePayload): HeldPick[] {
+  const key = pickedKey(p), is = (x: Picked) => pickedKey(x) === key;
+  if (!held.some((h) => h.now.some(is))) return [...held, holdPick(p, scene)];
+  return held.flatMap((h) => (h.now.some(is) ? h.now.filter((x) => !is(x)).map((x) => holdPick(x, scene)) : [h]));
+}
+
+/** Of `places`, where a body stands now, the one that is the place `was`: the same path, or the only one that may be it,
+ *  when its component went into another (the path ends as it did) or the body did. None when that place is gone. */
+function placeOf(was: SceneBody, places: readonly SceneBody[]): SceneBody | undefined {
+  const same = places.find((b) => samePath(b.path, was.path));
+  if (same) return same;
+  const moved = places.filter((b) => b.component !== was.component || b.path?.at(-1) === was.path?.at(-1));
+  return moved.length === 1 ? moved[0] : undefined;
 }
 
 /** The pick `p`, made on the design `before`, in the same design `after` a change, with its index, label and ref as they
@@ -148,8 +203,8 @@ export function repickAll(picks: readonly Picked[], before: ScenePayload, after:
  *  since nothing says which of them the user meant. None either when an earlier step was edited and nothing says any more
  *  which piece of a face it was (names.ts followName). A change numbers a body's faces anew, so the old index may name
  *  another face now: the entity is followed by its name, on whichever body took it in and back through an undo
- *  (names.ts). A body is known by the step that made it, whatever it is called, and a sketch's curve by the step that drew
- *  it, as an undo frees its id for another. */
+ *  (names.ts). A body is known by the step that made it, whatever it is called, in the place it was picked at, and a
+ *  sketch's curve by the step that drew it, as an undo frees its id for another. */
 export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Picked[] {
   if (p.kind === "sketch_curve") {
     const curve = (s: ScenePayload) => s.sketches.find((k) => k.step === p.sketch)?.curves.find((c) => c.id === p.id);
@@ -158,25 +213,25 @@ export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Pi
   }
   // The mesh's id and its points: each runtime counts its ids from 1, so the id alone may be another design's mesh.
   const sameMesh = (a: SceneBody, b: SceneBody) => a.meshId === b.meshId && before.meshes[a.meshId]?.positions === after.meshes[b.meshId]?.positions;
-  const was = before.bodies.find((b) => b.name === p.body);
-  const now = was && after.bodies.find((b) => b.maker === was.maker);
-  if (p.kind === "body") return now ? [{ ...p, body: now.name, label: now.name }] : [];
+  const was = before.bodies.find((b) => pickedOn(p, b));
+  if (!was) return [];
+  const now = placeOf(was, after.bodies.filter((b) => b.maker === was.maker));
+  if (p.kind === "body") return now ? [pickBody(now)] : [];
   const { kind, ref } = p;
-  const list = (b: SceneBody) => (kind === "face" ? b.faces : kind === "edge" ? b.edges : b.vertices);
-  const at = (b: SceneBody, index: number): Picked[] => {
-    const e = list(b)[index];
-    return e ? [{ kind, body: b.name, index, label: e.label, ref: e.ref }] : [];
-  };
-  if (was && now && sameMesh(was, now)) return at(now, p.index);
+  if (now && sameMesh(was, now)) return partsOf(now, kind)[p.index] ? [pickPart(now, kind, p.index)] : [];
   // An index is a place in the old numbers: only a role names the entity on another mesh.
-  const is = was && ref?.role !== undefined ? followFrom(was, ref, kind, before.built, after.bodies, after.built) : null;
-  return is ? after.bodies.filter((b) => b.placement === undefined).flatMap((b) => list(b).flatMap((e, index) => (e.ref !== null && is(b, e.ref, kind) ? at(b, index) : []))) : [];
+  const is = ref?.role !== undefined ? followFrom(was, ref, kind, before.built, after.bodies, after.built) : null;
+  if (!is) return [];
+  return [...new Set(after.bodies.map((b) => b.maker))].flatMap((maker) => {
+    const b = placeOf(was, after.bodies.filter((x) => x.maker === maker));
+    return b ? partsOf(b, kind).flatMap((e, index) => (e.ref !== null && is(b, e.ref, kind) ? [pickPart(b, kind, index)] : [])) : [];
+  });
 }
 
 /** What `ref` (as view.fit takes it) names in the scene: refs.ts resolveRef on the scene's own data, so it finds what the
  *  view draws alone (no sketch a feature used up). `steps`: the design's, whose topology says which roles each gave; the
  *  scene does not hold them, so the view leaves out what the reply of show_design calls missing. */
-export function resolveInScene(ref: unknown, s: ScenePayload, steps: Parameters<typeof roleGiven>[2] = []): SceneFound[] {
+export function resolveInScene(ref: unknown, s: ScenePayload, steps: Parameters<typeof roleGiven>[2] = [], only?: EntityKind): SceneFound[] {
   const obj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
   /** The construction planes `name` is the step id of, else those called it (each component names its own). */
   const planesNamed = (name: string): SceneFound[] => {
@@ -191,12 +246,12 @@ export function resolveInScene(ref: unknown, s: ScenePayload, steps: Parameters<
   if (typeof ref["body"] === "string" && Object.keys(ref).length === 1) return resolveInScene(ref["body"], s).filter((f) => f.kind === "body");
   if (typeof ref["sketch"] === "string") return s.sketches.some((k) => k.step === ref["sketch"]) ? [{ kind: "sketch", step: ref["sketch"] }] : [];
   if (typeof ref["plane"] === "string" && Object.keys(ref).length === 1) return planesNamed(ref["plane"]);
-  for (const kind of ["face", "edge", "vertex"] as const) if (obj(ref[kind])) return resolveInScene(ref[kind], s, steps).filter((f) => f.kind === kind);
+  for (const kind of ["face", "edge", "vertex"] as const) if (obj(ref[kind])) return resolveInScene(ref[kind], s, steps, kind).filter((f) => f.kind === kind);
   if (typeof ref["step"] !== "string") return [];
   // The ref of a construction plane (src/log/document.ts PLANE_ROLE), as the app's selection gives it.
   if (ref["role"] === "plane") return s.planes.filter((p) => p.id === ref["step"]).map((p) => ({ kind: "cplane" as const, step: p.id }));
   const scan = (bodies: readonly SceneBody[], is: (r: NonNullable<SceneRef>, b: SceneBody, kind: EntityKind) => boolean): SceneFound[] =>
-    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices]] as const).flatMap(([kind, list]) => list.flatMap((e, index) => (e.ref !== null && is(e.ref, b, kind) ? [{ kind, body: b.name, index }] : []))));
+    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices]] as const).flatMap(([kind, list]) => list.flatMap((e, index) => ((only === undefined || kind === only) && e.ref !== null && is(e.ref, b, kind) ? [{ kind, body: b.name, index }] : []))));
   const same = (r: NonNullable<SceneRef>) => r.step === ref["step"] && (ref["role"] !== undefined ? r.role === ref["role"] : ref["index"] !== undefined && r.index === ref["index"]);
   const exact = scan(s.bodies, same);
   // Of a step that changed several bodies, the reference may be of any: each is looked for.

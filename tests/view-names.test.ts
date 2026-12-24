@@ -4,7 +4,7 @@
 // neighbour, a copy's face or another body's.
 
 import { describe, expect, it } from "vitest";
-import { repickAll, resolveInScene, type Picked } from "../src/mcp/app/scene.js";
+import { followPicks, holdPick, pickPart, picksOf, resolveInScene, type Picked } from "../src/mcp/app/scene.js";
 import { toolContext } from "../src/mcp/context.js";
 import type { OpCall, Snapshot } from "../src/runtime/protocol.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
@@ -77,7 +77,7 @@ function followed(kind: "face" | "edge" | "vertex", body: string, at: readonly n
   const ref = (kind === "face" ? scene.faces : kind === "edge" ? scene.edges : scene.vertices)[index]!.ref!;
   const places = (found: readonly (Found | Picked)[]) =>
     found.map((f) => (f.kind === kind ? [f.body, ...placesOf(now, f.body)[f.index]!.map((x) => Math.round(x * 100) / 100)] : [f.kind])).sort((x, y) => Number(x[1]) - Number(y[1]) || Number(x[2]) - Number(y[2]));
-  const picked = places(repickAll([{ kind, body, index, label: "", ref }], before, scenePayload(b)));
+  const picked = places(picksOf(followPicks([holdPick({ kind, body, index, label: "", ref }, before)], scenePayload(b))));
   const given = { [kind]: { step: ref.step, role: ref.role } };
   expect(places(resolveRef(given, b, then.built))).toEqual(picked);
   expect(places(lightRefs([given], a).kept.flatMap((r) => resolveRef(r, b, then.built)))).toEqual(picked);
@@ -379,14 +379,13 @@ describe("a face cut into pieces", () => {
   /** A highlight of `ref` and a pick of its face, both made now: the x of the centres of what each is on whenever asked. */
   const hold = async (d: Awaited<ReturnType<typeof plate>>, ref: Ref) => {
     const s = await d.snap(), v = sceneOfSnapshot(s), { kept } = lightRefs([ref], v);
-    let scene = scenePayload(v);
-    let picks: Picked[] = resolveInScene(ref, scene).flatMap((f) => (f.kind === "face" ? [{ kind: f.kind, body: f.body, index: f.index, label: "", ref }] : []));
+    const scene = scenePayload(v);
+    let held = resolveInScene(ref, scene).flatMap((f) => (f.kind === "face" ? [holdPick({ kind: f.kind, body: f.body, index: f.index, label: "", ref }, scene)] : []));
     return async () => {
-      const t = await d.snap(), now = sceneOfSnapshot(t), after = scenePayload(now);
-      picks = repickAll(picks, scene, after);
-      scene = after;
+      const t = await d.snap(), now = sceneOfSnapshot(t);
+      held = followPicks(held, scenePayload(now));
       const lit = kept.flatMap((r) => resolveRef(r, now, s.built)).flatMap((f) => (f.kind === "face" ? [f] : []));
-      return [lit, picks.flatMap((p) => (p.kind === "face" ? [p] : []))].map((list) => list.map((f) => Math.round(t.meshes[t.bodies.find((b) => b.name === f.body)!.meshId]!.faces[f.index]!.center[0] * 10) / 10));
+      return [lit, picksOf(held).flatMap((p) => (p.kind === "face" ? [p] : []))].map((list) => list.map((f) => Math.round(t.meshes[t.bodies.find((b) => b.name === f.body)!.meshId]!.faces[f.index]!.center[0] * 10) / 10));
     };
   };
 
@@ -530,7 +529,7 @@ describe("a face cut into pieces", () => {
     const t = await d.snap(), now = sceneOfSnapshot(t), after = scenePayload(now);
     const ys = (found: readonly (Found | Picked)[]) => found.map((f) => (f.kind === "edge" ? Math.round(t.meshes[t.bodies[0]!.meshId]!.edges[f.index]!.midpoint[1] * 10) / 10 : NaN));
     expect(held.map((p) => ys(resolveRef(p.ref, now, s.built)))).toEqual([[5], [22.5]]);
-    expect(held.map((p) => ys(repickAll([p], before, after)))).toEqual([[5], [22.5]]);
+    expect(held.map((p) => ys(picksOf(followPicks([holdPick(p, before)], after))))).toEqual([[5], [22.5]]);
   });
 
   it("keeps the edges of a body joined into another about the same centre", async () => {
@@ -544,7 +543,7 @@ describe("a face cut into pieces", () => {
     await d.run("solid.combine", { target: "Plate", tools: ["Across"], operation: "join" });
     const t = await d.snap(), now = sceneOfSnapshot(t), at = (found: readonly (Found | Picked)[]) => found.map((f) => (f.kind === "edge" ? t.meshes[t.bodies[0]!.meshId]!.edges[f.index]!.midpoint.map(Math.round) : f.kind));
     expect(at(resolveRef(pick.ref, now, s.built))).toEqual([[20, 45, 12]]);
-    expect(at(repickAll([pick], before, scenePayload(now)))).toEqual([[20, 45, 12]]);
+    expect(at(picksOf(followPicks([holdPick(pick, before)], scenePayload(now))))).toEqual([[20, 45, 12]]);
   });
 });
 
@@ -644,6 +643,50 @@ describe("beside faces that a join makes one", () => {
     expect(followed("face", "Wing", [50, 15, 12], apart, again)).toEqual([["Wing", 50, 15, 12]]);
     // The joined face was both.
     expect(followed("face", "Plate", [30, 15, 12], joined, again)).toEqual([["Plate", 20, 15, 12], ["Wing", 50, 15, 12]]);
+  });
+
+  /** The centres of the faces a pick of the face at `at` is on, whenever asked, as the view follows it: at every change. */
+  const pickAt = async (d: Awaited<ReturnType<typeof plate>>, body: string, at: readonly number[]) => {
+    const s = await d.snap(), scene = scenePayload(sceneOfSnapshot(s)), b = scene.bodies.find((x) => x.name === body)!;
+    const index = s.meshes[b.meshId]!.faces.findIndex((f) => Math.hypot(...f.center.map((x, i) => x - at[i]!)) < 1e-4);
+    let held = [holdPick(pickPart(b, "face", index), scene)];
+    return async () => {
+      const now = await d.snap();
+      held = followPicks(held, scenePayload(sceneOfSnapshot(now)));
+      return picksOf(held).map((p) => (p.kind === "face" ? [p.body, ...now.meshes[now.bodies.find((x) => x.name === p.body)!.meshId]!.faces[p.index]!.center.map((x) => Math.round(x * 100) / 100)] : [p.kind]));
+    };
+  };
+
+  it("a pick is the face that was clicked again once a join is undone, though the view showed the joined one", async () => {
+    const d = await plate();
+    await d.box([40, 0], [60, 30], { distance: 12, name: "Wing" });
+    const picked = await pickAt(d, "Wing", [50, 15, 12]);
+    await d.run("solid.combine", { target: "Plate", tools: ["Wing"], operation: "join" });
+    expect(await picked()).toEqual([["Plate", 30, 15, 12]]);
+    await d.mutate({ op: "undo" });
+    expect(await picked()).toEqual([["Wing", 50, 15, 12]]);
+  });
+
+  it("a pick is the piece that was clicked again once a cut is undone and redone, though the view showed the whole", async () => {
+    const d = await plate();
+    await d.box([10, -5], [15, 35], { distance: 20, operation: "cut" });
+    const picked = await pickAt(d, "Plate", [27.5, 15, 12]);
+    await d.mutate({ op: "undo" });
+    expect(await picked()).toEqual([["Plate", 20, 15, 12]]);
+    await d.mutate({ op: "redo" });
+    expect(await picked()).toEqual([["Plate", 27.5, 15, 12]]);
+  });
+
+  // Of tools with flush tops, the kernel makes one body before it intersects: its top is of all of them.
+  it("a face of one of several tools is none on what an intersect leaves, which may hold no part of it", async () => {
+    const d = await plate();
+    await d.box([40, 0], [70, 30], { distance: 12, name: "Wing" });
+    await d.box([10, 5], [30, 25], { distance: 12, name: "Core" });
+    const then = await d.snap();
+    await d.run("solid.combine", { target: "Core", tools: ["Plate", "Wing"], operation: "intersect" });
+    const now = await d.snap();
+    expect(followed("face", "Core", [20, 15, 12], then, now)).toEqual([["Core", 20, 15, 12]]);
+    expect(followed("face", "Wing", [55, 15, 12], then, now)).toEqual([]);
   });
 
   /** The plate with a wing of the same height joined on, and what a step cuts from both. */
@@ -837,6 +880,81 @@ describe("a face of an imported file", () => {
   });
 });
 
+describe("a corner whose role an edge has too", () => {
+  // A hole's rim is one edge, which closes at a corner between the same two faces.
+  it("is lit, and not the rim, when both are named by the step that made them", async () => {
+    const d = await plate();
+    await d.run("sketch.create", { plane: "XY" });
+    await d.run("sketch.circle.center", { center: [20, 15], radius: 5 });
+    await d.run("sketch.finish", {});
+    await d.run("solid.extrude", { distance: 20, operation: "cut" });
+    const snap = await d.snap(), s = sceneOfSnapshot(snap), body = snap.bodies[0]!;
+    const index = body.vertices!.findIndex(({ point: p }) => Math.abs(Math.hypot(p[0] - 20, p[1] - 15) - 5) < 1e-6 && p[2] === 12);
+    const { step, role } = body.vertices![index]!.ref!;
+    expect(body.edges.some((e) => e.ref?.step === step && e.ref.role === role)).toBe(true);
+    const corner = { vertex: { step, role } }, { kept, lit } = lightRefs([corner], s), found = [{ kind: "vertex", body: "Plate", index }];
+    expect(lit).toBe(1);
+    expect(kept.flatMap((r) => resolveRef(r, s, snap.built))).toEqual(found);
+    expect(resolveInScene(corner, scenePayload(s))).toEqual(found);
+    await d.run("solid.chamfer", { edges: [{ step: d.step, role: "side:l1|top" }], distance: 2 });
+    expect(followed("vertex", "Plate", body.vertices![index]!.point, snap, await d.snap())).toEqual([["Plate", 25, 15, 12]]);
+  });
+});
+
+describe("the open edges of a surface body", () => {
+  /** The plate without its top: a box that is open above. */
+  const openBox = async () => {
+    const d = await plate();
+    await d.run("surface.unstitch", { body: "Plate", faces: [{ step: d.step, role: "top" }], name: "Lid" });
+    const wall = async (body: string, end: string) => {
+      const { step, role } = (await d.snap()).bodies.find((b) => b.name === body)!.faces.find((f) => f.ref?.role?.endsWith(end))!.ref!;
+      return { step, role };
+    };
+    return { ...d, wall };
+  };
+
+  it("stay the edges they are when another face is taken out beside them", async () => {
+    const d = await openBox();
+    const then = await d.snap();
+    await d.run("surface.unstitch", { body: "Plate", faces: [await d.wall("Plate", "side:l1")], name: "Front" });
+    const now = await d.snap();
+    // The wall at x = 40 has a second open edge now, where the front wall was.
+    expect(followed("edge", "Plate", [40, 15, 12], then, now)).toEqual([["Plate", 40, 15, 12]]);
+    expect(followed("edge", "Plate", [0, 15, 12], then, now)).toEqual([["Plate", 0, 15, 12]]);
+  });
+
+  it("are found where they were when the face is made longer at another", async () => {
+    const d = await openBox();
+    const then = await d.snap(), lid = then.bodies.find((b) => b.name === "Lid")!, mesh = then.meshes[lid.meshId]!;
+    const { step, role } = lid.edges[mesh.edges.findIndex((e) => Math.abs(e.midpoint[1]) < 1e-6)]!.ref!;
+    await d.run("surface.extend", { edges: [{ step, role }], distance: 5 });
+    const now = await d.snap();
+    expect(followed("edge", "Lid", [20, 30, 12], then, now)).toEqual([["Lid", 20, 30, 12]]);
+    expect(followed("edge", "Lid", [40, 15, 12], then, now)).toEqual([["Lid", 40, 12.5, 12]]);
+  });
+
+  it("are none where two of one body have the same name", async () => {
+    const d = await openBox();
+    const block = await d.box([40, 0], [60, 30], { distance: 12, name: "Block" });
+    await d.run("surface.unstitch", { body: "Block", faces: [{ step: block, role: "side:l4" }], name: "Side" });
+    await d.run("surface.stitch", { bodies: ["Plate", "Block"], allow_open: true, name: "Both" });
+    const then = await d.snap();
+    // The front wall was open above, and opens at x = 0 too: `<plate>:open:side:l1` and `open:<plate>:side:l1`.
+    await d.run("surface.unstitch", { body: "Both", faces: [await d.wall("Both", `${d.step}:side:l4`)], name: "Left" });
+    const now = await d.snap();
+    expect(followed("edge", "Both", [20, 0, 12], then, now)).toEqual([]);
+    expect(followed("face", "Both", [20, 0, 6], then, now)).toEqual([["Both", 20, 0, 6]]);
+    // Lit now, each is itself, by the name its step gave it. A move leaves the two as they are.
+    const s = sceneOfSnapshot(now), both = now.bodies.find((b) => b.name === "Both")!, mesh = now.meshes[both.meshId]!;
+    for (const at of [[20, 0, 12], [0, 0, 6]]) {
+      const index = mesh.edges.findIndex((e) => Math.hypot(...e.midpoint.map((x, i) => x - at[i]!)) < 1e-4), { step, role } = both.edges[index]!.ref!;
+      expect(lightRefs([{ edge: { step, role } }], s).kept.flatMap((r) => resolveRef(r, s, now.built))).toEqual([{ kind: "edge", body: "Both", index }]);
+    }
+    await d.run("solid.move", { bodies: ["Both"], translate: [100, 0, 0] });
+    expect(followed("edge", "Both", [20, 0, 12], now, await d.snap())).toEqual([]);
+  });
+});
+
 describe("a reference that names a step or a body", () => {
   it("finds a face where an Unstitch took it, and those it left where they were", async () => {
     const d = await plate();
@@ -929,7 +1047,9 @@ describe("namesBefore", () => {
   it("does not take an edge for another that had its name by its number", () => {
     // `l1|top#2`: first the second edge between l1 and top, then the edge between l1 and the face top#2.
     const before = body(["l1", "top", "top#2"], [{ role: "l1|top" }, { role: "l1|top#2", of: "l1|top" }]);
-    expect(read(body(["l1", "top", "top#2"], [{ role: "l1|top" }, { role: "l1|top#2" }]), before)).toEqual({ "a:l1|a:top#2": null });
+    expect(read(body(["l1", "top", "top#2"], [{ role: "l1|top" }, { role: "l2|top" }, { role: "l1|top#2" }]), before)).toMatchObject({ "a:l1|a:top#2": null });
+    // In the place it had, it is the one that had the name.
+    expect(read(body(["l1", "top", "top#2"], [{ role: "l1|top" }, { role: "l1|top#2" }]), before)).toBeUndefined();
   });
 
   it("keeps a corner apart from the face or the edge that has its role", () => {

@@ -15,7 +15,7 @@ import { AssetStore, MESH_ASSET, STEP_ASSET } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
-import { besides, namesBefore, toldBy, type Built, type BuiltBody, type Told } from "../view/names.js";
+import { besides, namesBefore, toldBy, withTwice, type Built, type BuiltBody, type Told } from "../view/names.js";
 import type { StepResult } from "../ops/replay.js";
 import { EDGE_BLENDS } from "../ops/edgeRefs.js";
 import { POSITIONAL_ROLE } from "../ops/roles.js";
@@ -371,7 +371,7 @@ export class CadRuntime {
     for (const [step, parts] of steps) {
       const now = parts.map(({ maker, body, topology, from, read: kept, moved }): { readonly built: BuiltBody; readonly told: Told } => {
         const was = last.get(maker);
-        if (moved && was) return { built: { maker, from }, told: was.told };
+        if (moved && was) return { built: { maker, from, ...withTwice(undefined, was.told) }, told: was.told };
         // The same Body from the same steps has the same names.
         const read = kept.flatMap((m) => last.get(m) ?? []);
         const before = [...from, ...(from.length ? read : [])];
@@ -384,7 +384,7 @@ export class CadRuntime {
         }
         const others = besides({ step, maker }, names.told, from.flatMap((b) => last.get(b.maker) ?? []), read, [...last.values()]);
         const source = sources.get(step);
-        return { built: { maker, from, ...others, ...(names.was ? { was: names.was } : {}), ...(source !== undefined ? { source } : {}) }, told: names.told };
+        return { built: { maker, from, ...others, ...withTwice(names.was, names.told), ...(source !== undefined ? { source } : {}) }, told: names.told };
       });
       known.set(step, now.map((x) => x.built));
       for (const { built, told } of now) last.set(built.maker, { step, maker: built.maker, told });

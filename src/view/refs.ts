@@ -39,8 +39,9 @@ function planesNamed(name: string, s: ViewScene): Found[] {
  *  the same face, edge or corner as the last step left it (names.ts), so what is lit stays lit while its body changes; one
  *  a later step cut away, or that no name tells apart for sure, finds nothing rather than a neighbour. `before`: what the
  *  steps had built (Snapshot.built) when the reference was given, for one that is kept: it stays on what it meant when an
- *  earlier step is edited and the pieces of a cut face are numbered anew. */
-export function resolveRef(ref: unknown, s: ViewScene, before?: Built): Found[] {
+ *  earlier step is edited and the pieces of a cut face are numbered anew. `only`: the kind meant, as an edge and a corner
+ *  may have one role. */
+export function resolveRef(ref: unknown, s: ViewScene, before?: Built, only?: EntityKind): Found[] {
   const snap = s.snapshot;
   if (!snap) return [];
   if (typeof ref === "string") {
@@ -52,13 +53,13 @@ export function resolveRef(ref: unknown, s: ViewScene, before?: Built): Found[] 
   if (typeof ref["body"] === "string" && Object.keys(ref).length === 1) return resolveRef(ref["body"], s).filter((f) => f.kind === "body");
   if (typeof ref["sketch"] === "string") return snap.sketches.some((k) => k.stepId === ref["sketch"]) ? [{ kind: "sketch", step: ref["sketch"] }] : [];
   if (typeof ref["plane"] === "string" && Object.keys(ref).length === 1) return planesNamed(ref["plane"], s);
-  for (const kind of ["face", "edge", "vertex"] as const) if (isObj(ref[kind])) return resolveRef(ref[kind], s, before).filter((f) => f.kind === kind);
+  for (const kind of ["face", "edge", "vertex"] as const) if (isObj(ref[kind])) return resolveRef(ref[kind], s, before, kind).filter((f) => f.kind === kind);
   if (typeof ref["step"] !== "string") return [];
   if (ref["role"] === PLANE_ROLE) return planesNamed(ref["step"], s).filter((f) => f.kind === "cplane" && f.step === ref["step"]);
   // A component placed more than once lists its bodies once per place (step A1), each copy naming the same faces and
   // edges: a reference names them once, from the first place.
   const scan = (bodies: readonly BodyView[], is: (p: PickRef, b: BodyView, kind: EntityKind) => boolean): Found[] =>
-    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices ?? []]] as const).flatMap(([kind, list]) => list.flatMap((p, index) => (is(p, b, kind) ? [{ kind, body: b.name, index }] : []))));
+    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices ?? []]] as const).flatMap(([kind, list]) => list.flatMap((p, index) => ((only === undefined || kind === only) && is(p, b, kind) ? [{ kind, body: b.name, index }] : []))));
   const { step, role } = ref as { readonly step: string; readonly role?: unknown };
   // Of a step that changed several bodies, the one meant (heldRefs), by the step that made it.
   const maker = typeof ref["maker"] === "string" ? ref["maker"] : undefined;

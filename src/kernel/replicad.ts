@@ -1097,10 +1097,9 @@ export class ReplicadKernel implements GeometryKernel {
         const union = runBoolean("fuse", [first], others);
         try {
           made = runBoolean("common", [t], [{ shape: union.shape, roles: union.roles.map((r, k) => r ?? `face:${k}`) }]);
-          // What the union merged, the result holds under the one name.
-          made.also.forEach((more, k) => {
-            for (const r of [made.roles[k], ...more]) union.roles.forEach((x, i) => { if (x !== null && x === r) more.push(...union.also[i]!); });
-          });
+          // Of a face the union made of several tools', the result may hold a part of any: none is noted as merged there.
+          const several = new Set(union.roles.filter((_, i) => union.also[i]!.length));
+          made.also = made.also.map((more) => more.filter((r) => !several.has(r)));
         } finally {
           free(union.shape);
         }

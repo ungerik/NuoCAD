@@ -16,7 +16,7 @@ import { callTool, listTools, type Tool } from "../src/mcp/tool.js";
 import { SCENE_TOOL, viewTools } from "../src/mcp/view.js";
 import { recordCalls } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import type { Snapshot } from "../src/runtime/protocol.js";
+import type { OpCall, Snapshot } from "../src/runtime/protocol.js";
 import { headlessViewEndpoint } from "../src/view/headless.js";
 import type { V3 } from "../src/view/orbit.js";
 import { sceneOfSnapshot } from "../src/view/scene.js";
@@ -78,7 +78,7 @@ frame.srcdoc = ${JSON.stringify(html).replace(/</g, "\\u003c")};
 
 interface ModelContext {
   readonly content: { readonly text: string }[];
-  readonly structuredContent: { readonly nuocad_selection: { readonly count: number; readonly items: { kind: string; body: string; index: number; ref: { step: string; role?: string } | null }[] } };
+  readonly structuredContent: { readonly nuocad_selection: { readonly count: number; readonly items: { kind: string; body: string; index: number; ref: { step: string; role?: string } | null; path?: string[] }[] } };
 }
 
 interface Design {
@@ -636,6 +636,46 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     const top = after.bodies[0]!.faces[faceAt(after, 12)]!.ref!;
     expect(faceAt(after, 12)).not.toBe(faceAt(before, 12));
     expect(now.items[0]).toMatchObject({ index: faceAt(after, 12), ref: { step: top.step, role: top.role } });
+  });
+
+  it("has the one face that was clicked again once a join that made it one with another is undone", async () => {
+    const design = plate();
+    await run(design, ...box("Wing", [40, 0], [80, 30], 12));
+    const v = await open({ view: "top" }, { design });
+    await v.drawn();
+    const bodies = async () => (await picked(v.page))?.items.map((i) => i.body);
+    const mutate = async (call: OpCall) => {
+      await v.ctx.state(); // the revision the change is decided on
+      const r = await v.ctx.mutate(call, v.ctx.meta(call.op));
+      expect(r.ok ? null : r.error).toBeNull();
+    };
+    await v.page.click(WIDTH / 2 + 120, HEIGHT / 2); // the wing, right of the middle
+    await expect.poll(bodies, { timeout: 5000 }).toEqual(["Wing"]);
+    await run(v, ["solid.combine", { target: "Plate", tools: ["Wing"], operation: "join" }]);
+    await expect.poll(bodies, { timeout: 5000 }).toEqual(["Plate"]);
+    await mutate({ op: "undo" });
+    await expect.poll(bodies, { timeout: 5000 }).toEqual(["Wing"]);
+  });
+
+  it("tells the model at which place of a component the user clicked, and lights the pick there alone", async () => {
+    const runtime = new CadRuntime(kernel, solver);
+    runtime.handle({ kind: "new" });
+    const design = designIn(runtime);
+    await run(design, ["component.create", { name: "Motor" }], ...box("Housing", [0, 0], [30, 30], 12), ["component.activate", { component: "root" }], ["occurrence.copy", { component: "Motor", translate: [60, 0, 0] }]);
+    const copy = (await design.snapshot()).state.occurrences!.at(-1)!;
+    const v = await open({ view: "top" }, { design });
+    await v.drawn();
+    const left = [WIDTH / 2 - 120, HEIGHT / 2] as const, right = [WIDTH / 2 + 120, HEIGHT / 2] as const;
+    await v.page.click(...right);
+    await expect.poll(async () => (await picked(v.page))?.items).toMatchObject([{ kind: "face", body: "Housing", path: [copy.id] }]);
+    expect((await v.page.evaluate<ModelContext>("window.context")).content[0]!.text).toContain(`(${copy.name})`);
+    await v.drawn();
+    expect(await drawnAt(v.page, [left, right], "b > r + 80 && b > g + 40", "place")).toEqual([false, true]);
+    await v.page.click(...left, "shift");
+    await expect.poll(async () => (await picked(v.page))?.count).toBe(2);
+    // Taking the first out again leaves the one at the other place.
+    await v.page.click(...right, "shift");
+    await expect.poll(async () => (await picked(v.page))?.items.map((i) => i.path?.[0] === copy.id)).toEqual([false]);
   });
 
   it("gives the model a ref a command takes as it stands", async () => {
