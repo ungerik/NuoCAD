@@ -1054,6 +1054,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **The unchanged part of a changed body's surface** in `pieces` (upstream returns both parts and closes the seams
     between them). The dialog draws the differences over the design, so it does not need it.
   - **Cancel** for a running comparison in the dialog. It stops by itself after 300 s with an error.
+  - **A strict time limit.** The 300 s are checked between bodies, not while the two designs are rebuilt or while one
+    body's changed surface is split up, so two very large designs can hold the CAD worker longer. It needs a clock passed
+    into the replay.
   - **Long values.** A step's old and new values are shown as JSON text cut at 200 characters.
 - **Watch:** upstream's open pull request #37339 adds `solidcraft-cli compare`; when it or a command lands, take over its
   id and words where they differ. Two bodies made by Split Body are told by the step that split them; add a test once that

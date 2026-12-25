@@ -7003,6 +7003,12 @@ export class Replayer {
     return this.kernel.tessellate(body, "print", tolerance);
   }
 
+  /** The body's display triangles within `tolerance` mm, a surface body's too, which printMesh refuses
+   *  (inspect.compare_designs' evidence): not cached, a comparison asks once. */
+  drawnMesh(body: Body, tolerance: number): DisplayTessellation {
+    return this.kernel.tessellate(body, "display", tolerance);
+  }
+
   /** A closed mesh rebuilt as a solid of flat faces within `tolerance` mm (file.stl_to_step, as mesh.convert builds it):
    *  not cached, a conversion asks once. A KernelFailure when the kernel cannot make it one. */
   meshSolid(mesh: TriMesh, tolerance: number): Body {

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { nodeDesignReader } from "../src/lib/mcp-server.js";
+import { nodeDesignReader, nodeImageReader } from "../src/lib/mcp-server.js";
 import { callTool } from "../src/mcp/tool.js";
 import { toolContext } from "../src/mcp/context.js";
 import { nuocadTools } from "../src/mcp/tools.js";
@@ -296,6 +296,24 @@ describe("two states of one design", () => {
     refused(ops.read("inspect.compare_designs", { a: { file: asset } }), "BadParams");
   });
 
+  it("lists a changed surface body once and draws surface bodies", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { name: "Solid" });
+    const sheet = run(ops, "surface.extrude", { sketch: ops.getState().steps[0]!.stepId, distance: 5, name: "Sheet" }).feature!;
+    const before = ops.getState().revision;
+    must(ops.amend(sheet, { distance: 9 }, meta(ops, "taller")));
+    const r = read(ops, { a: { revision: before }, evidence: true });
+    expect(changes(r)).toEqual([["Sheet", "changed"], ["Solid", "unchanged"]]);
+    expect(r.a.bodies).toBe(2);
+    // The walls grew by 4 mm: only the taller design has that surface.
+    expect(r.pieces!.map((p) => [p.side, p.body, p.change])).toEqual([["b", "Sheet", "changed"]]);
+    // No advice to give a param this command does not take.
+    expect(r.warnings.join()).not.toContain("max_points");
+    const whole = read(ops, { a: { revision: 0 }, evidence: true });
+    expect(whole.pieces!.map((p) => [p.side, p.body, p.change]).sort()).toEqual([["b", "Sheet", "added"], ["b", "Solid", "added"]]);
+    expect(whole.warnings).toEqual([]);
+  });
+
   it("warns about a step that does not rebuild, and refuses a revision there is none of", () => {
     const ops = new PilotCadOps(kernel, solver);
     const plate = box(ops, { name: "Plate" });
@@ -314,6 +332,10 @@ describe("nuocad-mcp", () => {
     try {
       fs.writeFileSync(path.join(dir, "old.nuocad"), file(cube("Bracket")));
       fs.writeFileSync(path.join(dir, "new.nuocad"), file(boxes(["Bracket", [0, 0, 0], [10, 10, 12]], ["Pin", [50, 0, 0], [2, 2, 9]])));
+      // A design is no picture for a canvas, and does not stay in the design that refused it.
+      const images = nuocadTools({ images: nodeImageReader({ root: dir }) });
+      const canvas = (await callTool(images, "execute", { id: "canvas.insert", params: { path: "old.nuocad" }, intent: "a picture", expected_revision: 0 }, toolContext(await loadCadRuntime()))).structured as { error: { what: string } };
+      expect(canvas.error.what).toContain("a PNG or JPEG image");
       fs.writeFileSync(path.join(dir, "note.obj"), "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
       const ctx = toolContext(await loadCadRuntime());
       const drops: string[] = [], request = ctx.request.bind(ctx);

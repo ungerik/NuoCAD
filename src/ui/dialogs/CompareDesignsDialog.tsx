@@ -46,13 +46,14 @@ export function CompareDesignsDialog({ d }: { d: CompareDesignsState }) {
   const run = useRef(0);
   const choices = useRef([d.a, d.b]);
   choices.current = [d.a, d.b];
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // React's strict mode runs this, its cleanup and this again as the dialog opens: it is open after that.
+    run.current = 0;
+    return () => {
       run.current = -1;
       choices.current.forEach(dropChoice);
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     let left = false;
     void s.history().then((h) => void (!left && setHistory(h)));

@@ -40,7 +40,7 @@ what it also answers.
   differ (with both values), and each changed body names the ones it is built from. For two unrelated files it is null.
 - **`evidence: true`** adds upstream's coloured pieces, for a view: added and removed bodies whole, and of a changed body
   the part of its surface that differs, on each side.
-- **Time limit** 300 s as upstream's CLI: past it there is an error, never a partial answer.
+- **Time limit** 300 s as upstream's CLI: past it there is an error, never a partial answer. It is checked between bodies, not while the designs are rebuilt (`TODOS.md`).
 
 ## Giving a file
 

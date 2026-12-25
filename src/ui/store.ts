@@ -494,7 +494,7 @@ export interface CompareDesignsState {
   readonly a: DesignChoice;
   readonly b: DesignChoice;
   readonly tolerance: string;
-  /** The body of the result shown alone in the view, as the result names it; null: all that differ. */
+  /** The row of the result shown alone in the view (compareDesigns.ts DesignRow.body); null: all that differ. */
   readonly body: string | null;
 }
 

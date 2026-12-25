@@ -82,7 +82,7 @@ export interface DesignRow {
   readonly label: string;
   readonly value: string;
   readonly help: string;
-  /** The body it lists, by the result's `body`, to be shown alone. */
+  /** The row of the result it lists (rowKey), to be shown alone. */
   readonly body?: string;
 }
 export interface DesignGroup {
@@ -94,6 +94,8 @@ export interface DesignGroup {
 type Body = CompareDesignsResult["bodies"][number];
 type Steps = NonNullable<CompareDesignsResult["steps"]>;
 
+/** Which row of the result a body is: a removed body and an added one may have the same name. */
+const rowKey = (x: Body) => `${x.change} ${x.body}`;
 const mm3 = (v: number | null) => (v === null ? "no volume" : `${Number(v.toFixed(1))} mm³`);
 const commandLabel = (id: string) => BY_ID.get(id)?.label ?? id;
 
@@ -109,7 +111,7 @@ function bodyRow(x: Body, steps: Steps | null): DesignRow {
     ...(why.length ? ["", ...why.slice(0, 8), ...(why.length > 8 ? [`and ${why.length - 8} more steps`] : [])] : []),
   ];
   const value = x.change === "added" ? mm3(x.volume_b) : x.change === "removed" ? mm3(x.volume_a) : `${mm3(x.volume_a)} → ${mm3(x.volume_b)}`;
-  return { label: x.body, value, help: [...notes, "", "click to show it alone in the view"].join("\n").trim(), body: x.body };
+  return { label: x.body, value, help: [...notes, "", "click to show it alone in the view"].join("\n").trim(), body: rowKey(x) };
 }
 
 const paramText = (v: string | null) => (v === null ? "not set" : v.length > 40 ? `${v.slice(0, 40)}…` : v);
@@ -144,9 +146,9 @@ export function designGroups(r: CompareDesignsResult): DesignGroup[] {
   return groups.filter((g) => g.rows.length);
 }
 
-/** What the view draws for a result: each surface that only one design has, or those of one body alone. */
+/** What the view draws for a result: each surface that only one design has, or those of one row of it alone (DesignRow.body). */
 export function designsOverlay(r: CompareDesignsResult, revision: number, body: string | null): Overlay {
-  const row = body === null ? undefined : r.bodies.find((b) => b.body === body);
+  const row = body === null ? undefined : r.bodies.find((b) => rowKey(b) === body);
   const shown = (r.pieces ?? []).filter((p) => !row || (p.side === "a" ? row.name_a : row.name_b) === p.body);
   return { revision, meshes: shown.map((p) => ({ ...p.mesh, tone: p.side === "a" ? ("error" as const) : ("success" as const) })), gaps: [] };
 }

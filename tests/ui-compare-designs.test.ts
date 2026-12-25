@@ -2,7 +2,7 @@
 // The Compare Designs dialog (src/ui/compareDesigns.ts, src/ui/dialogs/CompareDesignsDialog.tsx) over
 // inspect.compare_designs, through the app's store over an in-process runtime.
 
-import { act, createElement } from "react";
+import { act, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { newProject, writeProject } from "../src/project/container.js";
@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 /** The open dialog on the page, following the store. */
-async function mounted(): Promise<HTMLElement> {
+async function mounted(strict = false): Promise<HTMLElement> {
   const Open = () => {
     const d = useStore((s) => s.dialog);
     return d?.kind === "compareDesigns" ? createElement(CompareDesignsDialog, { d }) : null;
@@ -46,7 +46,7 @@ async function mounted(): Promise<HTMLElement> {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(createElement(Open)));
+  await act(async () => root!.render(strict ? createElement(StrictMode, null, createElement(Open)) : createElement(Open)));
   return host;
 }
 const button = (host: HTMLElement, text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent!.startsWith(text))!;
@@ -98,12 +98,40 @@ describe("Compare Designs dialog", () => {
     expect(at).toBe(revision());
     const all = designsOverlay(result, at, null);
     expect(all.meshes.map((m) => m.tone).sort()).toEqual(["error", "success", "success"]);
-    expect(designsOverlay(result, at, "C").meshes).toHaveLength(1);
-    expect(designsOverlay(result, at, "A → Base").meshes.map((m) => m.tone)).toEqual(["error", "success"]);
+    expect(designsOverlay(result, at, "added C").meshes).toHaveLength(1);
+    expect(designsOverlay(result, at, changed.body!).meshes.map((m) => m.tone)).toEqual(["error", "success"]);
     const options = historyOptions(await useStore.getState().history());
     expect(options[0]![1]).toBe(`${revision()} · Box: C`);
     expect(options[1]![1]).toBe(`${revision() - 1} · Edit Box: taller`);
     expect(options.at(-1)![0]).toBe("0");
+  });
+
+  it("shows a removed body and an added one of the same name apart", async () => {
+    await connected();
+    await box("Plate", 10);
+    const boss = await box("Boss", 12, 5);
+    const before = revision();
+    await mutated({ op: "execute", id: "solid.combine", params: { target: "Plate", tools: ["Boss"], operation: "join" } }, "one part");
+    await mutated({ op: "amend", stepId: boss.feature!, params: { name: "Old" } }, "rename");
+    await box("Boss", 5, 50);
+    const { result, revision: at } = await ran({ kind: "compareDesigns", a: { from: "revision", revision: before }, b: { from: "now" }, tolerance: "0.01", body: null });
+    const [added, removed] = designGroups(result).slice(0, 2).map((g) => g.rows[0]!);
+    expect([added!.label, removed!.label]).toEqual(["Boss", "Boss"]);
+    expect(designsOverlay(result, at, added!.body!).meshes.map((m) => m.tone)).toEqual(["success"]);
+    expect(designsOverlay(result, at, removed!.body!).meshes.map((m) => m.tone)).toEqual(["error"]);
+  });
+
+  it("takes a choice in React's strict mode, which the app's page runs in", async () => {
+    await connected();
+    await box("A", 10);
+    await start("inspect.compare_designs");
+    const host = await mounted(true);
+    const second = host.querySelector<HTMLSelectElement>('select[aria-label="Second"]')!;
+    await act(async () => {
+      second.value = "revision";
+      second.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(dialog().b.from).toBe("revision");
   });
 
   it("compares with a picked file, and lets it go when it closes", async () => {
@@ -131,7 +159,7 @@ describe("Compare Designs dialog", () => {
       expect(host.querySelector('[role="status"]')!.textContent).toBe("1 added; 1 unchanged (tolerance 0.0100 mm)");
       expect(useStore.getState().overlay!.meshes).toHaveLength(1);
       await act(async () => button(host, "B").click());
-      expect(dialog().body).toBe("B");
+      expect(dialog().body).toBe("added B");
       // A file that is no design is said, and the one chosen stays.
       given = new TextEncoder().encode("ISO-10303-21;\n");
       await act(async () => button(host, "Another file").click());

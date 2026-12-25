@@ -248,6 +248,10 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       await dropAssets(ctx, [r.asset.asset]);
       return { ok: false, error: badParams(nameOf(stl ? "read" : "execute"), pointer, stl ? "an STL (.stl) file" : "a mesh file: STL, OBJ, PLY, 3MF, glTF or GLB", file) };
     }
+    if (!step && !mesh && r.asset.format === "nuocad") {
+      await dropAssets(ctx, [r.asset.asset]);
+      return { ok: false, error: badParams(nameOf(id === "inspect.compare_picture" ? "read" : "execute"), pointer, "a PNG or JPEG image", file) };
+    }
     return { ok: true, value: { params: named(r.asset.asset), added: r.asset.asset } };
   };
   /** Lets the assets a refused call put in go again (the runtime keeps any a log entry names), so refused files, up to

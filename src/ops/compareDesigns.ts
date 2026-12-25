@@ -90,7 +90,7 @@ export interface CompareDesignsOptions {
   readonly tick: () => void;
 }
 
-type Reader = Pick<Replayer, "placedBody" | "measure" | "compareBodies" | "printMesh">;
+type Reader = Pick<Replayer, "placedBody" | "measure" | "compareBodies" | "drawnMesh">;
 
 /** Unmatched A × unmatched B pairs scored for similarity, at most. */
 const MAX_PAIRS = 1_000_000;
@@ -98,6 +98,8 @@ const MAX_PAIRS = 1_000_000;
 const SIMILAR = 0.5;
 /** How closely a body is sampled, as inspect.compare does unless told otherwise. */
 const SAMPLING = { spacing: 0.5, maxPoints: 400_000, maxRegions: 1, measure: false, evidence: false } as const;
+/** The advice of a comparison's warning that names a param of inspect.compare, which this command does not take. */
+const MORE_POINTS = " (give more `max_points`)";
 /** Steps listed of each kind, steps named for one body, and characters of a param's value. */
 const MAX_STEPS = 200;
 const MAX_BODY_STEPS = 50;
@@ -322,6 +324,23 @@ export function compareDesigns(designA: DesignState, designB: DesignState, repla
   const rows: BodyRow[] = [];
   const blank = { name_a: null, name_b: null, volume_a: null, volume_b: null, matched_by: null, deviation_mm: null, moved: false, from: [], removed_by: null, into: [], steps: [] } as const;
 
+  /** The pieces of a changed body; a body that cannot be meshed has none, and its row stands. */
+  const differing = (x: WorldBody, y: WorldBody, name: string, tolerance: number) => {
+    const size = Math.max(...[x, y].map((w) => { const m = measured(w.body); return m ? diagonal(m) : 0; }));
+    // The meshes follow the surfaces well within the tolerance they are told apart by.
+    const chord = Math.max(tolerance / 8, size * 2e-5), apart = Math.max(tolerance, 4 * chord);
+    try {
+      const [ma, mb] = [replayer.drawnMesh(x.body, chord), replayer.drawnMesh(y.body, chord)];
+      for (const [side, w, own, other] of [["a", x, ma, mb], ["b", y, mb, ma]] as const) {
+        const s = changedSurface(own, other, apart, size);
+        limited ||= s.limited;
+        if (s.indices.length) pieces.push({ side, body: w.name, change: "changed", mesh: { positions: s.positions, indices: s.indices } });
+      }
+    } catch (e) {
+      if (!(e instanceof KernelFailure)) throw e;
+      warnings.push(`body "${name}": what differs can't be drawn: ${e.detail}`);
+    }
+  };
   for (const { a: x, b: y, by } of pairs) {
     o.tick();
     const name = x.name === y.name ? y.name : `${x.name} → ${y.name}`;
@@ -340,19 +359,9 @@ export function compareDesigns(designA: DesignState, designB: DesignState, repla
       // the samples was missed.
       const volumes = mx?.volume_mm3 != null && my?.volume_mm3 != null && Math.abs(mx.volume_mm3 - my.volume_mm3) > c.tolerance * Math.max(mx.area_mm2, my.area_mm2);
       const differs = c.regions.length > 0 || c.unlisted.only_in_a + c.unlisted.only_in_b > 0 || volumes || (mx && my && mx.closed !== my.closed);
-      warnings.push(...c.warnings.map((w) => `body "${name}": ${w.replace(/\{a\}/g, "version A").replace(/\{b\}/g, "version B")}`));
+      warnings.push(...c.warnings.map((w) => `body "${name}": ${w.replace(/\{a\}/g, "version A").replace(/\{b\}/g, "version B").replace(MORE_POINTS, "")}`));
       rows.push({ ...row, change: differs ? "changed" : "unchanged", deviation_mm: deviation, moved: Boolean(differs) && moved, steps: differs ? behind(x, y) : [] });
-      if (differs && o.evidence) {
-        const size = Math.max(mx ? diagonal(mx) : 0, my ? diagonal(my) : 0);
-        // The meshes follow the surfaces well within the tolerance they are told apart by.
-        const chord = Math.max(c.tolerance / 8, size * 2e-5), apart = Math.max(c.tolerance, 4 * chord);
-        const [ma, mb] = [replayer.printMesh(x.body, chord), replayer.printMesh(y.body, chord)];
-        for (const [side, w, own, other] of [["a", x, ma, mb], ["b", y, mb, ma]] as const) {
-          const s = changedSurface(own, other, apart, size);
-          limited ||= s.limited;
-          if (s.indices.length) pieces.push({ side, body: w.name, change: "changed", mesh: { positions: s.positions, indices: s.indices } });
-        }
-      }
+      if (differs && o.evidence) differing(x, y, name, c.tolerance);
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
       rows.push({ ...row, change: "not_compared", steps: behind(x, y) });
@@ -362,7 +371,7 @@ export function compareDesigns(designA: DesignState, designB: DesignState, repla
   const whole = (side: "a" | "b", w: WorldBody, change: "added" | "removed") => {
     if (!o.evidence) return;
     try {
-      const m = measured(w.body), t = replayer.printMesh(w.body, Math.max(m ? diagonal(m) * 1e-3 : 0, 1e-3));
+      const m = measured(w.body), t = replayer.drawnMesh(w.body, Math.max(m ? diagonal(m) * 1e-3 : 0, 1e-3));
       pieces.push({ side, body: w.name, change, mesh: { positions: Array.from(t.positions), indices: Array.from(t.indices) } });
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;

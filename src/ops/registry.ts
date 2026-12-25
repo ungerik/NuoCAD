@@ -55,6 +55,7 @@ export interface ReadContext {
     | "freedoms"
     | "measure"
     | "printMesh"
+    | "drawnMesh"
     | "outlineMesh"
     | "stepText"
     | "meshFile"
