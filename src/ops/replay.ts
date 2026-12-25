@@ -3172,8 +3172,8 @@ export class Replayer {
     const operation = p["operation"] ?? "new";
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation as BooleanOperation);
     if (scope && "result" in scope) return scope;
-    const tool = () =>
-      this.kernel.loftProfiles(
+    const tool = () => {
+      const { crosses, ...made } = this.kernel.loftProfiles(
         sections.map(({ sketch, param }, i): LoftSection => {
           if ("point" in param) return { point: toWorld(sketch.frame, pointById(sketch.model, param.point).pos) };
           const picked = selectProfiles(sketch.model, param.profiles ?? NESTED);
@@ -3181,6 +3181,8 @@ export class Replayer {
           return { frame: sketch.frame, profile: picked[0]! };
         }),
       );
+      return { ...made, ...(crosses ? { refused: LOFT_CROSSES } : {}) };
+    };
     const shape = [step.stepId, ...reads];
     if (!scope || (operation === "join" && !scope.targets.length)) {
       const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
@@ -3189,7 +3191,10 @@ export class Replayer {
       return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
     }
     const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets), ...leftKey(ctx, scope)]);
-    return this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope));
+    return this.buildBodies(step, ctx, key, scopeNames(scope), () => {
+      const made = tool(), outcome = this.applyTool(ctx, step, operation as BooleanOperation, made, scope);
+      return made.refused ? refusedAsItLands(outcome, made.refused) : outcome;
+    });
   }
 
   /** A sketch a sweep's path or a loft's section is drawn in: on the path, finished, in the step's component. */
@@ -4191,10 +4196,11 @@ export class Replayer {
 
   /** A step that produces a body: memo hit, or build through the kernel; either way the body becomes `name`'s current shape.
    *  `maker` is the body's identity: the step itself for a new body, the body's maker for a step that changes it. */
-  private buildBody(step: FoldedStep, ctx: Ctx, key: string, name: string, maker: string, build: () => { body: Body; topology: Topology }): { result: StepResult } {
+  private buildBody(step: FoldedStep, ctx: Ctx, key: string, name: string, maker: string, build: () => { body: Body; topology: Topology; refused?: string }): { result: StepResult } {
     return this.buildBodies(step, ctx, key, [name], () => {
-      const { body, topology } = build();
-      return { changes: [{ name, maker, body, topology }], primary: name };
+      const { body, topology, refused } = build();
+      const made: Outcome = { changes: [{ name, maker, body, topology }], primary: name };
+      return refused ? refusedAsItLands(made, refused) : made;
     });
   }
 
@@ -7533,6 +7539,7 @@ function keepNames(kernel: GeometryKernel, twisted: readonly RoledBody[], plain:
   return twisted.map((p, k) => ({ ...p, faceRoles: p.faceRoles.map((r) => names.get(tag(k, r)) ?? own(r)) }));
 }
 
+const LOFT_CROSSES = "loft walls cross between sections: widen the narrow section or add an intermediate section to keep the walls apart";
 const STACKED_EMBOSS = "this sketch plane is square to the cylinder's axis, so the profiles would all land at one height; draw them on a plane along the axis";
 
 /** `made` as a step recorded before the refusal keeps it, with `why` as a warning, and refused as it lands. */

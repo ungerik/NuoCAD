@@ -3212,7 +3212,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  loftProfiles(sections: readonly LoftSection[]): { body: Body; topology: Topology } {
+  loftProfiles(sections: readonly LoftSection[]): { body: Body; topology: Topology; crosses: boolean } {
     refuseIfTrapped("loftProfiles");
     const summary = `${sections.length} sections`;
     const loops = sections.filter((s): s is Extract<LoftSection, { profile: Profile }> => "profile" in s);
@@ -3282,9 +3282,11 @@ export class ReplicadKernel implements GeometryKernel {
       const outer = through((s) => s.profile.outer, false);
       nameFaces(outer, true);
       let acc = cast(outer.shape as never) as unknown as Shape3D;
+      let crosses = !ruled && loftWallsCross(outer.shape, temps);
       for (let k = 0; k < holes; k++) {
         const hole = through((s) => s.profile.holes[k]!, true);
         nameFaces(hole, false);
+        crosses ||= !ruled && loftWallsCross(hole.shape, temps);
         const next = acc.cut(cast(hole.shape as never) as never) as Shape3D;
         temps.push(next as unknown as Occ);
         acc = next;
@@ -3292,7 +3294,7 @@ export class ReplicadKernel implements GeometryKernel {
       out = copied(acc);
       if (solidCount(out.wrapped) === 0 || !validShape(out)) throw new KernelFailure("loft", "the loft twists or crosses itself between the sections", summary);
       const topology = seamsNamed(out, namedTopology(out, rolesByPoint(out, named)));
-      const result = { body: { __brand: "Body", shape: out } as ReplicadBody as Body, topology };
+      const result = { body: { __brand: "Body", shape: out } as ReplicadBody as Body, topology, crosses };
       out = null;
       return result;
     } catch (e) {
@@ -9901,6 +9903,84 @@ function rolesByPoint(shape: Shape3D, named: readonly { face: Occ; role: string 
   } finally {
     free(...faces);
   }
+}
+
+/**
+ * Whether the flat walls of a smooth loft pass through each other between its sections (upstream refuse_crossing_walls,
+ * #34280, #37433, #37707, #38139). The walls are patches of one spline surface, u along the outline and v from the first
+ * section to the last, so the outline at 33 stations of v is read as each wall's points in order. Two straight walls
+ * that cross there away from their ends are two parts of the outline with a point in common, so a loft whose walls stay
+ * apart is never found. That misses walls standing side by side, which change places without crossing at a station: a
+ * wall that always runs along one line and turns end for end between two stations, with the walls beside it leaving it
+ * to the same side, has passed them through each other (to opposite sides it is a step, which may).
+ */
+function loftWallsCross(shape: Occ, temps: Occ[]): boolean {
+  const o = occ(), near = 1e-6, stations = 33, points = 9;
+  const walls: { from: number; rows: Vec3[][] }[] = [];
+  for (const f of explore(shape, "TopAbs_FACE")) {
+    temps.push(f);
+    const face = o.TopoDS.Face(f), adaptor = new o.BRepAdaptor_Surface(face, false);
+    temps.push(face, adaptor);
+    if (adaptor.GetType() !== o.GeomAbs_SurfaceType.GeomAbs_BSplineSurface) continue; // a cap
+    const uv = o.BRepTools.UVBounds(face, 0, 0, 0, 0) as unknown as { UMin: number; UMax: number; VMin: number; VMax: number };
+    const at = (u: number, v: number): Vec3 => {
+      const q = adaptor.Value(u, v) as unknown as OcXYZ, p: Vec3 = [q.X(), q.Y(), q.Z()];
+      q.delete();
+      return p;
+    };
+    walls.push({ from: uv.UMin, rows: Array.from({ length: stations }, (_, k) => Array.from({ length: points }, (_x, i) => at(uv.UMin + ((uv.UMax - uv.UMin) * i) / (points - 1), uv.VMin + ((uv.VMax - uv.VMin) * k) / (stations - 1)))) });
+  }
+  walls.sort((a, b) => a.from - b.from);
+  /** How far `p` lies off the line through `a` along the unit direction `d`, as an offset. */
+  const off = (p: Vec3, a: Vec3, d: Vec3): Vec3 => {
+    const w = sub(p, a);
+    return add(w, d, -dot(w, d));
+  };
+  const length = (a: Vec3) => Math.sqrt(dot(a, a));
+  const segments = walls.map(({ rows }) => rows.map((row): readonly [Vec3, Vec3, Vec3, number] | null => {
+    const [a, b] = [row[0]!, row.at(-1)!], n = dist(a, b);
+    if (n <= near) return null;
+    const d = unit(sub(b, a));
+    return row.every((p) => length(off(p, a, d)) <= near) ? [a, b, d, n] : null;
+  }));
+  const meet = ([a, , d, n]: readonly [Vec3, Vec3, Vec3, number], [b, , e, m]: readonly [Vec3, Vec3, Vec3, number]): boolean => {
+    const x = cross(d, e), apart = dot(x, x);
+    if (apart <= 1e-18) return false;
+    const gap = sub(a, b), s = dot(cross(e, gap), x) / apart, t = dot(cross(d, gap), x) / apart;
+    return s > near && s < n - near && t > near && t < m - near && dist(add(a, d, s), add(b, e, t)) <= near;
+  };
+  // Every pair for an outline of few walls; for a long one (lettering) those with one wall between them, where they cross first.
+  const reach = walls.length <= 64 ? walls.length : 3;
+  for (let k = 0; k < stations; k++) {
+    for (let i = 0; i < walls.length; i++) {
+      for (let j = i + 2; j < Math.min(walls.length, i + reach); j++) {
+        const [a, b] = [segments[i]![k], segments[j]![k]];
+        if (a && b && meet(a, b)) return true;
+      }
+    }
+  }
+  return walls.some(({ rows }, i) => {
+    const longest = segments[i]!.reduce<readonly [Vec3, Vec3, Vec3, number] | null>((best, s) => (s && (!best || s[3] > best[3]) ? s : best), null);
+    if (!longest) return false;
+    const d = longest[2], flat = 1e-8 * Math.max(1, longest[3]);
+    if (!rows.every((row) => row.every((p) => length(off(p, row[0]!, d)) <= flat))) return false;
+    const leaves = (row: readonly Vec3[]) => row.map((p) => off(p, row[0]!, d)).find((w) => length(w) > near);
+    const sameSide = (k: number): boolean => {
+      const before = walls.at(i - 1)!.rows[k]!, after = walls[(i + 1) % walls.length]!.rows[k]!;
+      if (dist(before.at(-1)!, rows[k]![0]!) > near || dist(after[0]!, rows[k]!.at(-1)!) > near) return false;
+      const [p, q] = [leaves([...before].reverse()), leaves(after)];
+      return p !== undefined && q !== undefined && dot(p, q) > 0;
+    };
+    let last: { k: number; forward: boolean } | null = null;
+    for (let k = 0; k < stations; k++) {
+      const width = dot(sub(rows[k]!.at(-1)!, rows[k]![0]!), d);
+      if (Math.abs(width) <= near) continue;
+      const forward = width > 0;
+      if (last && last.forward !== forward && sameSide(last.k) && sameSide(k)) return true;
+      last = { k, forward };
+    }
+    return false;
+  });
 }
 
 /** Whether a swept or lofted sheet faces as Surface Extrude's would where its profile lies (the curve's direction crossed

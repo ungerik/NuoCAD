@@ -236,6 +236,72 @@ describe("solid.loft", () => {
     expectClose(volume(ops, "Sleeve"), (10 / 3) * (175) - (π * 10 / 3) * (4 + 2 + 1), 1e-6);
   });
 
+  // Value: protects=upstream's lofts whose walls cross (#34280, #37433, #37707, #38139: solidcore-ops sweep.rs tests
+  // a_loft_of_a_groove_whose_flat_floor_turns_round_is_refused, ..._typed_as_rounded_numbers_..., a_loft_of_a_slot_...,
+  // rounded_rectangle_loft_refuses_..., a_loft_of_a_step_whose_corner_passes_the_wall_below_it_builds, ..._narrowing_to_
+  // nearly_nothing_builds, a_loft_of_a_twisted_square_builds, with their volumes): refused as the loft lands or is edited,
+  // while a saved one keeps opening with the words as a warning; fails_when=a groove whose sides cross builds in silence,
+  // or a step, a twist or a narrow groove is refused; why_new=OCCT calls the crossed body valid; seam=replicad.ts
+  // loftWallsCross, Replayer.loftStep, refusedAsItLands; no_claim=curved walls that cross.
+  it("refuses a loft whose walls cross between its sections, and no other", () => {
+    type Section = (o: PilotCadOps) => unknown;
+    const outline = (pts: P2[], degrees = 0, decimals = 9): Section => (o) => {
+      const [s, c] = [Math.sin((degrees * π) / 180), Math.cos((degrees * π) / 180)], typed = (v: number) => Number(v.toFixed(decimals));
+      return must(o.sketch.line({ points: pts.map(([x, y]): P2 => [typed(c * x - s * y), typed(s * x + c * y)]), closed: true }, meta(o, "the outline")));
+    };
+    const loftOf = (sections: Section[], zs = [0, 30, 60], extra: Record<string, unknown> = {}, ops = new PilotCadOps(kernel, solver)) => {
+      const ids = sections.map((draw, i) => sketch(ops, "Section", at(zs[i]!), draw).id);
+      return { ops, r: ops.solid.loft({ sections: ids.map((id) => ({ sketch: id })), name: "Loft", ...extra } as never, meta(ops, "the loft")) };
+    };
+    const words = /loft walls cross between sections: widen the narrow section or add an intermediate section to keep the walls apart/;
+    const groove = (w: number, floor = 15): P2[] => [[-30, 0], [30, 0], [30, 30], [w / 2 + 5, 30], [w / 2, floor], [-w / 2, floor], [-w / 2 - 5, 30], [-30, 30]];
+    for (const floors of [[15, 15, 15], [12, 18, 15]]) {
+      expect(refusal(loftOf([10, 0.5, 0.5].map((w, i) => outline(groove(w, floors[i]))) ).r)).toMatch(words);
+      must(loftOf([10, 5, 5].map((w, i) => outline(groove(w, floors[i])))).r);
+    }
+    const typed = (w: number, degrees: number, decimals: number) => outline([[-30, -15], [30, -15], [30, 15], [15, 15], [w / 2, 0], [-w / 2, 0], [-15, 15], [-30, 15]], degrees, decimals);
+    for (const [degrees, decimals] of [[0, 9], [90, 9], [17, 2], [17, 4], [33, 3], [33, 6]] as const) {
+      expect(refusal(loftOf([10, 0.5, 0.5].map((w) => typed(w, degrees, decimals))).r)).toMatch(words);
+    }
+    for (const [degrees, decimals] of [[0, 4], [17, 4]] as const) {
+      const { ops, r } = loftOf([10, 2.6, 0.01].map((w) => typed(w, degrees, decimals)));
+      must(r);
+      expect(Math.abs(volume(ops, "Loft") - 92_969)).toBeLessThan(30);
+    }
+    const slot = (w: number, h: number) => outline([[0, 0], [20, 0], [20, 10], [6 + w, 10], [6 + w, h], [6, h], [6, 10], [0, 10]]);
+    expect(refusal(loftOf([slot(8, 5), slot(0.2, 3), slot(0.2, 5)]).r)).toMatch(words);
+    const step = (w: number, h: number) => outline([[0, 0], [10, 0], [10, h], [w, h], [w, 10], [0, 10]]);
+    const stepped = loftOf([step(8, 5), step(12, 7), step(8, 5)]);
+    must(stepped.r);
+    expectClose(volume(stepped.ops, "Loft"), 6104, 1e-5);
+    const square: P2[] = [[-10, -10], [10, -10], [10, 10], [-10, 10]];
+    const twisted = loftOf([-40, 0, 40].map((d) => outline(square, d)));
+    must(twisted.r);
+    expectClose(volume(twisted.ops, "Loft"), 23_824.85, 1e-5);
+    // Rounded top corners: the top between them turns round, its neighbours tangent to it.
+    const rounded = (top: number, r: number): Section => (o) => {
+      must(o.sketch.line({ points: [[-68, top - r], [-68, -60], [68, -60], [68, top - r]] }, meta(o, "sides")));
+      must(o.sketch.arcCenterPoint({ center: [68 - r, top - r], start: [68, top - r], sweep: 90 }, meta(o, "right corner")));
+      must(o.sketch.line({ points: [[68 - r, top], [-68 + r, top]] }, meta(o, "the top")));
+      return must(o.sketch.arcCenterPoint({ center: [-68 + r, top - r], start: [-68 + r, top], sweep: 90 }, meta(o, "left corner")));
+    };
+    expect(refusal(loftOf([rounded(97.6, 43), rounded(182.6, 67), rounded(357.6, 67)], [70, 120, 200]).r)).toMatch(words);
+    must(loftOf([rounded(97.6, 43), rounded(182.6, 43), rounded(357.6, 43)], [70, 120, 200]).r);
+    // An edit is refused as well; a design saved with the crossed loft keeps it, with the words.
+    const { ops, r } = loftOf([10, 5, 5].map((w) => outline(groove(w))));
+    const good = must(r);
+    const narrow = [30, 60].map((z) => sketch(ops, "Narrow", at(z), outline(groove(0.5))).id);
+    const steps = ops.entries().map((e) => e.entry).flatMap((e) => (e.kind === "op" ? [e] : []));
+    const sections = [{ sketch: steps.find((e) => e.command === "sketch.create")!.stepId }, ...narrow.map((id) => ({ sketch: id }))];
+    expect(refusal(ops.amend(good.feature, { sections }, meta(ops, "narrower")))).toMatch(words);
+    const old = [...steps.filter((e) => e.stepId !== good.feature), { ...steps.find((e) => e.stepId === good.feature)!, params: { sections, name: "Loft" }, decided: undefined }];
+    const saved = PilotCadOps.fromEntries(kernel, solver, old as never);
+    const kept = saved.getState().steps.find((s) => s.stepId === good.feature)!;
+    expect(kept.status).toBe("ok");
+    expect(kept.warning).toMatch(words);
+    expectClose(volume(saved, "Loft"), 101_625.02, 1e-6);
+  });
+
   // Value: protects=a smooth loft's measures are integrated by fixed order (untrimmedPatch: its walls are single
   // polynomial patches) and still agree with Gauss–Kronrod to rounding; fails_when=fixed order is chosen for a face it
   // does not integrate exactly, or the patch test passes a trimmed or many-span face; why_new=fixed order for loft walls

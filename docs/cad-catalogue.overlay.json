@@ -35663,6 +35663,7 @@
         "touching: separate",
         "body_name (name is the body's)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "flat walls that pass through each other between three or more sections (a saved step keeps what it built, with a warning)",
         "profiles_3d (a section from a loop of a 3D sketch; upstream #33026 at 0b976da3bc24)",
         "align_circle_seams (upstream #34818 at 0b976da3bc24)",
         "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"

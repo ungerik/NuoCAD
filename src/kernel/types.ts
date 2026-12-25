@@ -818,8 +818,9 @@ export interface GeometryKernel {
   sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepOptions & { faced: boolean; solid: boolean }): { body: Body; topology: Topology };
   /** A solid lofted through profiles in order (upstream solid.loft): ruled between two sections, smooth through three
    *  or more, closing at a point section; each hole lofted through its sections and cut. Faces `side:<curveId>` (by
-   *  the first section's curves), `start`, `end`. */
-  loftProfiles(sections: readonly LoftSection[]): { body: Body; topology: Topology };
+   *  the first section's curves), `start`, `end`. `crosses`: a smooth loft's flat walls pass through each other between
+   *  the sections, which OCCT builds as a wrong body it calls valid (upstream refuse_crossing_walls). */
+  loftProfiles(sections: readonly LoftSection[]): { body: Body; topology: Topology; crosses: boolean };
   /** A surface lofted through chains of curves (upstream surface.loft), ruled between two, smooth through more; all
    *  open or all closed; `faced` and `solid` as revolveSheet's. Faces `side:<curveId>` by the first section's curves;
    *  open edges `<face>|start`, `|end`, `|rim`; a closed loft's seam `seam:<face>`. */

@@ -4814,7 +4814,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): sections {sketch, profiles?} (one profile; default the extrude's rule) or, first or last, {sketch, point, tip: pointed} (an apex); ruled between two sections, smooth through three or more (OCCT ThruSections); each hole lofted through its sections and cut; every section sketch read again on replay; operation new|join|cut|intersect with targets and touching one_body. Not ported: {face, body} sections, tip tangent, rails, rail_fit, centerline, connectors, leave, continuity, new_component, component_name, keep_removed, body_name. Roles side:<curve> by the first section's curves, start, end.; 0b976da3bc24: adapt: refuse walls that cross (#34280, #37433, #37707, #38139); 3D loop sections (#33026), align_circle_seams (#34818), spline centerline (#30518) not ported; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805)"
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): sections {sketch, profiles?} (one profile; default the extrude's rule) or, first or last, {sketch, point, tip: pointed} (an apex); ruled between two sections, smooth through three or more (OCCT ThruSections); each hole lofted through its sections and cut; every section sketch read again on replay; operation new|join|cut|intersect with targets and touching one_body. Not ported: {face, body} sections, tip tangent, rails, rail_fit, centerline, connectors, leave, continuity, new_component, component_name, keep_removed, body_name. Roles side:<curve> by the first section's curves, start, end.; 0b976da3bc24: adapt: refuse walls that cross (#34280, #37433, #37707, #38139); 3D loop sections (#33026), align_circle_seams (#34818), spline centerline (#30518) not ported; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: ported: walls that cross between sections refused as the loft lands (#34280, #37433, #37707, #38139), read on the built walls; 3D loop sections (#33026), align_circle_seams (#34818) and a spline centerline (#30518) not ported"
     },
     {
       "id": "solid.loft.handles",
@@ -6454,7 +6454,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): replayed by solid.loft; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md; 0b976da3bc24: adapt: crossing walls refused (#34280, #37707, #38139); measured spacing and ends (#33721, #38439) are upstream's skinning, OCCT has its own"
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): replayed by solid.loft; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md; 0b976da3bc24: adapt: crossing walls refused (#34280, #37707, #38139); measured spacing and ends (#33721, #38439) are upstream's skinning, OCCT has its own; 0b976da3bc24: ported: crossing walls (#34280, #37433, #37707, #38139); a saved loft keeps its body with a warning"
     },
     {
       "id": "MeshConvert",
