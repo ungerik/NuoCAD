@@ -890,12 +890,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     `t2med_pan_head_screw` (T3, the shank from the head) and `t2med_table` (T3, the legs from the top's length). No
     case turns an angled plane: the one record that does, `t_pipe_fitting_cylinder_radius_f90_rev`, is dropped in
     `selection.md` with the reason, so `tests/construct-plane.test.ts` holds that command alone.
-  - **Twist on `solid.sweep`: ported 2026-12-23, its BenchCAD cases wait for a decision on file size.** CadQuery's
+  - **Twist on `solid.sweep`: ported 2026-12-23, with two BenchCAD cases** (2026-12-24, both optional). CadQuery's
     `twistExtrude`, **every part of `twisted_drill` (156)**; 6 edit records. All six are over the corpus's 200 kB: the STEP
     files of `twisted_drill_circle_radius_f130` (T1) are 336 kB and those of `t2med_twisted_drill` (T3, the twist from the
     depth) 258 kB. NuoCAD built and edited both on 2026-12-23: volume within 5e-6 and area within 1e-5 of BenchCAD's
-    files, and all of the corpus's case tests passed. They took most of a minute each on a busy machine, so they belong to
-    the optional set. **Owner:** accept up to 500 kB for this family, as for screw threads (2026-12-22), or leave them out.
+    files. They take 37 and 52 s, so they are in the optional set (`scripts/test.sh --bench`, with `--limit 300` on a
+    busy machine). *(Decided 2026-12-24)* This family may take up to 500 kB, as screw threads may (2026-12-22).
   - **P3 `solid.mirror`** (step K2 of the extensions plan; **ported 2026-12-22, with its BenchCAD
     record**): only 3 edit records (T2 "Mirror the entire
     part across the YZ plane and union it"), since BenchCAD mirrors in the sketch (`mirrorY`, which

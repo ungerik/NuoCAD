@@ -4,7 +4,25 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Documentation audit and updates (2026-12-25)
+## v0.11.1 (2026-12-25): corrected documentation, and real twisted drills as tests
+
+- **The documentation matches the program again:** the API and library guides, the desktop guides, the MCP tutorial in the
+  app and the agent plugin's skills were checked against the code and corrected.
+- **Two real twisted drills are test parts now,** so a change that breaks a sweep with a twist shows.
+- **The app works as in `v0.11.0`;** only the text of its MCP tutorial changed.
+
+Everything between this heading and `v0.11.0` is in this release.
+
+### BenchCAD's twisted drills as test parts (2026-12-24)
+
+Tests only: nothing in the app changes, and this is no port iteration, so it names no solidcraft commit.
+
+- **Sweeping with a twist is checked against real parts:** two drills from BenchCAD are built, edited (a thicker rod; the
+  twist set from the drill's depth) and held to BenchCAD's STEP files. They are optional cases, run with
+  `scripts/test.sh --bench`; on a busy machine they need `--limit 300`.
+- **File size:** a twisted drill's two STEP files may take up to 500 kB together, as a part with a screw thread may.
+
+### Documentation audit and updates (2026-12-25)
 
 This is no port iteration, so it names no solidcraft commit.
 

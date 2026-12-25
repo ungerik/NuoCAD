@@ -1,6 +1,6 @@
 {
   "name": "nuocad",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "private": true,
   "description": "NuoCAD: a browser CAD app (a port of solidcraft's UI and command vocabulary) and its CAD runtime, as an app and as a package an embedding app installs (docs/library.md). The repository also holds the tooling of the solidcraft port (ledger, catalogue, doc checks). Installed as a tarball (docs/library.md), not from a registry.",
   "license": "BUSL-1.1",
