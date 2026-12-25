@@ -2406,7 +2406,7 @@ export class ReplicadKernel implements GeometryKernel {
         center_of_mass: props ? props.centerOfMass : null,
         bbox: { min: [...min] as unknown as Vec3, max: [...max] as unknown as Vec3 },
         faces: shape.faces.length,
-        edges: shape.edges.length,
+        edges: edgeCount(shape),
       };
     } catch (e) {
       throw explain("measure", e, "body measures");
@@ -5239,14 +5239,47 @@ function insidePoint(f: ReplicadFace): Vec3 {
 /** The distinct corner points of a shape: its edges' ends. */
 function cornersOf(shape: Shape3D): Vec3[] {
   return withTemps((temps) => {
-    const out: Vec3[] = [];
-    const edges = shape.edges;
+    const out: Vec3[] = [], found = new PointCells<Vec3>();
+    const edges = edgesOf(shape);
     temps.push(...(edges as unknown as Occ[]));
     for (const e of edges) {
-      for (const p of [tuple(e.startPoint), tuple(e.endPoint)]) if (!out.some((q) => dist(p, q) < EPS)) out.push(p);
+      for (const p of [tuple(e.startPoint), tuple(e.endPoint)]) {
+        if (found.at(p).length) continue;
+        out.push(p);
+        found.add(p, p);
+      }
     }
     return out;
   });
+}
+
+/** Points with a value each, found again by place: `at` gives the values of those within EPS of a point, in the order they
+ *  were added. Naming a body's edges and corners compares every one with every face's; a grid of 40 walls has thousands. */
+class PointCells<T> {
+  /** Much wider than EPS, so a point is nearly always looked up in one cell. */
+  private static readonly SIZE = 1e-2;
+  private readonly cells = new Map<string, { point: Vec3; value: T; order: number }[]>();
+  private count = 0;
+
+  add(point: Vec3, value: T): void {
+    const key = point.map((v) => Math.floor(v / PointCells.SIZE)).join();
+    const cell = this.cells.get(key), item = { point, value, order: this.count++ };
+    if (cell) cell.push(item);
+    else this.cells.set(key, [item]);
+  }
+
+  at(point: Vec3): T[] {
+    const [xs, ys, zs] = point.map((v) => [...new Set([Math.floor((v - EPS) / PointCells.SIZE), Math.floor((v + EPS) / PointCells.SIZE)])]) as [number[], number[], number[]];
+    const near = xs.flatMap((x) => ys.flatMap((y) => zs.flatMap((z) => (this.cells.get(`${x},${y},${z}`) ?? []).filter((i) => dist(i.point, point) < EPS))));
+    return near.sort((a, b) => a.order - b.order).map((i) => i.value);
+  }
+}
+
+/** The faces with one of their `points` (per face, in face order) at a point, in face order. */
+function facesByPoint(points: readonly (readonly Vec3[])[]): (at: Vec3) => number[] {
+  const cells = new PointCells<number>();
+  points.forEach((own, face) => own.forEach((p) => cells.add(p, face)));
+  return (at) => [...new Set(cells.at(at))];
 }
 
 /** Per face of `shape`, in face order, the middle and ends of each of its edges; the face and edge wrappers read are
@@ -5283,8 +5316,9 @@ function readAndFree<T, R>(xs: T[], read: (xs: T[]) => R): R {
  *  corners would share is numbered `#2`, `#3`… in position order, as faces are. `faceEnds` holds, per face, its edges'
  *  ends (faceEdgePoints). */
 function vertexRoles(shape: Shape3D, faceEnds: readonly (readonly Vec3[])[], roleOf: (face: number) => string, extra?: (p: Vec3) => readonly string[]): VertexInfo[] {
+  const facesAt = facesByPoint(faceEnds);
   const raw = cornersOf(shape).map((point): { role: string; of?: string; point: Vec3 } => {
-    const owners = [...faceEnds.flatMap((ends, fi) => (ends.some((q) => dist(q, point) < EPS) ? [roleOf(fi)] : [])), ...(extra?.(point) ?? [])].sort();
+    const owners = [...facesAt(point).map(roleOf), ...(extra?.(point) ?? [])].sort();
     return { role: owners.join("|"), point };
   });
   numberDuplicateRoles(raw, (a, b) => a.point[0] - b.point[0] || a.point[1] - b.point[1] || a.point[2] - b.point[2]);
@@ -5338,8 +5372,12 @@ function namedTopology(shape: Shape3D, raw: RawFace[], order?: (a: RawFace, b: R
   const faceRoles = new Map(faces.map((f) => [f.index, f.role]));
   // Edge roles from the two faces that contain the edge (matched by a point on it).
   const faceEdges = faceEdgePoints(shape);
-  const faceEdgeMids = faceEdges.map((es) => es.map((e) => e.mid));
-  const edgesRaw = shape.edges.map((e) => tuple(e.pointAt(0.5)));
+  const facesAt = facesByPoint(faceEdges.map((es) => es.map((e) => e.mid)));
+  const edgesRaw = withTemps((temps) => {
+    const edges = edgesOf(shape);
+    temps.push(...(edges as unknown as Occ[]));
+    return edges.map((e) => tuple(e.pointAt(0.5)));
+  });
   // An edge of one face is open (an imported shell's rim: `open:<face>`, a role that survives an amend) or a seam the
   // face meets itself along (`edge:<k>`, as before); the free edges are looked up only when some edge has one face.
   let freeMids: Vec3[] | null = null;
@@ -5352,9 +5390,7 @@ function namedTopology(shape: Shape3D, raw: RawFace[], order?: (a: RawFace, b: R
     return freeMids.some((m) => dist(m, midpoint) < EPS);
   };
   const edges: { index: number; role: string; midpoint: Vec3 }[] = edgesRaw.map((midpoint, k) => {
-    const owners: string[] = [];
-    faceEdgeMids.forEach((mids, fi) => { if (mids.some((m) => dist(m, midpoint) < EPS)) owners.push(faceRoles.get(fi)!); });
-    owners.sort();
+    const owners = facesAt(midpoint).map((fi) => faceRoles.get(fi)!).sort();
     const role = owners.length === 2 ? `${owners[0]}|${owners[1]}` : owners.length === 1 && isFree(midpoint) ? `open:${owners[0]}` : `edge:${k}`;
     return { index: k, role, midpoint };
   });
@@ -10694,6 +10730,39 @@ function explore(shape: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_WIRE"
     for (; ex.More(); ex.Next()) out.push(ex.Current());
     return out;
   });
+}
+
+/** The distinct edges of `shape`, in the order they are explored, for the caller to free: replicad's own `edges` in a
+ *  time that grows with their number and not with its square (it compares each edge with every earlier one). */
+function distinctEdges(shape: Occ): Occ[] {
+  const o = occ();
+  const buckets = new Map<number, Occ[]>(), out: Occ[] = [];
+  for (const edge of explore(shape, "TopAbs_EDGE")) {
+    const h = Number(o.ReplicadShapeHasher.HashCode(edge, HASH_CODE_MAX));
+    const bucket = buckets.get(h);
+    if (bucket?.some((e) => e.IsSame(edge))) {
+      edge.delete();
+      continue;
+    }
+    if (bucket) bucket.push(edge);
+    else buckets.set(h, [edge]);
+    out.push(edge);
+  }
+  return out;
+}
+
+/** The same edges as replicad's `shape.edges` gives (distinctEdges). */
+function edgesOf(shape: Shape3D): Edge[] {
+  const found = distinctEdges(shape.wrapped as unknown as Occ);
+  const edges = found.map((e) => new Edge(occ().TopoDS.Edge(e) as never));
+  freeAll(found);
+  return edges;
+}
+
+function edgeCount(shape: Shape3D): number {
+  const found = distinctEdges(shape.wrapped as unknown as Occ);
+  freeAll(found);
+  return found.length;
 }
 
 /** The edges of `shape` that bound a face on one side only (upstream open_edge_count). A periodic face's seam is used
