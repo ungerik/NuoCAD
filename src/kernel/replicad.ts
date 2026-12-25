@@ -9842,6 +9842,43 @@ interface Turn {
   readonly side: (q: Vec2) => number;
 }
 
+/** The point of a segment farthest to one side of a line: `side` is how far a point lies across it, `n` the unit direction
+ *  across, `sign` which way. */
+function farthestAcross(s: ProfileSegment, side: (q: Vec2) => number, n: Vec2, sign: 1 | -1): Vec2 {
+  const best = (points: readonly Vec2[]) => points.reduce((a, q) => (sign * side(q) > sign * side(a) ? q : a));
+  if (s.kind === "line") return best([s.from, s.to]);
+  if (s.kind !== "bezier") {
+    const r = s.kind === "circle" ? s.r : Math.hypot(s.from[0] - s.center[0], s.from[1] - s.center[1]);
+    const far: Vec2 = [s.center[0] + sign * r * n[0], s.center[1] + sign * r * n[1]];
+    return s.kind === "circle" || segmentDistance(s, far) < 1e-9 * Math.max(1, r) ? far : best([s.from, s.to]);
+  }
+  return best(s.pieces.map((pts, k) => {
+    const h = homogeneous(pts, s.weights?.[k]);
+    const at = (t: number): Vec2 => { const [x, y, w] = homogeneousAt(h, t); return [x / w, y / w]; };
+    const off = (t: number) => sign * side(at(t)), N = 32;
+    let i = 0;
+    for (let j = 1; j <= N; j++) if (off(j / N) > off(i / N)) i = j;
+    let a = Math.max(0, i - 1) / N, b = Math.min(N, i + 1) / N;
+    for (let step = 0; step < 60; step++) {
+      const u = a + (b - a) / 3, v = b - (b - a) / 3;
+      if (off(u) < off(v)) a = u;
+      else b = v;
+    }
+    return best([at(i / N), at((a + b) / 2)]);
+  }));
+}
+
+/** How far a profile reaches past the revolve axis and near which point of the sketch, for a refusal (upstream
+ *  crossing_words, #36303): on the side it reaches less far, as moving it that far clears the axis. */
+function pastAxis(segments: readonly ProfileSegment[], side: (q: Vec2) => number, n: Vec2): string {
+  const reach = ([1, -1] as const).map((sign) => {
+    const near = segments.map((s) => farthestAcross(s, side, n, sign)).reduce((a, q) => (sign * side(q) > sign * side(a) ? q : a));
+    return { past: Math.abs(side(near)), near };
+  }).reduce((a, b) => (b.past < a.past ? b : a));
+  const show = (x: number) => String(+x.toFixed(8) || 0);
+  return `it reaches ${reach.past < 1e-6 ? "under 0.000001" : show(reach.past)} mm past it, near (${reach.near.map((x) => (Math.abs(x) < 5e-7 ? "0" : show(x))).join(", ")})`;
+}
+
 /** The turn a revolve of `segments` makes (GeometryKernel.revolveProfiles), checked: finite, an angle in range, the
  *  segments on one side of the axis. `centre` gives the point whose side fixes the sense. */
 function revolveTurn(segments: readonly ProfileSegment[], frame: Frame, axis: PlanarAxis, span: RevolveSpan, summary: string, centre: () => Vec2, crossing: string): Turn {
@@ -9858,7 +9895,7 @@ function revolveTurn(segments: readonly ProfileSegment[], frame: Frame, axis: Pl
   const side = (q: Vec2) => d[0] * (q[1] - axis.origin[1]) - d[1] * (q[0] - axis.origin[0]);
   const sides = segments.flatMap((x) => segmentSamples(x)).map(side);
   const tol = 1e-7 * Math.max(1, ...segments.flatMap(segmentCoords).map(Math.abs));
-  if (sides.some((x) => x > tol) && sides.some((x) => x < -tol)) throw new KernelFailure("revolve", crossing, summary);
+  if (sides.some((x) => x > tol) && sides.some((x) => x < -tol)) throw new KernelFailure("revolve", `${crossing}: ${pastAxis(segments, side, [-d[1], d[0]])}`, summary);
   if (!sides.some((x) => Math.abs(x) > tol)) throw new KernelFailure("revolve", "the profile lies on the revolve axis", summary);
   const c = centre();
   const sign = side(c) !== 0 ? Math.sign(side(c)) : Math.sign(sides.find((x) => Math.abs(x) > tol)!);

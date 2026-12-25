@@ -32441,12 +32441,11 @@
       "batchable": true,
       "supportedVariants": [
         "length (along X), width (along Y), height (along Z)",
-        "corner (the box's lowest corner; default the origin) or center (its middle)",
+        "corner (the box's lowest corner; default the origin) or center (its middle); both when they place the same box, to 0.0001 of its size (the step keeps corner)",
         "operation: new|join|cut|intersect, targets, touching: one_body, name: as solid.extrude",
         "length, width, height and each coordinate: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
-        "corner and center together (upstream takes center)",
         "turn (upstream records it, and no call sends it): turn the box with solid.move",
         "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
@@ -32460,12 +32459,6 @@
           "width",
           "height"
         ],
-        "not": {
-          "required": [
-            "corner",
-            "center"
-          ]
-        },
         "properties": {
           "length": {
             "anyOf": [
@@ -32986,13 +32979,13 @@
         "base (a point on the axis) + axis (X, Y, Z or a direction; default Z) + reversed, clockwise (a left-hand coil)",
         "a section by numbers: diameter (across the coil, to section_position) + section_size; section: circular|square|triangle; section_position: inside|center|outside; start_angle",
         "a section drawn: sketch (step id or name) + profiles (one closed profile without holes; default the sketch's own when it has one), wound from where it lies, so its place sets the radius and the start; in a plane that holds the axis, square to it, or beside it",
-        "two of revolutions, height and pitch; height_measure: center_line|overall",
+        "two of revolutions, height and pitch, or all three when revolutions times pitch is the height (the step keeps the two); height_measure: center_line|overall",
         "end_cut: axial (ends in a plane through the axis) | square (across the wire)",
         "operation: new|join|cut|intersect, targets, name: as solid.pipe",
         "diameter, section_size, revolutions, height, pitch, start_angle: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
-        "all three of revolutions, height and pitch, or fewer than two",
+        "revolutions, height and pitch that disagree (or all three with height_measure overall), and fewer than two of them",
         "more than 200 turns, or 100 joined to, cut from or intersected with a body (OCCT's boolean cannot be stopped once it runs)",
         "a section that reaches the axis or folds over itself as it turns, or turns that touch or overlap (upstream unites them for a sketch's profile)",
         "with sketch: diameter, section_size, section, section_position, start_angle, end_cut, height_measure overall",
@@ -33453,13 +33446,6 @@
             ]
           }
         ],
-        "not": {
-          "required": [
-            "revolutions",
-            "height",
-            "pitch"
-          ]
-        },
         "dependentRequired": {
           "height_measure": [
             "height"
@@ -33634,13 +33620,12 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "radius or diameter, and height along the axis",
+        "radius or diameter (both when they agree to 0.0001 of the size; the step keeps radius), and height along the axis",
         "base (the middle of the end it stands on; default the origin) and axis (X, Y, Z or a direction; default Z)",
         "operation: new|join|cut|intersect, targets, touching: one_body, name: as solid.extrude",
         "radius, diameter, height, and each coordinate of base and of an axis direction: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm; an axis direction's have no unit, `n / 1 mm` for a length parameter); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
-        "radius and diameter together (upstream takes radius)",
         "references: a cylinder placed on a face, an edge or a corner that it follows; give base and axis",
         "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
@@ -33652,26 +33637,16 @@
         "required": [
           "height"
         ],
-        "oneOf": [
+        "anyOf": [
           {
             "required": [
               "radius"
-            ],
-            "not": {
-              "required": [
-                "diameter"
-              ]
-            }
+            ]
           },
           {
             "required": [
               "diameter"
-            ],
-            "not": {
-              "required": [
-                "radius"
-              ]
-            }
+            ]
           }
         ],
         "properties": {
@@ -37120,7 +37095,7 @@
       "batchable": true,
       "supportedVariants": [
         "axis: a sketch line, x|y, X|Y|Z, {type: world|sketch_axis, axis}, {origin, dir}, {sketch, curve}, {edge: {step, role}} (straight or circular), {face: {step, role}} (cylindrical)",
-        "angle (degrees, default 360; negative turns the other way), angle2 (Two Sides), direction: symmetric",
+        "angle (degrees, default 360; negative turns the other way), angle2 (Two Sides), direction: symmetric|positive (positive is one way, as without it)",
         "to: a point, a plane through the axis, or a flat face through the axis (To Object)",
         "profiles: as solid.extrude's (default the extrude's rule)",
         "operation: new|join|cut|intersect with targets and touching: one_body, as solid.extrude's",
@@ -37399,8 +37374,11 @@
             "description": "Two Sides: the other side's angle in degrees, turned first (the turn runs from −angle2 to angle)"
           },
           "direction": {
-            "const": "symmetric",
-            "description": "in any letter case: the angle split either side of the sketch's plane"
+            "enum": [
+              "symmetric",
+              "positive"
+            ],
+            "description": "in any letter case. symmetric: the angle split either side of the sketch's plane, the same as symmetric: true; positive: one way, as without it"
           },
           "convention": {
             "const": "sketch_normal",
@@ -37852,13 +37830,12 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "radius or diameter",
+        "radius or diameter (both when they agree to 0.0001 of the size; the step keeps radius)",
         "center (default the origin)",
         "operation: new|join|cut|intersect, targets, touching: one_body, name: as solid.extrude",
         "radius, diameter and each coordinate: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
-        "radius and diameter together (upstream takes radius)",
         "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
       ],
@@ -37866,26 +37843,16 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "oneOf": [
+        "anyOf": [
           {
             "required": [
               "radius"
-            ],
-            "not": {
-              "required": [
-                "diameter"
-              ]
-            }
+            ]
           },
           {
             "required": [
               "diameter"
-            ],
-            "not": {
-              "required": [
-                "radius"
-              ]
-            }
+            ]
           }
         ],
         "properties": {
@@ -41821,7 +41788,7 @@
       "supportedVariants": [
         "curves: chains of sketch curves, and/or profiles as surface.extrude's",
         "axis: as solid.revolve's",
-        "angle, angle2, symmetric",
+        "angle, angle2, symmetric, direction: symmetric|positive (positive is one way, as without it)",
         "faced (default true), stays_surface (default true)",
         "name (a surface body: walls only, no caps)"
       ],
@@ -42101,6 +42068,13 @@
             "minimum": -360,
             "maximum": 360,
             "description": "Two Sides: the other side's angle in degrees, turned first (the turn runs from −angle2 to angle)"
+          },
+          "direction": {
+            "enum": [
+              "symmetric",
+              "positive"
+            ],
+            "description": "in any letter case. symmetric: the angle split either side of the sketch's plane, the same as symmetric: true; positive: one way, as without it"
           },
           "symmetric": {
             "type": "boolean",

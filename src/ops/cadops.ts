@@ -47,9 +47,9 @@ import { inspectSketch, solvedReport, type SketchInspected as InspectReport, typ
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, meshReadingOf, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, foundApart, onPathOf, parameterValues, parseVec3Param, profileDecision, profileSketches, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, surfaceToolMakers, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
-import { isPrimitive, movedPrimitive, primitiveAmend, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
+import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
 import { MAX_TWIST_DEG } from "../kernel/twist.js";
-import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, movedCoil, type CoilParams } from "./coil.js";
+import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, coilSaidTwice, movedCoil, type CoilParams } from "./coil.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 import { SHELL_KEYS, SHELL_REFUSED_KEYS, shellOptions, type SolidShellParams } from "./shell.js";
 import { THREAD_KEYS, THREAD_REFUSED_KEYS, threadParamsError, threadPoint, type ThreadParams } from "./threadcut.js";
@@ -996,7 +996,7 @@ const KEYS = {
   "solid.revolve": ["sketch", "profiles", "axis", "angle", "angle2", "direction", "convention", "to", "operation", "targets", "touching", "name"],
   "solid.loft": ["sections", "operation", "targets", "touching", "name"],
   "surface.extrude": ["sketch", "curves", "profiles", "distance", "extent", "direction", "name"],
-  "surface.revolve": ["sketch", "curves", "profiles", "axis", "angle", "angle2", "symmetric", "faced", "whole_curves", "stays_surface", "name"],
+  "surface.revolve": ["sketch", "curves", "profiles", "axis", "angle", "angle2", "direction", "symmetric", "faced", "whole_curves", "stays_surface", "name"],
   "surface.sweep": ["sketch", "curves", "profiles", "path_sketch", "path", "orientation", "scale", "whole_curves", "stays_surface", "name"],
   "surface.loft": ["sections", "faced", "stays_surface", "name"],
   "surface.thicken": ["bodies", "thickness", "symmetric", "operation", "targets", "name"],
@@ -1973,6 +1973,7 @@ export class PilotCadOps implements CadOps {
         const body = this.solidToolTarget(id, params.operation, params.targets, params.name);
         if ("error" in body) return fail(body.error);
         const p: Record<string, unknown> = { ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)), ...(sketch !== undefined ? { sketch } : {}), ...(body.name !== undefined ? { name: body.name } : {}) };
+        for (const k of coilSaidTwice(p)) delete p[k];
         return this.commitSolidTool(id, p, meta, composeDecided(sketch !== undefined ? this.extrudeDecision(p)?.["profiles"] : undefined, this.targetsDecision(p)));
       })),
     /**
@@ -2130,7 +2131,7 @@ export class PilotCadOps implements CadOps {
         const taken = this.namesHeld();
         if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
         const p: Record<string, unknown> = { sketch, axis: params.axis, name };
-        for (const k of ["curves", "profiles", "angle", "angle2", "symmetric", "faced", "whole_curves", "stays_surface"] as const) if (params[k] !== undefined) p[k] = params[k];
+        for (const k of ["curves", "profiles", "angle", "angle2", "direction", "symmetric", "faced", "whole_curves", "stays_surface"] as const) if (params[k] !== undefined) p[k] = params[k];
         const refs = this.revolveRefs(id, p);
         if (!refs.ok) return refs;
         return this.landTried(id, refs.value, meta, this.sheetDecision(refs.value));
@@ -5705,6 +5706,9 @@ export class PilotCadOps implements CadOps {
         if (target.value.command === "solid.shell") params = this.shellAmendParams(stepId, params);
         const bad = this.amendError(target.value.command, stepId, params);
         if (bad) return fail(bad);
+        // A size said twice is kept once, as the call keeps it.
+        const twice = isPrimitive(target.value.command) ? primitiveSaidTwice(target.value.command, { ...base, ...params }) : target.value.command === "solid.coil" ? coilSaidTwice({ ...base, ...params }) : [];
+        if (twice.length) params = { ...params, ...Object.fromEntries(twice.map((k) => [k, null])) };
         // A surface tool's faces or edges are recorded by role, as the call records them.
         if (namesFaces(target.value.command)) params = this.surfaceRefsByRole(target.value.command, stepId, params);
         // A revolve's axis edge or face and its To face too, checked as the call checks them.
@@ -7863,6 +7867,7 @@ export class PilotCadOps implements CadOps {
       const body = this.solidToolTarget(id, params.operation, params.targets, params.name);
       if ("error" in body) return fail(body.error);
       const p: Record<string, unknown> = { ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)), ...(body.name !== undefined ? { name: body.name } : {}) };
+      for (const k of primitiveSaidTwice(id, p)) delete p[k];
       return this.commitSolidTool(id, p, meta, composeDecided(undefined, this.targetsDecision(p)));
     }));
   }
@@ -11851,7 +11856,7 @@ export interface RevolveParams {
   axis: unknown;
   angle?: number;
   angle2?: number;
-  direction?: "symmetric";
+  direction?: "symmetric" | "positive";
   convention?: "sketch_normal";
   to?: unknown;
   operation?: "new" | "join" | "cut" | "intersect";
@@ -11868,6 +11873,7 @@ export interface SurfaceRevolveParams {
   axis: unknown;
   angle?: number;
   angle2?: number;
+  direction?: "symmetric" | "positive";
   symmetric?: boolean;
   faced?: boolean;
   whole_curves?: boolean;

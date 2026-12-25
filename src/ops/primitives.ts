@@ -85,7 +85,8 @@ export const PRIMITIVE_REFUSED_KEYS: Readonly<Record<PrimitiveCommand, Readonly<
   "solid.torus": { ...LEFT_OUT, axis: "absent: a torus runs about Z; turn it with solid.move" },
 };
 
-/** Pairs of fields that say one thing two ways: a call gives one, and an amend that sends one drops the other. */
+/** Pairs of fields that say one thing two ways: a call that gives both must mean one solid, and the step keeps the first
+ *  (sayPrimitiveOnce); an amend that sends one drops the other. */
 const EITHER: Readonly<Record<PrimitiveCommand, readonly (readonly [string, string])[]>> = {
   "solid.box": [["corner", "center"]],
   "solid.cylinder": [["radius", "diameter"]],
@@ -101,6 +102,32 @@ export function primitiveAmend(command: PrimitiveCommand, held: Readonly<Record<
     for (const [given, other] of [[a, b], [b, a]] as const) if (sent[given] !== undefined && sent[given] !== null && !(other in sent) && held[other] !== undefined) dropped[other] = null;
   }
   return Object.keys(dropped).length ? { ...sent, ...dropped } : sent;
+}
+
+/** How far two sizes or places that say one thing may lie apart, as a part of the size (upstream): a value rounded to four
+ *  or five figures still agrees. */
+const AGREE = 1e-4;
+
+/** Why the two fields of a pair a call gives both of mean different solids, or null (upstream #34478, #34507). The fields
+ *  are checked each for itself already. */
+function disagreement(command: PrimitiveCommand, p: Readonly<Record<string, unknown>>): [string, string, unknown] | null {
+  if (command === "solid.box") {
+    const corner = pointOf(p["corner"]), center = pointOf(p["center"]);
+    if (!corner || !center) return null;
+    const size = [p["length"], p["width"], p["height"]] as number[], middle = corner.map((c, i) => +(c + size[i]! / 2).toFixed(9));
+    if (middle.every((m, i) => Math.abs(m - center[i]!) <= AGREE * size[i]!)) return null;
+    return ["/center", `[${middle.join(", ")}], the middle of the box at \`corner\` [${corner.join(", ")}], or absent (the two place different boxes: give \`corner\` or \`center\`)`, p["center"]];
+  }
+  const radius = p["radius"] as number | undefined, diameter = p["diameter"] as number | undefined;
+  if (radius === undefined || diameter === undefined || Math.abs(2 * radius - diameter) <= AGREE * Math.max(2 * radius, diameter)) return null;
+  return ["/diameter", `${+(2 * radius).toFixed(9)} mm, twice the \`radius\` ${radius} mm, or absent (give \`radius\` or \`diameter\`, not two sizes that differ)`, diameter];
+}
+
+/** The fields of params that passed primitiveParamsError which say again what another says: a step keeps one of each pair,
+ *  as upstream's does, so a later edit or a parameter has one value to change. */
+export function primitiveSaidTwice(command: PrimitiveCommand, p: Readonly<Record<string, unknown>>): string[] {
+  const given = (k: string) => p[k] !== undefined && p[k] !== null;
+  return EITHER[command].flatMap(([a, b]) => (given(a) && given(b) ? [b] : []));
 }
 
 /** The field that places a solid, for a point picked in a view or a move to another frame. */
@@ -122,13 +149,11 @@ export function primitiveParamsError(command: PrimitiveCommand, p: Readonly<Reco
     typeof p[k] === "number" && p[k] >= least && p[k] <= MODEL_RANGE_MM ? null : [`/${k}`, `${what}: a length from ${least} to ${MODEL_RANGE_MM} mm, or an expression`, p[k]];
   const round = (): [string, string, unknown] | null =>
     p["radius"] === undefined && p["diameter"] === undefined ? ["/diameter", "the diameter (or the radius): a length in mm, or an expression", undefined]
-    : p["diameter"] !== undefined ? size("diameter", "the diameter", 2 * MIN_SOLID_MM)
-    : size("radius", "the radius");
-  for (const [a, b] of EITHER[command]) if (p[a] !== undefined && p[b] !== undefined) return [`/${b}`, `absent with ${a}: give one of ${a} and ${b}`, p[b]];
+    : (p["diameter"] !== undefined ? size("diameter", "the diameter", 2 * MIN_SOLID_MM) : null) ?? (p["radius"] !== undefined ? size("radius", "the radius") : null) ?? disagreement(command, p);
   for (const k of POINT_KEYS[command]) if (p[k] !== undefined && !pointOf(p[k])) return [`/${k}`, "a point [x, y, z] in mm, each a number or an expression", p[k]];
   switch (command) {
     case "solid.box":
-      return size("length", "the length along X") ?? size("width", "the width along Y") ?? size("height", "the height along Z");
+      return size("length", "the length along X") ?? size("width", "the width along Y") ?? size("height", "the height along Z") ?? disagreement(command, p);
     case "solid.cylinder":
       return round() ?? size("height", "the height along the axis") ?? (primitiveAxis(p["axis"]) ? null : ["/axis", "X, Y, Z or a direction [x, y, z] that is not zero, its numbers without a unit (`n / 1 mm` for a length parameter)", p["axis"]]);
     case "solid.sphere":

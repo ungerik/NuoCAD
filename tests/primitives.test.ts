@@ -894,18 +894,51 @@ describe("a basic solid's amends", () => {
   });
 });
 
+describe("a basic solid whose size or place is said twice (upstream #34478, #34507)", () => {
+  const held = (ops: PilotCadOps, step: string) => ops.foldedSteps().find((s) => s.stepId === step)!.params;
+
+  it("builds when the two agree, to a rounding, and keeps one", () => {
+    const ops = fresh();
+    for (const [i, diameter] of [10, 10.0001, 9.9999, "d = 10"].entries()) {
+      const c = must(ops.execute("solid.cylinder", { radius: 5, diameter, height: 10, name: `C${i}` }, meta(ops, "a cylinder"))).feature;
+      expect(held(ops, c)).toMatchObject({ radius: 5 });
+      expect(held(ops, c)).not.toHaveProperty("diameter");
+    }
+    const b = must(ops.execute("solid.box", { length: 4, width: 4, height: 4, corner: [-2, -2, -2], center: [0.0001, 0, -0.0001], name: "B" }, meta(ops, "a box"))).feature;
+    expect(held(ops, b)).toMatchObject({ corner: [-2, -2, -2] });
+    expect(held(ops, b)).not.toHaveProperty("center");
+    expectClose(measured(ops, "B").bbox.min, [-2, -2, -2], 1e-9);
+  });
+
+  it("in an edit too: one takes the place of the other, both must agree", () => {
+    const ops = fresh();
+    const s = must(ops.execute("solid.sphere", { diameter: 10, name: "S" }, meta(ops, "a sphere"))).feature;
+    must(ops.amend(s, { radius: 6, diameter: 12 }, meta(ops, "both")));
+    expect(held(ops, s)).toMatchObject({ radius: 6 });
+    expect(held(ops, s)).not.toHaveProperty("diameter");
+    expect(refused(ops.amend(s, { radius: 6, diameter: 13 }, meta(ops, "apart")), "BadParams").what).toMatch(/not two sizes that differ/);
+    must(ops.amend(s, { diameter: 8 }, meta(ops, "the diameter")));
+    expect(held(ops, s)).toMatchObject({ diameter: 8 });
+    expect(held(ops, s)).not.toHaveProperty("radius");
+  });
+});
+
 describe("the basic solids refuse what they cannot make", () => {
   const box = { length: 1, width: 1, height: 1 };
   it.each([
     ["solid.box", { length: 1, width: 1 }, /\/height must be the height along Z/],
     ["solid.box", { ...box, length: 0 }, /\/length/],
-    ["solid.box", { ...box, corner: [0, 0, 0], center: [0, 0, 0] }, /give one of corner and center/],
+    ["solid.box", { length: 4, width: 4, height: 4, corner: [20, 20, 20], center: [0, 0, 0] }, /\/center must be \[22, 22, 22\], the middle of the box at `corner`.*give `corner` or `center`/],
+    ["solid.box", { length: 100000, width: 1, height: 1, corner: [0, 0, 0], center: [50000, 1.5, 0.5] }, /place different boxes/],
     ["solid.box", { ...box, corner: [0, 0] }, /\/corner must be a point/],
     ["solid.box", { ...box, corner: "origin" }, /\/corner/],
     ["solid.box", { ...box, center: { x: 0, y: 0 } }, /\/center must be a point/],
     ["solid.box", { ...box, turn: [0, 0, 1] }, /turn it with solid.move/],
     ["solid.cylinder", { height: 5 }, /\/diameter must be the diameter \(or the radius\)/],
-    ["solid.cylinder", { radius: 1, diameter: 2, height: 5 }, /give one of radius and diameter/],
+    ["solid.cylinder", { radius: 5, diameter: 20, height: 5 }, /\/diameter must be 10 mm, twice the `radius` 5 mm.*not two sizes that differ/],
+    ["solid.cylinder", { radius: 5, diameter: 10.01, height: 5 }, /not two sizes that differ/],
+    ["solid.cylinder", { radius: -5, diameter: 10, height: 5 }, /\/radius/],
+    ["solid.sphere", { radius: 5, diameter: 20 }, /\/diameter must be 10 mm/],
     ["solid.cylinder", { radius: 1, height: 5, axis: [0, 0, 0] }, /not zero/],
     ["solid.cylinder", { radius: 1, height: 5, axis: "up" }, /\/axis must be X, Y, Z/],
     ["solid.cylinder", { radius: 1, height: 5, axis: ["1 mm", 0, 0] }, /\/axis\/0/],

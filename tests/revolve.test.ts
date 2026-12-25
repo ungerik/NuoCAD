@@ -176,6 +176,59 @@ describe("solid.revolve", () => {
   });
 });
 
+describe("a revolve's direction (upstream #35044)", () => {
+  it("is symmetric or positive, in any case; positive turns one way, as none does", () => {
+    const { ops, sketch } = ring();
+    const z = (id: "solid.revolve" | "surface.revolve", direction?: string) => {
+      const name = `${id === "solid.revolve" ? "Solid" : "Sheet"} ${direction ?? "none"}`;
+      const p = { sketch, axis: "y", angle: 90, name, ...(id === "surface.revolve" ? { profiles: [0] } : {}), ...(direction ? { direction } : {}) };
+      must(ops.execute(id, p, meta(ops, name)));
+      const { min, max } = measures(ops, name).bbox;
+      return [min[2], max[2]];
+    };
+    for (const id of ["solid.revolve", "surface.revolve"] as const) {
+      for (const d of [undefined, "positive", "Positive"]) expectClose(z(id, d), [0, 10], 1e-6);
+      for (const d of ["symmetric", "SYMMETRIC"]) expectClose(z(id, d), [-10 * Math.SQRT1_2, 10 * Math.SQRT1_2], 1e-6);
+      const no = (direction: unknown) => refusal(ops.execute(id, { sketch, axis: "y", angle: 90, direction }, meta(ops, "no")));
+      for (const d of ["negative", 1]) expect(no(d)).toMatch(/\/direction must be symmetric .* or positive/);
+    }
+  });
+});
+
+describe("a profile past the revolve axis (upstream #36303)", () => {
+  const says = (draw: (ops: PilotCadOps) => void, axis: unknown = "y") => {
+    const ops = new PilotCadOps(kernel, solver);
+    const sketch = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch"))).feature;
+    draw(ops);
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const r = ops.solid.revolve({ sketch, axis }, meta(ops, "about y"));
+    return r.ok ? "built" : `${r.error.what} ${JSON.stringify(r.error.context)}`;
+  };
+  const rect = (left: number, right: number) => (ops: PilotCadOps) => void must(ops.sketch.rectangleTwoPoint({ p0: [left, 0], p1: [right, 20] }, meta(ops, "a rectangle")));
+  const circle = (x: number) => (ops: PilotCadOps) => void must(ops.sketch.circleCenter({ center: [x, 5], radius: 5 }, meta(ops, "a circle")));
+
+  it("is refused with how far past it reaches and where, on the side it reaches less far", () => {
+    expect(says(rect(-3, 10))).toMatch(/the profile crosses the revolve axis: it reaches 3 mm past it, near \(-3, (0|20)\)/);
+    expect(says(rect(-0.0002, 10))).toMatch(/it reaches 0\.0002 mm past it, near \(-0\.0002, (0|20)\)/);
+    expect(says(rect(-10, 3))).toMatch(/it reaches 3 mm past it, near \(3, (0|20)\)/);
+    expect(says(rect(-3, 10), { origin: [0, 0, 0], dir: [0, -1, 0] })).toMatch(/it reaches 3 mm past it, near \(-3, (0|20)\)/);
+    // A curve's own reach, not that of points along it.
+    expect(says(circle(2))).toMatch(/it reaches 3 mm past it, near \(-3, 5\)/);
+    // Its poles at x -4, -4: the piece's middle is 3/4 of the way there.
+    expect(says((ops) => {
+      must(ops.execute("sketch.spline.control_point", { points: [[2, 0], [-6, 0], [-6, 10], [2, 10]] }, meta(ops, "a bulge")));
+      must(ops.sketch.line({ points: [[2, 10], [9, 10], [9, 0], [2, 0]] }, meta(ops, "the rest")));
+    })).toMatch(/it reaches 4 mm past it, near \(-4, 5\)/);
+  });
+
+  it("says a reach too small to show is under the least shown", () => {
+    expect(() => kernel.revolveProfiles(
+      [{ outer: { segments: [[-3e-7, 0], [1, 0], [1, 1], [-3e-7, 1]].map((p, i, all) => ({ kind: "line" as const, from: p as P2, to: all[(i + 1) % 4] as P2, curveId: `l${i}` })) }, holes: [] } as never],
+      { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, { origin: [0, 0], direction: [0, 1] }, { start: 0, sweep: 360 },
+    )).toThrow(/it reaches under 0\.000001 mm past it, near \(0, (0|1)\)/);
+  });
+});
+
 describe("surface.revolve", () => {
   // Value: protects=a chain of curves turns into a capless surface, a face per curve, by the angle forms of the solid;
   // a closed full turn stays a surface body unless stays_surface is false (upstream's default); fails_when=caps are
