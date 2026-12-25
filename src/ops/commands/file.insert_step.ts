@@ -74,6 +74,22 @@ const matrix = union(
   "where the import's component is placed in the active component, after `up`: a rigid row-major 3×4 rotation and translation, or a 4×4 ending [0, 0, 0, 1], flat or as rows, as occurrence.move takes it; its translation entries (4, 8 and 12) may be length expressions, and the import follows their parameters when they change (unless its placement is grounded or was moved since); a scale, shear or mirror is refused",
 );
 
+const translate = union(
+  [tuple([T, T, T]), object({ x: T, y: T, z: T })],
+  "[x, y, z] in mm, or {x, y, z}",
+  "where the import's component is moved to in the active component, after `up`, in mm: a matrix that only translates; its entries may be length expressions, and the import follows them as it follows matrix's; not with matrix",
+);
+
+/** Where the values place the import's component: `matrix`, or `translate` as one; null where they give neither, or
+ *  numbers that are no matrix. */
+function placementOf(v: { readonly matrix?: unknown; readonly translate?: unknown }): Mat34 | null {
+  if (v.matrix !== undefined) return readMat(v.matrix);
+  if (v.translate === undefined) return null;
+  const t = v.translate as readonly number[] | { readonly x: number; readonly y: number; readonly z: number };
+  const [x, y, z] = Array.isArray(t) ? (t as readonly number[]) : [(t as { x: number }).x, (t as { y: number }).y, (t as { z: number }).z];
+  return [1, 0, 0, x!, 0, 1, 0, y!, 0, 0, 1, z!];
+}
+
 /** A whole number of at least `min` that takes no expression (the matching writes it; a parameter never moves it). */
 function whole(description: string, min = 1): Schema<number> {
   const base = real(description);
@@ -108,6 +124,7 @@ const params = object({
   body_index: optional(integer("only this body of the file, zero-based in the kernel's order (its solids, then its surface bodies); default every body; the file then comes in flat")),
   flatten: optional(flag("default false: an assembly's products become nested components, a part placed several times one component with a placement each; true: every body in the import's own component, a body per placement where the file places it")),
   matrix: optional(matrix),
+  translate: optional(translate),
   tolerance: optional(number(`how far matrix's rotation may be from a rotation and still be taken (and made exact): above 0, at most ${MAX_ROTATION_TOLERANCE} (default ${ROTATION_TOLERANCE})`)),
   link: optional(
     union(
@@ -132,7 +149,7 @@ export const fileInsertStep = defineCommand({
   result: BUILDER_RESULT,
   component: "own",
   componentName: "Import",
-  supported: ["path (a STEP asset of the design)", "name (the component's)", "up z|y", "body_index", "names: auto (a solid's own name, else the product's)", "surface bodies (shells in no solid)", "an assembly's products as nested components, a repeated part as one component with several placements", "flatten", "the top product's part number, description and revision as the component's part properties (NuoCAD's)", "the file's colours of each body and face, with their opacity and name", "matrix (its translation entries numbers or length expressions that follow their parameters), tolerance", "link (a record the host writes: the MCP server for a file path, the app for a file handle; Update Links reads it again, matching parts, placements, bodies and faces to the old file's, NuoCAD's own)"],
+  supported: ["path (a STEP asset of the design)", "name (the component's)", "up z|y", "body_index", "names: auto (a solid's own name, else the product's)", "surface bodies (shells in no solid)", "an assembly's products as nested components, a repeated part as one component with several placements", "flatten", "the top product's part number, description and revision as the component's part properties (NuoCAD's)", "the file's colours of each body and face, with their opacity and name", "matrix (its translation entries numbers or length expressions that follow their parameters), tolerance", "translate ([x, y, z] or {x, y, z} in mm; NuoCAD's own: its entries may be length expressions)", "link (a record the host writes: the MCP server for a file path, the app for a file handle; Update Links reads it again, matching parts, placements, bodies and faces to the old file's, NuoCAD's own)"],
   rejected: [
     "IGES, FreeCAD and Rhino files, reader: cadmpeg (OCCT reads STEP only)",
     "names: solid|product|instance (auto only)",
@@ -156,6 +173,7 @@ export const fileInsertStep = defineCommand({
       }
     }
     if (v.tolerance !== undefined && !(Number.isFinite(v.tolerance) && v.tolerance > 0 && v.tolerance <= MAX_ROTATION_TOLERANCE)) return badParams(ID, "/tolerance", `a number above 0 and at most ${MAX_ROTATION_TOLERANCE}`, v.tolerance);
+    if (v.matrix !== undefined && v.translate !== undefined) return badParams(ID, "/translate", "either matrix or translate, not both", v.translate);
     if (v.matrix === undefined) return null;
     const m = readMat(v.matrix);
     const columnMajor = m ? null : columnMajorProblem(v.matrix, v.tolerance);
@@ -163,7 +181,7 @@ export const fileInsertStep = defineCommand({
     if (!m || !isPlacement(m, v.tolerance ?? ROTATION_TOLERANCE)) return badParams(ID, "/matrix", "a rigid placement: a rotation (no scale, shear or mirror) within `tolerance`, and a translation within 1e9 mm", v.matrix);
     return null;
   },
-  ownPlacement: (v) => (v.matrix === undefined ? null : readMat(v.matrix)),
+  ownPlacement: placementOf,
   build(v, ctx): GeneratedStep[] {
     const up = v.up ?? "z";
     if (!ctx.stepFile) throw new BuildRefused(badParams(ID, "/path", "a runtime that reads STEP files", v.path));

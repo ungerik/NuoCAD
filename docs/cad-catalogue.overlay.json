@@ -9662,6 +9662,7 @@
         "the top product's part number, description and revision as the component's part properties (NuoCAD's)",
         "the file's colours of each body and face, with their opacity and name",
         "matrix (its translation entries numbers or length expressions that follow their parameters), tolerance",
+        "translate ([x, y, z] or {x, y, z} in mm; NuoCAD's own: its entries may be length expressions)",
         "link (a record the host writes: the MCP server for a file path, the app for a file handle; Update Links reads it again, matching parts, placements, bodies and faces to the old file's, NuoCAD's own)"
       ],
       "rejectedModes": [
@@ -10202,6 +10203,135 @@
             ],
             "x-kind": "union",
             "description": "where the import's component is placed in the active component, after `up`: a rigid row-major 3×4 rotation and translation, or a 4×4 ending [0, 0, 0, 1], flat or as rows, as occurrence.move takes it; its translation entries (4, 8 and 12) may be length expressions, and the import follows their parameters when they change (unless its placement is grounded or was moved since); a scale, shear or mirror is refused"
+          },
+          "translate": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "tuple"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "x": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "y": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "z": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "where the import's component is moved to in the active component, after `up`, in mm: a matrix that only translates; its entries may be length expressions, and the import follows them as it follows matrix's; not with matrix"
           },
           "tolerance": {
             "anyOf": [

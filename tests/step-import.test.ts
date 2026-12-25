@@ -206,6 +206,48 @@ describe("file.insert_step", () => {
     expect(placedAt(cold, r.component!)).toEqual(placedAt(ops, r.component!));
   });
 
+  // Value: protects=translate moves the import's component after `up`, as [x, y, z] or {x, y, z}, in one undo step, its
+  // entries length expressions the import follows, and never together with matrix (upstream #35446,
+  // a_step_file_can_be_inserted_with_translate); fails_when=the translation is turned by `up`, a parameter change leaves
+  // the import behind, or a malformed value lands something; why_new=translate was no value of the command;
+  // seam=file.insert_step's ownPlacement and check; no_claim=split_to_files (not ported).
+  it("places the import by translate, after up", () => {
+    const { ops, asset } = withAsset(twoBoxesStep());
+    must(ops.execute("component.create", { name: "Base", activate: false }, meta(ops, "a base part")));
+    const extent = (component: string) => {
+      const { min, max } = (must(ops.read("component.properties", { component })) as { total: { bbox: { min: number[]; max: number[] } } }).total.bbox;
+      return [...min, ...max].map((x) => Math.round(x * 1e6) / 1e6 + 0);
+    };
+    const insert = (values: Record<string, unknown>) => ops.execute("file.insert_step", { path: asset, name: "Fixture", ...values }, meta(ops, "the fixture, moved"));
+    // The Box and the Peg stand in (0, 0, 0) to (60, 30, 20).
+    const before = ops.foldedSteps().length;
+    const r = must(insert({ translate: [100, -25, 10] }));
+    expect(placedAt(ops, r.component!)).toEqual([1, 0, 0, 100, 0, 1, 0, -25, 0, 0, 1, 10]);
+    expect(extent(r.component!)).toEqual([100, -25, 10, 160, 5, 30]);
+    must(ops.undo(meta(ops, "one undo takes it back")));
+    expect(ops.foldedSteps()).toHaveLength(before);
+    // Stood up first, (0, -20, 0) to (60, 0, 30), then moved.
+    expect(extent(must(insert({ up: "y", translate: { x: 10, y: 20, z: 30 } })).component!)).toEqual([10, 0, 30, 70, 20, 60]);
+    // An entry follows its parameter; an amend changes from a translation to a matrix and back.
+    must(ops.parameters.add({ name: "dx", expression: "5 mm" }, meta(ops, "how far along")));
+    const f = must(insert({ translate: ["dx", -3, 2] }));
+    expect(placedAt(ops, f.component!)).toEqual([1, 0, 0, 5, 0, 1, 0, -3, 0, 0, 1, 2]);
+    must(ops.parameters.change({ name: "dx", expression: "7 mm" }, meta(ops, "further along")));
+    expect(placedAt(ops, f.component!)[3]).toBe(7);
+    refused(ops.amend(f.feature, { matrix: [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0] }, meta(ops, "both")), "BadParams");
+    must(ops.amend(f.feature, { matrix: [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0], translate: null }, meta(ops, "turned instead")));
+    expect(placedAt(ops, f.component!)).toEqual([0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]);
+    must(ops.amend(f.feature, { matrix: null, translate: [1, 2, 3] }, meta(ops, "moved again")));
+    expect(placedAt(ops, f.component!)).toEqual([1, 0, 0, 1, 0, 1, 0, 2, 0, 0, 1, 3]);
+    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
+    expect(placedAt(cold, f.component!)).toEqual(placedAt(ops, f.component!));
+    // Both at once, and values that are no translation, land nothing.
+    const landed = ops.entries().length;
+    expect(refused(insert({ matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], translate: [10, 0, 0] }), "BadParams").what).toContain("either matrix or translate, not both");
+    for (const translate of [[1, 2], "shift", [1, "a", 2], [1e9, 0, 0], { x: 1, y: 2 }]) refused(insert({ translate }), "BadParams");
+    expect(ops.entries()).toHaveLength(landed);
+  });
+
   // Value: protects=upstream's two exceptions to following a parameter (a grounded placement stays, and so does one moved
   // since), and a state of the matrix that is no placement: a rotation entry given as text, a scale, a rotation off by
   // more than tolerance; fails_when=a parameter change undoes someone's move, moves a grounded import, or a skewed

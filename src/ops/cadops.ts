@@ -6732,7 +6732,7 @@ export class PilotCadOps implements CadOps {
           const r = this.amend(ownCompStep.stepId, { name: compName }, next());
           if (!r.ok) return fail({ ...r.error, what: `${def.id}: its component: ${r.error.what}` });
         }
-        // Where the values place the own component (file.insert_step's `matrix`). When the numbers move it: an amend that
+        // Where the values place the own component (file.insert_step's `matrix` or `translate`). When the numbers move it: an amend that
         // changes the values places it there; a parameter change moves it as upstream's expressed move does, unless the
         // placement is grounded or someone moved it since (occurrence.move amended the entry).
         if (def.ownPlacement && ownCompStep && this.state.components.has(ownCompStep.stepId)) {
@@ -6742,7 +6742,7 @@ export class PilotCadOps implements CadOps {
             const [x, y] = [readMat(a ?? IDENTITY_MAT), readMat(b ?? IDENTITY_MAT)];
             return !!x && !!y && x.every((v, i) => Math.abs(v - y[i]!) <= 1e-9);
           };
-          const stated = valuesChanged.some((c) => c.path === "/matrix" || c.path.startsWith("/matrix/"));
+          const stated = valuesChanged.some((c) => /^\/(matrix|translate)(\/|$)/u.test(c.path));
           const follows = !this.state.occurrences.get(ownCompStep.stepId)?.grounded && same(ownCompStep.params["transform"], had);
           if (!same(want, had) && (stated || follows)) {
             const r = this.amend(ownCompStep.stepId, { transform: want ?? null }, next());
