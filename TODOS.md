@@ -542,10 +542,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   sends any direction), upstream's automatic switching between New Body and Join while the dialog is open, Tangent
   Chain, and double-clicking a curve to pick its whole chain. A path of model edges
   (`path_body`, `path_edges`), `keep_removed`, `new_component` and `participants`. The sweep's body face profile
-  (`face`), `scale`, guide rails and `whole_curves`. A section drawn slanted to its
-  path along more than two pieces is refused: OCCT's RightCorner mitres leave an invalid solid there, and upstream
-  assembles its own mitres. The fixed `direction` orientation is OCCT's binormal mode, which differs from upstream's
-  only for a path that runs partly along the direction.
+  (`face`), `scale`, guide rails and `whole_curves`. Toward a direction that is not square to the plane of its path, a
+  section drawn slanted to a path of more than two pieces with corners is refused: OCCT's RightCorner mitres leave an
+  invalid solid there, and upstream assembles its own mitres (as NuoCAD does since 2026-12-25 where the section turns
+  with the path). The fixed `direction` orientation is OCCT's binormal mode, which differs from upstream's only for a
+  path that runs partly along the direction.
 - **Done 2026-12-23: `twist` on `solid.sweep`** (`src/kernel/twist.ts`), with the dialog's Twist field. **Left:**
   - A twist along a path with corners is refused (but for `orientation: "parallel"`); upstream mitres the twisted walls at
     the corner. It needs each wall carried on to the mitre plane and cut there. A round profile about the path, which no
@@ -567,12 +568,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     added up over the pieces of a path).
   - Round a closed path the profile has to come back side for side, as upstream's `closing_offset` has it: a square with one
     side drawn in two pieces is refused at a quarter turn.
-  - A sweep without a twist whose path has corners and runs into itself makes a solid that counts the crossing twice; a
-    smooth path is refused since 2026-12-25 (`runsIntoItself`, #34650). It needs a section carried round a mitre.
+  - A sweep whose section does not turn with a path that has corners gets a wrong volume and no warning where the path
+    comes back: kept parallel along lines up from (0, 0, 0) to (20, 0, 20) and (0, 0, 30) and down to (20, 0, −5), a 4 mm
+    square has −80 mm³. One that turns with its path is joined where it crosses itself since 2026-12-25, and refused where
+    a stretch without corners does (`runsIntoItself`, #34650).
   - A path that starts in the profile's plane and comes back through it at the profile: the twisted sweep takes the
     profile for the section at the start, beside the path, as upstream's `at_path_start` does; the untwisted one takes it
     where the path meets it.
-  - `measure` of a plain sweep round a single circle takes about 9 s (not the twisted one's); not looked into.
 - **Open from the pre-landing review (2026-12-20):** the volume of a body is integrated at a fixed order when any face is
   a rational B-spline (the pipe's walls, where adaptive integration takes about 10 s a face), so a body that also has
   non-rational trimmed B-spline faces (an emboss joined to a sweep, a STEP import) is measured less closely there:
@@ -812,8 +814,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
       - A hole or boss across the seam of a round face (OCCT starts a cylinder's face at +X, so a hole along X in a pin's side
         is one): its opening is no closed line inside the face, so it is not found to be cut again. A quarter turn further
         the same hole is kept.
-      - A hole or boss the round's end line only crosses or touches, a full round, and a radius equal to a face's width: OCCT
-        mostly gives up (`StdFail_NotDone`), as before. Some of the holes it does round, with the end line bent round the
+      - A hole or boss the round's end line only crosses or touches, and a radius equal to a face's width: OCCT mostly
+        gives up (`StdFail_NotDone`), as before; two rounds that meet in a full round are `type: full_round` since 2026-12-25. Some of the holes it does round, with the end line bent round the
         hole's rim in several pieces, where upstream rolls on past the hole; that shape is as it was before the checks.
       - A hole whose floor meets the round in a single point is refused by the new checks.
       - A round-bottomed dimple that reaches only a little past the round, up to some tenths of a mm depending on how the
@@ -932,8 +934,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - `skip_members` (leaving out one of several objects of a copy), `body_name`, `body_name_template` and
     `body_name_start` (`body_names` names the copies).
   - `skip`, `join` and `body_names` with `faces` (as upstream): copies of faces are all made, on their own body.
-  - Features that are an intersect, `solid.shell`, `solid.thread`, `solid.remove`, a move or mirror that keeps its body, or a
-    pattern of faces (refused upstream too). A pattern of bodies: its copies go in `bodies`.
+  - Features that are an intersect, `solid.shell`, `solid.thread`, `solid.remove`, `solid.split_body`, a full-round fillet, a
+    move or mirror that keeps its body, or a pattern of faces (refused upstream too). A pattern of bodies: its copies go in `bodies`.
   - More than 100 features in one pattern, and more than 1000 repeats of them.
   - More than 1000 instances (upstream: 10,000): each copy is a body or a tool of its own, and OCCT is far slower there.
 - **Features, where a copy differs from upstream's:** a copied emboss or engraving is the original's shape moved, where
@@ -1193,7 +1195,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
-  table lists all 405 units once each: 372 commands and 33 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 403 units once each: 371 commands and 32 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1213,7 +1215,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | **Solid features** | | | | |
 | Pattern along a path | `solid.pattern.path` | 1 | — (rows, grids and rings of bodies ported 2026-12-25; see "Solid patterns: what the port left") | — |
 | Draft | `solid.draft`, `Draft` (feature), `solid.parting_draft`, `PartingDraft` (feature) | 4 | — | — |
-| Split a body or a face | `solid.split_body`, `Split` (feature), `solid.split_face`, `SplitFace` (feature) | 4 | — | — |
+| Split a face | `solid.split_face`, `SplitFace` (feature) | 2 | — (`solid.split_body` landed 2026-12-25) | — |
 | Direct face edits | `solid.offset_face`, `OffsetFace` (feature), `solid.replace_face`, `ReplaceFace` (feature), `solid.transform_face`, `TransformFace` (feature), `solid.press_pull`, `face.delete`, `DeleteFace` (feature) | 9 | — | — |
 | Scale | `solid.scale`, `Scale` (feature) | 2 | — | — |
 | Rib and web | `solid.rib`, `Rib` (feature), `solid.web` | 3 | — | — |
@@ -1604,8 +1606,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Sketcher UI package (7):** the sketch-tool commits among the 1,465 UI commits since `ui.baseline`: triaged and
     ported 2026-11-18 (#28); what remains is in "Sketch-tool UI commits triaged at 578451de" above.
 - **Not ported, outside the sketch work:** type-level params changes on in-scope units nobody has ported yet, read
-  when each is ported: `solid.rib` and `solid.web` (`extend?`), `solid.split_body`
-  (`tool_plane?`), `doc.open` (`reader?`), `file.insert_step` (`reader?`, `rigid_members?`; `flatten` landed 2026-12-20),
+  when each is ported: `solid.rib` and `solid.web` (`extend?`), `doc.open` (`reader?`), `file.insert_step` (`reader?`, `rigid_members?`; `flatten` landed 2026-12-20),
   `inspect.section` (`add?`, `folder`, `planes`, `remove`, `replace?`), `view.save` (`up?`); reworded docs of
   `model.faces`.
 - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`;
@@ -1667,11 +1668,31 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   0b976da3") took the fixes to what NuoCAD has. What is left:
   - **Owner decides:**
     - What a two-distance chamfer's first distance is measured from in a tilted component (#38474).
-  - **`solid.pipe` on a bend tighter than its radius (P1):** a hollow one crashes the geometry kernel, and one with a thin
-    wall or none lands with a wrong volume (found 2026-12-23, checked again on this branch). `sweepFlaw`
-    (`src/ops/replay.ts`) refuses such a bend for `solid.sweep`; `solid.pipe` does not call it yet. Checking each cut
-    before `SimplifyResult` ends the crash for any command. Upstream refuses it on a spline (#38478) and builds the true
-    shape on an arc.
+  - **`solid.pipe` on an arc tighter than its radius** is refused; upstream builds the true shape there (39,473 mm³ for
+    60 mm wide with a 1.5 mm wall round a half circle of 15 mm between 40 mm legs, 325,894 mm³ without the wall). A
+    prototype that joins the legs to the bend's own solid built a valid one at 12 sizes, with upstream's volume at the three
+    compared. On a spline upstream refuses it too (#38478).
+  - **A pipe or sweep round a very sharp corner** (155° and 159° in the two found) is refused now and then where upstream builds it: OCCT
+    leaves the joined parts in two pieces, or invalid (2 of 240 random routes, e.g. a 16.3 mm pipe on a leg of 5.7 mm, an
+    arc at 159° to it and a line).
+  - **A square sweep along a spline in space, then round a corner**, has the right volume and up to 8 extra `mitre` faces
+    of at most 0.013 mm² at the corner: its walls there are B-spline surfaces about 2.5 µm off the next leg's (a 4 mm square
+    along the cubic (0, 0, 0), (0, 0, 20), (20, 0, 30), (20, 20, 40) and on to (20, 60, 40)). They get in the way of a fillet
+    on that corner's edges.
+  - **`solid.sweep` toward a direction** leans the section where the path runs partly along the direction, on smooth paths
+    too (a 6 mm square along an arc of XZ from (0, 0) through (8.787, 21.213) to (25, 29.5), toward X: 1,062 mm³, upstream
+    1,514.64, which is what perpendicular gives), and its corners are still OCCT's own: too short a leg has a wrong volume,
+    and a direction slanted to a flat path with corners is refused. Mending it changes saved shapes, so it needs a marker.
+  - **A sweep refused for its path** is still built first; a pipe is not, since reading the volume of a folded one may not
+    end (stopped after 40 s). A pipe folded by a later change of its path is built, because it keeps its body with a
+    warning: tighten a bend under a pipe to see it. The 15 folded shapes tried all came back; the next one need not.
+  - **A hollow sweep whose bore the kernel cannot cut** is refused in its general words about bodies that meet, without a
+    word of the path's corners: the cut comes after the fallback that joins the stretches (1 of about 670 random ones).
+  - **OCCT's own corner between two straight legs**, kept where nothing speaks against it (`mitresHold`), now and then
+    makes a solid of the wrong volume that it calls valid, for a section a little off square (1 of 473 random ones, before
+    2026-12-25 too): a disc of radius 0.985 mm on a plane 0.2° off square, along (0, 0) to (14.7, 0) and on 10 mm at a corner
+    of 100°, has 71.23 mm³ instead of 75.29 with the plane leaning away from the turn, the right volume leaning into it. The
+    section's area as seen along the path times the path's length would tell, and `mitredSolid` could take over.
   - **Sketch:** Fillet and Chamfer on a corner of a rounded outline's offset (#34725) and at the end of an offset line
     (#36142); saying which lines a fillet used up (#36174, #36464; both run again on replay, so they need a marker); a
     whole circle moved off the plane (#35526); the T-junction half of #35217 (#28556); `canvas.edit` `height` with
@@ -1688,8 +1709,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     a little off the file's (upstream does the same). Common in SVGs; keeping the handle as a point of its own mends it.
   - **Solids:** an emboss that reaches the end or side of a cylinder wall (#34408, #34921, #37716); a round that opens a
     closed cavity (#34856); more than 1,000 picked edges (#35430, #35919: measure OCCT first); the apex of a profile that
-    a taper closes (#37645); a tapered circle within about 5% of its tip is refused, as OCCT cannot build it; a sweep
-    that runs into itself round a path with corners is not found.
+    a taper closes (#37645); a tapered circle within about 5% of its tip is refused, as OCCT cannot build it.
   - **Surfaces:** Fillet and Chamfer where one surface ends inside the other, or the seam crosses several faces (#36238,
     #36170); Match on a closed target chain; Trim that keeps the nearest piece for a point on none; Patch about a centre
     for upright walls on round rims. Extending a free curve's surface in natural mode goes farther than the distance (10 mm
@@ -1702,8 +1722,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     hide that body again, as visibility is not part of undo.
   - **Agent views (the agent-views plan):** `isolate`, `hide` and `opacity` for one screenshot (#34022), `transparent`
     (#33939), and the agent cursor that fades after 60 s without use (#34425).
-  - **New functionality worth a plan of its own:** a full-round fillet (#36400), Split
-    Body (#38585, #30697), Solid Sweep (#33511), body lists that follow a step (#23780), Rib and Web with a draft angle
+  - **New functionality worth a plan of its own:** Solid Sweep (#33511), body lists that follow a step (#23780), Rib and Web with a draft angle
     (#36499), comparing two saved designs (#35710), `inspect.distance_to_body` (#33131), `inspect.parameter_variants`,
     STEP files stored as triangles (#36700), Helix (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
@@ -1727,6 +1746,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     curves and the model) of `docs/plans/2026-12-18-3d-sketches.md`, and built with them.
 - **See them:** `scripts/solidcraft-capture.py` and the `solidcraft-capture` skill show each in upstream's app.
 - **Priority:** P3 for Helix and Solid Sweep; the constraints follow their plan. **Depends on:** nothing for the first two.
+
+## P3 — Split Body: what the 2026-12-25 port left
+
+- **What:**
+  - A split takes the bodies, planes and sketches of the active component only, as the other solid commands do.
+  - An extension's own steps cannot split a body into several (`Disabled`); one piece kept by `trim_planes` with
+    `trim_piece` works there. Its rebuild amends the steps it made by their names in the builder, and pieces have none.
+  - The dialog picks one curve of a sketch, as upstream's; a chain of curves is an agent's (`curves`), and an edit keeps it.
+    It does not show the point that chose the piece with the name (`keep_name_at`), which an edit keeps, nor `body_names`.
+  - Switching Result from Keep All Pieces to Keep One Piece drops a tool that is no plane; upstream has it back when the
+    result is switched again.
+  - Paste New copies a split inside the component it copies. One that another component makes in a copied body is frozen:
+    the copy has the shape the split left, and no split to edit (`bringModeOf`, `src/ops/pastenew.ts`).
+- **Effort:** S each, the extension steps M. **Priority:** P3.
 
 ## P2 — Upstream changes found at b01cd951, not ported yet
 

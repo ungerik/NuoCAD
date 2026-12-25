@@ -419,6 +419,30 @@ describe("references, edits and refusals", () => {
     expect(stepOf(back, ops.foldedSteps().at(-1)!.stepId).topology).toEqual(stepOf(ops, ops.foldedSteps().at(-1)!.stepId).topology);
   });
 
+  it("refuses a full round, and copies the body that has one, or its faces once it is a boss", () => {
+    const ops = plate(), bar = box(ops, 20, 6, 5, [-50, -3, 9], { operation: "new", name: "Bar" });
+    const face = (at: Vec3) => ({ step: bar, role: stepOf(ops, bar).topology!.faces.find((f) => f.center.every((c, i) => Math.abs(c - at[i]!) < 1e-6))!.role });
+    const end = stepOf(ops, bar).topology!.edges.filter((e) => Math.abs(e.midpoint[0] + 30) < 1e-6 && Math.abs(e.midpoint[2] - 11.5) < 1e-6).map((e) => ({ step: bar, role: e.role }));
+    const round = run(ops, "solid.fillet", { edges: end, radius: 2 }).feature!;
+    const p = row(ops, [bar, round], { dir1: [0, 1, 0], count1: 2, spacing1: 15 }).feature!;
+    // The fillet made a full round leaves the pattern nothing to repeat it by.
+    const full = { type: "full_round", faces: [face([-40, -3, 11.5]), face([-30, 0, 11.5]), face([-40, 3, 11.5])] };
+    const why = "`Fillet1` is a full round, which needs its three faces at each end: pattern the finished body, or its `faces`, instead";
+    expect(message(ops.amend(round, { ...full, edges: null, radius: null }, meta(ops, "a half round")))).toBe("it landed");
+    expect(stepOf(ops, p)).toMatchObject({ status: "failed", error: expect.stringContaining(why) });
+    must(ops.retract(p, meta(ops, "not this one")));
+    expect(message(tried(ops, RECT, { features: [bar, round], dir1: [0, 1, 0], count1: 2, spacing1: 15 }))).toContain(why);
+    const base = 17 * 6 + 4.5 * Math.PI;
+    expect(volume(ops, "Bar")).toBeCloseTo(base * 5, 2);
+    const two = run(ops, RECT, { bodies: ["Bar"], dir1: [0, 1, 0], count1: 2, spacing1: 15 }).feature!;
+    expect(volume(ops, "Bar (2)")).toBeCloseTo(base * 5, 2);
+    must(ops.retract(two, meta(ops, "a boss instead")));
+    const joined = run(ops, "solid.combine", { target: "Plate", tools: ["Bar"], operation: "join" }).feature!;
+    const top = stepOf(ops, joined).topology!.faces.find((f) => Math.abs(f.center[2] - 14) < 1e-6)!;
+    run(ops, RECT, { faces: [{ step: joined, role: top.role }], dir1: [0, 1, 0], count1: 2, spacing1: 15 });
+    expect(volume(ops)).toBeCloseTo(72000 + 2 * base * 4, 2);
+  });
+
   it("refuses what it can't copy by its name", () => {
     const ops = plate(), h = hole(ops);
     const top = stepOf(ops, ops.foldedSteps()[0]!.stepId).topology!.faces.find((f) => Math.abs(f.center[2] - 10) < 1e-6)!;

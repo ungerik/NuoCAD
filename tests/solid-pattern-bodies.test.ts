@@ -486,3 +486,57 @@ describe("what a copy takes over from its body", () => {
     expect(verdict().status).toBe("fail");
   });
 });
+
+describe("patterns and Split Body", () => {
+  const cut = (x: number): P => ({ origin: [x, 0, 0], normal: [1, 0, 0] });
+  const each = (ops: PilotCadOps) => Object.fromEntries(bodies(ops).map((b) => [b.name, Math.round(b.measures.volume_mm3!)]));
+  const halves = (ops: PilotCadOps): string => run(ops, "solid.split_body", { body: "Cube", plane: cut(5) }).feature!;
+
+  it("copies the pieces of a split body, which follow the cut", () => {
+    const ops = fresh(), split = halves(ops);
+    run(ops, RECT, { bodies: ["Cube", "Cube (1)"], dir1: [0, 1, 0], count1: 2, spacing1: 20 });
+    expect(each(ops)).toEqual({ Cube: 500, "Cube (1)": 500, "Cube (2)": 500, "Cube (1) (2)": 500 });
+    amended(ops, split, { plane: cut(7) });
+    expect(each(ops)).toEqual({ Cube: 300, "Cube (1)": 700, "Cube (2)": 300, "Cube (1) (2)": 700 });
+    // A second plane cuts both pieces again: the copies are of the two that were picked.
+    amended(ops, split, { plane: null, trim_planes: [cut(5), { origin: [0, 4, 0], normal: [0, 1, 0] }] });
+    expect(Object.values(each(ops)).sort()).toEqual([200, 200, 300, 300, 300, 300]);
+    expectReopens(ops);
+  });
+
+  it("copies one piece by the step that holds it, but not the split", () => {
+    const ops = fresh(), split = halves(ops);
+    const piece = ops.getState().steps.find((s) => s.command === "solid.split_piece")!.stepId;
+    expect(message(tried(ops, RECT, { features: [split], dir1: [0, 1, 0], count1: 2, spacing1: 20 }))).toContain("`Split1` cannot be patterned yet");
+    run(ops, RECT, { features: [piece], dir1: [0, 1, 0], count1: 2, spacing1: 20 });
+    expect(each(ops)).toEqual({ Cube: 500, "Cube (1)": 500, "Cube (1) (2)": 500 });
+  });
+
+  it("splits a copy, which stays that copy when the count and the pitch change", () => {
+    const ops = fresh(), row = run(ops, RECT, { bodies: ["Cube"], dir1: [0, 1, 0], count1: 3, spacing1: 20 }).feature!;
+    const split = run(ops, "solid.split_body", { body: "Cube (3)", plane: cut(4) }).feature!;
+    const third = () => bodies(ops).filter((b) => b.name.startsWith("Cube (3)")).map((b) => [b.name, Math.round(b.measures.volume_mm3!), Math.round(b.measures.bbox.min[1])]);
+    expect(third()).toEqual([["Cube (3)", 600, 40], ["Cube (3) (1)", 400, 40]]);
+    amended(ops, row, { spacing1: 30 });
+    expect(third()).toEqual([["Cube (3)", 600, 60], ["Cube (3) (1)", 400, 60]]);
+    amended(ops, row, { count1: 2 });
+    expect(names(ops)).toEqual(["Cube", "Cube (2)"]);
+    expect(stepOf(ops, split).status).toBe("failed");
+    amended(ops, row, { count1: 4 });
+    expect(third()).toEqual([["Cube (3)", 600, 60], ["Cube (3) (1)", 400, 60]]);
+    expect(names(ops)).toHaveLength(5);
+    expectReopens(ops);
+  });
+
+  it("gives a copy of a piece the piece's look and thread", () => {
+    const ops = fresh();
+    run(ops, "solid.hole", { position: [2, 5, 10], direction: [0, 0, -1], thread: "M2", depth: 6, targets: ["Cube"] });
+    run(ops, "appearance.assign", { bodies: ["Cube"], appearance: "ABS - Red" });
+    halves(ops);
+    run(ops, RECT, { bodies: ["Cube", "Cube (1)"], dir1: [0, 1, 0], count1: 2, spacing1: 20 });
+    expect(new Set(lookOf(ops)).size).toBe(1);
+    expect(lookOf(ops)[0]).toContain("ABS - Red");
+    expect(ops.getState().threads!.map((t) => t.body)).toEqual(["Cube (1)", "Cube (1) (2)"]);
+    expectReopens(ops);
+  });
+});

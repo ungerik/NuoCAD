@@ -17,6 +17,7 @@ import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, translationMat, type M
 import { alignmentMultiplier, PATTERN_ALIGNMENTS, type PatternAlignment } from "../sketch/pattern.js";
 import type { Expr } from "./cadops.js";
 import { copiesBody, turnedBy } from "./bodyMotion.js";
+import { isFullRound } from "./fullRound.js";
 import { parseRevolveAxis } from "./revolve.js";
 import { MAX_SURFACE_REFS, parseFaceRefs } from "./surfacetools.js";
 import { PLACE_MARK } from "./roles.js";
@@ -383,6 +384,7 @@ export function featureRefusal(name: string, command: string, p: Readonly<Record
     return p["bodies"] === undefined ? null : `\`${name}\` is a pattern of bodies: give the bodies and its copies in \`bodies\` instead`;
   }
   if (p["operation"] === "intersect") return `\`${name}\` is an intersect, which cannot be patterned yet`;
+  if (isFullRound(command, p)) return `\`${name}\` is a full round, which needs its three faces at each end: pattern the finished body, or its \`faces\`, instead`;
   return NO_FEATURE.test(command) || command === "solid.thread" || command === "solid.shell" || command === "solid.remove" || ((command === "solid.move" || command === "solid.mirror") && !copiesBody(command, p)) ? `\`${name}\` cannot be patterned yet` : null;
 }
 

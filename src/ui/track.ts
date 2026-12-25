@@ -12,6 +12,7 @@ import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
 import { MAX_EXPRESSION_BYTES } from "../ops/parameters";
 import { CHAMFER_CORNERS, CHAMFER_TYPES } from "./dialogs/calls";
 import { SHELL_DIRECTIONS } from "./dialogs/shellCalls";
+import { CUT_WITH, moreInput } from "./dialogs/splitCalls";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
@@ -125,6 +126,7 @@ export function dialogFields(d: Dialog): [string, string][] {
     case "solidPattern":
       return solidPatternFields(d);
     case "fillet":
+      if (d.type === "full_round") return [["Type", "Full round"], ["Faces", d.faces?.map((f) => f.label).join(", ") || "none"]];
       return [["Radius", d.radius], ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"]];
     case "chamfer":
       return [
@@ -137,6 +139,17 @@ export function dialogFields(d: Dialog): [string, string][] {
       ];
     case "shell":
       return [["Faces/Body", d.faces.map((f) => f.label).join(", ") || (d.body ?? "none")], ["Thickness", d.thickness], ["Direction", SHELL_DIRECTIONS[d.direction]], ...(d.tangentChain ? ([["Tangent Chain", "yes"]] as [string, string][]) : [])];
+    case "splitBody": {
+      const more = moreInput(d);
+      return [
+        ["Result", d.keepOne ? "Keep One Piece" : "Keep All Pieces"],
+        ["Body to split", d.body ?? "none"],
+        [d.keepOne ? "Trimming Planes" : "Splitting tool", d.tools.map((t) => t.label).join(", ") || "none"],
+        ...(!d.keepOne && d.tools[0]?.kind === "face" ? ([["Cut with", CUT_WITH[d.cutWith]]] as [string, string][]) : []),
+        ...(more === "faces" && d.faces.length ? ([["Other tool faces", d.faces.map((f) => f.label).join(", ")]] as [string, string][]) : []),
+        ...(more === "bodies" && d.bodies.length ? ([["Other bodies", d.bodies.join(", ")]] as [string, string][]) : []),
+      ];
+    }
     case "measure":
       return [["Items", String(d.items.length)]];
     case "engrave":
@@ -293,6 +306,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   fillet: "Fillet",
   chamfer: "Chamfer",
   shell: "Shell",
+  splitBody: "Split Body",
   combine: "Combine",
   emboss: "Emboss",
   engrave: "Engrave",
@@ -478,7 +492,8 @@ function dialogShapeOk(d: unknown): boolean {
         && ["angle", "skip"].every((k) => str(d[k]) && (d[k] as string).length <= MAX_EXPRESSION_BYTES) && typeof d["join"] === "boolean"
         && (d["active"] === "objects" || d["active"] === "dir1" || d["active"] === "dir2" || d["active"] === "axis") && (d["editing"] === undefined || str(d["editing"]));
     case "fillet":
-      return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
+      return str(d["radius"]) && (d["type"] === undefined || d["type"] === "constant" || d["type"] === "full_round")
+        && [d["edges"], d["faces"] ?? []].every((picks) => list(picks) && (picks as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200));
     case "chamfer":
       return (d["size"] === "equal" || d["size"] === "two" || d["size"] === "angle")
         && str(d["distance"]) && str(d["distance2"]) && str(d["angle"]) && typeof d["flip"] === "boolean" && (d["corner"] === undefined || d["corner"] === "mitre" || d["corner"] === "chamfer")
@@ -487,6 +502,13 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["thickness"]) && (d["body"] === null || (str(d["body"]) && (d["body"] as string).length <= 200))
         && (d["direction"] === "inside" || d["direction"] === "outside" || d["direction"] === "both") && typeof d["tangentChain"] === "boolean"
         && facesOk(d["faces"]);
+    case "splitBody": {
+      const label = (v: unknown): boolean => str(v) && v.length <= 300;
+      const face = (f: unknown): boolean => obj(f) && label(f["label"]) && obj(f["ref"]) && label(f["body"]);
+      return (d["body"] === null || label(d["body"])) && typeof d["keepOne"] === "boolean" && (d["cutWith"] === "extended" || d["cutWith"] === "faces" || d["cutWith"] === "body")
+        && list(d["tools"]) && (d["tools"] as unknown[]).every((t) => obj(t) && label(t["label"]) && (t["kind"] === "plane" || t["kind"] === "body" || t["kind"] === "curve" || (t["kind"] === "face" && face(t))))
+        && list(d["faces"]) && (d["faces"] as unknown[]).every(face) && bodyNamesOk(d["bodies"]) && (d["editing"] === undefined || str(d["editing"]));
+    }
     case "primitive":
       return typeof d["command"] === "string" && isPrimitive(d["command"]) && obj(d["sizes"]) && Object.keys(d["sizes"]).length <= 10 && Object.values(d["sizes"]).every((t) => str(t) && t.length <= MAX_EXPRESSION_BYTES)
         && Array.isArray(d["at"]) && d["at"].length === 3 && d["at"].every((t) => str(t) && t.length <= MAX_EXPRESSION_BYTES) && typeof d["centred"] === "boolean"

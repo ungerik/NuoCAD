@@ -14,7 +14,7 @@ import { insidePolygon } from "../geom/polygon.js";
 import { add, cross, dot, len3, scale, sub, unit } from "../geom/vec3.js";
 import type { Vec2, Vec3 } from "../geom/types.js";
 import { quinticPoles, sectionCurves, sectionPolygon, type Jet, type SectionCurve } from "./helix.js";
-import { pieceStart, pieceTangent } from "./spacePath.js";
+import { pieceEnd, pieceStart, pieceTangent } from "./spacePath.js";
 import type { Frame, ProfileLoop, SpacePiece, SweepOrientation } from "./types.js";
 
 const TAU = 2 * Math.PI;
@@ -175,6 +175,40 @@ function carried(piece: SpacePiece, r: Vec3, a: number, b: number): Vec3 {
   }
   const t = unit(curveJets(piece, b).d1);
   return unit(add(q, t, -dot(q, t)));
+}
+
+/** The turn at a joint of a path, in radians, above which it is a corner (upstream smooth_runs). */
+export const CORNER_TURN = 1e-3;
+
+/** The way a piece runs at a parameter; where a Bézier piece's first two points coincide, the way it leaves them. */
+export function tangentOf(piece: SpacePiece, w: number): Vec3 {
+  const { d1 } = curveJets(piece, w);
+  return len3(d1) > 1e-9 ? unit(d1) : pieceTangent(piece, w);
+}
+
+/** The angle between two unit vectors, in radians. */
+export const turnBetween = (a: Vec3, b: Vec3): number => Math.atan2(len3(cross(a, b)), dot(a, b));
+
+/** A frame moved rigidly, with `at` to `to` and each vector as `by` takes it. */
+const movedFrame = (f: Frame, at: Vec3, to: Vec3, by: (v: Vec3) => Vec3): Frame => ({ origin: add(to, by(sub(f.origin, at))), xDir: by(f.xDir), yDir: by(f.yDir), normal: by(f.normal) });
+
+/** A frame turned about `at` as the unit `a` turns to the unit `b` the shorter way: a section carried round a corner. */
+export function turnedFrame(f: Frame, at: Vec3, a: Vec3, b: Vec3): Frame {
+  const k = cross(a, b), s = len3(k);
+  return s < 1e-12 ? f : movedFrame(f, at, at, (v) => turned(v, scale(k, 1 / s), Math.atan2(s, dot(a, b))));
+}
+
+/** A frame carried with the path from `a` to `b` along a piece, turning with it and not about it. */
+export function carriedFrame(piece: SpacePiece, f: Frame, a: number, b: number): Frame {
+  const from = curveJets(piece, a).p, to = curveJets(piece, b).p;
+  if (piece.kind === "line") return movedFrame(f, from, to, (v) => v);
+  if (piece.kind === "arc") return movedFrame(f, from, to, (v) => carried(piece, v, a, b));
+  const t = tangentOf(piece, a), seed: Vec3 = Math.abs(t[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], r = unit(add(seed, t, -dot(seed, t)));
+  let q = r;
+  const steps = 64;
+  for (let i = 0; i < steps; i++) q = carried(piece, q, a + ((b - a) * i) / steps, a + ((b - a) * (i + 1)) / steps);
+  const u = tangentOf(piece, b), e = [t, r, cross(t, r)] as const, g = [u, q, cross(u, q)] as const;
+  return movedFrame(f, from, to, (v) => combine(...g, [dot(v, e[0]), dot(v, e[1]), dot(v, e[2])]));
 }
 
 /** The Bézier poles of a span's quintic, given by the jets at its ends, `h` wide. */
@@ -579,7 +613,7 @@ export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): 
 
 /** Whether the hulls of two sets of points are more than `gap` apart (Gilbert's distance algorithm; false when it does not
  *  settle it, so the caller looks closer). */
-function apart(a: readonly Vec3[], b: readonly Vec3[], gap: number): boolean {
+export function apart(a: readonly Vec3[], b: readonly Vec3[], gap: number): boolean {
   const furthest = (of: readonly Vec3[], way: Vec3) => of.reduce((best, q) => (dot(q, way) > dot(best, way) ? q : best));
   let z = sub(b[0]!, a[0]!);
   for (let i = 0; i < 40; i++) {
@@ -635,6 +669,13 @@ export function atPathStart(pieces: readonly SpacePiece[], orientation: SweepOri
   const at = best as { piece: number; w: number };
   // The untwisted frame along the path up to there.
   const cut = pieces.slice(0, at.piece + 1);
+  if (orientation === "perpendicular" && cut.some((p, i) => i > 0 && turnBetween(tangentOf(cut[i - 1]!, 1), tangentOf(p, 0)) > CORNER_TURN)) {
+    // Round corners a section turns as the path does.
+    return cut.reduceRight((f, p, i) => {
+      const back = carriedFrame(p, f, i === at.piece ? at.w : 1, 0);
+      return i ? turnedFrame(back, pieceStart(p), tangentOf(p, 0), tangentOf(cut[i - 1]!, 1)) : back;
+    }, frame);
+  }
   const plain = twistMotion(cut, orientation, 0, 0);
   if (typeof plain === "string") return plain;
   const piece = cut[at.piece]!, there = curveJets(piece, at.w), t = orientation === "parallel" ? plain.start.e[0] : unit(there.d1);
@@ -662,17 +703,24 @@ export interface FoldingBend {
 const BEND_STATIONS = 256;
 
 /** The middle of a loop's area, in space. */
-function centreOf(loop: ProfileLoop, frame: Frame): Vec3 {
+export function centreOf(loop: ProfileLoop, frame: Frame): Vec3 {
   const { area, moment } = areaOf(sectionCurves(loop));
   return add(add(frame.origin, frame.xDir, moment[0] / area), frame.yDir, moment[1] / area);
 }
 
 /** The section's outlines as points: enough on a curve to miss less than a thousandth of its size. */
-function outlinePoints(loops: readonly ProfileLoop[]): Vec2[][] {
+export function outlinePoints(loops: readonly ProfileLoop[]): Vec2[][] {
   return loops.map((loop) => sectionCurves(loop).flatMap((c) => {
     const all = sectionPolygon([c]), step = Math.max(1, Math.floor(all.length / 48));
     return all.filter((_, i) => i % step === 0);
   }));
+}
+
+/** The least and the most of a value linear in the plane over a circle, from its values at the centre and at the ends of two
+ *  radii square to each other. */
+function circleSpan([centre, x, y]: readonly number[]): [number, number] {
+  const far = Math.hypot(x! - centre!, y! - centre!);
+  return [centre! - far, centre! + far];
 }
 
 /**
@@ -713,11 +761,14 @@ export function foldingBend(pieces: readonly SpacePiece[], orientation: SweepOri
   const through = dot(n, t0);
   if (Math.abs(through) < 1e-6) return null;
   const lean: Vec2 = [dot(n, axes[0]) / through, dot(n, axes[1]) / through];
-  const points = outlinePoints(loops.slice(0, 1))[0]!.map((q) => {
+  const offsets = (q: Vec2) => {
     const d = sub(add(add(start.origin, start.xDir, q[0]), start.yDir, q[1]), from.p), along = dot(d, t0);
     const o: Vec2 = [dot(d, axes[0]), dot(d, axes[1])];
     return { o, folds: [o[0] - along * lean[0], o[1] - along * lean[1]] as const };
-  });
+  };
+  // A circle by its centre and two of its radii, exactly: both offsets are linear in the section.
+  const only = loops[0]!.segments[0]!, round = only.kind === "circle" ? { center: only.center, r: only.r } : null;
+  const points = (round ? ([[0, 0], [round.r, 0], [0, round.r]] as const).map(([x, y]): Vec2 => [round.center[0] + x, round.center[1] + y]) : outlinePoints(loops.slice(0, 1))[0]!).map(offsets);
   // The motion of a path in space is worked out in steps, so a bend that only just folds is let through.
   const slack = flat ? 1e-6 : 1e-3;
   let worst: (FoldingBend & { far: number }) | null = null;
@@ -725,11 +776,8 @@ export function foldingBend(pieces: readonly SpacePiece[], orientation: SweepOri
     const curve = len3(s.k);
     if (!(curve > 1e-12)) continue;
     const inward: Vec2 = [dot(s.k, s.axes[0]) / curve, dot(s.k, s.axes[1]) / curve];
-    let most = -Infinity, least = Infinity, reach = -Infinity;
-    for (const { o, folds } of points) {
-      const x = folds[0] * inward[0] + folds[1] * inward[1];
-      most = Math.max(most, x), least = Math.min(least, x), reach = Math.max(reach, o[0] * inward[0] + o[1] * inward[1]);
-    }
+    const folds = points.map((p) => p.folds[0] * inward[0] + p.folds[1] * inward[1]), across = points.map((p) => p.o[0] * inward[0] + p.o[1] * inward[1]);
+    const [least, most] = round ? circleSpan(folds) : [Math.min(...folds), Math.max(...folds)], reach = round ? circleSpan(across)[1] : Math.max(...across);
     const far = curve * most;
     if (far > 1 + slack && curve * least < 1 && (!worst || far > worst.far * (1 + 1e-9))) worst = { far, at: s.p, radius: 1 / curve, reach, allowed: reach / curve / most };
   }
@@ -760,8 +808,8 @@ const MEETING_SECTIONS = 256;
 /**
  * Whether a sweep runs into itself: a point on the outline of one of its sections lies inside another section, by more
  * than a hundredth of the section's reach, so the place is swept twice (upstream sweep_clearance.rs, #34650, which looks
- * at the end sections of a path that comes back). Only an overlap found says so: parts that touch, and a path with
- * corners, whose sections a mitre cuts short, decide nothing.
+ * at the end sections of a path that comes back). Only an overlap found says so: parts that touch decide nothing, nor does
+ * a path with corners, whose runs are asked about one by one (mitredPath).
  */
 export function runsIntoItself(pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, loops: readonly ProfileLoop[]): boolean {
   if (orientation === "parallel" || (pieces.length === 1 && pieces[0]!.kind === "line")) return false;

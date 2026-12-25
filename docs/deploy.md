@@ -10,7 +10,7 @@ elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/websit
 
 `.github/workflows/deploy.yml`, on every push to `main`:
 
-- **checks**: the full check lane (`scripts/test.sh --all`) over five runners at once (`.github/workflows/checks.yml`,
+- **checks**: the full check lane (`scripts/test.sh --all`) over seven runners at once (`.github/workflows/checks.yml`,
   which `docs-check` runs on pull requests too). Nothing below runs unless all of it passes.
 - **build**: `bun install --frozen-lockfile`, then `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which checks
   that `node_modules` holds the library versions `licenses/sources.txt` is for (`scripts/lgpl-sources.sh installed`), builds the app into `public/`, copies nuocad.com's

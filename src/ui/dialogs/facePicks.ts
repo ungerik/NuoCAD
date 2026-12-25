@@ -51,6 +51,34 @@ export function picksFace(pick: EdgePick, body: string, ref: PickRef["ref"], mak
   return pick.body === body && r.role !== undefined && ref.role !== undefined && plainRole(r.role, maker) === plainRole(ref.role, maker);
 }
 
+/** Whether a role was made up by the step `id`: it starts with the step's id, a pattern's copy with the id and its place
+ *  (`<step>~3:…`). */
+const madeBy = (role: string, id: string): boolean => role.startsWith(`${id}:`) || role.startsWith(`${id}~`);
+
+/** The body the face `ref` a step names is on now: the body that has it, or whose maker or last step it names, for a face a
+ *  later step names now. */
+export function faceOwner(snap: Pick<Snapshot, "bodies"> | null | undefined, ref: EdgePick["ref"]): BodyView | undefined {
+  const bodies = snap?.bodies ?? [];
+  return bodies.find((b) => b.faces.some((f) => f.ref?.step === ref.step && (ref.role !== undefined ? f.ref.role === ref.role : f.ref.index === ref.index)))
+    ?? bodies.find((b) => b.maker === ref.step || b.step === ref.step || ref.role?.startsWith(`${b.maker}:`));
+}
+
+/** Why the step `editing` cannot take the face `ref` of `view`: it or a later step made the face. Null when it can: a face
+ *  the body had before is named by the last step that changed the body, and an amend finds it as it was called before. */
+export function faceMadeSince(editing: string, snap: Pick<Snapshot, "steps">, view: Pick<BodyView, "maker">, ref: EdgePick["ref"]): "by" | "after" | null {
+  const at = (id: string) => snap.steps.findIndex((s) => s.stepId === id);
+  const from = at(editing);
+  if (at(ref.step) < from) return null;
+  // A face without a role says nothing of what it was before.
+  if (ref.role === undefined) return ref.step === editing ? "by" : "after";
+  // A role a step made up starts with the step's id; a body made since has no face from before.
+  const role = plainRole(ref.role, view.maker);
+  const made = snap.steps.slice(from).find((s) => madeBy(role, s.stepId)) ?? (at(view.maker) >= from ? snap.steps[at(view.maker)] : undefined);
+  if (!made) return null;
+  // A split's further pieces are steps of their own (`split`: the one that made them).
+  return made.stepId === editing || made.params["split"] === editing ? "by" : "after";
+}
+
 /** The picked faces found again on the bodies drawn, lit as a selection. */
 export function litFaces(d: FacePicks, snap: Pick<Snapshot, "steps"> | null | undefined, bodies: readonly BodyView[]): Sel[] {
   const maker = shelledBody(d, snap)?.maker;
@@ -70,9 +98,8 @@ export function toggledFace(tool: string, d: FacePicks, snap: Pick<Snapshot, "st
   let ref = named(face.ref);
   const at = (id: string) => snap.steps.findIndex((s) => s.stepId === id);
   if (d.editing && at(ref.step) >= at(d.editing)) {
-    // A role a step made up starts with the step's id, a pattern's copy with the id and its place (`<step>~3:…`).
     const role = ref.role === undefined ? undefined : plainRole(ref.role, shelled?.maker);
-    const maker = snap.steps.slice(at(d.editing)).find((s) => role?.startsWith(`${s.stepId}:`) || role?.startsWith(`${s.stepId}~`))?.stepId;
+    const maker = snap.steps.slice(at(d.editing)).find((s) => role !== undefined && madeBy(role, s.stepId))?.stepId;
     if (maker === d.editing) return `${label}: this face was made by the ${tool} being edited`;
     if (maker !== undefined || shelled?.body !== view.name || ref.role === undefined || role === undefined) return `${label}: this face was made after the ${tool} being edited`;
     ref = { step: shelled.before, role: shelled.prefixed.includes(role) ? `${shelled.maker}:${role}` : role };

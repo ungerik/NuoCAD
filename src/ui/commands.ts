@@ -131,6 +131,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "solid.torus",
   "solid.thread",
   "solid.shell",
+  "solid.split_body",
   "solid.hole",
   "inspect.measure",
   "inspect.interference",
@@ -306,6 +307,7 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
   "solid.fillet": "Rounds the selected edges with a smooth circular blend of the radius you set. Use it to soften sharp edges for strength, comfort or looks.",
   "solid.hole": "Drills a round hole of the diameter you set at a chosen point on a face. Use it for screw clearances, pins and other simple round openings.",
   "solid.revolve": "Spins a sketch profile around an axis to make a round solid. Use it for shafts, knobs, bowls and any part that is round about a centre line.",
+  "solid.split_body": "Cuts a body into separate bodies with a plane, the face of another body or sketch curves (a line, an arc, a spline or a chain of them). Use it to make parts that are printed, machined or colored on their own.",
   "solid.shell": "Hollows out a solid, leaving walls of the thickness you set, and can open the faces you pick. Use it for boxes, covers and other thin-walled parts.",
 };
 

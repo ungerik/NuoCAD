@@ -160,6 +160,26 @@ export const OWN_COMMANDS: readonly OwnCommand[] = [
       additionalProperties: false,
     },
   },
+  // The step solid.split_body writes for each new body it makes. Upstream's pieces are bodies of the split itself, found by
+  // name; NuoCAD logs a step per body, so references to a piece name its step and stay with it. No toolbar place.
+  {
+    id: "solid.split_piece",
+    label: "Split Piece",
+    tab: "",
+    panel: "",
+    icon: "split_body",
+    after: "solid.split_body",
+    summary: "Holds one of the new bodies a split makes; solid.split_body writes one for each piece but the first, and it goes with the split. An amend of its name renames the body.",
+    paramsSchema: {
+      type: "object",
+      properties: {
+        split: { type: "string", minLength: 1, maxLength: 200, description: "The step id of the solid.split_body the body is a piece of" },
+        name: { type: "string", minLength: 1, maxLength: 200, description: "The body's name" },
+      },
+      required: ["split", "name"],
+      additionalProperties: false,
+    },
+  },
   // Mesh import (docs/plans/2026-11-18-extensions-mesh-assemblies.md, step M3): one mesh of a mesh file, the step
   // file.insert_mesh makes per mesh of the file it brings in (and locks); upstream keeps the meshes in its import step.
   {

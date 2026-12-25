@@ -30,14 +30,18 @@ import { featureFolder, sketchNames } from "./features";
 import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/profiles";
 import type { Vec2 } from "../../kernel/types";
 import { parseFilletEdges } from "../../ops/edgeRefs";
+import { isFullRound } from "../../ops/fullRound";
 import { pickBody } from "../dialogs/bodyPicks";
 import { featurePicks, pickFeature } from "../dialogs/featurePicks";
+import { splitBodyFromParams } from "../dialogs/splitCalls";
+import { splitPick } from "../viewport/splitPick";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
 import { isUnmet } from "../../ops/requirements";
 import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
 import { coilDialogFromParams, threadDialogFromParams } from "../dialogs/helixCalls";
 import { primitiveDialogFromParams } from "../dialogs/primitiveCalls";
 import { isPrimitive } from "../../ops/primitives";
+import { faceOwner } from "../dialogs/facePicks";
 import { shellDialogFromParams } from "../dialogs/shellCalls";
 import { SHOW_UNPORTED, unported } from "../unported";
 import { BADGE_TEXT, BADGE_TIP, breakLink, openUpdateLinks, relinkLink, useLinks, watchLinks } from "../links";
@@ -181,7 +185,7 @@ export function Browser() {
   const isSel = (x: Sel) => selection.some((y) => JSON.stringify(y) === JSON.stringify(x));
   // A body row clicked while a dialog takes bodies (Combine, Extrude's Target Bodies) goes into it, as a click in the view.
   // So does a plane's, a sketch's or an origin axis's row while Offset Plane or Plane at Angle is open.
-  const click = (x: Sel) => (e: React.MouseEvent) => ((x.kind === "body" && pickBody(x.body)) || (x.kind === "feature" && pickFeature(x.step, e.ctrlKey || e.metaKey)) || planeRowPick(x) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
+  const click = (x: Sel) => (e: React.MouseEvent) => ((x.kind === "body" && pickBody(x.body)) || (x.kind === "feature" && pickFeature(x.step, e.ctrlKey || e.metaKey)) || planeRowPick(x) || splitRowPick(x, e.ctrlKey || e.metaKey || e.shiftKey) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
 
   const activeComp = snap?.state.activeComponent ?? ROOT_COMPONENT;
   const allComponents = snap?.state.components ?? [];
@@ -726,6 +730,13 @@ function stepProfiles(params: { readonly params: Record<string, unknown>; readon
   return { profiles: !named && params.nested && defaults ? defaults : listed, defaults };
 }
 
+/** A plane's browser row clicked while Split Body is open goes into its tool, with a modifier beside the planes there (a
+ *  body's row goes by pickBody); whether it did. */
+function splitRowPick(x: Sel, add: boolean): boolean {
+  const d = useStore.getState().dialog;
+  return d?.kind === "splitBody" && x.kind !== "body" && splitPick(d, x, add);
+}
+
 /** A browser row clicked while Offset Plane or Plane at Angle is open, or a pattern takes a direction or its axis, goes into
  *  the active input; whether it did. */
 function planeRowPick(x: Sel): boolean {
@@ -836,6 +847,10 @@ export async function editFeature(step: string): Promise<void> {
     s.openDialog(threadDialogFromParams(step, params.params));
     return;
   }
+  if (params.command === "solid.split_body") {
+    s.openDialog(splitBodyFromParams(step, params.params, params, s.snapshot));
+    return;
+  }
   if (params.command === "solid.shell") {
     s.openDialog(shellDialogFromParams(step, params.params, params));
     return;
@@ -891,6 +906,12 @@ export async function editFeature(step: string): Promise<void> {
       // "all" goes back as "all" until the selection is changed (calls.ts extrudeCall).
       ...(p["profiles"] === "all" ? { all: true as const } : {}),
     });
+    return;
+  }
+  if (isFullRound(params.command, params.params)) {
+    // Its faces as a shell's: by what the step names, found on the body by what a rebind answering one names.
+    const faces = shellDialogFromParams(step, params.params, params).faces.map((f) => ({ ...f, body: faceOwner(s.snapshot, f.match ?? f.ref)?.name ?? "" }));
+    s.openDialog({ kind: "fillet", type: "full_round", edges: [], radius: "2 mm", faces, editing: step });
     return;
   }
   if (params.command === "solid.fillet" || params.command === "solid.chamfer") {

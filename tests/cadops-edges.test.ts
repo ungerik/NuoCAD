@@ -260,6 +260,8 @@ describe("execute as the generic entry", () => {
       "solid.torus",
       "solid.thread",
       "solid.shell",
+      "solid.split_body",
+      "solid.split_piece",
       "solid.engrave",
       "solid.revolve",
       "solid.loft",

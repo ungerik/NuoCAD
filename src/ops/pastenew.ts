@@ -90,8 +90,9 @@ export interface Retained {
 
 const BODY_KEYS: readonly string[] = ["target", "targets", "tools", "bodies"];
 
-/** The keys a step names whole bodies under, in its params and by maker in its record; a closed shell's `body` too. */
-const bodyKeys = (s: FoldedStep): readonly string[] => (s.command === "solid.shell" ? [...BODY_KEYS, "body"] : BODY_KEYS);
+/** The keys a step names whole bodies under, in its params and by maker in its record; a closed shell's `body` too, and a split's
+ *  with its tool bodies. */
+const bodyKeys = (s: FoldedStep): readonly string[] => (s.command === "solid.shell" ? [...BODY_KEYS, "body"] : s.command === "solid.split_body" ? [...BODY_KEYS, "body", "tool", "tool_bodies"] : BODY_KEYS);
 
 /**
  * What the copy still uses outside, one per reference, in upstream's words (cc 1670-1830): a face, edge or corner of a

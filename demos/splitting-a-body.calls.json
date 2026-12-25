@@ -1,0 +1,15 @@
+{
+  "title": "Splitting a body",
+  "group": "Solid modeling",
+  "order": 5.75,
+  "description": "A hollow case made in one piece, then cut by an offset plane into a base and a lid that are printed on their own: solid.split_body cuts, solid.move turns the lid over beside the base, and an edit of the plane moves the seam while both parts follow.",
+  "calls": [
+    { "intent": "the case as one block", "say": "The case starts as one solid block, so its two halves will fit exactly.", "call": { "op": "execute", "id": "solid.box", "params": { "corner": [0, 0, 0], "length": 80, "width": 50, "height": 30, "name": "Case" } } },
+    { "intent": "round the block's edges", "say": "Fillet rounds every edge of it by 5 mm.", "call": { "op": "solid.fillet", "params": { "edges": { "all": "$0" }, "radius": 5 } } },
+    { "intent": "hollow it, closed", "say": "Shell hollows it with walls of 2 mm. No face is opened: the case is still closed all round.", "call": { "op": "execute", "id": "solid.shell", "params": { "faces": [], "body": "Case", "thickness": 2 } } },
+    { "intent": "the plane of the seam", "say": "An offset plane, 18 mm above the bottom, is where the lid will come off.", "call": { "op": "execute", "id": "construct.plane.offset", "params": { "base": "XY", "offset": 18, "name": "Seam" } } },
+    { "intent": "split the case into base and lid", "say": "Split Body cuts the case along the plane. The bottom keeps the name Case, and the top becomes a body of its own, the Lid.", "call": { "op": "execute", "id": "solid.split_body", "params": { "body": "Case", "plane": "$3", "keep_name_at": [40, 25, 1], "body_names": ["Lid"] } } },
+    { "intent": "lay the lid beside the base", "say": "Each part can now be handled alone: the lid is turned over and laid beside the base, open side up, ready to print.", "call": { "op": "execute", "id": "solid.move", "params": { "bodies": ["Lid"], "axis": [1, 0, 0], "angle": 180, "origin": [0, 55, 15] } } },
+    { "intent": "a lower lid: move the seam up", "say": "The lid may be lower. Moving the plane to 22 mm cuts the case again there, and base and lid stay the bodies they were.", "call": { "op": "amend", "stepId": "$3", "params": { "offset": 22 } } }
+  ]
+}

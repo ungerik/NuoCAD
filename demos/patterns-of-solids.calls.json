@@ -1,7 +1,7 @@
 {
   "title": "Patterns of solids",
   "group": "Solid modeling",
-  "order": 5.75,
+  "order": 5.72,
   "description": "A mounting plate for a stepper motor: a slot repeated along a line by picking its faces, a screw hole and its chamfer repeated about the bore as features, a post copied to the four corners as bodies of their own, and the first slot made longer, its copies with it. Shows Rectangular Pattern and Circular Pattern.",
   "calls": [
     {

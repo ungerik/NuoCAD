@@ -26,6 +26,7 @@ import type { PatternDialogState } from "./dialogs/pattern";
 import type { SketchMoveDialogState } from "./dialogs/sketchMove";
 import type { MirrorBodiesState, MoveBodiesState } from "./dialogs/bodyMotion";
 import type { SolidPatternState } from "./dialogs/solidPattern";
+import type { SplitBodyState } from "./dialogs/splitCalls";
 import type { MoveOccurrenceState } from "./dialogs/occurrenceMove";
 import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
@@ -367,6 +368,10 @@ export type Dialog =
       readonly kind: "fillet";
       readonly edges: readonly EdgePick[];
       readonly radius: string;
+      /** Type (dialogs_dense.rs FILLET_TYPES): Constant radius when absent, or Full round, which takes `faces` (a side, the
+       *  end to round, the parallel side) in place of the edges and the radius. */
+      readonly type?: "constant" | "full_round";
+      readonly faces?: readonly EdgePick[];
       readonly editing?: string;
       /** Edit Fillet of an {all: <step>} fillet: the step whose body's edges it rounds (`edges` is then empty: the set is
        *  every edge of the body when the fillet runs, which no list names). OK sends {all} back while the selection is left
@@ -444,6 +449,8 @@ export type Dialog =
   | MirrorBodiesState
   /** Rectangular and Circular Pattern of bodies: src/ui/dialogs/solidPattern.ts. */
   | SolidPatternState
+  /** Split Body: src/ui/dialogs/splitCalls.ts. */
+  | SplitBodyState
   /** Insert Mesh: the unit, gap and up axis of a picked mesh file, with a preview (src/ui/meshImport.ts). */
   | InsertMeshState
   /** File › Update Links… (step A3a, decision 56): the linked files and which are ticked (src/ui/links.ts). */

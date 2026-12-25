@@ -31,6 +31,7 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   fillet: "solid.fillet",
   chamfer: "solid.chamfer",
   shell: "solid.shell",
+  splitBody: "solid.split_body",
   combine: "solid.combine",
   emboss: "solid.emboss",
   engrave: "solid.engrave",
