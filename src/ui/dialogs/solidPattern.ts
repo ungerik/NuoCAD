@@ -6,7 +6,7 @@ import type { Vec3 } from "../../kernel/types";
 import { parseRevolveAxis } from "../../ops/revolve";
 import type { PatternDistance, SolidPatternCommand } from "../../ops/bodyPattern";
 import type { OpCall, Snapshot, StepParams } from "../../runtime/protocol";
-import { modelRef } from "../sketch/reference";
+import { modelRefIn } from "../sketch/modelRef";
 import { parseAngle, parseLength, valueOrExpr } from "../sketch/snap";
 import type { Dialog, EdgePick, Sel } from "../store";
 import type { DisplayTessellation } from "../../kernel/types";
@@ -158,7 +158,7 @@ export function linePick(d: SolidPatternState, sel: Sel, snap: Snapshot, meshes:
   if (sel.kind === "axis") return originAxisPick(d, sel.name);
   if (d.active === "axis") {
     if (sel.kind !== "edge" && sel.kind !== "face") return null;
-    const found = modelRef(sel);
+    const found = modelRefIn(sel, snap);
     return found && !("refused" in found) ? put(d, { value: found.ref, label: found.label }) : found;
   }
   if (sel.kind !== "edge") return null;

@@ -24,6 +24,7 @@ import { toWorld } from "../viewport/scene";
 import { project } from "../viewport/view";
 import { curvePolyline } from "../../sketch/geom";
 import { drawingLineType } from "./lineType";
+import { modelRefIn } from "./modelRef";
 import { sketchName as sketchNameOf } from "../shell/features";
 
 /** The click tools that take model references (Intersect is a dialog: actions.ts DIALOG_COMMANDS). */
@@ -147,34 +148,12 @@ export function referenceAt(x: number, y: number, cmd: string): Found | { readon
   return modelRef(p.sel, p.point.toArray() as [number, number, number]);
 }
 
-/** A model selection as a reference: an edge, face or corner by its step and role, an origin plane, axis or the origin,
- *  a body by the step that built it. */
+/** modelRef (modelRef.ts) in the design shown, with a corner's place on the screen where `at` gives its position. */
 export function modelRef(sel: Sel, at?: readonly [number, number, number]): Found | { readonly refused: string } | null {
-  const snap = useStore.getState().snapshot;
-  const body = (name: string) => snap?.bodies.find((b) => b.name === name);
-  switch (sel.kind) {
-    case "plane": return { ref: { plane: sel.name }, label: `${sel.name} plane`, sel };
-    case "axis": return { ref: { axis: sel.name }, label: `${sel.name} axis`, sel };
-    case "origin": return { ref: "origin", label: "origin", sel };
-    case "body": {
-      const b = body(sel.body);
-      return b ? { ref: { body: { step: b.step } }, label: b.name, sel } : null;
-    }
-    case "edge":
-    case "face":
-    case "vertex": {
-      const b = body(sel.body);
-      const item = sel.kind === "edge" ? b?.edges[sel.index] : sel.kind === "face" ? b?.faces[sel.index] : b?.vertices?.[sel.index];
-      if (!b || !item) return null;
-      if (!item.ref) return { refused: b.mesh ? `\`${item.label}\` is a ${sel.kind} of mesh body \`${b.name}\` (a mesh, not a solid): use Convert Mesh to make it a solid first` : `${item.label}: this ${sel.kind} has no stable reference yet (it was not made by an extrude)` };
-      const hover = sel.kind === "vertex" && at ? (() => { const q = project(at); return { x: q.x, y: q.y, label: item.label }; })() : undefined;
-      // A face's pick carries its index beside its role: the role is what the core keeps (guide §6).
-      const named = item.ref.role !== undefined ? { step: item.ref.step, role: item.ref.role } : { step: item.ref.step, index: item.ref.index };
-      return { ref: { [sel.kind]: named }, label: item.label, sel, ...(hover ? { hover } : {}) };
-    }
-    default:
-      return null;
-  }
+  const found = modelRefIn(sel, useStore.getState().snapshot);
+  if (!found || "refused" in found || sel.kind !== "vertex" || !at) return found;
+  const q = project(at);
+  return { ...found, hover: { x: q.x, y: q.y, label: found.label } };
 }
 
 /** Whether a constraint tool takes a body's edge or corner as a pick (links.ts OPERAND_KEYS). The Dimension tool's command
