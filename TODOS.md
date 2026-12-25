@@ -1771,8 +1771,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     `src/ops/ribWalls.ts`, `loftProfiles`). Lofting the two rings as one hollow solid would avoid that boolean.
   - A drafted wall along the normal whose chain joins a line and a spline has a narrow face of its own at the corner (14
     faces where upstream has 13). The shape is the same.
-  - `touching` (upstream makes each piece of a join a body of its own) and `copies_keep_side` (for copies of a rib's
-    step, which NuoCAD has none of: its mirror and pattern copy bodies) are refused by name.
+  - `touching` (upstream makes each piece of a join a body of its own) and `copies_keep_side` (a pattern of
+    features repeats the wall as it was built, so a copy always keeps its side) are refused by name.
   - A wall along the normal whose spline bends tighter than the wall is thick is built upright, but refused with a draft.
   - A rib in the sketch's plane whose outline would cross itself is refused with the reason (5 of 220 random ones; three
     of the five were nearly right without the check).

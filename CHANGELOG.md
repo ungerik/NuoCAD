@@ -21,8 +21,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   round or a sketch on one keeps its place when a curve is added, or is reported lost.
 - **Closer than upstream in one place:** a rib whose ends run on to a wall ends in that wall; upstream leaves a gap of
   about 0.00003 mm there, which shows as three extra faces.
-- **Not brought:** `touching`, `copies_keep_side` (NuoCAD copies bodies, not steps) and `body_name` (the new body's name
-  is `name`) are refused by name.
+- **Not brought:** `touching`, `copies_keep_side` (a pattern of features repeats the wall as it was built, so a copy always
+  keeps its side) and `body_name` (the new body's name is `name`) are refused by name.
 
 ## Unreleased: solid patterns (2026-12-25)
 

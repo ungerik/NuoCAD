@@ -43,7 +43,7 @@ export const RIB_KEYS = ["sketch", "curves", "thickness", "depth", "direction", 
 export const RIB_REFUSED_KEYS: Readonly<Record<string, string>> = {
   body_name: "absent: give the new body's name as name",
   touching: "absent: NuoCAD keeps a join's pieces in one body (upstream's touching separate, which makes each a body of its own, is not ported)",
-  copies_keep_side: "absent: a mirror or a pattern of NuoCAD copies bodies, not a rib's step, so there is no copy to keep the rib's side",
+  copies_keep_side: "absent: a pattern of features repeats the wall as it was built, so a copy always keeps the rib's side",
 };
 
 const AXES: Readonly<Record<string, Vec3>> = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };

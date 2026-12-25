@@ -4955,7 +4955,7 @@
       "status": "ported",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "0b976da3bc24: one wall along an open chain of sketch curves, in the sketch's plane or along its normal, fitted to the part and joined to it or kept as a new body; thickness, depth, flip, symmetric, extend, draft and pull, whole_curves. Refused by name: body_name (name is the body's), touching, copies_keep_side (no copy of a rib's step yet)."
+      "notes": "0b976da3bc24: one wall along an open chain of sketch curves, in the sketch's plane or along its normal, fitted to the part and joined to it or kept as a new body; thickness, depth, flip, symmetric, extend, draft and pull, whole_curves. Refused by name: body_name (name is the body's), touching, copies_keep_side (a pattern of features repeats the wall as built)."
     },
     {
       "id": "solid.scale",
