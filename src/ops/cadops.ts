@@ -46,7 +46,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, meshReadingOf, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, foundApart, onPathOf, parameterValues, parseVec3Param, profileDecision, profileSketches, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, surfaceToolMakers, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, meshReadingOf, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, foundApart, onPathOf, parameterValues, parseVec3Param, profileDecision, profileSketches, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, surfaceToolMakers, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
 import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
 import { MAX_TWIST_DEG } from "../kernel/twist.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, coilSaidTwice, movedCoil, type CoilParams } from "./coil.js";
@@ -2097,6 +2097,8 @@ export class PilotCadOps implements CadOps {
         if (picks) return fail(picks);
         const unknown = this.curvesError(id, sketch, params.curves);
         if (unknown) return fail(unknown);
+        const none = this.sheetProfilesError(id, sketch, params.curves);
+        if (none) return fail(none);
         const name = params.name ?? this.freshBodyName();
         const taken = this.namesHeld();
         if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
@@ -2149,6 +2151,10 @@ export class PilotCadOps implements CadOps {
         if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
         const unusable = this.sketchError(params.sketch, id, this._activeComponent) ?? this.sketchError(params.path_sketch, id, this._activeComponent) ?? this.pathError(id, params.path_sketch, params.path);
         if (unusable) return fail(unusable);
+        // Upstream #35787: a curve of a 3D sketch lies on no plane of its own to be moved from.
+        const model = this.state.sketches.get(params.sketch)?.model;
+        const wire = params.curves?.findIndex((c) => model !== undefined && wireById(model, c) !== undefined) ?? -1;
+        if (wire >= 0) return fail({ code: "BadParams", what: `${id}: the profile curve \`${params.curves![wire]}\` is drawn in a 3D sketch, and a surface sweep takes its profile from a sketch on a plane: draw the profile in a sketch on the plane it lies in, then sweep that`, recovery: "fix the arguments and retry; nothing was changed", sideEffects: "none", context: { id, pointer: `/curves/${wire}` } });
         const picks = this.profilePicksError(id, params.sketch, params.profiles) ?? this.curvesError(id, params.sketch, params.curves);
         if (picks) return fail(picks);
         const name = params.name ?? this.freshBodyName();
@@ -7943,6 +7949,13 @@ export class PilotCadOps implements CadOps {
     return badParams(id, `/curves/${i}`, `a curve of sketch ${sketch} that is not construction geometry (${have.slice(0, 20).join(", ") || "none"}${have.length > 20 ? ", …" : ""})`, curves[i]);
   }
 
+  /** A surface of every profile (no `curves`) of a sketch that has none, refused with what to list instead. */
+  private sheetProfilesError(id: string, sketch: string, curves: unknown): ErrorBase | null {
+    const sk = this.state.sketches.get(sketch);
+    const why = sk && !(Array.isArray(curves) && curves.length) ? noSheetProfile(sk.model, this.replayer.profiles(sk)) : null;
+    return why === null ? null : { code: "BadParams", what: `${id}: ${why}`, recovery: "fix the arguments and retry; nothing was changed", sideEffects: "none", context: { id, pointer: "/curves" } };
+  }
+
   /** One body to stitch on its own: a surface body whose shells close (a stitch's `stays_surface`), which a stitch makes a
    *  solid. Any other has nothing to be sewn to. */
   private stitchAloneError(id: string, names: unknown): ErrorBase | null {
@@ -9190,7 +9203,7 @@ export class PilotCadOps implements CadOps {
         if (unusable) return unusable;
       }
       if ((command === "surface.extrude" || command === "surface.revolve" || command === "surface.sweep") && ("curves" in params || "sketch" in params)) {
-        const unknown = this.curvesError("amend", String(merged["sketch"]), merged["curves"]);
+        const unknown = this.curvesError("amend", String(merged["sketch"]), merged["curves"]) ?? this.sheetProfilesError("amend", String(merged["sketch"]), merged["curves"]);
         if (unknown) return unknown;
       }
       // Picks sent back as they are, or as the regions they recorded (Edit Extrude always sends those), were checked when

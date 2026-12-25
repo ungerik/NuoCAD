@@ -10578,6 +10578,8 @@ function collapseError(shape: Shape3D, thickness: number, symmetric: boolean, ro
         if (type === o.GeomAbs_SurfaceType.GeomAbs_Plane) continue;
         // The radius on each side of the face: `front` toward its normal (where a positive thickness grows), `back`.
         let front: number, back: number, exact: boolean;
+        // Where the face is tightest on a side, for the message: a cylinder is as tight everywhere.
+        let tightest: (side: "front" | "back") => { r: number; p: Vec3 } | null;
         f = cast(face as never) as unknown as ReplicadFace;
         if (type === o.GeomAbs_SurfaceType.GeomAbs_Cylinder) {
           const cyl = adaptor.Cylinder();
@@ -10589,20 +10591,24 @@ function collapseError(shape: Shape3D, thickness: number, symmetric: boolean, ro
           const rel = sub(p, a), radial = unit(add(rel, d, -dot(rel, d)));
           const outward = dot(n, radial) > 0;
           [front, back, exact] = outward ? [Infinity, r, true] : [r, Infinity, true];
+          tightest = () => ({ r, p });
         } else {
           // A sample of the surface beyond the face's trim (a fill's or an imported face's UV box reaches past its
           // boundary) does not count: only the face is offset. A periodic surface's loops cross its seam in UV, so
           // its samples all count, as before.
           const trim = adaptor.IsUPeriodic() || adaptor.IsVPeriodic() ? null : trimLoopsUV(f);
-          ({ front, back } = curvatureRadii(asFace, trim ? (u, v) => insideLoops(trim, u, v) : undefined));
+          ({ front, back, tightest } = curvatureRadii(asFace, trim ? (u, v) => insideLoops(trim, u, v) : undefined));
           exact = false;
         }
         const t = Math.abs(thickness);
         const [reach, r] = symmetric ? [t / 2, Math.min(front, back)] : thickness > 0 ? [t, front] : [t, back];
         if (Number.isFinite(r) && reach >= r - EPS) {
           const role = roleNear(roles.faces, (x) => x.center, tuple(f.center)) ?? "a curved face";
-          const radius = `${exact ? "" : "about "}${+r.toPrecision(exact ? 6 : 3)} mm`;
-          return `${verb} by ${thickness} mm${symmetric ? " (symmetric)" : ""} collapses ${role}: the offset reaches its radius of curvature (${radius}); ${verb === "thickening" ? "thicken" : "offset"} by less than ${radius}${symmetric ? " each way" : ""} toward its centre`;
+          // The point that sets the limit is named, as upstream's refusal names it (#33983).
+          const least = tightest(symmetric ? (front < back ? "front" : "back") : thickness > 0 ? "front" : "back");
+          const radius = `${exact ? "" : "about "}${+Math.min(r, least?.r ?? r).toPrecision(exact ? 6 : 3)} mm`;
+          const where = least ? ` at (${least.p.map((x) => +x.toFixed(4) + 0).join(", ")})` : "";
+          return `${verb} by ${thickness} mm${symmetric ? " (symmetric)" : ""} collapses ${role}: the ${verb === "thickening" ? "wall" : "offset"} reaches the face's radius of curvature (${radius})${where}, so the face's offset would fold there; on that side ${verb === "thickening" ? "the wall must be thinner" : "the distance must be less"} than ${radius}${symmetric ? " each way" : ""}`;
         }
       } finally {
         free(f), adaptor.delete(), asFace.delete();
@@ -10740,8 +10746,9 @@ const CURVATURE_STEP = 1e-3;
  *  centre of curvature lies along the face's normal, `back` where it lies behind. Two points a small step apart, each
  *  moved along its own normal by t, meet at t = the radius (t < 0: behind); normals that do not turn (a plane, a
  *  wall's straight direction) meet nowhere. Infinity where nothing curves that way. A sample whose parameters `onFace`
- *  says are off the face (the surface past the face's trim, which its UV box takes in) does not count. */
-function curvatureRadii(face: Occ, onFace: (u: number, v: number) => boolean = () => true): { front: number; back: number } {
+ *  says are off the face (the surface past the face's trim, which its UV box takes in) does not count. `tightest` looks
+ *  round a side's least sample for the point the face is tightest at: for a message, the radii above decide. */
+function curvatureRadii(face: Occ, onFace: (u: number, v: number) => boolean = () => true): { front: number; back: number; tightest: (side: "front" | "back") => { r: number; p: Vec3 } | null } {
   const o = occ();
   const b = o.BRepTools.UVBounds(face, 0, 0, 0, 0) as unknown as { UMin: number; UMax: number; VMin: number; VMax: number };
   const props = new o.BRepGProp_Face(face, false);
@@ -10777,8 +10784,51 @@ function curvatureRadii(face: Occ, onFace: (u: number, v: number) => boolean = (
   } finally {
     props.delete(), P.delete(), N.delete();
   }
-  const least = (list: readonly { r: number; u: number; v: number }[]) => list.reduce((m, x) => (x.r < m && onFace(x.u, x.v) ? x.r : m), Infinity);
-  return { front: least(fronts), back: least(backs) };
+  const least = (list: readonly { r: number; u: number; v: number }[]) => list.reduce((m, x) => (x.r < m.r && onFace(x.u, x.v) ? x : m), { r: Infinity, u: NaN, v: NaN });
+  const front = least(fronts), back = least(backs);
+  return { front: front.r, back: back.r, tightest: (side) => tightestNear(face, side === "front" ? front : back, side, onFace) };
+}
+
+/** The point of `face` near `start` (a sample of curvatureRadii) where it is tightest on `side`, and its radius there: a
+ *  walk to the tighter of the neighbours a step away in either parameter, the step halved where none is. */
+function tightestNear(face: Occ, start: { r: number; u: number; v: number }, side: "front" | "back", onFace: (u: number, v: number) => boolean): { r: number; p: Vec3 } | null {
+  if (!Number.isFinite(start.r)) return null;
+  const o = occ();
+  const b = o.BRepTools.UVBounds(face, 0, 0, 0, 0) as unknown as { UMin: number; UMax: number; VMin: number; VMax: number };
+  const props = new o.BRepGProp_Face(face, false);
+  const P = new o.gp_Pnt(), N = new o.gp_Vec();
+  const at = (u: number, v: number): { p: Vec3; n: Vec3 } => {
+    props.Normal(u, v, P, N);
+    const n: Vec3 = [Number(N.X()), Number(N.Y()), Number(N.Z())], l = Math.hypot(...n);
+    return { p: [Number(P.X()), Number(P.Y()), Number(P.Z())], n: [n[0] / l, n[1] / l, n[2] / l] };
+  };
+  const du = b.UMax - b.UMin, dv = b.VMax - b.VMin;
+  // Read across the point, so the radius is the point's own; at the face's edge from the edge inward.
+  const radius = (u: number, v: number): number => {
+    let r = Infinity;
+    for (const [su, sv] of [[(du * CURVATURE_STEP) / 2, 0], [0, (dv * CURVATURE_STEP) / 2]] as const) {
+      const a = at(Math.max(b.UMin, u - su), Math.max(b.VMin, v - sv)), c = at(Math.min(b.UMax, u + su), Math.min(b.VMax, v + sv));
+      const dn = sub(c.n, a.n), turn = dot(dn, dn), t = turn < 1e-18 ? NaN : -dot(sub(c.p, a.p), dn) / turn;
+      if (side === "front" ? t > 0 : t < 0) r = Math.min(r, Math.abs(t));
+    }
+    return r;
+  };
+  try {
+    let here = { u: start.u, v: start.v, r: radius(start.u, start.v) };
+    for (let step = 1 / CURVATURE_SAMPLES, k = 0; step > 1e-5 && k < 200; k++) {
+      let next = here;
+      for (const [a, c] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const u = Math.min(b.UMax, Math.max(b.UMin, here.u + a * step * du)), v = Math.min(b.VMax, Math.max(b.VMin, here.v + c * step * dv));
+        const r = onFace(u, v) ? radius(u, v) : Infinity;
+        if (r < next.r * (1 - 1e-9)) next = { u, v, r };
+      }
+      if (next === here) step /= 2;
+      here = next;
+    }
+    return Number.isFinite(here.r) ? { r: here.r, p: at(here.u, here.v).p } : null;
+  } finally {
+    props.delete(), P.delete(), N.delete();
+  }
 }
 
 /** The offset of `shell` by `distance` along its faces' normals (OCCT's offset by join: neighbours stay joined, gaps

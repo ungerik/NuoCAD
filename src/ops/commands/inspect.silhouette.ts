@@ -92,7 +92,9 @@ export function outlineOf(id: string, p: OutlineParams, doc: ReadContext): Resul
   if (p.camera) {
     const c = p.camera;
     const fov = (c.fov ?? 0) * DEG;
-    if (!(c.distance > 0) || !(fov >= 0)) return fail(refused(id, "/camera", "the camera must be finite with a positive distance", "a finite camera with distance > 0 and fov >= 0", c));
+    // Upstream #34653: the angle is what to change, not the distance.
+    if (c.distance > 0 && !(fov >= 0 && fov < Math.PI)) return fail(refused(id, "/camera/fov", "camera `fov` must be a number from 0 up to, but not including, 180 degrees (0 is orthographic)", "a number from 0 up to, but not including, 180", c.fov));
+    if (!(c.distance > 0)) return fail(refused(id, "/camera", "the camera must be finite with a positive distance", "a finite camera with distance > 0", c));
     camera = { target: c.target, yaw: c.yaw * DEG, pitch: c.pitch * DEG, ...(c.roll ? { roll: c.roll * DEG } : {}), distance: c.distance, fov, perspective: fov > 0 };
   } else {
     const [yaw, pitch] = OUTLINE_VIEWS[(p.view ?? "front").toLowerCase()]!;

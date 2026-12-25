@@ -201,6 +201,30 @@ describe("surface.sweep", () => {
     const tight = sketch(ops, "Tight", "XY", (o) => must(o.sketch.arcCenterPoint({ center: [0, 0.5], start: [0, 0], sweep: 90 }, meta(o, "a tight bend"))));
     expect(refusal(ops.surface.sweep({ sketch: d.id, path_sketch: tight.id, path: tight.curves }, meta(ops, "too tight")))).toMatch(/bends tighter/);
   });
+
+  // An L whose second leg runs along the path (upstream a_sheet_sweep_with_a_leg_along_its_path_is_refused, #34115): the
+  // first leg alone is a band of area 10.
+  it("refuses a profile curve that runs along the path", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const ell = sketch(ops, "Ell", "XZ", (o) => must(o.sketch.line({ points: [[-1, 0], [0, 0], [0, -1]] }, meta(o, "an L"))));
+    const up = sketch(ops, "Up", "YZ", (o) => must(o.sketch.line({ points: [[0, 0], [0, 10]] }, meta(o, "the path"))));
+    const along = (curves: string[], name: string) => ops.surface.sweep({ sketch: ell.id, curves, path_sketch: up.id, path: up.curves, name }, meta(ops, name));
+    for (const curves of [ell.curves, ell.curves.slice(1)]) expect(refusal(along(curves, "Lost leg"))).toMatch(/a profile curve runs along the path: the wall it sweeps has no width/);
+    must(along(ell.curves.slice(0, 1), "Band"));
+    expectClose(area(ops, "Band"), 10, 1e-9);
+  });
+
+  // Upstream surface_sweep_refuses_a_3d_sketch_profile_with_what_to_do (#35787).
+  it("refuses a profile curve of a 3D sketch, saying what to draw", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const prof = must(ops.sketch.create3d({ name: "Prof" }, meta(ops, "a 3D sketch"))).feature;
+    const wire = must(ops.sketch.spline3d({ points: [[0, 0, 0], [0, 4, 3], [0, -2, 8], [0, 1, 12]] }, meta(ops, "a wire"))).created!.wires![0]!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const along = sketch(ops, "Along", "XY", (o) => must(o.sketch.splineFitPoint({ points: [[0, 0], [15, 5], [30, 0], [45, -5]] }, meta(o, "the path"))));
+    const what = refusal(ops.surface.sweep({ sketch: prof, curves: [wire], path_sketch: along.id, path: along.curves }, meta(ops, "a wire swept")));
+    expect(what).toContain(`the profile curve \`${wire}\` is drawn in a 3D sketch`);
+    expect(what).toContain("draw the profile in a sketch on the plane it lies in");
+  });
 });
 
 describe("solid.sweep refuses what crosses itself", () => {
@@ -514,5 +538,40 @@ describe("surface.loft", () => {
     expect(refusal(ops.surface.loft({ sections: [{ sketch: a.id, curves: a.curves }, { sketch: r1.id }] }, meta(ops, "open and closed")))).toMatch(/all open or all closed/);
     expect(refusal(ops.surface.loft({ sections: [{ sketch: a.id }, { sketch: b.id }], crown: [0, 0] } as never, meta(ops, "crown")))).toMatch(/crown/);
     expect(refusal(ops.surface.loft({ sections: [{ sketch: a.id }, { body: "Sheet", edges: [] }] } as never, meta(ops, "edges")))).toMatch(/not ported/);
+  });
+
+  // Upstream a_refused_surface_loft_section_is_named_with_its_reason (#36306).
+  it("names a refused section and says why", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const circles = (z: number, name: string, radii: number[]) => sketch(ops, name, at(z), (o) => radii.forEach((radius) => must(o.sketch.circleCenter({ center: [0, 0], radius }, meta(o, name)))));
+    const nameOf = (id: string) => String((ops.entries().find((e) => (e.entry as { stepId?: string }).stepId === id)!.entry as { params: Record<string, unknown> }).params["name"]);
+    const ring = circles(0, "Ring", [10, 5]), plain = circles(8, "Plain", [6]);
+    const apart = sketch(ops, "Lines", at(16), (o) => { must(o.sketch.line({ points: [[0, 0], [5, 0]] }, meta(o, "one"))); must(o.sketch.line({ points: [[0, 9], [5, 9]] }, meta(o, "two"))); });
+    const loft = (sections: unknown[]) => refusal(ops.surface.loft({ sections } as never, meta(ops, "a loft")));
+    expect(loft([{ sketch: ring.id }, { sketch: plain.id }])).toContain(`loft section 1 (sketch \`${nameOf(ring.id)}\`): its profile has a hole: pick a profile without a hole, or use Loft, which makes a solid and takes profiles with holes`);
+    expect(loft([{ sketch: plain.id }, { sketch: apart.id, curves: apart.curves }])).toContain(`loft section 2 (sketch \`${nameOf(apart.id)}\`): its curves do not form one chain: pick one profile, or curves that meet end to end`);
+  });
+
+  // Upstream a_surface_refused_for_having_no_profile_says_its_open_curves_can_be_listed (#36838).
+  it("says that a sketch's open curves can be listed where it has no profile", () => {
+    const hint = "; to build the surface from the sketch's open curves, list their ids in `curves`";
+    const ops = new PilotCadOps(kernel, solver);
+    const line = (z: number, name: string) => sketch(ops, name, at(z), (o) => must(o.sketch.line({ points: [[0, 0], [20, 0]] }, meta(o, name))));
+    const a = line(0, "A"), b = line(30, "B");
+    expect(refusal(ops.surface.loft({ sections: [{ sketch: a.id }, { sketch: b.id }] }, meta(ops, "a loft")))).toContain(hint);
+    expect(refusal(ops.surface.extrude({ sketch: a.id, distance: 5 }, meta(ops, "an extrude")))).toContain(hint);
+    expect(refusal(ops.surface.revolve({ sketch: a.id, axis: "y" }, meta(ops, "a revolve")))).toContain(hint);
+    expect(refusal(ops.surface.sweep({ sketch: a.id, path_sketch: b.id, path: b.curves }, meta(ops, "a sweep")))).toContain(hint);
+    // A solid cannot use open curves, so it does not offer them.
+    const solid = ops.solid.extrude({ sketch: a.id, distance: 5 }, meta(ops, "a solid"));
+    const why = solid.ok ? solid.value.evaluation.error!.what : solid.error.what;
+    expect(why).toContain("the sketch has no closed profile");
+    expect(why).not.toContain(hint);
+    if (solid.ok) must(ops.undo(meta(ops, "without it")));
+    must(ops.surface.loft({ sections: [{ sketch: a.id, curves: a.curves }, { sketch: b.id, curves: b.curves }], name: "Loft" }, meta(ops, "the curves listed")));
+    const wall = must(ops.surface.extrude({ sketch: a.id, curves: a.curves, distance: 5, name: "Wall" }, meta(ops, "the curve listed")));
+    // An edit that takes the list away is refused as the call is.
+    expect(refusal(ops.amend(wall.feature, { curves: null }, meta(ops, "no list")))).toContain(hint);
+    expectClose(area(ops, "Wall"), 100, 1e-9);
   });
 });

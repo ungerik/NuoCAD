@@ -40714,7 +40714,7 @@
                     "minLength": 1,
                     "maxLength": 200
                   },
-                  "description": "curve ids of the section's sketch, chained end to end into one chain"
+                  "description": "curve ids of the section's sketch, chained end to end into one chain (a sketch's open curves are taken only where they are listed here)"
                 },
                 "profiles": {
                   "description": "one pick of the sketch's profiles (a profile without holes)",

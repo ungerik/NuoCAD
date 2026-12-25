@@ -2305,7 +2305,7 @@ export class Replayer {
         const frame = profileRel ? placeFrame(profileRel, target.frame) : target.frame;
         const key = hash([step.stepId, extent, recorded ?? null, curves, ctx.stepHash.get(target.stepId) ?? "", ...(profileRel ? [["profile frame", placementKey(profileRel)]] : [])]);
         return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
-          const loops = recorded === undefined ? [] : profileChains(selectProfiles(target.model, recorded, foundApart(step)));
+          const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, recorded, foundApart(step), curves.length > 0));
           return this.kernel.extrudeSheet(sheetChains(loops, curveChains(target.model, curves)), frame, extent);
         }));
       }
@@ -3087,7 +3087,7 @@ export class Replayer {
       const options = { faced: p["faced"] !== false, solid: p["stays_surface"] === false };
       const key = hash([step.stepId, axis.axis, span.span, options, recorded ?? null, curves, ctx.stepHash.get(target.stepId) ?? ""]);
       return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
-        const loops = recorded === undefined ? [] : profileChains(selectProfiles(target.model, recorded, foundApart(step)));
+        const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, recorded, foundApart(step), curves.length > 0));
         return this.kernel.revolveSheet(sheetChains(loops, curveChains(target.model, curves)), target.frame, axis.axis, span.span, options);
       }));
     }
@@ -3155,11 +3155,11 @@ export class Replayer {
     const sheet = { faced: true, solid: p["stays_surface"] === false };
     const key = hash([step.stepId, ...reads, sheet, recorded ?? null, curves]);
     return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
-      const loops = recorded === undefined ? [] : profileChains(selectProfiles(target.model, recorded, foundApart(step)));
+      const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, recorded, foundApart(step), curves.length > 0));
       const chains = sheetChains(loops, curveChains(target.model, curves).map(counterClockwise));
       const along = pathFrom(toWorld(target.frame, chainCentre(chains[0]!)));
       tooTight(along, chains, target.frame, options.orientation);
-      return this.kernel.sweepSheet(chains, target.frame, along, { ...options, ...sheet });
+      return saying(wallWithoutWidth(along, chains, target.frame), () => this.kernel.sweepSheet(chains, target.frame, along, { ...options, ...sheet }));
     }));
   }
 
@@ -3192,7 +3192,7 @@ export class Replayer {
       if (holder) return fail(`body name ${name} is already used by step ${holder.step}`);
       const sheet = { faced: p["faced"] !== false, solid: p["stays_surface"] === false };
       return this.buildBody(step, ctx, hash([step.stepId, ...reads, sheet]), name, step.stepId, () =>
-        this.kernel.loftSheet(sections.map((s, i) => ({ frame: s.sketch.frame, chain: loftChain(s.sketch.model, s.param, i, foundApart(step)) })), sheet),
+        this.kernel.loftSheet(sections.map((s, i) => ({ frame: s.sketch.frame, chain: loftChain(s.sketch.model, s.param, i, sketchNameOf(ctx, folded, s.sketch.stepId), foundApart(step)) })), sheet),
       );
     }
     const operation = p["operation"] ?? "new";
@@ -7675,6 +7675,21 @@ export function onPathOf(folded: Folded): Set<string> {
   return new Set(folded.steps.filter((s) => !folded.retracted.has(s.stepId)).map((s) => s.stepId));
 }
 
+/** Why a surface cannot be built from every profile of a sketch that has none, or null where it has one: the open curves
+ *  it does have can be listed instead (upstream or_open_curves, #36838; a solid cannot use them). */
+export function noSheetProfile(model: SketchModel, found: ProfileResult = findProfiles(model)): string | null {
+  if (found.profiles.length) return null;
+  const why = found.error ?? "the sketch has no closed profile";
+  return model.curves.some((c) => !c.construction) ? `${why}; to build the surface from the sketch's open curves, list their ids in \`curves\`` : why;
+}
+
+/** The profiles a surface is built from: selectProfiles, saying what noSheetProfile says where the step lists no curves. */
+function sheetProfiles(model: SketchModel, sel: unknown, apart: boolean, listsCurves: boolean): Profile[] {
+  const none = listsCurves ? null : noSheetProfile(model, findProfiles(model, { apart }));
+  if (none) throw new RangeError(none);
+  return selectProfiles(model, sel, apart);
+}
+
 /**
  * The profiles an extrude builds from (upstream ProfileSel): all of them by default, NESTED (upstream
  * default_extrude_profiles, #5172: every profile, except that a loop inside another is its hole and a loop inside that
@@ -8124,6 +8139,18 @@ function tooTight(path: PlanarPath, loops: readonly SegmentChain[], frame: Frame
   if (bend) throw new RangeError(`path curve ${bend.curveId} bends tighter (radius ${bend.radius.toFixed(3)} mm) than the profile reaches from the path (${reach.toFixed(3)} mm): the sweep would cross itself`);
 }
 
+/** What a surface sweep that failed says when a line of its profile runs along a path of straight pieces, or null
+ *  (upstream's refusal of a wall with no width, #34115: there the kernel dropped such a wall without a word). */
+function wallWithoutWidth(path: PlanarPath, chains: readonly SegmentChain[], frame: Frame): string | null {
+  const direction = (f: Frame, s: ProfileSegment): Vec3 => {
+    const [a, b] = segmentEnds(s).map((q) => toWorld(f, q)) as [Vec3, Vec3], length = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    return [(b[0] - a[0]) / length, (b[1] - a[1]) / length, (b[2] - a[2]) / length];
+  };
+  const straight = path.segments.filter((s) => s.kind === "line").map((s) => direction(path.frame, s));
+  const along = chains.flat().some((s) => s.kind === "line" && straight.some((d) => 1 - Math.abs(dot(d, direction(frame, s))) < 1e-12));
+  return along ? "a profile curve runs along the path: the wall it sweeps has no width" : null;
+}
+
 /** Why a sweep of `profiles` on `frame` along `pieces` is no solid, or null: a bend of the path tighter than a profile
  *  reaches towards its inside, or a path that comes back into the sweep (upstream folding_refusal, #39597, and
  *  RUNS_INTO_ITSELF, #34650). OCCT builds either as a body it calls valid, or fails a boolean with it. */
@@ -8152,12 +8179,21 @@ function saying<T>(why: string | null | undefined, make: () => T): T {
 
 /** A surface loft's section as one chain (upstream surface_loft sections): its curves chained, its picked profile's
  *  outline, or by default its one profile's; a profile with holes, or curves that make several chains, are refused. */
-function loftChain(model: SketchModel, param: LoftSectionParam, i: number, apart: boolean): SegmentChain {
+function loftChain(model: SketchModel, param: LoftSectionParam, i: number, sketch: string, apart: boolean): SegmentChain {
   const curves = "curves" in param ? param.curves : undefined;
   const profiles = "profiles" in param ? param.profiles : undefined;
-  const chains = curves ? curveChains(model, curves).map(counterClockwise) : profileChains(selectProfiles(model, profiles ?? NESTED, apart));
-  if (chains.length !== 1) throw new RangeError(`section ${i}: ${curves ? "the curves make" : "the profile has"} ${chains.length} ${curves ? "chains" : "loops"}: a surface loft's section is one chain (a profile without holes)`);
-  return chains[0]!;
+  // Upstream in_loft_section (#36306): the section by its place in the list, from 1, and its sketch.
+  const refused = (why: string) => new RangeError(`loft section ${i + 1} (sketch \`${sketch}\`): ${why}`);
+  let picked: readonly Profile[] = [], chains: SegmentChain[];
+  try {
+    picked = curves ? [] : sheetProfiles(model, profiles ?? NESTED, apart, false);
+    chains = curves ? curveChains(model, curves).map(counterClockwise) : profileChains(picked);
+  } catch (e) {
+    throw e instanceof RangeError ? refused(e.message) : e;
+  }
+  if (chains.length === 1) return chains[0]!;
+  if (picked.length === 1) throw refused("its profile has a hole: pick a profile without a hole, or use Loft, which makes a solid and takes profiles with holes");
+  throw refused("its curves do not form one chain: pick one profile, or curves that meet end to end");
 }
 
 function followedIn(listed: readonly unknown[] | null, followed: StepResult["followed"] | null, r: { result: StepResult }): { result: StepResult } {

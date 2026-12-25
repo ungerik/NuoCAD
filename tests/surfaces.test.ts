@@ -471,6 +471,20 @@ describe("surface.thicken", () => {
       expect(r.evaluation.status).toBe(ok ? "ok" : "failed");
       if (!ok) expect(r.evaluation.error!.what).toMatch(/collapses side:e1(#\d)?: .*radius of curvature \(about 1\.6 mm\)/);
     }
+    // Upstream a_fold_refusal_names_the_point_that_sets_the_wall (#33983): two control-point splines turning left, the
+    // tightest bend, radius 0.44796 mm, near the second's end at (5.1227, 11.9838).
+    const bends = sketched("XY", (o) => {
+      must(o.sketch.splineControlPoint({ points: [[0, 0], [4, 0], [6, 1], [6, 6]] }, meta(o, "the first bend")));
+      must(o.sketch.splineControlPoint({ points: [[6, 6], [6, 9], [6, 12], [5, 12]] }, meta(o, "the second bend")));
+    });
+    must(bends.surface.extrude({ curves: ["s1", "s2"], distance: 10, name: "Sheet" }, meta(bends, "the sheet")));
+    const fold = must(bends.surface.thicken({ bodies: ["Sheet"], thickness: -2, name: "Wall" }, meta(bends, "too thick"))).evaluation.error!.what;
+    const said = /at \(([^)]*)\), so the face's offset would fold there; on that side the wall must be thinner than about ([\d.]+) mm/.exec(fold);
+    expect(said, fold).not.toBeNull();
+    const [x, y, z] = said![1]!.split(", ").map(Number) as [number, number, number];
+    expect(Math.abs(Number(said![2]) - 0.44796)).toBeLessThan(0.01);
+    expect(Math.max(Math.abs(x - 5.1227), Math.abs(y - 11.9838))).toBeLessThan(0.05);
+    expect(Math.abs(z - 5)).toBeLessThanOrEqual(5);
     const ring = (t: number) => {
       const ops = sketched("XY", (o) => {
         must(o.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(o, "a square")));

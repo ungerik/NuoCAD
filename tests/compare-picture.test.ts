@@ -84,6 +84,8 @@ describe("inspect.silhouette", () => {
     expect(refused(ops.read("inspect.silhouette", { view: "front", camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 5 } }), "BadParams").what).toContain("not both");
     expect(refused(ops.read("inspect.silhouette", { view: "sideways" }), "BadParams").context["pointer"]).toBe("/view");
     expect(refused(ops.read("inspect.silhouette", { camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 0 } }), "BadParams").what).toContain("positive distance");
+    // Upstream #34653: an angle out of range is named, not the distance.
+    for (const fov of [-1, 180, 400]) expect(refused(ops.read("inspect.silhouette", { camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 200, fov } }), "BadParams").what).toContain("camera `fov` must be a number from 0 up to, but not including, 180 degrees");
     expect(refused(ops.read("inspect.silhouette", { bodies: "Nope" }), "UnresolvedReference")).toMatchObject({
       what: expect.stringContaining('"Nope" names no body'),
       context: { ref: "Nope", candidates: ["Plate"] },
