@@ -233,6 +233,12 @@ describe("solid.emboss", () => {
     close(volumeOf(saved, "A"), 8100);
     close(volumeOf(saved, "B"), 8000);
     landed(must(saved.amend(good.feature, { depth: 2 }, meta(saved, "higher"))));
+    // Refused again after its body was renamed, in the name it has now (renamedOutcome).
+    const b = two.getState().steps.find((x) => x.bodyName === "B")!.stepId;
+    const beside = label(two, 20, [70, 5], [80, 15], "Beside").feature;
+    expect(refused(two.amend(good.feature, { sketch: beside }, meta(two, "beside B")), "BadParams").what).toContain("doesn't touch `B`");
+    must(two.amend(b, { name: "Plate" }, meta(two, "rename B")));
+    expect(refused(two.amend(good.feature, { sketch: beside }, meta(two, "beside it still")), "BadParams").what).toContain("doesn't touch `Plate`");
     close(volumeOf(saved, "A"), 8200);
     must(two.edit.undo(meta(two, "undo")));
     const sunk = must(emboss(two, { sketch: logo, depth: 1, mode: "deboss", targets: ["A"] }));

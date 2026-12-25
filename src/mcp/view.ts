@@ -272,7 +272,8 @@ function cameraRequest(c: unknown): ViewCamera | ToolResult {
     return Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x)) ? (v as [number, number, number]) : null;
   };
   const target = vec("target"), roll = num("roll"), fov = num("fov");
-  if (fov !== undefined && !(fov >= 0 && fov < 170)) return bad("camera.fov is the perspective's vertical angle in degrees, 0 (parallel) to 170", "/camera/fov", fov);
+  if (c["fov"] !== undefined && !(fov !== undefined && fov >= 0 && fov < 170)) return bad("camera.fov is the perspective's vertical angle in degrees, 0 (parallel) to 170", "/camera/fov", c["fov"]);
+  if (c["roll"] !== undefined && roll === undefined) return bad("camera.roll is a number of degrees", "/camera/roll", c["roll"]);
   const lens = fov !== undefined ? { fov } : {};
   const byAngles = ["target", "yaw", "pitch", "distance"].every((k) => c[k] !== undefined);
   if (byAngles || c["eye"] === undefined) {
@@ -284,7 +285,6 @@ function cameraRequest(c: unknown): ViewCamera | ToolResult {
   }
   for (const k of ["yaw", "pitch", "distance"]) if (c[k] !== undefined) return bad(`camera.${k} is not read with eye: the eye and the target give the direction and the distance`, `/camera/${k}`, c[k]);
   if (c["up"] !== undefined && c["roll"] !== undefined) return bad("give camera.up or camera.roll, not both", "/camera/roll", c["roll"]);
-  if (c["roll"] !== undefined && roll === undefined) return bad("camera.roll is a number of degrees", "/camera/roll", c["roll"]);
   const from = vec("eye"), up = c["up"] === undefined ? null : vec("up");
   if (!from) return bad("camera.eye is the point the camera looks from, [x, y, z] in mm", "/camera/eye", c["eye"]);
   if (!target) return bad("camera.target is the point looked at, [x, y, z] in mm, and goes with eye", "/camera/target", c["target"]);

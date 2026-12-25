@@ -129,6 +129,9 @@ describe("screenshot's arguments", () => {
       [{ ...eyed, eye: [0, -1] }, "camera.eye is the point"],
       [{ eye: [0, -1, 0] }, "camera.target is the point"],
       [{ ...eyed, fov: -1 }, "camera.fov"],
+      [{ ...angles, fov: "40" }, "camera.fov"],
+      [{ ...angles, roll: "30" }, "camera.roll is a number"],
+      [{ ...eyed, roll: "30" }, "camera.roll is a number"],
       [{ position: [0, -1, 0], target: [0, 0, 0] }, "as eye"],
       [{ ...angles, up: [0, 0, 1] }, "camera.up goes with eye"],
     ] as const) {

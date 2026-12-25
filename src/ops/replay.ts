@@ -4417,9 +4417,9 @@ export class Replayer {
   }
 
   /** Upstream mesh_left_alone (#36141): what a cut that names no body and removes nothing says of the first mesh body it
-   *  left alone whose box one of `tools` comes into. */
-  private meshNear(scope: BoolScope, tools: readonly Body[]): string | null {
-    const mesh = scope.left?.find((b) => tools.some((t) => this.toolMeets(b.body, t)));
+   *  left alone whose box one of the tools comes into: `toolsIn` gives them in that body's own coordinates. */
+  private meshNear(scope: BoolScope, toolsIn: (mesh: ResolvedBody) => readonly Body[]): string | null {
+    const mesh = scope.left?.find((b) => toolsIn(b).some((t) => this.toolMeets(b.body, t)));
     return mesh ? `it comes near a mesh, which it leaves alone: \`${mesh.name}\` is a mesh body, and a cut needs a solid: use Convert Mesh to make it a solid first` : null;
   }
 
@@ -4696,7 +4696,7 @@ export class Replayer {
     // upstream's warn_empty_cut says for it (fa54c63e77, #30117).
     if (operation === "cut" && changes.every(kept)) {
       warnings.push(emboss === "engrave" ? "the engrave removes no material; check where its curves lie, which side of the face the sketch is on, and the targets" : emboss ? embossChangedNothing(emboss) : thicken ? "the cut removes no material; check that the thickened surface overlaps a body" : "the cut removes no material; check where its profile lies, the direction and the distance");
-      const mesh = this.meshNear(scope, [toolIn(targets[0]!)]);
+      const mesh = this.meshNear(scope, (b) => [toolIn(b)]);
       if (mesh) warnings.push(mesh);
     }
     // Upstream note_cut_removed: a cut that covers a whole body takes it out of the design, almost never what a cut means.
@@ -5827,7 +5827,10 @@ export class Replayer {
       const kept = (c: Outcome["changes"][number]) => c.body !== null && this.sameVolume(scope.targets.find((t) => t.maker === c.maker)!.body, c.body);
       if (changes.every(kept)) {
         warnings.push("the hole removes no material; check where its position lies, the direction and the depth");
-        const mesh = this.meshNear(scope, spotData.map((sd) => sd.body));
+        const mesh = this.meshNear(scope, (b) => {
+          const into = relativeFrame(ctx, b.component, toolComp);
+          return spotData.map((sd) => (into ? this.placedBody(sd.body, into) : sd.body));
+        });
         if (mesh) warnings.push(mesh);
       }
       // Upstream #10702: a hole wider than the part takes all of it away, almost never what a hole means.
@@ -7201,12 +7204,13 @@ function renamedOutcome(o: Outcome, from: readonly string[], to: readonly string
   });
   if (!map.size) return o;
   const r = (n: string) => map.get(n) ?? n;
+  // Every warning and refusal names its bodies in backticks.
+  const text = (s: string) => s.replace(/`([^`]*)`/g, (_m, n: string) => `\`${r(n)}\``);
   return {
     changes: o.changes.map((c) => ({ ...c, name: r(c.name) })),
     ...(o.primary !== undefined ? { primary: r(o.primary) } : {}),
-    // Every warning names its bodies in backticks.
-    ...(o.warning !== undefined ? { warning: o.warning.replace(/`([^`]*)`/g, (_m, n: string) => `\`${r(n)}\``) } : {}),
-    ...(o.landRefusal !== undefined ? { landRefusal: o.landRefusal } : {}),
+    ...(o.warning !== undefined ? { warning: text(o.warning) } : {}),
+    ...(o.landRefusal !== undefined ? { landRefusal: text(o.landRefusal) } : {}),
     ...(o.threads ? { threads: o.threads.map((t) => ({ ...t, body: r(t.body) })) } : {}),
     ...(o.paint ? { paint: o.paint } : {}),
   };

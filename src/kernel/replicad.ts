@@ -10606,12 +10606,13 @@ function loftWallsCross(shape: Occ, temps: Occ[]): boolean {
     const gap = sub(a, b), s = dot(cross(e, gap), x) / apart, t = dot(cross(d, gap), x) / apart;
     return s > near && s < n - near && t > near && t < m - near && dist(add(a, d, s), add(b, e, t)) <= near;
   };
-  // Every pair for an outline of few walls; for a long one (lettering) those with one wall between them, where they cross first.
-  const reach = walls.length <= 64 ? walls.length : 3;
+  // Every pair for an outline of few walls; for a long one (lettering) those with one wall between them, where they cross first,
+  // round the seam too (the last wall but one with the first, the last with the second).
+  const long = walls.length > 64;
   for (let k = 0; k < stations; k++) {
     for (let i = 0; i < walls.length; i++) {
-      for (let j = i + 2; j < Math.min(walls.length, i + reach); j++) {
-        const [a, b] = [segments[i]![k], segments[j]![k]];
+      for (let j = i + 2; j < (long ? i + 3 : walls.length); j++) {
+        const [a, b] = [segments[i]![k], segments[j % walls.length]![k]];
         if (a && b && meet(a, b)) return true;
       }
     }

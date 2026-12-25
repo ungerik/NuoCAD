@@ -270,6 +270,30 @@ describe("file.insert_mesh", () => {
     expect(bodies(ops)).toEqual([["Scan", 1000], ["Block", 3000]]);
   });
 
+  // Value: protects=a hole at a sketch of another component looks for a mesh where the placements put the tool;
+  // fails_when=the tool is compared with the mesh in the sketch's component's coordinates, so the note is missing over
+  // the mesh and given beside it; why_new=review fix; seam=replay solid.hole, meshNear.
+  it("says that a hole at another component's sketch left the mesh alone, where the parts stand", () => {
+    const { ops, asset } = withAsset(cubeStl(10));
+    const scan = must(ops.execute("file.insert_mesh", { path: asset, name: "Scan", units: "mm", gap: 0 }, meta(ops, "the scan")));
+    must(ops.execute("component.activate", { component: scan.component }, meta(ops, "work in the import")));
+    must(ops.execute("solid.box", { corner: [20, 0, 0], length: 20, width: 20, height: 10, name: "Block" }, meta(ops, "a block")));
+    must(ops.execute("component.activate", { component: "root" }, meta(ops, "back to the design")));
+    must(ops.occurrence.move({ occurrence: "Scan:1", translate: [100, 0, 0], move_grounded: true }, meta(ops, "the scan and its block aside")));
+    const hole = (at: [number, number]) => {
+      must(ops.execute("component.activate", { component: "root" }, meta(ops, "back to the design")));
+      const sketch = must(ops.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } as never, meta(ops, "a sketch of the design"))).feature;
+      must(ops.sketch.point({ point: at }, meta(ops, "the hole's place")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      must(ops.execute("component.activate", { component: scan.component }, meta(ops, "work in the import")));
+      return must(ops.execute("solid.hole", { sketch, diameter: 4 }, meta(ops, "a hole"))).warnings.join("; ");
+    };
+    expect(hole([105, 5])).toContain("it comes near a mesh, which it leaves alone: `Scan` is a mesh body");
+    const beside = hole([5, 5]);
+    expect(beside).toContain("the hole removes no material");
+    expect(beside).not.toContain("near a mesh");
+  });
+
   // Value: protects=a shell that names no body takes the component's one solid, a mesh body beside it not counted;
   // fails_when=the closed mesh makes the choice ambiguous; why_new=review fix; seam=solidsOf.
   it("leaves a mesh body out when a shell without a body looks for the component's one solid", () => {

@@ -378,6 +378,13 @@ describe("solid.loft", () => {
       expect(refusal(loftOf([10, 0.5, 0.5].map((w, i) => outline(groove(w, floors[i]))) ).r)).toMatch(words);
       must(loftOf([10, 5, 5].map((w, i) => outline(groove(w, floors[i])))).r);
     }
+    // An outline of more than 64 walls (its underside a zigzag) that starts at the groove's floor: the sides that cross
+    // are its first wall and its last but one, either side of the seam. The floor tilts in the middle section, so it does
+    // not turn round along one line, which would be found without them.
+    const comb = (w: number, tilt: number): P2[] => [[-w / 2, 15 + tilt], [-w / 2 - 5, 30], [-30, 30], ...Array.from({ length: 61 }, (_, i): P2 => [-30 + i, i % 2]), [30, 30], [w / 2 + 5, 30], [w / 2, 15]];
+    expect(comb(10, 0).length).toBeGreaterThan(64);
+    expect(refusal(loftOf([10, 0.5, 0.5].map((w, i) => outline(comb(w, i % 2)))).r)).toMatch(words);
+    must(loftOf([10, 5, 5].map((w, i) => outline(comb(w, i % 2)))).r);
     const typed = (w: number, degrees: number, decimals: number) => outline([[-30, -15], [30, -15], [30, 15], [15, 15], [w / 2, 0], [-w / 2, 0], [-15, 15], [-30, 15]], degrees, decimals);
     for (const [degrees, decimals] of [[0, 9], [90, 9], [17, 2], [17, 4], [33, 3], [33, 6]] as const) {
       expect(refusal(loftOf([10, 0.5, 0.5].map((w) => typed(w, degrees, decimals))).r)).toMatch(words);

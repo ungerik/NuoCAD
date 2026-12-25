@@ -299,8 +299,8 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   });
 
   // A dimension keeps its side while it measures the same thing, whatever else an amend changes: only a negative value
-  // sent turns it over, so moving the text, a value of zero, a formula and a parameter that changes size or sign put
-  // the point where value edits alone would.
+  // sent turns it over, so moving the text, a value of zero, a formula and a parameter that changes size put the point
+  // where value edits alone would. A parameter that would turn the size negative is refused (tests/parameters-refused.test.ts).
   describe("keeps its side through every order of amends and parameter changes", () => {
     type Edit = { readonly value?: number | string; readonly moved?: true; readonly w?: number };
     const values: Edit[] = [{ value: 0, moved: true }, { value: -9, moved: true }, { value: "=w", moved: true }];
@@ -322,11 +322,18 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
         const d = must(ops.sketch.dimension({ entities: [from, point], ...made, value: -20 } as never, meta(ops, "turned over"))).feature!;
         expect(last(ops).kind.kind).toBe(kind);
         // What the point should do: the size follows the value, and the side turns only when a negative value is sent.
-        let w = 0, side = -1, texted = 0, size = (): number => 20;
+        let w = 0, side = -1, texted = 0, formula = false, size = (): number => 20;
         for (const [i, { value, moved, w: next }] of order.entries()) {
-          if (next !== undefined) must(ops.execute("parameters.change", { name: "w", expression: `${(w = next)} mm` }, meta(ops, "the width")));
-          else must(ops.amend(d, { ...(value === undefined ? {} : { value }), ...(moved ? { text_at: texts[texted++ % 2] } : {}) }, meta(ops, "amended")));
+          if (next !== undefined) {
+            const r = ops.execute("parameters.change", { name: "w", expression: `${next} mm` }, meta(ops, "the width"));
+            if (formula && next < 0 && w >= 0) refused(r, "BadParams");
+            else {
+              must(r);
+              w = next;
+            }
+          } else must(ops.amend(d, { ...(value === undefined ? {} : { value }), ...(moved ? { text_at: texts[texted++ % 2] } : {}) }, meta(ops, "amended")));
           if (value !== undefined) {
+            formula = typeof value === "string";
             size = typeof value === "number" ? () => Math.abs(value) : () => Math.abs(w);
             if ((typeof value === "number" ? value : w) < 0) side = -side;
           }
@@ -351,8 +358,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   });
 
   // What the kept side does not reach: a reference turns nothing and starts from the drawing, `value: null` measures
-  // the drawing, and where the sketch allows one side only the kept one is solved for, whatever sign the value or its
-  // parameter has now.
+  // the drawing, and where the sketch allows one side only the kept one is solved for, whatever sign the value has.
   it("keeps no side for a reference or a measured value, and solves for the kept side alone", () => {
     const pair = (made: Record<string, unknown>, within = false) => {
       const ops = open();
@@ -404,9 +410,9 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     expect(near.x()).toBeCloseTo(-10, 6);
     must(near.amend({ value: -20, text_at: [12, 32] }));
     expect(near.x()).toBeCloseTo(20, 6);
-    // The parameter changes sign and the point stays on its side: so does it when only the text moves.
+    // The parameter changes size and the point stays on its side: so does it when only the text moves.
     const driven = pair({ value: "w" }, true);
-    driven.width(-20);
+    driven.width(20);
     expect(driven.x()).toBeCloseTo(20, 6);
     must(driven.amend({ text_at: [12, 32] }));
     expect(driven.x()).toBeCloseTo(20, 6);
@@ -1621,7 +1627,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // it asked to be, so what is built on the point keeps its size, or failed; it goes on so when it is amended, an amend
   // that would make it fail is refused, and one of the step that fails mends it by the rules since.
   it("opens a straight distance at zero as it was saved", () => {
-    const saved = (redundant: Record<string, unknown>) => {
+    const saved = (redundant: Record<string, unknown>, wide = 10) => {
       const ops = open();
       must(ops.execute("parameters.add", { name: "w", expression: "10 mm" }, meta(ops, "a width")));
       const a = must(ops.sketch.point({ point: [5, 5] }, meta(ops, "a point"))).created!.points[0]!;
@@ -1629,7 +1635,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       const d = must(ops.sketch.dimension({ entities: [a, b], type: "distance", value: -20, ...redundant } as never, meta(ops, "turned over"))).feature!;
       must(ops.amend(d, { value: "w" }, meta(ops, "as wide as w")));
       expect(at(ops, b)[0]).toBeCloseTo(-5, 6);
-      const old = savedBefore(ops, "flipAnew");
+      const old = reopened(savedBefore(ops, "flipAnew"), { edit: (text) => text.replaceAll('"10 mm"', `"${wide} mm"`) });
       const width = (mm: number) => must(old.execute("parameters.change", { name: "w", expression: `${mm} mm` }, meta(old, `${mm} wide`)));
       const amend = (params: Record<string, unknown>) => old.amend(d, params, meta(old, "amended"));
       return { old, width, amend, apart: (x = old) => at(x, b)[0] - at(x, a)[0], status: () => old.getState().steps.find((s) => s.stepId === d)!.status };
@@ -1655,10 +1661,13 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     reference.width(0);
     expect(reference.apart()).toBeCloseTo(40, 6);
     expect(reference.apart(reopened(reference.old))).toBeCloseTo(40, 6);
-    // One that did not ask to be a reference had failed, and an amend is refused while it would.
-    const failed = saved({});
-    for (const change of [{ value: 0 }, { value: 0, text_at: [20, 9] }]) refused(failed.amend(change), "BadParams");
-    failed.width(0);
+    // One that did not ask to be a reference had failed: an amend or a width that would make it fail is refused, and one
+    // saved at zero opens failed.
+    const holds = saved({});
+    for (const change of [{ value: 0 }, { value: 0, text_at: [20, 9] }]) refused(holds.amend(change), "BadParams");
+    refused(holds.old.execute("parameters.change", { name: "w", expression: "0 mm" }, meta(holds.old, "0 mm wide")), "BadParams");
+    expect(holds.apart()).toBeCloseTo(-10, 6);
+    const failed = saved({}, 0);
     expect(failed.status()).toBe("failed");
     must(failed.amend({ text_at: [20, 9] }));
     expect(failed.status()).toBe("ok");

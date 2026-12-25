@@ -1639,6 +1639,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     takes as long as the change would; upstream looks at the sketches that stand alone first (#33947). A line fixed after
     the dimension it would block still moves with the change, by NuoCAD's rule that a Fix pins its points where they are then
     (`docs/cad-api.md`); upstream refuses. A fillet radius that reaches a full round is not a parameter's yet (#29573).
+    A distance typed as a difference that comes out negative (`w - 30 mm` at `w` = 20) can't return to that side from
+    exactly 0: `w` = 30 lands, then 20 is refused with "dimension value -10", though 40 lands. Upstream writes the
+    dimension down turned over, `-(w - 30 mm)`, so there 20 lands again and 40 is refused. `negates` in
+    `src/ops/sketchTakes.ts` tells a turned-over value by its text and does not know the side such a one began on, S.
   - **An imported Bézier whose handle lies on its own end** lands without that handle, one degree lower, so the curve is
     a little off the file's (upstream does the same). Common in SVGs; keeping the handle as a point of its own mends it.
   - **Solids:** an emboss that reaches the end or side of a cylinder wall (#34408, #34921, #37716); a round that opens a

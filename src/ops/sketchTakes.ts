@@ -13,6 +13,7 @@ import { arcLength } from "../sketch/edgeDimension.js";
 import { dist, isAngle, isDimension, lineEnds, radiusOf, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { fixedInTheWay } from "../sketch/refusal.js";
 import type { Solve } from "../sketch/solver.js";
+import { withoutFormulaMarker } from "./expr.js";
 import type { ReplayState } from "./replay.js";
 import { editsSketch } from "./sketchops.js";
 
@@ -79,13 +80,31 @@ function dimensionOf(step: FoldedStep): unknown {
   return step.command === "sketch.toggle_driven" ? step.params["constraint"] : (step.decided?.["sketch"] as { primary?: unknown } | undefined)?.primary;
 }
 
-/** A length, distance or radius that turned negative. One recorded negated already (a distance turned over keeps its
- *  expression in `-(…)`) says which side it is on, not its size. */
+/** Whether an expression is a whole one negated: `-w` or `-(w + 5)`, not `-w + 50`. A distance turned over keeps its
+ *  expression so (cadops.ts withTexts), and what it negates is the size. */
+function negates(text: string): boolean {
+  const t = withoutFormulaMarker(text).trim();
+  if (!t.startsWith("-")) return false;
+  const inner = t.slice(1).trim();
+  let depth = 0, wrapped = inner.startsWith("(");
+  for (const [i, c] of [...inner].entries()) {
+    if (c === "(") depth++;
+    else if (c === ")") {
+      if (--depth === 0 && i < inner.length - 1) wrapped = false;
+    } else if (depth === 0 && "+-^<>=!&|?:".includes(c)) return false;
+  }
+  return !(wrapped && negates(inner.slice(1, -1)));
+}
+
+/** A length, distance or radius that turned negative. One turned over says with its sign which side it is on: its size is
+ *  what its expression negates, so it may pass through zero and open again. One that was negative already (typed so, or in
+ *  a design saved with it) refuses nothing. */
 function negative(m: SketchModel, moved: readonly MovedValue[]): string | null {
   for (const { step, was, is } of moved) {
-    if (typeof is !== "number" || !(is < 0) || (typeof was === "number" && was < 0)) continue;
+    const text = step.params["value"], sign = typeof text === "string" && negates(text) ? -1 : 1;
+    if (typeof is !== "number" || !(sign * is < 0) || (typeof was === "number" && sign * was < 0)) continue;
     const c = m.constraints.find((k) => k.id === dimensionOf(step));
-    if (c && isDimension(c.kind) && !isAngle(c.kind) && !c.driven) return `invalid value: dimension value ${is}`;
+    if (c && isDimension(c.kind) && !isAngle(c.kind) && !c.driven) return `invalid value: dimension value ${sign * is}`;
   }
   return null;
 }

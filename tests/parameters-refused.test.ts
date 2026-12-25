@@ -169,6 +169,29 @@ describe("a parameter change its sketch cannot take", () => {
     expect(failing(ops)).toEqual([]);
   });
 
+  // Value: protects=a distance turned over passes through zero and opens again on its side, and its size turning negative
+  // is refused as any other's; fails_when=the sign of the recorded `-(w)` is read as the size's, so every width after
+  // zero is refused and only a negative one lands; why_new=review fix; seam=sketchTakes.ts negative, negates.
+  it("a distance that was turned over opens again after zero, and is refused when its size turns negative", () => {
+    const amended = apart("-20 mm");
+    must(amended.amend(amended.foldedSteps().find((s) => s.command === "sketch.dimension")!.stepId, { value: "w" }, meta(amended, "as wide as w")));
+    expect(amended.foldedSteps().find((s) => s.command === "sketch.dimension")!.params["value"]).toBe("-(w)");
+    for (const ops of [apart("-w"), apart("-w / 2 * 2"), amended]) {
+      expect(gap(ops)).toBeCloseTo(-20, 6);
+      expect(refuses(ops, "parameters.change", { name: "w", expression: "-10 mm" })).toContain("invalid value: dimension value -10");
+      must(change(ops, "w", "0 mm"));
+      expect(gap(ops)).toBeCloseTo(0, 9);
+      refuses(ops, "parameters.change", { name: "w", expression: "-10 mm" });
+      must(change(ops, "w", "25 mm"));
+      expect(gap(ops)).toBeCloseTo(-25, 6);
+    }
+    // A sum that starts with a minus is not turned over: 30 mm, then 10, then -10.
+    const sum = apart("-w + 50 mm");
+    must(change(sum, "w", "40 mm"));
+    expect(gap(sum)).toBeCloseTo(10, 6);
+    refuses(sum, "parameters.change", { name: "w", expression: "60 mm" });
+  });
+
   // Value: protects=only the sketch whose own value moved refuses: a solid step whose value no longer builds, and a sketch
   // that follows other geometry, land with their failure said, as upstream (its precheck test's `Reach`).
   it("lands a change that breaks a solid, or a sketch by the geometry it follows", () => {

@@ -827,6 +827,17 @@ describe("surface.thicken join, cut and intersect", () => {
     expectClose(volume(ops, "Body1"), 50, 1e-9);
   });
 
+  // Value: protects=a cut with no targets whose sheet is the only body has nothing to cut and says so; fails_when=the
+  // look for a mesh near the tool reads a target the empty scope lacks, and the step fails; why_new=review fix;
+  // seam=replay applyTool, meshNear.
+  it("cuts nothing when its own sheet is the only body, and says so", () => {
+    const ops = lineSheet();
+    const r = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1, operation: "cut" }, meta(ops, "cut, nothing to cut")));
+    expect(r.evaluation.status).toBe("ok");
+    expect(r.warnings).toEqual(["the cut removes no material; check that the thickened surface overlaps a body"]);
+    expect(names(ops)).toEqual(["Sheet"]);
+  });
+
   // Value: protects=upstream's refusals of a surface as a boolean's operand: a named surface target of a cut, an
   // intersect whose default scope holds another surface, a combine joining a surface and an extrude intersect beside a
   // surface fail naming the surface; an extrude cut with no targets leaves the surface alone; fails_when=the kernel's
