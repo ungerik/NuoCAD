@@ -40,6 +40,7 @@ import { focusRequirement, removeRequirement, requirementTitle, statusText } fro
 import { isUnmet } from "../../ops/requirements";
 import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
 import { coilDialogFromParams, threadDialogFromParams } from "../dialogs/helixCalls";
+import { ribDialogFromParams } from "../dialogs/ribCalls";
 import { primitiveDialogFromParams } from "../dialogs/primitiveCalls";
 import { isPrimitive } from "../../ops/primitives";
 import { faceOwner } from "../dialogs/facePicks";
@@ -838,6 +839,11 @@ export async function editFeature(step: string): Promise<void> {
       ...features,
       editing: step,
     });
+    return;
+  }
+  if (params.command === "solid.rib") {
+    const curves = new Set(s.snapshot?.sketches.find((k) => k.stepId === params.params["sketch"])?.curves.map((c) => c.id));
+    s.openDialog(ribDialogFromParams(params.command, step, params.params, (x) => curves.has(x.curve)));
     return;
   }
   if (params.command === "solid.coil") {

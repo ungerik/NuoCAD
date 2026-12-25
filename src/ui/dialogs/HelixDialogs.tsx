@@ -10,16 +10,16 @@ import { Chip, Frame, OperationRows, useSolidApply } from "./Dialogs";
 import { coilCall, threadCall, type CoilDialogState, type ThreadDialogState } from "./helixCalls";
 
 /** A row of a label and a value box over one text field of the dialog. */
-export function TextRow({ label, name = label, value, set, focus, placeholder }: { label: string; name?: string; value: string; set: (v: string) => void; focus?: boolean; placeholder?: string }) {
+export function TextRow({ label, name = label, value, set, focus, placeholder, disabled }: { label: string; name?: string; value: string; set: (v: string) => void; focus?: boolean; placeholder?: string; disabled?: boolean }) {
   return (
     <>
       <span className="lbl">{label}</span>
-      <Input unstyled numeric type="text" aria-label={name} autoFocus={focus} placeholder={placeholder} value={value} onChange={(e) => set(e.target.value)} onFocus={(e) => e.target.select()} />
+      <Input unstyled numeric type="text" aria-label={name} autoFocus={focus} disabled={disabled} placeholder={placeholder} value={value} onChange={(e) => set(e.target.value)} onFocus={(e) => e.target.select()} />
     </>
   );
 }
 
-function CheckRow({ label, name = label, checked, set }: { label: string; name?: string; checked: boolean; set: (v: boolean) => void }) {
+export function CheckRow({ label, name = label, checked, set }: { label: string; name?: string; checked: boolean; set: (v: boolean) => void }) {
   return (
     <>
       <span className="lbl">{label}</span>

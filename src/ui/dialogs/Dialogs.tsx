@@ -31,6 +31,7 @@ import { InterferenceDialog } from "./InterferenceDialog";
 import { UpdateLinksDialog } from "./UpdateLinksDialog";
 import { AppearanceDialog } from "./AppearanceDialog";
 import { CoilDialog, ThreadDialog } from "./HelixDialogs";
+import { RibDialog } from "./RibDialog";
 import { PrimitiveDialog } from "./PrimitiveDialogs";
 import { ChamferDialog } from "./ChamferDialog";
 import { ShellDialog } from "./ShellDialog";
@@ -629,7 +630,7 @@ export function OperationRows({ d, what }: { d: SolidDialog; what: string }) {
   );
 }
 
-/** Runs a Pipe's, a Sweep's, a Coil's or a Thread's call; the dialog closes when the step built. */
+/** Runs a Pipe's, a Sweep's, a Coil's, a Rib's or a Thread's call; the dialog closes when the step built. */
 export function useSolidApply(d: { readonly editing?: string }, call: ReturnType<typeof pipeCall>, label: string) {
   const s = useStore.getState();
   const design = useStore((x) => designNow(x.snapshot?.state));
@@ -1107,6 +1108,7 @@ export function DialogDock() {
     case "sweep": return <SweepDialog key={gen} d={d} />;
     case "hole": return <HoleDialog key={gen} d={d} />;
     case "coil": return <CoilDialog key={gen} d={d} />;
+    case "rib": return <RibDialog key={gen} d={d} />;
     case "thread": return <ThreadDialog key={gen} d={d} />;
     case "primitive": return <PrimitiveDialog key={gen} d={d} />;
     case "offsetPlane": return <OffsetPlaneDialog key={gen} d={d} />;

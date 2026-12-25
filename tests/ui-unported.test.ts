@@ -34,6 +34,18 @@ import { connected } from "./ui-support.js";
 const INTERNAL = /\bport|ledger|not_started|solidcraft|upstream|NuoCAD|\b[a-z]+\.[a-z_]+(\.[a-z_]+)*\b/;
 
 const UNPORTED_COMMAND = COMMANDS.find((c) => !IMPLEMENTED.has(c.id))!.id;
+const UNPORTED_LABEL = COMMANDS.find((c) => c.id === UNPORTED_COMMAND)!.label;
+
+/** The search box's rows once `text` is typed into it. */
+function searchRows(el: HTMLElement, text: string): HTMLElement[] {
+  const input = el.querySelector<HTMLInputElement>(".sbox input")!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  return [...el.querySelectorAll<HTMLElement>(".sbox .row")];
+}
+const labelled = (label: string) => (r: HTMLElement) => r.querySelector(".name")?.textContent === label;
 
 /** Every tooltip of the app bar and the timeline, rendered as the app renders them. */
 function titles(): string[] {
@@ -555,9 +567,9 @@ describe("the wording for features not ported yet", () => {
     });
 
     // Dev SBox: includes unported rows with .unported and implemented rows without .unported.
-    const sboxRows = [...el.querySelectorAll(".sbox .row")];
-    expect(sboxRows.some((r) => r.classList.contains("unported"))).toBe(true);
-    expect(sboxRows.some((r) => !r.classList.contains("unported"))).toBe(true);
+    // The unported one is searched for: with nothing typed the box lists 80 commands, those that can run first.
+    expect([...el.querySelectorAll(".sbox .row")].some((r) => !r.classList.contains("unported"))).toBe(true);
+    expect(searchRows(el, UNPORTED_LABEL).find(labelled(UNPORTED_LABEL))?.classList.contains("unported")).toBe(true);
     act(() => useStore.getState().openSBox(null));
 
     // Dev Toolbar workspace card: tooltip, .unported caret, and click status.
@@ -623,6 +635,7 @@ describe("the wording for features not ported yet", () => {
       // Prod SBox has rows, zero .unported.
       expect(prodEl.querySelectorAll(".sbox .row").length).toBeGreaterThan(0);
       expect(prodEl.querySelectorAll(".sbox .row.unported")).toHaveLength(0);
+      expect(searchRows(prodEl, UNPORTED_LABEL).some(labelled(UNPORTED_LABEL))).toBe(false);
       act(() => prodStore.getState().openSBox(null));
 
       // Prod AppBar Help menu omits Keyboard Shortcuts.

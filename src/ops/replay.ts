@@ -96,6 +96,8 @@ import { mitredPath, mitresHold } from "../kernel/mitre.js";
 import { foldingBend, runsIntoItself, twistWallsError } from "../kernel/twist.js";
 import { builtPastClosing } from "../kernel/taperclose.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
+import { ribParamsError, WALL_COMMANDS, wallSpec } from "./rib.js";
+import { buildWalls } from "./ribWalls.js";
 import { isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnError, turnOf } from "./primitives.js";
 import { planThread, sideOf, sizedWall, startOnFace, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
 import { counterboreTooDeep, holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ResolvedHoleSizing, type ThreadInfo } from "./hole.js";
@@ -1285,6 +1287,15 @@ export class Replayer {
         const finish = typeof sk === "string" ? folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === sk && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1) : undefined;
         const own = typeof sk === "string" ? [sk, ...(finish ? [finish.stepId] : [])] : [];
         return withComp((p["operation"] ?? "new") === "new" ? [...own, ...(typeof sk === "string" ? movesAffecting(step, folded, [sk]) : []), ...deletesForName(step, folded)] : [...own, ...bodyStepsBefore(step, folded)]);
+      }
+      case "solid.rib":
+      case "solid.web": {
+        // The sketch and its last finish, and the bodies as they stand at its place in the log: its walls run to them
+        // whether they join them or not.
+        const sk = p["sketch"];
+        if (typeof sk !== "string") return withComp(bodyStepsBefore(step, folded));
+        const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === sk && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
+        return withComp([sk, ...(finish ? [finish.stepId] : []), ...bodyStepsBefore(step, folded), ...movesAffecting(step, folded, [sk]), ...deletesForName(step, folded)]);
       }
       case "solid.sweep": {
         // As solid.pipe, for the profile's sketch and every sketch the path names.
@@ -3390,6 +3401,9 @@ export class Replayer {
         return this.primitive(step, folded, ctx);
       case "solid.coil":
         return this.coil(step, folded, ctx, noSketch);
+      case "solid.rib":
+      case "solid.web":
+        return this.walls(step, folded, ctx, noSketch);
       case "solid.thread":
         return this.thread(step, folded, ctx);
       case "solid.shell":
@@ -5805,8 +5819,9 @@ export class Replayer {
       const alone = emboss === "emboss" && made.body ? this.embossApart(first.name, made.body, [first.body, ...others.map((t) => this.roledIn(ctx, t, first.component).body)]) : null;
       const nothing = met.length > 0 && !others.length && made.body !== null && this.sameVolume(first.body, made.body);
       const warnings = [
-        // An emboss has no operation to pick, so no New Body to point to (upstream note_join_apart's hint).
-        ...(apart ? [`the joined piece doesn't touch \`${first.name}\`, so \`${first.name}\` is now in ${made.pieces} separate pieces${emboss ? "" : " (New Body makes it a body of its own)"}`] : made.pieces > 1 ? [piecesWarning(first.name, made.pieces)] : []),
+        // An emboss has no operation to pick, so no New Body to point to (upstream note_join_apart's hint, which gives a rib
+        // or a web none either, #23673).
+        ...(apart ? [`the joined piece doesn't touch \`${first.name}\`, so \`${first.name}\` is now in ${made.pieces} separate pieces${emboss || WALL_COMMANDS.has(step.command) ? "" : " (New Body makes it a body of its own)"}`] : made.pieces > 1 ? [piecesWarning(first.name, made.pieces)] : []),
         ...(nothing ? [emboss === "emboss" ? embossChangedNothing(emboss) : joinAddsNothing(first.name, isPrimitive(step.command) || thicken ? "check where it lies, the direction and the size" : "check where its profile lies, the direction and the distance")] : []),
       ];
       return {
@@ -6139,6 +6154,68 @@ export class Replayer {
     }
     const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets), ...leftKey(ctx, scope)]);
     return this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(operation), scope));
+  }
+
+  /**
+   * Upstream solid.rib and solid.web (crates/doc/src/eval_more.rs at 0b976da3, FeatureKind::Rib): thin walls along curves
+   * of a sketch, run to the bodies they face (ribWalls.ts), as one tool joined to the solids of the step's component, or
+   * ended on those bodies' faces as a body of its own. The walls are built in the sketch's component against every body, each
+   * where the placements put it. Faces: `side:<curve>` along a curve in the sketch's plane, `side:<curve>:left` and
+   * `:right` beside it along the normal, `top` and `bottom` square to the normal, `side:<curve> start edge` and
+   * `side:<curve> end edge` at the ends, and `side:<curve> left edge` or `right edge` along the far side, each by the
+   * way the curve there was drawn; on a rib of its own, the part's face with a curve after it where that cuts it (byCurves).
+   */
+  private walls(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const wrong = ribParamsError(p);
+    if (wrong) return stepFailed(base, `${wrong[0]}: ${wrong[1]}`);
+    const target = ctx.sketches.get(String(p["sketch"]));
+    if (!target) return noSketch();
+    if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
+    const listed = (p["curves"] as unknown[]).map(String);
+    const curves = followSplits(listed, target.model.splits, splitsAfter(step, ctx));
+    const failed = (error: string) => followedIn(listed, curves, stepFailed(base, error));
+    const gone = curves.find((id) => !target.model.curves.some((c) => c.id === id));
+    if (gone !== undefined) return failed(`curve ${gone} is not in the sketch any more`);
+    const spec = wallSpec(step.command, p, curves), ownComp = readerOf(ctx, step);
+    const standing = this.standingBodies(ctx, step);
+    const shape = [step.stepId, spec, ctx.stepHash.get(target.stepId) ?? "", standing.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""]), ...crossKeys(ctx, target.component, standing)];
+    const tool = () => {
+      const supports = this.seenFrom(ctx, target.component, standing).map(({ seen }) => ({ ...this.roled(ctx, seen), name: seen.name, solid: !this.isSurface(seen.body) }));
+      return buildWalls(this.kernel, spec, target.model, target.frame, supports);
+    };
+    let scope: BoolScope | null = null;
+    if (!spec.fitted) {
+      const all = this.extrudeScope(step, folded, ctx, "join", false);
+      if ("result" in all) return all;
+      const solids = this.solidScope(all.targets, all.named, "join");
+      if (typeof solids === "string") return failed(solids);
+      scope = { targets: solids, named: all.named };
+    }
+    if (!scope?.targets.length) {
+      const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+      const holder = ctx.bodies.get(name);
+      if (holder) return failed(`body name ${name} is already used by step ${holder.step}`);
+      const home = relativeFrame(ctx, ownComp, target.component);
+      const key = hash([...shape, "new", ...(home ? [["sketch frame", placementKey(home)]] : [])]);
+      return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
+        const made = tool();
+        return home ? { body: this.kernel.transform(made.body, home), topology: movedTopology(made.topology, home) } : made;
+      }));
+    }
+    const key = hash([...shape, "join", scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, target.component, scope.targets)]);
+    return followedIn(listed, curves, this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, "join", tool(), scope, undefined, target.component)));
+  }
+
+  /** Every body, in any component, as it stands at the step's place, in the order their makers come in the log. */
+  private standingBodies(ctx: Ctx, step: FoldedStep): ResolvedBody[] {
+    const all: ResolvedBody[] = [];
+    for (const name of ctx.bodyHistory.keys()) {
+      const e = bodyEntryAt(ctx, name, step.stepId);
+      if (e?.body) all.push({ name, body: e.body, step: e.step, maker: e.maker, component: e.component });
+    }
+    return all.sort((a, b) => (ctx.order.get(a.maker) ?? Infinity) - (ctx.order.get(b.maker) ?? Infinity) || (a.maker < b.maker ? -1 : a.maker > b.maker ? 1 : 0));
   }
 
   /**
@@ -8825,7 +8902,7 @@ function isBodyModifier(s: FoldedStep): boolean {
   // A surface fillet or chamfer cuts its surfaces back unless it makes the round alone.
   if (s.command === "surface.fillet" || s.command === "surface.chamfer") return s.params["trim"] !== "none";
   if (s.command === "solid.revolve" || s.command === "solid.loft") return s.params["operation"] !== undefined && s.params["operation"] !== "new";
-  if (s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || PRIMITIVES.has(s.command) || s.command === "surface.thicken") {
+  if (s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || WALL_COMMANDS.has(s.command) || PRIMITIVES.has(s.command) || s.command === "surface.thicken") {
     return (s.params["operation"] !== undefined && s.params["operation"] !== "new") || throughAll(s.params) || s.params["through_all2"] === true;
   }
   return false;
@@ -9507,6 +9584,8 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.cylinder": "Cylinder",
   "solid.sphere": "Sphere",
   "solid.torus": "Torus",
+  "solid.rib": "Rib",
+  "solid.web": "Web",
   "solid.thread": "Thread",
   "solid.shell": "Shell",
   "solid.split_body": "Split",
@@ -9702,7 +9781,7 @@ function qualifiedTopology(ctx: Ctx, maker: string, t: Topology): Topology {
 
 /** The commands that make a new body and name it with their `name` param (a move or a mirror only when it copies:
  *  bodyMotion.ts copiesBody; one that changes its bodies in place has no `name`). */
-export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh", "solid.revolve", "solid.loft", "surface.revolve", "surface.sweep", "surface.loft", "surface.stitch", "surface.unstitch", "surface.offset", "surface.patch", "surface.untrim", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "solid.move", "solid.mirror", "solid.split_piece"]);
+export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", ...WALL_COMMANDS, ...PRIMITIVES, "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh", "solid.revolve", "solid.loft", "surface.revolve", "surface.sweep", "surface.loft", "surface.stitch", "surface.unstitch", "surface.offset", "surface.patch", "surface.untrim", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "solid.move", "solid.mirror", "solid.split_piece"]);
 
 /** Whether a step of `command` gives a body its `name`: BODY_MAKERS and a mirrored component's bodies. Those wait for the
  *  steps of the component they mirror, wherever those stand, so they are not among the steps a boolean waits for. */

@@ -1,0 +1,29 @@
+{
+  "description": "solid.rib's other options (upstream at 0b976da3): an open tray with two walls and a line between them that stops short of both; a rib symmetric about the line, 6 mm to each side, its ends run on to the walls; one-sided and down to the floor instead; its thickness an expression that follows a parameter; a spline above the tray along which a wall grows down, leaning by a draft with a pull direction, pulled the other way, undone and redone, then upright; a fin 7 mm deep as a body of its own; refused: a flip away from the tray, a chain in two pieces, a pull without a draft and a pull across the wall",
+  "calls": [
+    {"intent": "a tray's floor", "call": {"op": "execute", "id": "solid.box", "params": {"length": 60, "width": 40, "height": 4, "corner": [0, 0, 0], "name": "Tray"}}},
+    {"intent": "its left wall", "call": {"op": "execute", "id": "solid.box", "params": {"length": 4, "width": 40, "height": 30, "corner": [0, 0, 0], "operation": "join", "targets": ["Tray"]}}},
+    {"intent": "its right wall", "call": {"op": "execute", "id": "solid.box", "params": {"length": 4, "width": 40, "height": 30, "corner": [56, 0, 0], "operation": "join", "targets": ["Tray"]}}},
+    {"intent": "how thick a wall is", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "wall", "expression": "2 mm"}}},
+    {"intent": "a plane across the tray", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 10, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Bar"}}},
+    {"intent": "a line that stops short of both walls", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[10, 15], [50, 15]]}}},
+    {"intent": "finish the bar's sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a bar 6 mm to each side of the line, out to the walls", "call": {"op": "execute", "id": "solid.rib", "params": {"sketch": "Bar", "curves": ["l1"], "thickness": "wall", "depth": 6, "symmetric": true, "extend": true}}},
+    {"intent": "down to the floor instead", "call": {"op": "amend", "stepId": "$7", "params": {"symmetric": null, "depth": null}}},
+    {"intent": "refuse to flip it away from the tray", "refused": "BadParams", "call": {"op": "amend", "stepId": "$7", "params": {"flip": true}}},
+    {"intent": "thicker walls", "call": {"op": "execute", "id": "parameters.change", "params": {"name": "wall", "expression": "3 mm"}}},
+    {"intent": "a plane above the floor", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 18], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Wave"}}},
+    {"intent": "a wave from wall to wall", "call": {"op": "sketch.edit", "command": "sketch.spline.control_point", "params": {"points": [[8, 26], [22, 32], [38, 22], [52, 28]]}}},
+    {"intent": "a line that meets nothing on its way", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[8, 36], [52, 36]]}}},
+    {"intent": "finish the wave's sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "refuse a chain in two pieces", "refused": "BadParams", "call": {"op": "execute", "id": "solid.rib", "params": {"sketch": "Wave", "curves": ["$12.created.curves.0", "$13.created.curves.0"], "thickness": 2, "direction": "normal"}}},
+    {"intent": "refuse a pull without a draft", "refused": "BadParams", "call": {"op": "execute", "id": "solid.rib", "params": {"sketch": "Wave", "curves": ["$12.created.curves.0"], "thickness": 2, "direction": "normal", "pull": "Z"}}},
+    {"intent": "refuse a pull across the wall", "refused": "BadParams", "call": {"op": "execute", "id": "solid.rib", "params": {"sketch": "Wave", "curves": ["$13.created.curves.0"], "thickness": 2, "direction": "normal", "draft": 2, "pull": "Y"}}},
+    {"intent": "a wall along the wave that narrows upwards", "call": {"op": "execute", "id": "solid.rib", "params": {"sketch": "Wave", "curves": ["$12.created.curves.0"], "thickness": 2, "direction": "normal", "draft": 2, "pull": "Z"}}},
+    {"intent": "narrower downwards", "call": {"op": "amend", "stepId": "$18", "params": {"pull": [0, 0, -1]}}},
+    {"intent": "undo that", "call": {"op": "undo"}},
+    {"intent": "redo it", "call": {"op": "redo"}},
+    {"intent": "upright sides", "call": {"op": "amend", "stepId": "$18", "params": {"draft": null, "pull": null}}},
+    {"intent": "a fin on the line, half way down", "call": {"op": "execute", "id": "solid.rib", "params": {"sketch": "Wave", "curves": ["$13.created.curves.0"], "thickness": 1.5, "direction": "normal", "depth": 7, "operation": "new", "name": "Fin"}}}
+  ]
+}

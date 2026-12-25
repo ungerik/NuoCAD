@@ -40,6 +40,8 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   coil: "solid.coil",
   // Its own command: activeCommand reads it from the dialog.
   primitive: "solid.box",
+  // Its own command too: solid.rib or solid.web.
+  rib: "solid.rib",
   thread: "solid.thread",
   hole: "solid.hole",
   measure: "inspect.measure",
@@ -78,7 +80,7 @@ function activeCommand(): string | null {
   const s = useStore.getState();
   if (s.tool) return s.tool;
   const d = s.dialog;
-  if (d?.kind === "sketchPattern" || d?.kind === "solidPattern" || d?.kind === "primitive") return d.command;
+  if (d?.kind === "sketchPattern" || d?.kind === "solidPattern" || d?.kind === "primitive" || d?.kind === "rib") return d.command;
   if (d?.kind === "insertSvg" && d.format === "dxf") return "sketch.insert_dxf";
   if (d?.kind === "insertCanvas" && d.decal) return "canvas.decal";
   return d ? DIALOG_COMMAND[d.kind] : null;

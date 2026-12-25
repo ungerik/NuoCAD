@@ -1240,7 +1240,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Split a face | `solid.split_face`, `SplitFace` (feature) | 2 | — (`solid.split_body` landed 2026-12-25) | — |
 | Direct face edits | `solid.offset_face`, `OffsetFace` (feature), `solid.replace_face`, `ReplaceFace` (feature), `solid.transform_face`, `TransformFace` (feature), `solid.press_pull`, `face.delete`, `DeleteFace` (feature) | 9 | — | — |
 | Scale | `solid.scale`, `Scale` (feature) | 2 | — | — |
-| Rib and web | `solid.rib`, `Rib` (feature), `solid.web` | 3 | — | — |
+| Web | `solid.web` (the walls it needs came with `solid.rib` on 2026-12-25) | 1 | — | — |
 | Dome | `solid.dome`, `Dome` (feature) | 2 | — | — |
 | Boundary fill | `solid.boundary_fill`, `BoundaryFill` (feature) | 2 | — | — |
 | Bounding solid | `solid.bounding_solid`, `BoundingSolid` (feature) | 2 | — | — |
@@ -1627,7 +1627,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Sketcher UI package (7):** the sketch-tool commits among the 1,465 UI commits since `ui.baseline`: triaged and
     ported 2026-11-18 (#28); what remains is in "Sketch-tool UI commits triaged at 578451de" above.
 - **Not ported, outside the sketch work:** type-level params changes on in-scope units nobody has ported yet, read
-  when each is ported: `solid.rib` and `solid.web` (`extend?`), `doc.open` (`reader?`), `file.insert_step` (`reader?`, `rigid_members?`; `flatten` landed 2026-12-20),
+  when each is ported: `solid.web` (`extend?`; `solid.rib` came with it on 2026-12-25), `doc.open` (`reader?`), `file.insert_step` (`reader?`, `rigid_members?`; `flatten` landed 2026-12-20),
   `inspect.section` (`add?`, `folder`, `planes`, `remove`, `replace?`), `view.save` (`up?`); reworded docs of
   `model.faces`.
 - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`;
@@ -1756,12 +1756,46 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     sheet from before a move of it: two sheets A and B, a move of A, one of B, a thicken of A, then the moves amended to B
     and to A, then an edit of an earlier sketch: the wall misses the second move. The latter needs a version in the file
     or a migration, since it changes what designs saved before build; a move by steps waits (`reads` there).
-  - **New functionality worth a plan of its own:** Solid Sweep (#33511), Rib and Web
-    with a draft angle (#36499), STEP files stored as triangles (#36700), Helix
+  - **New functionality worth a plan of its own:** Solid Sweep (#33511), Web with a
+    draft angle (#36499; Rib came on 2026-12-25), STEP files stored as triangles (#36700), Helix
     (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** S to M per bullet, the new functionality M to L each. **Priority:** P2 unless a bullet says otherwise.
   **Depends on:** the owner decisions for the bullets they name.
+
+## P3 — Ribs: what the 2026-12-25 port left
+
+- **What:**
+  - **A drafted wall along a closed ellipse or closed spline, along the sketch's normal, takes 5 to 11 s to build.** The
+    result is right; the time goes into cutting the ring's inner loft out of its outer one (`betweenBands` in
+    `src/ops/ribWalls.ts`, `loftProfiles`). Lofting the two rings as one hollow solid would avoid that boolean.
+  - A drafted wall along the normal whose chain joins a line and a spline has a narrow face of its own at the corner (14
+    faces where upstream has 13). The shape is the same.
+  - `touching` (upstream makes each piece of a join a body of its own) and `copies_keep_side` (a pattern of
+    features repeats the wall as it was built, so a copy always keeps its side) are refused by name.
+  - A wall along the normal whose spline bends tighter than the wall is thick is built upright, but refused with a draft.
+  - A rib in the sketch's plane whose outline would cross itself is refused with the reason (5 of 220 random ones; three
+    of the five were nearly right without the check).
+  - A blank `draft` is refused, where upstream takes it as none; a blank `depth` is taken. The catalogue's schema for
+    `draft` would have to allow it.
+  - With `whole_curves: false` (how upstream's older designs are built) a wall along the normal that is thicker than an
+    arc's radius shows the arc's end as two pieces of one flat face, `side:<curve> end edge` and `#2`, numbered by where
+    they lie: a round on one can go to the other when a curve is added. To see it: an arc (20, 20) to (23, 20) through
+    (21.5, 21.5), a line (20, 20) to (20, 8), thickness 4, a round on `side:a1 end edge|top`, then take the line out.
+  - A 5 mm wall along a spline that bends at about 1 mm radius takes 19 s to build, a 10 mm one 29 s.
+  - `extend` on a line that meets the part's wall at a slant leaves an open wedge beside that wall (656 of 681 mm² in one
+    case), as upstream does.
+  - A wall that reaches an arc's centre leaves out a small half-disc there (19.24 of about 19.63 mm²).
+  - A wall along the normal that crosses itself has a curve's side in two pieces, `side:a1:right` and `#2`, numbered by
+    where they lie: they can swap when another curve changes. To see it: l1 (5, 10) to (16, 34), a1 (5, 10) to (5, 28)
+    through (9, 19), a2 (5, 28) to (16, 15) through (8, 19), thickness 2, curves l1 and a1, then a1 and a2.
+  - Where the part's surface breaks one curve's side of a wall into several pieces (a far side that runs over a step, a
+    foot cut by a groove), those pieces are numbered `#2`, `#3` by where they lie, as everywhere in NuoCAD, so a round on
+    one can pass to its neighbour under the same curve. Pieces of different curves never share a name.
+  - Not tested: `extend` from a spline's end, the face names of wall pieces kept behind a thin plate, and a closed ring
+    along the normal with `whole_curves: false`.
+- **Why:** Ribs along open chains, the ordinary ones, are not affected.
+- **Effort:** S for the ring, the others only when asked for. **Depends on:** nothing.
 
 ## P3 — Helix, Solid Sweep and 3D sketch constraints: looked at, waiting (owner, 2026-12-25)
 

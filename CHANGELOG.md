@@ -4,6 +4,26 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: ribs (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`solid.rib`).
+
+- **`solid.rib`** builds a thin supporting wall along an open chain of sketch curves and fills it out to the part's
+  faces: in the sketch's plane, as the brace in a bracket's corner, or along the sketch's normal, as a tray's divider. It
+  takes `thickness`, `depth` (left out, the wall runs to the next face), `flip`, `symmetric`, `extend` (open ends run on
+  to the part), `draft` with a `pull` direction, `whole_curves`, and `operation` join or new (new keeps the fitted wall
+  as a body of its own).
+- **The Rib dialog** (SOLID › CREATE, and Edit Feature): Curves picked in the view, Direction, Thickness, Depth,
+  Operation, Draft angle with Pull direction, Flip, Symmetric and Extend ends, with a live preview. Curves selected in the
+  open sketch are taken along.
+- **A demo, "Ribs"**: a wall shelf with a brace in its corner and a rim that leans for the mould.
+- **What is built on a rib stays on it:** its faces are named by the curve, the side and the end they belong to, so a
+  round or a sketch on one keeps its place when a curve is added, or is reported lost.
+- **Closer than upstream in one place:** a rib whose ends run on to a wall ends in that wall; upstream leaves a gap of
+  about 0.00003 mm there, which shows as three extra faces.
+- **Not brought:** `touching`, `copies_keep_side` (a pattern of features repeats the wall as it was built, so a copy always
+  keeps its side) and `body_name` (the new body's name is `name`) are refused by name.
+
 ## Unreleased: solid patterns (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`crates/engine/src/cmd/features.rs`, `crates/doc/src/eval.rs`, `crates/doc/src/eval_pattern_faces.rs`, `crates/ui-egui/src/dialogs.rs`).
