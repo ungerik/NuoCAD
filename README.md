@@ -138,7 +138,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   change re-evaluates every step that reads it; expressions with units and functions, or a definition such as
   `w = 80`, in the extrude's, fillet's, chamfer's, shell's, hole's, coil's, thread's, basic solid's, move's, thicken's, construction
   plane's and sketch dimension's values, in extension steps and in the registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
-  Change Parameters, File › Change Parameters…).
+  Change Parameters, File › Change Parameters…). `inspect.parameter_variants` and `inspect.parameter_sweep` try other
+  values in a copy of the design and say what each gives and what breaks.
 - **Surface bodies and surface tools** (`src/ops/surfacetools.ts`, `src/ops/surfaceshape.ts`, `src/kernel/fair.ts`,
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)): zero-thickness surface bodies
   (`surface.extrude`, `surface.revolve`, `surface.sweep`, `surface.loft`) and `surface.thicken`, which makes a solid of

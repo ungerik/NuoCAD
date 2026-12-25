@@ -15489,12 +15489,387 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "values (1 to 200 numbers or expressions)",
+        "from, to, steps (an even sweep)"
+      ],
+      "rejectedModes": [
+        "joints_lost, joints_flipped (joints not ported)",
+        "folded (the solver does not report it)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "parameter": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the parameter, by name (parameters.list)"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000,
+                      "pattern": "\\S"
+                    }
+                  ],
+                  "description": "a finite number or a nonblank expression of at most 1000 bytes"
+                },
+                "minItems": 1,
+                "maxItems": 200,
+                "x-kind": "array",
+                "description": "the values it takes in turn; or give `from` and `to`"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000000,
+                "maximum": 1000000000,
+                "x-kind": "number",
+                "description": "the first value of an even sweep, with `to`"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000000,
+                "maximum": 1000000000,
+                "x-kind": "number",
+                "description": "the last value of an even sweep, with `from`"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 199,
+                "x-kind": "count",
+                "description": "with `from` and `to`: the steps between them (default 10), so one value more"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "parameter"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "parameter": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000,
+                      "pattern": "\\S"
+                    }
+                  ],
+                  "description": "a finite number or a nonblank expression of at most 1000 bytes"
+                },
+                "ms": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "how long the rebuild took"
+                },
+                "ok": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "nothing that holds now is lost"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why the parameter does not take this value; nothing was built"
+                },
+                "failed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "feature": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "the step"
+                      },
+                      "name": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "its name in the timeline"
+                      },
+                      "error": {
+                        "type": "string",
+                        "x-kind": "text"
+                      }
+                    },
+                    "required": [
+                      "feature",
+                      "name",
+                      "error"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "steps that build now and do not here"
+                },
+                "warned": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "feature": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "the step"
+                      },
+                      "name": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "its name in the timeline"
+                      },
+                      "warning": {
+                        "type": "string",
+                        "x-kind": "text"
+                      }
+                    },
+                    "required": [
+                      "feature",
+                      "name",
+                      "warning"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "steps that build here with a warning they do not have now"
+                },
+                "sketches_flipped": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "sketch": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "the sketch's step"
+                      },
+                      "name": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "its name in the timeline"
+                      },
+                      "degrees": {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    },
+                    "required": [
+                      "sketch",
+                      "name",
+                      "degrees"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "sketches whose plane's normal turned more than 90° from where it is now"
+                },
+                "sketches_failed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "sketch": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "the sketch's step"
+                      },
+                      "name": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "its name in the timeline"
+                      },
+                      "failing": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        "x-kind": "array"
+                      }
+                    },
+                    "required": [
+                      "sketch",
+                      "name",
+                      "failing"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "sketches that solve now and do not here, with the constraints that fail"
+                },
+                "requirements": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "requirement": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "the requirement's step"
+                      },
+                      "prose": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "status": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "fail, conflict or unknown"
+                      },
+                      "why": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "x-kind": "text"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "x-kind": "nullable"
+                      }
+                    },
+                    "required": [
+                      "requirement",
+                      "prose",
+                      "status",
+                      "why"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "requirements that are met now and are not here"
+                }
+              },
+              "required": [
+                "value",
+                "ms",
+                "ok"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "one entry a value, in order"
+          },
+          "summary": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "values": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "ok": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "slowest_ms": {
+                "type": "number",
+                "x-kind": "number"
+              },
+              "failed": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "sketches_flipped": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "sketches_failed": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "requirements": {
+                "type": "integer",
+                "x-kind": "integer"
+              }
+            },
+            "required": [
+              "values",
+              "ok",
+              "slowest_ms",
+              "failed",
+              "sketches_flipped",
+              "sketches_failed",
+              "requirements"
+            ],
+            "x-kind": "object",
+            "description": "how many values show each"
+          }
+        },
+        "required": [
+          "parameter",
+          "results",
+          "summary"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.parameter_variants": {
       "canonicalId": "inspect.parameter_variants",
@@ -15503,12 +15878,370 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "variants (1 to 12: name, and set of 1 to 16 existing parameters, each a number or an expression)",
+        "baseline: the design as it is"
+      ],
+      "rejectedModes": [
+        "mass_g (material.* not ported)",
+        "joints_lost, joints_flipped (joints not ported)",
+        "folded (the solver does not report it)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "variants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "x-kind": "text",
+                  "description": "a label of its own, not blank"
+                },
+                "set": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "maxProperties": 16,
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000,
+                        "pattern": "\\S"
+                      }
+                    ]
+                  },
+                  "description": "1 to 16 existing parameters by name, each with a finite number or a nonblank expression of at most 1000 bytes; they change together, so one may read another's new value"
+                }
+              },
+              "required": [
+                "name",
+                "set"
+              ],
+              "x-kind": "object"
+            },
+            "minItems": 1,
+            "maxItems": 12,
+            "x-kind": "array",
+            "description": "the candidates, each starting from the open design"
+          }
+        },
+        "required": [
+          "variants"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "baseline": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "bodies": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "open_bodies_skipped": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "open surface bodies, which enclose no volume"
+              },
+              "unmeasured_bodies": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "bodies the kernel could not measure: they are not in the volume"
+              },
+              "volume_mm3": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "the closed bodies' volume together"
+              }
+            },
+            "required": [
+              "bodies",
+              "open_bodies_skipped",
+              "unmeasured_bodies",
+              "volume_mm3"
+            ],
+            "x-kind": "object"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "ms": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "how long the rebuild took"
+                },
+                "ok": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "it built, could be measured, and nothing that holds now is lost"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why the parameters do not take these values; nothing was built"
+                },
+                "diagnostics": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "failed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "feature": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the step"
+                          },
+                          "name": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "its name in the timeline"
+                          },
+                          "error": {
+                            "type": "string",
+                            "x-kind": "text"
+                          }
+                        },
+                        "required": [
+                          "feature",
+                          "name",
+                          "error"
+                        ],
+                        "x-kind": "object"
+                      },
+                      "x-kind": "array",
+                      "description": "steps that build now and do not here"
+                    },
+                    "warned": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "feature": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the step"
+                          },
+                          "name": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "its name in the timeline"
+                          },
+                          "warning": {
+                            "type": "string",
+                            "x-kind": "text"
+                          }
+                        },
+                        "required": [
+                          "feature",
+                          "name",
+                          "warning"
+                        ],
+                        "x-kind": "object"
+                      },
+                      "x-kind": "array",
+                      "description": "steps that build here with a warning they do not have now"
+                    },
+                    "sketches_flipped": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "sketch": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the sketch's step"
+                          },
+                          "name": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "its name in the timeline"
+                          },
+                          "degrees": {
+                            "type": "number",
+                            "x-kind": "number"
+                          }
+                        },
+                        "required": [
+                          "sketch",
+                          "name",
+                          "degrees"
+                        ],
+                        "x-kind": "object"
+                      },
+                      "x-kind": "array",
+                      "description": "sketches whose plane's normal turned more than 90° from where it is now"
+                    },
+                    "sketches_failed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "sketch": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the sketch's step"
+                          },
+                          "name": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "its name in the timeline"
+                          },
+                          "failing": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "x-kind": "text"
+                            },
+                            "x-kind": "array"
+                          }
+                        },
+                        "required": [
+                          "sketch",
+                          "name",
+                          "failing"
+                        ],
+                        "x-kind": "object"
+                      },
+                      "x-kind": "array",
+                      "description": "sketches that solve now and do not here, with the constraints that fail"
+                    },
+                    "requirements": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "requirement": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the requirement's step"
+                          },
+                          "prose": {
+                            "type": "string",
+                            "x-kind": "text"
+                          },
+                          "status": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "fail, conflict or unknown"
+                          },
+                          "why": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "x-kind": "text"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "x-kind": "nullable"
+                          }
+                        },
+                        "required": [
+                          "requirement",
+                          "prose",
+                          "status",
+                          "why"
+                        ],
+                        "x-kind": "object"
+                      },
+                      "x-kind": "array",
+                      "description": "requirements that are met now and are not here"
+                    }
+                  },
+                  "required": [
+                    "failed",
+                    "warned",
+                    "sketches_flipped",
+                    "sketches_failed",
+                    "requirements"
+                  ],
+                  "x-kind": "object",
+                  "description": "what goes wrong here that does not in the design as it is"
+                },
+                "metrics": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "bodies": {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    },
+                    "open_bodies_skipped": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "open surface bodies, which enclose no volume"
+                    },
+                    "unmeasured_bodies": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "bodies the kernel could not measure: they are not in the volume"
+                    },
+                    "volume_mm3": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "the closed bodies' volume together"
+                    }
+                  },
+                  "required": [
+                    "bodies",
+                    "open_bodies_skipped",
+                    "unmeasured_bodies",
+                    "volume_mm3"
+                  ],
+                  "x-kind": "object"
+                }
+              },
+              "required": [
+                "name",
+                "ms",
+                "ok"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "one entry a variant, in the order given"
+          }
+        },
+        "required": [
+          "baseline",
+          "results"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.section": {
       "canonicalId": "inspect.section",

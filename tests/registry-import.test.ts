@@ -59,6 +59,8 @@ describe("the command definitions", () => {
       "inspect.silhouette",
       "inspect.compare_picture",
       "inspect.compare",
+      "inspect.parameter_sweep",
+      "inspect.parameter_variants",
       "sketch.picture",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);

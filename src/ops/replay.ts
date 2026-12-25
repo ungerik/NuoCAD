@@ -442,7 +442,7 @@ const PLACED_MEASURES = 1024;
 
 export class Replayer {
   /** Keyed by the full memo key (it includes the stepId), so both sides of an undo/redo stay cached. */
-  private readonly memo = new Map<string, Memo>();
+  private memo = new Map<string, Memo>();
   private gen = 0;
   /** Bodies are immutable once built, so their measures are computed once. */
   private readonly measures = new WeakMap<Body, Measures>();
@@ -6925,6 +6925,17 @@ export class Replayer {
     for (const [key, m] of this.memo) {
       if (this.memo.size <= MEMO_LIMIT) break;
       if (m.gen < this.gen) this.memo.delete(key);
+    }
+  }
+
+  /** `run`, whose replays are of another design than the open one (a copy with other parameter values), with the memo put
+   *  back after it: theirs would push the open design's results out, and its next change would build them all again. */
+  aside<T>(run: () => T): T {
+    const kept = new Map(this.memo);
+    try {
+      return run();
+    } finally {
+      this.memo = kept;
     }
   }
 

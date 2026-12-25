@@ -35,6 +35,9 @@ export interface ReadContext {
   readonly activePath?: readonly string[];
   /** When the design was made and last changed, from the log (metadata.ts LogDates): an export's dates. */
   readonly dates: LogDates;
+  /** What the design becomes with some of its parameters set to other expressions (`changes` as parameters.change takes
+   *  it), rebuilt in a copy: the design, its log and its undo stay as they are. `ms`: how long the rebuild took. */
+  readonly withParameters: (changes: Readonly<Record<string, number | string>>) => { readonly ms: number; readonly built: Result<ReplayState> };
   /** The design's assets (the images its canvases name), by asset name. */
   readonly assets: Pick<AssetStore, "get">;
   readonly replayer: Pick<

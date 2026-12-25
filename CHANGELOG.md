@@ -12,6 +12,11 @@ the design.
 - **`inspect.distance_to_body`** (#33131): how far 1 to 256 points lie from a solid's skin, negative inside its material,
   with the closest point of the skin and the face there. It measures the exact faces, takes a component's further places
   by their world names, and tells inside from outside right next to the skin too.
+- **`inspect.parameter_variants`**: up to 12 named sets of parameter values, each rebuilt in a copy of the design, side by
+  side with the design as it is: volume and body counts, and the steps that no longer build, the sketch planes that turn
+  over and the requirements that are missed. **`inspect.parameter_sweep`** does the same for one parameter at up to 200
+  values. The design, its undo and its redo stay as they are. Mass and joints, which upstream reports too, wait for
+  materials and joints.
 
 ## Unreleased: ports from 0b976da3 (2026-12-25)
 

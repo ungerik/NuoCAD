@@ -374,6 +374,8 @@ describe("execute as the generic entry", () => {
       "inspect.silhouette",
       "inspect.compare_picture",
       "inspect.compare",
+      "inspect.parameter_sweep",
+      "inspect.parameter_variants",
       "sketch.picture",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });

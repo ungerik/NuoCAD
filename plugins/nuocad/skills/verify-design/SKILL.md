@@ -24,6 +24,10 @@ All through `read`; each answer names the revision it measured.
   their surfaces, and each place where only one has material. Use it to check a changed part against its original, or a
   part against a STEP file (`file.insert_step`). It aligns nothing: line the bodies up with `solid.move` first. A volume
   with `measured_by: "sampled"` is approximate.
+- `inspect.parameter_variants`: up to 12 named sets of parameter values side by side, each rebuilt in a copy: the volume
+  beside the design's own, and which steps would fail, which sketch planes turn over and which requirements would be
+  missed. `inspect.parameter_sweep` does the same for one parameter over a range. Use them before you change a parameter
+  or say that a design works at every size.
 - A `screenshot` with `labels: "bodies"` shows which bodies are where and which are hidden from that side.
 
 ## Record what must stay true

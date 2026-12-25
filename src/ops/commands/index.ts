@@ -27,6 +27,7 @@ import { intendedContactList } from "./assembly.intended_contact.list.js";
 import { inspectCompare } from "./inspect.compare.js";
 import { inspectComparePicture } from "./inspect.compare_picture.js";
 import { inspectMeasure } from "./inspect.measure.js";
+import { inspectParameterSweep, inspectParameterVariants } from "./inspect.parameter_sweep.js";
 import { inspectSilhouette } from "./inspect.silhouette.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
@@ -82,6 +83,8 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   inspectSilhouette,
   inspectComparePicture,
   inspectCompare,
+  inspectParameterSweep,
+  inspectParameterVariants,
   sketchPicture,
 ];
 
