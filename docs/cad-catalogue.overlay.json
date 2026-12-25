@@ -39788,7 +39788,8 @@
         "extend_target (not supported yet: growing the body the extension stops on)",
         "a trimmed edge of a curved face in natural, tangent or curvature mode (not supported yet; law mode builds a strip off any edge)",
         "an up_to target that already meets the face being extended, outside law mode (not supported yet: upstream cuts only the extension)",
-        "distance as an expression string"
+        "distance as an expression string",
+        "a distance, outside law mode, that would run the extension back through the face it extends (through another face of the body it is built with a warning)"
       ],
       "dependencies": [
         "surface.extrude",

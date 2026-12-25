@@ -459,6 +459,74 @@ describe("surface.extend", () => {
   });
 });
 
+// Upstream crates/kernel-solidcore/src/surface_extend.rs runs_back_through_nothing (#34728, #35483, #35135).
+describe("surface.extend back through the body", () => {
+  /** Upstream's hook, the cubic (0, 0) (15, 0) (4, 12) (4, 6), after a line from (−10, 0) where `led`, extruded 20 up. */
+  function hook(ops: PilotCadOps, led: boolean): ReturnType<typeof edgeAt> {
+    must(ops.sketch.create({ plane: "XY", name: "Hook sketch" }, meta(ops, "a hook")));
+    const lead = led ? must(ops.sketch.line({ points: [[-10, 0], [0, 0]] }, meta(ops, "led in"))).created!.curves! : [];
+    const curve = must(ops.sketch.splineControlPoint({ points: [[0, 0], [15, 0], [4, 12], [4, 6]] }, meta(ops, "the hook"))).created!.curves!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    return edgeAt(ops, must(ops.surface.extrude({ curves: [...lead, ...curve], distance: 20, name: "Hook" }, meta(ops, "a sheet"))).feature, [4, 6, 10]);
+  }
+  const back = /the extension would run back through the face it extends: extend it a shorter distance, or in another mode/;
+
+  it("refuses a hook extended through its own start, in a sheet of one face or two", () => {
+    // Upstream a_hooked_sheet_run_back_through_itself_is_never_passed_in_silence: the run-off past (4, 6) goes straight
+    // down x = 4 and meets the hook near its start, 5.66 below the edge.
+    for (const led of [false, true])
+      for (const mode of ["tangent", "curvature", "natural"] as const) {
+        const ops = new PilotCadOps(kernel, solver);
+        const edge = hook(ops, led);
+        for (const distance of [10, 20]) expect(refused(ops.surface.extend({ edges: [edge], distance, mode }, meta(ops, "too far")), "BadParams").what).toMatch(back);
+        const made = must(ops.surface.extend({ edges: [edge], distance: 3, mode }, meta(ops, "short of it")));
+        expect(made.warnings ?? []).toEqual([]);
+        if (mode !== "natural") expect(measures(ops, "Hook").bbox.min[1]).toBeCloseTo(0, 5);
+        // An edit is checked as a new extension is.
+        expect(refused(ops.amend(made.feature, { distance: 10 }, meta(ops, "farther")), "BadParams").what).toMatch(back);
+      }
+  });
+
+  it("keeps such an extension in a design saved before, and says so", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const edge = hook(ops, true);
+    const step = must(ops.surface.extend({ edges: [edge], distance: 3, mode: "tangent" }, meta(ops, "short of it"))).feature;
+    const old = reopened(ops, { edit: (text) => text.replace('"distance":3', '"distance":10') });
+    // Upstream's area of this sheet as its 0.69.0 release saved it (a_two_face_hook_saved_through_itself_by_0_69_0…).
+    expectClose(area(old, "Hook"), 740.7167944402997, 1e-6);
+    expect(measures(old, "Hook").bbox.min[1]).toBeCloseTo(-4, 5);
+    const kept = old.getState().steps.find((s) => s.stepId === step)!;
+    expect(kept.status).toBe("ok");
+    expect(kept.warning).toMatch(back);
+  });
+
+  it("says nothing of an extension that runs clear of its face", () => {
+    // Upstream a_tangent_extension_of_the_issues_two_face_sheet_builds_flat_at_every_distance: the flat run-off of a
+    // quarter cylinder never comes back to it, however far it goes.
+    for (const distance of [15, 26, 40]) {
+      const ops = new PilotCadOps(kernel, solver);
+      must(ops.sketch.create({ plane: "XY", name: "Q" }, meta(ops, "a quarter and a flat")));
+      const arc = must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], sweep: 90 }, meta(ops, "the quarter")));
+      const flat = must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "the flat")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      const t = must(ops.surface.extrude({ curves: [...arc.created!.curves!, ...flat.created!.curves!], distance: 20, name: "QC" }, meta(ops, "a sheet"))).feature;
+      const made = must(ops.surface.extend({ edges: [edgeAt(ops, t, [0, 10, 10])], distance, mode: "tangent" }, meta(ops, "run off")));
+      expect(made.warnings ?? []).toEqual([]);
+      expectClose(area(ops, "QC"), 100 * Math.PI + 200 + distance * 20, 1e-6);
+    }
+  });
+
+  it("warns of an extension through another face of the body", () => {
+    // A strip folded back over its own floor: its last side, 5 above the floor, runs through it.
+    const ops = new PilotCadOps(kernel, solver);
+    const t = wall(ops, "Fold", [[0, 0], [10, 0], [10, 10], [5, 10], [5, 5]]);
+    const edge = edgeAt(ops, t, [5, 5, 0]);
+    expect(must(ops.surface.extend({ edges: [edge], distance: 4 }, meta(ops, "short of the floor"))).warnings ?? []).toEqual([]);
+    const through = must(ops.amend(ops.getState().steps.at(-1)!.stepId, { distance: 8 }, meta(ops, "through it")));
+    expect(through.warnings).toContain("the extension runs through another face of the body: look it over");
+  });
+});
+
 describe("surface editing in the log", () => {
   // Value: protects=a trim keeps its place in the log, so an amend cannot point its tool at a sheet made after it (the
   // trim would cut with what is not there yet); fails_when=the amend lands, or its refusal does not name the later

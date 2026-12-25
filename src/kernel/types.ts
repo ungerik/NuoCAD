@@ -682,8 +682,10 @@ export interface GeometryKernel {
    *  (positive toward the side its normal points to). `neighbours` (a planar face's straight edges): the edges beside a
    *  moved edge lengthened to meet it, else the extension's sides square to it. Faces keep their roles (an extended face
    *  grows under its own role); a strip of its own is `extend:<edge>`. `solid`: a result whose shells close becomes a
-   *  solid (upstream stays_surface false). */
-  extend(source: NamedBody, edges: readonly Vec3[], mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions): { body: Body; topology: Topology };
+   *  solid (upstream stays_surface false). `meets`, for an extension by a distance outside `law` mode: that it runs back
+   *  through the face it extends ("own"), that this could not be read ("unread"), or that it runs through another face
+   *  of the body ("other"). */
+  extend(source: NamedBody, edges: readonly Vec3[], mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions): { body: Body; topology: Topology; meets?: "own" | "unread" | "other" };
   /** A strip hanging off a chain of the body's edges (upstream ruled_surface), each edge given by its midpoint, open or
    *  closed: one strip per edge, ruled by straight lines `distance` long in the direction `mode` sets. A straight edge
    *  with one ruling all along is a plane, mitred at a sharp corner of the chain (its far edge extended or cut back to

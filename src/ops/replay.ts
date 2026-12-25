@@ -2812,7 +2812,12 @@ export class Replayer {
           }
         }
         const key = hash([step.stepId, at, mode, options, limitKey, b.maker, ctx.stepHash.get(b.step) ?? ""]);
-        return this.buildBody(step, ctx, key, b.name, b.maker, () => this.kernel.extend(named(b), at, mode, limit, options));
+        return this.buildBodies(step, ctx, key, [b.name], () => {
+          const { body, topology, meets } = this.kernel.extend(named(b), at, mode, limit, options);
+          const made: Outcome = { changes: [{ name: b.name, maker: b.maker, body, topology }], primary: b.name };
+          // A design saved before this was checked keeps its body, with the reason as a warning.
+          return meets === "own" ? refusedAsItLands(made, EXTENSION_MEETS.own) : meets ? { ...made, warning: EXTENSION_MEETS[meets] } : made;
+        });
       }
       case "surface.ruled": {
         const refs = parseEdgeRefs(p["edges"]);
@@ -7613,6 +7618,14 @@ function keepNames(kernel: GeometryKernel, twisted: readonly RoledBody[], plain:
 
 const LOFT_CROSSES = "loft walls cross between sections: widen the narrow section or add an intermediate section to keep the walls apart";
 const STACKED_EMBOSS = "this sketch plane is square to the cylinder's axis, so the profiles would all land at one height; draw them on a plane along the axis";
+
+/** What an extension that runs through the body it extends says (kernel `meets`): refused as it lands where it is sure to
+ *  run back through its own face, else a warning. */
+const EXTENSION_MEETS = {
+  own: "the extension would run back through the face it extends: extend it a shorter distance, or in another mode",
+  unread: "the extension could not be checked for running back through the face it extends, so it is built unchecked: look it over",
+  other: "the extension runs through another face of the body: look it over",
+} as const;
 
 /** `made` as a step recorded before the refusal keeps it, with `why` as a warning, and refused as it lands. */
 function refusedAsItLands(made: Outcome, why: string): Outcome {

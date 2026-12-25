@@ -1,5 +1,5 @@
 {
-  "description": "What solidcraft at 0b976da3 changed in the surface tools (docs/plans/2026-12-07-surfaces.md): a tube and its two ends stitched into a closed surface body that stays a surface, thickened into a hollow box, then made a solid by a stitch of its own; a floor and a narrower wall trimmed by each other and sewn, the longer cut split where the wall ends; a law strip standing square to the floor (90 degrees; 91 is refused). A network of four lines running past their crossings, bounded between them. A round post hollowed on top, its rim of one edge capped plain and with a crown, the crowned cap sewn on in place of the hollow. A plate with a hole and a notch matched to a neighbour, both cuts kept. A strip trimmed by a block across its middle, both ends outside it kept.",
+  "description": "What solidcraft at 0b976da3 changed in the surface tools (docs/plans/2026-12-07-surfaces.md): a tube and its two ends stitched into a closed surface body that stays a surface, thickened into a hollow box, then made a solid by a stitch of its own; a floor and a narrower wall trimmed by each other and sewn, the longer cut split where the wall ends; a law strip standing square to the floor (90 degrees; 91 is refused). A network of four lines running past their crossings, bounded between them. A round post hollowed on top, its rim of one edge capped plain and with a crown, the crowned cap sewn on in place of the hollow. A plate with a hole and a notch matched to a neighbour, both cuts kept. A strip trimmed by a block across its middle, both ends outside it kept. A sheet that hooks back over its start, its end extended short of it (through it is refused).",
   "calls": [
     {"intent": "a sketch for Square", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Square"}}},
     {"intent": "a 10 mm square", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [10, 10]}}},
@@ -66,6 +66,14 @@
     {"intent": "the strip", "call": {"op": "execute", "id": "surface.patch", "params": {"name": "Strip"}}},
     {"intent": "a block across its middle", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [10, -95, -5], "length": 10, "width": 20, "height": 10, "operation": "new", "name": "Block"}}},
     {"intent": "trimmed to what lies outside the block", "call": {"op": "execute", "id": "surface.trim", "params": {"body": "Strip", "tool": {"body": "Block"}, "keep": [5, -85, 0]}}},
-    {"intent": "a piece at each end", "read": "inspect.measure", "params": {"body": "Strip"}, "expect": {"bodies": [{"name": "Strip", "measures": {"faces": 2, "edges": 8}}]}}
+    {"intent": "a piece at each end", "read": "inspect.measure", "params": {"body": "Strip"}, "expect": {"bodies": [{"name": "Strip", "measures": {"faces": 2, "edges": 8}}]}},
+    {"intent": "a sketch for Hook", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Hook"}}},
+    {"intent": "a line and a hook that turns back over its start", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[-10, -120], [0, -120]]}}},
+    {"intent": "the hook", "call": {"op": "sketch.edit", "command": "sketch.spline.control_point", "params": {"points": [[0, -120], [15, -120], [4, -108], [4, -114]]}}},
+    {"intent": "done with the sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the hooked sheet", "call": {"op": "execute", "id": "surface.extrude", "params": {"curves": ["$67.created.curves.0", "$68.created.curves.0"], "distance": 20, "name": "Hook"}}},
+    {"intent": "its end run straight on through its start is refused", "refused": "BadParams", "call": {"op": "execute", "id": "surface.extend", "params": {"edges": [{"step": "$70", "role": "end|side:s1"}], "distance": 10, "mode": "tangent"}}},
+    {"intent": "and stopped short of it", "call": {"op": "execute", "id": "surface.extend", "params": {"edges": [{"step": "$70", "role": "end|side:s1"}], "distance": 3, "mode": "tangent"}}},
+    {"intent": "the hook and its run-off", "read": "inspect.measure", "params": {"body": "Hook"}, "expect": {"bodies": [{"name": "Hook", "measures": {"faces": 3}}]}}
   ]
 }

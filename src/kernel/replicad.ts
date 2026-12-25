@@ -2087,7 +2087,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  extend(source: NamedBody, edges: readonly Vec3[], mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions): { body: Body; topology: Topology } {
+  extend(source: NamedBody, edges: readonly Vec3[], mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions): { body: Body; topology: Topology; meets?: "own" | "unread" | "other" } {
     refuseIfTrapped("extend");
     const { shape } = source.body as ReplicadBody;
     const how = "distance" in limit ? `${limit.distance} mm` : "upTo" in limit ? `up to a ${limit.upTo.kind}` : "to the surface's bounds";
@@ -2149,6 +2149,8 @@ export class ReplicadKernel implements GeometryKernel {
       const reach = "distance" in limit ? limit.distance : "upTo" in limit ? reachPast(shape, "upTo" in limit && limit.upTo.kind === "plane" ? limit.upTo.origin : centreOf(shape)) : 0;
       const replaced = new Map<number, Occ>();
       const strips: { face: Occ; role: string }[] = [];
+      // Each extended face with the parts that continue it and could turn back on it.
+      const grew: { k: number; pieces: Occ[] | null }[] = [];
       const ctx: ExtendContext = { temps, tol, summary, cutter, reach, limit, options, upToBody: "upTo" in limit && (limit.upTo.kind === "sheet") ? (limit.upTo.body as ReplicadBody) : null, bases: [...new Set(picks.map((p) => p.face))].map((k) => faces[k]!) };
       if (mode === "law") {
         for (const pk of picks) strips.push({ face: lawStrip(faces[pk.face]!, pk.edge, ctx), role: `extend:${pk.role}` });
@@ -2158,6 +2160,7 @@ export class ReplicadKernel implements GeometryKernel {
           const grown = extendFace(faces[k]!, mine, mode, ctx);
           if (grown.face) replaced.set(k, grown.face);
           for (const st of grown.strips) strips.push(st);
+          grew.push({ k, pieces: grown.pieces && [...grown.strips.map((x) => x.face), ...grown.pieces] });
         }
       }
       const finalFaces = faces.map((f, k) => replaced.get(k) ?? f);
@@ -2176,7 +2179,8 @@ export class ReplicadKernel implements GeometryKernel {
         ...strips.map((x) => ({ ...facePoints(x.face), role: x.role })),
       ];
       const topology = carriedTopology(out, faceTraces, trace.edges, Math.max(tol, sewTol * 4));
-      const result = { body: { __brand: "Body", shape: out } as ReplicadBody as Body, topology };
+      const meets = "distance" in limit ? extensionMeets(faces, finalFaces, grew, strips.map((x) => x.face), tol) : undefined;
+      const result = { body: { __brand: "Body", shape: out } as ReplicadBody as Body, topology, ...(meets ? { meets } : {}) };
       out = null;
       return result;
     } catch (e) {
@@ -9599,7 +9603,7 @@ type OccMember =
   | "MakeSolid" | "FirstShape" | "LastShape" | "AddVertex" | "CheckCompatibility" | "GeneratedFace" | "ShapeType" | "BRepFilletAPI_MakeFillet"
   | "BRepFilletAPI_MakeChamfer" | "ChFi3d_FilletShape" | "ChFi3d_Rational" | "IsDeleted" | "AddDA" | "Geom_BSplineSurface" | "NbUPoles" | "NbVPoles"
   | "NbContours" | "Contour" | "NbEdges" | "UDegree" | "VDegree" | "UKnotSequence" | "VKnotSequence" | "Pole" | "SetPole" | "Lower" | "Upper" | "SameParameter" | "LowerDistance"
-  | "InnerSolution" | "Inverted" | "GeomAbs_Arc" | "BRepOffsetAPI_MakeThickSolid" | "MakeThickSolidByJoin" | "GeomAbs_Cone" | "UContinuity" | "VContinuity"
+  | "InnerSolution" | "Inverted" | "GeomAbs_Arc" | "BRepOffsetAPI_MakeThickSolid" | "MakeThickSolidByJoin" | "GeomAbs_Cone" | "GeomAbs_Sphere" | "GeomAbs_Torus" | "UContinuity" | "VContinuity"
   | "NbFreeEdges" | "ModifiedSubShape" | "OrientClosedSolid" | "BRepCheck_Analyzer" | "IsValid" | "NbSolution" | "PointOnShape1" | "ParOnEdgeS1" | "t" | "BRepAdaptor_Curve";
 type Occ = { readonly [K in OccMember]: Occ } & {
   (...args: unknown[]): Occ;
@@ -12116,6 +12120,16 @@ function surfaceKind(face: Occ): "plane" | "free" | "analytic" {
   }
 }
 
+/** Whether a face's surface could pass through itself when it is continued: a free-form one, or a free curve extruded or
+ *  revolved. A plane, cylinder, cone, sphere or torus never does (upstream runs_back_through_nothing). */
+function canTurnBack(face: Occ): boolean {
+  return withTemps((temps) => {
+    const o = occ(), f = o.TopoDS.Face(face), adaptor = new o.BRepAdaptor_Surface(f, true), type = adaptor.GetType(), t = o.GeomAbs_SurfaceType;
+    temps.push(f, adaptor);
+    return ![t.GeomAbs_Plane, t.GeomAbs_Cylinder, t.GeomAbs_Cone, t.GeomAbs_Sphere, t.GeomAbs_Torus].includes(type);
+  });
+}
+
 const vec = (v: Occ): Vec3 => [Number(v.X()), Number(v.Y()), Number(v.Z())];
 
 /** The surface's derivatives at (u, v): the point, the first and second along u and along v. */
@@ -12138,13 +12152,13 @@ function paramStep(surface: Occ, side: Side, u: number, v: number, length: numbe
 
 /** A face grown past its picked edges (natural, tangent or curvature): the face itself made bigger where its surface
  *  goes on (an analytic surface, or a free-form one inside its own bounds), else strips of their own continuing it. */
-function extendFace(face: Occ, picks: readonly Pick[], mode: ExtendMode, ctx: ExtendContext): { face: Occ | null; strips: { face: Occ; role: string }[] } {
+function extendFace(face: Occ, picks: readonly Pick[], mode: ExtendMode, ctx: ExtendContext): { face: Occ | null; strips: { face: Occ; role: string }[]; pieces: Occ[] | null } {
   const o = occ();
   const { temps, summary } = ctx;
   const kind = surfaceKind(face);
   const sides = picks.map((p) => uvSide(face, p.edge));
   if (sides.some((x) => x === null)) {
-    if (kind === "plane") return planarGrown(face, picks, ctx);
+    if (kind === "plane") return { ...planarGrown(face, picks, ctx), pieces: [] };
     if ("bounds" in ctx.limit) throw new KernelFailure("extend", "not supported yet: taking a trimmed edge (one not along its surface's parameter lines) back to its surface's bounds", summary);
     throw new KernelFailure("extend", `not supported yet: extending a trimmed edge of a curved face (one not along its surface's parameter lines) in mode ${mode}; mode law builds a strip off any edge`, summary);
   }
@@ -12189,9 +12203,122 @@ function extendFace(face: Occ, picks: readonly Pick[], mode: ExtendMode, ctx: Ex
       grow[side] = Math.max(grow[side], step);
     } else strips.push({ face: taylorStrip(face, surface, pk, side, mode === "tangent" ? 1 : 2, ctx), role: `extend:${pk.role}` });
   }
-  if (!Object.values(grow).some((x) => x > 0)) return { face: null, strips };
+  if (!Object.values(grow).some((x) => x > 0)) return { face: null, strips, pieces: [] };
   const grown = grownFace(face, surface, box, grow, ctx);
-  return { face: ctx.cutter ? keptPieceWith(grown, ctx, insidePoint(cast(face as never) as unknown as ReplicadFace), picks) : grown, strips };
+  const pieces = "distance" in ctx.limit && canTurnBack(face) ? partsBeyond(surface, box, grow, ctx) : [];
+  return { pieces, face: ctx.cutter ? keptPieceWith(grown, ctx, insidePoint(cast(face as never) as unknown as ReplicadFace), picks) : grown, strips };
+}
+
+/** The parts of a surface between a face's box and that box grown by `grow`, each drawn through points of it (OCCT meets
+ *  no face with a surface past the end of the curve it was extruded from), or null when one cannot be drawn. */
+function partsBeyond(surface: Occ, box: { UMin: number; UMax: number; VMin: number; VMax: number }, grow: Record<Side, number>, ctx: ExtendContext): Occ[] | null {
+  const [u1, u2, v1, v2] = [box.UMin - grow["u-"], box.UMax + grow["u+"], box.VMin - grow["v-"], box.VMax + grow["v+"]];
+  const spans = ([[u1, box.UMin, v1, v2], [box.UMax, u2, v1, v2], [u1, u2, v1, box.VMin], [u1, u2, box.VMax, v2]] as const).filter(([a, b, c, d]) => b - a > 1e-9 && d - c > 1e-9);
+  const at = (k: number, lo: number, hi: number) => lo + ((hi - lo) * k) / 16;
+  return readOr(null, () => spans.map(([a, b, c, d]) => gridFace(Array.from({ length: 17 }, (_, i) => Array.from({ length: 17 }, (_, j) => derivatives(surface, at(i, a, b), at(j, c, d)).p)), ctx)));
+}
+
+/** What a check that must not end the work reads, or `otherwise` where OCCT refuses it (a trap still ends it). */
+function readOr<T>(otherwise: T, read: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    if (e instanceof WebAssembly.RuntimeError) throw e;
+    return otherwise;
+  }
+}
+
+/** The cosine of the least angle between two faces that cross (upstream CROSSING_COS, 1°): nearer parallel they touch, as
+ *  a continuation does along the edge it leaves. */
+const CROSSING_COS = Math.cos(Math.PI / 180);
+
+/** Whether an extension runs through the body it extends: back through a face it extends ("own", upstream
+ *  runs_back_through_nothing, #34728, #35483, #35135), through another face ("other"), or in a way that could not be
+ *  read ("unread"). `was` are the body's faces before, `now` after, `strips` the new faces beside them, `grew` each
+ *  extended face with the parts that continue it. */
+function extensionMeets(was: readonly Occ[], now: readonly Occ[], grew: readonly { k: number; pieces: readonly Occ[] | null }[], strips: readonly Occ[], tol: number): "own" | "unread" | "other" | undefined {
+  let unread = grew.some((g) => !g.pieces);
+  for (const { k, pieces } of grew)
+    for (const piece of pieces ?? []) {
+      const found = readOr(null, () => facesCross(piece, was[k]!, tol));
+      if (found) return "own";
+      if (found === null) unread = true;
+    }
+  if (unread) return "unread";
+  // The extended faces as they are now, and the strips, against every other face, past what they were.
+  for (const { k, pieces } of grew)
+    for (const [j, f] of now.entries()) {
+      if (j === k) continue;
+      const parts = [...(now[k] === was[k] ? [] : [now[k]!]), ...(pieces ?? []).filter((p) => strips.includes(p))];
+      if (parts.some((p) => readOr(null, () => facesCross(p, f, tol, [was[k]!, was[j]!])))) return "other";
+    }
+  return undefined;
+}
+
+/** Whether two faces pass through each other: some point of the curves where they meet lies on both, clear of every edge
+ *  of `b` (and with `past`, of `a`, and off the first of `past` or the second), with their normals there more than 1°
+ *  apart. Null when OCCT cannot tell where they meet. */
+function facesCross(a: Occ, b: Occ, tol: number, past?: readonly [Occ, Occ]): boolean | null {
+  if (boxesApart(a, b, tol)) return false;
+  return withTemps((temps) => {
+    const o = occ();
+    const section = new (o as unknown as { BRepAlgoAPI_Section: new (...args: unknown[]) => Occ }).BRepAlgoAPI_Section(a, b, true);
+    temps.push(section);
+    if (!section.IsDone()) return null;
+    const lines = section.Shape();
+    temps.push(lines);
+    const met = explore(lines, "TopAbs_EDGE");
+    temps.push(...met);
+    const edges = [b, ...(past ? [a] : [])].map((f) => ({ edges: uniqueEdges(f, temps), clear: Math.max(100 * tol, 1e-3 * middleExtent(f)) }));
+    for (const line of met) {
+      const e = cast(line as never) as unknown as ReplicadEdge;
+      let points: Vec3[];
+      try {
+        points = Array.from({ length: 7 }, (_, k) => tuple(e.pointAt((k + 1) / 8)));
+      } finally {
+        free(e);
+      }
+      for (const p of points) {
+        if (edges.some(({ edges, clear }) => edges.some((x) => pointDistance(x, p) <= clear))) continue;
+        // What met before the extension is not its doing.
+        if (past && past.every((f) => pointDistance(f, p) <= 100 * tol)) continue;
+        const n = normalWithin(a, p, temps), m = normalWithin(b, p, temps);
+        if (n && m && Math.abs(dot(n, m)) < CROSSING_COS) return true;
+      }
+    }
+    return false;
+  });
+}
+
+/** The middle one of the three sides of a shape's bounding box: how wide a face is, however flat. */
+function middleExtent(shape: Occ): number {
+  const s = cast(shape as never) as unknown as Shape3D;
+  try {
+    const box = s.boundingBox;
+    try {
+      const [lo, hi] = box.bounds;
+      return [0, 1, 2].map((k) => hi[k]! - lo[k]!).sort((x, y) => x - y)[1]!;
+    } finally {
+      box.delete();
+    }
+  } finally {
+    free(s);
+  }
+}
+
+/** A face's unit normal at the point of its own span nearest `p`: the surface may pass through `p` again outside it. */
+function normalWithin(face: Occ, p: Vec3, temps: Occ[]): Vec3 | null {
+  const o = occ();
+  const asFace = o.TopoDS.Face(face), box = uvBox(face);
+  temps.push(asFace);
+  const surface = o.BRep_Tool.Surface(asFace), at = new o.gp_Pnt(p[0], p[1], p[2]);
+  temps.push(surface, at);
+  const foot = new o.GeomAPI_ProjectPointOnSurf(at, surface, box.UMin, box.UMax, box.VMin, box.VMax);
+  temps.push(foot);
+  if (!(Number(foot.NbPoints()) > 0)) return null;
+  const { U, V } = foot.LowerDistanceParameters(0, 0) as unknown as { U: number; V: number };
+  const d = derivatives(surface, Number(U), Number(V)), n = cross(d.du, d.dv);
+  return Math.hypot(...n) > 0 ? unit(n) : null;
 }
 
 function otherSide(side: Side): Side {
