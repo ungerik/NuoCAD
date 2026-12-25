@@ -251,6 +251,9 @@ describe("pointing in the tab", () => {
     expect(a.hits[0]).toMatchObject({ body: "Plate", face: 0 });
     near(a.hits[0]!.point, [15, 15, 12], 1e-3);
     expect(a.hits[1]).toBeNull();
+    // A picture that left the plate out has nothing to pick there.
+    cameras.shoot("s1", orbitCamera({ target: [15, 15, 12], yaw: 0, pitch: 90, distance: 100 }), 200, 200, { hide: { names: ["Plate"], paths: [] } });
+    expect((await e.pick({ session: "s1", pixels: [[100, 100]], frame: "model" })).hits).toEqual([null]);
     const rays = await e.pick({ session: null, rays: [{ origin: [15, 15, 100], dir: [0, 0, -5] }] });
     expect(rays.hits[0]).toMatchObject({ face: 0 });
     expect(rays.hits[0]!.depth).toBeCloseTo(88, 4);

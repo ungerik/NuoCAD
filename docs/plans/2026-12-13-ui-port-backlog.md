@@ -1295,9 +1295,11 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **#34022 (effe97c56d)** | M | mcp/view.ts (render request)
   - Upstream: Screenshots: hide, isolate or fade bodies for one picture without changing the design
   - A screenshot can show some bodies alone (`isolate`), leave some out (`hide`) or see-through (`opacity`) for that one picture, without changing the user's view. NuoCAD has none of the three.
+  - **Ported 2026-12-25**.
 - **#33939 (be9cce2640)** | S | mcp/view.ts (render request)
   - Upstream: Screenshot: a transparent background with transparent: true
   - `transparent: true` gives a PNG without background; refused together with labels. NuoCAD has no such option.
+  - **Ported 2026-12-25**.
 
 ### WAITS (357 pull requests, 70 features)
 

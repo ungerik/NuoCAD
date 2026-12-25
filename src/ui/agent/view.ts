@@ -8,10 +8,11 @@ import { agentCanvasReady, drawModel, drawViewport, pngOf, writeLabel } from "..
 import { camera } from "../viewport/camera.js";
 import { userGesture, view } from "../viewport/view.js";
 import { useCompute } from "../compute.js";
-import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "../../view/cameras.js";
+import { AgentCameras, destination, orbitCamera, turned, viewCamera, type Shot } from "../../view/cameras.js";
 import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays } from "../../view/answers.js";
 import { marksIn, resolveRef } from "../../view/refs.js";
 import { screenFor } from "../../view/project.js";
+import { pictureScene } from "../../view/shown.js";
 import { setAgentMarks, useAgentMarks } from "./marks.js";
 import { storeAt, WAIT_MS, watchChange } from "./userView.js";
 import { unsaved, useStore } from "../store.js";
@@ -60,19 +61,19 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
         const canvas = await drawViewport(Math.max(r.width, r.height));
         return { png: await pngOf(canvas), width: canvas.width, height: canvas.height, source: "viewport", camera: viewCamera(camera.get()), renderer: "webgl", labelled: [], unlabelled: [], hidden: [], ...(stale ? { warning: stale } : {}) };
       }
+      const s = pictureScene(useStore.getState(), r.shown);
       let c = cameras.get(r.session);
       if (r.camera) c = orbitCamera(r.camera);
       else if (r.view) c = turned(c, r.view, r.width / r.height, view.bounds);
       cameras.set(r.session, c);
       cameras.sized(r.session, r.width, r.height);
-      cameras.shoot(r.session, c, r.width, r.height);
-      const s = useStore.getState();
-      const meshOf = (body: string) => {
-        const b = s.snapshot?.bodies.find((x) => x.name === body);
+      cameras.shoot(r.session, c, r.width, r.height, r.shown);
+      const meshOf = (body: string, placement: number) => {
+        const b = s.snapshot?.bodies.find((x) => x.name === body && (x.placement ?? 0) === placement);
         return b ? s.meshes.get(b.meshId) : undefined;
       };
       const ids = r.labels === "none" || r.labels === "sketch" ? null : r.labels;
-      const { canvas, pixels } = drawModel(c, { width: r.width, height: r.height, grid: r.grid, axes: r.axes, ids, meshOf });
+      const { canvas, pixels } = drawModel(c, { width: r.width, height: r.height, grid: r.grid, axes: r.axes, ids, meshOf, transparent: r.transparent === true, shown: s });
       const ctx = canvas.getContext("2d")!;
       const taken: { x: number; y: number; w: number; h: number }[] = [];
       const { labelled, unlabelled, more, hidden } = labelAnswer(r.labels, s, pixels, screenFor(c, r.width, r.height), (tag, at) => writeLabel(ctx, tag, at, taken));
@@ -91,9 +92,9 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       const s = useStore.getState();
       if ("rays" in r) return { frame: "rays", hits: pickRays(r.rays, s, view.bounds) };
       // The user's view as it is drawn now, or the session's last picture.
-      const shot = r.frame === "viewport" ? { camera: camera.get(), width: view.width, height: view.height } : cameras.shot(r.session);
+      const shot: Shot | null = r.frame === "viewport" ? { camera: camera.get(), width: view.width, height: view.height } : cameras.shot(r.session);
       if (!shot) throw noPicture();
-      const hits = pickPixels(r.pixels, screenFor(shot.camera, shot.width, shot.height), s, view.bounds);
+      const hits = pickPixels(r.pixels, screenFor(shot.camera, shot.width, shot.height), pictureScene(s, shot.shown, true), view.bounds);
       return { frame: r.frame, hits, width: shot.width, height: shot.height, camera: viewCamera(shot.camera) };
     },
 

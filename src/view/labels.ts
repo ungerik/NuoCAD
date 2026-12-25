@@ -70,6 +70,41 @@ export function entityPixels(idAt: (x: number, y: number) => number, w: number, 
   return [...out.values()];
 }
 
+/** The most faded bodies that are each counted alone: a pass reads the whole picture back. */
+const MAX_FADED_PASSES = 24;
+
+/** The visible pixels of a picture some of whose bodies are faded: a faded body covers nothing, so what shows through it
+ *  counts as seen, and so does the faded body itself where nothing solid is in front (upstream raster/visibility.rs).
+ *  `pass` runs an id pass over the bodies it counts, with others that only cover. Each faded body has a pass of its own.
+ *  Past MAX_FADED_PASSES they share passes, those another faded one covers whole getting a further one, until a pass
+ *  shows no more: what one shows only through another may then be missed. */
+export function layeredPixels<B extends { readonly name: string }>(bodies: readonly B[], faded: (b: B) => boolean, pass: (counted: readonly B[], covering: readonly B[]) => EntityPixels[]): EntityPixels[] {
+  const solid = bodies.filter((b) => !faded(b));
+  let rest = bodies.filter(faded);
+  if (!rest.length) return pass(bodies, []);
+  const out = new Map<string, EntityPixels>();
+  const add = (list: readonly EntityPixels[]) => {
+    for (const p of list) {
+      const id = JSON.stringify([p.body, p.index]);
+      if ((out.get(id)?.count ?? 0) < p.count) out.set(id, p);
+    }
+  };
+  add(pass(solid, []));
+  if (rest.length <= MAX_FADED_PASSES) {
+    for (const b of rest) add(pass([b], solid));
+    return [...out.values()];
+  }
+  while (rest.length) {
+    const seen = pass(rest, solid);
+    add(seen);
+    const names = new Set(seen.map((p) => p.body));
+    const next = rest.filter((b) => !names.has(b.name));
+    if (next.length === rest.length) break;
+    rest = next;
+  }
+  return [...out.values()];
+}
+
 /** A body, face or edge with fewer visible pixels is not counted as seen (bodies: upstream's threshold). */
 export const MIN_PIXELS = 12;
 export const MIN_EDGE_PIXELS = 4;

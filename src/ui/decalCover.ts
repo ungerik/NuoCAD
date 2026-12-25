@@ -30,7 +30,7 @@ const ON_PLANE_MM = 1e-3;
 
 /** The faces a picture on `face` (lying in `plane`) is drawn on: the body face that carries the name, else the flat faces
  *  of every body in the plane, facing its way. Hidden bodies give none. */
-export function coverFaces(face: EntityRef, plane: Frame, bodies: readonly BodyView[], meshes: ReadonlyMap<string, DisplayTessellation>, hidden: ReadonlySet<string>): { mesh: DisplayTessellation; face: number }[] {
+export function coverFaces(face: EntityRef, plane: Frame, bodies: readonly BodyView[], meshes: ReadonlyMap<string, DisplayTessellation>, hidden: ReadonlySet<string>): { body: BodyView; mesh: DisplayTessellation; face: number }[] {
   const named = (r: unknown) => {
     const x = r as { step?: unknown; role?: unknown; index?: unknown } | null;
     return x?.step === face.step && (face.role !== undefined ? x.role === face.role : x.index === face.index);
@@ -38,15 +38,15 @@ export function coverFaces(face: EntityRef, plane: Frame, bodies: readonly BodyV
   for (const b of bodies) {
     const k = b.faces.findIndex((f) => named(f.ref));
     const mesh = meshes.get(b.meshId);
-    if (k >= 0 && mesh) return hidden.has(b.name) ? [] : [{ mesh, face: k }];
+    if (k >= 0 && mesh) return hidden.has(b.name) ? [] : [{ body: b, mesh, face: k }];
   }
-  const out: { mesh: DisplayTessellation; face: number }[] = [];
+  const out: { body: BodyView; mesh: DisplayTessellation; face: number }[] = [];
   for (const b of bodies) {
     const mesh = meshes.get(b.meshId);
     if (!mesh || hidden.has(b.name)) continue;
     mesh.faces.forEach((f, k) => {
       const n = flatFaceNormal(mesh, k);
-      if (n && dot(n, plane.normal) > SAME_NORMAL && Math.abs(dot(sub(f.center, plane.origin), plane.normal)) < ON_PLANE_MM) out.push({ mesh, face: k });
+      if (n && dot(n, plane.normal) > SAME_NORMAL && Math.abs(dot(sub(f.center, plane.origin), plane.normal)) < ON_PLANE_MM) out.push({ body: b, mesh, face: k });
     });
   }
   return out;

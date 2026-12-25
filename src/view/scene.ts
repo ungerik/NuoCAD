@@ -6,7 +6,7 @@ import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import { toWorld } from "../geom/frame.js";
 import type { SketchView } from "../ops/cadops.js";
 import { curvePolyline } from "../sketch/geom.js";
-import type { Snapshot } from "../runtime/protocol.js";
+import type { BodyView, Snapshot } from "../runtime/protocol.js";
 
 export interface ViewScene {
   readonly snapshot: Pick<Snapshot, "state" | "steps" | "sketches" | "bodies" | "planes" | "built" | "design" | "placements"> | null;
@@ -16,6 +16,21 @@ export interface ViewScene {
   readonly hiddenBodies: ReadonlySet<string>;
   /** Construction planes the user hid, by step id. */
   readonly hiddenPlanes?: ReadonlySet<string>;
+  /** One picture's own `isolate`, `hide` and `opacity` (shown.ts pictureScene): `snapshot.bodies` then holds what it
+   *  draws alone. */
+  readonly picture?: PictureLooks;
+}
+
+/** What one picture shows differently from the design. */
+export interface PictureLooks {
+  /** Bodies the picture leaves out at every place as asked, in `hiddenBodies` too. */
+  readonly leftOut: ReadonlySet<string>;
+  /** The design's drawn bodies the picture does not show. */
+  readonly without: ReadonlySet<BodyView>;
+  /** It shows what it was asked for and no other body (`isolate`). */
+  readonly isolated: boolean;
+  /** How opaque the bodies it fades are drawn, 0 to 1, times their appearance's own opacity. */
+  readonly faded: ReadonlyMap<BodyView, number>;
 }
 
 export interface Bounds {

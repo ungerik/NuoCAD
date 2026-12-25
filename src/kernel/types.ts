@@ -507,6 +507,14 @@ export interface BodyDistance {
   readonly inner: boolean;
 }
 
+/** Where a point lies to a closed solid's skin (signedDistances): `distance` is negative inside the material, and `face` is
+ *  the index of a face that holds `closest`. */
+export interface PointToSkin {
+  readonly distance: number;
+  readonly closest: Vec3;
+  readonly face: number;
+}
+
 /** A body a STEP file holds, as the kernel read it: a solid, or a shell that lies in no solid (a surface body). Its faces
  *  are named `f1`, `f2`… in the order the file's shape gives them, its edges and corners by their faces as an extrude's
  *  are; the file is fixed (a design asset, by its hash), so the numbering does not move. `valid`: OCCT's checker finds the
@@ -648,6 +656,13 @@ export interface GeometryKernel {
    *  the whole body. `shift` measures `a` moved by that vector (the closest points then lie on the moved `a`), without
    *  keeping the moved copy. A KernelFailure when the kernel cannot measure it or a face index is not on the body. */
   distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[], shift?: Vec3): BodyDistance;
+  /** Where each of `points` lies to the skin of `body`, a closed solid: how far off it, negative inside the material and 0
+   *  on the skin (within 1e-6 mm), with the closest point of the skin and the index of a face there (the body's own face
+   *  order). A KernelFailure for a surface body, and when the kernel cannot measure it. */
+  signedDistances(body: Body, points: readonly Vec3[]): PointToSkin[];
+  /** How many bytes the kernel's memory takes now; it never shrinks, and what was freed in it is used again. OCCT's ends
+   *  at 4 GB, and the kernel with it. Absent: a kernel without such a limit. */
+  memoryBytes?(): number;
   /** Whether face `i` of `a` and face `j` of `b` have an area in common: "same" where they face the same way there,
    *  "opposite" where they do not (a ball's outside and the wall of a hollow of its size), null for faces that only meet.
    *  A KernelFailure when the kernel can't tell. */

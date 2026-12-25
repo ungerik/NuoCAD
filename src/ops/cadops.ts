@@ -23,6 +23,7 @@ import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, ty
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
 import type { SketchSweepParams, SketchSwept } from "./commands/sketch.sweep.js";
 import type { SketchPictureParams, SketchPictureResult } from "./commands/sketch.picture.js";
+import type { ParameterSweepParams, ParameterSweepResult, ParameterVariantsParams, ParameterVariantsResult } from "./commands/inspect.parameter_sweep.js";
 import type { SilhouetteParams, SilhouetteResult } from "./commands/inspect.silhouette.js";
 import type { CompareParams, CompareResult } from "./commands/inspect.compare.js";
 import type { ComparePictureParams, ComparedPicture } from "./commands/inspect.compare_picture.js";
@@ -84,6 +85,7 @@ import { copiedFeatureFailed, copyRefusal } from "./copycheck.js";
 import { bodyChangesOf, bodyMovesOf, bodyStepsOf, bringPlan, foldPlan, profileSketchKey, rebasedProfileFrame, rebindRefs, retainedOf, sourceChangeOf, STEP_IDS_IN, withRebinds, type BodyChange, type Brought, type Rebinding } from "./pastenew.js";
 import { REGISTRY } from "./commands/index.js";
 import type { ClearanceParams, ClearanceResult } from "./commands/inspect.clearance.js";
+import type { DistanceToBodyParams, DistanceToBodyResult } from "./commands/inspect.distance_to_body.js";
 import type { GapParams, GapResult } from "./commands/inspect.gap.js";
 import type { InterferenceParams, InterferenceResult } from "./commands/inspect.interference.js";
 import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } from "./extent.js";
@@ -802,6 +804,8 @@ export interface CadOps {
     clearance(params?: ClearanceParams): Result<ClearanceResult>;
     /** inspect.gap, NuoCAD's own read (src/ops/commands/inspect.gap.ts): the gap a clearance requirement measures. */
     gap(params: GapParams): Result<GapResult>;
+    /** inspect.distance_to_body, a read (src/ops/commands/inspect.distance_to_body.ts): points to a solid's skin, signed. */
+    distanceToBody(params: DistanceToBodyParams): Result<DistanceToBodyResult>;
     /** inspect.interference, a read (src/ops/commands/inspect.interference.ts): the pairs of bodies that share volume. */
     interference(params?: InterferenceParams): Result<InterferenceResult>;
     /** inspect.silhouette, a read (src/ops/commands/inspect.silhouette.ts): the bodies' outline from a view, run-length rows. */
@@ -810,6 +814,10 @@ export interface CadOps {
     comparePicture(params: ComparePictureParams): Result<ComparedPicture>;
     /** inspect.compare, a read (src/ops/commands/inspect.compare.ts): where two bodies differ, and by how much. */
     compare(params?: CompareParams): Result<CompareResult>;
+    /** inspect.parameter_sweep, a read (src/ops/commands/inspect.parameter_sweep.ts): the design rebuilt in a copy at each value. */
+    parameterSweep(params: ParameterSweepParams): Result<ParameterSweepResult>;
+    /** inspect.parameter_variants, a read (the same file): named sets of parameter values side by side. */
+    parameterVariants(params: ParameterVariantsParams): Result<ParameterVariantsResult>;
   };
   readonly file: {
     /** file.save_mesh, a read (src/ops/commands/file.save_mesh.ts): the bodies as an STL file, no log entry. */
@@ -1327,6 +1335,9 @@ function withOwnSketches(state: ReplayState): ReplayState {
   };
 }
 
+/** ReadContext.shortOfMemory: 3 of the 4 GB OCCT's module can have, which leaves room for the largest rebuild. */
+const KERNEL_MEMORY_FULL = 3 * 2 ** 30;
+
 export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
@@ -1383,7 +1394,7 @@ export class PilotCadOps implements CadOps {
   /** The design's assets (assets.ts): the images its canvases name. */
   readonly assets: AssetStore;
 
-  constructor(kernel: GeometryKernel, solver: SketchSolver, options: OpsOptions = {}) {
+  constructor(private readonly kernel: GeometryKernel, private readonly solver: SketchSolver, options: OpsOptions = {}) {
     this.replayer = options.replayer ?? new Replayer(kernel, solver);
     this.replayer.valueCheck ??= loadedParamsError;
     this.assets = options.assets ?? new AssetStore();
@@ -2648,10 +2659,13 @@ export class PilotCadOps implements CadOps {
     measure: ((params: MeasureParams) => this.read("inspect.measure", params)) as CadOps["inspect"]["measure"],
     clearance: (params: ClearanceParams = {}): Result<ClearanceResult> => this.read("inspect.clearance", params) as Result<ClearanceResult>,
     gap: (params: GapParams): Result<GapResult> => this.read("inspect.gap", params) as Result<GapResult>,
+    distanceToBody: (params: DistanceToBodyParams): Result<DistanceToBodyResult> => this.read("inspect.distance_to_body", params) as Result<DistanceToBodyResult>,
     interference: (params: InterferenceParams = {}): Result<InterferenceResult> => this.read("inspect.interference", params) as Result<InterferenceResult>,
     silhouette: (params: SilhouetteParams = {}): Result<SilhouetteResult> => this.read("inspect.silhouette", params) as Result<SilhouetteResult>,
     comparePicture: (params: ComparePictureParams): Result<ComparedPicture> => this.read("inspect.compare_picture", params) as Result<ComparedPicture>,
     compare: (params: CompareParams = {}): Result<CompareResult> => this.read("inspect.compare", params) as Result<CompareResult>,
+    parameterSweep: (params: ParameterSweepParams): Result<ParameterSweepResult> => this.read("inspect.parameter_sweep", params) as Result<ParameterSweepResult>,
+    parameterVariants: (params: ParameterVariantsParams): Result<ParameterVariantsResult> => this.read("inspect.parameter_variants", params) as Result<ParameterVariantsResult>,
   };
 
   readonly file = {
@@ -5416,7 +5430,17 @@ export class PilotCadOps implements CadOps {
     const bad = validate(id, def.params, params) ?? def.check?.(params);
     if (bad) return fail(bad);
     const state = def.extension ? withOwnSketches(this.state) : this.state;
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates() };
+    // Asked first before the first copy, not for every read: one that needs no kernel must not wait for it to load.
+    let memoryBefore: number | null = null;
+    const shortOfMemory = () => {
+      const now = this.kernel.memoryBytes?.() ?? 0;
+      memoryBefore ??= now;
+      return now > KERNEL_MEMORY_FULL && now > memoryBefore;
+    };
+    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates(), shortOfMemory, withParameters: (changes) => {
+      const tried = this.withParameters(changes);
+      return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
+    } };
     const resolved = resolveReferences(def, params as Record<string, unknown>, doc);
     if (!resolved.ok) return resolved;
     const r = def.read!(resolved.value, doc);
@@ -5426,6 +5450,17 @@ export class PilotCadOps implements CadOps {
     // appearance.copy keeps its look for appearance.paste (upstream's session clipboard).
     if (id === "appearance.copy") this.copiedLook = structuredClone((value as { look: Look }).look);
     return ok(value);
+  }
+
+  /** ReadContext.withParameters: a document of its own made from this one's log, sharing the replayer and the assets, with
+   *  the change landed in it as any parameters.change lands. A preview would keep what extension steps generated. */
+  private withParameters(changes: Readonly<Record<string, number | string>>): { ms: number; built: Result<ReplayState> } {
+    return this.replayer.aside(() => {
+      const copy = PilotCadOps.fromEntries(this.kernel, this.solver, this.log.all().map((e) => e.entry), { replayer: this.replayer, assets: this.assets });
+      const started = performance.now();
+      const r = copy.parameters.change({ changes }, { intent: "a copy with other parameter values", expected_revision: copy.log.revision, operationId: "~with-parameters" });
+      return { ms: performance.now() - started, built: r.ok ? ok(copy.state) : r };
+    });
   }
 
   /** When the design was made and last changed (metadata.ts LogDates): the `at` of the log's first entry and of the

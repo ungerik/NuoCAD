@@ -1,0 +1,25 @@
+{
+  "description": "Parameter values tried in a copy (inspect.parameter_variants and inspect.parameter_sweep, upstream's commands) with upstream's values: a slab span × depth × 5, its depth changed and undone; four variants (Wide 9000 mm³, an expression that does not parse, a span of 0 that builds nothing, Deep 4000 mm³) beside the baseline of 2000; the undone change still there to redo; a leaning plane swept to 150°, its sketch turned over there; a hole swept off the slab, which only warns. Refused: an unknown parameter, two variants of one name, a sweep without values.",
+  "calls": [
+    { "intent": "the slab's length", "call": { "op": "execute", "id": "parameters.add", "params": { "name": "span", "expression": "40 mm" } } },
+    { "intent": "its depth", "call": { "op": "execute", "id": "parameters.add", "params": { "name": "depth", "expression": "10 mm" } } },
+    { "intent": "the slab", "call": { "op": "execute", "id": "solid.box", "params": { "length": "span", "width": "depth", "height": 5, "name": "Slab" } } },
+    { "intent": "deeper", "call": { "op": "execute", "id": "parameters.change", "params": { "name": "depth", "expression": "15 mm" } } },
+    { "intent": "back to 10", "call": { "op": "undo" } },
+    { "intent": "four sets of values side by side", "read": "inspect.parameter_variants", "params": { "variants": [{ "name": "Wide", "set": { "span": 60, "depth": "span / 2" } }, { "name": "Invalid expression", "set": { "span": "1 +" } }, { "name": "Broken solid", "set": { "span": 0 } }, { "name": "Deep", "set": { "depth": "20 mm" } }] }, "tolerance": 1e-6, "expect": { "baseline": { "bodies": 1, "volume_mm3": 2000 }, "results": [{ "name": "Wide", "ok": true, "metrics": { "bodies": 1, "volume_mm3": 9000 } }, { "name": "Invalid expression", "ok": false }, { "name": "Broken solid", "ok": false, "diagnostics": { "failed": [{ "feature": "$2" }] } }, { "name": "Deep", "ok": true, "metrics": { "volume_mm3": 4000 } }] } },
+    { "intent": "the undone change is still there", "call": { "op": "redo" } },
+    { "intent": "and is what the design has now", "read": "inspect.parameter_variants", "params": { "variants": [{ "name": "Wide", "set": { "span": 60 } }] }, "tolerance": 1e-6, "expect": { "baseline": { "volume_mm3": 3000 }, "results": [{ "metrics": { "volume_mm3": 4500 } }] } },
+    { "intent": "a plane's lean", "call": { "op": "execute", "id": "parameters.add", "params": { "name": "tilt", "expression": "30 deg" } } },
+    { "intent": "the plane", "call": { "op": "execute", "id": "construct.plane.at_angle", "params": { "base": "XY", "axis": "X", "angle": "tilt", "name": "Tilted" } } },
+    { "intent": "a sketch on it", "call": { "op": "sketch.create", "params": { "plane": "Tilted", "name": "OnTilted" } } },
+    { "intent": "a circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 0], "radius": 5 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the sketch turns over on the way to 150°", "read": "inspect.parameter_sweep", "params": { "parameter": "tilt", "from": 30, "to": 150, "steps": 2 }, "tolerance": 1e-6, "expect": { "results": [{ "value": 30, "ok": true }, { "value": 90, "ok": true }, { "value": 150, "ok": false, "sketches_flipped": [{ "name": "OnTilted", "degrees": 120 }] }], "summary": { "values": 3, "ok": 2, "sketches_flipped": 1 } } },
+    { "intent": "where the hole goes", "call": { "op": "execute", "id": "parameters.add", "params": { "name": "hx", "expression": "20 mm" } } },
+    { "intent": "the hole", "call": { "op": "execute", "id": "solid.cylinder", "params": { "base": ["hx", 7, 0], "axis": "Z", "radius": 3, "height": 5, "operation": "cut", "targets": ["Slab"] } } },
+    { "intent": "off the slab at 80 mm, where it cuts nothing", "read": "inspect.parameter_sweep", "params": { "parameter": "hx", "values": [10, "30 mm", 80] }, "expect": { "results": [{ "value": 10, "ok": true, "warned": [] }, { "value": "30 mm", "ok": true, "warned": [] }, { "value": 80, "ok": true, "warned": [{ "name": "Cylinder1" }] }] } },
+    { "intent": "a parameter that is not there", "read": "inspect.parameter_variants", "params": { "variants": [{ "name": "Wide", "set": { "width": 60 } }] }, "refused": "BadParams" },
+    { "intent": "two of one name", "read": "inspect.parameter_variants", "params": { "variants": [{ "name": "Wide", "set": { "span": 60 } }, { "name": " Wide ", "set": { "span": 70 } }] }, "refused": "BadParams" },
+    { "intent": "no values", "read": "inspect.parameter_sweep", "params": { "parameter": "span" }, "refused": "BadParams" }
+  ]
+}

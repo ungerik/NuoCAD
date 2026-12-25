@@ -17,12 +17,21 @@ All through `read`; each answer names the revision it measured.
   closest points and the faces there), and each body's nearest neighbours. `pairs: [["A", "B"]]` limits it to pairs.
 - `inspect.interference`: the volume two bodies share.
 - `inspect.gap`: the gap between two bodies, or chosen faces of them, optionally `along` a direction.
+- `inspect.distance_to_body`: how far 1 to 256 points lie from a solid's skin, negative inside its material, with the
+  closest point and the face there: a wall's thickness at a spot, or whether a screw's path stays clear.
 - `inspect.measure`: volume, area and bounding box of a body.
 - `inspect.compare`: how body `b` differs from body `a` where the two stand: volume, area, the largest distance between
   their surfaces, and each place where only one has material. Use it to check a changed part against its original, or a
   part against a STEP file (`file.insert_step`). It aligns nothing: line the bodies up with `solid.move` first. A volume
   with `measured_by: "sampled"` is approximate.
+- `inspect.parameter_variants`: up to 12 named sets of parameter values side by side, each rebuilt in a copy: the volume
+  beside the design's own, and which steps would fail, which sketch planes turn over and which requirements would be
+  missed. `inspect.parameter_sweep` says what breaks, without volumes, for one parameter over a range. A value that a
+  parameter or a sketch cannot take comes back with an `error` instead of a list of failed steps. Use them before you
+  change a parameter or say that a design works at every size.
 - A `screenshot` with `labels: "bodies"` shows which bodies are where and which are hidden from that side.
+  `isolate`, `hide` and `opacity` show some bodies alone, leave some out or fade them for that one picture, so you can
+  check what lies inside or behind; the design and what the user sees stay as they are.
 
 ## Record what must stay true
 

@@ -8,7 +8,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { recordCalls } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import type { LabelKind, RenderAnswer, RenderRequest } from "../src/mcp/view.js";
+import type { LabelKind, PictureShown, RenderAnswer, RenderRequest } from "../src/mcp/view.js";
 import { headlessViewEndpoint } from "../src/view/headless.js";
 import { findChrome, launchAppInChrome, type Page } from "./browser/chrome.js";
 import { kernel, solver } from "./support.js";
@@ -39,6 +39,23 @@ function designLog(): string {
   return r.log;
 }
 
+/** A plate and a component with one block, placed twice. */
+function placedLog(): string {
+  const box = (name: string, corner: number[]) => ({ intent: name, call: { op: "execute", id: "solid.box", params: { length: 10, width: 10, height: 6, corner, operation: "new", name } } });
+  const r = recordCalls(kernel, solver, {
+    description: "a plate, and a block at two places",
+    calls: [
+      box("Plate", [0, 40, 0]),
+      { intent: "bracket", call: { op: "execute", id: "component.create", params: { name: "Bracket" } } },
+      box("Block", [0, 0, 0]),
+      { intent: "back", call: { op: "execute", id: "component.activate", params: { component: "root" } } },
+      { intent: "again", call: { op: "execute", id: "occurrence.copy", params: { component: "Bracket", translate: [30, 0, 0] } } },
+    ],
+  } as Parameters<typeof recordCalls>[2]);
+  if (!r.ok) throw new Error(r.what);
+  return r.log;
+}
+
 type Labels = Pick<RenderAnswer, "labelled" | "unlabelled" | "hidden">;
 
 describe.skipIf(!CHROME)("the tab's picture and the software renderer's", () => {
@@ -46,10 +63,9 @@ describe.skipIf(!CHROME)("the tab's picture and the software renderer's", () => 
   let page: Page;
   let log: string;
 
-  beforeAll(async () => {
-    log = designLog();
-    app = await launchAppInChrome(CHROME!, ROOT);
-    page = app.page;
+  /** Opens `design` in the tab, with the display meshes of its `bodies` bodies. */
+  async function open(design: string, bodies: number): Promise<void> {
+    log = design;
     await page.evaluate(`(async () => {
       const { useStore } = await import("/store.ts");
       const r = await useStore.getState().replaceDocument({ kind: "open", log: ${JSON.stringify(log)} });
@@ -57,11 +73,17 @@ describe.skipIf(!CHROME)("the tab's picture and the software renderer's", () => 
       // Every body's display mesh has arrived.
       for (let i = 0; i < 300; i++) {
         const s = useStore.getState();
-        if (s.snapshot && s.snapshot.bodies.length === 2 && s.snapshot.bodies.every((b) => s.meshes.has(b.meshId))) return true;
+        if (s.snapshot && s.snapshot.bodies.length === ${bodies} && s.snapshot.bodies.every((b) => s.meshes.has(b.meshId))) return true;
         await new Promise((r) => setTimeout(r, 100));
       }
       throw new Error("the design's meshes did not arrive");
     })()`, 60_000);
+  }
+
+  beforeAll(async () => {
+    app = await launchAppInChrome(CHROME!, ROOT);
+    page = app.page;
+    await open(designLog(), 2);
   }, 180_000);
 
   afterAll(async () => {
@@ -85,23 +107,124 @@ describe.skipIf(!CHROME)("the tab's picture and the software renderer's", () => 
     return { labelled: a.labelled, unlabelled: a.unlabelled, hidden: a.hidden };
   }
 
-  const request = (view: "iso" | "top" | "front", labels: LabelKind): RenderRequest => ({ session: null, source: "model", view, width: W, height: H, labels, grid: false, axes: false });
+  const request = (view: "iso" | "top" | "front" | "right", labels: LabelKind | "none", shown?: PictureShown): RenderRequest => ({ session: null, source: "model", view, width: W, height: H, labels, grid: false, axes: false, ...(shown ? { shown } : {}) });
+  // From the right the pin stands in front of the plate.
+  const fadedPin: PictureShown = { opacity: [{ percent: 25, bodies: ["Pin"], paths: [] }] };
+  const noPin: PictureShown = { hide: { names: ["Pin"], paths: [] } };
+  const pinAlone: PictureShown = { isolate: { names: ["Pin"], paths: [] } };
 
-  for (const [view, labels] of [["iso", "bodies"], ["iso", "faces"], ["iso", "edges"], ["top", "sketch"], ["front", "faces"]] as const) {
-    it(`labels the same ${labels} from ${view}, within 2 px`, async () => {
-      const [t, h] = await Promise.all([tab(request(view, labels)), headless(request(view, labels))]);
-      // The same tags on the same entities. Bigger entities claim room first, and two of about one size may be written
-      // in either order (the renderers count their pixels a little apart), so the tables are compared by tag.
-      const byTag = (a: Labels) => [...a.labelled].sort((x, y) => x.label.localeCompare(y.label));
-      const [tl, hl] = [byTag(t), byTag(h)];
-      expect(tl.map((l) => [l.label, l.body ?? null, l.kind, l.index ?? null, l.ref ?? null]), page.errors.join("\n")).toEqual(hl.map((l) => [l.label, l.body ?? null, l.kind, l.index ?? null, l.ref ?? null]));
-      expect(t.unlabelled).toEqual(h.unlabelled);
-      expect(t.hidden).toEqual(h.hidden);
-      tl.forEach((l, i) => {
-        const o = hl[i]!;
-        expect(Math.abs(l.pixel[0] - o.pixel[0]), `${l.label} x`).toBeLessThanOrEqual(2);
-        expect(Math.abs(l.pixel[1] - o.pixel[1]), `${l.label} y`).toBeLessThanOrEqual(2);
-      });
-    });
+  for (const [view, labels, shown, how = ""] of [
+    ["iso", "bodies"], ["iso", "faces"], ["iso", "edges"], ["top", "sketch"], ["front", "faces"],
+    ["right", "bodies", fadedPin, " with the pin faded"], ["right", "faces", fadedPin, " with the pin faded"], ["right", "faces", noPin, " without the pin"], ["iso", "edges", pinAlone, " of the pin alone"],
+  ] as readonly (readonly ["iso" | "top" | "front" | "right", LabelKind, PictureShown?, string?])[]) {
+    it(`labels the same ${labels} from ${view}${how}, within 2 px`, () => same(request(view, labels, shown)));
   }
+
+  /** The tab's table for `r`, checked against the software renderer's. */
+  async function same(r: RenderRequest): Promise<Labels> {
+    const [t, h] = await Promise.all([tab(r), headless(r)]);
+    // The same tags on the same entities. Bigger entities claim room first, and two of about one size may be written
+    // in either order (the renderers count their pixels a little apart), so the tables are compared by tag.
+    const byTag = (a: Labels) => [...a.labelled].sort((x, y) => x.label.localeCompare(y.label));
+    const [tl, hl] = [byTag(t), byTag(h)];
+    expect(tl.map((l) => [l.label, l.body ?? null, l.kind, l.index ?? null, l.ref ?? null]), page.errors.join("\n")).toEqual(hl.map((l) => [l.label, l.body ?? null, l.kind, l.index ?? null, l.ref ?? null]));
+    expect(t.unlabelled).toEqual(h.unlabelled);
+    expect(t.hidden).toEqual(h.hidden);
+    tl.forEach((l, i) => {
+      const o = hl[i]!;
+      expect(Math.abs(l.pixel[0] - o.pixel[0]), `${l.label} x`).toBeLessThanOrEqual(2);
+      expect(Math.abs(l.pixel[1] - o.pixel[1]), `${l.label} y`).toBeLessThanOrEqual(2);
+    });
+    return t;
+  }
+
+  it("fades, hides and isolates in the agent's picture alone, and leaves the background clear when asked", async () => {
+    const asked = { whole: request("right", "none"), faded: request("right", "none", fadedPin), hidden: request("right", "none", noPin), alone: { ...request("right", "none", pinAlone), transparent: true } };
+    const r = await page.evaluate<Record<"user" | "after" | "hidden" | "faded" | "alone" | "whole", { corner: number[]; pin: number[]; sum: number }>>(`(async () => {
+      const { tabViewEndpoint } = await import("/agent/view.ts");
+      const look = async (r) => {
+        const { png } = await tabViewEndpoint().render(r);
+        const image = await createImageBitmap(new Blob([png], { type: "image/png" }));
+        const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d");
+        ctx.drawImage(image, 0, 0);
+        const px = ctx.getImageData(0, 0, image.width, image.height).data;
+        const at = (x, y) => [...px.slice(4 * (y * image.width + x), 4 * (y * image.width + x) + 4)];
+        // A checksum of every pixel, in which their order counts.
+        let sum = 0;
+        for (let i = 0; i < px.length; i++) sum = (sum * 31 + px[i]) >>> 0;
+        return { corner: at(2, 2), pin: at(image.width >> 1, image.height >> 1), sum };
+      };
+      const user = { session: null, source: "viewport", width: ${W}, height: ${H}, labels: "none", grid: true, axes: true };
+      const out = { user: await look(user) };
+      for (const [k, r] of Object.entries(${JSON.stringify(asked)})) out[k] = await look(r);
+      return { ...out, after: await look(user) };
+    })()`);
+    expect(r.after.sum, "the user's view").toBe(r.user.sum);
+    // The pin stands in the middle: drawn, see-through and left out are three different colours there.
+    expect(new Set([r.whole, r.faded, r.hidden].map((x) => x.pin.join())).size).toBe(3);
+    expect([r.whole.corner[3], r.alone.corner[3], r.alone.pin[3]]).toEqual([255, 0, 255]);
+  });
+
+  it("leaves a highlight on a body out with the body, and its tint where the body is faded", async () => {
+    const asked = { hidden: request("right", "none", noPin), alone: request("right", "none", { isolate: { names: ["Plate"], paths: [] } }), faded: request("right", "none", fadedPin), whole: request("right", "none") };
+    const r = await page.evaluate<Record<"plain" | "marked" | "after", Record<keyof typeof asked, number>>>(`(async () => {
+      const { tabViewEndpoint } = await import("/agent/view.ts");
+      const view = tabViewEndpoint();
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const look = async () => {
+        const out = {};
+        for (const [k, r] of Object.entries(${JSON.stringify(asked)})) out[k] = (await view.render(r)).png.reduce((a, b) => (a * 31 + b) >>> 0, 0);
+        return out;
+      };
+      const plain = await look();
+      await view.highlight(["Pin"], null);
+      await frame();
+      const marked = await look();
+      await view.highlight(null, null);
+      await frame();
+      return { plain, marked, after: await look() };
+    })()`);
+    expect(r.marked.whole, "the highlight shows where the pin does").not.toBe(r.plain.whole);
+    expect({ ...r.marked, whole: 0 }).toEqual({ ...r.plain, whole: 0 });
+    expect(r.after).toEqual(r.plain);
+  });
+
+  it("does not cut an isolated body off at the planes that hold what the user sees", async () => {
+    // Close up along the plate's length, from a target 45 mm behind it: with the plate hidden the user sees a speck there,
+    // and planes round that alone end short of the plate.
+    const shot: RenderRequest = { session: null, source: "model", camera: { target: [-45, 15, 6], yaw: 270, pitch: 0, distance: 10 }, width: W, height: H, labels: "none", grid: false, axes: false, transparent: true, shown: { isolate: { names: ["Plate"], paths: [] } } };
+    const middle = await page.evaluate<number>(`(async () => {
+      const { tabViewEndpoint } = await import("/agent/view.ts");
+      const { view } = await import("/viewport/view.ts");
+      const bounds = view.bounds;
+      view.bounds = { min: [-45, 15, 6], max: [-45, 15, 6] };
+      try {
+        const { png } = await tabViewEndpoint().render(${JSON.stringify(shot)});
+        const image = await createImageBitmap(new Blob([png], { type: "image/png" }));
+        const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d");
+        ctx.drawImage(image, 0, 0);
+        return ctx.getImageData(image.width >> 1, image.height >> 1, 1, 1).data[3];
+      } finally {
+        view.bounds = bounds;
+      }
+    })()`);
+    expect(middle, "the plate is drawn").toBe(255);
+  });
+
+  // Last: it opens another design in the tab.
+  it("draws each place of a component by itself, and shows a body the user hid when it is isolated", async () => {
+    await open(placedLog(), 3);
+    const second: PictureShown = { opacity: [{ percent: 25, bodies: ["Block (Bracket:2)"], paths: [] }] };
+    for (const shown of [undefined, second]) await same(request("iso", "faces", shown));
+    const alone = await same(request("iso", "bodies", { isolate: { names: ["Block (Bracket:2)"], paths: [] } }));
+    expect(alone.labelled).toHaveLength(1);
+    const user = await page.evaluate<{ hidden: string[]; labelled: (string | undefined)[] }>(`(async () => {
+      const { useStore } = await import("/store.ts");
+      const { tabViewEndpoint } = await import("/agent/view.ts");
+      useStore.getState().toggleBody("Plate");
+      const a = await tabViewEndpoint().render(${JSON.stringify(request("iso", "bodies", { isolate: { names: ["Plate"], paths: [] } }))});
+      return { hidden: [...useStore.getState().hiddenBodies], labelled: a.labelled.map((l) => l.body) };
+    })()`);
+    expect(user).toEqual({ hidden: ["Plate"], labelled: ["Plate"] });
+  });
 });

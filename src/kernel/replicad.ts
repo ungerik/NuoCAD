@@ -68,6 +68,7 @@ import {
   type BooleanOperation,
   type BooleanResult,
   type BodyDistance,
+  type PointToSkin,
   type RoledBody,
   type ChamferSize,
   type FilletNames,
@@ -150,7 +151,7 @@ const EPS = 1e-6;
 const MODELLING_RANGE_MM = 1e7;
 
 let ocReady: Promise<void> | null = null;
-let oc: { getExceptionMessage?: (e: unknown) => unknown } | null = null;
+let oc: { getExceptionMessage?: (e: unknown) => unknown; wasmMemory?: WebAssembly.Memory } | null = null;
 
 /** How the OCCT module finds its .wasm: where it is (`locateFile`), or the module itself, compiled already or still
  *  compiling (`module`), so a worker can fetch it before this file's own code has loaded. */
@@ -1074,6 +1075,10 @@ interface OcProps {
 }
 
 export class ReplicadKernel implements GeometryKernel {
+  memoryBytes(): number {
+    return oc?.wasmMemory?.buffer.byteLength ?? 0;
+  }
+
   extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
     try {
       return this.extruded(profiles, frame, extent);
@@ -1495,6 +1500,40 @@ export class ReplicadKernel implements GeometryKernel {
       throw explain("distance", e, summary);
     } finally {
       free(...made);
+    }
+  }
+
+  signedDistances(body: Body, points: readonly Vec3[]): PointToSkin[] {
+    refuseIfTrapped("signedDistances");
+    const summary = `${points.length} point(s) and a body`;
+    try {
+      const shape = brep(body, "signedDistances");
+      return withTemps((temps) => {
+        const keep = (x: Occ): Occ => (temps.push(x), x);
+        const whole = shape.wrapped as unknown as Occ;
+        if (!explore(whole, "TopAbs_SOLID").map(keep).length) throw new KernelFailure("signedDistances", "the body is not a closed solid, so it has no inside", summary);
+        const shells = explore(whole, "TopAbs_SHELL").map(keep);
+        const { depth } = solidSides(shape, keep);
+        return readAndFree(shape.faces, (faces) => {
+          const skins = faces.map((f) => f.wrapped as unknown as Occ);
+          return points.map((p) => {
+            // The skin alone: inside the material the distance to the solid itself is 0.
+            let closest: Vec3 | null = null;
+            for (const shell of shells) {
+              const foot = nearestOn(shell, p);
+              if (foot && (!closest || dist(foot, p) < dist(closest, p))) closest = foot;
+            }
+            const face = closest ? faceHolding(skins, closest) : -1;
+            if (!closest || face < 0) throw new KernelFailure("signedDistances", `the kernel could not measure the distance from ${pointText(p)}`, summary);
+            const off = dist(closest, p);
+            const deep = depth(p, off);
+            return { distance: deep === 0 ? 0 : -Math.sign(deep) * off, closest, face };
+          });
+        });
+      });
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("signedDistances", e, summary);
     }
   }
 
@@ -7214,8 +7253,9 @@ interface SolidSides {
   readonly clear: (p: Vec3) => boolean;
   /** For a point that is clear of the skin, whether it lies in the solid. */
   readonly inside: (p: Vec3) => boolean;
-  /** How deep it lies in the solid, negative outside; told right next to the skin as well. */
-  readonly depth: (p: Vec3) => number;
+  /** How deep it lies in the solid, negative outside; told right next to the skin as well. `off`: offSkin(p), when the
+   *  caller has it. */
+  readonly depth: (p: Vec3, off?: number) => number;
 }
 
 function solidSides(solid: Shape3D, keep: (x: Occ) => Occ): SolidSides {
@@ -7224,8 +7264,7 @@ function solidSides(solid: Shape3D, keep: (x: Occ) => Occ): SolidSides {
   const offSkin = (p: Vec3) => Math.min(...shells.map((x) => told(pointDistance(x, p))));
   const inside = (p: Vec3) => solids.some((x) => told(pointDistance(x, p)) < EPS);
   let faces: Occ[] | undefined;
-  const depth = (p: Vec3): number => {
-    const off = offSkin(p);
+  const depth = (p: Vec3, off = offSkin(p)): number => {
     if (off > 2 * INSIDE_TOLERANCE_MM) return inside(p) ? off : -off;
     if (off <= EPS) return 0;
     // Here OCCT counts a point outside as inside: the nearest face tells. Of several that meet nearest to the point, one
@@ -12530,6 +12569,24 @@ function shapeDistance(a: Occ, b: Occ): number {
     temps.push(d);
     // Of two walls round one axis it can find no nearest points, and its value throws then.
     return d.IsDone() && Number(d.NbSolution()) > 0 ? Number(d.Value()) : Infinity;
+  });
+}
+
+/** The index of the face of `faces` that holds `p`, a point of their skin (within its edges' tolerance), or −1. */
+function faceHolding(faces: readonly Occ[], p: Vec3): number {
+  return withTemps((temps) => {
+    const o = occ();
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const v = keep(keep(new o.BRepBuilderAPI_MakeVertex(keep(new o.gp_Pnt(...p)))).Vertex());
+    // The boxes tell most faces apart, and measuring to each takes long on a body of many.
+    let best = -1, bestD = EDGE_SLACK_MOST_MM;
+    for (const [k, f] of faces.entries()) {
+      if (boxesApart(v, f, EDGE_SLACK_MOST_MM)) continue;
+      const d = pointDistance(f, p);
+      if (d < bestD) (bestD = d), (best = k);
+      if (d <= EPS) break;
+    }
+    return best;
   });
 }
 

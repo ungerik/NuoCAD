@@ -2060,11 +2060,11 @@
       "id": "inspect.distance_to_body",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:72",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.distance_to_body.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: ported (#33131). Differs: `face` is {step, role}, null where no name leads to that face alone (upstream refuses the call); points within NuoCAD's modelling range (1e6 mm; upstream 1e9); no param_warnings (unknown keys are refused)."
     },
     {
       "id": "inspect.draft",
@@ -2200,21 +2200,21 @@
       "id": "inspect.parameter_sweep",
       "kind": "command",
       "source": "crates/engine/src/cmd/parameter_sweep.rs:29",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.parameter_sweep.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: ported with inspect.parameter_variants, with the same differences; the summary counts the values that miss a requirement."
     },
     {
       "id": "inspect.parameter_variants",
       "kind": "command",
       "source": "crates/engine/src/cmd/parameter_sweep.rs:43",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.parameter_sweep.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: ported. Left out: mass_g (no materials), joints_lost and joints_flipped (no joints), folded (the solver does not report it). NuoCAD adds `requirements`: those met now and not at the candidate make it not ok. Steps are named by step id with the timeline's name."
     },
     {
       "id": "inspect.section",

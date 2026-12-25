@@ -85,8 +85,8 @@ describe("nuocadTools over a runtime in process", () => {
     expect(conflict.isError).toBe(true);
 
     const listed = await callTool(tools, "list_commands", { filter: ["inspect.*"] }, ctx);
-    expect(listed.structured).toEqual({ commands: expect.arrayContaining([expect.objectContaining({ id: "inspect.measure", effects: "read-only" }), expect.objectContaining({ id: "inspect.clearance", effects: "read-only" }), expect.objectContaining({ id: "inspect.gap", effects: "read-only" }), expect.objectContaining({ id: "inspect.interference", effects: "read-only" }), expect.objectContaining({ id: "inspect.silhouette", effects: "read-only" }), expect.objectContaining({ id: "inspect.compare_picture", effects: "read-only" }), expect.objectContaining({ id: "inspect.compare", effects: "read-only" })]) });
-    expect((listed.structured as { commands: unknown[] }).commands).toHaveLength(7);
+    expect(listed.structured).toEqual({ commands: expect.arrayContaining([expect.objectContaining({ id: "inspect.measure", effects: "read-only" }), expect.objectContaining({ id: "inspect.clearance", effects: "read-only" }), expect.objectContaining({ id: "inspect.gap", effects: "read-only" }), expect.objectContaining({ id: "inspect.interference", effects: "read-only" }), expect.objectContaining({ id: "inspect.silhouette", effects: "read-only" }), expect.objectContaining({ id: "inspect.compare_picture", effects: "read-only" }), expect.objectContaining({ id: "inspect.compare", effects: "read-only" }), expect.objectContaining({ id: "inspect.distance_to_body", effects: "read-only" }), expect.objectContaining({ id: "inspect.parameter_sweep", effects: "read-only" }), expect.objectContaining({ id: "inspect.parameter_variants", effects: "read-only" })]) });
+    expect((listed.structured as { commands: unknown[] }).commands).toHaveLength(10);
     expect(listed.text).toContain("| id | effects | signature | summary |");
     const described = await callTool(tools, "describe_command", { id: "sketch.solve" }, ctx);
     expect(described.structured).toMatchObject({ id: "sketch.solve", registered: true });
