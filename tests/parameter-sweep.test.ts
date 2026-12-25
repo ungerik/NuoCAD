@@ -289,8 +289,8 @@ describe("inspect.parameter_sweep", () => {
     expect(kernel.memoryBytes!()).toBeGreaterThan(0);
     const memory = vi.spyOn(kernel, "memoryBytes" as never) as unknown as { mockReturnValue(v: number): void; mockReturnValueOnce(v: number): typeof memory; mockRestore(): void };
     try {
-      // Before the read, then before each value: past 3 GB with the fourth.
-      memory.mockReturnValueOnce(GB).mockReturnValueOnce(GB).mockReturnValueOnce(2 * GB).mockReturnValueOnce(3 * GB).mockReturnValueOnce(3.1 * GB);
+      // Before each value: past 3 GB with the fourth.
+      memory.mockReturnValueOnce(GB).mockReturnValueOnce(2 * GB).mockReturnValueOnce(3 * GB).mockReturnValueOnce(3.1 * GB);
       const e = refused(ops.read(SWEEP, { parameter: "hx", values: [10, 11, 12, 13, 14, 15] }), "KernelFailed");
       expect(e.what).toContain("short of memory after 3 of 6 values");
       expect(e.fix).toContain("about 1:");

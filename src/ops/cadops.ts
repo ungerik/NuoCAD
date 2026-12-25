@@ -5430,9 +5430,11 @@ export class PilotCadOps implements CadOps {
     const bad = validate(id, def.params, params) ?? def.check?.(params);
     if (bad) return fail(bad);
     const state = def.extension ? withOwnSketches(this.state) : this.state;
-    const memoryBefore = this.kernel.memoryBytes?.() ?? 0;
+    // Asked first before the first copy, not for every read: one that needs no kernel must not wait for it to load.
+    let memoryBefore: number | null = null;
     const shortOfMemory = () => {
       const now = this.kernel.memoryBytes?.() ?? 0;
+      memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
     const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates(), shortOfMemory, withParameters: (changes) => {
