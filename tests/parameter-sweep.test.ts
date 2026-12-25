@@ -130,6 +130,18 @@ describe("inspect.parameter_variants", () => {
     expect(r.results[0]!.metrics).toEqual({ bodies: 3, open_bodies_skipped: 0, unmeasured_bodies: 0, volume_mm3: expect.closeTo(5000 + 2 * 4000, 6) as number });
   });
 
+  it("rebuilds an imported body from its file in each copy", () => {
+    const ops = fresh();
+    run(ops, "parameters.add", { name: "w", expression: "10" });
+    run(ops, "solid.box", { length: "w", width: 10, height: 10, name: "Box" });
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `v ${i & 1 ? 60 : 50} ${i & 2 ? 10 : 0} ${i & 4 ? 10 : 0}`);
+    const sides = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].flatMap(([a, b, c, d]) => [`f ${a! + 1} ${b! + 1} ${c! + 1}`, `f ${a! + 1} ${c! + 1} ${d! + 1}`]);
+    const { asset } = must(ops.addAsset(new TextEncoder().encode([...corners, ...sides].join("\n"))));
+    run(ops, "file.insert_mesh", { path: asset, name: "Scan", units: "mm", gap: 0 });
+    const r = variants(ops, [{ name: "Wider", set: { w: 20 } }]);
+    expect(r.results[0]).toMatchObject({ ok: true, diagnostics: { failed: [] }, metrics: { bodies: 2, volume_mm3: expect.closeTo(3000, 3) } });
+  });
+
   it("starts each candidate from the open design while a sketch is open in it, and in a component", () => {
     const ops = fresh();
     run(ops, "parameters.add", { name: "w", expression: "10" });
@@ -156,6 +168,35 @@ describe("inspect.parameter_sweep", () => {
     expect(r.results[2]!.warned![0]).toMatchObject({ name: "Cylinder1", warning: expect.stringContaining("removes no material") });
     expect(r.summary).toMatchObject({ values: 3, ok: 3, failed: 0, sketches_flipped: 0 });
     expect(whole(ops)).toBe(before);
+  });
+
+  it("reports a step another step's failure takes with it, and not one that fails already", () => {
+    const ops = drilled();
+    const cut = ops.getState().steps.find((s) => s.command === "solid.cylinder")!.stepId;
+    const rim = ops.getState().steps.find((s) => s.stepId === cut)!.topology!.edges.find((e) => /\+z.*:side$/.test(e.role))!;
+    run(ops, "solid.fillet", { edges: [{ step: cut, role: rim.role }], radius: 0.5 });
+    run(ops, "parameters.add", { name: "gone", expression: "5" });
+    run(ops, "solid.box", { length: "gone", width: 5, height: 5, corner: [100, 0, 0], name: "Other" });
+    run(ops, "parameters.change", { name: "gone", expression: "0" });
+    expect(ops.getState().steps.filter((s) => s.status === "failed").map((s) => s.command)).toEqual(["solid.box"]);
+    const r = sweep(ops, { parameter: "hx", values: [25, 80] });
+    expect(r.results[0]).toMatchObject({ ok: true, failed: [] });
+    // At 80 the cut misses the plate, and the fillet has no rim to round.
+    expect(r.results[1]!.ok).toBe(false);
+    expect(r.results[1]!.failed!.map((f) => f.name)).toEqual(["Fillet1"]);
+    expect(r.summary).toMatchObject({ values: 2, ok: 1, failed: 1 });
+  });
+
+  it("says at which values a requirement is missed", () => {
+    const ops = fresh();
+    run(ops, "parameters.add", { name: "apart", expression: "2 mm" });
+    run(ops, "solid.box", { length: 10, width: 10, height: 10, name: "A" });
+    run(ops, "solid.box", { length: 10, width: 10, height: 10, corner: ["10 + apart", 0, 0], name: "B" });
+    const requirement = run(ops, "requirement.clearance", { prose: "B stays 1 mm clear of A", a: "A", b: "B", min_mm: 1 }).feature;
+    const r = sweep(ops, { parameter: "apart", values: [0.5, 1.5] });
+    expect(r.results[0]).toMatchObject({ ok: false, failed: [], requirements: [{ requirement, status: "fail" }] });
+    expect(r.results[1]).toMatchObject({ ok: true, requirements: [] });
+    expect(r.summary).toMatchObject({ values: 2, ok: 1, failed: 0, requirements: 1 });
   });
 
   it("reports a sketch plane that turns over", () => {

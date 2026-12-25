@@ -70,6 +70,9 @@ describe("a screenshot's own isolate, hide and opacity", () => {
     expect(faded.png).not.toEqual(hidden.png);
     // Seen through its cover: in the table, with no room beside the cover's label.
     expect([faded.labelled, faded.unlabelled, faded.hidden]).toEqual([["Front"], ["Rear"], []]);
+    // A solid body still covers a faded one behind it.
+    const under = await d.shoot({ labels: "bodies", opacity: [{ percent: 50, bodies: ["Rear"] }] });
+    expect([under.labelled, under.unlabelled, under.hidden]).toEqual([["Front"], [], ["Rear"]]);
     // The next picture and the design are as before.
     expect((await d.shoot({ labels: "bodies" })).png).toEqual(plain.png);
     expect(await d.state()).toEqual(before);
@@ -79,7 +82,7 @@ describe("a screenshot's own isolate, hide and opacity", () => {
     // The middle of the top faces, both flat and lit alike: at 25% over the same colour nothing changes there, beside
     // the rear box a quarter of the cover's colour over the background.
     const at = async (extra: Record<string, unknown>, x: number, y: number) => pixel((await d.shoot(extra)).png, x, y);
-    const beside = [160 + 50, 100] as const; // on Front alone: 30 mm wide where Rear is 18
+    const beside = [160 + 70, 100] as const; // on Front alone: 30 mm wide where Rear is 18
     const cover = await at({}, ...beside), back = await at({ hide: ["Front"] }, ...beside);
     expect(cover).not.toEqual(back);
     for (const percent of [25, 60]) {
@@ -111,6 +114,11 @@ describe("a screenshot's own isolate, hide and opacity", () => {
     const pass = (counted: readonly { name: string }[]): EntityPixels[] =>
       counted.map((b) => ({ body: b.name, count: b.name === "A" && counted.length > 1 ? 3 : 500, anchor: [0, 0] as const }));
     expect(layeredPixels([{ name: "A" }, { name: "B" }], () => true, pass).map((p) => [p.body, p.count])).toEqual([["A", 500], ["B", 500]]);
+    // More bodies than it draws one by one: all are found a few at a time, and a pass that sees nothing ends it.
+    const many = Array.from({ length: 30 }, (_, i) => ({ name: `B${i}` }));
+    const few = (counted: readonly { name: string }[]): EntityPixels[] => counted.slice(0, 10).map((b) => ({ body: b.name, count: 500, anchor: [0, 0] as const }));
+    expect(new Set(layeredPixels(many, () => true, few).map((p) => p.body)).size).toBe(30);
+    expect(layeredPixels(many, () => true, () => [])).toEqual([]);
   });
 
   it("keeps a construction plane's size when it leaves out a body the plane passes through", () => {
@@ -223,6 +231,9 @@ describe("a transparent screenshot", () => {
     const faded = await d.shoot({ transparent: true, isolate: ["Front"], opacity: [{ percent: 25, bodies: ["Front"] }] });
     // Two sheets of a quarter each: 1 - 0.75².
     expect(pixel(faded.png, 160, 100)[3]! / 255).toBeCloseTo(1 - 0.75 ** 2, 1);
+    // In the body's own colour, not mixed with a background's.
+    const own = pixel(plain.png, 160, 100);
+    pixel(faded.png, 160, 100).slice(0, 3).forEach((c, i) => expect(Math.abs(c - own[i]!)).toBeLessThanOrEqual(3));
     // The guides stay unless they are left out too.
     const guides = await d.shoot({ transparent: true, grid: true, axes: true });
     expect(alphas(guides.png).filter((a) => a > 0).length).toBeGreaterThan(alphas(clear.png).filter((a) => a > 0).length);
