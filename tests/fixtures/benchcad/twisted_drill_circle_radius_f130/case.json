@@ -1,0 +1,32 @@
+{
+  "record_id": "twisted_drill_circle_radius_f130",
+  "family": "twisted_drill",
+  "standard": "DIN 338",
+  "category": "T1",
+  "edit_type": "dim",
+  "instruction": "Thicken the twisted rod body by increasing the main circular profile radius from 9.90 mm to 12.87 mm.",
+  "iou": 0.43095099748208404,
+  "edit_from": 21,
+  "loosened": {
+    "why": "CadQuery's twisted walls are approximated (the reference's box reaches 1e-5 mm past its own rod); a boolean of the two nearly equal twisted parts takes over a minute, so their place is compared by sample points, which read coarse triangles here and give 0.9998 with fine ones. NuoCAD's rod is a cylinder, whose seam and the turning flutes leave its original wall in five pieces; the file twists the rod's wall too and holds it in two",
+    "relative": 2e-05,
+    "mm": 5e-05,
+    "iou": 0.99,
+    "counts": {
+      "orig": [
+        12,
+        29
+      ],
+      "gt": [
+        11,
+        26
+      ]
+    }
+  },
+  "lost_faces": [
+    "$4:side:c1#2",
+    "$4:side:c1#3",
+    "$4:side:c1#4",
+    "$4:side:c1#5"
+  ]
+}

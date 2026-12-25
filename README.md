@@ -204,7 +204,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   server, and two skills (`design-part`, `verify-design`) whose worked examples run in the tests.
 - **Verification corpus** (`tests/`, [tests/sessions/README.md](tests/sessions/README.md)): SolidCraft
   oracle cases, hostile-parameter and schema tests, kernel/solver/runtime/UI suites, recorded
-  `.nuocad` sessions checked against golden files on every run, and thirty-five parts of the public BenchCAD dataset, built and
+  `.nuocad` sessions checked against golden files on every run, and thirty-seven parts of the public BenchCAD dataset, built and
   edited with NuoCAD's commands and compared with its STEP files
   ([tests/fixtures/benchcad/README.md](tests/fixtures/benchcad/README.md); twenty-six run every time, the others
   with `scripts/test.sh --bench`).
@@ -258,7 +258,7 @@ connecting agents to the Electron desktop app, see the [desktop tutorial](docs/d
 To give a coding agent NuoCAD as a plugin, add this repository as a marketplace: in Claude Code
 `claude plugin marketplace add ungerik/NuoCAD` and then `claude plugin install nuocad@nuocad`, in Codex
 `codex plugin marketplace add ungerik/NuoCAD` and then `codex plugin add nuocad@nuocad`. The plugin runs the release its
-lockfile pins (`v0.10.0`); to run a checkout instead, see [plugins/nuocad/README.md](plugins/nuocad/README.md).
+lockfile pins (`v0.11.1`); to run a checkout instead, see [plugins/nuocad/README.md](plugins/nuocad/README.md).
 
 ### Tool Versions
 

@@ -111,7 +111,37 @@ ported unit was compared and its decision is in its ledger row. The ports that f
 - **Regenerated at the pin:** the command snapshot and catalogue, the command icons, the theme tokens, and the pin facts
   in the porting guide, `docs/cad-api.md` and `ATTRIBUTION.md`.
 
-## Documentation audit and updates (2026-12-25)
+## The agent plugin installs v0.11.1 (2026-12-25)
+
+This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity installed
+`v0.10.0` until now.
+
+- **Security fix for plugin users:** when `nuocad-bridge` crashed and another program took its port, the plugin's server
+  sent that program the bridge's access token while it looked for an open NuoCAD. It asks the port first now whether
+  NuoCAD is there. `PRIVACY.md` names the two cases that are left.
+- **A live 3D view in the chat** (`show_design`), in clients that show MCP Apps: it follows every change, and a click on a
+  part tells the agent which one you mean.
+- **Agents are told to save** each finished piece of work, as nothing is saved by itself.
+
+## v0.11.1 (2026-12-25): corrected documentation, and real twisted drills as tests
+
+- **The documentation matches the program again:** the API and library guides, the desktop guides, the MCP tutorial in the
+  app and the agent plugin's skills were checked against the code and corrected.
+- **Two real twisted drills are test parts now,** so a change that breaks a sweep with a twist shows.
+- **The app works as in `v0.11.0`;** only the text of its MCP tutorial changed.
+
+Everything between this heading and `v0.11.0` is in this release.
+
+### BenchCAD's twisted drills as test parts (2026-12-24)
+
+Tests only: nothing in the app changes, and this is no port iteration, so it names no solidcraft commit.
+
+- **Sweeping with a twist is checked against real parts:** two drills from BenchCAD are built, edited (a thicker rod; the
+  twist set from the drill's depth) and held to BenchCAD's STEP files. They are optional cases, run with
+  `scripts/test.sh --bench`; on a busy machine they need `--limit 300`.
+- **File size:** a twisted drill's two STEP files may take up to 500 kB together, as a part with a screw thread may.
+
+### Documentation audit and updates (2026-12-25)
 
 This is no port iteration, so it names no solidcraft commit.
 

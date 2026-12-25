@@ -2,7 +2,9 @@
 
 Lets a coding agent design parts in NuoCAD, a parametric CAD whose history replays. The agent sketches, constrains,
 extrudes, fillets and drills through NuoCAD's MCP tools, looks at the result in pictures NuoCAD draws, and measures
-it. It imports STEP files and exports STEP, STL and 3MF. Requirements such as "B keeps at least 0.5 mm from A" are kept in the design's history. NuoCAD checks them again
+it. In clients that show MCP Apps it can also put a live 3D view of the design into the chat (`show_design`), where you
+can click a part to tell the agent which one you mean. It imports STEP files and exports STEP, STL and 3MF.
+Requirements such as "B keeps at least 0.5 mm from A" are kept in the design's history. NuoCAD checks them again
 whenever an earlier step changes, and an export is refused while one fails unless the agent is told to proceed.
 
 What it contains:
@@ -53,7 +55,7 @@ token that `nuocad-bridge` or the desktop app made there ("What it runs and fetc
 - **The first start** installs that runtime, once: `npm ci --ignore-scripts` (no package's install scripts run) into
   a cache folder outside the plugin, about 180 MB on disk (35 MB to download). npm downloads:
   - NuoCAD's release tarball for the plugin's version, from GitHub
-    (`https://github.com/ungerik/NuoCAD/releases/download/v0.10.0/nuocad-0.10.0.tgz`);
+    (`https://github.com/ungerik/NuoCAD/releases/download/v0.11.1/nuocad-0.11.1.tgz`);
   - from registry.npmjs.org: `@modelcontextprotocol/sdk` 1.32.2, replicad and its OpenCASCADE WebAssembly (two
     builds of about 23 MB each), planegcs, the libraries of NuoCAD's user interface, which its package names but this
     server does not load (React, Base UI, Lucide's icons), and the packages all of these depend on: 120 packages, 121

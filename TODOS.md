@@ -704,8 +704,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   Claude Code, Codex and Antigravity, the repository as their marketplace, a launcher that starts `nuocad-mcp`
   (`NUOCAD_MCP`, else the runtime its lockfile pins, installed on the first start) in the project folder (`NUOCAD_WORKSPACE`, else the harness's),
   and the skills `design-part` and `verify-design`, whose worked examples `tests/agent-plugin.test.ts` runs through
-  the launcher. G2 (the `v0.1.0` tag) is done. The plugin installs `v0.10.0` since 2026-12-24, which brought exports
-  written to disk, STEP, and the open tab (agent views V10). Left: G3 (MCP roots as the file root), G4 (the skills'
+  the launcher. G2 (the `v0.1.0` tag) is done. The plugin installs `v0.11.1` since 2026-12-25;
+  `v0.10.0` (2026-12-24) had brought exports written to disk, STEP, and the open tab (agent views V10). Left: G3 (MCP roots as the file root), G4 (the skills'
   use of the user's own view), G5 (a hand-off skill), G6 (the eval; every listing beyond NuoCAD's own marketplace made
   ready, none submitted), G7 (knowledge skills).
 - **Why:** Coding agents find tools as plugins; the CAD plugins in `openai/community-plugins` (Fusion, NX, Physical
@@ -723,7 +723,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   since 2026-12-20: the final review's launcher findings are fixed (`~/NuoCAD` instead of the home directory as the
   fallback folder, the folder named at every start, damaged runtimes replaced, old ones removed, slow installs kept,
   signals never lost, Windows stops the whole npm tree). Before submitting a listing:
-  1. Done 2026-12-24: the plugin is locked to `v0.10.0`, which has #66's size cap and `O_NOFOLLOW` read, and STEP.
+  1. Done 2026-12-24: the plugin is locked to a release (`v0.11.1` since 2026-12-25) that has #66's size cap and
+     `O_NOFOLLOW` read, and STEP.
   2. Run `scripts/listing-community-plugins.sh` (network): it runs both skills' worked examples against the runtime
      users install; the offline lane runs them against this checkout's source, so only this catches a skill naming a
      command newer than the pinned release.
@@ -896,12 +897,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     `t2med_pan_head_screw` (T3, the shank from the head) and `t2med_table` (T3, the legs from the top's length). No
     case turns an angled plane: the one record that does, `t_pipe_fitting_cylinder_radius_f90_rev`, is dropped in
     `selection.md` with the reason, so `tests/construct-plane.test.ts` holds that command alone.
-  - **Twist on `solid.sweep`: ported 2026-12-23, its BenchCAD cases wait for a decision on file size.** CadQuery's
+  - **Twist on `solid.sweep`: ported 2026-12-23, with two BenchCAD cases** (2026-12-24, both optional). CadQuery's
     `twistExtrude`, **every part of `twisted_drill` (156)**; 6 edit records. All six are over the corpus's 200 kB: the STEP
     files of `twisted_drill_circle_radius_f130` (T1) are 336 kB and those of `t2med_twisted_drill` (T3, the twist from the
     depth) 258 kB. NuoCAD built and edited both on 2026-12-23: volume within 5e-6 and area within 1e-5 of BenchCAD's
-    files, and all of the corpus's case tests passed. They took most of a minute each on a busy machine, so they belong to
-    the optional set. **Owner:** accept up to 500 kB for this family, as for screw threads (2026-12-22), or leave them out.
+    files. They take 37 and 52 s, so they are in the optional set (`scripts/test.sh --bench`, with `--limit 300` on a
+    busy machine). *(Decided 2026-12-24)* This family may take up to 500 kB, as screw threads may (2026-12-22).
   - **P3 `solid.mirror`** (step K2 of the extensions plan; **ported 2026-12-22, with its BenchCAD
     record**): only 3 edit records (T2 "Mirror the entire
     part across the YZ plane and union it"), since BenchCAD mirrors in the sketch (`mirrorY`, which
@@ -1391,8 +1392,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     past 2^53): refuse a side below `MIN_LENGTH_MM`, or cap the loop at the region's width over the step.
   - ~~A port file a crashed bridge left behind makes `nuocad-mcp` send the bridge's client credential to whatever
     listens on that port now~~ — fixed 2026-12-24: `tabLinked` (`src/mcp/auto.ts`) asks `/v1/health`, which takes no
-    token, who listens there first. The agent plugin has it from the release after `v0.10.0`: take the sentences about
-    it out of `plugins/nuocad/PRIVACY.md` when the plugin moves there. Left: a session already working in the tab when
+    token, who listens there first. The agent plugin has it since it installs `v0.11.1` (2026-12-25). Left, and named in
+    `plugins/nuocad/PRIVACY.md`: a session already working in the tab when
     the bridge crashes sends its next request, credential included, to a program that took the port since; and a
     program that answers as `nuocad-bridge` still gets it (local programs only, both).
   - `patchCapture` (`src/ui/agent/input.ts`) swallows pointer-capture errors for the whole page from the link's
