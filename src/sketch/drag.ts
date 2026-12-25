@@ -1,7 +1,7 @@
 // Dragging sketch geometry, ported in behaviour from solidcraft's crates/engine/src/cmd/sketch_drag.rs (drag_entity, plan,
 // plan_group, step_count and its step guards) onto planegcs. The grabbed entity follows the cursor where it can: a point
 // moves to it, a line slides by the cursor's move, a circle or arc grabbed on its edge takes the cursor's distance from its
-// centre as its radius, and `with` slides the rest of a selection along as one. The rest of the sketch moves as little as it
+// centre as its radius (or, where the constraints hold its radius, moves whole by the cursor's move), and `with` slides the rest of a selection along as one. The rest of the sketch moves as little as it
 // can and stays on the solution it started on.
 //
 // Upstream holds the dragged geometry exactly and, where that cannot be solved, halves the way and corrects toward the
@@ -20,7 +20,7 @@
 // than MAX_STEPS quarter-lengths (16 times the smallest moved length or radius) takes longer steps than that.
 
 import type { Vec2 } from "../kernel/types.js";
-import { along, arcAnglesAt, centerOf, coincidentGroups, curveById, curvePoints, dist, lineEnds, MODEL_RANGE_MM, pointById, radiusInRange, radiusOf, ellipseSize, resolvePoint, sub, type SketchCurve, type SketchModel } from "./model.js";
+import { addConstraint, along, arcAnglesAt, centerOf, coincidentGroups, constraintRefs, curveById, curvePoints, dist, lineEnds, MODEL_RANGE_MM, ORIGIN, pointById, radiusInRange, radiusOf, ellipseSize, resolvePoint, sub, type SketchCurve, type SketchModel } from "./model.js";
 import type { Solve, SolveOptions } from "./solver.js";
 import { restoreSolveState, saveSolveState, type SolveState } from "./offset.js";
 
@@ -53,6 +53,9 @@ export interface DragTarget {
   readonly to: Vec2;
   /** The rest of a selection, moved with the entity by the cursor's move as one; circles and ellipses keep their radii. */
   readonly with?: readonly string[];
+  /** A circle or arc grabbed on its edge whose radius the constraints hold moves whole (upstream held_radius, #37854). A
+   *  drag recorded before asked for the radius then, and is replayed so (replay.ts, `decided.whole`). */
+  readonly whole?: boolean;
 }
 
 export interface Dragged {
@@ -106,7 +109,8 @@ type Grab =
  */
 export function dragEntity(m: SketchModel, t: DragTarget, solveAll: Solve, redundant?: readonly string[]): Dragged {
   const solve = withoutRedundant(m, solveAll, redundant);
-  const { path, grab, start } = plan(m, t);
+  const held = t.whole && !t.with?.length ? heldRadius(m, t.entity, solveAll) : null;
+  const { path, grab, start } = held ? wholePlan(m, t, held) : plan(m, t);
   const length = pathLength(path);
   // A drag to where the grab starts asks for no move: said as such, not as geometry its constraints hold. A circle or
   // arc grabbed on its edge and dragged onto its centre keeps its radius (upstream), so it asks for none either.
@@ -124,12 +128,16 @@ export function dragEntity(m: SketchModel, t: DragTarget, solveAll: Solve, redun
   // A point dragged alone that ends tangent lines: each step first tries with their far ends held too, and only when
   // that cannot be solved lets them move (upstream keep_line_ends, #4925). Unheld, the solver spread the change over
   // every free point, so a line's far end moved where the curve it is tangent to could have taken it.
-  const keep = t.with?.length ? null : tangentLineEnds(m, t.entity);
+  const far = t.with?.length ? null : tangentLineEnds(m, held?.center ?? t.entity);
+  // An arc that moves whole takes its free ends along where the constraints let them; else only its centre leads.
+  const keep = far ?? (held?.ends.length ? [] : null);
+  const alone: Path = held && path.kind === "slide" ? { ...path, pts: path.pts.slice(0, 1) } : path;
   /** Whether the sketch follows the path to `s` (with `hold` held); a step that does not is undone. Held, the step
    *  must also meet its targets: the drag's targets are soft (`toward`), so a solve can be ok with the dragged point
    *  short of them, where upstream, which places the path exactly, fails the held solve and retries unheld. */
   const tryStep = (s: number, hold?: readonly string[]): boolean => {
-    if (solvedToward(m, path, s, solve, hold) && (!hold || metTargets(m, path, s))) {
+    const along = hold ? path : alone;
+    if (solvedToward(m, along, s, solve, hold) && (!hold || metTargets(m, along, s))) {
       const now = Geometry.take(m);
       if (!now.shrankSince(last) && !now.wrappedSince(last) && !now.flungSince(last, reach) && !now.squashedSince(found)) {
         last = now;
@@ -275,6 +283,56 @@ function withoutRedundant(m: SketchModel, solve: Solve, known?: readonly string[
   if (!redundant.size) return solve;
   const constraints = lite();
   return (sk, o) => (sk === m ? solve({ ...m, constraints }, o) : solve(sk, o));
+}
+
+/** The centre and the free ends of the circle or arc `entity` whose radius cannot change while its centre stays: a radius
+ *  or diameter dimension on it, an Equal to a dimensioned circle, or anything else the constraints determine it by. Null
+ *  for a free radius (the edge drag sets it), a centre that cannot move, and other entities (upstream held_radius). */
+function heldRadius(m: SketchModel, entity: string, solve: Solve): { center: string; ends: string[] } | null {
+  if (resolvePoint(m, entity)) return null;
+  const c = m.curves.find((x) => x.id === entity);
+  if (!c || (c.type !== "circle" && c.type !== "arc") || c.link !== undefined) return null;
+  const driving = m.constraints.filter((k) => !k.driven);
+  const locked = (q: string) => {
+    const p = q === ORIGIN ? null : pointById(m, q);
+    return p === null || p.fixed === true || p.link !== undefined || driving.some((k) => k.kind.kind === "fix" && k.kind.point === q);
+  };
+  if (locked(c.center)) return null;
+  const ends = c.type === "arc" ? [c.start, c.end] : [];
+  const dimensioned = driving.some((k) => (k.kind.kind === "radius" || k.kind.kind === "diameter") && k.kind.curve === c.id);
+  // Without a dimension the freedoms are counted only when something can hold the radius at all.
+  const bound = () =>
+    ends.some(locked) ||
+    driving.some((k) => {
+      const r = constraintRefs(k.kind);
+      return r.curves.includes(c.id) || r.points.some((q) => ends.includes(q));
+    });
+  if (!dimensioned && !(bound() && radiusDetermined(m, c.id, c.center, solve))) return null;
+  return { center: c.center, ends: ends.filter((q) => !locked(q)) };
+}
+
+/** Whether the constraints determine the radius of `curve` with its centre held: a radius dimension added to them then
+ *  takes no degree of freedom away (upstream radius_determined). */
+function radiusDetermined(m: SketchModel, curve: string, center: string, solve: Solve): boolean {
+  const probe = structuredClone(m);
+  try {
+    const before = solve(probe, { hold: [center] });
+    if (before.status !== "ok") return false;
+    addConstraint(probe, { kind: "radius", curve, value: radiusOf(probe, curveById(probe, curve)) });
+    const after = solve(probe, { hold: [center] });
+    return after.status === "ok" && after.dof === before.dof;
+  } catch {
+    return false;
+  }
+}
+
+/** The drag of a circle or arc by its centre, by the cursor's move, so the grabbed spot stays under the cursor; an arc's
+ *  free ends go along. */
+function wholePlan(m: SketchModel, t: DragTarget, held: { center: string; ends: readonly string[] }): { path: Path; grab: Grab; start: Vec2 } {
+  const pos = (q: string): Vec2 => pointById(m, q).pos;
+  const start = t.from ?? pos(held.center);
+  const pts = [held.center, ...held.ends].map((q) => [q, pos(q)] as const);
+  return { path: { kind: "slide", pts, d: sub(t.to, start), radii: [] }, grab: { kind: "point", point: held.center, was: pos(held.center), from: start }, start };
 }
 
 /** The far ends of the lines tangent to a curve that the point `entity` ends (not fixed ones), or null when it is no

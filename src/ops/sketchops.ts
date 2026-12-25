@@ -1701,7 +1701,7 @@ export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Sol
     const grabbed = entitiesOf(m, [str(p["entity"], "entity"), ...(others ?? [])]);
     refuseMovingCopies(m, grabbed.curves, grabbed.points);
   }
-  const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}) }, solve, redundant);
+  const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}), ...(p["whole"] === true ? { whole: true } : {}) }, solve, redundant);
   if (recorded) for (const [prefix, n] of countersOf(recorded)) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   // The snap's constraint lands before `created` is read, so the reply names it among what the step made.
   const add = recorded ? () => { for (const k of recorded.constraints) placeConstraint(m, structuredClone(k)); return undefined; } : snap ? () => applySketchEdit(snap.command, snap.params, m, solve).constraint : null;

@@ -23905,7 +23905,7 @@
           },
           "to": {
             "$ref": "#/$defs/vec2",
-            "description": "where the cursor let go"
+            "description": "where the cursor let go: a circle or arc takes the radius to it, or moves by to minus from where the constraints hold its radius"
           },
           "with": {
             "type": "array",

@@ -10,7 +10,7 @@ import { addCircle, addConstraint, addLineAt, addPoint, arcAnglesAt, emptySketch
 import type { Solve } from "../src/sketch/solver.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
-import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
 function sketch(): PilotCadOps {
   const ops = new PilotCadOps(kernel, solver);
@@ -835,5 +835,92 @@ describe("sketch.drag from upstream's later drag fixes", () => {
     const searched = drag(), hinted = drag([]);
     expect(hinted.calls).toBe(searched.calls - 1);
     expectClose(hinted.at, searched.at, 1e-9);
+  });
+});
+
+// Upstream #37854 (held_radius): the geometry and the expected positions are its sketch_ux_tests.rs cases.
+describe("sketch.drag of a circle or arc whose radius is held", () => {
+  const dimensioned = () => {
+    const ops = sketch();
+    must(ops.sketch.circleCenter({ center: [60, 0], radius: 3 }, meta(ops, "a circle")));
+    must(ops.sketch.dimension({ entities: ["c1"], value: 6 }, meta(ops, "6 across")));
+    return ops;
+  };
+
+  it("moves a dimensioned circle grabbed on its edge by the cursor's move", () => {
+    const ops = dimensioned();
+    const r = must(ops.sketch.drag({ entity: "c1", from: [63, 0], to: [70, 20] }, meta(ops, "by its edge")));
+    expectClose(pos(ops, "c1.center"), [67, 20], 1e-9);
+    expectClose(radius(ops, "c1"), 3, 1e-9);
+    expect(r.dragged?.reached).toBeCloseTo(1, 9);
+    expectClose(r.dragged!.at, [70, 20], 1e-9);
+  });
+
+  it("rolls a tangent circle to where a drag of its centre by the same move takes it", () => {
+    const rolled = (params: { entity: string; from: [number, number]; to: [number, number] }) => {
+      const ops = sketch();
+      must(ops.sketch.circleCenter({ center: [0, 0], radius: 20 }, meta(ops, "the big circle")));
+      must(ops.sketch.constraintFix({ entity: "c1.center" }, meta(ops, "its centre pinned")));
+      must(ops.sketch.dimension({ entities: ["c1"], value: 40 }, meta(ops, "40 across")));
+      must(ops.sketch.circleCenter({ center: [23, 0], radius: 3 }, meta(ops, "the small one")));
+      must(ops.sketch.constraintTangent({ a: "c1", b: "c2" }, meta(ops, "touching")));
+      must(ops.sketch.dimension({ entities: ["c2"], value: 6 }, meta(ops, "6 across")));
+      must(ops.sketch.drag(params, meta(ops, "roll it")));
+      expectClose(radius(ops, "c2"), 3, 1e-6);
+      return pos(ops, "c2.center");
+    };
+    const byEdge = rolled({ entity: "c2", from: [26, 0], to: [26, 8] });
+    expectClose(byEdge, rolled({ entity: "c2.center", from: [23, 0], to: [23, 8] }), 1e-9);
+    expectClose(Math.hypot(...byEdge), 23, 1e-6);
+    expect(byEdge[1]).toBeGreaterThan(5);
+  });
+
+  it("counts an Equal to a dimensioned circle as holding the radius, and an Equal alone as not", () => {
+    const equal = (dimension: boolean) => {
+      const ops = sketch();
+      must(ops.sketch.circleCenter({ center: [10, 40], radius: 4 }, meta(ops, "one")));
+      must(ops.sketch.circleCenter({ center: [50, 40], radius: 4 }, meta(ops, "two")));
+      must(ops.sketch.constraintEqual({ a: "c1", b: "c2" }, meta(ops, "alike")));
+      if (dimension) must(ops.sketch.dimension({ entities: ["c1"], value: 8 }, meta(ops, "8 across")));
+      must(ops.sketch.drag({ entity: "c2", from: [54, 40], to: [57, 45] }, meta(ops, "by the edge")));
+      expectClose(pos(ops, "c1.center"), [10, 40], 1e-9);
+      return { center: pos(ops, "c2.center"), radii: [radius(ops, "c1"), radius(ops, "c2")] };
+    };
+    const held = equal(true), free = equal(false);
+    expectClose(held.center, [53, 45], 1e-9);
+    expectClose(held.radii, [4, 4], 1e-9);
+    expectClose(free.center, [50, 40], 1e-9);
+    expectClose(free.radii, [Math.sqrt(74), Math.sqrt(74)], 1e-6);
+  });
+
+  it("moves a dimensioned arc whole, its ends with it", () => {
+    const ops = sketch();
+    must(ops.sketch.arcCenterPoint({ center: [50, 30], start: [60, 30], sweep: 90 }, meta(ops, "a quarter arc")));
+    must(ops.sketch.dimension({ entities: ["a1"], value: 10 }, meta(ops, "radius 10")));
+    must(ops.sketch.drag({ entity: "a1", from: [57.07, 37.07], to: [62.07, 40.07] }, meta(ops, "by its edge")));
+    expectClose(pos(ops, "a1.center"), [55, 33], 1e-9);
+    expectClose(pos(ops, "a1.start"), [65, 33], 1e-9);
+    expectClose(pos(ops, "a1.end"), [55, 43], 1e-9);
+  });
+
+  it("replays from the log as it landed, and a drag saved before this as it landed then", () => {
+    const ops = dimensioned();
+    must(ops.sketch.drag({ entity: "c1", from: [63, 0], to: [70, 20] }, meta(ops, "by its edge")));
+    expectClose(pos(reopened(ops), "c1.center"), [67, 20], 1e-9);
+    // Without the mark the drag asks for a radius the dimension does not give, so the circle stays.
+    const older = reopened(ops, { edit: (text) => text.replace(/"whole":true,?/, "") });
+    expectClose(pos(older, "c1.center"), [60, 0], 1e-9);
+    expectClose(radius(older, "c1"), 3, 1e-9);
+  });
+
+  it("moves an older drag whole once it is amended", () => {
+    const ops = sketch();
+    must(ops.sketch.circleCenter({ center: [60, 0], radius: 3 }, meta(ops, "a circle")));
+    must(ops.sketch.dimension({ entities: ["c1"], value: 6 }, meta(ops, "6 across")));
+    const drag = must(ops.sketch.drag({ entity: "c1", from: [63, 0], to: [70, 20] }, meta(ops, "by its edge")));
+    const older = reopened(ops, { edit: (text) => text.replace(/"whole":true,?/, "") });
+    must(older.amend(drag.feature!, { to: [73, 0] }, meta(older, "further")));
+    expectClose(pos(older, "c1.center"), [70, 0], 1e-9);
+    expectClose(pos(reopened(older), "c1.center"), [70, 0], 1e-9);
   });
 });

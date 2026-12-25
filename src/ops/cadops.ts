@@ -7293,6 +7293,17 @@ export class PilotCadOps implements CadOps {
     return touches ? { ...entry, decided: { ...entry.decided, touches: true } } : entry;
   }
 
+  /** A drag of a circle or arc by its edge alone, marked `whole` in its `decided` as it lands: where the constraints hold
+   *  the radius it moves whole, where a drag recorded without the mark asked for the radius (drag.ts DragTarget.whole). */
+  private withWhole(entry: Entry): Entry {
+    if (entry.kind !== "op" && entry.kind !== "amend") return entry;
+    const held = entry.kind === "amend" ? this.folded.steps.find((s) => s.stepId === entry.stepId) : undefined;
+    if ((entry.kind === "op" ? entry.command : held?.command) !== "sketch.drag" || entry.decided?.["whole"] === true) return entry;
+    const p: Record<string, unknown> = { ...held?.params, ...entry.params };
+    const curve = this.state.sketches.get(String(p["sketch"]))?.model.curves.find((c) => c.id === p["entity"]);
+    if ((curve?.type !== "circle" && curve?.type !== "arc") || (Array.isArray(p["with"]) && p["with"].length)) return entry;
+    return { ...entry, decided: { ...entry.decided, whole: true } };
+  }
 
   /** The log folded, with which face each requirement picked (PickedFace) where it was saved without that, by 0.9.0 or
    *  before: read from the design as it stood when the face was sent, since any edit after it can have numbered the faces
@@ -10046,7 +10057,7 @@ export class PilotCadOps implements CadOps {
       entry = expressed;
     }
     entry = this.withPicked(this.withSources(entry));
-    entry = this.withTouches(this.withFrames(entry));
+    entry = this.withWhole(this.withTouches(this.withFrames(entry)));
     if (this.unit !== null) entry = { ...entry, unit: this.unit };
     if (this.owning !== null && entry.kind === "op") entry = { ...entry, ...this.owning };
     const unreadable = this.unreadable(entry);

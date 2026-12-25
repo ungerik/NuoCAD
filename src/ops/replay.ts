@@ -3442,8 +3442,11 @@ export class Replayer {
     const tracedKey = traced === undefined ? undefined : hash(traced);
     // The 3D drawing commands and a world move read where the sketch and its component are.
     const placed = THREE_D_PLACED.has(command) ? [target.frame, target.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, target.component)] : null;
+    // A drag by the edge of a circle or arc whose radius is held moves it whole; one landed before that asked for the
+    // radius, and still does (cadops.ts withWhole).
+    const whole = command === "sketch.drag" && step.decided?.["whole"] === true;
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
-      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : [])];
+      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(whole ? ["whole"] : [])];
       return hash([...base, ...(sources ? [sources] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : []), ...(start && !d ? [start] : [])]);
     };
     const key = keyOf(decided, prior);
@@ -3504,7 +3507,8 @@ export class Replayer {
     let made: SketchDecision | undefined;
     // What the sketch's last solve named redundant, when it held: a drag needs not solve the sketch again to find them.
     const redundant = target.report.status === "ok" ? target.report.redundant : undefined;
-    const apply = (params: Record<string, unknown>, d: SketchDecision | undefined): SketchEdit => {
+    const apply = (given: Record<string, unknown>, d: SketchDecision | undefined): SketchEdit => {
+      const params = whole ? { ...given, whole: true } : given;
       // A drag moves again on every replay; its record keeps only the ids of the constraints its snap added.
       if (d) return command === "sketch.drag" ? applyDrag(params, target.model, solve, d, redundant) : applyDecision(command, params, target.model, d, read);
       for (const [prefix, n] of Object.entries(floor ?? {})) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
