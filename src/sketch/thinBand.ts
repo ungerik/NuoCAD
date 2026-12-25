@@ -387,6 +387,11 @@ function sidePath(chain: readonly Source[], closed: boolean, runs: readonly (rea
 /** Whether the wall's two sides are a sound outline: every offset keeps its distance from the chain, and no two parts
  *  of it cross or nearly touch. `loops` are the outline's, each a list of pieces. */
 function clean(chain: readonly Source[], sides: readonly Side[], half: number, loops: readonly (readonly Piece[])[]): boolean {
+  return keepsDistance(chain, sides, half) && apartFromItself(loops, CLEAR_GAP, MAX_CHECK_WORK);
+}
+
+/** Whether every offset of a wall keeps its distance from the chain. */
+function keepsDistance(chain: readonly Source[], sides: readonly Side[], half: number): boolean {
   const lines = chain.map((s) => {
     const p = polyline(s.piece, FIT_TOL);
     return { p, x: [Math.min(...p.map((q) => q[0])), Math.max(...p.map((q) => q[0]))] as const, y: [Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[1]))] as const };
@@ -404,6 +409,12 @@ function clean(chain: readonly Source[], sides: readonly Side[], half: number, l
       }
     }
   }
+  return true;
+}
+
+/** Whether no two parts of an outline cross or come within `gap` of each other, neighbours along it aside; false too when
+ *  more than `most` pairs of chords would have to be compared. */
+function apartFromItself(loops: readonly (readonly Piece[])[], gap: number, most: number): boolean {
   const chords: { a: Vec2; b: Vec2; loop: number; from: number; to: number }[] = [], lengths: number[] = [];
   loops.forEach((pieces, loop) => {
     let along = 0;
@@ -420,16 +431,16 @@ function clean(chain: readonly Source[], sides: readonly Side[], half: number, l
   chords.sort((p, q) => Math.min(p.a[0], p.b[0]) - Math.min(q.a[0], q.b[0]));
   let work = 0;
   for (const [i, c] of chords.entries()) {
-    const right = Math.max(c.a[0], c.b[0]) + CLEAR_GAP, low = Math.min(c.a[1], c.b[1]) - CLEAR_GAP, high = Math.max(c.a[1], c.b[1]) + CLEAR_GAP;
+    const right = Math.max(c.a[0], c.b[0]) + gap, low = Math.min(c.a[1], c.b[1]) - gap, high = Math.max(c.a[1], c.b[1]) + gap;
     for (let j = i + 1; j < chords.length; j++) {
       const e = chords[j]!;
       if (Math.min(e.a[0], e.b[0]) > right) break;
-      if (++work > MAX_CHECK_WORK) return false;
+      if (++work > most) return false;
       if (Math.min(e.a[1], e.b[1]) > high || Math.max(e.a[1], e.b[1]) < low) continue;
       const [first, second] = c.from <= e.from ? [c, e] : [e, c];
       const along = c.loop === e.loop ? Math.min(second.from - first.to, lengths[c.loop]! - second.to + first.from) : Infinity;
       if (along <= 1e-12) continue;
-      if (along <= CLEAR_SKIP ? chordsCross(c.a, c.b, e.a, e.b) : chordDistance(c.a, c.b, e.a, e.b) <= CLEAR_GAP) return false;
+      if (along <= CLEAR_SKIP ? chordsCross(c.a, c.b, e.a, e.b) : chordDistance(c.a, c.b, e.a, e.b) <= gap) return false;
     }
   }
   return true;
@@ -541,6 +552,47 @@ export function bandParts(chain: readonly ProfileSegment[], turned: readonly boo
     }));
   }
   return parts;
+}
+
+/** Whether a profile's outline crosses itself or runs back along itself. The kernel takes such a face for sound and counts
+ *  what it covers twice, so none may reach it. */
+export function crossesItself(profile: Profile): boolean {
+  return !apartFromItself([profile.outer, ...profile.holes].map((l) => l.segments.flatMap(flat)), 1e-9, Infinity);
+}
+
+/** The wall `half` to each side of a chain of straight chords that bends tighter than the wall is thick: one outline when
+ *  the inner sides that fold go, else stretches of the chain that each have one, overlapping by a chord (at a turn so sharp
+ *  that two chords have none, their bands with a mitre). Null when even a chord alone has none (a wall too thin for it). */
+export function chordParts(chords: readonly ProfileSegment[], turned: readonly boolean[], half: number): Profile[] | null {
+  const n = chords.length, closed = n > 2 && dist(startPoint(chords[0]!), endPoint(chords.at(-1)!)) <= MERGE_TOL;
+  const all = thinBand(chords, turned, [half]);
+  if (all) return [...all.profiles];
+  if (n < 2) return null;
+  // Round a closed chain the last stretch runs on over the first chord.
+  const of = (i: number) => i % n, end = closed ? n : n - 1, out: Profile[] = [];
+  const stretch = (i: number, j: number) => {
+    const at = Array.from({ length: j - i + 1 }, (_, k) => of(i + k));
+    return at.length < n ? thinBand(at.map((k) => chords[k]!), at.map((k) => turned[k]!), [half])?.profiles : undefined;
+  };
+  for (let i = 0; i < end; ) {
+    let j = i + 1, found = stretch(i, j);
+    if (!found) {
+      const two = bandParts([chords[i]!, chords[of(j)]!], [turned[i]!, turned[of(j)]!], [half]);
+      if (!two) return null;
+      out.push(...two.map((p) => p[0]!));
+      i = j;
+      continue;
+    }
+    // The longest stretch that has an outline, by halving what is left.
+    for (let hi = end; j < hi; ) {
+      const m = Math.ceil((j + hi) / 2), longer = stretch(i, m);
+      if (longer) (j = m), (found = longer);
+      else hi = m - 1;
+    }
+    out.push(...found);
+    i = j;
+  }
+  return out;
 }
 
 /** The band along an arc whose centre the wall reaches: the whole sector out to its other side. Null when it does not

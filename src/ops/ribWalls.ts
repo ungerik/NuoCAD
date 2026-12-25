@@ -137,12 +137,24 @@ function drafted(kernel: GeometryKernel, spec: RibSpec, shape: RibWallShape, fra
     if (surface.kind !== "cylinder" || Math.abs(dot(pull, frame.normal)) < 1 - 1e-9) throw new RangeError("not supported yet: draft: a drafted face is not an extrusion along the pull");
     return { index: f.index, pull };
   });
-  return kernel.draftFaces(wall.body, wall.topology, tilted, { origin: shape.neutral, normal: pull }, spec.draft);
+  try {
+    return kernel.draftFaces(wall.body, wall.topology, tilted, { origin: shape.neutral, normal: pull }, spec.draft);
+  } catch (e) {
+    // Two stretches of the wall that lean into each other (the legs of a narrow U) are no tilt of its faces: they are
+    // built as parts and united. What makes no parts either keeps the first reason.
+    if (!(e instanceof KernelFailure) || !shape.partsAt || Math.abs(dot(pull, frame.normal)) < 1 - 1e-9) throw e;
+    try {
+      return betweenBands(kernel, spec, shape, frame, pull);
+    } catch (again) {
+      if (again instanceof RangeError || again instanceof KernelFailure) throw e;
+      throw again;
+    }
+  }
 }
 
-/** A wall along the sketch's normal with a spline or an ellipse in it, or one of several parts, drafted along that normal:
- *  every side moves in step with the height, so the wall is what straight lines between its outlines at both ends sweep,
- *  one face to a side. Where a free-form side ends at a corner it ends elsewhere along its curve at every height, so there
+/** A wall along the sketch's normal with a spline or an ellipse in it, one of several parts, or one whose stretches lean
+ *  into each other, drafted along that normal: every side moves in step with the height, so the wall is what straight
+ *  lines between its outlines at both ends sweep, one face to a side. Where a free-form side ends at a corner it ends elsewhere along its curve at every height, so there
  *  the walls of the curves are built one by one, with a mitre at the corner, and united. */
 function betweenBands(kernel: GeometryKernel, spec: RibSpec, shape: RibWallShape, frame: Frame, pull: Vec3): Tool {
   const up = dot(pull, frame.normal);

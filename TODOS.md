@@ -1773,6 +1773,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     faces where upstream has 13). The shape is the same.
   - `touching` (upstream makes each piece of a join a body of its own) and `copies_keep_side` (for copies of a rib's
     step, which NuoCAD has none of: its mirror and pattern copy bodies) are refused by name.
+  - A wall along the normal whose spline bends tighter than the wall is thick is built upright, but refused with a draft.
+  - A rib in the sketch's plane whose outline would cross itself is refused with the reason (5 of 220 random ones; three
+    of the five were nearly right without the check).
 - **Why:** Ribs along open chains, the ordinary ones, are not affected.
 - **Effort:** S for the ring, the others only when asked for. **Depends on:** nothing.
 

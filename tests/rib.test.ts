@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import type { RibParams } from "../src/ops/rib.js";
+import { RibMaterial } from "../src/ops/ribOutline.js";
 import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
 type P2 = [number, number];
@@ -65,6 +66,27 @@ describe("solid.rib in the sketch's plane", () => {
     must(rib(short, { thickness: 4, depth: 2 }));
     expect(volume(short)).toBeGreaterThan(7600);
     expect(volume(short)).toBeLessThan(8300);
+  });
+
+  it("fills under curves that turn back, and refuses an outline that would cross itself", () => {
+    const at = (draw: (ops: PilotCadOps) => void, curves: string[], more: Record<string, unknown> = {}) => {
+      const ops = design();
+      block(ops, 40, 40, 5);
+      sketch(ops, xz(20, 12), () => draw(ops));
+      const r = ops.execute("solid.rib", { curves, thickness: 2, ...more }, meta(ops, "a rib"));
+      return r.ok ? volume(ops) - 8000 : r.error.what;
+    };
+    const z = (ops: PilotCadOps) => run(ops, "sketch.line", { points: [[10, 12], [30, 10], [14, 6], [34, 3]] });
+    // An arc of more than half a turn: its segment above the chord, 12 wide, and the 12 × 7 below it.
+    const arc = (ops: PilotCadOps) => run(ops, "sketch.arc.three_point", { start: [14, 0], end: [26, 0], through: [20, 14] });
+    const r = 58 / 7, turn = 2 * Math.PI - 2 * Math.asin(6 / r);
+    expect(at(arc, ["a1"])).toBeCloseTo(2 * ((r * r * (turn - Math.sin(turn))) / 2 + 12 * 7), 5);
+    expect(at(z, ["l1", "l2", "l3"])).toBeGreaterThan(700);
+    // 3 mm deep the far side crosses the curves: the kernel took such an outline, and counted what it covers twice.
+    for (const whole_curves of [true, false]) {
+      expect(at(arc, ["a1"], { depth: 3, whole_curves })).toContain("would cross itself");
+      expect(at(z, ["l1", "l2", "l3"], { depth: 3, whole_curves })).toContain("would cross itself");
+    }
   });
 
   it("refuses curves that face no body, and leaves nothing behind", () => {
@@ -330,6 +352,20 @@ describe("solid.rib along the sketch's normal", () => {
     expect(above((ops) => run(ops, "sketch.arc.three_point", { start: [18, 0], end: [22, 0], through: [20, 2] }), ["a1"], { thickness: 6 })).toEqual({ added: expect.closeTo(392.699082, 5), faces: 9 });
   });
 
+  it("covers what a wall thicker than its spline bends covers, once", () => {
+    // A spline that doubles back within the wall's thickness, and one that bends sharply twice.
+    for (const [points, thickness] of [[[[25.8, -5.3], [8.3, 5.6], [21.6, -2.4], [10.4, 8]], 6], [[[24.3, -4.5], [10.2, 9.5], [21.6, 1.2], [27.1, 3.9]], 4]] as [P2[], number][]) {
+      const ops = design();
+      sketch(ops, xy(0), () => run(ops, "sketch.spline.fit_point", { points }));
+      must(rib(ops, { curves: ["s1"], thickness, direction: "normal", depth: 1 }));
+      const body = ops.displayBodies()[0]!.body, solid = new RibMaterial([{ ...kernel.triangles(body, 0.01), closed: true, where: null }]);
+      let covered = 0;
+      const step = 0.1;
+      for (let x = step / 2; x < 40; x += step) for (let y = -15 + step / 2; y < 20; y += step) if (solid.inside([x, y, 0.5])) covered += step * step;
+      expect(volume(ops) / covered).toBeCloseTo(1, 1.7);
+    }
+  });
+
   it("leans both sides of every curve with a draft", () => {
     expect(above((ops) => line(ops, [10, 0], [30, 0]), ["l1"], { draft: 2 }).added).toBeCloseTo(469.841539, 5);
     expect(above((ops) => line(ops, [10, 0], [30, 0]), ["l1"], { draft: 2, pull: [0.1, 0, 1] }).added).toBeCloseTo(441.696957, 5);
@@ -339,6 +375,17 @@ describe("solid.rib along the sketch's normal", () => {
     expect(above(spline, ["s1"], { draft: 2 })).toEqual({ added: expect.closeTo(501.661831, 2), faces: 11 });
     expect(above(spline, ["s1"], { draft: -2 }).added).toBeCloseTo(352.520411, 2);
     expect(above((ops) => (line(ops, [5, 0], [10, 0]), spline(ops)), ["l1", "s1"], { draft: 2 }).added).toBeCloseTo(619.122222, 2);
+  });
+
+  it("unites the legs of a narrow U that lean into each other", () => {
+    // Legs 3 mm apart, 2 thick at the line and 2 + 20 tan 5° at the block, where they meet.
+    const added = above(lines([[10, 0], [30, 0], [30, 3], [10, 3]]), ["l1", "l2", "l3"], { draft: 5 }).added;
+    // At each height, the two legs and the piece between them, less what the legs share.
+    const area = (half: number) => 2 * 2 * half * (20 + half) + Math.max(0, 3 - 2 * half) * 2 * half - Math.max(0, 2 * half - 3) * (20 + half);
+    const n = 20000, tan = Math.tan(Math.PI / 36);
+    let want = 0;
+    for (let i = 0; i < n; i++) want += (area(1 + ((i + 0.5) * 10 * tan) / n) * 10) / n;
+    expect(added).toBeCloseTo(want, 3);
   });
 
   it("refuses what it cannot draft, chains that do not join and curves that face nothing", () => {

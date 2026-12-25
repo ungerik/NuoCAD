@@ -15,7 +15,7 @@ import { TriangleTree } from "../mesh/compare.js";
 import { loopPolyline, signedArea } from "../sketch/profiles.js";
 import { curveSegments, reversedSegment } from "../sketch/sheets.js";
 import type { SketchModel } from "../sketch/model.js";
-import { bandParts, thinBand, type Band } from "../sketch/thinBand.js";
+import { bandParts, chordParts, crossesItself, thinBand, type Band } from "../sketch/thinBand.js";
 
 /** Curve ends this close join in a chain (upstream chain_order's and sample_chain's 1e-5). */
 const JOINED_MM = 1e-5;
@@ -276,8 +276,9 @@ function shifted(s: ProfileSegment, d: Vec2, curveId: string): ProfileSegment {
   }
 }
 
-/** A polyline without the points that repeat the one before or lie on the straight line between their neighbours, so a
- *  flat face makes one edge of all the samples that reached it. */
+/** A polyline without the points that repeat the one before or lie on one straight line with their neighbours, so a flat
+ *  face makes one edge of all the samples that reached it, also where the curves turn back above it and the samples run
+ *  along it to and fro. */
 function straightened(pts: readonly Vec2[], tol: number): Vec2[] {
   const out: Vec2[] = [];
   for (const [i, p] of pts.entries()) {
@@ -287,12 +288,38 @@ function straightened(pts: readonly Vec2[], tol: number): Vec2[] {
       continue;
     }
     while (out.length > 1) {
-      const [a, b] = [out.at(-2)!, out.at(-1)!], way = minus(p, a), l = Math.hypot(...way);
-      const off = Math.abs(way[0] * (b[1] - a[1]) - way[1] * (b[0] - a[0])) / (l || 1), on = way[0] * (b[0] - a[0]) + way[1] * (b[1] - a[1]);
-      if (off > 1e-9 * (1 + l) || on < 0 || on > l * l) break;
+      const [a, b] = [out.at(-2)!, out.at(-1)!], u = minus(b, a), v = minus(p, a), l = Math.max(Math.hypot(...u), Math.hypot(...v));
+      if (Math.abs(u[0] * v[1] - u[1] * v[0]) / l > 1e-9 * (1 + l)) break;
+      out.pop();
+    }
+    // Back at the point the run along the line set out from.
+    if (apart(out.at(-1) ?? [Infinity, 0], p) <= tol) {
+      if (!last || out.length < 2) continue;
       out.pop();
     }
     out.push(p);
+  }
+  return out;
+}
+
+/** An outline without the loops its straight pieces make that are nowhere wider than `width`: the pieces that cross there
+ *  end where they do. */
+function withoutHooks(segments: readonly ProfileSegment[], width: number): ProfileSegment[] {
+  const out = [...segments];
+  // Twice, the second time from the last piece on, for a loop round the outline's start.
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < out.length; i++) {
+      for (let j = i + 1; j < out.length && out[i]!.kind === "line" && out[j]!.kind === "line"; j++) {
+        const [a, b] = [out[i]!, out[j]!], u = minus(endOf(a), startOf(a)), v = minus(endOf(b), startOf(b)), w = minus(startOf(b), startOf(a)), den = u[0] * v[1] - u[1] * v[0];
+        const s = (w[0] * v[1] - w[1] * v[0]) / den, r = (w[0] * u[1] - w[1] * u[0]) / den;
+        if (j < i + 2 || !(s > 0 && s < 1 && r > 0 && r < 1)) continue;
+        const x = plus(startOf(a), u, s), loop = out.slice(i, j).map((q) => minus(endOf(q), x)), way = unit2(loop.reduce((p, q) => (Math.hypot(...q) > Math.hypot(...p) ? q : p)));
+        if (way && loop.some((q) => Math.abs(way[0] * q[1] - way[1] * q[0]) > width)) continue;
+        out.splice(i, j - i + 1, line(startOf(a), x, a.curveId), line(x, endOf(b), b.curveId));
+        j = i + 1;
+      }
+    }
+    out.unshift(out.pop()!);
   }
   return out;
 }
@@ -396,10 +423,15 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
   // Both sides, each to its own next face; a side that faces no body stays on the curves, and the wall is then the
   // one-sided wall toward the other.
   const side = toward ? n : scale2(n, -1), wall = (toward ?? back)!;
-  const shape = (segments: readonly ProfileSegment[]): RibWallShape => ({
-    profiles: [profileOf(segments.filter((s) => apart(startOf(s), endOf(s)) > tol || s.kind !== "line"))],
-    low: -t / 2, high: t / 2, neutral: world(lerp(drawn[0], drawn[1], 0.5)), narrows, probes: [],
-  });
+  const shape = (outline: readonly ProfileSegment[]): RibWallShape => {
+    const segments = outline.filter((s) => apart(startOf(s), endOf(s)) > tol || s.kind !== "line");
+    let profile = profileOf(segments);
+    // The ends are looked for from `nudge` inside the curves, so they reach that much more or less far than the samples
+    // beside them: where the curves turn back above the ends, the outline makes a hook of that width there.
+    if (crossesItself(profile)) profile = profileOf(withoutHooks(segments, 2 * nudge));
+    if (crossesItself(profile)) throw new RangeError("the rib's outline would cross itself: its curves turn back across the way it grows; use curves that do not turn back, or one rib for each stretch");
+    return { profiles: [profile], low: -t / 2, high: t / 2, neutral: world(lerp(drawn[0], drawn[1], 0.5)), narrows, probes: [] };
+  };
   const reached = (run: Run, d: Vec2) => straightened(run.map(({ q, h }) => plus(q, d, h)), tol);
   if (toward && back) {
     const near = reached(toward, n), far = reached(back, scale2(n, -1)).reverse();
@@ -552,8 +584,19 @@ export function wallAlongNormal(chain: RibChain, frame: Frame, material: RibMate
     (low = sign > 0 ? 0 : -h), (high = sign > 0 ? h : 0), (probes = between(reached, sign));
   }
   const bandAt = (halves: readonly number[]) => thinBand(chain.pieces, chain.turned, halves);
-  const profiles = (o.wholeCurves ? (bandAt([t / 2])?.profiles ?? bandParts(chain.pieces, chain.turned, [t / 2])?.map((p) => p[0]!)) : null) ?? [sampledBand(chain, t / 2)];
+  const profiles = (o.wholeCurves ? (bandAt([t / 2])?.profiles ?? bandParts(chain.pieces, chain.turned, [t / 2])?.map((p) => p[0]!)) : null) ?? sampledWall(chain, t / 2);
   return { profiles, ...(o.wholeCurves ? { bandAt, partsAt: (halves: readonly number[]) => bandParts(chain.pieces, chain.turned, halves) } : {}), low, high, neutral: frame.origin, narrows: scale(frame.normal, low === 0 ? -1 : 1), probes };
+}
+
+/** The wall along the curves' samples: one band, or, where that would cross itself because the curves bend tighter than the
+ *  wall is thick, what of it is sound (chordParts). */
+function sampledWall(chain: RibChain, half: number): readonly Profile[] {
+  const band = sampledBand(chain, half);
+  if (!crossesItself(band)) return [band];
+  const at = chain.of.flatMap((_, i) => (apart(chain.points[i]!, chain.points[i + 1]!) > JOINED_MM / 10 ? [i] : []));
+  const parts = chordParts(at.map((i) => line(chain.points[i]!, chain.points[i + 1]!, chain.pieces[chain.of[i]!]!.curveId)), at.map((i) => chain.turned[chain.of[i]!]!), half);
+  if (!parts) throw new RangeError("the wall crosses itself: its curves bend tighter than it is thick; use a thinner wall or gentler curves");
+  return parts;
 }
 
 /** The curves' samples moved half the thickness to each side along the mitres of their corners, joined into one band with
