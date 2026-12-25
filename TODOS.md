@@ -1627,7 +1627,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Sketcher UI package (7):** the sketch-tool commits among the 1,465 UI commits since `ui.baseline`: triaged and
     ported 2026-11-18 (#28); what remains is in "Sketch-tool UI commits triaged at 578451de" above.
 - **Not ported, outside the sketch work:** type-level params changes on in-scope units nobody has ported yet, read
-  when each is ported: `solid.rib` and `solid.web` (`extend?`), `doc.open` (`reader?`), `file.insert_step` (`reader?`, `rigid_members?`; `flatten` landed 2026-12-20),
+  when each is ported: `solid.web` (`extend?`; `solid.rib` came with it on 2026-12-25), `doc.open` (`reader?`), `file.insert_step` (`reader?`, `rigid_members?`; `flatten` landed 2026-12-20),
   `inspect.section` (`add?`, `folder`, `planes`, `remove`, `replace?`), `view.save` (`up?`); reworded docs of
   `model.faces`.
 - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`;
@@ -1756,12 +1756,25 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     sheet from before a move of it: two sheets A and B, a move of A, one of B, a thicken of A, then the moves amended to B
     and to A, then an edit of an earlier sketch: the wall misses the second move. The latter needs a version in the file
     or a migration, since it changes what designs saved before build; a move by steps waits (`reads` there).
-  - **New functionality worth a plan of its own:** Solid Sweep (#33511), Rib and Web
-    with a draft angle (#36499), STEP files stored as triangles (#36700), Helix
+  - **New functionality worth a plan of its own:** Solid Sweep (#33511), Web with a
+    draft angle (#36499; Rib came on 2026-12-25), STEP files stored as triangles (#36700), Helix
     (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** S to M per bullet, the new functionality M to L each. **Priority:** P2 unless a bullet says otherwise.
   **Depends on:** the owner decisions for the bullets they name.
+
+## P3 — Ribs: what the 2026-12-25 port left
+
+- **What:**
+  - **A drafted wall along a closed ellipse or closed spline, along the sketch's normal, takes 5 to 11 s to build.** The
+    result is right; the time goes into cutting the ring's inner loft out of its outer one (`betweenBands` in
+    `src/ops/ribWalls.ts`, `loftProfiles`). Lofting the two rings as one hollow solid would avoid that boolean.
+  - A drafted wall along the normal whose chain joins a line and a spline has a narrow face of its own at the corner (14
+    faces where upstream has 13). The shape is the same.
+  - `touching` (upstream makes each piece of a join a body of its own) and `copies_keep_side` (for copies of a rib's
+    step, which NuoCAD has none of: its mirror and pattern copy bodies) are refused by name.
+- **Why:** Ribs along open chains, the ordinary ones, are not affected.
+- **Effort:** S for the ring, the others only when asked for. **Depends on:** nothing.
 
 ## P3 — Helix, Solid Sweep and 3D sketch constraints: looked at, waiting (owner, 2026-12-25)
 

@@ -381,7 +381,9 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
           else (hi = m), (hHi = hm);
         }
         if (Math.abs(hHi - hLo) > 0.5 * Math.abs(h - before.h)) {
-          const at = lerp(before.q, q, (lo + hi) / 2);
+          // At the end of the found interval that lies in the wall, where the run is the shorter one: between them, a gap as
+          // wide as what is left of the interval would stay open along the wall.
+          const at = lerp(before.q, q, hHi < hLo ? hi : lo);
           wall.push({ q: at, h: hLo }, { q: at, h: hHi });
         }
       }

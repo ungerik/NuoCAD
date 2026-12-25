@@ -1,0 +1,22 @@
+{
+  "title": "Ribs",
+  "group": "Solid modeling",
+  "order": 5.85,
+  "description": "A wall shelf stiffened with thin walls. Rib fills the corner between the back and the shelf from one sketched line, and finds the faces by itself. A second Rib stands along a chain of lines above the shelf and grows down to it, its sides leaning by a draft angle so that the part leaves a mould. Then the shelf gets thinner, both ribs reaching down to it, and the first rib thicker.",
+  "calls": [
+    {"intent": "a sketch on the upright XZ plane for the shelf's side view", "say": "Create Sketch on an upright plane for the shelf seen from the side.", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Side view"}}},
+    {"intent": "the shelf's L outline", "say": "Line draws a closed L: a back 70 mm high and a shelf 60 mm deep, both 5 mm thick.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 0], [60, 0], [60, 5], [5, 5], [5, 70], [0, 70]], "closed": true}}},
+    {"intent": "done with the side view", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the shelf, 80 mm wide", "say": "Extrude Symmetric makes the shelf 80 mm wide, with the sketch's plane through its middle.", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 80, "extent": "symmetric", "name": "Shelf"}}},
+    {"intent": "a sketch on the same plane for the rib's edge", "say": "Create Sketch on the plane through the middle of the shelf.", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Brace"}}},
+    {"intent": "one line across the corner", "say": "Line: one open line across the corner, from the back down to the shelf. It is the rib's edge; nothing else needs drawing.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[5, 60], [40, 5]]}}},
+    {"intent": "done with the brace", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a rib that fills the corner under the line", "say": "Rib fills from the line to the next faces of the shelf, 4 mm thick, half on each side of the sketch, and joins them.", "call": {"op": "execute", "id": "solid.rib", "params": {"sketch": "$4", "curves": ["$5.created.curves.0"], "thickness": 4}}},
+    {"intent": "a sketch 12 mm up for the rim", "say": "Create Sketch on a plane 12 mm up, above the shelf, for a rim round it.", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 12], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Rim"}}},
+    {"intent": "the rim's course, along three sides", "say": "Line along the two sides and the front, 3 mm in from the edges: an open chain that starts and ends at the back.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[5, -37], [57, -37], [57, 37], [5, 37]]}}},
+    {"intent": "done with the rim's course", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the rim, a rib along the sketch's normal with a draft", "say": "Rib with Direction on Normal: the wall stands along the chain and grows down to the shelf. A Draft angle of 2 degrees makes it a little wider at the foot.", "call": {"op": "execute", "id": "solid.rib", "params": {"sketch": "$8", "curves": ["$9.created.curves.0", "$9.created.curves.1", "$9.created.curves.2"], "thickness": 3, "direction": "normal", "draft": 2}}},
+    {"intent": "a thinner shelf", "say": "Editing the side view makes the shelf 4 mm thick instead of 5. The ribs run to the faces, so both reach down to the new one.", "call": {"op": "amend", "stepId": "$1", "params": {"points": [[0, 0], [60, 0], [60, 4], [5, 4], [5, 70], [0, 70]]}}},
+    {"intent": "a thicker brace", "say": "Edit Feature opens the first Rib again: 6 mm instead of 4.", "call": {"op": "amend", "stepId": "$7", "params": {"thickness": 6}}}
+  ]
+}

@@ -144,6 +144,20 @@ describe("solid.rib in the sketch's plane", () => {
     expect(at(true)).toBeLessThan(1200 + 15 * 4 * 10);
   });
 
+  it("closes the corner where a run-on end meets a wall, whatever the thickness", () => {
+    // Upstream leaves a gap 3e-5 mm wide there at 3 mm (17 faces).
+    for (const thickness of [2, 2.5, 3, 6]) {
+      const ops = design();
+      block(ops, 60, 40, 4);
+      for (const x of [0, 56]) run(ops, "solid.box", { length: 4, width: 40, height: 30, corner: [x, 0, 0], operation: "join", targets: ["Base"] });
+      sketch(ops, xz(10), () => line(ops, [10, 15], [50, 15]));
+      const before = volume(ops);
+      must(rib(ops, { thickness, extend: true }));
+      expectClose(volume(ops) - before, 52 * 11 * thickness, 1e-6);
+      expect(kernel.topology(ops.displayBodies()[0]!.body).faces).toHaveLength(14);
+    }
+  });
+
   it("meets a tube across its whole thickness and leaves the bore clear", () => {
     const ops = design();
     block(ops, 80, 80, 5, [-40, -40, 0]);

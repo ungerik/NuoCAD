@@ -1320,7 +1320,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **Parts library and part generators** (7): #33977 #33488 #33271 #33243 #31313 #32590 #35298
 - **Section and surface analysis** (6): #34915 #36406 #37502 #39459 #32714 #33131. `inspect.distance_to_body` (#33131) landed 2026-12-25, for agents.
 - **Draft** (5): #30385 #31696 #32671 #36563 #35393
-- **Loft and rib** (5): #36036 #36339 #33026 #36499 #36503
+- **Loft and rib** (5): #36036 #36339 #33026 #36499 #36503. 36499 and 36503 came with `solid.rib` on 2026-12-25; `solid.web` takes them too when it lands
 - **Move/Copy types and handles (Point to Point, following the bodies, several components)** (5): #35643 #35569 #32227 #37543 #34493
 - **Materials and mass** (4): #25386 #34677 #27578 #34030
 - **Construction points, tangent planes, align** (4): #33788 #36319 #36488 #37749

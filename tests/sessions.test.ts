@@ -89,8 +89,6 @@ describe("demos", () => {
 // The plan-scans commands (docs/plans/2026-12-13-plan-scans.md) landed on main while the demos were built: their demo
 // waits (TODOS.md, "Feature demos").
 const DEMO_UNCOVERED: ReadonlySet<string> = new Set([
-  // Its demo comes with its dialog, which a demo's track shows.
-  "solid.rib",
   "sketch.insert_svg",
   "sketch.insert_dxf",
   "solid.emboss",

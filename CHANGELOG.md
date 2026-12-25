@@ -13,6 +13,14 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   takes `thickness`, `depth` (left out, the wall runs to the next face), `flip`, `symmetric`, `extend` (open ends run on
   to the part), `draft` with a `pull` direction, `whole_curves`, and `operation` join or new (new keeps the fitted wall
   as a body of its own).
+- **The Rib dialog** (SOLID › CREATE, and Edit Feature): Curves picked in the view, Direction, Thickness, Depth,
+  Operation, Draft angle with Pull direction, Flip, Symmetric and Extend ends, with a live preview. Curves selected in the
+  open sketch are taken along.
+- **A demo, "Ribs"**: a wall shelf with a brace in its corner and a rim that leans for the mould.
+- **Closer than upstream in one place:** a rib whose ends run on to a wall ends in that wall; upstream leaves a gap of
+  about 0.00003 mm there, which shows as three extra faces.
+- **Not brought:** `touching`, `copies_keep_side` (NuoCAD copies bodies, not steps) and `body_name` (the new body's name
+  is `name`) are refused by name.
 
 ## Unreleased: solid patterns (2026-12-25)
 

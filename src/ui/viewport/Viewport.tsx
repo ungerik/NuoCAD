@@ -405,16 +405,16 @@ function engraveCurveUnder(x: number, y: number): string | null {
   return hit?.kind === "curve" && !sk!.curves.find((c) => c.id === hit.id)?.construction ? hit.id : null;
 }
 
-/** The Pipe's, the Sweep's or the Coil's dialog sketches as the view shows them (pathPicks.ts), and what is under (x, y) there. */
+/** The Pipe's, the Sweep's, the Coil's or the Rib's dialog sketches as the view shows them (pathPicks.ts), and what is under (x, y) there. */
 function pathSketchesNow(): SketchView[] {
   const s = useStore.getState();
   const d = s.dialog;
-  if ((d?.kind !== "pipe" && d?.kind !== "sweep" && d?.kind !== "coil") || !s.snapshot) return [];
+  if ((d?.kind !== "pipe" && d?.kind !== "sweep" && d?.kind !== "coil" && d?.kind !== "rib") || !s.snapshot) return [];
   return pathDialogSketches(d, s.preview?.snapshot.sketches ?? s.snapshot.sketches, consumedSketches(s.snapshot.steps));
 }
 function pathCurveUnder(x: number, y: number): PathPick | null {
   const d = useStore.getState().dialog;
-  return d?.kind === "pipe" || d?.kind === "sweep" ? pathCurveAt(d, pathSketchesNow(), x, y) : null;
+  return d?.kind === "pipe" || d?.kind === "sweep" || d?.kind === "rib" ? pathCurveAt(d, pathSketchesNow(), x, y) : null;
 }
 
 /** The profile of the Extrude dialog's sketch under (x, y). */
@@ -695,7 +695,7 @@ export function Viewport() {
   const activeSketchId = snap?.state.activeSketch;
   // Memoised: profileLit below depends on it, and a fresh list each render rebuilt the dialog sketch's geometry.
   const splitCurve = dialog?.kind === "splitBody" && dialog.tools[0]?.kind === "curve" ? dialog.tools[0] : undefined;
-  const pathSketchIds = dialog?.kind === "pipe" || dialog?.kind === "sweep" ? dialog.path.map((p) => p.sketch).join(",") : (splitCurve?.sketch ?? "");
+  const pathSketchIds = dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "rib" ? dialog.path.map((p) => p.sketch).join(",") : (splitCurve?.sketch ?? "");
   const sketches = useMemo(() => {
     const onPath = new Set(pathSketchIds.split(","));
     return (shownSketches ?? []).filter((k) => k.stepId === activeSketchId || k.stepId === dialogSketch || onPath.has(k.stepId) || (k.finished && !consumed.has(k.stepId)));
@@ -720,18 +720,18 @@ export function Viewport() {
     const profiles = new Set((sk?.profiles ?? []).flatMap((p, i) => (picked.has(pickKey(p.pick)) ? [i] : [])));
     return { hover: null, selected: new Set(), profileHover, profiles };
   }, [dialog, sketches, dialogSketch, profileHover, curveHover]);
-  // The Pipe's and the Sweep's path: each sketch's picked curves and 3D wires lit, and the one under the pointer.
+  // The Pipe's and the Sweep's path, the Rib's curves: each sketch's picked curves and 3D wires lit, and the one under the pointer.
   const pathLit = useMemo((): ReadonlyMap<string, SketchLit> => {
     const out = new Map<string, SketchLit>();
     // Split Body's curves are lit as a path is.
     if (splitCurve) out.set(splitCurve.sketch, { hover: null, selected: new Set(splitCurve.curves ?? [splitCurve.curve]) });
-    if (dialog?.kind !== "pipe" && dialog?.kind !== "sweep") return out;
+    if (dialog?.kind !== "pipe" && dialog?.kind !== "sweep" && dialog?.kind !== "rib") return out;
     for (const p of dialog.path) {
       const lit = out.get(p.sketch) ?? { hover: null, selected: new Set<string>() };
       (lit.selected as Set<string>).add(p.curve);
       out.set(p.sketch, lit);
     }
-    if (pathHover && !dialog.pickTargets && (dialog.kind === "pipe" || dialog.pickPath)) out.set(pathHover.sketch, { ...(out.get(pathHover.sketch) ?? { selected: new Set<string>() }), hover: pathHover.curve });
+    if (pathHover && (dialog.kind === "rib" || (!dialog.pickTargets && (dialog.kind === "pipe" || dialog.pickPath)))) out.set(pathHover.sketch, { ...(out.get(pathHover.sketch) ?? { selected: new Set<string>() }), hover: pathHover.curve });
     return out;
   }, [dialog, pathHover]);
 
@@ -832,6 +832,11 @@ export function Viewport() {
         if (p) return s.setHover(null);
       }
     }
+    if (s.dialog?.kind === "rib") {
+      const p = pathCurveUnder(x, y);
+      setPathHover(p);
+      if (p) return s.setHover(null);
+    }
     if (s.dialog?.kind === "coil") {
       const p = s.dialog.pickProfile ? sweepRegionAt(pathSketchesNow(), x, y) : null;
       setProfileHover(p && p.sketch.stepId === s.dialog.sketch ? p.index : null);
@@ -912,6 +917,12 @@ export function Viewport() {
           return;
         }
         // Path is the active input: a click on a curve or a 3D wire adds it at the end, or takes it out (selection.rs:306-333).
+        const p = pathCurveUnder(x, y);
+        if (p) s.patchDialog({ path: togglePath(dlg.path, p) });
+        return;
+      }
+      if (dlg?.kind === "rib") {
+        // Curves is the only input: a click on a curve adds it, or takes it out.
         const p = pathCurveUnder(x, y);
         if (p) s.patchDialog({ path: togglePath(dlg.path, p) });
         return;

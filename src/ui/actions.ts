@@ -22,6 +22,7 @@ import { newInterferenceDialog } from "./interference";
 import { newHoleDialog } from "./dialogs/calls";
 import { dialogComponent, pickFrames } from "./dialogs/frames";
 import { coilFromWall, newCoilDialog, newThreadDialog } from "./dialogs/helixCalls";
+import { newRibDialog } from "./dialogs/ribCalls";
 import { primitiveOnSelection } from "./dialogs/primitiveCalls";
 import { PRIMITIVES, type PrimitiveCommand } from "../ops/primitives";
 import { newShellDialog, shellPreselection } from "./dialogs/shellCalls";
@@ -47,7 +48,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.rib", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -442,6 +443,14 @@ export async function start(id: string): Promise<void> {
       const comp = snap.state.activeComponent ?? ROOT_COMPONENT;
       const join = snap.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp);
       s.openDialog({ kind: "sweep", sketch: null, profiles: [], path: [], orientation: "perpendicular", ...(join ? { operation: "join" as const } : {}) });
+      return;
+    }
+    case "solid.rib": {
+      // The curves selected in the open sketch, if any, are its Curves (upstream preselects only what is selected).
+      const sketch = useStore.getState().snapshot?.state.activeSketch;
+      const path = sketch ? s.selection.flatMap((x) => (x.kind === "skcurve" ? [{ sketch, curve: x.id }] : [])) : [];
+      if (sketching && (noteCommandView(), !(await finishSketch()))) return;
+      s.openDialog(newRibDialog(id, { path }));
       return;
     }
     case "solid.coil": {

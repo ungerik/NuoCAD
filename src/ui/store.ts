@@ -8,6 +8,7 @@ import type { DisplayTessellation } from "../kernel/types";
 import { ROOT_COMPONENT, type EntityRef } from "../log/document";
 import type { OpResult, State as DesignState } from "../ops/cadops";
 import type { PrimitiveCommand } from "../ops/primitives";
+import type { WallCommand } from "../ops/rib";
 import type { ThreadSeriesKey } from "../ops/threads";
 import type { ProfilePick } from "../sketch/profiles";
 import type { ErrorBase, Result } from "../ops/errors";
@@ -214,6 +215,24 @@ export type Dialog =
       readonly targets?: readonly string[];
       readonly features?: readonly StepPick[];
       readonly pickTargets?: boolean;
+      readonly editing?: string;
+    }
+  | {
+      /** Rib and Web (dialogs.rs Kind::Rib), by `command`: Curves (`path`: curves of one sketch), Direction (In plane, or
+       *  Normal), Thickness, Depth (empty: to the next face), Operation (Join or New Body), Draft angle and Pull direction
+       *  as typed, each left out of the call while empty, Flip, Symmetric and, In plane, Extend ends. */
+      readonly kind: "rib";
+      readonly command: WallCommand;
+      readonly path: readonly PathPick[];
+      readonly normal: boolean;
+      readonly thickness: string;
+      readonly depth: string;
+      readonly newBody: boolean;
+      readonly draft: string;
+      readonly pull: string;
+      readonly flip: boolean;
+      readonly symmetric: boolean;
+      readonly extend: boolean;
       readonly editing?: string;
     }
   | {

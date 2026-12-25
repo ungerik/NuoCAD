@@ -112,7 +112,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   `solid.sphere`, `solid.torus`, with their dialogs), fillet (a radius on edges, or a full round of an end), chamfer (equal, two distances, or a distance and an angle), shell (`solid.shell`: walls inward, outward or to both sides, with the picked faces open), split body (`solid.split_body`: by planes, a face, whole bodies or sketch curves, or trimmed to one piece), revolve and loft (`solid.revolve`, `solid.loft`),
   holes (`solid.hole`: simple,
   drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, tapped with a
-  cosmetic or modelled thread, and sketch-point placement), springs, worms and helical grooves (`solid.coil`, of a wire or a sketched shape), screw threads on
+  cosmetic or modelled thread, and sketch-point placement), thin supporting walls along sketch curves, filled out to the part (`solid.rib`, with its Rib dialog), springs, worms and helical grooves (`solid.coil`, of a wire or a sketched shape), screw threads on
   shafts and in holes, cosmetic or modelled (`solid.thread`), emboss on flat faces and
   cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves), pipes and sweeps
   along planar and 3D sketch curves (`solid.pipe`, `solid.sweep`, a sweep also with a twist, with their Pipe and Sweep dialogs), moving, turning and

@@ -1,4 +1,4 @@
-// What the Pipe, Sweep and Coil dialogs pick in the view (upstream ui-egui selection.rs:306-333, dialogs.rs:2932-2974 and
+// What the Pipe, Sweep, Coil and Rib dialogs pick in the view (upstream ui-egui selection.rs:306-333, dialogs.rs:2932-2974 and
 // :4015-4042 at b01cd951): path curves (a drawn planar curve or a 3D wire, toggled in the order clicked) and the sweep's
 // profile regions (one sketch's; a region of another sketch starts over there); a coil's one profile region.
 
@@ -13,11 +13,12 @@ import type { Dialog, PathPick } from "../store";
 
 type PathDialog = Extract<Dialog, { kind: "pipe" | "sweep" }>;
 type CoilDialog = Extract<Dialog, { kind: "coil" }>;
+type RibDialog = Extract<Dialog, { kind: "rib" }>;
 
-/** The sketches a Pipe, a Sweep or a Coil dialog picks from, as the view shows them: its own first (the sweep's or the
+/** The sketches a Pipe, a Sweep, a Coil or a Rib dialog picks from, as the view shows them: its own first (the sweep's or the
  *  coil's profile sketch, the path's sketches), then every finished sketch no feature has used up. */
-export function pathDialogSketches(d: PathDialog | CoilDialog, sketches: readonly SketchView[], used: ReadonlySet<string>): SketchView[] {
-  const own = [...new Set([...(d.kind !== "pipe" && d.sketch ? [d.sketch] : []), ...(d.kind !== "coil" ? d.path.map((p) => p.sketch) : [])])];
+export function pathDialogSketches(d: PathDialog | CoilDialog | RibDialog, sketches: readonly SketchView[], used: ReadonlySet<string>): SketchView[] {
+  const own = [...new Set([...((d.kind === "sweep" || d.kind === "coil") && d.sketch ? [d.sketch] : []), ...(d.kind !== "coil" ? d.path.map((p) => p.sketch) : [])])];
   const all = sketches.filter((k) => k.finished && (own.includes(k.stepId) || !used.has(k.stepId)));
   // In `own`'s order, not the design's: a click inside the profile's region is the profile sketch's even where an
   // earlier path sketch's region lies under it (sweepRegionAt takes the first sketch with a region there).
@@ -26,13 +27,15 @@ export function pathDialogSketches(d: PathDialog | CoilDialog, sketches: readonl
 }
 
 /** The path curve under (x, y): a drawn planar curve or a 3D wire of one of `sketches`, not of the sweep's profile
- *  sketch (upstream skips those, so the click goes to what lies under it). */
-export function pathCurveAt(d: PathDialog, sketches: readonly SketchView[], x: number, y: number): PathPick | null {
+ *  sketch (upstream skips those, so the click goes to what lies under it). A rib's and a web's walls stand along planar
+ *  curves, construction ones too. */
+export function pathCurveAt(d: PathDialog | RibDialog, sketches: readonly SketchView[], x: number, y: number): PathPick | null {
   const skip = d.kind === "sweep" ? d.sketch : null;
   for (const k of sketches) {
     if (k.stepId === skip) continue;
     const flat = pickSketch(k, projector(k), x, y, { points: false, active: false });
-    if (flat?.kind === "curve" && !k.curves.find((c) => c.id === flat.id)?.construction) return { sketch: k.stepId, curve: flat.id };
+    if (flat?.kind === "curve" && (d.kind === "rib" || !k.curves.find((c) => c.id === flat.id)?.construction)) return { sketch: k.stepId, curve: flat.id };
+    if (d.kind === "rib") continue;
     const wire = pickWire(k, toScreen, x, y, { active: false });
     if (wire?.kind === "curve") return { sketch: k.stepId, curve: wire.id };
   }
