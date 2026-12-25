@@ -175,7 +175,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 - **Embeddable library, extensions & MCP server** (`src/lib/`, `src/mcp/`, `src/runtime/`,
   [docs/library.md](docs/library.md)): headless runtime (`nuocad`), Web Worker host with
   multi-client `MessagePort` push so an agent and the live viewport share one design
-  (`nuocad/worker`), extension SDK (`nuocad/sdk`), mountable UI (`nuocad/ui`), framework-agnostic
+  (`nuocad/worker`), extension SDK (`nuocad/sdk`), mountable UI (`nuocad/ui`),
+  read-only React viewer (`nuocad/viewer`), framework-agnostic
   MCP tools/resources (`nuocad/mcp`), Node MCP server over stdio or Streamable HTTP
   (`nuocad/mcp/server`), and the `nuocad-mcp` CLI.
 - **Agent views** (`src/mcp/view.ts`, `src/ui/agent/`, `src/view/`, `src/bridge/`,
@@ -257,7 +258,7 @@ connecting agents to the Electron desktop app, see the [desktop tutorial](docs/d
 To give a coding agent NuoCAD as a plugin, add this repository as a marketplace: in Claude Code
 `claude plugin marketplace add ungerik/NuoCAD` and then `claude plugin install nuocad@nuocad`, in Codex
 `codex plugin marketplace add ungerik/NuoCAD` and then `codex plugin add nuocad@nuocad`. The plugin runs the release its
-lockfile pins (`v0.1.0`); to run a checkout instead, see [plugins/nuocad/README.md](plugins/nuocad/README.md).
+lockfile pins (`v0.10.0`); to run a checkout instead, see [plugins/nuocad/README.md](plugins/nuocad/README.md).
 
 ### Tool Versions
 

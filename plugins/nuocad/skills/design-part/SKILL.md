@@ -9,11 +9,14 @@ NuoCAD keeps a design as its history: every change is a step (a sketch, an extru
 replaying the steps builds. A step can be changed later and everything after it is built again. Bodies, sketches and
 faces are named by the step that made them, so a rename or an earlier change does not break what refers to them.
 
-The `nuocad` MCP server holds one design at a time and starts with an empty one. Its instructions explain the tools;
-this skill is how to use them well.
+The `nuocad` MCP server holds one design at a time. It starts with an empty one, or works in the design open in the
+user's own NuoCAD when they let agents in there. Its instructions explain the tools; this skill is how to use them well.
 
 ## Before the first change
 
+- Read `get_state`. At revision 0 with no steps the design is empty. Otherwise it is the user's: add to it, take the
+  revision from there, and count the steps from there too. A reply says so when the server moves to the user's open
+  NuoCAD, which it does only before you change the design or open, save or export a file.
 - Find commands with `list_commands` and a filter (`sketch.*`, `solid.*`, `inspect.*`), and call `describe_command`
   for a command before its first use: it gives each param's type, unit and default, and which params go together. NuoCAD
   0.7.1 and older list some commands' params by name only: the worked example below shows the common ones. A refusal
@@ -45,7 +48,7 @@ this skill is how to use them well.
    the picture shows what you meant before you say it is done.
 6. **Measure what matters** with `read` and `inspect.measure` (volume, area, bounding box) rather than estimating.
 7. **Save** with the `file` tool: `file.save` with a `path` ending in `.nuocad`, relative to the server's working
-   folder. `doc.open` opens one from there.
+   folder. `doc.open` opens one from there. In the user's open NuoCAD neither is available: the user saves there.
 
 ## Changing a design
 

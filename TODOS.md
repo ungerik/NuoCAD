@@ -167,6 +167,26 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
 
+## P3 — Input follow-ups for the embedded design viewer
+
+- **Orbit modifier.** A host that sets `free_orbit_key` to Alt or Ctrl gets the style switch in Orbit mode,
+  but not on the default left drag. Have `ViewerSurface` use the viewer's orbit binding for both the drag and
+  the modifier check. Cover both keys with a drag test.
+- **Pinch zoom.** The library guide should specify a trackpad pinch. The viewer handles wheel gestures and
+  does not measure the distance between two touchscreen contacts.
+- **Editor shortcuts.** When Space is bound to voice notes in an adjacent editor, its key release can be
+  swallowed before a focused viewer control activates. Ignore idle releases in the viewer while preserving
+  the release that ends an active hold.
+- **Windows.** Check whether middle-button pan starts browser autoscroll on a scrollable host page. If it does,
+  cancel the browser's default action for that press.
+
+## P2 — Address an embedded read-only viewer from MCP
+
+- **What** — For E8 (embedding viewport components), allow a host to opt a `DesignViewer` instance into the existing
+  view tools for camera, display settings and captures. See “Reusable components for embedding apps” in the extensions plan.
+- **Why** — The host supplies an independent snapshot and can mount several viewers. The app's MCP session has no
+  way to identify which one it may control. The host needs to provide that association and remove it on unmount.
+
 ## P2 — References across components into a placed component: what the frame mapping leaves
 
 - **What:** step A2's frame mapping, occurrence path and recorded frames are built (2026-12-20, "Frames, as upstream at
@@ -685,9 +705,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   Claude Code, Codex and Antigravity, the repository as their marketplace, a launcher that starts `nuocad-mcp`
   (`NUOCAD_MCP`, else the runtime its lockfile pins, installed on the first start) in the project folder (`NUOCAD_WORKSPACE`, else the harness's),
   and the skills `design-part` and `verify-design`, whose worked examples `tests/agent-plugin.test.ts` runs through
-  the launcher. G2 (the `v0.1.0` tag) is done. Left: G3 (exports written to disk
-  by `nuocad-mcp`, MCP roots as the file root), G4 (the open tab, through agent views V10), G5 (a hand-off skill,
-  STEP), G6 (the eval; every listing beyond NuoCAD's own marketplace made ready, none submitted), G7 (knowledge skills).
+  the launcher. G2 (the `v0.1.0` tag) is done. The plugin installs `v0.10.0` since 2026-12-24, which brought exports
+  written to disk, STEP, and the open tab (agent views V10). Left: G3 (MCP roots as the file root), G4 (the skills'
+  use of the user's own view), G5 (a hand-off skill), G6 (the eval; every listing beyond NuoCAD's own marketplace made
+  ready, none submitted), G7 (knowledge skills).
 - **Why:** Coding agents find tools as plugins; the CAD plugins in `openai/community-plugins` (Fusion, NX, Physical
   Engineering) show the shape, and NuoCAD's requirements checked on replay are what they keep beside the design.
 - **Context:** Decided by the owner 2026-12-20: the server reaches users through a first release tag (`v0.1.0`), and
@@ -703,9 +724,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   since 2026-12-20: the final review's launcher findings are fixed (`~/NuoCAD` instead of the home directory as the
   fallback folder, the folder named at every start, damaged runtimes replaced, old ones removed, slow installs kept,
   signals never lost, Windows stops the whole npm tree). Before submitting a listing:
-  1. Re-lock the plugin to the current release (`scripts/plugin-runtime-lock.sh <version>`, its own commit; `VERSION` is
-     now `0.10.0` while the plugin still pins `v0.1.0`, whose `doc.open` lacks #66's size cap and `O_NOFOLLOW` read,
-     and STEP, disk exports and open-tab auto mode came since).
+  1. Done 2026-12-24: the plugin is locked to `v0.10.0`, which has #66's size cap and `O_NOFOLLOW` read, and STEP.
   2. Run `scripts/listing-community-plugins.sh` (network): it runs both skills' worked examples against the runtime
      users install; the offline lane runs them against this checkout's source, so only this catches a skill naming a
      command newer than the pinned release.
@@ -717,6 +736,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
      release "through npx", gets a note that it installs from the lockfile since G6.
   Not blocking: under Codex the folder comes from `PWD`, which is wrong for `codex -C` and often in the IDE or the
   desktop app (the start message names it; `NUOCAD_WORKSPACE` overrides); G3's MCP roots replace that guess.
+- **A smaller runtime:** the plugin's install grew from about 90 MB to 180 MB between `v0.1.0` and `v0.10.0`. The user
+  interface's libraries (Lucide's icons 50 MB, Base UI 23 MB, React and others) are `dependencies` of the `nuocad`
+  package since the T3 Code UI stack, and `nuocad-mcp` loads none of them. Make them optional peers in `package.json`,
+  as React already is, in a release, and lock the plugin to it.
 - **Effort:** G2 human ~1 day / CC ~1 h; G3 ~2 days / ~2 h. **Priority:** P2. **Depends on:** nothing for G2 and G3.
 
 ## P2 — BenchCAD's parts as test cases and as an agent benchmark (the plan)
@@ -1359,9 +1382,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     minutes); `tests/bridge-long-calls.test.ts` holds both.
   - `sketch.picture` loops forever on a region a picometre wide far from the origin (the grid's `k++` stops moving
     past 2^53): refuse a side below `MIN_LENGTH_MM`, or cap the loop at the region's width over the step.
-  - A port file a crashed bridge left behind makes `nuocad-mcp` send the bridge's client credential to whatever
-    listens on that port now (local programs only; the default port has the same exposure): ask `/v1/health`, which
-    takes no token, for `nuocad-bridge` first.
+  - ~~A port file a crashed bridge left behind makes `nuocad-mcp` send the bridge's client credential to whatever
+    listens on that port now~~ — fixed 2026-12-24: `tabLinked` (`src/mcp/auto.ts`) asks `/v1/health`, which takes no
+    token, who listens there first. The agent plugin has it from the release after `v0.10.0`: take the sentences about
+    it out of `plugins/nuocad/PRIVACY.md` when the plugin moves there. Left: a session already working in the tab when
+    the bridge crashes sends its next request, credential included, to a program that took the port since; and a
+    program that answers as `nuocad-bridge` still gets it (local programs only, both).
   - `patchCapture` (`src/ui/agent/input.ts`) swallows pointer-capture errors for the whole page from the link's
     start, the user's own gestures too and with input off: patch only while an input is sent.
   - The tab looks for a bridge on another port once per address: a bridge started later on another port is never

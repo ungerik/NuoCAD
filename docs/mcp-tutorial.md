@@ -85,7 +85,7 @@ curl -s {{healthUrlShell}}
 You can connect your agent in two ways:
 
 1. **Direct HTTP to `nuocad-bridge`** (recommended for live work in this tab): run `npx --no-install nuocad-bridge --mcp-setup` to print ready-to-run commands with your local bearer token already filled in.
-2. **Official NuoCAD Plugin** (adds the `nuocad-mcp` stdio server *plus* the `design-part` and `verify-design` engineering skills): its currently pinned `v0.1.0` runtime runs headless on its own design; from `v0.2.0` onward (once the plugin's lockfile is updated, or when pointed at a checkout with `NUOCAD_MCP`) `nuocad-mcp` automatically detects your running `nuocad-bridge` and routes calls straight into this tab.
+2. **Official NuoCAD Plugin** (adds the `nuocad-mcp` stdio server *plus* the `design-part` and `verify-design` engineering skills): when started with no file, `nuocad-mcp` automatically detects your running `nuocad-bridge` and routes calls straight into this tab (as long as no design change or `file` call has run on its own design yet).
 <!-- /edition -->
 
 <!-- edition:electron -->
@@ -94,7 +94,7 @@ You can connect your agent in two ways:
 You can connect your agent in two ways:
 
 1. **Copy Setup Commands (fastest):** In **Preferences › Compute & MCP**, click **Copy Setup Commands**. {{appName}} copies ready-to-run `claude mcp add` and `codex mcp add` commands (with your local bearer token from `~/.config/nuocad/bridge-mcp-token` already filled in) to your clipboard and shows a redacted preview.
-2. **Official NuoCAD Plugin:** Adds the `design-part` and `verify-design` engineering skills alongside `nuocad-mcp`. Its currently pinned `v0.1.0` runtime runs headless; from `v0.2.0` onward (once updated or via `NUOCAD_MCP`) `nuocad-mcp` automatically discovers {{appName}}'s running listener via `~/.config/nuocad/bridge-current.port` and `~/.config/nuocad/bridge-mcp-token`.
+2. **Official NuoCAD Plugin:** Adds the `design-part` and `verify-design` engineering skills alongside `nuocad-mcp`, which automatically discovers {{appName}}'s running listener via `~/.config/nuocad/bridge-current.port` and `~/.config/nuocad/bridge-mcp-token` (as long as no design change or `file` call has run on its own design yet).
 <!-- /edition -->
 
 <!-- tabs -->
@@ -126,7 +126,7 @@ claude mcp add --transport http nuocad {{mcpUrlShell}} \
 ```
 <!-- /edition -->
 
-**Option B — Install the NuoCAD Plugin (adds `nuocad-mcp` + `design-part` and `verify-design` skills; auto-connects to the open app from `v0.2.0`+ / `NUOCAD_MCP`):**
+**Option B — Install the NuoCAD Plugin (auto-connects + adds `design-part` and `verify-design` skills):**
 
 ```sh
 claude plugin marketplace add ungerik/NuoCAD
@@ -158,7 +158,7 @@ codex mcp add nuocad --url {{mcpUrlShell}} --bearer-token-env-var NUOCAD_MCP_TOK
 ```
 <!-- /edition -->
 
-**Option B — Install the NuoCAD Plugin (adds `nuocad-mcp` + `design-part` and `verify-design` skills; auto-connects to the open app from `v0.2.0`+ / `NUOCAD_MCP`):**
+**Option B — Install the NuoCAD Plugin (auto-connects + adds `design-part` and `verify-design` skills):**
 
 ```sh
 codex plugin marketplace add ungerik/NuoCAD

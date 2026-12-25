@@ -277,7 +277,7 @@ export async function main(argv = process.argv.slice(2)) {
     });
   }
   if (server.install) {
-    process.stderr.write(`nuocad plugin: installing the NuoCAD runtime (about 90 MB, once) into ${server.install}\n`);
+    process.stderr.write(`nuocad plugin: installing the NuoCAD runtime (about 180 MB, once) into ${server.install}\n`);
     const npm = npmCommand({ nodePath, platform });
     const error = await installRuntime({ pluginRoot, dir: server.install, npm, onChild: (c) => (current = c) });
     current = null;

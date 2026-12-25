@@ -259,7 +259,7 @@ Expected output includes `smoke: apis {"showOpenFilePicker":true,...,"secureCont
 
 ```bash
 curl -s http://127.0.0.1:8765/v1/health
-# {"ok":true,"name":"nuocad-desktop","version":"0.10.0"}
+# {"ok":true,"name":"nuocad-desktop","version":"0.11.0"}
 ```
 
 ## Related

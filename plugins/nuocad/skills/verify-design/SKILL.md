@@ -46,14 +46,12 @@ it covered.
 - Change the design, not the requirement: amend the step that causes it and read `requirement.list` again.
 - Loosening a requirement (amending its limit) or retracting one that is not met is refused unless it carries
   `weaken: {"reason": "…"}`. The reason stays in the requirement's history; ask the user before you weaken one.
-- `file.save_mesh` (STL or 3MF), `sketch.export_dxf` and `file.export_step` are refused while any requirement fails or
+- `file.save_mesh` (STL or 3MF), `file.export_step` and `sketch.export_dxf` are refused while any requirement fails or
   any step fails, conflicts or is skipped. `proceed: true` overrides unmet requirements only (never a failed, conflicting
   or skipped step) and names what is unmet in the reply; use it only when the user agrees.
-- In standalone headless `nuocad-mcp` since NuoCAD `v0.2.0`, calling `file.save_mesh`, `sketch.export_dxf` or
-  `file.export_step` through the `file` tool with a `path` writes the export to disk in the working folder (when
-  connected to an open NuoCAD app tab, `file` exposes linked-file commands only). Calling `file.save_mesh` through
-  `read` without a `path` (or on the pinned `v0.1.0` runtime) answers the file's contents as `data` (base64 for a
-  binary STL or a 3MF).
+- To write an export to disk, send it through the `file` tool with a `path` in the server's working folder, such as
+  `part.step` or `part.3mf`. Through `read` the reply holds the file's contents instead, which is the only way while you
+  work in the user's open NuoCAD.
 
 ## Worked example: two blocks that must keep a gap
 

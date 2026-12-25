@@ -165,7 +165,8 @@ gone.
 bridge takes the config's port (8765), or when that is taken the next free one of the ten from there, and says so. It
 writes the port it took to `bridge-current.port` beside its state file (the owner's alone, never a token) and removes
 it at exit while it still names its port. `--port N` takes exactly N or fails. `--mcp-setup` prints the running
-bridge's port from that file (its URL in a client's config holds until the bridge takes another). Preferences ›
+bridge's port from that file (its URL in a client's config holds until the bridge takes another). A bridge that crashed
+leaves the file behind, so `nuocad-mcp` asks the port for `/v1/health` before it sends the client credential there. Preferences ›
 Compute & MCP › MCP & Agent access, when the bridge's address does not answer, asks the same ten ports for `/v1/health` and offers the one that
 answers as `nuocad-bridge` (Use It).
 

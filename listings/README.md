@@ -20,7 +20,7 @@ What the pre-submission checklist (claude.com/docs/plugins/pre-submission-checkl
 stands:
 
 - **Blocks if missing:** `.claude-plugin/plugin.json` with a valid name (yes); a README of at least 40 words outside
-  code blocks (about 1,400); a `LICENSE` or `license` (both).
+  code blocks (about 1,600); a `LICENSE` or `license` (both).
 - **Launchers:** "Start each local MCP server by running a file in the plugin with plain arguments, such as
   `node ${CLAUDE_PLUGIN_ROOT}/server.js`". `.mcp.json` does exactly that. The launcher used to run a pinned `npx`,
   which the directory holds for a reviewer even when pinned. It now installs from the lockfile instead, which the
@@ -32,7 +32,7 @@ stands:
 - **Limits:** at most 512 files, text files under 256 KiB, images the only binaries. The security tests in
   `community-plugins/tests/nuocad/security/` check these too.
 - **README:** "Describe in the README everything the plugin runs, sends, or fetches". See its sections "What it runs
-  and fetches", "Where files go" and "When something fails", and `PRIVACY.md`.
+  and fetches", "Where files go", "Working in the open app" and "When something fails", and `PRIVACY.md`.
 
 ## `openai/community-plugins`
 
@@ -77,8 +77,8 @@ The repository's own rules (its `CONTRIBUTING.md`, `AGENTS.md`, `docs/review-and
     installing anything ("Include the server and its dependencies in the package").
 
   The runtime is JavaScript and WebAssembly only, with no native binaries, so one ZIP serves macOS, Windows and
-  Linux. It is about 25 MB with about 4,800 files. Checked on 2026-12-20: unpacked, the server started from the
-  bundled runtime with npm forced offline and an empty cache, and it created no cache.
+  Linux. With v0.10.0 it is about 41 MB with about 14,000 files, 182 MB unpacked. Checked on 2026-12-24: unpacked, the
+  server started from the bundled runtime with npm forced offline and an empty cache, and it created no cache.
 - **Open questions for when this listing is wanted.**
   - The desktop app gives the server no project folder, so designs are saved in `~/NuoCAD` unless
     `NUOCAD_WORKSPACE` is set. Step G3 of the plan (the folder from MCP roots) fixes that; it should come first.

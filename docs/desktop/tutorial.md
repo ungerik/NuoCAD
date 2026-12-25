@@ -51,7 +51,7 @@ curl -s http://127.0.0.1:8765/v1/health
 You should see:
 
 ```json
-{"ok":true,"name":"nuocad-desktop","version":"0.10.0"}
+{"ok":true,"name":"nuocad-desktop","version":"0.11.0"}
 ```
 
 > **If port `8765` is already in use** (for example, by a running `nuocad-bridge`), Preferences names the holder and shows a **Use Port `<N>`** button. Click it to bind the next free port automatically.
