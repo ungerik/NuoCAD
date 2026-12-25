@@ -268,6 +268,9 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   `withSelection(endpoint)` adds the user's selection to every reply and answers `read`'s `selection.get`, and
   `withUserView(endpoint)` adds `userView`. `viewResources(endpoint)` gives `nuocad://selection`. `labels` takes
   `LABEL_KINDS`, at most `MAX_LABELS` a picture.
+- **Bodies left out or faded in one picture:** a render request may carry `shown` (`isolate`, `hide`, `opacity`) and
+  `transparent`; an endpoint of your own draws them, or refuses the request with `ViewRefused` rather than draw a
+  picture that ignores them.
 - **Pictures without a browser** (V4): `headlessViewEndpoint(design)` from `nuocad/mcp/server` is an endpoint over a
   runtime with no tab, `design` answering its snapshot (`ctx.request({kind: "snapshot"})`). It draws in software
   (`renderer: "software"`) from the same cameras, labels and picks as the tab, so a label or a pick lands where the

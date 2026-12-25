@@ -14,9 +14,10 @@ import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "./ca
 import { writeLabel, type Box } from "./font.js";
 import { DEFAULT_CAMERA } from "./orbit.js";
 import { screenFor } from "./project.js";
-import { renderScene } from "./render.js";
+import { renderScene, renderTransparent } from "./render.js";
 import { sceneBounds, sceneOfSnapshot, type Bounds, type ViewScene } from "./scene.js";
 import { marksIn, type Marks } from "./refs.js";
+import { pictureScene } from "./shown.js";
 import { sceneAnswer } from "./scenePayload.js";
 import type { SceneAnswer } from "../mcp/app/scene.js";
 
@@ -43,15 +44,16 @@ export class HeadlessView {
 
   render(snapshot: Snapshot, r: RenderRequest): RenderAnswer {
     if (r.source === "viewport") throw noUser("there is no user's view to take", "take your own picture: source \"model\" (the default)");
-    const s = this.scene(snapshot);
+    const design = this.scene(snapshot), s = pictureScene(design, r.shown);
     let c = this.cameras.get(r.session);
     if (r.camera) c = orbitCamera(r.camera);
     else if (r.view) c = turned(c, r.view, r.width / r.height, this.bounds);
     this.cameras.set(r.session, c);
     this.cameras.sized(r.session, r.width, r.height);
-    this.cameras.shoot(r.session, c, r.width, r.height);
+    this.cameras.shoot(r.session, c, r.width, r.height, r.shown);
     const ids = r.labels === "none" || r.labels === "sketch" ? null : r.labels;
-    const { img, pixels } = renderScene(s, c, r.width, r.height, ids, { grid: r.grid, axes: r.axes });
+    const guides = { grid: r.grid, axes: r.axes };
+    const { img, pixels } = r.transparent ? { img: renderTransparent(s, c, r.width, r.height, guides), pixels: null } : renderScene(s, c, r.width, r.height, ids, guides);
     const taken: Box[] = [];
     const { labelled, unlabelled, more, hidden } = labelAnswer(r.labels, s, pixels, screenFor(c, r.width, r.height), (tag, at) => writeLabel(img, tag, at, taken));
     const warning = s.snapshot?.state.activeSketch ? "a sketch is open: its dimensions and constraints are drawn in the app's viewport only" : undefined;
@@ -86,7 +88,7 @@ export class HeadlessView {
     if (r.frame === "viewport") throw noUser("there is no user's view to pick in", "pick in your own last picture: frame \"model\" (the default)");
     const shot = this.cameras.shot(r.session);
     if (!shot) throw noPicture(false);
-    const hits = pickPixels(r.pixels, screenFor(shot.camera, shot.width, shot.height), s, this.bounds);
+    const hits = pickPixels(r.pixels, screenFor(shot.camera, shot.width, shot.height), pictureScene(s, shot.shown, true), this.bounds);
     return { frame: "model", hits, width: shot.width, height: shot.height, camera: viewCamera(shot.camera) };
   }
 

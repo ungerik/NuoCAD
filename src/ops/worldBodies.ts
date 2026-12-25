@@ -43,31 +43,47 @@ interface WorldState {
   readonly components: ReadonlyMap<string, { readonly name: string }>;
 }
 
+/** The names of the bodies' further places, "Block (Bracket:2)", by body: one for each place after its first, in order.
+ *  `bodies` gives each body's places by their labels (placementLabel), in the design's order. A name the design already
+ *  has gets a number, so each names one place. */
+export function furtherNames(bodies: Iterable<readonly [string, readonly string[]]>): Map<string, string[]> {
+  const list = [...bodies];
+  const taken = new Set(list.map(([source]) => source));
+  return new Map(
+    list.map(([source, labels]) => [
+      source,
+      labels.slice(1).map((label) => {
+        const base = `${source} (${label})`;
+        let name = base;
+        for (let k = 2; taken.has(name); k++) name = `${base} ${k}`;
+        taken.add(name);
+        return name;
+      }),
+    ]),
+  );
+}
+
 /** The design's bodies in the world, by world name: each body at its first place under its own name, in the design's
  *  order, then each further place. A further place's name that a body of the design already has gets a number, so no
  *  place is left out. */
 export function worldBodies(state: WorldState, replayer: Pick<Replayer, "placedBody">): Map<string, WorldBody> {
   const instances = componentInstances(state.occurrences);
   const out = new Map<string, WorldBody>();
-  const further: (() => void)[] = [];
+  const further: WorldBody[] = [];
+  // A body of a component placed nowhere is drawn where it is built, as the app draws it.
+  const placesOf = (component: string) => (component === ROOT_COMPONENT ? [] : (instances.get(component) ?? []));
+  const nameOf = (c: string) => state.components.get(c)?.name ?? c;
+  const names = furtherNames([...state.bodies].map(([source, b]) => [source, placesOf(b.component).map((x) => placementLabel(state.occurrences, nameOf, x.path))]));
   for (const [source, b] of state.bodies) {
-    // A body of a component placed nowhere is drawn where it is built, as the app draws it.
-    const places = b.component === ROOT_COMPONENT ? [] : (instances.get(b.component) ?? []);
+    const places = placesOf(b.component);
     const at = (name: string, place: { readonly path: readonly string[]; readonly world: Mat34 } | undefined): WorldBody =>
       place
         ? { name, source, body: replayer.placedBody(b.body, place.world, places.length), own: b.body, world: place.world, step: b.step, maker: b.maker, component: b.component, path: place.path }
         : { name, source, body: b.body, own: b.body, world: IDENTITY_MAT, step: b.step, maker: b.maker, component: b.component, path: [] };
     out.set(source, at(source, places[0]));
-    for (const place of places.slice(1)) {
-      further.push(() => {
-        const base = `${source} (${placementLabel(state.occurrences, (c) => state.components.get(c)?.name ?? c, place.path)})`;
-        let name = base;
-        for (let k = 2; out.has(name); k++) name = `${base} ${k}`;
-        out.set(name, at(name, place));
-      });
-    }
+    names.get(source)!.forEach((name, k) => further.push(at(name, places[k + 1])));
   }
-  for (const add of further) add();
+  for (const w of further) out.set(w.name, w);
   return out;
 }
 

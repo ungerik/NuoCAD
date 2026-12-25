@@ -173,7 +173,7 @@ describe("read(id, params)", () => {
       expect(untimed(ops.read(d.id)), d.id).toEqual(empty);
       expect(untimed(ops.read(d.id, null)), d.id).toEqual(empty);
       // file.save_mesh, file.export_step and inspect.silhouette need a body, and sketch.drawing_bounds / sketch.sweep /
-      // inspect.gap / file.stl_to_step, component.metadata (its component, required upstream), occurrence.properties,
+      // inspect.gap / inspect.distance_to_body / inspect.parameter_sweep / inspect.parameter_variants / file.stl_to_step, component.metadata (its component, required upstream), occurrence.properties,
       // parameters.users / expr.evaluate, inspect.compare_picture and the appearance reads that take a target or a look
       // have required params, and inspect.compare needs a design of two bodies to go without: each refuses {} as absent.
       if (![
@@ -181,6 +181,9 @@ describe("read(id, params)", () => {
         "file.save_mesh",
         "file.export_step",
         "inspect.gap",
+        "inspect.distance_to_body",
+        "inspect.parameter_sweep",
+        "inspect.parameter_variants",
         "sketch.sweep",
         "file.stl_to_step",
         "component.metadata",

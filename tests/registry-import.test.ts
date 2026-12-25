@@ -29,6 +29,7 @@ describe("the command definitions", () => {
       "document.metadata",
       "inspect.clearance",
       "inspect.gap",
+      "inspect.distance_to_body",
       "inspect.interference",
       "requirement.list",
       "assembly.intended_contact.list",
@@ -58,6 +59,8 @@ describe("the command definitions", () => {
       "inspect.silhouette",
       "inspect.compare_picture",
       "inspect.compare",
+      "inspect.parameter_sweep",
+      "inspect.parameter_variants",
       "sketch.picture",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);

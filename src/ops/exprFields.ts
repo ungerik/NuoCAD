@@ -274,10 +274,11 @@ export function replaceAt(params: Readonly<Record<string, unknown>>, values: rea
 }
 
 /** Whether a registry command's numbers take an expression (decision 49): a builder step's (an extension step's,
- *  file.insert_step's) and a read's. The parameters' own reads and expr.evaluate take their expressions as text. */
+ *  file.insert_step's) and a read's. The parameters' own reads, expr.evaluate and the reads that try parameter values
+ *  (inspect.parameter_sweep, inspect.parameter_variants) take their expressions as text. */
 export function registryTakesExpressions(def: { readonly id: string; readonly effects: string; readonly build?: unknown }): boolean {
   if (def.build) return true;
-  return def.effects === "read-only" && !def.id.startsWith("parameters.") && def.id !== "expr.evaluate";
+  return def.effects === "read-only" && !def.id.startsWith("parameters.") && !def.id.startsWith("inspect.parameter_") && def.id !== "expr.evaluate";
 }
 
 const numericJson = (x: Record<string, unknown>) => typeof x["x-kind"] === "string" && NUMERIC[x["x-kind"]] !== undefined;

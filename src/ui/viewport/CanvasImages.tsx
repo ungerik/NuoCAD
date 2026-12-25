@@ -22,6 +22,7 @@ import { useStore } from "../store";
 import { FIXED } from "../theme";
 import { useCadTokens } from "../theme/hooks";
 import { disposeLine, lineSegments } from "./lines";
+import type { DrawnOn } from "./scene";
 import { useViewSettings } from "./viewSettings";
 
 /** Drawn before the other see-through things (profile fills and origin planes are 0). */
@@ -101,6 +102,8 @@ interface Item {
   readonly outline: "selected" | "hover" | null;
   /** A decal's part of its face (decalCover.ts); absent: the whole picture. */
   readonly cover?: Cover;
+  /** The bodies a decal's part of a face is on. */
+  readonly on?: DrawnOn;
 }
 
 export function CanvasImages() {
@@ -138,16 +141,16 @@ export function CanvasImages() {
       if (!v.visible && !g) continue;
       const opacity = g ? g.opacity : v.opacity;
       const corners = g ? g.corners : followCorners(v, sketches ?? []);
-      let cover: Cover | undefined;
+      let cover: Cover | undefined, on: DrawnOn | undefined;
       if (v.face) {
         const edited = carded?.canvas === v.id && (carded.kind === "editCanvas" || carded.kind === "calibrateCanvas" || carded.kind === "straightenCanvas");
         const picking = edited && carded.kind !== "editCanvas";
         if (wireframe && !edited) continue;
         if (!picking) {
-          const shown = decalCover(corners, coverFaces(v.face, v.plane, bodies ?? [], meshes, hidden));
+          const faces = coverFaces(v.face, v.plane, bodies ?? [], meshes, hidden), shown = decalCover(corners, faces);
           // Off its face (or its body hidden), nothing of it is drawn, unless it is the one being edited.
           if (shown.positions.length === 0 && !edited) continue;
-          if (shown.positions.length) cover = shown;
+          if (shown.positions.length) (cover = shown), (on = { on: faces.map(({ body: b }) => ({ body: b.name, placement: b.placement ?? 0 })) });
         }
       }
       out.push({
@@ -157,6 +160,7 @@ export function CanvasImages() {
         opacity,
         outline: picked.has(v.id) ? "selected" : hover?.kind === "canvas" && hover.id === v.id ? "hover" : null,
         ...(cover ? { cover } : {}),
+        ...(on ? { on } : {}),
       });
     }
     if (ghost?.image) out.push({ key: "ghost", image: ghost.image, corners: ghost.corners, opacity: ghost.opacity, outline: "hover" });
@@ -230,7 +234,7 @@ function CanvasQuad({ item, entry, placeholder }: { item: Item; entry: TextureEn
   useEffect(() => () => void (outline && disposeLine(outline)), [outline]);
   return (
     <>
-      {map && <mesh geometry={geometry} material={material} renderOrder={CANVAS_ORDER} />}
+      {map && <mesh geometry={geometry} material={material} renderOrder={CANVAS_ORDER} userData={item.on ?? {}} />}
       {outline && <primitive object={outline} />}
     </>
   );

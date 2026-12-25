@@ -35,6 +35,22 @@ export interface ViewCamera {
 export const VIEW_NAMES = ["iso", "home", "front", "back", "top", "bottom", "left", "right", "fit"] as const;
 export type ViewName = (typeof VIEW_NAMES)[number];
 
+/** Bodies a picture's `isolate` or `hide` names: by name (a further place of a component's body by its world name,
+ *  "Block (Bracket:2)"), or by the paths of the occurrences they stand in (occurrence ids from the design down). */
+export interface BodyTargets {
+  readonly names: readonly string[];
+  readonly paths: readonly (readonly string[])[];
+}
+
+/** What one picture shows differently from the design, applied in this order (src/view/shown.ts). */
+export interface PictureShown {
+  /** Only these, those the user hid too. */
+  readonly isolate?: BodyTargets;
+  readonly hide?: BodyTargets;
+  /** How opaque these are drawn, 0 (left out) to 100 (as their appearance says). */
+  readonly opacity?: readonly { readonly percent: number; readonly bodies: readonly string[]; readonly paths: readonly (readonly string[])[] }[];
+}
+
 export interface RenderRequest {
   /** Whose camera: the MCP session (null: the one camera of a caller without a session). */
   readonly session: string | null;
@@ -46,6 +62,10 @@ export interface RenderRequest {
   readonly labels: LabelKind | "none";
   readonly grid: boolean;
   readonly axes: boolean;
+  /** No background: clear pixels around what is drawn. */
+  readonly transparent?: true;
+  /** Bodies this picture alone shows, leaves out or fades. */
+  readonly shown?: PictureShown;
   /** The design's revision the caller has seen (its last change): the tab draws once it shows that revision (V5). */
   readonly revision?: number;
 }
@@ -94,7 +114,8 @@ export interface RenderAnswer {
   readonly unlabelled: readonly PictureEntity[];
   /** Seen, but past the cap of labels (MAX_LABELS). */
   readonly more?: number;
-  /** Not seen in this picture: behind other bodies or under 12 visible pixels ("covered"), or hidden by the user. */
+  /** Not seen in this picture: behind other bodies or under 12 visible pixels ("covered"), or hidden by the user. What
+   *  the request itself left out is not listed. */
   readonly hidden: readonly { readonly body: string; readonly why: "covered" | "hidden by the user" }[];
   readonly warning?: string;
 }
@@ -298,6 +319,54 @@ function cameraRequest(c: unknown): ViewCamera | ToolResult {
 const deg = (radians: number) => (radians * 180) / Math.PI;
 const CAMERA_FORMS = "camera is {eye: [x, y, z], target: [x, y, z], up?, fov?} or {target, yaw, pitch, distance, roll?, fov?}: mm and degrees, distance above 0";
 
+/** What a list names at most, and how deep a path goes (upstream's limits). */
+const MAX_TARGETS = 10_000;
+const MAX_OPACITIES = 1_000;
+const MAX_PATH = 64;
+
+const isName = (v: unknown): v is string => typeof v === "string" && v !== "";
+const isPath = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.length <= MAX_PATH && v.every(isName);
+/** A list of 1 to `most` of what `is` takes, or null. */
+const listOf = <T>(v: unknown, is: (x: unknown) => x is T, most: number): T[] | null => (Array.isArray(v) && v.length > 0 && v.length <= most && v.every(is) ? v : null);
+
+/** `isolate`, `hide` and `opacity` of a render (upstream crates/engine/src/view.rs picture_shown), undefined when none is
+ *  given, or the refusal that says what is wrong. Whether the names name anything is found where the design is. */
+function pictureShown(args: Record<string, unknown>): PictureShown | undefined | ToolResult {
+  const targets = (k: "isolate" | "hide"): BodyTargets | undefined | ToolResult => {
+    const v = args[k];
+    if (v === undefined || v === null) return undefined;
+    const list = listOf(v, (x): x is string | string[] => isName(x) || isPath(x), MAX_TARGETS);
+    if (!list) return bad(`${k} must list 1 to ${MAX_TARGETS} body names or occurrence paths ([ids])`, `/${k}`, v);
+    return { names: list.filter(isName), paths: list.filter(isPath) };
+  };
+  const isolate = targets("isolate");
+  if (isolate && "structured" in isolate) return isolate;
+  if (isolate?.names.length && isolate.paths.length) return bad("isolate takes body names or occurrence paths, not both", "/isolate", args["isolate"]);
+  const hide = targets("hide");
+  if (hide && "structured" in hide) return hide;
+  const asked = args["opacity"] ?? undefined;
+  let opacity: PictureShown["opacity"];
+  if (asked !== undefined) {
+    if (!Array.isArray(asked) || !asked.length || asked.length > MAX_OPACITIES) return bad(`opacity must list 1 to ${MAX_OPACITIES} {percent, bodies?, paths?}`, "/opacity", asked);
+    const entries: { percent: number; bodies: string[]; paths: string[][] }[] = [];
+    for (const [i, o] of asked.entries()) {
+      const at = `/opacity/${i}`;
+      if (!isRecord(o)) return bad("each opacity entry is {percent, bodies?, paths?}", at, o);
+      const extra = Object.keys(o).find((k) => !["percent", "bodies", "paths"].includes(k));
+      if (extra !== undefined) return bad("each opacity entry is {percent, bodies?, paths?}", `${at}/${extra}`, o[extra]);
+      const percent = o["percent"];
+      if (!Number.isInteger(percent) || (percent as number) < 0 || (percent as number) > 100) return bad("percent must be a whole number from 0 to 100", `${at}/percent`, percent);
+      const bodies = o["bodies"] === undefined ? [] : listOf(o["bodies"], isName, MAX_TARGETS), paths = o["paths"] === undefined ? [] : listOf(o["paths"], isPath, MAX_TARGETS);
+      if (!bodies) return bad(`bodies must list 1 to ${MAX_TARGETS} body names`, `${at}/bodies`, o["bodies"]);
+      if (!paths) return bad(`paths must list 1 to ${MAX_TARGETS} occurrence paths ([ids])`, `${at}/paths`, o["paths"]);
+      if (!bodies.length && !paths.length) return bad("give bodies, paths or both", at, o);
+      entries.push({ percent: percent as number, bodies, paths });
+    }
+    opacity = entries;
+  }
+  return isolate || hide || opacity ? { ...(isolate ? { isolate } : {}), ...(hide ? { hide } : {}), ...(opacity ? { opacity } : {}) } : undefined;
+}
+
 /** The render request the arguments ask for, or the refusal that says what is wrong. */
 export function renderRequest(args: Record<string, unknown>, session: string | null): RenderRequest | ToolResult {
   const source = args["source"] ?? "model";
@@ -320,11 +389,16 @@ export function renderRequest(args: Record<string, unknown>, session: string | n
   if (typeof height !== "number") return height;
   const labels = args["labels"] ?? "none";
   if (labels !== "none" && !LABEL_KINDS.includes(labels as LabelKind)) return bad(`labels is "bodies", "faces", "edges" or "sketch" (tags on what is seen, with a table of what each names), or "none"`, "/labels", labels);
-  for (const k of ["grid", "axes"] as const) if (args[k] !== undefined && typeof args[k] !== "boolean") return bad(`${k} is true or false`, `/${k}`, args[k]);
+  for (const k of ["grid", "axes", "transparent"] as const) if (args[k] !== undefined && typeof args[k] !== "boolean") return bad(`${k} is true or false`, `/${k}`, args[k]);
+  const shown = pictureShown(args);
+  if (shown && "structured" in shown) return shown;
+  const transparent = args["transparent"] === true;
+  if (transparent && labels !== "none") return bad("transparent and labels cannot be used together", "/transparent", true);
+  if (source === "viewport" && (shown || transparent)) return bad("isolate, hide, opacity and transparent are for the agent's own canvas (source \"model\")", "/source", source);
   if (source === "viewport" && (view !== undefined || camera !== undefined || labels !== "none" || args["grid"] !== undefined || args["axes"] !== undefined)) {
     return bad("a viewport picture is what the user sees: view, camera, labels, grid and axes are for the agent's own canvas (source \"model\")", "/source", source);
   }
-  return { session, source, ...(view !== undefined ? { view: view as ViewName } : {}), ...(camera ? { camera } : {}), width, height, labels: labels as LabelKind | "none", grid: args["grid"] !== false, axes: args["axes"] !== false };
+  return { session, source, ...(view !== undefined ? { view: view as ViewName } : {}), ...(camera ? { camera } : {}), width, height, labels: labels as LabelKind | "none", grid: args["grid"] !== false, axes: args["axes"] !== false, ...(transparent ? { transparent } : {}), ...(shown ? { shown } : {}) };
 }
 
 const round = (v: number, d = 3) => Math.round(v * 10 ** d) / 10 ** d;
@@ -370,12 +444,20 @@ const SCREENSHOT_PROPERTIES = {
   labels: { type: "string", enum: [...LABEL_KINDS, "none"], description: `Write tags on what is seen, at most ${MAX_LABELS}, largest first, and answer a table of what each tag names (its ref for commands): bodies (their names; also which bodies are not seen), faces (F1, F2…), edges (E1, E2…), sketch (the ids of the open sketch's points and curves, or of the sketches drawn)` },
   grid: { type: "boolean", description: "false: leave the ground grid out (default true)" },
   axes: { type: "boolean", description: "false: leave the origin's axes out (default true)" },
+  isolate: { type: "array", description: `This picture only: show just these bodies, those the user hid too: names, or occurrence paths ([ids], each with everything in it), not both. A body's name means every place its component stands in; "Block (Bracket:2)" is one further place`, items: {} },
+  hide: { type: "array", description: "This picture only: leave these bodies out: names and occurrence paths ([ids]). Applied after isolate", items: {} },
+  opacity: {
+    type: "array",
+    description: "This picture only: draw these see-through, e.g. [{percent: 25, bodies: [\"Shell\"]}] (paths: [[ids]] for placements; 0 leaves them out). Applied last; what shows through is labelled too",
+    items: { type: "object", properties: { percent: { type: "integer", minimum: 0, maximum: 100 }, bodies: { type: "array", items: { type: "string" } }, paths: { type: "array", items: { type: "array", items: { type: "string" } } } }, required: ["percent"], additionalProperties: false },
+  },
+  transparent: { type: "boolean", description: "true: no background, clear pixels around what is drawn (grid: false and axes: false leave those out too). Not with labels" },
 } as const;
 
 /** Instructions that come with the view tools (the relay adds them to the server instructions). */
 export const VIEW_INSTRUCTIONS = [
   "Look before you claim: after a change you describe to the user, take a screenshot and check it shows what you say. screenshot draws your own canvas, from your own camera (view or camera turn it; it keeps where you left it), and never moves the user's view; source \"viewport\" shows exactly what the user sees.",
-  "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit, view.highlight and the commands take. view.pick says what a pixel of your last picture shows.",
+  "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit, view.highlight and the commands take. view.pick says what a pixel of your last picture shows. To see inside or behind a part, hide or fade bodies in the picture (hide, opacity, isolate), never in the design.",
   "Move the user's view only to show the user your work (a body you built beside the old one, a feature on the back): view.fit with target \"user\", the refs you made and a short why. A reply says what the user has selected while something is: \"this edge\" is the one listed there.",
   `${SHOW_TOOL} shows the design as a live 3D view in the chat too, where the client shows MCP Apps: it follows every change and shows what view.highlight lights.`,
 ].join("\n");
@@ -383,7 +465,7 @@ export const VIEW_INSTRUCTIONS = [
 /** The headless view instructions of the agent's own canvas, for a server without show_design (nuocad-mcp --tools). */
 export const HEADLESS_CANVAS_INSTRUCTIONS = [
   "Look before you claim: after a change, take a screenshot and check it shows what you meant. screenshot draws your own canvas from your own camera (view or camera turn it; it keeps where you left it). No NuoCAD app is open on this server's design: there is no user's view or selection to read.",
-  "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit and the commands take. view.pick says what a pixel of your last picture shows.",
+  "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit and the commands take. view.pick says what a pixel of your last picture shows. To see inside or behind a part, hide or fade bodies in the picture (hide, opacity, isolate), never in the design.",
 ].join("\n");
 
 /** The view instructions where no one is looking (src/view/headless.ts): the agent's own canvas only, and the live 3D
@@ -662,7 +744,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
       name: "screenshot",
       title: "Look at the design",
       description:
-        "A picture of the design, returned as an image to look at or show the user. With no arguments: your own canvas from your own camera (at first the user's), 960 × 600. view turns your camera to a standard view fitted to the design (iso, front, top…) or fits it; camera sets it outright (degrees, mm). Your camera never moves the user's view. source \"viewport\" is exactly what the user sees now, sketch overlays included. labels: \"bodies\" writes each visible body's name on it and lists the bodies labelled and not seen.",
+        "A picture of the design, returned as an image to look at or show the user. With no arguments: your own canvas from your own camera (at first the user's), 960 × 600. view turns your camera to a standard view fitted to the design (iso, front, top…) or fits it; camera sets it outright (degrees, mm). Your camera never moves the user's view. source \"viewport\" is exactly what the user sees now, sketch overlays included. labels: \"bodies\" writes each visible body's name on it and lists the bodies labelled and not seen. isolate, hide and opacity show some bodies alone, leave some out or fade them for this one picture: the design and what the user sees stay as they are.",
       inputSchema: { type: "object", properties: SCREENSHOT_PROPERTIES, additionalProperties: false },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       handler: render,

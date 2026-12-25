@@ -45,7 +45,8 @@ user's own NuoCAD when they let agents in there. Its instructions explain the to
    `expected_revision` from the batch's reply.
 5. **Look after every feature.** `screenshot` draws the design from your own camera: `view` (`top`, `front`, `iso`, …)
    turns it, `labels` tags bodies, faces or edges and answers a table of the references they stand for. Check that
-   the picture shows what you meant before you say it is done.
+   the picture shows what you meant before you say it is done. To look inside or behind a part, fade or leave out bodies
+   for that one picture: `"opacity": [{"percent": 25, "bodies": ["Shell"]}]`, `"hide": ["Lid"]` or `"isolate": ["Pin"]`.
 6. **Measure what matters** with `read` and `inspect.measure` (volume, area, bounding box) rather than estimating.
 7. **Save** with the `file` tool: `file.save` with a `path` ending in `.nuocad`, relative to the server's working
    folder. `doc.open` opens one from there. In the user's open NuoCAD neither is available: the user saves there.

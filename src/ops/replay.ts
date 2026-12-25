@@ -30,7 +30,7 @@ import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, me
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
+import { type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -566,7 +566,7 @@ const PLACED_MEASURES = 1024;
 
 export class Replayer {
   /** Keyed by the full memo key (it includes the stepId), so both sides of an undo/redo stay cached. */
-  private readonly memo = new Map<string, Memo>();
+  private memo = new Map<string, Memo>();
   private gen = 0;
   /** Bodies are immutable once built, so their measures are computed once. */
   private readonly measures = new WeakMap<Body, Measures>();
@@ -7835,6 +7835,12 @@ export class Replayer {
     return this.pairRead(a, b, `distance\u0000${JSON.stringify([aFaces ?? null, bFaces ?? null])}`, () => this.kernel.distance(a, b, aFaces, bFaces));
   }
 
+  /** Where points lie to a closed solid's skin (inspect.distance_to_body), negative inside. A KernelFailure when the kernel
+   *  cannot measure it. */
+  signedDistances(body: Body, points: readonly Vec3[]): PointToSkin[] {
+    return this.kernel.signedDistances(body, points);
+  }
+
   /** The volume two closed bodies share (their intersection, measured): its volume, surface area, bounding box and centre
    *  of mass; null when they share none. Cached per pair of bodies. A KernelFailure when the intersection fails. */
   overlapOf(a: Body, b: Body): SharedVolume | null {
@@ -8283,6 +8289,19 @@ export class Replayer {
     for (const [key, m] of this.memo) {
       if (this.memo.size <= MEMO_LIMIT) break;
       if (m.gen < this.gen) this.memo.delete(key);
+    }
+  }
+
+  /** `run`, whose replays are of another design than the open one (a copy with other parameter values), with the memo put
+   *  back after it: theirs would push the open design's results out, and its next change would build them all again. So is
+   *  where the assets are read (useAssets), which would hold on to the copy and every body in it. */
+  aside<T>(run: () => T): T {
+    const kept = new Map(this.memo), assetBytes = this.assetBytes;
+    try {
+      return run();
+    } finally {
+      this.memo = kept;
+      this.assetBytes = assetBytes;
     }
   }
 

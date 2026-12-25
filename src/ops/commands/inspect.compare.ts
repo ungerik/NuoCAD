@@ -37,7 +37,7 @@ const DEFAULT_REGIONS = 50;
 const NAMED_FACES = 8;
 /** A world name's length at most: a further place's has the names of the occurrences it stands in after the body's own,
  *  each of them its component's name, whose characters can take two places each, and a number. */
-const MAX_WORLD_NAME = 1_000 + MAX_COMPONENT_DEPTH * (2 * MAX_COMPONENT_NAME + 20);
+export const MAX_WORLD_NAME = 1_000 + MAX_COMPONENT_DEPTH * (2 * MAX_COMPONENT_NAME + 20);
 
 /** A number from `min` to `max`. */
 function between(min: number, max: number, description: string): Schema<number> {

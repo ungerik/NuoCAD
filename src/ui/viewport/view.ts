@@ -94,7 +94,7 @@ export function cameraFor(c: OrbitCamera, width: number, height: number, bounds:
 }
 
 /** `b` grown to hold `points`. */
-function holding(b: Bounds | null, points: readonly V3[]): Bounds | null {
+export function holding(b: Bounds | null, points: readonly V3[]): Bounds | null {
   if (!points.length) return b;
   const at = (k: 0 | 1 | 2) => [...(b ? [b.min[k], b.max[k]] : []), ...points.map((p) => p[k])];
   const x = at(0), y = at(1), z = at(2);

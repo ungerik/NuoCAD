@@ -2,7 +2,7 @@
 // terms (degrees and mm, fov 0 for parallel), turned to standard views and fitted to what is drawn or to entities. The
 // tab and a headless runtime keep them alike; neither moves the user's view through them.
 
-import { ViewRefused, type MoveAnswer, type MoveTo, type ViewCamera, type ViewName } from "../mcp/view.js";
+import { ViewRefused, type MoveAnswer, type MoveTo, type PictureShown, type ViewCamera, type ViewName } from "../mcp/view.js";
 import { fit, fovOf, rollOf, standardView, type OrbitCamera } from "./orbit.js";
 import { refsBounds } from "./refs.js";
 import type { Bounds, ViewScene } from "./scene.js";
@@ -59,6 +59,14 @@ export function destination(from: OrbitCamera, to: MoveTo, aspect: number, scene
   return { camera: fit(from, box.min, box.max, aspect), framed: { found, missing } };
 }
 
+/** A picture taken: its camera and size, and what it showed differently from the design. */
+export interface Shot {
+  readonly camera: OrbitCamera;
+  readonly width: number;
+  readonly height: number;
+  readonly shown?: PictureShown;
+}
+
 /** The agent cameras, one per MCP session (key "" for a caller without one), and the size of each one's last picture
  *  (a fit frames for it). A session's camera starts as `start` gives it (in the tab: the user's camera now). */
 export class AgentCameras {
@@ -66,7 +74,7 @@ export class AgentCameras {
 
   private readonly cams = new Map<string, OrbitCamera>();
   private readonly sizes = new Map<string, number>();
-  private readonly shots = new Map<string, { camera: OrbitCamera; width: number; height: number }>();
+  private readonly shots = new Map<string, Shot>();
 
   get(session: string | null): OrbitCamera {
     return this.cams.get(session ?? "") ?? this.start();
@@ -82,15 +90,15 @@ export class AgentCameras {
     while (this.sizes.size > MAX_CAMERAS) this.sizes.delete(this.sizes.keys().next().value!);
   }
 
-  /** The camera and size of the session's last model picture: what view.pick's pixels are of. */
-  shot(session: string | null): { camera: OrbitCamera; width: number; height: number } | null {
+  /** The session's last model picture: what view.pick's pixels are of. */
+  shot(session: string | null): Shot | null {
     return this.shots.get(session ?? "") ?? null;
   }
 
-  shoot(session: string | null, camera: OrbitCamera, width: number, height: number): void {
+  shoot(session: string | null, camera: OrbitCamera, width: number, height: number, shown?: PictureShown): void {
     const k = session ?? "";
     this.shots.delete(k);
-    this.shots.set(k, { camera, width, height });
+    this.shots.set(k, { camera, width, height, ...(shown ? { shown } : {}) });
     while (this.shots.size > MAX_CAMERAS) this.shots.delete(this.shots.keys().next().value!);
   }
 

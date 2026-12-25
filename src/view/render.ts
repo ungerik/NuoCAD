@@ -13,7 +13,7 @@ import { curvePolyline } from "../sketch/geom.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import type { BodyLookView } from "../ops/cadops.js";
 import { drawnOpacity } from "../ops/appearance.js";
-import { entityPixels, labelledSketches, type EntityPixels, type IdKind } from "./labels.js";
+import { entityPixels, labelledSketches, layeredPixels, type EntityPixels, type IdKind } from "./labels.js";
 import { screenFor, type Screen } from "./project.js";
 import type { Rgba } from "./font.js";
 import { sceneBounds, type ViewScene } from "./scene.js";
@@ -152,24 +152,31 @@ function meshTriangle(r: Raster, screen: Screen, near: number, m: DisplayTessell
   }
 }
 
-/** The bodies drawn, with their meshes and their looks. */
-function shown(s: ViewScene): { name: string; mesh: DisplayTessellation; looks?: BodyLookView }[] {
+/** A body drawn: its mesh, its looks and how much of their opacity a picture leaves it (1: all). */
+interface Shown {
+  readonly name: string;
+  readonly mesh: DisplayTessellation;
+  readonly looks?: BodyLookView;
+  readonly fade: number;
+}
+
+function shown(s: ViewScene): Shown[] {
   return (s.snapshot?.bodies ?? []).flatMap((b) => {
     const mesh = s.meshes.get(b.meshId);
-    return mesh && !s.hiddenBodies.has(b.name) ? [{ name: b.name, mesh, ...(b.looks ? { looks: b.looks } : {}) }] : [];
+    return mesh && !s.hiddenBodies.has(b.name) ? [{ name: b.name, mesh, ...(b.looks ? { looks: b.looks } : {}), fade: s.picture?.faded.get(b) ?? 1 }] : [];
   });
 }
 
 /** Each triangle's colour and opacity (looks.ts, as the viewport draws them): its face's look, else its body's, else
- *  the theme's body colour. */
-function triangleLooks(m: DisplayTessellation, looks: BodyLookView | undefined, base: RGB): { rgb: RGB; a: number }[] | null {
-  if (!looks || (!looks.body && !looks.faces.length)) return null;
-  const own = new Map(looks.faces);
-  const out: { rgb: RGB; a: number }[] = new Array(m.indices.length / 3).fill({ rgb: base, a: 1 });
+ *  the theme's body colour, times what the picture leaves of it (`fade`). Null: the body colour, solid. */
+function triangleLooks(m: DisplayTessellation, looks: BodyLookView | undefined, base: RGB, fade: number): { rgb: RGB; a: number }[] | null {
+  if (fade === 1 && (!looks || (!looks.body && !looks.faces.length))) return null;
+  const own = new Map(looks?.faces ?? []);
+  const out: { rgb: RGB; a: number }[] = new Array(m.indices.length / 3).fill({ rgb: base, a: fade });
   m.faces.forEach((f, k) => {
-    const l = own.get(k) ?? looks.body;
+    const l = own.get(k) ?? looks?.body;
     if (!l) return;
-    const look = { rgb: rgb(l.color), a: drawnOpacity(l.opacity) };
+    const look = { rgb: rgb(l.color), a: drawnOpacity(l.opacity) * fade };
     for (let t = f.start / 3; t < (f.start + f.count) / 3; t++) out[t] = look;
   });
   return out;
@@ -189,6 +196,24 @@ export interface RenderOptions {
   readonly visualStyle?: VisualStyle;
   /** A single sample per pixel while navigating. Stationary frames and captures use four. */
   readonly interactive?: boolean;
+  /** What is behind everything (default: the viewport's background). */
+  readonly background?: RGB;
+}
+
+/** The scene with no background: clear pixels around what is drawn, see-through ones where it is. Worked out, as
+ *  upstream does (crates/engine/src/capture.rs png_transparent), from the picture over black and the one over white:
+ *  what the background shows of itself in a pixel is what the pixel lets through. */
+export function renderTransparent(s: ViewScene, c: OrbitCamera, width: number, height: number, o: RenderOptions = {}): Rgba {
+  const over = (v: number) => renderScene(s, c, width, height, null, { ...o, background: [v, v, v] }).img.data;
+  const black = over(0), white = over(255);
+  const data = new Uint8Array(black.length);
+  for (let k = 0; k < data.length; k += 4) {
+    const through = (white[k]! - black[k]! + white[k + 1]! - black[k + 1]! + white[k + 2]! - black[k + 2]!) / 3;
+    const alpha = Math.max(0, Math.min(255, Math.round(255 - through)));
+    if (alpha) for (let j = 0; j < 3; j++) data[k + j] = Math.min(255, Math.round((black[k + j]! * 255) / alpha));
+    data[k + 3] = alpha;
+  }
+  return { data, width, height };
 }
 
 /** The scene drawn from `c` at `width` × `height`, and, when `ids` asks, each body's, face's or edge's visible pixels. */
@@ -201,7 +226,7 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
   const r = raster(screen, SS, perspective);
   const color = new Float32Array(r.W * r.H * 3);
   const bg = rgb(t.viewport_top);
-  for (let k = 0; k < r.W * r.H; k++) color.set(bg, 3 * k);
+  for (let k = 0, behind = o.background ?? bg; k < r.W * r.H; k++) color.set(behind, 3 * k);
   const depth = new Float32Array(r.W * r.H).fill(Infinity);
   const body = rgb(t.body), edge = rgb(t.body_edge);
   const { right, up, back } = axes(c);
@@ -234,19 +259,23 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
       }
   }
 
-  // Each face in its look (appearance.*): opaque faces first, then the see-through ones blended over them without
-  // hiding what is behind (upstream's Glass class, without sorting them back to front).
+  // Each face in its look (appearance.*): opaque faces first, then the edges, then the see-through faces blended over
+  // both without hiding what is behind (upstream's Glass class, without sorting them back to front), as the viewport
+  // draws them: an edge behind a see-through face is dimmed by it.
   const lit = (rgbOf: RGB, lk: number): RGB => [Math.min(255, rgbOf[0] * lk), Math.min(255, rgbOf[1] * lk), Math.min(255, rgbOf[2] * lk)];
-  if (draws.faces) for (const glass of [false, true]) for (const { mesh: m, looks } of bodies) {
+  const triangles = draws.faces ? bodies.map(({ mesh, looks, fade }) => triangleLooks(mesh, looks, body, fade)) : [];
+  // How near the nearest edge drawn at a sample is: a see-through face at that depth or behind it leaves the edge alone.
+  const edgeDepth = triangles.some((tris) => tris?.some((x) => x.a < 1)) ? new Float32Array(r.W * r.H).fill(Infinity) : null;
+  const drawFaces = (glass: boolean) => bodies.forEach(({ mesh: m }, at) => {
     const I = m.indices;
-    const tris = triangleLooks(m, looks, body);
-    if (glass && !tris) continue;
+    const tris = triangles[at];
+    if (glass && !tris) return;
     for (let k = 0; k + 2 < I.length; k += 3) {
       const look = tris?.[k / 3] ?? { rgb: body, a: 1 };
       if (glass !== look.a < 1) continue;
       meshTriangle(r, screen, near, m, k, (a, bb, cc, na, nb, nc) => {
         triangle(r, a, bb, cc, (px, d, w0, w1, w2) => {
-          if (d >= depth[px]!) return;
+          if (d >= depth[px]! || (glass && d >= edgeDepth![px]! - bias)) return;
           if (!glass) depth[px] = d;
           let n = norm([w0 * na[0] + w1 * nb[0] + w2 * nc[0], w0 * na[1] + w1 * nb[1] + w2 * nc[1], w0 * na[2] + w1 * nb[2] + w2 * nc[2]]);
           // The side facing the eye is the one lit (a face seen from behind, inside a cut).
@@ -258,20 +287,28 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
         });
       });
     }
-  }
-  const ink = (p: Vec3, q: Vec3, colour: RGB, radius: number) => {
+  });
+  if (draws.faces) drawFaces(false);
+  // A faded body's edges fade with it, each sample blended once however many of its segments cross there.
+  const inked = bodies.some((b) => b.fade < 1) ? new Int32Array(r.W * r.H).fill(-1) : null;
+  const ink = (p: Vec3, q: Vec3, colour: RGB, radius: number, k: number, fade: number) => {
     const pair = ends(p, q);
     if (!pair) return;
     segment(r, pair[0], pair[1], radius, (px, d) => {
       if (d > depth[px]! + bias) return;
-      color.set(colour, 3 * px);
+      if (edgeDepth && d < edgeDepth[px]!) edgeDepth[px] = d;
+      if (fade === 1) return color.set(colour, 3 * px);
+      if (inked![px] === k) return;
+      inked![px] = k;
+      for (let j = 0; j < 3; j++) color[3 * px + j] = color[3 * px + j]! * (1 - fade) + colour[j]! * fade;
     });
   };
   if (draws.edges) {
     const wire = rgb(t.text);
     const hidden = mix(body, wire, 0.35);
     // Faint occluded edges first so a crossing visible edge always wins.
-    if (draws.hiddenEdges) for (const { mesh } of bodies) {
+    if (draws.hiddenEdges) for (const { mesh, fade } of bodies) {
+      if (fade < 1) continue; // Its edges behind show through it as they are.
       for (let i = 0; i + 1 < mesh.lines.length / 3; i += 2) {
         const pair = ends(lineEnd(mesh, i), lineEnd(mesh, i + 1));
         if (pair) segment(r, pair[0], pair[1], 0.5 * SS, (px, d) => {
@@ -279,17 +316,19 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
         });
       }
     }
-    for (const { mesh } of bodies) {
+    // Solid bodies' first, so a faded edge in front blends over them.
+    for (const [k, { mesh, fade }] of [...bodies.entries()].sort(([, a], [, b]) => Number(a.fade < 1) - Number(b.fade < 1))) {
       for (let i = 0; i + 1 < mesh.lines.length / 3; i += 2) {
-        ink(lineEnd(mesh, i), lineEnd(mesh, i + 1), draws.faces ? edge : wire, 0.62 * SS);
+        ink(lineEnd(mesh, i), lineEnd(mesh, i + 1), draws.faces ? edge : wire, 0.62 * SS, k, fade);
       }
       if (!draws.faces) {
         const lines = silhouetteSegments(candidatesOf(mesh), perspective ? { eye: eye(c) } : { towardEye: back });
         const at = (i: number): Vec3 => [lines[i]!, lines[i + 1]!, lines[i + 2]!];
-        for (let i = 0; i < lines.length; i += 6) ink(at(i), at(i + 3), wire, 0.65 * SS);
+        for (let i = 0; i < lines.length; i += 6) ink(at(i), at(i + 3), wire, 0.65 * SS, k, fade);
       }
     }
   }
+  if (edgeDepth) drawFaces(true);
   // The sketches shown are drawn through the bodies, as the viewport draws them (scene.tsx sketchMaterials, #34800).
   const through = (p: Vec3, q: Vec3, colour: RGB, radius: number) => {
     const pair = ends(p, q);
@@ -326,7 +365,7 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
       img.data[offset + 2] = Math.round(cb / (SS * SS));
       img.data[offset + 3] = 255;
     }
-  return { img, pixels: ids ? idPass(s, screen, perspective, ids, bias, near) : null };
+  return { img, pixels: ids ? layeredPixels(bodies, (b) => b.fade < 1, (counted, covering) => idPass(counted, covering, screen, perspective, ids, bias, near)) : null };
 }
 
 /** Draws see-through lines and plane squares over the picture, behind the model where it is in front. */
@@ -380,14 +419,13 @@ function origin(r: Raster, c: OrbitCamera, color: Float32Array, depth: Float32Ar
     }
 }
 
-/** Each entity's visible pixels: entity k drawn as id k at one sample a pixel. Faces of the edges' pass only hide: an
- *  edge in front shows, one behind a face does not. */
-function idPass(s: ViewScene, screen: Screen, perspective: boolean, kind: IdKind, bias: number, near: number): EntityPixels[] {
+/** Each entity's visible pixels: entity k of the `bodies` drawn as id k at one sample a pixel. Faces of the edges' pass
+ *  only hide: an edge in front shows, one behind a face does not. The `covering` bodies only hide too. */
+function idPass(bodies: readonly Shown[], covering: readonly Shown[], screen: Screen, perspective: boolean, kind: IdKind, bias: number, near: number): EntityPixels[] {
   const r = raster(screen, 1, perspective);
   const id = new Int32Array(r.W * r.H);
   const depth = new Float32Array(r.W * r.H).fill(Infinity);
   const keys: { body: string; index?: number }[] = [];
-  const bodies = shown(s);
   const faces = (m: DisplayTessellation, idOf: (tri: number) => number) => {
     const I = m.indices;
     for (let k = 0; k + 2 < I.length; k += 3) {
@@ -401,6 +439,7 @@ function idPass(s: ViewScene, screen: Screen, perspective: boolean, kind: IdKind
       });
     }
   };
+  for (const { mesh } of covering) faces(mesh, () => 0);
   for (const { name, mesh } of bodies) {
     if (kind === "bodies") {
       keys.push({ body: name });

@@ -18,6 +18,7 @@ import { fileInsertStep } from "./file.insert_step.js";
 import { fileInsertMesh } from "./file.insert_mesh.js";
 import { fileStlToStep } from "./file.stl_to_step.js";
 import { inspectClearance } from "./inspect.clearance.js";
+import { inspectDistanceToBody } from "./inspect.distance_to_body.js";
 import { inspectGap } from "./inspect.gap.js";
 import { inspectInterference } from "./inspect.interference.js";
 import { requirementList } from "./requirement.list.js";
@@ -26,6 +27,7 @@ import { intendedContactList } from "./assembly.intended_contact.list.js";
 import { inspectCompare } from "./inspect.compare.js";
 import { inspectComparePicture } from "./inspect.compare_picture.js";
 import { inspectMeasure } from "./inspect.measure.js";
+import { inspectParameterSweep, inspectParameterVariants } from "./inspect.parameter_sweep.js";
 import { inspectSilhouette } from "./inspect.silhouette.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
@@ -51,6 +53,7 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   documentMetadata,
   inspectClearance,
   inspectGap,
+  inspectDistanceToBody,
   inspectInterference,
   requirementList,
   intendedContactList,
@@ -80,6 +83,8 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   inspectSilhouette,
   inspectComparePicture,
   inspectCompare,
+  inspectParameterSweep,
+  inspectParameterVariants,
   sketchPicture,
 ];
 

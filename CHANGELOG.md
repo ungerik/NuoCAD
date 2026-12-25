@@ -38,6 +38,25 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   thread, a split or a full-round fillet, and ending a pattern at an object (`TODOS.md`, "Solid patterns: what the port
   left"). Patterns do copy the pieces of a split body and bodies with a full round.
 
+## Unreleased: agents check their designs (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin. Checks an agent runs without changing
+the design.
+
+- **`inspect.distance_to_body`** (#33131): how far 1 to 256 points lie from a solid's skin, negative inside its material,
+  with the closest point of the skin and the face there. It measures the exact faces, takes a component's further places
+  by their world names, and tells inside from outside right next to the skin too.
+- **`inspect.parameter_variants`**: up to 12 named sets of parameter values, each rebuilt in a copy of the design, side by
+  side with the design as it is: volume and body counts, and the steps that no longer build, the sketch planes that turn
+  over and the requirements that are missed. **`inspect.parameter_sweep`** says what breaks, without volumes, for one
+  parameter at up to 200 values. The design, its undo and its redo stay as they are. A call too long for the geometry
+  kernel's memory stops with a refusal that says how many values to try. Mass and joints, which upstream reports too,
+  wait for materials and joints.
+- **`screenshot` shows bodies differently for one picture**: `isolate`, `hide` and `opacity` (#34022) take body names and
+  occurrence paths, and leave the design and what the user sees alone; labels and `view.pick` follow the picture.
+  `transparent` (#33939) leaves the background out. Pictures drawn without the app now dim the edges behind a see-through
+  face, as the app does.
+
 ## Unreleased: Split Body (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.

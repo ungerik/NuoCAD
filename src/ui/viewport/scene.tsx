@@ -10,7 +10,7 @@ import type { DisplayTessellation, Frame } from "../../kernel/types";
 import type { SketchView } from "../../ops/cadops";
 import type { BodyView } from "../../runtime/protocol";
 import { useStore, type Sel } from "../store";
-import { FIXED, THEMES, type Tokens } from "../theme";
+import { activeCadTokens, FIXED, THEMES, type Tokens } from "../theme";
 import { useCadTokens } from "../theme/hooks";
 import { back, camera, dot as dotV, eye, fovOf, gridStep, halfHeight, originSize } from "./camera";
 import { cssColor, disposeLine, disposeMaterial, lineMaterial, lineSegments, segmentsWith, type LineStyle } from "./lines";
@@ -44,9 +44,17 @@ export function withViewDir<T>(dir: readonly [number, number, number], draw: () 
 }
 
 /** What the agent's canvas finds in the scene (agentCanvas.ts): the grid and the origin, to leave out on request, and
- *  each body's group, its name and face geometry for the labels' pass. */
+ *  each body's group: its name, which of its component's places it stands in, and its face geometry for the labels' pass. */
 export const AGENT_VIEW_GRID = "grid";
 export const AGENT_VIEW_AXES = "axes";
+
+/** `userData` of what is drawn on bodies apart from their own objects (an agent's marks, a decal): the bodies it lies on,
+ *  so a picture that leaves them all out leaves it out too. `tint`: it covers their faces, and goes with one that is
+ *  faded as well, which it would show solid. */
+export interface DrawnOn {
+  readonly on: readonly { readonly body: string; readonly placement: number }[];
+  readonly tint?: true;
+}
 
 function untrack(m: THREE.Material): void {
   shaded.delete(m as THREE.ShaderMaterial);
@@ -252,6 +260,21 @@ export function faceGeometry(mesh: Pick<DisplayTessellation, "positions" | "norm
   return g;
 }
 
+/** A body's edges, behind the model only: the depth test passes where a face is nearer than the edge. Pulled toward the
+ *  eye by more than the faces are pushed back, so a visible edge (at its own depth, or its face's) never passes by
+ *  roundoff. Opaque, `text` at 35% over the body's colour (upstream blends it translucent over the faces it shows
+ *  through): a translucent fat line doubles its alpha where a curve's short segments overlap, beading every circle. */
+function hiddenEdgeLines(edgePos: Float32Array, baseCss: string, ink: string): LineSegments2 {
+  const c = srgb(baseCss).lerp(srgb(ink), 0.35).multiplyScalar(255).round();
+  const l = lineSegments(edgePos, { color: `rgb(${c.x},${c.y},${c.z})`, width: 1 });
+  l.material.depthFunc = THREE.GreaterDepth;
+  l.material.depthWrite = false;
+  l.material.polygonOffset = true;
+  l.material.polygonOffsetFactor = -2;
+  l.material.polygonOffsetUnits = -16;
+  return l;
+}
+
 export type { BodyTint } from "./previewLook";
 
 /**
@@ -283,20 +306,8 @@ export const Body = memo(function Body({ view, mesh, tint, added, hover, selecti
   // The edges' segment pairs, shared by the visible and the hidden pass.
   const edgePos = useMemo(() => (draws.edges ? edgePositions(mesh) : null), [mesh, draws.edges]);
   const edges = useMemo(() => (edgePos ? lineSegments(edgePos, { color: edgeColor, width: 1.3 }) : null), [edgePos, edgeColor]);
-  // Behind the model only: the depth test passes where a face is nearer than the edge. Pulled toward the eye by more
-  // than the faces are pushed back, so a visible edge (at its own depth, or its face's) never passes by roundoff. Opaque,
-  // `text` at 35% over the body's colour (upstream blends it translucent over the faces it shows through): a translucent
-  // fat line doubles its alpha where a curve's short segments overlap, beading every circle.
   const hiddenEdges = useMemo(() => {
-    if (!draws.hiddenEdges || !edgePos) return null;
-    const c = srgb(baseCss).lerp(srgb(ink), 0.35).multiplyScalar(255).round();
-    const l = lineSegments(edgePos, { color: `rgb(${c.x},${c.y},${c.z})`, width: 1 });
-    l.material.depthFunc = THREE.GreaterDepth;
-    l.material.depthWrite = false;
-    l.material.polygonOffset = true;
-    l.material.polygonOffsetFactor = -2;
-    l.material.polygonOffsetUnits = -16;
-    return l;
+    return draws.hiddenEdges && edgePos ? hiddenEdgeLines(edgePos, baseCss, ink) : null;
   }, [edgePos, ink, baseCss, draws.hiddenEdges]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => untrack(material), [material]);
@@ -312,7 +323,7 @@ export const Body = memo(function Body({ view, mesh, tint, added, hover, selecti
   const edgeSel = selection.filter((s) => s.kind === "edge" && s.body === view.name).map((s) => (s as { index: number }).index);
   const edgeHover = hover?.kind === "edge" && hover.body === view.name ? hover.index : -1;
   return (
-    <group userData={{ body: view.name, geometry }}>
+    <group userData={{ body: view.name, placement: view.placement ?? 0, geometry }}>
       {(draws.faces || bodySelected || bodyHover) && !looked && <mesh geometry={geometry} material={material} />}
       {draws.faces && looked && <LookMeshes mesh={mesh} groups={groups!} />}
       {/* With hidden edges: after every body's faces (opaque objects draw in render order), whose depth the hidden pass
@@ -393,37 +404,90 @@ function Silhouettes({ mesh, color }: { mesh: DisplayTessellation; color: string
  *  opaque face, its far side first, then its near side, neither writing depth (upstream's Glass class, sorted, without
  *  order-independent transparency). */
 function LookMeshes({ mesh, groups }: { mesh: DisplayTessellation; groups: readonly LookGroup[] }) {
-  const parts = useMemo(
-    () =>
-      groups.map((g) => {
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
-        geo.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
-        geo.setIndex(new THREE.BufferAttribute(g.indices, 1));
-        const sides = g.opacity < 1 ? [THREE.BackSide, THREE.FrontSide] : [THREE.DoubleSide];
-        const materials = sides.map((side) => {
-          const m = trackShaded(bodyMaterial({ base: srgb(g.color), opacity: g.opacity }));
-          m.side = side;
-          return m;
-        });
-        return { geo, materials, glass: g.opacity < 1 };
-      }),
-    [mesh, groups],
-  );
-  useEffect(
-    () => () => {
-      for (const p of parts) {
-        p.geo.dispose();
-        p.materials.forEach(untrack);
-      }
-    },
-    [parts],
-  );
+  const parts = useMemo(() => lookParts(mesh, groups), [mesh, groups]);
+  useEffect(() => () => freeParts(parts), [parts]);
   return (
     <>
-      {parts.flatMap((p, i) => p.materials.map((m, j) => <mesh key={`${i}-${j}`} geometry={p.geo} material={m} renderOrder={p.glass ? 3 + j * 0.1 : 0} />))}
+      {parts.flatMap((p, i) => p.materials.map((m, j) => <mesh key={`${i}-${j}`} geometry={p.geo} material={m} renderOrder={lookOrder(p, j)} />))}
     </>
   );
+}
+
+/** The faces of one look, drawn once per material. */
+interface LookPart {
+  readonly geo: THREE.BufferGeometry;
+  readonly materials: readonly THREE.ShaderMaterial[];
+  readonly glass: boolean;
+}
+
+function lookParts(mesh: DisplayTessellation, groups: readonly LookGroup[]): LookPart[] {
+  return groups.map((g) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+    geo.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
+    geo.setIndex(new THREE.BufferAttribute(g.indices, 1));
+    const sides = g.opacity < 1 ? [THREE.BackSide, THREE.FrontSide] : [THREE.DoubleSide];
+    const materials = sides.map((side) => {
+      const m = trackShaded(bodyMaterial({ base: srgb(g.color), opacity: g.opacity }));
+      m.side = side;
+      return m;
+    });
+    return { geo, materials, glass: g.opacity < 1 };
+  });
+}
+
+const lookOrder = (p: LookPart, j: number) => (p.glass ? 3 + j * 0.1 : 0);
+
+function freeParts(parts: readonly LookPart[]): void {
+  for (const p of parts) {
+    p.geo.dispose();
+    p.materials.forEach(untrack);
+  }
+}
+
+/** A body as one picture of the agent's shows it and the viewport does not (agentCanvas.ts): faded to `opacity` of its
+ *  appearance's, its edges with it, or solid though the user hid it. In the user's visual style, without the selection,
+ *  and in Wireframe without the outlines of curved faces, which are worked out for the user's camera. `free` it after
+ *  the picture. */
+export function bodyForPicture(view: BodyView, mesh: DisplayTessellation, opacity: number, style: VisualStyle): { readonly object: THREE.Object3D; readonly free: () => void } {
+  const { theme, themeId } = useStore.getState();
+  const t = activeCadTokens(theme, themeId), ink = THEMES[theme].text;
+  const draws = styleDraws(style);
+  const geometry = bodyGeometry(mesh);
+  const object = new THREE.Group();
+  object.userData = { body: view.name, placement: view.placement ?? 0, geometry };
+  const whole: LookGroup[] = [{ color: t.body, opacity: 1, indices: mesh.indices }];
+  const parts = draws.faces ? lookParts(mesh, (lookGroups(mesh, view.looks, t.body) ?? whole).map((g) => ({ ...g, opacity: g.opacity * opacity }))) : [];
+  for (const p of parts)
+    p.materials.forEach((m, j) => {
+      const x = new THREE.Mesh(p.geo, m);
+      x.renderOrder = lookOrder(p, j);
+      object.add(x);
+    });
+  const lines: LineSegments2[] = [];
+  if (draws.edges) {
+    const pos = edgePositions(mesh);
+    const edges = lineSegments(pos, { color: draws.faces ? t.body_edge : ink, width: 1.3, opacity });
+    edges.renderOrder = draws.hiddenEdges ? 2 : 0;
+    // Where two of a curve's short segments overlap, only the first shows: see-through, both would (hiddenEdgeLines).
+    if (opacity < 1) edges.material.depthFunc = THREE.LessDepth;
+    lines.push(edges);
+    // A faded body's edges behind show through its faces as they are.
+    if (draws.hiddenEdges && opacity === 1) {
+      const behind = hiddenEdgeLines(pos, t.body, ink);
+      behind.renderOrder = 1.5;
+      lines.push(behind);
+    }
+    object.add(...lines);
+  }
+  return {
+    object,
+    free: () => {
+      geometry.dispose();
+      freeParts(parts);
+      lines.forEach(disposeLine);
+    },
+  };
 }
 
 /** Faces of a body drawn over it in one colour, shaded (a preview's added material). */

@@ -140,7 +140,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   change re-evaluates every step that reads it; expressions with units and functions, or a definition such as
   `w = 80`, in the extrude's, fillet's, chamfer's, shell's, hole's, coil's, thread's, basic solid's, move's, thicken's, construction
   plane's and sketch dimension's values, in extension steps and in the registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
-  Change Parameters, File › Change Parameters…).
+  Change Parameters, File › Change Parameters…). `inspect.parameter_variants` tries named sets of
+  values in a copy of the design and says what volume and how many bodies each gives and what breaks;
+  `inspect.parameter_sweep` says at which values of one parameter something breaks.
 - **Surface bodies and surface tools** (`src/ops/surfacetools.ts`, `src/ops/surfaceshape.ts`, `src/kernel/fair.ts`,
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)): zero-thickness surface bodies
   (`surface.extrude`, `surface.revolve`, `surface.sweep`, `surface.loft`) and `surface.thicken`, which makes a solid of
@@ -161,6 +163,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 - **Clearance, interference and requirements** (`src/ops/clearance.ts`, `src/ops/requirements.ts`,
   [docs/plans/2026-12-16-clearance-requirements.md](docs/plans/2026-12-16-clearance-requirements.md)):
   `inspect.clearance`, `inspect.interference` and NuoCAD's directional `inspect.gap`, measured on the exact faces;
+  `inspect.distance_to_body`, how far points lie from a solid's skin, negative inside it;
   `inspect.compare`, where and by how much two bodies differ (SOLID › INSPECT › Compare Bodies);
   upstream's intended contacts; requirements in the log (`requirement.clearance`, `requirement.no_overlap`,
   `requirement.rationale`) checked again on every replay, never loosened without a reason; and the Interference dialog
@@ -186,7 +189,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   works in the open tab through `nuocad-bridge` (Preferences › Compute & MCP › MCP & Agent access), or in the desktop app's window
   with no bridge (its own listener, the same Agent access), and before a tab links on a
   design of the bridge's own; `screenshot` and `view` give
-  it pictures from its own camera with labelled bodies, faces, edges and sketch entities, picks, highlights and the
+  it pictures from its own camera with labelled bodies, faces, edges and sketch entities and with bodies left out or faded in one picture, picks, highlights and the
   user's selection; `show_design` puts a live 3D view of the design in the chat of a client that shows MCP Apps, which
   follows every change, shows the agent's highlights and tells the agent what the user clicks; `sketch.picture` draws one sketch plane at a known scale and `inspect.compare_picture` scores the
   model's outline against a reference picture; `nuocad-mcp` draws the same pictures in software without a browser, and started with no design

@@ -105,6 +105,7 @@ export function kernelReads(k: typeof kernel): Pick<
   | "faceSurfaces"
   | "faceDescriptors"
   | "facesShare"
+  | "signedDistances"
   | "faceStays"
   | "facesAt"
   | "faceNormal"
@@ -165,6 +166,7 @@ export function kernelReads(k: typeof kernel): Pick<
     faceSurfaces: k.faceSurfaces.bind(k),
     faceDescriptors: k.faceDescriptors.bind(k),
     facesShare: k.facesShare.bind(k),
+    signedDistances: k.signedDistances.bind(k),
     faceStays: k.faceStays.bind(k),
     facesAt: k.facesAt.bind(k),
     faceNormal: k.faceNormal.bind(k),
