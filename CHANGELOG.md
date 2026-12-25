@@ -22,6 +22,10 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   refused. A spline that ends where it starts, and a drawing's spline of straight pieces, get their corners too; a pipe
   along one was refused. Where part of a corner's plane stays open, that face is called `mitre`. A sweep held toward a
   direction gets these corners only where that direction is square to the plane of its path (TODOS.md).
+- **Measuring some swept bodies takes milliseconds**, where it took up to 10 seconds at every rebuild: a round section drawn
+  slanted to its path and swept round a corner, a rectangle or a spline's outline swept round a full circle. Their volume and
+  their centre of mass are integrated apart. Volumes are the same to the last digit, centres to 1e-6 mm (3e-5 where a
+  body's faces meet within the kernel's tolerance only).
 - **No boolean can crash the kernel this way any more:** the result of every join, cut and intersection is checked before
   its faces are merged, also inside extrude, revolve, loft, emboss, thicken and Convert Mesh. One the kernel could not
   resolve is an ordinary refusal.

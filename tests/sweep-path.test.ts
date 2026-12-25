@@ -260,6 +260,45 @@ describe("sweepPath round sharp corners", () => {
     }
   });
 
+  /** A section's frame at the start of a path along +Z: square to it, then turned by `tilt` degrees about a direction that
+   *  lies `around` degrees off the path's plane's normal. */
+  const slanted = (tilt: number, around = 0): Frame => {
+    const [t, a] = [tilt * (Math.PI / 180), around * (Math.PI / 180)], n: Vec3 = [Math.sin(t) * Math.cos(a), Math.sin(t) * Math.sin(a), Math.cos(t)], l = Math.hypot(n[0], n[2]);
+    const x: Vec3 = [n[2] / l, 0, -n[0] / l];
+    return { origin: [0, 0, 0], xDir: x, yDir: [n[1] * x[2], n[2] * x[0] - n[0] * x[2], -n[1] * x[0]], normal: n };
+  };
+  /** A leg along +Z, then an arc that leaves it at a corner of `turn` degrees and bends on the same way. */
+  const intoArc = (leg: number, turn: number, radius: number, sweep: number): SpacePiece[] => {
+    const t = turn * (Math.PI / 180), y: Vec3 = [Math.sin(t), 0, Math.cos(t)], x: Vec3 = [-y[2], 0, y[0]];
+    return [line([0, 0, 0], [0, 0, leg], "p1"), { kind: "arc", center: [-radius * x[0], 0, leg - radius * x[2]], x, y, radius, start: 0, end: sweep, curveId: "p2" }];
+  };
+
+  // With the circle's seam along the inside of the turn, where it runs else, OCCT cannot join these: they were refused.
+  // Swept along its path a section's middle lies on, it fills its own area, as seen along the path, times the path's length.
+  it.each<[string, number, number, SweepSection, SpacePiece[]]>([
+    ["a tube half a degree off square", 1.2 ** 2 * 0.64, 0.5, on(slanted(0.5, 90), circle(1.2), [circle(0.72, "h")]), intoArc(8.4, 3, 13.6, 80)],
+    ["a disc a degree off square", 1.68 ** 2, 1, on(slanted(-1, 40), circle(1.68)), intoArc(13.2, 3, 14.3, 94)],
+    ["a disc a fifth of a degree off square", 1.91 ** 2, 0.2, on(slanted(-0.2), circle(1.91)), intoArc(14.7, 1, 12.9, 69)],
+  ])("%s goes round a corner of a few degrees into an arc", (_, r2, tilt, section, pieces) => {
+    const long = pieces.reduce((sum, p) => sum + pieceLength(p), 0);
+    expect(rel(volume(kernel.sweepPath(section, { pieces }, "perpendicular")), Math.PI * r2 * Math.cos(tilt * (Math.PI / 180)) * long)).toBeLessThan(1e-5);
+  });
+
+  // Such a body lies evenly about a line, and its walls are measured by an integration that refines until every moment is
+  // right to a share of itself. A moment of zero took it seconds a body, at every rebuild of a design.
+  it("measures a slanted disc round a corner: its volume, its middle, and without delay", () => {
+    const leg = 12, turn = 80 * (Math.PI / 180), pieces = route([0, 0], [0, leg], [leg * Math.sin(turn), leg + leg * Math.cos(turn)]);
+    const { body } = kernel.sweepPath(on(slanted(30, 90), circle(1)), { pieces }, "perpendicular"), begun = performance.now(), m = kernel.measure(body);
+    // Far from either: about 20 ms now, 4 s before.
+    expect(performance.now() - begun).toBeLessThan(1500);
+    expect(rel(m.volume_mm3!, Math.PI * Math.cos(Math.PI / 6) * 2 * leg)).toBeLessThan(1e-6);
+    // Leaning out of the path's plane, the section makes the two legs the same turned half round about the line that halves
+    // the corner, and the middle lies on that line.
+    const [x, y, z] = m.center_of_mass!;
+    expect(Math.abs(y)).toBeLessThan(1e-6);
+    expect(Math.abs(x * Math.sin(turn / 2) + (z - leg) * Math.cos(turn / 2))).toBeLessThan(1e-6);
+  });
+
   it("turns with a flat path when it is held toward a direction square to it", () => {
     expect(rel(volume(kernel.sweepPath(on(XY, circle(12)), { pieces: zigzag }, { direction: [0, 1, 0] })), 33385.54)).toBeLessThan(1e-6);
   });

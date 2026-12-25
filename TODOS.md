@@ -575,7 +575,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - A path that starts in the profile's plane and comes back through it at the profile: the twisted sweep takes the
     profile for the section at the start, beside the path, as upstream's `at_path_start` does; the untwisted one takes it
     where the path meets it.
-  - `measure` of a plain sweep round a single circle takes about 9 s (not the twisted one's); not looked into.
 - **Open from the pre-landing review (2026-12-20):** the volume of a body is integrated at a fixed order when any face is
   a rational B-spline (the pipe's walls, where adaptive integration takes about 10 s a face), so a body that also has
   non-rational trimmed B-spline faces (an emboss joined to a sweep, a STEP import) is measured less closely there:
@@ -1650,6 +1649,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     warning: tighten a bend under a pipe to see it. The 15 folded shapes tried all came back; the next one need not.
   - **A hollow sweep whose bore the kernel cannot cut** is refused in its general words about bodies that meet, without a
     word of the path's corners: the cut comes after the fallback that joins the stretches (1 of about 670 random ones).
+  - **OCCT's own corner between two straight legs**, kept where nothing speaks against it (`mitresHold`), now and then
+    makes a solid of the wrong volume that it calls valid, for a section a little off square (1 of 473 random ones, before
+    2026-12-25 too): a disc of radius 0.985 mm on a plane 0.2° off square, along (0, 0) to (14.7, 0) and on 10 mm at a corner
+    of 100°, has 71.23 mm³ instead of 75.29 with the plane leaning away from the turn, the right volume leaning into it. The
+    section's area as seen along the path times the path's length would tell, and `mitredSolid` could take over.
   - **Sketch:** Fillet and Chamfer on a corner of a rounded outline's offset (#34725) and at the end of an offset line
     (#36142); saying which lines a fillet used up (#36174, #36464; both run again on replay, so they need a marker); a
     whole circle moved off the plane (#35526); the T-junction half of #35217 (#28556); `canvas.edit` `height` with

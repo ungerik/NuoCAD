@@ -439,7 +439,8 @@ function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 
     const patches = freeForm.filter(untrimmedPatch);
     const rest = patches.length === freeForm.length || freeForm.some(rationalSpline) ? "fixed" : "gauss-kronrod";
     const helical = screw.includes(true);
-    if (!helical && (rest === "fixed" || !patches.length || holdsFaceTwice(shape, faces.length))) return volumeBy(rest, shape);
+    if (!helical && rest === "fixed") return volumeBy(rest, shape);
+    if (!helical && (!patches.length || holdsFaceTwice(shape, faces.length))) return wholeByGaussKronrod(shape);
     if (!freeForm.length) return volumeBy("adaptive", shape);
     // What some of the faces add is the signed volume between them and a point, and both parts must take it from the same
     // one: OCCT takes it from the mean of a shape's vertices, so each part also holds those of the faces it leaves out.
@@ -460,6 +461,30 @@ function holdsFaceTwice(shape: Shape3D, distinct: number): boolean {
   const all = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
   freeAll(all);
   return all.length !== distinct;
+}
+
+/** The volume and centre of mass of a whole body by Gauss–Kronrod, the two integrated apart. OCCT refines a face until its
+ *  volume and its three moments are each right to MEASURE_EPS of themselves, and takes the moments from the mean of the
+ *  shape's vertices. In a body that lies evenly around that point a moment is zero, and no error is a small enough share of
+ *  it: up to 10 s for a round section swept at a slant round a corner, or a rectangle swept round a circle. The volume alone
+ *  takes milliseconds and comes out the same to the last bit; the moments are taken from a point a quarter of the body's
+ *  diagonal to the side, where they are not zero. That moves the centre by less than 1e-6 mm, and by up to 3e-5 mm where the
+ *  faces meet within the kernel's tolerance only, more the farther the point lies (measured 2026-12-25). */
+function wholeByGaussKronrod(shape: Shape3D): { volume: number; centerOfMass: Vec3 } {
+  const { BRepGProp, GProp_GProps } = getOC() as unknown as OcProps, o = occ();
+  return withTemps((temps) => {
+    const props = new GProp_GProps();
+    temps.push(props as unknown as Occ);
+    BRepGProp.VolumePropertiesGK(shape.wrapped, props, MEASURE_EPS, false, true, false, false, false);
+    // One more vertex moves the mean of them all by its distance over their number.
+    const whole = shape.wrapped as unknown as Occ, vertices = explore(whole, "TopAbs_VERTEX"), [min, max] = shape.boundingBox.bounds;
+    temps.push(...vertices);
+    const far = 0.25 * (vertices.length + 1) * Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+    const at = new o.gp_Pnt((min[0] + max[0]) / 2 + 0.68 * far, (min[1] + max[1]) / 2 + 0.56 * far, (min[2] + max[2]) / 2 + 0.47 * far);
+    const maker = new o.BRepBuilderAPI_MakeVertex(at), aside = maker.Vertex();
+    temps.push(at, maker, aside);
+    return { volume: props.Mass(), centerOfMass: volumeBy("gauss-kronrod", { wrapped: compoundOf([whole, aside], temps) }).centerOfMass };
+  });
 }
 
 /** The volume and centre of mass of a shape, or what the faces of a compound add to them, by one of OCCT's integrations. */
@@ -2975,8 +3000,9 @@ export class ReplicadKernel implements GeometryKernel {
   /** A section, its outline first in `loops`, swept round the corners of a path as upstream does (smlib_sweeps.rs
    *  cornered): each run on its own, its holes cut, on past its corners and cut back to the planes that halve them, and the
    *  runs joined; where hollow runs pass through each other, their walls stay. A part of a mitre's plane that no other run
-   *  covers is the face `mitre`. `apart`: the runs meet nowhere but at their corners (mitresHold). */
-  private mitredSolid(loops: readonly ProfileLoop[], path: MitredPath, apart: boolean, wallRole: (curveId: string) => string, summary: string): RoledBody {
+   *  covers is the face `mitre`. `apart`: the runs meet nowhere but at their corners (mitresHold). `seamAt`: the side of the
+   *  turn a circle's seam runs along. */
+  private mitredSolid(loops: readonly ProfileLoop[], path: MitredPath, apart: boolean, wallRole: (curveId: string) => string, summary: string, seamAt: "inside" | "outside" = "inside"): RoledBody {
     const made: RoledBody[] = [];
     const drop = (b: RoledBody) => void (made.splice(made.indexOf(b), 1), free((b.body as ReplicadBody).shape));
     /** A boolean of the parts, which it takes, its faces by the roles they had: numbered only once the sweep is whole. */
@@ -2989,7 +3015,7 @@ export class ReplicadKernel implements GeometryKernel {
       return result;
     };
     const keep = (b: RoledBody): RoledBody => (made.push(b), b);
-    const unjoined = (): KernelFailure => new KernelFailure("sweep", "the kernel could not join the sweep's parts at the corners of its path; make the profile narrower or the path's lines longer, or change either a little", summary);
+    const unjoined = new KernelFailure("sweep", "the kernel could not join the sweep's parts at the corners of its path; make the profile narrower or the path's lines longer, or change either a little", summary);
     try {
       const runs = path.runs.map((run, i) => {
         const cuts = [path.mitres[i]!, path.mitres[i + 1]!].map((m, k) => m && mitreCut(run, m, k ? "end" : "start", loops[0]!));
@@ -3004,9 +3030,10 @@ export class ReplicadKernel implements GeometryKernel {
         const pose = run.poses[0]!, at: Frame = { ...pose, origin: add(pose.origin, pieceTangent(first, 0), -before) };
         const world = (p: Vec2): [number, number, number] => add(add(at.origin, at.xDir, p[0]), at.yDir, p[1]) as [number, number, number];
         // A tube's seam runs along the inside of the turn, where the mitres leave least of it: elsewhere OCCT fails to join
-        // tubes that pass through each other, or not, as the path happens to lie in space.
+        // tubes that pass through each other, or not, as the path happens to lie in space. Only where the parts will not join
+        // so does it run along the outside: a round section a degree or so off square, at a corner of a few degrees into an arc.
         const inside = path.mitres[i] ? cross(path.mitres[i]!.axis, pieceTangent(first, 0)) : cross(path.mitres[i + 1]!.axis, pieceTangent(last, 1)), there = path.mitres[i] ? pose : run.poses.at(-1)!;
-        const seam = unit(add(scale3(pose.xDir, dot(inside, there.xDir)), pose.yDir, dot(inside, there.yDir)));
+        const side = seamAt === "inside" ? 1 : -1, seam = unit(add(scale3(pose.xDir, side * dot(inside, there.xDir)), pose.yDir, side * dot(inside, there.yDir)));
         // Only an open path's two ends are caps; every other end of a run lies in what its mitre cuts away.
         const caps = { start: i === 0 && !path.closed, end: i === path.runs.length - 1 && !path.closed };
         const swept = loops.map((loop) => {
@@ -3031,11 +3058,13 @@ export class ReplicadKernel implements GeometryKernel {
         return part;
       });
       const whole = runs.length > 1 ? combined("fuse", runs[0]!, runs.slice(1)) : runs[0]!, shape = (whole.body as ReplicadBody).shape;
-      if (solidCount(shape.wrapped) !== 1 || !validShape(shape)) throw unjoined();
+      if (solidCount(shape.wrapped) !== 1 || !validShape(shape)) throw unjoined;
       return whole;
     } catch (e) {
       freeAfterFailure(...made.map((b) => (b.body as ReplicadBody).shape));
-      throw e instanceof KernelFailure && e.operation === "boolean" && !trapped ? unjoined() : e;
+      if (trapped || !(e === unjoined || (e instanceof KernelFailure && e.operation === "boolean"))) throw e;
+      if (seamAt === "inside" && loops.some((l) => l.segments[0]!.kind === "circle")) return this.mitredSolid(loops, path, apart, wallRole, summary, "outside");
+      throw unjoined;
     }
   }
 
