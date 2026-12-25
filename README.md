@@ -70,7 +70,7 @@ NuoCAD is built around three pillars:
 
 Rather than inventing an untested basic CAD surface from scratch, NuoCAD ports the command
 vocabulary, behavioural semantics, oracle test cases, and UI ergonomics of
-[SolidCraft](https://github.com/bherbruck/solidcraft) (MIT OR Apache-2.0) — **porting behaviour
+[SolidCraft](https://github.com/tangency-labs/solidcraft) (MIT OR Apache-2.0) — **porting behaviour
 and data, not Rust** — onto NuoCAD's TypeScript, OCCT, `planegcs`, and append-only-log stack.
 Upstream progress is tracked systematically against a commit-pinned ledger
 ([docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md)) with automated extraction, sync,

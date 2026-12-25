@@ -13,7 +13,7 @@ commercial CAD software are never committed.
 
 ## Code and data adapted from SolidCraft
 
-SolidCraft: https://github.com/bherbruck/solidcraft, MIT OR Apache-2.0, taken under MIT.
+SolidCraft: https://github.com/tangency-labs/solidcraft, MIT OR Apache-2.0, taken under MIT.
 Pin and per-unit commits are in `docs/solidcraft-port-ledger.json`.
 
 | NuoCAD file | Upstream path | Upstream commit | What was taken | Notes |

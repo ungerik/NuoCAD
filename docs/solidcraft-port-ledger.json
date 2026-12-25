@@ -16,7 +16,7 @@
       "assets/icons/ui/design"
     ]
   },
-  "upstream": "https://github.com/bherbruck/solidcraft",
+  "upstream": "https://github.com/tangency-labs/solidcraft",
   "scope": {
     "note": "Scope is defined by category. A category is an upstream namespace: every id that starts with one of `prefixes` is in scope, including ids upstream adds later, except the ids in `exclude`. `ids` holds single ids from namespaces that are otherwise out (the bill of materials and intended contacts from `assembly.`). Every namespace upstream has is classified: in through `prefixes`, or out through `excludePrefixes`; check-port-docs fails on an id that is neither (E_UNCLASSIFIED). `reasons` says why each `exclude` id and `excludePrefixes` namespace is out. `featureKinds` names the FeatureKind variants whose semantics the guide covers (§9). Membership decides D4 row generation, D10 id checks and D12 token counts.",
     "ids": [

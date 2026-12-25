@@ -9,7 +9,7 @@ parties outside your organization (erik@erikunger.com, https://unger.software/).
 The third-party material below keeps its own licence.
 
 This repository ports vocabulary, semantics, test data and selected code from
-SolidCraft (https://github.com/bherbruck/solidcraft), which is licensed under
+SolidCraft (https://github.com/tangency-labs/solidcraft), which is licensed under
 MIT OR Apache-2.0 and whose MIT notice is reproduced below. Every file adapted
 from SolidCraft is listed in ATTRIBUTION.md with its upstream path and commit;
 the porting guide (docs/solidcraft-porting-guide.md, "Legal") states what is
