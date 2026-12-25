@@ -315,6 +315,12 @@ describe("solid.pipe refuses what crosses itself", () => {
     sketch3d(ops, () => (path = route(ops)));
     return { ops, r: ops.solid.pipe({ path_sketch: "Route", path, ...params } as never, meta(ops, "the pipe")) };
   };
+  /** The same route after a leg from the side, whose sharp corner has the pipe built stretch by stretch. */
+  const cornered = (route: Bend): Bend => (ops) => {
+    const path = route(ops);
+    must(ops.sketch.line3d({ points: [[0, -40, 0], [0, 0, 0]] }, meta(ops, "from the side")));
+    return [`w${path.length + 1}`, ...path];
+  };
   const why = (route: Bend, params: Record<string, unknown>, before?: (ops: PilotCadOps) => unknown) => {
     const { ops, r } = piped(route, params, before);
     expect(ops.getState().steps.some((s) => s.command === "solid.pipe")).toBe(false);
@@ -330,6 +336,7 @@ describe("solid.pipe refuses what crosses itself", () => {
       must(r);
       expect(rel(measured(ops, "Body1").volume_mm3!, section(diameter, wall) * length)).toBeLessThan(1e-6);
     }
+    expect(why(cornered(arch), { diameter: 32, wall: 1.5 })).toContain(bend(16));
   });
 
   it("says the same for a join, a cut and an intersect, and leaves the body as it was", () => {
@@ -366,6 +373,8 @@ describe("solid.pipe refuses what crosses itself", () => {
     };
     for (const wall of [undefined, 1.5, 0.02]) expect(why(loop(-60), { diameter: 10, wall })).toContain("the sweep runs into itself: its walls cross where the path comes back past them");
     must(piped(loop(6), { diameter: 10, wall: 1.5 }).r);
+    // Beside a corner too: stretches that a corner parts may cross, one stretch may not cross itself.
+    expect(why(cornered(loop(-60)), { diameter: 10 })).toContain("the sweep runs into itself: its walls cross where the path comes back past them");
   });
 
   it("when it is edited so, and keeps the pipe as it was", () => {
@@ -538,5 +547,14 @@ describe("solid.pipe round sharp corners", () => {
     const right = piped([[0, 0, 0], [0, 0, 40], [40, 0, 40]], { diameter: 20 });
     must(right.r);
     expect(asSaved(right.ops).getState().steps.at(-1)!.warning).toBeUndefined();
+  });
+
+  it("a cut saved before keeps what it took off, with the warning", () => {
+    // The route's first leg goes up through the plate, along its edge; the route crosses itself 10 mm above it.
+    const { ops, r } = piped(crossing, { diameter: 6, operation: "cut" }, (o) => box(o, { p1: [60, 60], distance: 10, name: "Plate" }));
+    const step = must(r).feature!, saved = asSaved(ops);
+    expect(saved.getState().steps.find((s) => s.stepId === step)).toMatchObject({ status: "ok", warning: expect.stringContaining("this body is kept as it was saved") });
+    // A quarter of a rod of radius 3 along the edge at the plate's corner, 10 mm long.
+    expect(rel(measured(saved, "Plate").volume_mm3!, 36000 - 22.5 * Math.PI)).toBeLessThan(1e-6);
   });
 });

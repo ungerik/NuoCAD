@@ -8,10 +8,9 @@
 // halve them, where the next run, cut the same way, meets it face to face. So a stretch shorter than its mitres take keeps
 // what lies between their planes and no more, and runs that pass through each other are joined into one solid.
 
-import { splitRationalBezier } from "../geom/bezier.js";
 import { add, cross, dot, len3, scale, sub, unit } from "../geom/vec3.js";
 import type { Vec2, Vec3 } from "../geom/types.js";
-import { pieceEnd, pieceLength, pieceStart } from "./spacePath.js";
+import { pieceEnd, pieceLength, pieceStart, splitPiece } from "./spacePath.js";
 import { apart, atPathStart, carriedFrame, centreOf, CORNER_TURN, outlinePoints, tangentOf, turnBetween, turnedFrame, turnsOntoItself } from "./twist.js";
 import type { Frame, ProfileLoop, SpacePiece, SweepOrientation } from "./types.js";
 
@@ -91,7 +90,7 @@ export function mitredPath(pieces: readonly SpacePiece[], orientation: SweepOrie
   const first = atPathStart(pieces, "perpendicular", frame, centreOf(loops[0]!, frame));
   if (typeof first === "string") return first;
   const mitre = (i: number): Mitre | null => (turns[i]! > CORNER_TURN ? { at: joints[i]!.at, normal: unit(add(joints[i]!.into, joints[i]!.out)), axis: unit(cross(joints[i]!.into, joints[i]!.out)) } : null);
-  const runs: { pieces: SpacePiece[]; poses: Frame[] }[] = [], mitres: (Mitre | null)[] = [];
+  let runs: { pieces: SpacePiece[]; poses: Frame[] }[] = [], mitres: (Mitre | null)[] = [];
   let pose = first;
   pieces.forEach((p, i) => {
     if (i === 0 || turns[i - 1]! > CORNER_TURN) runs.push({ pieces: [], poses: [pose] }), mitres.push(i ? mitre(i - 1) : closed ? mitre(pieces.length - 1) : null);
@@ -100,31 +99,33 @@ export function mitredPath(pieces: readonly SpacePiece[], orientation: SweepOrie
     pose = i < joints.length - 1 ? turnedFrame(end, joints[i]!.at, joints[i]!.into, joints[i]!.out) : end;
   });
   mitres.push(closed ? mitres[0]! : null);
-  if (closed && !mitres[0] && runs.length > 2) {
+  if (closed && !mitres[0]) {
     // A closed path that starts inside a run: that run whole, so that both its mitres cut all of it. Not where the section
     // comes back turned, which leaves a step at the start as upstream does.
     const [head, last] = [runs[0]!, runs.at(-1)!], ends = [first, last.poses.at(-1)!] as const;
     if (loops.every((l) => turnsOntoItself(pieces, first, l)) || outlinePoints(loops).flat().every((q) => len3(sub(point(ends[0], q), point(ends[1], q))) < CLOSED_MM)) {
       const whole = { pieces: [...last.pieces, ...head.pieces], poses: [...last.poses.slice(0, -1), ...head.poses] };
       const cut = mitres[runs.length - 1]!;
-      return { runs: [whole, ...runs.slice(1, -1)], mitres: [cut, ...mitres.slice(1, runs.length - 1), cut], closed };
+      [runs, mitres] = [[whole, ...runs.slice(1, -1)], [cut, ...mitres.slice(1, runs.length - 1), cut]];
     }
   }
   if (runs.length === 1) {
     // One run round to its own corner: in two, so that no solid has to meet itself.
-    const only = halved(runs[0]!), k = Math.ceil(only.pieces.length / 2);
-    return { runs: [{ pieces: only.pieces.slice(0, k), poses: only.poses.slice(0, k + 1) }, { pieces: only.pieces.slice(k), poses: only.poses.slice(k) }], mitres: [mitres[0]!, null, mitres[1]!], closed };
+    return { runs: halved(runs[0]!), mitres: [mitres[0]!, null, mitres[1]!], closed };
   }
   return { runs, mitres, closed };
 }
 
-/** A run of one Bézier piece as two that meet at its middle; any other as it is (of one piece only a Bézier can come back to
- *  its start at a corner). */
-function halved(run: PathRun): PathRun {
-  const [piece] = run.pieces, [start, end] = run.poses;
-  if (run.pieces.length > 1 || piece!.kind !== "bezier") return run;
-  const { left, right } = splitRationalBezier(piece!.points, piece!.weights, 0.5);
-  return { pieces: [left, right].map((half) => ({ ...piece!, ...half })), poses: [start!, carriedFrame(piece!, start!, 0, 0.5), end!] };
+/** A run as two that meet half-way along it, or at a joint of its pieces next to there. Half-way is as far from the corner as
+ *  a run gets: what mitres one end also cuts a part of the run that lies beside that end, past the corner's plane. */
+function halved({ pieces, poses }: PathRun): [PathRun, PathRun] {
+  const lengths = pieces.map(pieceLength), long = lengths.reduce((a, b) => a + b), joint = 0.01 * long;
+  let k = 0, left = long / 2;
+  while (left > lengths[k]!) left -= lengths[k++]!;
+  if (lengths[k]! - left < joint) k++, left = 0;
+  if (left < joint) return [{ pieces: pieces.slice(0, k), poses: poses.slice(0, k + 1) }, { pieces: pieces.slice(k), poses: poses.slice(k) }];
+  const t = left / lengths[k]!, middle = carriedFrame(pieces[k]!, poses[k]!, 0, t), [before, after] = splitPiece(pieces[k]!, t);
+  return [{ pieces: [...pieces.slice(0, k), before], poses: [...poses.slice(0, k + 1), middle] }, { pieces: [after, ...pieces.slice(k + 1)], poses: [middle, ...poses.slice(k + 1)] }];
 }
 
 /** The least value over a loop of one that is linear in its plane: exact for lines and for a circle. */

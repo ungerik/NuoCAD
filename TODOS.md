@@ -1634,6 +1634,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **A pipe or sweep round a very sharp corner** (155° and 159° in the two found) is refused now and then where upstream builds it: OCCT
     leaves the joined parts in two pieces, or invalid (2 of 240 random routes, e.g. a 16.3 mm pipe on a leg of 5.7 mm, an
     arc at 159° to it and a line).
+  - **A square sweep along a spline in space, then round a corner**, has the right volume and up to 8 extra `mitre` faces
+    of at most 0.013 mm² at the corner: its walls there are B-spline surfaces about 2.5 µm off the next leg's (a 4 mm square
+    along the cubic (0, 0, 0), (0, 0, 20), (20, 0, 30), (20, 20, 40) and on to (20, 60, 40)). They get in the way of a fillet
+    on that corner's edges.
   - **`solid.sweep` toward a direction** leans the section where the path runs partly along the direction, on smooth paths
     too (a 6 mm square along an arc of XZ from (0, 0) through (8.787, 21.213) to (25, 29.5), toward X: 1,062 mm³, upstream
     1,514.64, which is what perpendicular gives), and its corners are still OCCT's own: too short a leg has a wrong volume,

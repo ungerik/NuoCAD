@@ -86,6 +86,10 @@ describe("sweepPath", () => {
     const m = kernel.measure(made.body);
     expect(m.bbox.min[2]).toBeCloseTo(0, 6);
     expect(m.bbox.max[2]).toBeCloseTo(40, 6);
+    // Round a corner too: the section's area times the height.
+    const bent = kernel.sweepPath(on(XY, square(5)), { pieces: [line([0, 0, 0], [20, 0, 40], "a"), line([20, 0, 40], [0, 0, 80], "b")] }, "parallel");
+    expect(rel(volume(bent), 8000)).toBeLessThan(1e-9);
+    expect(kernel.measure(bent.body).bbox.max[2]).toBeCloseTo(80, 6);
   });
 
   it("refuses a parallel sweep along a path that turns into the section's plane (SP:557)", () => {
@@ -190,6 +194,43 @@ describe("sweepPath round sharp corners", () => {
     const ring = kernel.sweepPath(on(XY, circle(6)), { pieces: route([0, 0], [0, 4], [30, 4], [30, -30], [0, -30], [0, 0]) }, "perpendicular");
     expect(rel(volume(ring), 36 * Math.PI * 128)).toBeLessThan(1e-6);
     expect(ring.topology.faces.map((f) => f.role).sort()).toEqual(["side:c", "side:c#2", "side:c#3", "side:c#4"]);
+  });
+
+  // A drop: two legs of 20√2 from its only corner, at (0, 0), and three quarters of a circle of radius 20√2 from one to the
+  // other. The stretch from the corner round to itself is built as two halves. Were they to meet near the corner, what
+  // mitres one half would cut into the other: a wide pipe then loses up to 4% of its volume and the kernel calls it valid.
+  it("is the same body for a closed path with one corner, begun at the corner, beside it or in the bend", () => {
+    const s = Math.SQRT1_2, up = 40, R = 20 * Math.SQRT2, long = 40 * Math.SQRT2 + 30 * Math.SQRT2 * Math.PI;
+    const from = (at: P2, d: P2): Frame => ({ origin: [at[0], 0, at[1]], xDir: [d[1], 0, -d[0]], yDir: [0, 1, 0], normal: [d[0], 0, d[1]] });
+    const starts: [Frame, SpacePiece[]][] = [
+      [from([0, 0], [s, s]), route([0, 0], [20, 20], [[0, up + R], [-20, 20]], [0, 0])],
+      [from([2, 2], [s, s]), route([2, 2], [20, 20], [[0, up + R], [-20, 20]], [0, 0], [2, 2])],
+      [from([-18, 18], [s, -s]), route([-18, 18], [0, 0], [20, 20], [[0, up + R], [-20, 20]], [-18, 18])],
+      [from([0, up + R], [-1, 0]), route([0, up + R], [[-R, up], [-20, 20]], [0, 0], [20, 20], [[R, up], [0, up + R]])],
+    ];
+    for (const [frame, pieces] of starts) {
+      for (const [r, bore] of [[6, 0], [19, 0], [19, 15]] as const) {
+        const made = kernel.sweepPath(on(frame, circle(r), bore ? [circle(bore, "h")] : []), { pieces }, "perpendicular");
+        expect(rel(volume(made), Math.PI * (r * r - bore * bore) * long)).toBeLessThan(1e-6);
+        expect(made.topology.faces.filter((f) => !f.role.startsWith("side:")).map((f) => f.role)).toEqual([]);
+      }
+    }
+  });
+
+  // The section lies on the third leg, beside it: 4 × 10 mm, and its centre 4 mm off the path on the outside of both turns,
+  // which adds 4 mm to the first and last leg and 8 to the middle one. With 10 mm between the legs it lies past the first.
+  it("carries a section drawn on a later leg back to the start", () => {
+    for (const [w, want] of [[20, 3360], [10, 2280]] as const) {
+      const down: Frame = { origin: [w, 0, 20], xDir: [-1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, -1] };
+      expect(rel(volume(kernel.sweepPath(on(down, rectangle(2, -5, 6, 5)), { pieces: route([0, 0], [0, 40], [w, 40], [w, 0]) }, "perpendicular")), want)).toBeLessThan(1e-6);
+    }
+  });
+
+  // Where the last leg's bend comes back through the first leg, the crossing counts once: 9π times the path's length, less
+  // what two rods of radius 3 that cross square to each other share, 16/3·27. The bend makes that a little more than exact.
+  it("counts a crossing in a bend once", () => {
+    const pieces = route([0, 0], [0, 60], [20, 60], [20, 40], [[0, 20], [-20, 40]]), long = pieces.reduce((sum, p) => sum + pieceLength(p), 0);
+    expect(Math.abs(volume(kernel.sweepPath(on(XY, circle(3)), { pieces }, "perpendicular")) - (9 * Math.PI * long - 144))).toBeLessThan(2);
   });
 
   // A turn of less than 0.001 rad is no corner: 40 of them in a row bow the path 4 mm off the line between its ends.
