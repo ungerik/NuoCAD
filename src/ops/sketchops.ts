@@ -30,7 +30,7 @@ import { flipForNegative, flipsWhenNegative, placeFreeSide } from "../sketch/neg
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import { ellipseAxisLines } from "../sketch/ellipse.js";
-import { addDrawing, planDrawing, planDrawingInsert } from "../sketch/drawing.js";
+import { addDrawing, planDrawing, planForSketch } from "../sketch/drawing.js";
 import { drawingInsertParams, formatOf, INSERT_DXF_KEYS, INSERT_SVG_KEYS } from "./svgops.js";
 import type { DrawingGeom } from "../sketch/svg.js";
 import {
@@ -1644,7 +1644,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     case "sketch.insert_svg":
     case "sketch.insert_dxf": {
       // Upstream's insert (src/sketch/drawing.ts): geometry, not a constraint, so a sketch that does not solve keeps it.
-      addDrawing(m, planDrawingInsert(drawingInsertParams(p), formatOf(command)));
+      addDrawing(m, planForSketch(m, drawingInsertParams(p), formatOf(command)));
       return { created: created(), strict: false };
     }
   }
@@ -1668,7 +1668,7 @@ function applyTraced(p: Record<string, unknown>, m: SketchModel): SketchEdit {
   }
   const at = (c: readonly number[], i: number): Vec2 => [c[2 * i]!, c[2 * i + 1]!];
   const geom: DrawingGeom[] = curves.map((c) => (c.length === 4 ? { kind: "line", a: at(c, 0), b: at(c, 1), source: 0 } : { kind: "spline", pts: [0, 1, 2, 3].map((i) => at(c, i)), control: true, degree: 3, source: 0 }));
-  addDrawing(m, { ...planDrawing(geom, (q) => q, 1, join), fixed: false, warnings: [] });
+  addDrawing(m, { ...planDrawing(geom, (q) => q, 1, join), fixed: false, warnings: [], longSplines: 0 });
   return { created: createdBetween(before, m), strict: false };
 }
 

@@ -9,10 +9,9 @@
 // to either unread. `plane` and `name` (the new sketch made when none is open) are checked by cadops.ts newSketchError,
 // as sketch.create checks them, and insertDrawing makes the sketch.
 
-import { MODEL_RANGE_MM } from "../sketch/model.js";
-import { MAX_DPI, MIN_DPI, planDrawingInsert, type DrawingFormat, type SvgInsertParams } from "../sketch/drawing.js";
+import { emptySketch, MODEL_RANGE_MM, type Created, type SketchModel } from "../sketch/model.js";
+import { MAX_DPI, MIN_DPI, planForSketch, type DrawingFormat, type SvgInsertParams } from "../sketch/drawing.js";
 import { MAX_DRAWING_CHARS } from "../sketch/svg.js";
-import type { Created } from "../sketch/model.js";
 import type { SolveReport } from "../sketch/solver.js";
 import { badParams, type ErrorBase } from "./errors.js";
 
@@ -90,10 +89,14 @@ export function insertDrawingReply(params: Record<string, unknown>, created: Cre
   };
 }
 
-/** What the reply warns about an insert that landed: the texts it left out, and a simplify cut short. */
-export function insertDrawingWarnings(command: string, params: Record<string, unknown>): readonly string[] {
+/** What the reply warns about an insert that landed: what it left out, and a simplify cut short. `after` is the sketch
+ *  with the insert's `created` in it: a long SPLINE is whole or thinned by what the sketch had room for before. */
+export function insertDrawingWarnings(command: string, params: Record<string, unknown>, after: SketchModel | undefined, created: Created | undefined): readonly string[] {
   try {
-    return planDrawingInsert(drawingInsertParams(params), formatOf(command)).warnings;
+    const made = new Set([...(created?.points ?? []), ...(created?.curves ?? []), ...(created?.constraints ?? [])]);
+    const rest = <T extends { readonly id: string }>(xs: readonly T[]) => xs.filter((x) => !made.has(x.id));
+    const before = after ? { ...after, points: rest(after.points), curves: rest(after.curves), constraints: rest(after.constraints) } : emptySketch();
+    return planForSketch(before, drawingInsertParams(params), formatOf(command)).warnings;
   } catch {
     return [];
   }

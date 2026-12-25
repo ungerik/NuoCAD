@@ -14,9 +14,9 @@
 // 600 in one connected outline, which Simplify's fit counts too), each refused before anything is added, as upstream refuses its own; a placed point outside the modelling range is refused.
 
 import type { Vec2 } from "../kernel/types.js";
-import { bezierExtremes, bsplineBeziers, MAX_SPLINE_POINTS } from "./curves.js";
+import { bezierExtremes, bsplineBeziers, fitBeziers, MAX_SPLINE_POINTS } from "./curves.js";
 import { addArc, addCircle, addConstraint, addEllipse, addLineAt, addPoint, addSpline, MAX_ENTITIES, MODEL_RANGE_MM, radiusInRange, type SketchModel } from "./model.js";
-import { DXF_NOTHING_TO_IMPORT, dxfTextOf, readDxfDrawing } from "./dxfRead.js";
+import { DXF_NOTHING_TO_IMPORT, dxfTextOf, readDxfDrawing, type DxfDrawing } from "./dxfRead.js";
 import { dxfLeavesPlane } from "./dxf3d.js";
 import { DrawingError, readSvgDrawing, segmentDistance, SVG_DEFAULT_DPI, svgNothingToImport, svgSheetAt, type DrawingGeom } from "./svg.js";
 
@@ -90,7 +90,7 @@ export function boundsOf(geom: readonly DrawingGeom[]): readonly [Vec2, Vec2] | 
  *  or cut as it lands, so it is measured by its control points, as is one whose curve cannot be worked out. */
 function splineExtremes(g: Extract<DrawingGeom, { kind: "spline" }>): readonly Vec2[] {
   if (g.pts.length > MAX_SPLINE_POINTS) return g.pts;
-  const pts = bsplineBeziers(g.pts, g.degree).flatMap(bezierExtremes);
+  const pts = (g.control ? bsplineBeziers(g.pts, g.degree) : fitBeziers(g.pts)).flatMap(bezierExtremes);
   return pts.length && pts.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])) ? pts : g.pts;
 }
 
@@ -184,7 +184,7 @@ export type PlannedCurve =
   | { readonly kind: "circle"; readonly c: number; readonly r: number }
   | { readonly kind: "arc"; readonly c: number; readonly a: number; readonly b: number }
   | { readonly kind: "ellipse"; readonly c: number; readonly m: number; readonly r: number }
-  | { readonly kind: "spline"; readonly pts: readonly number[]; readonly degree: number };
+  | { readonly kind: "spline"; readonly pts: readonly number[]; readonly control: boolean; readonly degree: number };
 
 /** What the insert adds: its points (placed), its curves, the texts it leaves out, and how many of its pieces were lone
  *  points (a DXF POINT: a point and no curve). */
@@ -193,6 +193,24 @@ export interface DrawingPlan {
   readonly curves: readonly PlannedCurve[];
   readonly texts: number;
   readonly lone: number;
+  /** The shapes that made no curve, by kind: with no length or size to draw, or with a size beyond the sketch's range. */
+  readonly dropped: Dropped;
+}
+
+/** Shapes that made no curve, each kind with how many (upstream Dropped, #35517): `empty` ones had no length or size to
+ *  draw, `refused` ones a size the sketch does not take. */
+export interface Dropped {
+  readonly empty: ReadonlyMap<string, number>;
+  readonly refused: ReadonlyMap<string, number>;
+}
+
+/** The notes for the shapes of a DXF that came to nothing (upstream dropped_notes). */
+function droppedNotes(d: Dropped): string[] {
+  const list = (m: ReadonlyMap<string, number>) => [...m].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, n]) => `${n} ${name}(s)`).join(", ");
+  return [
+    ...(d.empty.size ? [`${list(d.empty)} with no length or size to draw were left out`] : []),
+    ...(d.refused.size ? [`${list(d.refused)} the sketch would not take (a size beyond its range) were left out`] : []),
+  ];
 }
 
 /** The cubic control polygon for the conic from `a` to `b` about `apex` with shape `rho` (the rational quadratic Bézier
@@ -242,7 +260,7 @@ export function planDrawing(geom: readonly DrawingGeom[], f: (q: Vec2) => Vec2, 
     return i;
   };
   const far = (i: number, j: number) => Math.hypot(points[i]![0] - points[j]![0], points[i]![1] - points[j]![1]) >= 1e-9;
-  const spline = (pts: readonly Vec2[], degree: number): PlannedCurve | null => {
+  const spline = (pts: readonly Vec2[], degree: number, control = true): PlannedCurve | null => {
     const cap = MAX_SPLINE_POINTS;
     const keep = pts.length > cap ? Array.from({ length: cap }, (_, i) => pts[Math.floor((i * (pts.length - 1) + Math.floor((cap - 1) / 2)) / (cap - 1))]!) : pts;
     const idx: number[] = [];
@@ -250,11 +268,12 @@ export function planDrawing(geom: readonly DrawingGeom[], f: (q: Vec2) => Vec2, 
       const i = pt(p);
       if (idx[idx.length - 1] !== i) idx.push(i);
     }
-    return idx.length >= 2 ? { kind: "spline", pts: idx, degree } : null;
+    return idx.length >= 2 ? { kind: "spline", pts: idx, control, degree } : null;
   };
   const curves: PlannedCurve[] = [];
   let texts = 0, lone = 0;
   const lonePoints = new Set<number>();
+  const empty = new Map<string, number>(), refused = new Map<string, number>();
   for (const g of geom) {
     let made: PlannedCurve | null = null;
     switch (g.kind) {
@@ -279,7 +298,7 @@ export function planDrawing(geom: readonly DrawingGeom[], f: (q: Vec2) => Vec2, 
         made = c !== m && far(c, m) && radiusInRange(r) ? { kind: "ellipse", c, m, r } : null;
         break;
       }
-      case "spline": made = spline(g.pts, g.degree); break;
+      case "spline": made = spline(g.pts, g.degree, g.control); break;
       case "conic": {
         // A cubic control spline, upstream's conic apart: NuoCAD's sketch has no conic. For an SVG's quadratic Bézier
         // (rho 0.5) it is the same curve; for a DXF elliptical arc's pieces (another rho, each at most a quarter turn)
@@ -295,18 +314,23 @@ export function planDrawing(geom: readonly DrawingGeom[], f: (q: Vec2) => Vec2, 
       case "point": lonePoints.add(pt(g.p)), lone++; break;
     }
     if (made) curves.push(made);
+    else if (g.kind !== "text" && g.kind !== "point") {
+      const size = g.kind === "circle" ? g.r * k : g.kind === "ellipse" ? g.minor * k : g.kind === "arc" ? Math.hypot(g.a[0] - g.c[0], g.a[1] - g.c[1]) * k : 0;
+      const kinds = Number.isFinite(size) && size > MODEL_RANGE_MM ? refused : empty, name = g.kind === "conic" ? "elliptical arc" : g.kind;
+      kinds.set(name, (kinds.get(name) ?? 0) + 1);
+    }
   }
-  return keepCurvePoints(points, curves, texts, lone, lonePoints);
+  return keepCurvePoints(points, curves, texts, lone, lonePoints, { empty, refused });
 }
 
 /** The plan with only the points its curves name and its lone points (a DXF POINT), renumbered in order: a piece left out
  *  made its points before it was found to make no curve, and those would land in the sketch as free points (upstream's
  *  add_geometry keeps them). */
-function keepCurvePoints(points: readonly Vec2[], curves: readonly PlannedCurve[], texts: number, lone: number, lonePoints: ReadonlySet<number>): DrawingPlan {
+function keepCurvePoints(points: readonly Vec2[], curves: readonly PlannedCurve[], texts: number, lone: number, lonePoints: ReadonlySet<number>, dropped: Dropped): DrawingPlan {
   const used = new Array<boolean>(points.length).fill(false);
   for (const c of curves) for (const i of curvePoints(c)) used[i] = true;
   for (const i of lonePoints) used[i] = true;
-  if (used.every(Boolean)) return { points, curves, texts, lone };
+  if (used.every(Boolean)) return { points, curves, texts, lone, dropped };
   const to: number[] = [];
   const kept: Vec2[] = [];
   points.forEach((p, i) => {
@@ -322,7 +346,7 @@ function keepCurvePoints(points: readonly Vec2[], curves: readonly PlannedCurve[
       case "spline": return { ...c, pts: c.pts.map(n) };
     }
   });
-  return { points: kept, curves: moved, texts, lone };
+  return { points: kept, curves: moved, texts, lone, dropped };
 }
 
 /** The plan points a curve names. */
@@ -444,23 +468,60 @@ export interface SvgInsertParams {
 export interface SvgInsertPlan extends DrawingPlan {
   readonly fixed: boolean;
   readonly warnings: readonly string[];
+  /** How many SPLINEs of a DXF the plan holds whole that a thinned plan (planThinned) would thin. */
+  readonly longSplines: number;
 }
 
-/** The drawing's geometry as the file reads at `dpi`, and its box; a drawing with nothing to import says why (#9641). */
-export function readSvgForInsert(text: string, dpi: number): { geom: readonly DrawingGeom[]; bounds: readonly [Vec2, Vec2] } {
-  const geom = readSvgDrawing(text, dpi).geometry;
+/** The warning for a DXF whose long splines were thinned because it could not be `done` ("read", "added") with them
+ *  whole, and `why` (upstream thinned_note, #32880). */
+const thinnedNote = (done: "read" | "added", why: string) =>
+  `the drawing could not be ${done} with its long SPLINEs kept whole (${why}), so each SPLINE with more than ${MAX_SPLINE_POINTS} control points was thinned to ${MAX_SPLINE_POINTS}, as before`;
+
+/** A thinned plan (planThinned) with the warning that says so and `why` the whole one could not be added. */
+export const withThinnedNote = (plan: SvgInsertPlan, why: string): SvgInsertPlan => ({ ...plan, warnings: [...plan.warnings, thinnedNote("added", why)] });
+
+/** Entity kinds with their counts, as words: `2 HATCH and 1 SOLID` (upstream entity_list). */
+function entityList(kinds: readonly (readonly [string, number])[]): string {
+  const parts = kinds.map(([name, n]) => `${n} ${name}`);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]!}` : parts.join("");
+}
+
+/** An SVG's geometry (src/sketch/svg.ts), its box, and what it holds that is no outline (upstream SvgLeftOut, #34852);
+ *  one with nothing to import says so. */
+export function readSvgForInsert(text: string, dpi: number): { geom: readonly DrawingGeom[]; bounds: readonly [Vec2, Vec2]; notes: readonly string[] } {
+  const { geometry: geom, leftOut } = readSvgDrawing(text, dpi);
   const bounds = boundsOf(geom);
   if (!bounds) refuse(svgNothingToImport(text));
-  return { geom, bounds: bounds! };
+  const notes = [
+    ...(leftOut.pictures ? [`${leftOut.pictures} <image> picture(s) are not outlines and were left out`] : []),
+    ...(leftOut.otherFiles ? [`${leftOut.otherFiles} <use> element(s) point into another file, which is not followed, and were left out`] : []),
+    ...(leftOut.missingIds ? [`${leftOut.missingIds} <use> element(s) point at an id the file does not hold and were left out`] : []),
+  ];
+  return { geom, bounds: bounds!, notes };
 }
 
-/** A DXF's geometry (src/sketch/dxfRead.ts; a binary DXF's bytes in base64 read too) and its box; a DXF with nothing to
- *  import says so. */
-export function readDxfForInsert(text: string): { geom: readonly DrawingGeom[]; bounds: readonly [Vec2, Vec2] } {
-  const geom = readDxfDrawing(dxfTextOf(text)).geometry;
-  const bounds = boundsOf(geom);
+/** A DXF's geometry (src/sketch/dxfRead.ts; a binary DXF's bytes in base64 read too), its box, and what the reading says
+ *  of what it left out; a DXF with nothing to import says so. One that passes the reader's work limit only for its long
+ *  splines kept whole (an INSERT array repeats them) is read with them thinned. */
+export function readDxfForInsert(text: string, thin = false): { geom: readonly DrawingGeom[]; bounds: readonly [Vec2, Vec2]; notes: readonly string[]; unitNote: string | null; longSplines: number } {
+  const ascii = dxfTextOf(text);
+  const notes: string[] = [];
+  let d: DxfDrawing;
+  try {
+    d = readDxfDrawing(ascii, thin);
+  } catch (e) {
+    if (thin || !(e instanceof DrawingError)) throw e;
+    try {
+      d = readDxfDrawing(ascii, true);
+    } catch {
+      throw e;
+    }
+    notes.push(thinnedNote("read", e.message));
+  }
+  if (d.leftOut.length) notes.unshift(`${entityList(d.leftOut)} entities are not read (a flat import takes lines, arcs, circles, polylines, ellipses, splines and points in model space)`);
+  const bounds = boundsOf(d.geometry);
   if (!bounds) refuse(DXF_NOTHING_TO_IMPORT);
-  return { geom, bounds: bounds! };
+  return { geom: d.geometry, bounds: bounds!, notes, unitNote: d.unitNote, longSplines: d.longSplines };
 }
 
 /** What a flat DXF insert says of a drawing whose Z spreads (upstream's words, without its `three_d` hint). */
@@ -474,17 +535,19 @@ export const planSvgInsert = (p: SvgInsertParams, inRange = true): SvgInsertPlan
 
 /** Upstream `insert` up to the edit: read (an SVG at `dpi`, or a DXF, which has neither pixels nor a sheet), sized,
  *  turned, placed, simplified, and checked against the sketch's limits. `inRange` false leaves the modelling range
- *  unchecked (planDrawing), for a plan that is placed afterwards. */
-export function planDrawingInsert(p: SvgInsertParams, format: DrawingFormat, inRange = true): SvgInsertPlan {
+ *  unchecked (planDrawing), for a plan that is placed afterwards; `thin` reads a DXF with its long SPLINEs thinned. */
+export function planDrawingInsert(p: SvgInsertParams, format: DrawingFormat, inRange = true, thin = false): SvgInsertPlan {
   const svg = format === "svg";
   if (!svg && p.dpi !== undefined && p.dpi !== null) refuse("`dpi` is for SVG drawings; a DXF has no pixels");
   if (!svg && p.size_from === "viewbox") refuse("`size_from: viewbox` is for SVG drawings; a DXF has no sheet");
   const dpi = p.dpi ?? SVG_DEFAULT_DPI;
-  const { geom: drawn, bounds } = svg ? readSvgForInsert(p.text, dpi) : readDxfForInsert(p.text);
-  const warnings: string[] = [];
+  const dxf = svg ? null : readDxfForInsert(p.text, thin);
+  const { geom: drawn, bounds, notes } = dxf ?? readSvgForInsert(p.text, dpi);
+  const warnings: string[] = [...notes];
   // Upstream 4bcd94bf28: a flat insert says when the drawing leaves one plane. Upstream goes on "Pass `three_d: true` to
   // keep its Z in a 3D sketch"; NuoCAD refuses `three_d` (no 3D sketches), so the hint is left out.
   if (!svg && dxfLeavesPlane(dxfTextOf(p.text))) warnings.push(DXF_LEAVES_PLANE);
+  if (dxf?.unitNote) warnings.push(dxf.unitNote);
   let [lo, hi] = bounds;
   // The drawing's own span, for `simplify`'s cap: `size_from` may replace the box with the sheet, which is not simplified.
   const span = Math.max(hi[0] - lo[0], hi[1] - lo[1]);
@@ -522,8 +585,41 @@ export function planDrawingInsert(p: SvgInsertParams, format: DrawingFormat, inR
   const plan = planDrawing(geom, f, k, tol, inRange);
   // Upstream adds the text, so a drawing of text only lands; NuoCAD would land an empty step.
   if (plan.curves.length === 0 && plan.lone === 0) refuse(plan.texts ? "the drawing has only text, and sketch text is not ported yet: nothing to insert" : "the drawing has no piece large enough to make a curve at this size: nothing to insert");
+  // Said of a DXF only, as upstream says it.
+  if (!svg) warnings.push(...droppedNotes(plan.dropped));
   if (plan.texts) warnings.push(`the drawing's ${plan.texts === 1 ? "text was" : `${plan.texts} texts were`} left out: sketch text is not ported yet`);
-  return { ...plan, fixed: p.fixed === true, warnings };
+  return { ...plan, fixed: p.fixed === true, warnings, longSplines: dxf?.longSplines ?? 0 };
+}
+
+/** The insert as the sketch `m` takes it (upstream insert's `place`, #32880): planned whole (planDrawingInsert), and a DXF
+ *  that could not be added so, whatever the reason, planned with its long SPLINEs thinned, as they were read before, with
+ *  a warning that says why. A drawing the thinned plan does not help keeps the whole plan and its refusal. */
+export function planForSketch(m: SketchModel, p: SvgInsertParams, format: DrawingFormat): SvgInsertPlan {
+  let whole: SvgInsertPlan | null = null, why: string | null;
+  let error: unknown;
+  try {
+    whole = planDrawingInsert(p, format);
+    why = whole.longSplines ? drawingRefusal(m, whole) : null;
+  } catch (e) {
+    if (!(e instanceof DrawingError)) throw e;
+    (error = e), (why = e.message);
+  }
+  const thin = why === null ? null : planThinned(p, format, true);
+  if (thin && drawingRefusal(m, thin) === null) return withThinnedNote(thin, why!);
+  if (!whole) throw error;
+  return whole;
+}
+
+/** The plan of a DXF with its long SPLINEs thinned; null when that plans no other drawing. */
+export function planThinned(p: SvgInsertParams, format: DrawingFormat, inRange: boolean): SvgInsertPlan | null {
+  if (format !== "dxf") return null;
+  try {
+    if (readDxfForInsert(p.text).longSplines === 0) return null;
+    return planDrawingInsert(p, format, inRange, true);
+  } catch (e) {
+    if (!(e instanceof DrawingError)) throw e;
+    return null;
+  }
 }
 
 /** Why the sketch `m` could not take `plan`, null when it can (addDrawing's refusals, which the Insert SVG dialog shows
@@ -551,7 +647,7 @@ export function addDrawing(m: SketchModel, plan: SvgInsertPlan): void {
       case "circle": addCircle(m, arg(c.c), c.r); break;
       case "arc": addArc(m, arg(c.c), arg(c.a), arg(c.b)); break;
       case "ellipse": addEllipse(m, arg(c.c), arg(c.m), c.r); break;
-      case "spline": addSpline(m, c.pts.map(arg), true, c.degree, false); break;
+      case "spline": addSpline(m, c.pts.map(arg), c.control, c.degree, false); break;
     }
   }
   if (plan.fixed) for (let i = 0; i < ids.length; i++) addConstraint(m, { kind: "fix", point: ids[i]!, at: plan.points[i]! });

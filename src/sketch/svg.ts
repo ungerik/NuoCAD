@@ -89,6 +89,17 @@ export interface SvgDrawing {
   readonly geometry: readonly DrawingGeom[];
   /** Every element of the file, as geometry's `source` and `via` index them. */
   readonly elements: readonly SvgElement[];
+  readonly leftOut: SvgLeftOut;
+}
+
+/** The drawn elements that hold no outlines, counted (upstream SvgLeftOut, #34852): not those in `defs`, nor hidden ones. */
+export interface SvgLeftOut {
+  /** `<image>` pictures. */
+  readonly pictures: number;
+  /** `<use>` elements that point into another file, which are not followed. */
+  readonly otherFiles: number;
+  /** `<use>` elements that point at an `id` the file does not hold. */
+  readonly missingIds: number;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -921,6 +932,7 @@ class SvgReader {
   private work = 0;
   /** Characters of the file read again while following references (#21468). */
   private useChars = 0;
+  readonly leftOut = { pictures: 0, otherFiles: 0, missingIds: 0 };
 
   constructor(private readonly doc: Tokens, private readonly pxMm: number) {}
 
@@ -1057,6 +1069,7 @@ class SvgReader {
           if (name === "polygon" && pts.length) this.out.line(tf, pts[pts.length - 1]!, pts[0]!, o);
           break;
         }
+        case "image": this.leftOut.pictures++; break;
         case "text": {
           const fs = attr(a, "font-size");
           pending = { tf, at: [l.x("x"), l.y("y")], size: (fs === undefined ? null : userUnits(fs, this.pxMm)) ?? 16, o };
@@ -1065,8 +1078,11 @@ class SvgReader {
         case "use": {
           // A reference draws the element it points at where the reference stands (#15538).
           const href = (attr(a, "href") ?? "").trim();
-          if (href.startsWith("#")) {
+          if (href && !href.startsWith("#")) {
+            if (visible) this.leftOut.otherFiles++;
+          } else if (href) {
             this.ids ??= this.indexIds();
+            if (visible && !this.ids.has(href.slice(1))) this.leftOut.missingIds++;
             // The size the reference gives the element it points at: an absolute size as that many pixels, a percentage
             // as that share of the viewport it stands in.
             const size: Viewport = { width: lengthIn(a, "width", this.pxMm, containing.width), height: lengthIn(a, "height", this.pxMm, containing.height) };
@@ -1149,7 +1165,7 @@ export function readSvgDrawing(text: string, dpi = SVG_DEFAULT_DPI): SvgDrawing 
   const reader = new SvgReader(doc, 25.4 / dpi);
   reader.readSpan(0, doc.events.length, ID, 0, null, undefined);
   if (doc.error !== undefined) throw new DrawingError(`SVG: ${doc.error}`);
-  const drawing: SvgDrawing = { geometry: reader.out.g, elements: doc.elements };
+  const drawing: SvgDrawing = { geometry: reader.out.g, elements: doc.elements, leftOut: reader.leftOut };
   last = { text, dpi, drawing };
   return drawing;
 }

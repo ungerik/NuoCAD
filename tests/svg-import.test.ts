@@ -1001,4 +1001,21 @@ describe("sketch.drawing_bounds", () => {
     const many = `<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20">${circles}</svg>`;
     expect(must(bounds(ops, { text: many, fit: true }))).not.toHaveProperty("auto_simplify");
   });
+
+  // Pictures in `defs` are not drawn where they are defined, so only the one a `use` draws is counted: two drawn in place
+  // and one by `use` make three (#34852).
+  it("names the pictures and references it leaves out (an_svg_says_which_pictures_and_references_it_left_out)", () => {
+    const svg = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40mm" height="40mm" viewBox="0 0 40 40"><path d="M0 0 H40 V40 H0 Z"/>${body}</svg>`;
+    const r = must(insert(open(), {
+      text: svg('<defs><image id="d" width="4" height="4" xlink:href="data:image/png;base64,iVBORw0KGgo="/></defs><image x="1" y="1" width="4" height="4" xlink:href="logo.png"/><image x="9" y="1" width="4" height="4" xlink:href="data:image/png;base64,iVBORw0KGgo="/><use xlink:href="parts.svg#bolt"/><use href="#nothing"/><use href="#d"/><use/>'),
+    }));
+    expect(r.curves).toBe(4);
+    expect(r.warnings).toEqual([
+      "3 <image> picture(s) are not outlines and were left out",
+      "1 <use> element(s) point into another file, which is not followed, and were left out",
+      "1 <use> element(s) point at an id the file does not hold and were left out",
+    ]);
+    // Hidden ones are left out with no word, and a file of outlines alone says nothing.
+    for (const body of ["", '<g visibility="hidden"><image x="1" y="1" width="4" height="4" xlink:href="logo.png"/><use href="#nothing"/></g>']) expect(must(insert(open(), { text: svg(body) })).warnings).toEqual([]);
+  });
 });

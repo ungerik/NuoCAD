@@ -17,7 +17,7 @@ import type { PlaneView, SketchView } from "../../ops/cadops";
 import type { DrawingBounds } from "../../ops/commands/sketch.drawing_bounds";
 import { NAMED_FRAMES } from "../../ops/sketchplane";
 import type { OpCall } from "../../runtime/protocol";
-import { conicCubic, drawingRefusal, MAX_DPI, MAX_SIMPLIFY_MM, MIN_DPI, outsideRange, placement, planDrawingInsert, type DrawingFormat, type PlannedCurve, type SvgInsertParams, type SvgInsertPlan } from "../../sketch/drawing";
+import { conicCubic, drawingRefusal, MAX_DPI, MAX_SIMPLIFY_MM, MIN_DPI, outsideRange, placement, planDrawingInsert, planForSketch, planThinned, withThinnedNote, type DrawingFormat, type PlannedCurve, type SvgInsertParams, type SvgInsertPlan } from "../../sketch/drawing";
 import { splinePolyline } from "../../sketch/curves";
 import { emptySketch, MODEL_RANGE_MM, radiusInRange } from "../../sketch/model";
 import { DrawingError, SVG_DEFAULT_DPI, type DrawingGeom } from "../../sketch/svg";
@@ -280,18 +280,21 @@ export function createCall(plane: InsertPlane): OpCall {
 
 /** What the insert would do, worked out here before anything is sent: the plan with its warnings (planDrawingInsert), or
  *  why it is refused, including the sketch's and the solver's size limits against the open sketch or an empty new one
- *  (drawingRefusal). `limit`: a size refusal, which simplifying, filtering or splitting fixes. */
-export type InsertCheck = { readonly plan: SvgInsertPlan } | { readonly error: string; readonly limit: boolean };
+ *  (drawingRefusal). `limit`: a size refusal, which simplifying, filtering or splitting fixes. An unplaced plan
+ *  (planUnplaced) of a DXF with long SPLINEs carries `thinned`, the plan with them thinned, for a sketch that does not
+ *  take them whole. */
+export type InsertCheck = { readonly plan: SvgInsertPlan; readonly thinned?: () => SvgInsertPlan | null } | { readonly error: string; readonly limit: boolean };
 
 export function checkInsert(p: SvgInsertParams, sketch: SketchView | null, format: DrawingFormat = "svg"): InsertCheck {
+  const m = sketch ? asModel(sketch) : emptySketch();
   let plan: SvgInsertPlan;
   try {
-    plan = planDrawingInsert(p, format);
+    plan = planForSketch(m, p, format);
   } catch (e) {
     if (!(e instanceof DrawingError)) throw e;
     return { error: e.message, limit: /takes at most|more than the/.test(e.message) };
   }
-  const why = drawingRefusal(sketch ? asModel(sketch) : emptySketch(), plan);
+  const why = drawingRefusal(m, plan);
   return why ? { error: why, limit: true } : { plan };
 }
 
@@ -306,10 +309,16 @@ export function unplacedParams(p: SvgInsertParams): SvgInsertParams {
  *  moves it for X, Y, Scale and Angle instead of reading and planning the file again on every keystroke. The modelling
  *  range is checked where the plan is placed. */
 export function planUnplaced(p: SvgInsertParams, format: DrawingFormat = "svg"): InsertCheck {
+  const params = unplacedParams(p);
+  let thin: SvgInsertPlan | null | undefined;
+  const thinned = () => (thin === undefined ? (thin = planThinned(params, format, false)) : thin);
   try {
-    return { plan: planDrawingInsert(unplacedParams(p), format, false) };
+    const plan = planDrawingInsert(params, format, false);
+    return plan.longSplines ? { plan, thinned } : { plan };
   } catch (e) {
     if (!(e instanceof DrawingError)) throw e;
+    const plan = thinned();
+    if (plan) return { plan: withThinnedNote(plan, e.message) };
     return { error: e.message, limit: /takes at most|more than the/.test(e.message) };
   }
 }
@@ -339,7 +348,10 @@ export function placeCheck(unplaced: InsertCheck, p: SvgInsertParams, sketch: Sk
   }
   const plan: SvgInsertPlan = { ...unplaced.plan, points, curves, fixed: p.fixed === true };
   const why = drawingRefusal(sketch ? asModel(sketch) : emptySketch(), plan);
-  return why ? { error: why, limit: true } : { plan };
+  if (why === null) return { plan };
+  const thin = unplaced.thinned?.();
+  const fallback = thin ? placeCheck({ plan: withThinnedNote(thin, why) }, p, sketch) : null;
+  return fallback && "plan" in fallback ? fallback : { error: why, limit: true };
 }
 
 /** The fix said under a size refusal (the plan's "the size-limit refusals with their fix"). */
@@ -411,7 +423,7 @@ export function plannedPolyline(plan: Pick<SvgInsertPlan, "points">, c: PlannedC
     case "circle": return arcPoints(p(c.c), [p(c.c)[0] + c.r, p(c.c)[1]], [p(c.c)[0] + c.r, p(c.c)[1] - 1e-12 * Math.max(1, c.r)]);
     case "arc": return arcPoints(p(c.c), p(c.a), p(c.b));
     case "ellipse": return ellipsePoints(p(c.c), p(c.m), c.r);
-    case "spline": return splinePolyline(c.pts.map(p), true, c.degree, false);
+    case "spline": return splinePolyline(c.pts.map(p), c.control, c.degree, false);
   }
 }
 

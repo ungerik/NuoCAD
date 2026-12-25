@@ -10083,7 +10083,7 @@ export class PilotCadOps implements CadOps {
     // An inserted drawing's own warnings (the texts it left out) come first, as upstream's DrawingInserted.warnings.
     if (step?.status === "ok" && (step.command === "sketch.insert_svg" || step.command === "sketch.insert_dxf")) {
       const params = folded.steps.find((s) => s.stepId === feature)?.params;
-      if (params) warnings.unshift(...insertDrawingWarnings(step.command, params));
+      if (params) warnings.unshift(...insertDrawingWarnings(step.command, params, state.sketches.get(String(params["sketch"]))?.model, step.sketch?.created));
     }
     // Every result names the document's open problems; past WARNINGS_LIMIT it counts the rest (get_state lists them).
     if (warnings.length > WARNINGS_LIMIT) warnings.splice(WARNINGS_LIMIT, Infinity, `${warnings.length - WARNINGS_LIMIT} more open conflicts and unbuilt steps: see get_state`);
