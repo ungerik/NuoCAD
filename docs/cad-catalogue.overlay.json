@@ -43827,9 +43827,7 @@
       "effects": "mutating",
       "batchable": false,
       "supportedVariants": [],
-      "rejectedModes": [
-        "camera as eye and target (upstream #33683 at 0b976da3bc24)"
-      ],
+      "rejectedModes": [],
       "dependencies": [],
       "paramsSchema": null,
       "resultSchema": null,

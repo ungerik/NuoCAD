@@ -253,6 +253,19 @@ describe("the view tools without a browser", () => {
     expect(b.camera.pitch).not.toBeCloseTo(90, 1);
   });
 
+  // Value: protects=upstream screenshot_takes_a_camera_by_its_eye_as_view_apply_does (crates/mcp/src/tests.rs at
+  // 0b976da3, #33683): the picture by the eye is the picture by the angles; fails_when=the two forms differ by a sign;
+  // why_new=solidcraft port at 0b976da3; seam=none.
+  it("draw the same picture by the camera's eye as by its angles", async () => {
+    const { call } = served();
+    const shot = async (camera: Record<string, unknown>) => (await call("screenshot", { camera, width: 96, height: 64 })).images![0]!.data;
+    const byAngles = await shot({ target: [20, 10, 5], yaw: 0, pitch: 0, distance: 150 });
+    expect(await shot({ eye: [20, -140, 5], target: [20, 10, 5], up: [0, 0, 1] })).toEqual(byAngles);
+    expect(await shot({ eye: [170, 10, 5], target: [20, 10, 5] })).not.toEqual(byAngles);
+    await call("view", { id: "view.apply", params: { camera: { eye: [20, -140, 5], target: [20, 10, 5] } } });
+    expect((await call("screenshot", { width: 96, height: 64 })).images![0]!.data).toEqual(byAngles);
+  });
+
   it("refuse what needs someone looking, saying what to do instead", async () => {
     const { call } = served();
     const viewport = await call("screenshot", { source: "viewport" });

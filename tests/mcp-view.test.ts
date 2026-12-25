@@ -11,6 +11,8 @@ import { callTool } from "../src/mcp/tool.js";
 import { nuocadTools } from "../src/mcp/tools.js";
 import { defineTool, wrapTools } from "../src/mcp/tool.js";
 import { MAX_LABELS, moveRequest, userViewNote, withUserView, type UserView, pickRequest, ViewRefused, renderRequest, renderResult, selectionBlock, viewResources, viewTools, withSelection, type RenderAnswer, type MoveRequest, type PickRequest, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../src/mcp/view.js";
+import { orbitCamera } from "../src/view/cameras.js";
+import { axes, eye } from "../src/view/orbit.js";
 import { ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { DEBUG_SESSION } from "../src/bridge/relay.js";
 import { agent, bridge, cad, cleanUp, structured, tab, text } from "./bridge-support.js";
@@ -82,6 +84,57 @@ describe("screenshot's arguments", () => {
     expect(renderRequest({ camera: { target: [1, 2, 3], yaw: 30, pitch: 20, distance: 150, fov: 35 } }, null)).toMatchObject({ camera: { target: [1, 2, 3], yaw: 30, pitch: 20, distance: 150, fov: 35 } });
     const both = renderRequest({ view: "top", camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 10 } }, null);
     expect(isRefusal(both) && both.structured.error.code).toBe("BadParams");
+  });
+
+  // Value: protects=upstream applying_a_camera_by_its_eye_looks_from_that_point and
+  // applying_orbit_angles_ignores_eye_and_position_metadata (cmd/browser.rs at 0b976da3, #33683): a camera by the point it
+  // looks from stands there, level unless `up` or `roll` turns it, each standard view comes out the same as by its
+  // angles, and what does not go together is refused; fails_when=a yaw or roll has the wrong sign, or a camera with all
+  // its angles is read by its eye; why_new=solidcraft port at 0b976da3; seam=none.
+  it("takes a camera by the point it looks from", () => {
+    const by = (c: Record<string, unknown>) => {
+      const r = renderRequest({ camera: c }, null);
+      if ("structured" in r) throw new Error(JSON.stringify(r.structured));
+      return r.camera!;
+    };
+    const near = (a: readonly number[], b: readonly number[]) => a.forEach((x, i) => expect(x).toBeCloseTo(b[i]!, 9));
+    const c = by({ eye: [200, -200, 150], target: [0, 0, 0] });
+    expect(c.yaw).toBeCloseTo(-45, 10);
+    expect(c.distance).toBeCloseTo(Math.sqrt(102_500), 9);
+    expect(c.roll).toBeUndefined();
+    near(eye(orbitCamera(c)), [200, -200, 150]);
+    // Each standard view, looked at from its eye with its screen's up, is the same picture.
+    for (const [yaw, pitch] of [[0, 0], [180, 0], [90, 0], [-90, 0], [0, 89.9], [0, -89.9], [-45, 35.264], [30, 20]]) for (const roll of [0, 50, -120]) {
+      const named = orbitCamera({ target: [1, 2, 3], yaw: yaw!, pitch: pitch!, roll, distance: 80 });
+      const again = orbitCamera(by({ eye: eye(named), target: [1, 2, 3], up: axes(named).up }));
+      near(eye(again), eye(named));
+      for (const k of ["right", "up", "back"] as const) near(axes(again)[k], axes(named)[k]);
+    }
+    // From the front, +X up (its part along the line of sight left out); straight down, the heading is 0.
+    near(axes(orbitCamera(by({ eye: [0, -100, 0], target: [0, 0, 0], up: [1, 0.3, 0] }))).up, [1, 0, 0]);
+    expect(by({ eye: [0, 0, 100], target: [0, 0, 0] })).toMatchObject({ yaw: 0, pitch: 90, distance: 100 });
+    expect(by({ eye: [0, -100, 0], target: [0, 0, 0], roll: 30, fov: 40 })).toMatchObject({ roll: 30, fov: 40 });
+    // All four angle keys: the eye is no more than a note.
+    const angles = { target: [0, 0, 0], yaw: 10, pitch: 20, distance: 100 };
+    expect(by({ ...angles, eye: "metadata", position: [0, 0, 20] })).toEqual(angles);
+    const eyed = { eye: [0, -1, 0], target: [0, 0, 0] };
+    for (const [camera, says] of [
+      [{ ...eyed, eye: [0, 0, 0] }, "away from"],
+      [{ ...eyed, yaw: 0 }, "yaw is not read with eye"],
+      [{ ...eyed, distance: 5 }, "distance is not read with eye"],
+      [{ ...eyed, up: [0, 0, 1], roll: 1 }, "up or camera.roll, not both"],
+      [{ ...eyed, eye: [0, 0, 9], up: [0, 0, 1] }, "along the line"],
+      [{ ...eyed, up: "z" }, "direction in the world"],
+      [{ ...eyed, up: [0, 0, 0] }, "along the line"],
+      [{ ...eyed, eye: [0, -1] }, "camera.eye is the point"],
+      [{ eye: [0, -1, 0] }, "camera.target is the point"],
+      [{ ...eyed, fov: -1 }, "camera.fov"],
+      [{ position: [0, -1, 0], target: [0, 0, 0] }, "as eye"],
+      [{ ...angles, up: [0, 0, 1] }, "camera.up goes with eye"],
+    ] as const) {
+      const r = moveRequest("view.apply", { camera }, null);
+      expect(isRefusal(r) && r.structured.error.what, JSON.stringify(camera)).toContain(says);
+    }
   });
 
   it("refuses what it cannot draw, saying what is wrong", () => {

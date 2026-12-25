@@ -147,6 +147,23 @@ export const halfHeight = (c: OrbitCamera): number => {
   return fov > 0 ? c.distance * Math.tan(fov / 2) : 0.4 * c.distance;
 };
 export const eye = (c: OrbitCamera): V3 => add(c.target, back(c), c.distance);
+/** Yaw, pitch, distance and roll of a camera at `from` looking at `target`, its screen's up leaning to the world direction
+ *  `up` (null: the level view, roll 0); looking straight up or down the heading is 0. Refused when there is no direction
+ *  ("eye": it is on the target) or no turn ("up": zero, or along the line of sight) (upstream view_orientation.rs
+ *  eye_angles at 0b976da3, #33683). */
+export function eyeAngles(from: V3, target: V3, up: V3 | null): { yaw: number; pitch: number; distance: number; roll: number } | { refused: "eye" | "up" } {
+  const o = sub(from, target), distance = Math.hypot(...o);
+  if (!(distance > 1e-300) || !Number.isFinite(distance)) return { refused: "eye" };
+  const b: V3 = [o[0] / distance, o[1] / distance, o[2] / distance];
+  const level = Math.hypot(b[0], b[1]), vertical = level < 1e-10;
+  // atan2, not asin: near a pole asin of the height loses the angle's last digits. + 0: a -0 is given as 0.
+  const angles = { yaw: vertical ? 0 : Math.atan2(-b[0], -b[1]) + 0, pitch: Math.atan2(b[2], level) + 0, distance };
+  if (!up) return { ...angles, roll: 0 };
+  const right: V3 = vertical ? [1, 0, 0] : [-b[1] / level, b[0] / level, 0];
+  const across = dot(up, right), along = dot(up, norm(cross(b, right)));
+  if (!(Math.hypot(across, along) > 1e-9 * Math.hypot(...up))) return { refused: "up" };
+  return { ...angles, roll: Math.atan2(-across, along) + 0 };
+}
 /** Side of the origin plane squares (selection.rs origin_size): 7.5% of the view height, so they are drawn and picked
  *  at the same size in either projection. */
 export const originSize = (c: OrbitCamera): number => Math.max(0.15 * halfHeight(c), 1e-6);
