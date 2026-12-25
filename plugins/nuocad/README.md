@@ -60,7 +60,8 @@ None. The plugin asks for no credentials and stores none.
   can be deleted by hand at any time. A runtime counts as installed only with the mark its install writes last, so a
   runtime a cache cleaner thinned out is moved aside and installed again.
 - **While it runs:** nothing beyond this machine. The design stays on the machine; files are read and written only in
-  the folder below. From the release after `v0.1.0` it also reads the port and access token `nuocad-bridge` keeps in
+  the folder below. In NuoCAD `v0.2.0` and newer (once the plugin's lockfile is updated past `v0.1.0`, or now through
+  `NUOCAD_MCP` from a checkout) it also reads the port and access token `nuocad-bridge` keeps in
   `~/.config/nuocad` and asks that bridge on `127.0.0.1` whether a NuoCAD tab is linked ("Working in the open app"
   below). `PRIVACY.md` says the same as a privacy notice.
 
@@ -96,8 +97,12 @@ export NUOCAD_MCP="$PWD/src/lib/nuocad-mcp.ts"   # runs under bun, no build need
 
 ## Where files go
 
-The server works in one folder and nowhere else: it opens and saves `.nuocad` projects and `.jsonl` logs there, and
-reads the image files an agent names for a canvas there. The folder is:
+The server works in one folder and nowhere else: in the pinned `v0.1.0` runtime it opens and saves `.nuocad` projects
+and `.jsonl` logs there, and reads the image files an agent names for a canvas there; in standalone headless NuoCAD
+`v0.2.0` and newer (through `NUOCAD_MCP` or once the plugin's lockfile is updated) it also reads STEP, mesh and
+reference-picture files (`file.insert_step`, `file.insert_mesh`, linked STEP files, `inspect.compare_picture`) and
+writes STL, 3MF, DXF and STEP exports there (when connected to an open NuoCAD app tab, `file` serves linked-file
+handlers only). The folder is:
 
 1. `NUOCAD_WORKSPACE`, when it is set;
 2. else the folder the harness was started in (Claude Code gives it directly; Codex starts the server with a cleared
@@ -114,13 +119,17 @@ desktop app. There, set `NUOCAD_WORKSPACE`.
 
 ## Not yet
 
-- **Exports to disk.** `file.save_mesh` (STL, 3MF) returns the file's contents in the reply instead of writing a file.
-- **STEP** import and export (`file.insert_step`, `file.export_step`) are in NuoCAD since #66, after `v0.1.0`; the
-  plugin gets them with the next release, or now through `NUOCAD_MCP` from a checkout.
-- **Working in the open app.** Step V10 of `docs/plans/2026-12-18-agent-views.md` (in NuoCAD since #69, after
-  `v0.1.0`) lets the server start on a design of its own and move into the NuoCAD tab you have open once one links
-  to `nuocad-bridge` on this machine, as long as the agent has made no change yet. The plugin gets it with the next
-  release, or now through `NUOCAD_MCP` from a checkout.
+- **Exports to disk.** In the pinned `v0.1.0` runtime, `file.save_mesh` (STL, 3MF) returns the file's contents in the
+  reply instead of writing a file. In standalone headless `nuocad-mcp`, writing `file.save_mesh`, `sketch.export_dxf`
+  and `file.export_step` to a `path` through the `file` tool shipped in NuoCAD `v0.2.0` (when connected to an open app
+  tab, `file` serves linked-file handlers only); the plugin gets it once its runtime lockfile is updated past
+  `v0.1.0`, or now through `NUOCAD_MCP` from a checkout.
+- **STEP** import and export (`file.insert_step`, `file.export_step`) shipped in NuoCAD `v0.2.0` (#66); the plugin
+  gets them once its runtime lockfile is updated past `v0.1.0`, or now through `NUOCAD_MCP` from a checkout.
+- **Working in the open app.** Step V10 of `docs/plans/2026-12-18-agent-views.md` (shipped in NuoCAD `v0.2.0`, #69)
+  lets the server start on a design of its own and move into the NuoCAD tab you have open once one links
+  to `nuocad-bridge` on this machine, as long as the agent has made no change yet. The plugin gets it once its runtime
+  lockfile is updated past `v0.1.0`, or now through `NUOCAD_MCP` from a checkout.
 
 The plan for the plugin is `docs/plans/2026-12-20-agent-plugin.md`.
 

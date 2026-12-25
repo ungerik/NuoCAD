@@ -98,7 +98,7 @@ Run Vectorize (`svg.vectorize`) on a Hugging Face Endpoint, Hugging Face Space, 
 
 ### Verification
 
-- **Test Connection** displays a green status line naming the reachable endpoint, Space, or local adapters (for example, `This computer runs: unlimited-svg (svg.vectorize): ready, serves Unlimited-SVG.`).
+- **Test Connection** displays a green status line naming the reachable endpoint, Space, or local adapters (for example, `This computer runs: unlimited-svg (svg.vectorize): ready, the server of adapter unlimited-svg (http://127.0.0.1:10000/v1) answers and serves Unlimited-SVG..`).
 - Beside **Hugging Face token**, Preferences displays either `Kept in the system keychain` or `Kept in a file only your account can read`.
 
 ### Troubleshooting
@@ -232,7 +232,7 @@ Choose **Help › Check for Updates**; the status bar reports `NuoCAD is up to d
 
 ### Troubleshooting
 
-- **"This build does not update itself (it is not an installed release)":** You are running `bun run electron` or a local `package:desktop` build without `--release`.
+- **Help › Check for Updates is not shown (or `updates.check()` resolves to an `UpdateState` with `message: "this build does not update itself (it is not an installed release)"`):** You are running `bun run electron` or a local `package:desktop` build without `--release`, where update mode is `"off"` and the Help menu hides the update item.
 - **Update fails to install after closing the window:** NuoCAD displays an error dialog (`NuoCAD could not update`) and reopens the main window so you can retry with **Help › Check for Updates**.
 - **Linux AppImage sandbox notice:** On distributions that restrict unprivileged user namespaces (such as Ubuntu 24.04 with default AppArmor), the AppImage may run with Chromium's sandbox disabled (`--no-sandbox`). See the [Explanation](explanation.md#trade-offs) for details.
 

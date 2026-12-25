@@ -85,7 +85,7 @@ curl -s {{healthUrlShell}}
 You can connect your agent in two ways:
 
 1. **Direct HTTP to `nuocad-bridge`** (recommended for live work in this tab): run `npx --no-install nuocad-bridge --mcp-setup` to print ready-to-run commands with your local bearer token already filled in.
-2. **Official NuoCAD Plugin** (adds the `nuocad-mcp` stdio server *plus* the `design-part` and `verify-design` engineering skills): when started with no file, `nuocad-mcp` automatically detects your running `nuocad-bridge` and routes calls straight into this tab!
+2. **Official NuoCAD Plugin** (adds the `nuocad-mcp` stdio server *plus* the `design-part` and `verify-design` engineering skills): its currently pinned `v0.1.0` runtime runs headless on its own design; from `v0.2.0` onward (once the plugin's lockfile is updated, or when pointed at a checkout with `NUOCAD_MCP`) `nuocad-mcp` automatically detects your running `nuocad-bridge` and routes calls straight into this tab.
 <!-- /edition -->
 
 <!-- edition:electron -->
@@ -94,7 +94,7 @@ You can connect your agent in two ways:
 You can connect your agent in two ways:
 
 1. **Copy Setup Commands (fastest):** In **Preferences › Compute & MCP**, click **Copy Setup Commands**. {{appName}} copies ready-to-run `claude mcp add` and `codex mcp add` commands (with your local bearer token from `~/.config/nuocad/bridge-mcp-token` already filled in) to your clipboard and shows a redacted preview.
-2. **Official NuoCAD Plugin:** Adds the `design-part` and `verify-design` engineering skills alongside `nuocad-mcp`, which automatically discovers {{appName}}'s running listener via `~/.config/nuocad/bridge-current.port` and `~/.config/nuocad/bridge-mcp-token`!
+2. **Official NuoCAD Plugin:** Adds the `design-part` and `verify-design` engineering skills alongside `nuocad-mcp`. Its currently pinned `v0.1.0` runtime runs headless; from `v0.2.0` onward (once updated or via `NUOCAD_MCP`) `nuocad-mcp` automatically discovers {{appName}}'s running listener via `~/.config/nuocad/bridge-current.port` and `~/.config/nuocad/bridge-mcp-token`.
 <!-- /edition -->
 
 <!-- tabs -->
@@ -126,7 +126,7 @@ claude mcp add --transport http nuocad {{mcpUrlShell}} \
 ```
 <!-- /edition -->
 
-**Option B — Install the NuoCAD Plugin (auto-connects + adds `design-part` and `verify-design` skills):**
+**Option B — Install the NuoCAD Plugin (adds `nuocad-mcp` + `design-part` and `verify-design` skills; auto-connects to the open app from `v0.2.0`+ / `NUOCAD_MCP`):**
 
 ```sh
 claude plugin marketplace add ungerik/NuoCAD
@@ -158,7 +158,7 @@ codex mcp add nuocad --url {{mcpUrlShell}} --bearer-token-env-var NUOCAD_MCP_TOK
 ```
 <!-- /edition -->
 
-**Option B — Install the NuoCAD Plugin (auto-connects + adds `design-part` and `verify-design` skills):**
+**Option B — Install the NuoCAD Plugin (adds `nuocad-mcp` + `design-part` and `verify-design` skills; auto-connects to the open app from `v0.2.0`+ / `NUOCAD_MCP`):**
 
 ```sh
 codex plugin marketplace add ungerik/NuoCAD
@@ -237,14 +237,15 @@ NuoCAD exposes a compact, strongly typed set of MCP tools built over the same co
 | Tool | Purpose |
 |---|---|
 | `list_commands`, `describe_command` | Discover available CAD commands and their exact JSON schemas on demand. |
-| `get_state`, `get_history` | Inspect bodies, sketches, features, parameters, requirements, and the append-only design log. |
+| `get_state`, `get_history`, `get_operation` | Inspect bodies, sketches, features, parameters, requirements, the append-only design log, and whether a retried `operationId` landed. |
 | `read` | Run read-only inspections: exact measurements (`inspect.measure`), clearances (`inspect.clearance`), interference (`inspect.interference`), how two bodies differ (`inspect.compare`), BOM, and `selection.get`. |
 | `execute`, `batch` | Run one or more parametric mutations (`sketch.*`, `solid.*`, `surface.*`, `parameters.*`, `component.*`, `requirement.*`) with `intent` and `expected_revision`. |
 | `amend`, `retract`, `resolve` | Edit earlier steps parametrically, delete steps, or resolve downstream reference conflicts explicitly. |
 | `screenshot`, `view` | Render pictures from the agent's own camera with optional face/edge/body/sketch labels, inspect the user's viewport, pick entities, or highlight geometry for you. |
 | `show_design` | Open a live 3D view of the design in the chat, in clients that show MCP Apps: it follows every change, shows what the agent highlights, and a click on a face, an edge or a corner tells the agent which one you mean. Other clients get a few lines of text. An older `nuocad-bridge` does not offer it. |
 | `file` | In the live app: updates linked STEP files (`component.update_links`). In standalone headless `nuocad-mcp`: also opens/saves `.nuocad` files (`doc.open`, `file.save`) and writes STEP/STL/3MF/DXF exports to disk with export evidence. |
-| `ui` | Optional UI automation (`click`, `drag`, `key`, `text`) for testing — off unless you enable **Let the agent use the mouse and keyboard** in Preferences. |
+| `ui` | Optional UI automation (`ui.click`, `ui.drag`, `ui.key`, `ui.text`, `ui.intent`) for testing — enabled automatically in development mode (`bun run dev`), otherwise off unless you enable **Let the agent use the mouse and keyboard** in Preferences. |
+| `pending`, `cancel`, `running` | Track or cancel queued long-running calls (`cancel` removes queued calls; an already-running call cannot be stopped yet; `nuocad-mcp` headless auto mode reports nothing pending). |
 
 > [!TIP]
 > **You stay in control of the camera.** An agent always renders `screenshot` from its own private camera. It only animates *your* viewport when you allow **Let the agent move my view to show its work** (and never while you are orbiting), and the top bar's **Agent** chip announces why it moved.

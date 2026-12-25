@@ -18,7 +18,7 @@ upstream extractor):
 ```sh
 bun install --frozen-lockfile
 bun run check      # tsc over src/, spec/, tests/ and scripts/
-bun run test       # vitest: fourteen upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime and UI tests, ≈4.4 s
+bun run test       # vitest: twenty-five upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime, UI and recorded-session tests
 ```
 
 Direct links: the complete example on three surfaces (`docs/cad-api.md` §8, `spec/examples/plate.ts`,
@@ -93,7 +93,8 @@ neither, so a new namespace upstream gets a decision instead of falling out of s
 new area needs a note in `docs/design.md` and a scope-block change, never a quiet port.
 
 **Order** (gate decision uc4c): a human-usable CAD app first, for human testing, before any AI
-workflow; §16 has the roadmap.
+workflow; §16 has the roadmap. *(Amended 2026-12-20: decision 2 of `docs/plans/2026-12-20-agent-plugin.md` lifted
+this gate for agent workflows so MCP/plugin work proceeds alongside the human-usable app.)*
 
 **Who this is for**: an agent or a person porting one unit at a time. The unit of work is a ledger
 row (a command id, a feature kind, a sketch module, a fixture or a skill); a port commit touches the
@@ -136,7 +137,8 @@ A file header for adapted code reads:
 ```
 
 The marker string `Adapted from solidcraft` is what the attribution checker (a `TODOS.md` item,
-still open: the first adapted file, `src/sketch/curves.ts`, landed 2026-11-18 without it) greps for and
+still open: the first adapted file, `src/sketch/curves.ts`, landed 2026-11-18 with the marker and its
+`ATTRIBUTION.md` row, before any automated checker existed) greps for and
 cross-checks against `ATTRIBUTION.md`.
 
 ### 2.3 solidcraft's own adapted material
@@ -236,7 +238,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through replicad + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF export out of scope; glTF import came with mesh bodies (`src/mesh/read/`, 2026-12-20) |
 | `engine/cmd/*` (396 command specs at the first pin, 1181 at b01cd951) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
-| `mcp` (15 tools) | 2.8k | MCP tool generator from the catalogue (`docs/cad-api.md` §6) | not hand-written: one tool per in-scope method plus the six non-catalogue tools (2026-11-21, owner: replaced by a few generic tools that take a command id, stage 4 of `docs/plans/2026-11-21-agent-interface.md`; this row is rewritten when that stage is built) |
+| `mcp` (15 tools) | 2.8k | Generic MCP tools (`src/mcp/`, `nuocad/mcp`, `nuocad/mcp/server`, `nuocad-mcp`; `docs/cad-api.md` §6, `docs/library.md`) | built in stage 4 (`docs/plans/2026-11-22-mcp-library.md`): a small set of generic tools (`read`, `execute`, `batch`, `list_commands`, `describe_command`, `get_state`, `get_history`, `get_operation`, `amend`, `retract`, `resolve`, `file`, `external`, plus view/app tools `screenshot`, `view`, `show_design`, `ui`, `pending`, `cancel`, `running`) rather than one tool per catalogue entry |
 | `ui-egui` (egui front end) | 97.7k | React UI in `src/ui` (React, react-three-fiber, three.js, zustand) over the CAD runtime worker (`src/runtime`) | **ported** (owner decision 2026-10-20): the egui source is read for layout, measurements, colours and interaction behaviour, which are re-implemented in React with `path:line` receipts in each component; no Rust is translated. Since the shell redesign (owner decision 2026-12-07) also `crates/ui-kit`, `crates/theme` and `crates/look`: theme tokens are generated from `crates/theme/src/palettes.rs` by `scripts/gen-theme-tokens.ts`; the icon masters are vendored by `scripts/gen-ui-assets.ts` (§11). Since 2026-12-21 (owner decision 1 of `docs/plans/2026-12-21-t3-ui-stack-and-themes.md`) the interface's styling, colours and typography follow T3 Code's Tailwind v4 and Base UI stack and its theme engine instead; layout, sizes, icons and interaction behaviour still come from upstream, and the CAD colours (`src/ui/theme.ts`) start from upstream's tokens: selection, axis and sketch colours stay upstream's unless a theme's `cad` section overrides them, while the viewport background and accents are tuned to the active theme (decision 2) |
 | `render`, `gpu` | 11.9k | browser WebGL/WebGPU through the UI stack | not ported |
 | tests (`tests/oracle`, action matrix, robustness, crash replays) | – | vitest fixtures (`tests/`) | recipes and expected values copied as data (§10) |
@@ -256,13 +258,14 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
    id needs a lowercase canonical id before it can come into scope.
 2. **Method = id camel-cased after the namespace.** `solid.extrude` → `ops.solid.extrude(params,
    meta)`; `sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`. One nested interface per
-   upstream namespace with an in-scope id (twenty-six; `docs/cad-api.md` §1). Ids without a typed
+   upstream namespace with an in-scope id (twenty-seven in the catalogue; `docs/cad-api.md` §1). Ids without a typed
    method go through `ops.execute(id, params, meta)`; ids with one may still be called through it.
    A read-only command of the registry goes through `ops.read(id, params)` instead, without `meta`
    (`execute` refuses a read).
-3. **Tool = id with dots as underscores.** `solid_extrude`, `sketch_rectangle_two_point`. The name is
-   looked up in the overlay's `toolName`, never parsed back into an id. No alias tools: upstream's
-   `measure` tool is `inspect_measure`, its `screenshot` is `view_screenshot` when that unit lands.
+3. **MCP tools are generic over command ids (`docs/cad-api.md` §6).** Agents call `execute`, `read`, `batch`, `file`,
+   or `external` with the dotted command id (`"solid.extrude"`, `"inspect.measure"`), plus dedicated view tools
+   (`screenshot`, `view`, `show_design`). The overlay still retains a legacy underscored `toolName`
+   (`solid_extrude`, `sketch_rectangle_two_point`) per entry for `scripts/count-tool-tokens.ts`.
 4. **Params keep upstream's names and become typed objects.** `p0`, `p1`, `distance`, `radius`,
    `edges`, `sketch`, `name`, `expected_revision`… Expression strings stay strings (`Expr = number |
    string`). The contract is the overlay's `paramsSchema`, which `describe_command` answers with; upstream's
@@ -668,7 +671,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Repair` | `body.repair` (`browser.rs`) | not mapped yet (in scope since 2026-12-04) | `op body.repair` |
 | `MeshConvert` | `mesh.convert` (`mesh.rs`, `mesh_convert.rs`) | `meshToSolid` (coplanar triangles merged into flat faces within the tolerance, sewn, made a solid) | `op mesh.convert {body, tolerance}`, the faceted solid only (decision 44 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20), bound in its decision to the step that made the mesh, or to the move that changed it last with the mesh's maker beside it (`decided.maker`, 2026-12-22), so it stays on that mesh when the move's bodies are edited or the move is retracted; face roles `f1`, `f2`…, edges and corners by their faces, as an imported body's; `method: reconstruct` and `repair` refused as not ported |
 | `MeshReduce` | `mesh.reduce` (`mesh.rs`) | not mapped yet (in scope since 2026-12-04) | `op mesh.reduce` |
-| `BodyTransfer` | `component.move_bodies`, `component.extract`, component paste and move commands (`component_transfer.rs`, `component_extract.rs`, `component_move_features.rs`, `clipboard.rs`) | not mapped yet (in scope since 2026-12-04) | the step's component changes (extensions plan step C1, components) |
+| `BodyTransfer` | `component.move_bodies`, `component.extract`, component paste and move commands (`component_transfer.rs`, `component_extract.rs`, `component_move_features.rs`, `clipboard.rs`) | step-level component transfer (`component.move_bodies`, `component.move_features` built in C1, 2026-12-18; `component.extract` not ported yet) | the step's component changes (extensions plan step C1, components) |
 | `CapturePosition` | `component.capture_position` (`component.rs`) | not mapped yet (in scope since 2026-12-04) | `op component.capture_position` (extensions plan step A1, occurrences) |
 | `Patch` | `surface.patch` (`surface.rs`) | `patchRegions` (sketch regions, a flat face each) and `patchEdges` (a closed loop of a body's edges: its plane where the loop lies in one, else OCCT's filling, `points` as constraints) | `op surface.patch {sketch, profiles \| edges, continuity, points, crown, name}` (surfaces plan, slice T1) |
 | `Stitch` | `surface.stitch` (`surface.rs`) | `stitch`: OCCT's `BRepBuilderAPI_Sewing`, a shell that closes made a solid by `ShapeFix_Solid` | `op surface.stitch {bodies, tolerance, allow_open, name}`: the first body keeps its name and maker (surfaces plan, slice T1) |
@@ -762,7 +765,7 @@ L R C D X O T P E Q F H M J I A, Ctrl+Z/Y/N/O/S, Delete; window keys S (command 
 F2 (rename), F6 (fit), arrows (turn 15°, Shift a quarter turn), Esc (cancel, then clear selection).
 
 **Workspaces and tabs.** One workspace (DESIGN) in scope; tabs SOLID, SKETCH (shown while a sketch
-is open), with SURFACE, SHEET METAL, PLASTIC, UTILITIES out of scope. Panels in the order the
+is open), and SURFACE (in scope since 2026-12-07; toolbar tab waits on shell-redesign stage 2), with SHEET METAL, PLASTIC, UTILITIES out of scope. Panels in the order the
 registry lists them; commands in toolbar order (the registry's own order, `command_specs()`).
 Panels are customisable upstream (drag a command onto a panel; layout saved); NuoCAD keeps the
 default layout only.
@@ -827,9 +830,10 @@ default layout only.
 - Per-call file scope: file-io tools work inside an explicit allow-list of folders, never the
   working or home folder by default.
 - `list_commands` as a real tool, and instructions and skills that name only real tools, checked
-  by a test (`crates/mcp/src/tests.rs:1173-1226`): NuoCAD's test loads every skill file, extracts
-  backticked `name {…}` calls and `"command": "id"` strings, and checks them against the tool list
-  and the catalogue; it refuses to pass with fewer than 30 names checked.
+  by a test (`tests/agent-plugin.test.ts`, after upstream `crates/mcp/src/tests.rs:1173-1226`): NuoCAD's test loads
+  every skill file, extracts backticked dotted identifiers outside code blocks, and checks each against the
+  runtime's command list (plus explicit non-command allowlists); it refuses to pass unless more than 20 command names
+  are checked.
 
 **Keep from the control protocol** (`docs/control-protocol.md` and
 `apps/solidcraft/src/control_server.rs`): a per-launch token, `0600` on disk, required on the first
@@ -1175,8 +1179,7 @@ retry; undo and redo as head entries.
   suite (`tests/pilot.test.ts`), with every replay rebuilding from the log, runs in ≈0.4 s. Replays are cheap enough that
   the pilot rebuilds the whole path on every mutation and relies on the memo only for correctness.
 
-**Still open before the broad API is committed:** the `start|top|bottom` cap rule; patterns and copies (`@F<k>.<i>` names); the rollback-marker semantics; imports whose
-original file is deleted before reload; the exposure-policy eval (`TODOS.md`).
+**Still open before the broad API is committed:** the `start|top|bottom` cap rule; patterns and copies (`@F<k>.<i>` names); the rollback-marker semantics; the exposure-policy eval (`TODOS.md`). (Immutable assets in `.nuocad` containers and linked STEP fallback copies landed 2026-11-18 and 2026-12-20.)
 
 **The full acceptance scenario** the first implementation must pass before the broad API is
 committed (plan §6.15), measured by correct geometry, repair frequency, silent-error rate, latency
@@ -1194,7 +1197,8 @@ naming mismatch into a conflict, which is the point, and also the cost to measur
 ## 16. Roadmap
 
 Decided at the gate (uc4c): **a human-usable CAD app first, for human testing, before any AI
-workflow such as the rib construction.** The order follows the UX command map (§11), so a person
+workflow such as the rib construction.** *(Amended 2026-12-20: decision 2 of `docs/plans/2026-12-20-agent-plugin.md`
+lifted the gate for agent workflows while keeping the rib knowledge-library workflow after the core CAD milestones.)* The order follows the UX command map (§11), so a person
 can sketch, build, edit the timeline and export by hand and find it trustworthy; the knowledge-driven
 workflow comes after that milestone. Each in-scope command keeps a `workflowTag` for the rib
 workflow (`parts/aircraft/rib.solid-sheet.md`; the file is empty today, so every tag is
@@ -1206,17 +1210,17 @@ as an implementation commitment.
 |---|---|---|
 | 0. Pilot (done 2026-10-19) | `sketch.create`, `sketch.rectangle.two_point`, `sketch.finish`, `solid.extrude`, `solid.fillet`, `inspect.measure`; `Sketch`, `Extrude`, `Fillet` subsets; three oracle fixtures | `tests/pilot.test.ts` green |
 | 1. Sketch by hand (its oracle and DOF checks pass since 2026-11-21) | the app shell ported from `ui-egui` (landed 2026-10-20 with the pilot commands' UI: create sketch, 2-point rectangle, finish, extrude and fillet with live preview, measure, timeline edits, undo/redo); the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10); landed with it, ahead of their milestones: splines, ellipses and Curvature, sketch patterns, reference geometry (`sketch.project`, `intersect`, `include_3d`, `break_link`, `redefine`, a sketch on a face) and `sketch.export_dxf` | the 8 sketch-focused oracle cases pass (`tests/oracle.test.ts`) and DOF and redundancy are reported (`tests/sketch-dof.test.ts`), both since the eight sketch packages merged on 2026-11-21; a person draws a dimensioned profile in the React sketcher (the owner's check by hand). What the packages left ("where the merged features collide" and "what the parallel merges left") was closed on 2026-11-22 (`TODOS.md`, Completed); what that round left was fixed on 2026-11-23 but the UI half of sketch axes and model edges as operands, which stays in `TODOS.md`, "Sketch: what the 2026-11-22 round left" |
-| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect; landed ahead of the rest: `combine` and the extrude's join/cut/intersect (2026-12-13), the extrude's taper, Through All, Two Sides and To Object (2026-12-14), `solid.hole` (2026-12-18), and `solid.pipe` and `solid.sweep` along planar and 3D sketch curves (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`), and `solid.revolve` and `solid.loft` with `surface.revolve`, `surface.sweep` and `surface.loft` (2026-12-20, slice T3 of `docs/plans/2026-12-07-surfaces.md`), and `solid.chamfer`, `solid.coil`, `solid.thread`, `construct.plane.offset` and `construct.plane.at_angle` (2026-12-22), and `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` (2026-12-23) | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
-| 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam; `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, rollback with the §15 decision); undo/redo in the UI; the browser; the S box | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
-| 4. Files and views | STEP/STL/3MF/OBJ import and export, DXF of sketch profiles, immutable assets (§3), `view.*`; export refused while any step is unbuildable (design.md); landed ahead of the rest: STL and 3MF export (`file.save_mesh`, 2026-12-16), STEP export and import (`file.export_step`, `file.insert_step`, 2026-12-20), and STL, OBJ, PLY, 3MF and glTF import as mesh bodies (`file.insert_mesh`, 2026-12-20) | round-trips measured against the oracle values |
+| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect; landed ahead of the rest: `combine`, `solid.emboss` (flat) and the extrude's join/cut/intersect (2026-12-13), `solid.emboss` (cylinder wall) and the extrude's taper, Through All, Two Sides and To Object (2026-12-14), `solid.hole` (2026-12-18), `solid.pipe` and `solid.sweep` along planar and 3D sketch curves (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`), `solid.revolve` and `solid.loft` with `surface.revolve`, `surface.sweep` and `surface.loft` (2026-12-20, slice T3 of `docs/plans/2026-12-07-surfaces.md`), `solid.remove` (2026-12-21), `solid.chamfer`, `solid.move`, `solid.mirror`, `solid.coil`, `solid.thread`, `construct.plane.offset` and `construct.plane.at_angle` (2026-12-22), and `solid.shell`, `solid.sweep` twist, `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` (2026-12-23) | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
+| 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam (landed 2026-12-20, step P1); `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, rollback with the §15 decision); undo/redo in the UI, the browser and the S box (landed) | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
+| 4. Files and views | STEP/STL/3MF/OBJ import and export, DXF of sketch profiles (landed 2026-11-21), immutable assets (§3, `.nuocad` container landed 2026-11-18), `view.*` (agent views V0–V11 landed 2026-12-19–23); export refused while any step is unbuildable (design.md); landed ahead of the rest: STL and 3MF export (`file.save_mesh`, 2026-12-16), STEP export and import (`file.export_step`, `file.insert_step`, 2026-12-20), and STL, OBJ, PLY, 3MF and glTF import as mesh bodies (`file.insert_mesh`, 2026-12-20) | round-trips measured against the oracle values |
 | 5. Human testing milestone | everything above, a person's week with the app, bugs filed and fixed | the owner uses it for a real part |
-| 6. Agent surface | the MCP server over the catalogue, `batch`, profiles, the re-authored skills (§12), the token floor (D12), the exposure-policy eval (`TODOS.md`) | the example sequence runs over MCP from Claude Code and Codex |
+| 6. Agent surface | the MCP server (`nuocad/mcp`, `nuocad-mcp`, `batch`, landed 2026-11-23), `nuocad-bridge` + agent views (V0–V11, 2026-12-19–23), the agent plugin and re-authored skills (`plugins/nuocad/`, §12, 2026-12-20), the token floor (D12), the exposure-policy eval (`TODOS.md`) | the example sequence runs over MCP from Claude Code and Codex |
 | 7. The rib workflow | GATE-WRITE-ONE-UNIT, the knowledge unit, tags resolved | a knowledge unit changes an engineering decision on replay |
 
 The milestones' order stands (owner, 2026-11-18). `docs/plans/2026-11-18-extensions-mesh-assemblies.md`
 hangs NuoCAD's own work on them: spline curves, its step S1, landed 2026-11-18 with ellipses and Curvature; loft of
 milestone 2 is what the first extension, Wingwright Studio's wing builder, waits for (K1; upstream's `solid.loft`
 landed 2026-12-20, the point-list loft is still to come), and mirror, revolve and combine follow (K2, K3; combine
-landed 2026-12-13, revolve 2026-12-20); upstream's component tree and placements came in with its
+landed 2026-12-13, revolve 2026-12-20, mirror 2026-12-22); upstream's component tree and placements came in with its
 steps C1 (2026-12-18) and A1 (2026-12-20), mirroring as upstream's `component.mirror` in place of the mirrored
 placements first planned (its decision 46).

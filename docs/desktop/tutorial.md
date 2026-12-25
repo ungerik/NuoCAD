@@ -35,7 +35,7 @@ Within a few seconds, the **NuoCAD** window opens on a dark background, loads th
 
 Inside the running NuoCAD Desktop window:
 
-1. Open **Preferences › Compute & MCP** from the menu bar.
+1. Open **File › Preferences…** (or click the gear icon in the top-right app bar, or press `Ctrl+,` / `Cmd+,`) and select **Services › Compute & MCP**.
 2. Under **MCP & Agent access** (the page's first section), check **Let a local agent work in this window (MCP)**.
 
 The status lines immediately confirm two things:
@@ -51,7 +51,7 @@ curl -s http://127.0.0.1:8765/v1/health
 You should see:
 
 ```json
-{"ok":true,"name":"nuocad-desktop","version":"0.1.0"}
+{"ok":true,"name":"nuocad-desktop","version":"0.10.0"}
 ```
 
 > **If port `8765` is already in use** (for example, by a running `nuocad-bridge`), Preferences names the holder and shows a **Use Port `<N>`** button. Click it to bind the next free port automatically.
@@ -72,7 +72,7 @@ Start Claude Code or Codex in your terminal and ask it to model a simple part in
 > "In NuoCAD, create a 60 × 40 mm rectangle sketch on the XY plane and extrude it 10 mm."
 
 Watch what happens:
-- The **Agent** chip in NuoCAD's app bar displays each tool call (`execute`, `get_state`, `screenshot`) as it runs.
+- The **Agent** chip in NuoCAD's app bar displays each call's `intent` (for mutations like `execute`) or tool name (for reads like `get_state` and `screenshot`) as it runs.
 - The 60 × 40 × 10 mm block appears live in your 3D viewport and in the feature timeline.
 - The window title marks the design as edited (`• Untitled — NuoCAD` on Windows/Linux, or the edited dot in the close button on macOS).
 - Every step lands in the same append-only design log as your own edits, so **Undo** undoes the agent's operation cleanly.
