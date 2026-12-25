@@ -393,6 +393,101 @@ describe("frames across components (A2 stage 3: placements, paths, picks)", () =
     expectBox(ops, "Footprint", [100, 50, 0], [120, 70, 3]);
   });
 
+  it("carries a sketch and a projection along when the placement they read moves into another component", () => {
+    // Value: upstream reparent_carries_a_projection_link_to_the_moved_placement (#34963) and its face anchors: the paths
+    // of a sketch on the second motor's face and of a projection of it run through its new place, so nothing moves and
+    // both keep following it. Before, the sketch failed ("the placement no longer exists") and its body was gone.
+    const { ops, housing, copy } = twoMotors();
+    const onTop = bracketOn(ops, housing, [copy]);
+    const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "root sketch"))).feature;
+    must(ops.sketch.project({ refs: [{ face: { step: housing.extrude, role: "bottom" }, path: [copy] }] }, meta(ops, "the second motor's footprint")));
+    must(ops.sketch.finish({}, meta(ops, "finish")));
+    must(ops.solid.extrude({ sketch: sk, distance: 3, name: "Footprint" }, meta(ops, "footprint")));
+    const rig = must(ops.component.create({ name: "Rig", transform: [0, -1, 0, 7, 1, 0, 0, -3, 0, 0, 1, 2] }, meta(ops, "a rig, turned"))).component!;
+    must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+    const steps = ops.getState().steps.length;
+
+    const moved = must(ops.occurrence.reparent({ occurrence: "Motor:2", parent: "Rig" }, meta(ops, "the second motor into the rig")));
+    expect([moved.feature, moved.occurrence, moved.warnings, moved.removed_bodies]).toEqual([copy, copy, [], []]);
+    const stands = (o: PilotCadOps, z: number) => {
+      expect(o.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
+      expect(o.foldedSteps().find((s) => s.stepId === onTop)!.params["plane"]).toEqual({ face: { step: housing.extrude, role: "top" }, path: [rig, copy] });
+      expectBox(o, "Bracket", [102, 52, 10 + z], [108, 58, 14 + z]);
+      expectBox(o, "Footprint", [100, 50, 0], [120, 70, 3]);
+    };
+    stands(ops, 0);
+    stands(cold(ops), 0);
+    must(ops.occurrence.move({ occurrence: "Rig:1", translate: [0, 0, 5], move_grounded: true }, meta(ops, "lift the rig")));
+    stands(ops, 5);
+    must(ops.edit.undo(meta(ops, "the rig down again")));
+
+    // One undo takes the move and the paths back.
+    must(ops.edit.undo(meta(ops, "undo the move")));
+    expect(ops.getState().steps.length).toBe(steps);
+    expect(ops.foldedSteps().find((s) => s.stepId === onTop)!.params["plane"]).toEqual({ face: { step: housing.extrude, role: "top" }, path: [copy] });
+    expectBox(ops, "Bracket", [102, 52, 10], [108, 58, 14]);
+    must(ops.edit.redo(meta(ops, "redo it")));
+    stands(ops, 0);
+    // And out again, to the design.
+    must(ops.occurrence.reparent({ occurrence: "Motor:2", parent: "root" }, meta(ops, "back into the design")));
+    expect(ops.foldedSteps().find((s) => s.stepId === onTop)!.params["plane"]).toEqual({ face: { step: housing.extrude, role: "top" }, path: [copy] });
+    expectBox(ops, "Bracket", [102, 52, 10], [108, 58, 14]);
+  });
+
+  it("keeps the frame a component's pick froze when the placement it names moves into another component", () => {
+    // Value: a frozen pick stays where it was made (stage 2's `placement`) though the motor was moved since: the reparent
+    // rewrites its path and does not pick it again.
+    const { ops, housing, copy } = twoMotors();
+    const holder = must(ops.component.create({ name: "Holder" }, meta(ops, "holder component"))).component!;
+    must(ops.component.activate({ component: holder }, meta(ops, "into the holder")));
+    const clip = bracketOn(ops, housing, [copy]);
+    const was = decidedOf(ops, clip);
+    expect(was?.["placement"]).toEqual([1, 0, 0, 100, 0, 1, 0, 50, 0, 0, 1, 0]);
+    must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+    must(ops.occurrence.move({ occurrence: "Motor:2", translate: [0, 0, 40] }, meta(ops, "lift the second motor")));
+    expectBox(ops, "Bracket", [102, 52, 10], [108, 58, 14]);
+    must(ops.component.create({ name: "Rig" }, meta(ops, "a rig")));
+    must(ops.component.activate({ component: "root" }, meta(ops, "back to root again")));
+    must(ops.occurrence.reparent({ occurrence: "Motor:2", parent: "Rig" }, meta(ops, "the second motor into the rig")));
+    expect(decidedOf(ops, clip)).toEqual(was);
+    expectBox(ops, "Bracket", [102, 52, 10], [108, 58, 14]);
+    expectBox(cold(ops), "Bracket", [102, 52, 10], [108, 58, 14]);
+  });
+
+  it("keeps a body made from another component's sketch in place when the common component changes", () => {
+    // Value: upstream component_reparent.rs `rebased_frames`: the frame an extrude recorded is the one in the lowest
+    // component holding it and its sketch; a move into a turned rig changes that component, and the body stands still.
+    const { ops, housing } = movedMotor();
+    const holder = must(ops.component.create({ name: "Holder", transform: [1, 0, 0, 0, 0, 1, 0, 40, 0, 0, 1, 0] }, meta(ops, "holder component"))).component!;
+    must(ops.component.activate({ component: holder }, meta(ops, "into the holder")));
+    const copy = must(ops.solid.extrude({ sketch: housing.sketch, distance: 3, name: "Copy" }, meta(ops, "the motor's outline again"))).feature;
+    expect(decidedOf(ops, copy)?.["profile_frame"]).toBeDefined();
+    must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+    must(ops.component.create({ name: "Rig", transform: [0, -1, 0, 7, 1, 0, 0, -3, 0, 0, 1, 2] }, meta(ops, "a rig, turned")));
+    must(ops.component.activate({ component: "root" }, meta(ops, "back to root again")));
+    const at = world(ops, "Copy").bbox;
+    must(ops.occurrence.reparent({ occurrence: "Motor:1", parent: "Rig" }, meta(ops, "the motor into the rig")));
+    must(ops.occurrence.reparent({ occurrence: "Holder:1", parent: "Rig" }, meta(ops, "the holder into the rig")));
+    for (const o of [ops, cold(ops)]) expectBox(o, "Copy", at.min, at.max);
+  });
+
+  it("refuses to move a placement into another component where a step would no longer build, and changes nothing", () => {
+    // Value: upstream "moving {} would break {}": a part joined into the plate, moved into a frame placed twice, would
+    // take all of its placements away; the refusal names the step and the log stays as it was.
+    const { ops } = movedMotor();
+    const frame = must(ops.component.create({ name: "Frame" }, meta(ops, "a frame"))).component!;
+    must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+    must(ops.occurrence.copy({ component: "Frame", translate: [0, 200, 0] }, meta(ops, "a second frame")));
+    box(ops, 90, -10, 40, 40, 5, "Plate");
+    const join = must(ops.solid.combine({ target: "Plate", tools: ["Housing"], operation: "join" }, meta(ops, "join the motor into the plate")));
+    expect(join.evaluation?.status).toBe("ok");
+    const [entries, at] = [ops.entries().length, world(ops, "Plate").bbox];
+    const no = refused(ops.occurrence.reparent({ occurrence: "Motor:1", parent: "Frame", parent_path: [frame] }, meta(ops, "the motor into the frame")), "BadParams");
+    expect(no.what).toMatch(new RegExp(`moving Motor:1 would break step ${join.feature} \\(solid\\.combine\\)`));
+    expect(ops.entries().length).toBe(entries);
+    expectBox(ops, "Plate", at.min, at.max);
+  });
+
   it("freezes a component's pick at the placement its path names", () => {
     // Value: the frame a sketch outside the root records (stage 2's `placement`) is taken from the placement the path
     // names: the holder (at [0, 50, 0]) on the second motor (at [100, 50, 0]) records [100, 0, 0], on the first

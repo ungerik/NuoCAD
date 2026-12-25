@@ -842,7 +842,7 @@ export class Replayer {
       if (face) {
         const res = folded.resolutions.get(conflictKey(step.stepId, face));
         const faceStep = res && "rebind" in res ? res.rebind.step : face.step;
-        out.push(faceStep, ...movesAffecting(step, folded, [faceStep]));
+        out.push(faceStep, ...movesAffecting(step, folded, [faceStep]), ...(facePlanePath(p["plane"]) ?? []));
       }
       const onPlane = step.command === "sketch.create" ? planeRefOf(p["plane"]) : null;
       if (onPlane) {
@@ -1032,7 +1032,7 @@ export class Replayer {
         if (!face) return compDep;
         const res = folded.resolutions.get(conflictKey(step.stepId, face));
         const faceStep = res && "rebind" in res ? res.rebind.step : face.step;
-        return withComp([faceStep, ...movesAffecting(step, folded, [faceStep])]);
+        return withComp([faceStep, ...movesAffecting(step, folded, [faceStep]), ...(facePlanePath(p["plane"]) ?? [])]);
       }
       case "canvas.edit":
       case "canvas.frame_sketch":
@@ -1195,8 +1195,9 @@ export class Replayer {
     return (byOpener.get(opener.stepId) ?? []).filter((id) => id !== opener.stepId);
   }
 
-  /** The steps a Project, Intersect or Include 3D step reads (after resolutions): a model reference's step, and an earlier
-   *  sketch with its last finish on the path, so an Edit Sketch of it further down the log is what the projection sees. */
+  /** The steps a Project, Intersect or Include 3D step reads (after resolutions): a model reference's step, an earlier
+   *  sketch with its last finish on the path, so an Edit Sketch of it further down the log is what the projection sees,
+   *  and the placements a reference's `path` names, which a reparent may have put into a component made later. */
   private linkProducers(step: FoldedStep, folded: Folded): string[] {
     const list = stepRefs(step.command, step.params);
     if (!list) return [];
@@ -1209,6 +1210,7 @@ export class Replayer {
       const res = folded.resolutions.get(conflictKey(step.stepId, named));
       const eff = res && "rebind" in res ? rebound(r, res.rebind) : r;
       const id = refEntity(eff)!.step;
+      if ("path" in r && r.path) out.push(...r.path);
       if (eff.kind !== "sketch") out.push(id);
       else {
         const create = folded.steps.find((s) => s.command === "sketch.create" && (s.stepId === id || s.params["name"] === id));

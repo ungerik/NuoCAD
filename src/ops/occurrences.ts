@@ -12,7 +12,7 @@
 
 import { columnMajorProblem, IDENTITY_MAT, invertRigid, MAX_PLACEMENT_DEPTH, MAX_PLACEMENT_MM, MAX_ROTATION_TOLERANCE, mulMat, orthonormalised, readMat, reflectionMat, rigidPlacement, tidyMat, type Mat34 } from "../geom/placement.js";
 import type { Vec3 } from "../geom/types.js";
-import { MAX_ID_CHARS, ROOT_COMPONENT } from "../log/document.js";
+import { MAX_ID_CHARS, isRefPath, ROOT_COMPONENT } from "../log/document.js";
 import { clip, preview, type ErrorBase } from "./errors.js";
 
 /** The most occurrences a design holds (upstream `MAX_OCCURRENCES`). */
@@ -217,6 +217,39 @@ export function pathWorld(occurrences: ReadonlyMap<string, Readonly<OccurrenceSt
   }
   if (parent !== component) return { error: `the placement path ${clip(JSON.stringify(path))} belongs to another component: it ends at an occurrence of ${clip(parent)}, not of the reference's ${clip(component)}` };
   return { world: m };
+}
+
+/** `v` (a step's params) with every reference's placement path through occurrence `moved` running through its new place,
+ *  `to` (occurrence ids from the design down to `moved`); `v` itself when no path goes through it. A path through it by
+ *  way of any placement of its old parent now runs through its one new place (upstream component_reparent.rs `rebase`).
+ *  Null when a path would grow past the placements a design keeps. */
+export function rebasePaths<T>(v: T, moved: string, to: readonly string[]): T | null {
+  let deep = false;
+  const walk = (x: unknown, top: boolean): unknown => {
+    if (x === null || typeof x !== "object") return x;
+    if (Array.isArray(x)) {
+      const out = x.map((y) => walk(y, false));
+      return out.some((y, i) => y !== x[i]) ? out : x;
+    }
+    const o = x as Record<string, unknown>;
+    // A pipe's or a sweep's own `path` lists curves; a reference's names occurrences, beside what it reads.
+    const names = !top && isRefPath(o["path"]) && ["face", "edge", "vertex", "body", "sketch"].some((k) => k in o);
+    let changed = false;
+    const out = Object.fromEntries(Object.entries(o).map(([k, y]) => {
+      let next = y;
+      if (k !== "path") next = walk(y, false);
+      else if (names) {
+        const path = y as readonly string[], at = path.indexOf(moved);
+        if (at >= 0 && !samePath(path.slice(0, at + 1), to)) next = [...to, ...path.slice(at + 1)];
+        if ((next as readonly string[]).length > MAX_PLACEMENT_DEPTH) deep = true;
+      }
+      if (next !== y) changed = true;
+      return [k, next];
+    }));
+    return changed ? out : x;
+  };
+  const out = walk(v, true) as T;
+  return deep ? null : out;
 }
 
 /** The places of `components` inside one place of their ancestor (`anchor`, its occurrence path; `[]` for the design):

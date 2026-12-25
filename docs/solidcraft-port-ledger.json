@@ -2634,7 +2634,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: A1: amends the placing entry's parent, keeping the world placement; refuses cycles; 0b976da3bc24: port: paths in sketch planes and projections follow the moved placement (#34963); verified broken by probe"
+      "notes": "b01cd9515700: A1: amends the placing entry's parent, keeping the world placement; refuses cycles; 0b976da3bc24: port: paths in sketch planes and projections follow the moved placement (#34963); verified broken by probe; 0b976da3bc24: ported (#34963): the placement paths of face planes, canvases and projections follow the moved placement, a recorded profile frame is rebased, a move that breaks a step is refused"
     },
     {
       "id": "parameters.add",

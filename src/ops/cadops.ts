@@ -84,7 +84,7 @@ import type { ClearanceParams, ClearanceResult } from "./commands/inspect.cleara
 import type { GapParams, GapResult } from "./commands/inspect.gap.js";
 import type { InterferenceParams, InterferenceResult } from "./commands/inspect.interference.js";
 import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } from "./extent.js";
-import { losesPlacements, losesPlacementsText, pickedPlacement, pickFrame, placedPick, profileFrame, recordedFrame, toPickFrame, transformIn, worldOf } from "./frames.js";
+import { commonAncestor, losesPlacements, losesPlacementsText, pickedPlacement, pickFrame, placedPick, profileFrame, recordedFrame, toPickFrame, transformIn, worldOf } from "./frames.js";
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext } from "./registry.js";
@@ -113,7 +113,7 @@ import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture,
 import { amendDimension, dimensionChanges, valueEdited, withSignedAngle, type Tried } from "./dimensionAmend.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchEdit, lowerDimensionWords, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, primaryOf, SKETCH_EDIT_KEYS, sketchDecision, unknownDimensionWord, type DimensionStart, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
-import { componentInstances, componentNameOf as componentNameIn, componentWorld, instanceAt, pathWorld, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
+import { componentInstances, componentNameOf as componentNameIn, componentWorld, instanceAt, pathWorld, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, rebasePaths, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, determinant, IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, MAX_PLACEMENT_DEPTH, mulMat, orthogonalityError, orthonormalised, placeFrame, readMat, rigidPlacement, ROTATION_TOLERANCE, rotationMat, tidyMat, translationMat, type Mat34 } from "../geom/placement.js";
 import { MAX_COMPONENT_NAME as MAX_COMPONENT_NAME_CHARS } from "./components.js";
 import { COMPONENT_KEYS, componentView, componentDepth, componentParamsError, componentRefused, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, NON_AMENDABLE_COMPONENT_COMMANDS, parseComponentName, resolveComponent, type ComponentCommand, type ComponentView } from "./components.js";
@@ -1336,6 +1336,9 @@ export class PilotCadOps implements CadOps {
    *  (the original's, rebased where its sketch moved; upstream copies Feature::profile_frame and the pick placements),
    *  not taken again from the parts as they stand (withFrames). */
   private keepFrames = false;
+  /** True while occurrence.reparent rewrites the placement paths of the steps that read what it moved: each amend carries
+   *  the step's own record, and a frame frozen when it was picked is not picked again (withFrames). */
+  private keepRecorded = false;
   /** The extension step whose rebuild may amend and retract the steps it owns (owned steps are locked otherwise). */
   private regenerating: string | null = null;
   /** True while retractExtension is retracting an extension's own generated steps (finish + create in one unit). */
@@ -3665,20 +3668,26 @@ export class PilotCadOps implements CadOps {
 
   /** Where a parent component's frame stands in the world: by `parent_path`, else its first place. */
   private parentWorld(id: string, parent: string, parentPath: unknown): Result<Mat34> {
+    const place = this.parentPlace(id, parent, parentPath);
+    return place.ok ? ok(place.value.world) : place;
+  }
+
+  /** The placement of the parent named that a new or moved placement goes into (its path empty for the design). */
+  private parentPlace(id: string, parent: string, parentPath: unknown): Result<Instance> {
     if (parent === ROOT_COMPONENT) {
       if (parentPath !== undefined) return fail(occurrenceRefused(id, "/parent_path", "the design is placed nowhere: `parent_path` belongs to another component", parentPath));
-      return ok(IDENTITY_MAT);
+      return ok({ path: [], world: IDENTITY_MAT });
     }
     if (parentPath !== undefined) {
       const at = instanceAt(this.instancesOf(), parent, parentPath);
       if ("error" in at) return fail(occurrenceRefused(id, "/parent_path", at.error, parentPath));
-      return ok(at.instance.world);
+      return ok(at.instance);
     }
     const places = this.instancesOf().get(parent) ?? [];
     const active = parent === this._activeComponent ? this.activePath : [];
     const hit = (active.length ? places.find((i) => samePath(i.path, active)) : undefined) ?? places[0];
     if (!hit) return fail(occurrenceRefused(id, "/parent", `component ${this.componentNameOf(parent)} is placed nowhere`, parent));
-    return ok(hit.world);
+    return ok(hit);
   }
 
   /** The reply of an occurrence command, its placement as the state has it after the entry. */
@@ -3817,13 +3826,81 @@ export class PilotCadOps implements CadOps {
     const placing = this.folded.steps.find((s) => s.stepId === occ.id)!;
     if (mirrorSpecOf(placing.params)) return fail(disabled(id, "a mirror's placement follows its source", "component.mirror into another parent"));
     // It keeps its place in the world (upstream).
-    const pw = this.parentWorld(id, parent, params["parent_path"]);
-    if (!pw.ok) return pw;
-    const next = tidyMat(orthonormalised(mulMat(invertRigid(pw.value), instance.world)));
+    const into = this.parentPlace(id, parent, params["parent_path"]);
+    if (!into.ok) return into;
+    const next = tidyMat(orthonormalised(mulMat(invertRigid(into.value.world), instance.world)));
     // Replay reads an absent `parent` as the component the entry was appended in: back to the design from a component, the
     // entry names "root" outright.
     const parentValue = parent !== ROOT_COMPONENT ? parent : placing.component !== undefined && placing.component !== ROOT_COMPONENT ? ROOT_COMPONENT : null;
-    return this.amendPlacement(id, occ.id, { parent: parentValue, transform: isIdentityMat(next) ? null : next }, meta);
+    const change = { parent: parentValue, transform: isIdentityMat(next) ? null : next };
+    const prior = this.state;
+    const raw = this.rawFolded ?? this.folded;
+    const live = raw.steps.filter((s) => !raw.retracted.has(s.stepId));
+    // What reads geometry through the placement follows it (upstream component_reparent.rs): a face plane's, a canvas's
+    // and a projection's `path`.
+    const paths = new Map<string, Record<string, unknown>>();
+    for (const s of live) {
+      const moved = rebasePaths(s.params as Record<string, unknown>, occ.id, [...into.value.path, occ.id]);
+      if (!moved) return fail(occurrenceRefused(id, "/parent", `moving ${occurrenceName(this.componentNameOf(occ.component), occ.number)} would nest a reference of step ${s.stepId} (${s.command}) more than ${MAX_PLACEMENT_DEPTH} placements deep`, params["parent"]));
+      if (moved !== s.params) paths.set(s.stepId, Object.fromEntries(Object.entries(moved).filter(([k, v]) => v !== s.params[k])));
+    }
+    // An extrude, a sweep or a pipe of another component's sketch records its frame in their lowest common component
+    // (frames.ts profileFrame), which the move may change.
+    const framed = live.filter((s) => recordedFrame(s.decided?.["profile_frame"]) !== null);
+    if (this.draft) {
+      const r = this.amendPlacement(id, occ.id, change, meta);
+      return r.ok && paths.size ? ok({ ...r.value, warnings: ["a preview leaves the references that read the placement as they are: the move itself carries them along", ...r.value.warnings] }) : r;
+    }
+    const names = occurrenceName(this.componentNameOf(occ.component), occ.number);
+    return this.inUnit(meta, (nextMeta) => {
+      const landed = this.amendPlacement(id, occ.id, change, nextMeta());
+      if (!landed.ok) return landed;
+      let last = landed.value;
+      const held = this.keepRecorded;
+      this.keepRecorded = true;
+      try {
+        for (const s of live) {
+          const frame = framed.includes(s) ? this.rebasedProfileFrame(s, prior, this.state.occurrences) : null;
+          const partial = paths.get(s.stepId);
+          if (!frame && !partial) continue;
+          const decided = frame ? { ...s.decided, profile_frame: frame } : s.decided;
+          const m = nextMeta(`${id}: ${s.stepId} (${s.command}) follows ${names}`);
+          const r = this.appendEntry({ kind: "amend", stepId: s.stepId, params: json(partial ?? {}), ...(decided ? { decided: json(decided) } : {}), intent: m.intent, operationId: m.operationId, at: this.stamp() }, m, s.stepId);
+          if (!r.ok) return r;
+          last = r.value;
+        }
+      } finally {
+        this.keepRecorded = held;
+      }
+      const was = new Map(prior.steps.map((s) => [s.stepId, s.status]));
+      const broke = this.state.steps.find((s) => s.status === "failed" && was.get(s.stepId) !== "failed");
+      if (broke) return fail(occurrenceRefused(id, "/parent", `moving ${names} would break step ${broke.stepId} (${broke.command}): ${broke.error ?? "it does not build"}`, params["parent"]));
+      const bodies = [...bodyChanges(prior, this.state)];
+      const named = (c: "created" | "changed" | "removed") => bodies.filter(([, x]) => x === c).map(([n]) => n);
+      return ok({
+        ...this.placementReply(landed.value, occ.id),
+        revision: last.revision,
+        head: last.head,
+        operationId: meta.operationId,
+        warnings: last.warnings,
+        created_bodies: named("created"),
+        changed_bodies: named("changed"),
+        removed_bodies: named("removed"),
+      });
+    });
+  }
+
+  /** The profile frame step `s` recorded, for the lowest component that holds it and its sketch after a placement moved
+   *  into another component, so its bodies stay where they are (upstream component_reparent.rs `rebased_frames`); null
+   *  when that component is the same one. */
+  private rebasedProfileFrame(s: FoldedStep, before: ReplayState, after: ReadonlyMap<string, Readonly<OccurrenceState>>): Mat34 | null {
+    const captured = recordedFrame(s.decided?.["profile_frame"]);
+    const owner = before.sketches.get(String(s.params[s.command === "solid.pipe" ? "path_sketch" : "sketch"]))?.component;
+    if (!captured || owner === undefined) return null;
+    const reader = before.stepComponent.get(s.stepId) ?? s.component ?? ROOT_COMPONENT;
+    const [old, now] = [commonAncestor(before.occurrences, reader, owner), commonAncestor(after, reader, owner)];
+    if (old === now) return null;
+    return tidyMat(orthonormalised(mulMat(transformIn(after, owner, now), mulMat(invertRigid(transformIn(before.occurrences, owner, old)), captured))));
   }
 
   /**
@@ -7263,7 +7340,7 @@ export class PilotCadOps implements CadOps {
    */
   private withFrames(entry: Entry): Entry {
     if (entry.kind !== "op" && entry.kind !== "amend") return entry;
-    if (this.keepFrames && entry.kind === "op") return entry;
+    if (this.keepRecorded || (this.keepFrames && entry.kind === "op")) return entry;
     const held = entry.kind === "amend" ? this.folded.steps.find((s) => s.stepId === entry.stepId) : undefined;
     if (entry.kind === "amend" && !held) return entry;
     const command = entry.kind === "op" ? entry.command : held!.command;
