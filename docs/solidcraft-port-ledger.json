@@ -1334,7 +1334,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: ported 2026-12-22: base (optional) turned about X/Y/Z, {origin, dir}, a straight or circular edge, a cylinder's axis or a sketch line; through_axis, direction_only with pivot; angle in degrees, a number or an expression. An edge without a base turns the first flat face along it, recorded in decided.base. Refused by name: construction axes and points, a cone's or torus's axis, a sketch as base, and what construct.plane.offset refuses; tests/construct-plane.test.ts; 0b976da3bc24: port: keep the tilt when the sketch line turns past 135° (#38500); adapt `reverse?` (#32606)"
+      "notes": "b01cd9515700: ported 2026-12-22: base (optional) turned about X/Y/Z, {origin, dir}, a straight or circular edge, a cylinder's axis or a sketch line; through_axis, direction_only with pivot; angle in degrees, a number or an expression. An edge without a base turns the first flat face along it, recorded in decided.base. Refused by name: construction axes and points, a cone's or torus's axis, a sketch as base, and what construct.plane.offset refuses; tests/construct-plane.test.ts; 0b976da3bc24: port: keep the tilt when the sketch line turns past 135° (#38500); adapt `reverse?` (#32606); 0b976da3bc24: At 0b976da3: a plane about a sketch line records which way along it it turns (#38500, `decided.along_line`; a step without it keeps the canonical direction until it is edited), and `reverse` (#32606)."
     },
     {
       "id": "construct.plane.axis_point",
@@ -1364,7 +1364,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: ported 2026-12-22: base an origin plane, a construction plane, a flat face (origin at its area's centre, plane_offset; centred: false keeps the world origin laid onto it) or a sketch's plane at the middle of what is drawn (sketch_centre_plane); offset a number or an expression, or through a corner or a sketch point. The step holds references, never a frame; a sketch's plane is the plane's step id. Refused by name: a face by a point or fixed, an occurrence path, datums, flipped and component origin planes, construction points, another component's geometry; tests/construct-plane.test.ts; 0b976da3bc24: adapt `reverse?` (#32606); #33227 not needed, a face is held by step and role"
+      "notes": "b01cd9515700: ported 2026-12-22: base an origin plane, a construction plane, a flat face (origin at its area's centre, plane_offset; centred: false keeps the world origin laid onto it) or a sketch's plane at the middle of what is drawn (sketch_centre_plane); offset a number or an expression, or through a corner or a sketch point. The step holds references, never a frame; a sketch's plane is the plane's step id. Refused by name: a face by a point or fixed, an occurrence path, datums, flipped and component origin planes, construction points, another component's geometry; tests/construct-plane.test.ts; 0b976da3bc24: adapt `reverse?` (#32606); #33227 not needed, a face is held by step and role; 0b976da3bc24: At 0b976da3: `reverse` (#32606)."
     },
     {
       "id": "construct.plane.perpendicular",
@@ -6304,7 +6304,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: ported 2026-12-22 for construct.plane.offset and construct.plane.at_angle: one step per plane with its references, resolved at replay (resolve_plane_in), exposing the role plane; the other construct.plane.* ways of placing one join the same record; 0b976da3bc24: adapt: record along_line for a plane at an angle about a sketch line (#38500); add reverse (#32606)"
+      "notes": "b01cd9515700: ported 2026-12-22 for construct.plane.offset and construct.plane.at_angle: one step per plane with its references, resolved at replay (resolve_plane_in), exposing the role plane; the other construct.plane.* ways of placing one join the same record; 0b976da3bc24: adapt: record along_line for a plane at an angle about a sketch line (#38500); add reverse (#32606); 0b976da3bc24: At 0b976da3: along_line (#38500) and the reversed normal (#32606); upstream keeps the latter as PlaneRef::Reversed, NuoCAD as the step's `reverse`."
     },
     {
       "id": "ConstructionPoint",

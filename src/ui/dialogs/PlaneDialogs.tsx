@@ -58,6 +58,16 @@ function OriginButtons({ d, names, what }: { d: PlaneDialogState; names: readonl
   );
 }
 
+/** Reverse normal: the plane as it is seen from its other side. */
+function ReverseRow({ d }: { d: PlaneDialogState }) {
+  return (
+    <>
+      <span className="lbl">Reverse normal</span>
+      <input type="checkbox" aria-label="Reverse normal" checked={d.reverse === true} title="the plane faces the other way, in the same place" style={{ justifySelf: "start" }} onChange={(e) => useStore.getState().patchDialog({ reverse: e.target.checked } as Partial<Dialog>)} />
+    </>
+  );
+}
+
 const PLANE_TIP = "click a plane or a flat face in the viewport, or a plane in the browser";
 
 export function OffsetPlaneDialog({ d }: { d: OffsetPlaneState }) {
@@ -75,6 +85,7 @@ export function OffsetPlaneDialog({ d }: { d: OffsetPlaneState }) {
           <Input unstyled numeric type="text" autoFocus aria-label="Distance" title="along the plane's normal; negative to the other side" value={d.distance} onChange={(e) => s.patchDialog({ distance: e.target.value })} onFocus={(e) => e.target.select()} />
         </>
       )}
+      <ReverseRow d={d} />
     </Frame>
   );
 }
@@ -100,6 +111,7 @@ export function AnglePlaneDialog({ d }: { d: AnglePlaneState }) {
           <input type="checkbox" aria-label="Through the axis" checked={d.throughAxis} title="move the plane onto the axis before it turns" style={{ justifySelf: "start" }} onChange={(e) => s.patchDialog({ throughAxis: e.target.checked })} />
         </>
       )}
+      <ReverseRow d={d} />
     </Frame>
   );
 }

@@ -7975,7 +7975,8 @@ export class PilotCadOps implements CadOps {
     switch (step.command) {
       case "construct.plane.offset":
       case "construct.plane.at_angle":
-        return changed("base") || changed("axis") ? undefined : step.decided;
+        // While it keeps its sketch line, a plane keeps the way it turns about it.
+        return changed("axis") ? undefined : !changed("base") ? step.decided : step.decided?.["along_line"] === undefined ? undefined : { along_line: step.decided["along_line"] };
       case "solid.extrude": {
         const profiles = changed("profiles") || changed("sketch") || reaffirmsOlderDefault(step, params) ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         // The bodies it targets are read again when what decides them changes: its targets, its operation, its sketch (the

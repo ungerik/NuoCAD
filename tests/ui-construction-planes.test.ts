@@ -117,10 +117,23 @@ describe("the Plane at Angle dialog", () => {
     expect(anglePlaneCall(dialog("anglePlane"))).toEqual({ op: "execute", id: "construct.plane.at_angle", params: { base, axis, angle: 45, through_axis: true } });
     state().patchDialog({ directionOnly: true });
     expect(anglePlaneCall(dialog("anglePlane"))).toEqual({ op: "execute", id: "construct.plane.at_angle", params: { base, axis, angle: 45, direction_only: true } });
+    state().patchDialog({ reverse: true });
+    expect(anglePlaneCall(dialog("anglePlane"))).toEqual({ op: "execute", id: "construct.plane.at_angle", params: { base, axis, angle: 45, direction_only: true, reverse: true } });
     state().patchDialog({ base: null });
     expect(anglePlaneCall(dialog("anglePlane"))).toMatch(/^pick a plane/);
     state().patchDialog({ directionOnly: false, angle: "tilt" });
     expect(sent(anglePlaneCall(dialog("anglePlane")))).toMatchObject({ params: { axis, angle: "tilt" } });
+  });
+
+  it("reverses the normal of a plane, and turns it back in an edit", async () => {
+    await block();
+    const p = await offset({ base: "XY", offset: 5, reverse: true });
+    await editFeature(p);
+    expect(dialog("offsetPlane").reverse).toBe(true);
+    state().patchDialog({ reverse: false });
+    expect(offsetPlaneCall(dialog("offsetPlane"))).toEqual({ op: "amend", stepId: p, params: { base: "XY", offset: 5, through: null, reverse: null } });
+    await mutated(sent(offsetPlaneCall(dialog("offsetPlane"))), "turned back");
+    expect(plane(p).frame.normal).toEqual([0, 0, 1]);
   });
 
   it("starts with the selected face as the plane, or the selected edge as the axis", async () => {
@@ -166,7 +179,7 @@ describe("editing a construction plane", () => {
     await editFeature(p);
     expect(dialog("offsetPlane")).toMatchObject({ through: { ref: { sketch, point: "l2.start" } }, active: "through" });
     state().patchDialog({ through: null, distance: "7" });
-    expect(offsetPlaneCall(dialog("offsetPlane"))).toEqual({ op: "amend", stepId: p, params: { base: "YZ", offset: 7, through: null } });
+    expect(offsetPlaneCall(dialog("offsetPlane"))).toEqual({ op: "amend", stepId: p, params: { base: "YZ", offset: 7, through: null, reverse: null } });
     await mutated(sent(offsetPlaneCall(dialog("offsetPlane"))), "at a distance");
     expectClose(plane(p).frame.origin, [7, 0, 0]);
     // An angle's edit keeps its modes.

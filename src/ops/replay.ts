@@ -3791,7 +3791,8 @@ export class Replayer {
   /**
    * A construction plane's step (constructplane.ts): the plane, face, sketch, edge and corner its params name, found as they
    * stand at the step's place in the log and in the plane's component, then the plane they come to. Nothing of it is
-   * recorded but which of an edge's flat faces a plane about that edge alone is measured from (`decided.base`).
+   * recorded but which of an edge's flat faces a plane about that edge alone is measured from (`decided.base`), and
+   * whether a plane about a sketch line turns the way the line is drawn (`decided.along_line`).
    */
   private constructPlane(step: FoldedStep, command: PlaneCommand, folded: Folded, ctx: Ctx): { result: StepResult } {
     const p = step.params;
@@ -3858,9 +3859,11 @@ export class Replayer {
     else if (a?.kind === "sketch") {
       const s = sketchOf(a.sketch);
       if ("result" in s) return s;
-      const line = sketchAxis(s, a.curve);
+      const recorded = step.decided?.["along_line"];
+      const line = sketchAxis(s, a.curve, typeof recorded === "boolean" ? recorded : undefined);
       if (typeof line === "string") return fail(`${line} in sketch ${a.sketch}`);
       if (!from && !line.sketch) return fail(`\`${a.curve}\` is a 3D sketch line, which has no sketch plane to measure the angle from: give \`base\`, or pick a line of a 2D sketch`);
+      if (recorded === undefined) ctx.decided.set(step.stepId, { along_line: line.along });
       const rel = relativeFrame(ctx, comp, s.component);
       axis = rel && line.sketch ? { ...placeLine(rel, line), sketch: placeFrame(rel, line.sketch) } : placeLine(rel, line);
     } else if (a?.kind === "edge") {

@@ -704,6 +704,113 @@ describe("a sketch turned over on its construction plane", () => {
   });
 });
 
+describe("a plane turned about a sketch line that turns (upstream #38500)", () => {
+  /** `v` turned by `degrees` about Z. */
+  const aboutZ = (v: P3, degrees: number): [number, number, number] => {
+    const c = Math.cos((degrees * Math.PI) / 180), s = Math.sin((degrees * Math.PI) / 180);
+    return [v[0] * c - v[1] * s, v[0] * s + v[1] * c, v[2]];
+  };
+  const along = (a: number) => [[0, 0], [20 * Math.cos((a * Math.PI) / 180), 20 * Math.sin((a * Math.PI) / 180)]];
+  /** A line from the origin on XY, `a` degrees from X, and a plane turned 30 degrees about it, from XY or the line alone. */
+  const slanted = (base: string | null, a: number) => {
+    const ops = fresh();
+    const sketch = run(ops, "sketch.create", { plane: "XY", name: "Guide" }).feature;
+    const line = run(ops, "sketch.line", { points: along(a), infer: false }).feature;
+    run(ops, "sketch.finish", {});
+    const params = { ...(base === null ? {} : { base }), axis: { sketch, curve: "l1" }, angle: "30 deg" };
+    return { ops, params, line, plane: atAngle(ops, params).feature };
+  };
+  const turn = (ops: PilotCadOps, line: string, a: number) => amend(ops, line, { points: along(a) });
+  const normal = (ops: PilotCadOps, plane: string) => planeOf(ops, plane).frame.normal;
+  const opened = (ops: PilotCadOps, along = true) => {
+    const entries = ops.entries().map(({ entry: e }) => {
+      if (along || e.kind !== "op" || e.decided?.["along_line"] === undefined) return e;
+      const { decided: _, ...old } = e;
+      return old;
+    });
+    return PilotCadOps.fromEntries(kernel, solver, entries);
+  };
+
+  for (const base of ["XY", null])
+    for (const made of [134, 314])
+      it(`keeps its tilt from ${base ?? "the line alone"}, made at ${made} degrees`, () => {
+        const { ops, params, line, plane } = slanted(base, made);
+        const first = normal(ops, plane);
+        const follows = (o: PilotCadOps) => {
+          for (const a of [136, 200, 316, 40, made]) {
+            turn(o, line, a);
+            expectClose(normal(o, plane), aboutZ(first, a - made), 1e-9);
+          }
+        };
+        follows(ops);
+        follows(opened(ops));
+        // An edit past the angle keeps the side, whether it names the line again or not.
+        turn(ops, line, made + 60);
+        amend(ops, plane, params);
+        follows(ops);
+        turn(ops, line, made + 60);
+        amend(ops, plane, { angle: 40 });
+        amend(ops, plane, { angle: "30 deg" });
+        follows(ops);
+      });
+
+  it("opens on the side it was saved, and keeps that side once it is edited", () => {
+    const { ops, params, line, plane } = slanted("XY", 134);
+    const first = normal(ops, plane);
+    const old = opened(ops, false);
+    expectClose(normal(old, plane), first, 1e-9);
+    // The tilt from Z mirrored: turned the other way about the line.
+    const other = (a: number) => {
+      const n = aboutZ(first, a - 134);
+      return [-n[0], -n[1], n[2]];
+    };
+    turn(old, line, 136);
+    expectClose(normal(old, plane), other(136), 1e-9);
+    amend(old, plane, params);
+    for (const a of [136, 134, 40]) {
+      turn(old, line, a);
+      expectClose(normal(old, plane), other(a), 1e-9);
+    }
+  });
+});
+
+describe("a plane with its normal reversed (upstream #32606)", () => {
+  it("turns over the sketches and planes built on it, and turns back", () => {
+    const ops = fresh();
+    const datum = offset(ops, { base: "XY", offset: 5, reverse: true, name: "Datum" }).feature;
+    expect(planeOf(ops, datum).frame).toEqual({ origin: [0, 0, 5], xDir: [1, 0, 0], yDir: [0, -1, 0], normal: [0, 0, -1] });
+    const upper = offset(ops, { base: "Datum", offset: 10, name: "Upper" }).feature;
+    expectClose(planeOf(ops, upper).frame.origin, [0, 0, -5]);
+    const { sketch } = pad(ops, "Upper", [0, 0], [4, 6]);
+    expectClose(sketchOf(ops, sketch).frame.normal, [0, 0, -1]);
+    expectClose(boxOf(ops, "Pad").min, [0, -6, -15]);
+    expectClose(boxOf(ops, "Pad").max, [4, 0, -5]);
+    amend(ops, datum, { reverse: false });
+    expectClose(planeOf(ops, upper).frame.origin, [0, 0, 15]);
+    expectClose(boxOf(ops, "Pad").min, [0, 0, 15]);
+    amend(ops, datum, { reverse: true });
+    amend(ops, datum, { reverse: null });
+    expectClose(planeOf(ops, upper).frame.origin, [0, 0, 15]);
+  });
+
+  it("stands in the same place at an angle", () => {
+    const ops = fresh();
+    const s = solid(ops, [40, 20], 10);
+    const params = { base: face(s.body, "top"), axis: { edge: { step: s.body, role: "side:l1|top" } }, angle: 30 };
+    const plain = planeOf(ops, atAngle(ops, params).feature).frame, turned = planeOf(ops, atAngle(ops, { ...params, reverse: true }).feature).frame;
+    expect(turned.origin).toEqual(plain.origin);
+    expect(turned.xDir).toEqual(plain.xDir);
+    expectClose(turned.normal, plain.normal.map((n) => -n), 0);
+    expectClose(turned.yDir, plain.yDir.map((n) => -n), 0);
+  });
+
+  it("takes true or false alone", () => {
+    const ops = fresh();
+    expect(refusal(ops, "construct.plane.offset", { base: "XY", offset: 5, reverse: "yes" })).toMatch(/reverse/);
+    expect(refusal(ops, "construct.plane.at_angle", { base: "XY", axis: "X", angle: 5, reverse: 1 })).toMatch(/reverse/);
+  });
+});
+
 describe("the face a construction plane covers", () => {
   // The rectangles are the plate's faces laid onto each plane by hand.
   it("is the one its definition reaches, through the planes between, seen along the plane's normal", () => {

@@ -7512,6 +7512,7 @@
         "angle (degrees by the right-hand rule; a number or an expression)",
         "through_axis: true (the base is first brought onto the axis)",
         "direction_only: true with pivot (the axis's direction laid into the base, through pivot or the base's origin)",
+        "reverse: true (the plane faces the other way, in the same place)",
         "name"
       ],
       "rejectedModes": [
@@ -7829,6 +7830,10 @@
             "type": "boolean",
             "description": "with base (default false): first bring the base onto the axis by the smallest turn, so the plane goes through the axis even when it is off the base; not with direction_only"
           },
+          "reverse": {
+            "type": "boolean",
+            "description": "the plane faces the other way, in the same place (default false): its x axis stays, and the sketches and planes built on it turn over with it"
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -7948,6 +7953,7 @@
         "offset (mm along the base's normal, negative the other way; a number or an expression)",
         "through: {vertex: {step, role}} or {sketch, point}, instead of offset",
         "centred: false (a face's plane keeps the world origin laid onto it instead of the face's centre)",
+        "reverse: true (the plane faces the other way, in the same place)",
         "name"
       ],
       "rejectedModes": [
@@ -8124,6 +8130,10 @@
           "centred": {
             "type": "boolean",
             "description": "for a face: the plane's origin at the face's centre (default true), else where the world origin lands on the face"
+          },
+          "reverse": {
+            "type": "boolean",
+            "description": "the plane faces the other way, in the same place (default false): its x axis stays, and the sketches and planes built on it turn over with it"
           },
           "name": {
             "type": "string",
