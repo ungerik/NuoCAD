@@ -297,6 +297,9 @@ interface Outcome {
   /** The body the step reports (StepResult.bodyName and topology): an extrude's or a combine's target. */
   readonly primary?: string;
   readonly warning?: string;
+  /** Why the call or an edit that lands this is refused, where a step recorded before the refusal still builds with a
+   *  warning (StepResult.landRefusal). */
+  readonly landRefusal?: string;
   readonly threads?: readonly ThreadInfo[];
   /** An import's: what the file paints the body it made with (appearance.ts ImportedPaint). */
   readonly paint?: ImportedPaint;
@@ -2964,7 +2967,10 @@ export class Replayer {
         if ("result" in v) return v;
         const sketches = [...new Set([...(typeof p["sketch"] === "string" ? [p["sketch"]] : []), ...extraSketches(step.command, p)])];
         const key = hash([step.stepId, p["u"], p["v"] ?? null, name, sketches.map((id) => ctx.stepHash.get(id) ?? "")]);
-        return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.boundaryNetwork(u, v));
+        return this.buildBodies(step, ctx, key, [name], () => {
+          const { off, body, topology } = this.kernel.boundaryNetwork(u, v);
+          return { changes: [{ name, maker: step.stepId, body, topology }], primary: name, ...(off ? { warning: off, landRefusal: off } : {}) };
+        });
       }
       case "surface.fillet":
       case "surface.chamfer": {
@@ -4236,6 +4242,7 @@ export class Replayer {
       ...(made.topology ? { bodyName: outcome.primary!, topology: made.topology } : {}),
       ...(made.bodies ? { bodies: made.bodies } : {}),
       ...(outcome.warning ? { warning: outcome.warning } : {}),
+      ...(outcome.landRefusal ? { landRefusal: outcome.landRefusal } : {}),
       ...(outcome.threads?.length ? { threads: outcome.threads } : {}),
       memoHit,
     });
@@ -7111,6 +7118,7 @@ function isBodyModifier(s: FoldedStep): boolean {
   if (s.command === "surface.blend") return s.params["stitch"] === true;
   // A surface fillet or chamfer cuts its surfaces back unless it makes the round alone.
   if (s.command === "surface.fillet" || s.command === "surface.chamfer") return s.params["trim"] !== "none";
+    ...(o.landRefusal !== undefined ? { landRefusal: o.landRefusal } : {}),
   if (s.command === "solid.revolve" || s.command === "solid.loft") return s.params["operation"] !== undefined && s.params["operation"] !== "new";
   if (s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || PRIMITIVES.has(s.command) || s.command === "surface.thicken") {
     return (s.params["operation"] !== undefined && s.params["operation"] !== "new") || throughAll(s.params) || s.params["through_all2"] === true;

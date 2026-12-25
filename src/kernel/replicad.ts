@@ -1893,7 +1893,7 @@ export class ReplicadKernel implements GeometryKernel {
     return boundaryLoopSurface(frame, sides, crown);
   }
 
-  boundaryNetwork(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology } {
+  boundaryNetwork(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology; off: string | null } {
     refuseIfTrapped("boundaryNetwork");
     return boundaryNetworkSurface(u, v);
   }
@@ -6193,7 +6193,110 @@ function boundaryLoopSurface(frame: Frame, sides: readonly { readonly chain: Seg
 /** The most a network's crossing curves may miss each other by (upstream: 0.01 mm). */
 const NETWORK_MISS_MM = 0.01;
 
-function boundaryNetworkSurface(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology } {
+/** The furthest a network's surface may lie off an outer curve (upstream: an edge tolerance of 1 mm, twice the gap), and
+ *  the same as a share of the network's size, for a small one. */
+const NETWORK_GAP_MM = 0.5;
+const NETWORK_GAP_SHARE = 0.05;
+
+/** The parameter in `[t0, t1]` where the distance `d` is least: golden-section search beside the nearest of 256 samples,
+ *  or the sample itself where that is as near (upstream nearest_parameter). */
+function nearestParameter(d: (t: number) => number, t0: number, t1: number): number {
+  const samples = 256, at = (i: number) => t0 + ((t1 - t0) * i) / samples;
+  let best = 0, bestD = Infinity;
+  for (let i = 0; i <= samples; i++) {
+    const di = d(at(i));
+    if (di < bestD) (bestD = di), (best = i);
+  }
+  const g = (Math.sqrt(5) - 1) / 2;
+  let lo = at(Math.max(best - 1, 0)), hi = at(Math.min(best + 1, samples));
+  for (let i = 0; i < 80; i++) {
+    const x = hi - g * (hi - lo), y = lo + g * (hi - lo);
+    if (d(x) < d(y)) hi = y;
+    else lo = x;
+  }
+  const t = (lo + hi) / 2;
+  return bestD <= d(t) ? at(best) : t;
+}
+
+/** The points where the shapes `a` and `b` come nearest each other, on `a`. */
+function meetingPoints(a: Occ, b: Occ): Vec3[] {
+  return withTemps((temps) => {
+    const d = new (occ().BRepExtrema_DistShapeShape)(a, b);
+    temps.push(d);
+    const out: Vec3[] = [];
+    if (!d.IsDone()) return out;
+    for (let k = 1; k <= Number(d.NbSolution()); k++) {
+      const q = d.PointOnShape1(k);
+      temps.push(q);
+      out.push([Number(q.X()), Number(q.Y()), Number(q.Z())]);
+    }
+    return out;
+  });
+}
+
+/** The part of a network curve, its `edges` end to end, between its crossings with the outer curves of the other
+ *  direction (`ends`: each a wire or the point it has shrunk to): where the curve runs past one, the edge there is cut at
+ *  the crossing and those beyond it are left out (upstream between_vertices, #40008). The edges as they are where it ends
+ *  on both crossings, and for a closed curve. */
+function betweenCrossings(wire: Occ, edges: readonly Occ[], ends: readonly { wire: Occ | null; point: Vec3 | null }[], temps: Occ[]): Occ[] {
+  const o = occ();
+  const curves = edges.map((edge) => {
+    const e = o.TopoDS.Edge(edge);
+    const held = o.BRep_Tool.Curve(e, 0, 0) as unknown as { returnValue: Occ; First: number; Last: number };
+    temps.push(e, held.returnValue);
+    const at = (t: number): Vec3 => {
+      const q = held.returnValue.Value(t);
+      try {
+        return [Number(q.X()), Number(q.Y()), Number(q.Z())];
+      } finally {
+        q.delete();
+      }
+    };
+    return { edge, curve: held.returnValue, t0: held.First, t1: held.Last, at, tips: [at(held.First), at(held.Last)] as [Vec3, Vec3] };
+  });
+  const n = curves.length;
+  // Whether the curve runs edge `i` from its last parameter to its first: the end it shares with the edge beside it.
+  const near = (p: Vec3, k: number) => Math.min(dist(p, curves[k]!.tips[0]), dist(p, curves[k]!.tips[1]));
+  const backwards = curves.map(({ tips: [a, z] }, i) => (i + 1 < n ? near(a, i + 1) < near(z, i + 1) : i > 0 ? near(z, i - 1) < near(a, i - 1) : false));
+  const start = curves[0]!.tips[backwards[0] ? 1 : 0], end = curves[n - 1]!.tips[backwards[n - 1] ? 0 : 1];
+  if (dist(start, end) < 1e-6) return [...edges];
+  // Where each crossing lies along the curve: the number of its edge and the share of it before.
+  const places = ends.map((c) => {
+    const points = c.point ? [c.point] : meetingPoints(wire, c.wire!);
+    // Of several, the one nearest an end of the curve.
+    const p = points.sort((a, b) => Math.min(dist(a, start), dist(a, end)) - Math.min(dist(b, start), dist(b, end)))[0];
+    if (!p) return null;
+    if (dist(p, start) <= 2 * NETWORK_MISS_MM) return 0;
+    if (dist(p, end) <= 2 * NETWORK_MISS_MM) return n;
+    let best = 0, bestD = Infinity;
+    curves.forEach(({ at, t0, t1 }, i) => {
+      const t = nearestParameter((x) => dist(at(x), p), t0, t1);
+      const d = dist(at(t), p);
+      if (d < bestD) (bestD = d), (best = i + (backwards[i] ? (t1 - t) / (t1 - t0) : (t - t0) / (t1 - t0)));
+    });
+    return best;
+  });
+  const [p, q] = places as [number | null, number | null];
+  if (p === null || q === null || Math.abs(p - q) < 1e-9) return [...edges];
+  const first = Math.min(p, q), last = Math.max(p, q);
+  if (first === 0 && last === n) return [...edges];
+  const out: Occ[] = [];
+  curves.forEach(({ edge, curve, t0, t1 }, i) => {
+    let a = Math.min(Math.max(first - i, 0), 1), z = Math.min(Math.max(last - i, 0), 1);
+    // A sliver left beside a joint bounds nothing: the edge it runs on into does.
+    if (z - a < 1e-6) return;
+    if (a === 0 && z === 1) return void out.push(edge);
+    if (backwards[i]) [a, z] = [1 - z, 1 - a];
+    const mk = new o.BRepBuilderAPI_MakeEdge(curve, t0 + a * (t1 - t0), t0 + z * (t1 - t0));
+    temps.push(mk);
+    const cut = mk.Edge();
+    temps.push(cut);
+    out.push(cut);
+  });
+  return out;
+}
+
+function boundaryNetworkSurface(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology; off: string | null } {
   const summary = `${u.length} u-curves, ${v.length} v-curves`;
   if (u.length < 2) throw new KernelFailure("boundary", "a network needs two or more u-curves", summary);
   if (v.length === 1) throw new KernelFailure("boundary", "a network needs two or more v-curves, or none", summary);
@@ -6226,6 +6329,14 @@ function boundaryNetworkSurface(u: readonly NetworkCurve[], v: readonly NetworkC
     }
     let shape: Occ;
     const named: { mid: Vec3; role: string }[] = [];
+    // Between u and v the surface spans the part of each curve between the outer ones it crosses, however far it runs past.
+    if (vs.length) {
+      const [uEnds, vEnds] = [[vs[0]!, vs.at(-1)!], [us[0]!, us.at(-1)!]];
+      const cut = us.map((c) => (c.point ? c.edges : betweenCrossings(c.wire!, c.edges, uEnds, temps)));
+      const cutV = vs.map((c) => (c.point ? c.edges : betweenCrossings(c.wire!, c.edges, vEnds, temps)));
+      us.forEach((c, i) => (c.edges = cut[i]!));
+      vs.forEach((c, i) => (c.edges = cutV[i]!));
+    }
     if (!vs.length) {
       // u alone: lofted through, a point first or last an apex.
       const inner = us.slice(1, -1).find((c) => c.point);
@@ -6308,7 +6419,8 @@ function boundaryNetworkSurface(u: readonly NetworkCurve[], v: readonly NetworkC
     out = copied(shellOf(faces));
     const made = faces.map((f) => ({ ...facePoints(f), role: "boundary" }));
     const topology = carriedTopology(out, made, named, 1e-3);
-    const result = { body: { __brand: "Body", shape: out } as ReplicadBody, topology };
+    const off = vs.length ? offOuterCurve([us[0]!, us.at(-1)!, vs[0]!, vs.at(-1)!], out) : null;
+    const result = { body: { __brand: "Body", shape: out } as ReplicadBody, topology, off };
     out = null;
     return result;
   } catch (e) {
@@ -6317,6 +6429,29 @@ function boundaryNetworkSurface(u: readonly NetworkCurve[], v: readonly NetworkC
     throw explain("boundary", e, summary);
   } finally {
     free(...wrappers);
+    for (const t of temps.reverse()) t.delete();
+  }
+}
+
+/** Why a network's surface does not run along one of its outer curves, or null: its open edges lie further off the curve
+ *  than NETWORK_GAP_MM or that share of its size (upstream refuses it by the curve's name). */
+function offOuterCurve(outer: readonly { label: string; edges: readonly Occ[] }[], sheet: Shape3D): string | null {
+  const most = Math.min(NETWORK_GAP_MM, NETWORK_GAP_SHARE * bodySize(sheet));
+  const temps: Occ[] = freeEdgeShapes(sheet.wrapped as unknown as Occ);
+  try {
+    if (!temps.length) return null;
+    const rim = compoundOf([...temps], temps);
+    for (const { label, edges } of outer) {
+      let gap = 0;
+      for (const edge of edges) {
+        const e = cast(edge as never) as unknown as ReplicadEdge;
+        for (const t of [0, 0.25, 0.5, 0.75, 1]) gap = Math.max(gap, pointDistance(rim, tuple(e.pointAt(t))));
+        free(e);
+      }
+      if (gap > most) return `${label}: the surface can't be built closely enough along it (it lies ${Number.isFinite(gap) ? `${+gap.toPrecision(3)} mm` : "too far"} off, at most ${+most.toPrecision(3)} mm)`;
+    }
+    return null;
+  } finally {
     for (const t of temps.reverse()) t.delete();
   }
 }

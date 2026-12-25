@@ -1,5 +1,5 @@
 {
-  "description": "What solidcraft at 0b976da3 changed in the surface tools (docs/plans/2026-12-07-surfaces.md): a tube and its two ends stitched into a closed surface body that stays a surface, thickened into a hollow box, then made a solid by a stitch of its own; a floor and a narrower wall trimmed by each other and sewn, the longer cut split where the wall ends; a law strip standing square to the floor (90 degrees; 91 is refused).",
+  "description": "What solidcraft at 0b976da3 changed in the surface tools (docs/plans/2026-12-07-surfaces.md): a tube and its two ends stitched into a closed surface body that stays a surface, thickened into a hollow box, then made a solid by a stitch of its own; a floor and a narrower wall trimmed by each other and sewn, the longer cut split where the wall ends; a law strip standing square to the floor (90 degrees; 91 is refused). A network of four lines running past their crossings, bounded between them.",
   "calls": [
     {"intent": "a sketch for Square", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Square"}}},
     {"intent": "a 10 mm square", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [10, 10]}}},
@@ -25,6 +25,14 @@
     {"intent": "one sheet of two faces", "read": "inspect.measure", "params": {"body": "Floor"}, "expect": {"bodies": [{"name": "Floor", "measures": {"faces": 2, "edges": 9}}]}},
     {"intent": "a lip standing square to the floor", "call": {"op": "execute", "id": "surface.extend", "params": {"edges": [{"step": "$15", "role": "patch|side:l2"}], "distance": 3, "mode": "law", "angle": 90}}},
     {"intent": "the lip a third face", "read": "inspect.measure", "params": {"body": "Floor"}, "expect": {"bodies": [{"name": "Floor", "measures": {"faces": 3}}]}},
-    {"intent": "past square is refused", "refused": "BadParams", "call": {"op": "execute", "id": "surface.extend", "params": {"edges": [{"step": "$15", "role": "patch|side:l2"}], "distance": 3, "mode": "law", "angle": 91}}}
+    {"intent": "past square is refused", "refused": "BadParams", "call": {"op": "execute", "id": "surface.extend", "params": {"edges": [{"step": "$15", "role": "patch|side:l2"}], "distance": 3, "mode": "law", "angle": 91}}},
+    {"intent": "a sketch for Lines", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Lines"}}},
+    {"intent": "a line past the crossings at both ends", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[55, 0], [75, 0]]}}},
+    {"intent": "the far one", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[56, 10], [72, 10]]}}},
+    {"intent": "the near crossing one", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[60, -5], [60, 15]]}}},
+    {"intent": "and the last, drawn backwards", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[70, 15], [70, -5]]}}},
+    {"intent": "done with the sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a network of four lines that run past their crossings", "call": {"op": "execute", "id": "surface.boundary", "params": {"u": ["$26.created.curves.0", "$27.created.curves.0"], "v": ["$28.created.curves.0", "$29.created.curves.0"], "name": "Net"}}},
+    {"intent": "bounded between the crossings", "read": "inspect.measure", "params": {"body": "Net"}, "expect": {"bodies": [{"name": "Net", "measures": {"faces": 1, "edges": 4}}]}}
   ]
 }

@@ -699,8 +699,9 @@ export interface GeometryKernel {
   boundaryLoop(frame: Frame, sides: readonly { readonly chain: SegmentChain; readonly label: string; readonly continuity: PatchContinuity }[], crown: number): { body: Body; topology: Topology };
   /** A surface through a network of curves (upstream boundary_surface): `u` alone lofted through; with `v`, crossing
    *  every u-curve, the surface through all of them (two each way a Coons patch on the four, more a surface also passing
-   *  through the inner ones). A pair that misses by more than 0.01 mm is refused, by name. */
-  boundaryNetwork(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology };
+   *  through the inner ones), between the outer curves, however far a curve runs past the ones it crosses. A pair that
+   *  misses by more than 0.01 mm is refused, by name. `off`: why the surface does not run along an outer curve, or null. */
+  boundaryNetwork(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology; off: string | null };
   /** A round or bevel where two bodies meet (upstream surface_fillet and surface_chamfer): each surface is cut where the
    *  other meets it, the kept pieces (CornerSide.keep) are sewn, and every seam between them rounded or bevelled. What
    *  comes back follows `trim`: both, one body of both surfaces and the rounds; first, or with a solid on either side,

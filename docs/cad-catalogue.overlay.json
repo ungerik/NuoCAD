@@ -39046,7 +39046,7 @@
         "a loop: curves (2 to 4 sketch curve ids in loop order; two are a bridge's sides) of sketch (default the last finished)",
         "continuity: g0 to g3, or one per curve (the flat patch holds every one exactly; a crowned patch holds g0 and g1, and refuses g2 and g3 by name: not supported yet, this OCCT build's filling holds no curvature along a face's edge)",
         "crown (two curves only: the middle bowed out of the sketch's plane, -0.9 to 3 times the loop's size)",
-        "a network: u (two or more curves one way, lofted through) and v (crossing every u-curve), each entry a curve id, {sketch?, curves} or {point}",
+        "a network: u (two or more curves one way, lofted through) and v (crossing every u-curve), each entry a curve id, {sketch?, curves} or {point}; the surface ends at the crossings, however far a curve runs past them",
         "name (the new body's; default the next free BodyN)"
       ],
       "rejectedModes": [

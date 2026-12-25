@@ -380,6 +380,40 @@ describe("surface.boundary", () => {
     expectClose(m.bbox.min[2], 0, 1e-3);
   });
 
+  // Upstream curves_that_run_past_the_crossings_bound_the_surface_between_them (#40008): each line drawn on past the last
+  // crossing at one end or both, the surface is still the paraboloid over the square.
+  it("bounds a network between its crossings, however far the curves run past them", () => {
+    const want = simpson2((x, y) => Math.sqrt(1 + (x / 10) ** 2 + (y / 10) ** 2), 10, 200);
+    for (const [before, after] of [[0, 0.05], [0, 0.6], [0.6, 0.6], [2, 0], [6, 6], [18, 3]] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      const [from, to] = [-before, 10 + after];
+      const ground = lines(ops, "XY", [[[from, 0], [to, 0]], [[0, from], [0, to]]], "Ground");
+      const back = lines(ops, { origin: [0, 10, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] }, [[[from, from], [to, to]]], "Back");
+      const side = lines(ops, { origin: [10, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] }, [[[from, from], [to, to]]], "Side");
+      const [a, d] = ground.curves as [string, string];
+      const made = must(ops.surface.boundary({ u: [{ sketch: ground.sketch, curves: [a] }, { sketch: back.sketch, curves: back.curves }], v: [{ sketch: ground.sketch, curves: [d] }, side.curves[0]!], name: "Saddle" }, meta(ops, "the saddle")));
+      const m = measures(ops, "Saddle");
+      expect(m.edges).toBe(4);
+      expect(made.edges!.map((e) => e.role)).toEqual(["boundary|u1", "boundary|u2", "boundary|v1", "boundary|v2"]);
+      expect(made.warnings).toEqual([]);
+      expectClose(m.area_mm2, want, 1e-3 * want);
+      expectClose([...m.bbox.min, ...m.bbox.max], [0, 0, 0, 10, 10, 10], 1e-3);
+    }
+  });
+
+  // The far u-curve is three lines, the middle one drawn backwards, and runs past the square from inside its first line to
+  // inside its last; an inner u-curve runs past it too.
+  it("cuts a side of several curves at the crossings, and the curves inside too", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const s = lines(ops, "XY", [[[-5, 0], [15, 0]], [[-4, 5], [12, 5]], [[-5, 10], [3, 10]], [[6, 10], [3, 10]], [[6, 10], [15, 10]], [[0, -5], [0, 15]], [[10, 15], [10, -5]]]);
+    const [near, inner, l1, l2, l3, v1, v2] = s.curves as [string, string, string, string, string, string, string];
+    must(ops.surface.boundary({ u: [near, inner, { sketch: s.sketch, curves: [l1, l2, l3] }], v: [v1, v2], name: "Square" }, meta(ops, "the square")));
+    const m = measures(ops, "Square");
+    expectClose(m.area_mm2, 100, 1e-6);
+    expect(m.edges).toBe(6);
+    expectClose([...m.bbox.min, ...m.bbox.max], [0, 0, 0, 10, 10, 0], 1e-6);
+  });
+
   // Value: protects=a flat network whose far u-curve and near v-curve are each two sketch lines drawn the natural way
   // (against the loop) fills the whole 10 × 10 square; fails_when=the loop's edges go to MakeWire in each curve's own
   // order, MakeWire skips the one that does not meet the wire yet, and the patch comes out an edge short (the final
