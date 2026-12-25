@@ -42261,6 +42261,11 @@
             "default": false,
             "description": "a result left open is meant: no `Stitch result ... remains open` warning"
           },
+          "stays_surface": {
+            "type": "boolean",
+            "default": false,
+            "description": "a result whose faces close stays a surface body (no volume) instead of a solid, until a stitch without this makes the solid"
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -42303,11 +42308,6 @@
               "required": [
                 "index",
                 "role"
-          "stays_surface": {
-            "type": "boolean",
-            "default": false,
-            "description": "a result whose faces close stays a surface body (no volume) instead of a solid, until a stitch without this makes the solid"
-          },
               ],
               "properties": {
                 "index": {
