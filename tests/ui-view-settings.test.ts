@@ -11,7 +11,7 @@ import { useStore } from "../src/ui/store.js";
 import { back, camera, CameraController, DEFAULT_CAMERA, fit, halfHeight, holdMinDistance, HOME, originSize, pan, zoomAt, type OrbitCamera, type V3 } from "../src/ui/viewport/camera.js";
 import { displayMenuItems, PROJECTION_LOCKED, styleMenuItems, styleTip, toggleProjection } from "../src/ui/viewport/navMenus.js";
 import { pickAt, raySegmentClosest, type PickInput } from "../src/ui/viewport/pick.js";
-import { silhouetteCandidates, silhouetteSegments } from "../src/ui/viewport/silhouette.js";
+import { silhouetteCandidates, silhouetteSegments } from "../src/view/silhouette.js";
 import { clipPlanes, minZoomDistance, project, syncCamera, toScreen, view } from "../src/ui/viewport/view.js";
 import { alignedStandardView, DEFAULT_VIEW_SETTINGS, drawnCamera, loadViewSettings, perspectiveView, PERSPECTIVE_FOV, storedViewSettings, styleDraws, useViewSettings, type ViewSettings } from "../src/ui/viewport/viewSettings.js";
 import { menuPosition, type MenuItem } from "../src/ui/shell/Menu.js";

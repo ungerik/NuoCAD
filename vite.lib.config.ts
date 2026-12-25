@@ -1,4 +1,4 @@
-// The package build (docs/library.md): the six entries and the nuocad-mcp and nuocad-bridge commands of src/lib as ES modules in dist/lib, for an embedding app
+// The package build (docs/library.md): the entries and the nuocad-mcp and nuocad-bridge commands of src/lib as ES modules in dist/lib, for an embedding app
 // that installs NuoCAD built and never compiles it (docs/plans/2026-11-18-extensions-mesh-assemblies.md decision 22).
 // Dependencies stay imports: the peers (OCCT, planegcs, React, three) are the host's single copy, so OCCT loads once,
 // and the .wasm files come from them, emitted by the host's bundler. Type declarations come from tsconfig.lib.json.
@@ -48,6 +48,7 @@ export default defineConfig({
         index: "src/lib/index.ts",
         sdk: "src/lib/sdk.ts",
         ui: "src/lib/ui.ts",
+        viewer: "src/lib/viewer.ts",
         worker: "src/lib/worker.ts",
         mcp: "src/lib/mcp.ts",
         "mcp/server": "src/lib/mcp-server.ts",

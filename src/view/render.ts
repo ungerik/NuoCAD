@@ -7,7 +7,7 @@
 
 import { planeQuad, planesInScene, shownPlanes, type Quad } from "./planes.js";
 import { PALETTE } from "./palette.js";
-import { axes, fovOf, originSize, type OrbitCamera } from "./orbit.js";
+import { axes, eye, fovOf, originSize, type OrbitCamera } from "./orbit.js";
 import { toWorld } from "../geom/frame.js";
 import { curvePolyline } from "../sketch/geom.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
@@ -18,9 +18,8 @@ import { screenFor, type Screen } from "./project.js";
 import type { Rgba } from "./font.js";
 import { sceneBounds, type ViewScene } from "./scene.js";
 import { gridLayout, gridSegments } from "./grid.js";
-
-/** Samples per pixel along each axis in the picture (the id pass takes one). */
-const SS = 2;
+import { candidatesOf, silhouetteSegments } from "./silhouette.js";
+import { styleDraws, type VisualStyle } from "./settings.js";
 
 type RGB = readonly [number, number, number];
 const rgb = (hex: string): RGB => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
@@ -118,6 +117,41 @@ function inFront(screen: Screen, p: Vec3, q: Vec3, near: number): [Vec3, Vec3] |
 const vertex = (m: DisplayTessellation, i: number): Vec3 => [m.positions[3 * i]!, m.positions[3 * i + 1]!, m.positions[3 * i + 2]!];
 const lineEnd = (m: DisplayTessellation, i: number): Vec3 => [m.lines[3 * i]!, m.lines[3 * i + 1]!, m.lines[3 * i + 2]!];
 
+/** A triangle crossing the near plane leaves either a triangle or a quad. Cut in world space before
+ *  projecting, interpolating the normals at each new corner. The colour and id passes use the same cut. */
+function meshTriangle(r: Raster, screen: Screen, near: number, m: DisplayTessellation, k: number,
+  draw: (a: P, b: P, c: P, na: Vec3, nb: Vec3, nc: Vec3) => void): void {
+  const ia = m.indices[k]!, ib = m.indices[k + 1]!, ic = m.indices[k + 2]!;
+  const normal = (i: number): Vec3 => [m.normals[3 * i]!, m.normals[3 * i + 1]!, m.normals[3 * i + 2]!];
+  const p = vertex(m, ia), q = vertex(m, ib), t = vertex(m, ic);
+  const a = r.at(p), b = r.at(q), c = r.at(t);
+  if (a && b && c && (!r.perspective || Math.min(a[2], b[2], c[2]) > near)) {
+    draw(a, b, c, normal(ia), normal(ib), normal(ic));
+    return;
+  }
+  if (!a && !b && !c) return;
+  const corners = [
+    { p, n: normal(ia), projected: a, depth: screen.depth(p) },
+    { p: q, n: normal(ib), projected: b, depth: screen.depth(q) },
+    { p: t, n: normal(ic), projected: c, depth: screen.depth(t) },
+  ];
+  const polygon: { p: P; n: Vec3 }[] = [];
+  let prev = corners[2]!;
+  for (const cur of corners) {
+    if ((prev.depth > near) !== (cur.depth > near)) {
+      const u = (near - prev.depth) / (cur.depth - prev.depth);
+      const cut = r.at(mix(prev.p, cur.p, u));
+      if (cut) polygon.push({ p: cut, n: mix(prev.n, cur.n, u) });
+    }
+    if (cur.depth > near && cur.projected) polygon.push({ p: cur.projected, n: cur.n });
+    prev = cur;
+  }
+  for (let i = 2; i < polygon.length; i++) {
+    const x = polygon[0]!, y = polygon[i - 1]!, z = polygon[i]!;
+    draw(x.p, y.p, z.p, x.n, y.n, z.n);
+  }
+}
+
 /** The bodies drawn, with their meshes and their looks. */
 function shown(s: ViewScene): { name: string; mesh: DisplayTessellation; looks?: BodyLookView }[] {
   return (s.snapshot?.bodies ?? []).flatMap((b) => {
@@ -152,11 +186,16 @@ export interface RenderOptions {
   readonly grid?: boolean;
   /** The origin: its axes, plane squares and point. */
   readonly axes?: boolean;
+  readonly visualStyle?: VisualStyle;
+  /** A single sample per pixel while navigating. Stationary frames and captures use four. */
+  readonly interactive?: boolean;
 }
 
 /** The scene drawn from `c` at `width` × `height`, and, when `ids` asks, each body's, face's or edge's visible pixels. */
 export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height: number, ids: IdKind | null = null, o: RenderOptions = {}): SoftwarePicture {
   const t = PALETTE;
+  const SS = o.interactive ? 1 : 2;
+  const draws = styleDraws(o.visualStyle ?? 0);
   const screen = screenFor(c, width, height);
   const perspective = fovOf(c) > 0;
   const r = raster(screen, SS, perspective);
@@ -198,53 +237,74 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
   // Each face in its look (appearance.*): opaque faces first, then the see-through ones blended over them without
   // hiding what is behind (upstream's Glass class, without sorting them back to front).
   const lit = (rgbOf: RGB, lk: number): RGB => [Math.min(255, rgbOf[0] * lk), Math.min(255, rgbOf[1] * lk), Math.min(255, rgbOf[2] * lk)];
-  for (const glass of [false, true]) for (const { mesh: m, looks } of bodies) {
-    const I = m.indices, N = m.normals;
+  if (draws.faces) for (const glass of [false, true]) for (const { mesh: m, looks } of bodies) {
+    const I = m.indices;
     const tris = triangleLooks(m, looks, body);
     if (glass && !tris) continue;
-    const normal = (i: number): Vec3 => [N[3 * i]!, N[3 * i + 1]!, N[3 * i + 2]!];
     for (let k = 0; k + 2 < I.length; k += 3) {
       const look = tris?.[k / 3] ?? { rgb: body, a: 1 };
       if (glass !== look.a < 1) continue;
-      const ia = I[k]!, ib = I[k + 1]!, ic = I[k + 2]!;
-      const a = r.at(vertex(m, ia)), bb = r.at(vertex(m, ib)), cc = r.at(vertex(m, ic));
-      if (!a || !bb || !cc) continue;
-      const na = normal(ia), nb = normal(ib), nc = normal(ic);
-      triangle(r, a, bb, cc, (px, d, w0, w1, w2) => {
-        if (d >= depth[px]!) return;
-        if (!glass) depth[px] = d;
-        let n = norm([w0 * na[0] + w1 * nb[0] + w2 * nc[0], w0 * na[1] + w1 * nb[1] + w2 * nc[1], w0 * na[2] + w1 * nb[2] + w2 * nc[2]]);
-        // The side facing the eye is the one lit (a face seen from behind, inside a cut).
-        if (dot(n, back) < 0 && !perspective) n = [-n[0], -n[1], -n[2]];
-        const lk = 0.45 + 0.55 * Math.max(0, dot(n, key)) + 0.2 * Math.max(0, dot(n, fill));
-        const c = lit(look.rgb, lk);
-        if (glass) for (let j = 0; j < 3; j++) color[3 * px + j] = color[3 * px + j]! * (1 - look.a) + c[j]! * look.a;
-        else color.set(c, 3 * px);
+      meshTriangle(r, screen, near, m, k, (a, bb, cc, na, nb, nc) => {
+        triangle(r, a, bb, cc, (px, d, w0, w1, w2) => {
+          if (d >= depth[px]!) return;
+          if (!glass) depth[px] = d;
+          let n = norm([w0 * na[0] + w1 * nb[0] + w2 * nc[0], w0 * na[1] + w1 * nb[1] + w2 * nc[1], w0 * na[2] + w1 * nb[2] + w2 * nc[2]]);
+          // The side facing the eye is the one lit (a face seen from behind, inside a cut).
+          if (dot(n, back) < 0 && !perspective) n = [-n[0], -n[1], -n[2]];
+          const lk = 0.45 + 0.55 * Math.max(0, dot(n, key)) + 0.2 * Math.max(0, dot(n, fill));
+          const c = lit(look.rgb, lk);
+          if (glass) for (let j = 0; j < 3; j++) color[3 * px + j] = color[3 * px + j]! * (1 - look.a) + c[j]! * look.a;
+          else color.set(c, 3 * px);
+        });
       });
     }
   }
-  const ink = (a: P | null, bb: P | null, colour: RGB, radius: number) => {
-    if (!a || !bb) return;
-    segment(r, a, bb, radius, (px, d) => {
+  const ink = (p: Vec3, q: Vec3, colour: RGB, radius: number) => {
+    const pair = ends(p, q);
+    if (!pair) return;
+    segment(r, pair[0], pair[1], radius, (px, d) => {
       if (d > depth[px]! + bias) return;
       color.set(colour, 3 * px);
     });
   };
-  for (const { mesh: m } of bodies) for (let i = 0; i + 1 < m.lines.length / 3; i += 2) ink(r.at(lineEnd(m, i)), r.at(lineEnd(m, i + 1)), edge, 0.62 * SS);
+  if (draws.edges) {
+    const wire = rgb(t.text);
+    const hidden = mix(body, wire, 0.35);
+    // Faint occluded edges first so a crossing visible edge always wins.
+    if (draws.hiddenEdges) for (const { mesh } of bodies) {
+      for (let i = 0; i + 1 < mesh.lines.length / 3; i += 2) {
+        const pair = ends(lineEnd(mesh, i), lineEnd(mesh, i + 1));
+        if (pair) segment(r, pair[0], pair[1], 0.5 * SS, (px, d) => {
+          if (d > depth[px]! + bias) color.set(hidden, 3 * px);
+        });
+      }
+    }
+    for (const { mesh } of bodies) {
+      for (let i = 0; i + 1 < mesh.lines.length / 3; i += 2) {
+        ink(lineEnd(mesh, i), lineEnd(mesh, i + 1), draws.faces ? edge : wire, 0.62 * SS);
+      }
+      if (!draws.faces) {
+        const lines = silhouetteSegments(candidatesOf(mesh), perspective ? { eye: eye(c) } : { towardEye: back });
+        const at = (i: number): Vec3 => [lines[i]!, lines[i + 1]!, lines[i + 2]!];
+        for (let i = 0; i < lines.length; i += 6) ink(at(i), at(i + 3), wire, 0.65 * SS);
+      }
+    }
+  }
   const open = s.snapshot?.state.activeSketch ?? null;
   for (const k of labelledSketches(s)) {
     const colour = rgb(k.stepId === open ? t.sketch : t.sketch_fixed);
-    for (const cv of k.curves) {
-      const pts = curvePolyline(k, cv).map((p) => r.at(toWorld(k.frame, p)));
+    const trace = (pts: readonly Vec3[]) => {
       for (let i = 0; i + 1 < pts.length; i++) ink(pts[i]!, pts[i + 1]!, colour, 0.7 * SS);
-    }
+    };
+    for (const cv of k.curves) trace(curvePolyline(k, cv).map((p) => toWorld(k.frame, p)));
+    for (const wire of k.wires ?? []) trace(wire.pts);
   }
 
   // The construction planes the viewport shows (ConstructionPlanes.tsx).
-  const { square } = overlay(r, color, depth, ends, bias);
+  const { square } = overlay(r, color, depth, ends, bias, SS);
   for (const p of planesInScene(shownPlanes(s.snapshot?.planes, s.hiddenPlanes), originSize(c), s)) square(planeQuad(p), t.construction_plane);
 
-  if (o.axes) origin(r, c, color, depth, ends, bias);
+  if (o.axes) origin(r, c, color, depth, ends, bias, SS);
 
   const img: Rgba = { data: new Uint8Array(width * height * 4), width, height };
   for (let y = 0; y < height; y++)
@@ -255,13 +315,17 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
           const k = (y * SS + sy) * r.W + x * SS + sx;
           (cr += color[3 * k]!), (cg += color[3 * k + 1]!), (cb += color[3 * k + 2]!);
         }
-      img.data.set([Math.round(cr / (SS * SS)), Math.round(cg / (SS * SS)), Math.round(cb / (SS * SS)), 255], 4 * (y * width + x));
+      const offset = 4 * (y * width + x);
+      img.data[offset] = Math.round(cr / (SS * SS));
+      img.data[offset + 1] = Math.round(cg / (SS * SS));
+      img.data[offset + 2] = Math.round(cb / (SS * SS));
+      img.data[offset + 3] = 255;
     }
-  return { img, pixels: ids ? idPass(s, screen, perspective, ids, bias) : null };
+  return { img, pixels: ids ? idPass(s, screen, perspective, ids, bias, near) : null };
 }
 
 /** Draws see-through lines and plane squares over the picture, behind the model where it is in front. */
-function overlay(r: Raster, color: Float32Array, depth: Float32Array, ends: (p: Vec3, q: Vec3) => [P, P] | null, bias: number) {
+function overlay(r: Raster, color: Float32Array, depth: Float32Array, ends: (p: Vec3, q: Vec3) => [P, P] | null, bias: number, SS: number) {
   const over = (px: number, d: number, colour: RGB, a: number) => {
     if (d > depth[px]! + bias) return;
     for (let k = 0; k < 3; k++) color[3 * px + k] = color[3 * px + k]! * (1 - a) + colour[k]! * a;
@@ -285,9 +349,9 @@ function overlay(r: Raster, color: Float32Array, depth: Float32Array, ends: (p: 
 /** The origin as the viewport draws it (scene.tsx Origin), at originSize: each positive half-axis solid to the size
  *  and dashed on to 1.8 times it, the three plane squares filled and edged, all behind the model where it is in front,
  *  and the origin's point on top. */
-function origin(r: Raster, c: OrbitCamera, color: Float32Array, depth: Float32Array, ends: (p: Vec3, q: Vec3) => [P, P] | null, bias: number): void {
+function origin(r: Raster, c: OrbitCamera, color: Float32Array, depth: Float32Array, ends: (p: Vec3, q: Vec3) => [P, P] | null, bias: number, SS: number): void {
   const size = originSize(c);
-  const { line, square } = overlay(r, color, depth, ends, bias);
+  const { line, square } = overlay(r, color, depth, ends, bias, SS);
   const planes: [Vec3, Vec3][] = [[[1, 0, 0], [0, 1, 0]], [[1, 0, 0], [0, 0, 1]], [[0, 1, 0], [0, 0, 1]]];
   for (const [u, v] of planes) {
     const q = (a: number, b: number): Vec3 => [(u[0] * a + v[0] * b) * size, (u[1] * a + v[1] * b) * size, (u[2] * a + v[2] * b) * size];
@@ -313,7 +377,7 @@ function origin(r: Raster, c: OrbitCamera, color: Float32Array, depth: Float32Ar
 
 /** Each entity's visible pixels: entity k drawn as id k at one sample a pixel. Faces of the edges' pass only hide: an
  *  edge in front shows, one behind a face does not. */
-function idPass(s: ViewScene, screen: Screen, perspective: boolean, kind: IdKind, bias: number): EntityPixels[] {
+function idPass(s: ViewScene, screen: Screen, perspective: boolean, kind: IdKind, bias: number, near: number): EntityPixels[] {
   const r = raster(screen, 1, perspective);
   const id = new Int32Array(r.W * r.H);
   const depth = new Float32Array(r.W * r.H).fill(Infinity);
@@ -322,13 +386,13 @@ function idPass(s: ViewScene, screen: Screen, perspective: boolean, kind: IdKind
   const faces = (m: DisplayTessellation, idOf: (tri: number) => number) => {
     const I = m.indices;
     for (let k = 0; k + 2 < I.length; k += 3) {
-      const a = r.at(vertex(m, I[k]!)), b = r.at(vertex(m, I[k + 1]!)), c = r.at(vertex(m, I[k + 2]!));
-      if (!a || !b || !c) continue;
-      const v = idOf(k);
-      triangle(r, a, b, c, (px, d) => {
-        if (d >= depth[px]!) return;
-        depth[px] = d;
-        id[px] = v;
+      meshTriangle(r, screen, near, m, k, (a, b, c) => {
+        const v = idOf(k);
+        triangle(r, a, b, c, (px, d) => {
+          if (d >= depth[px]!) return;
+          depth[px] = d;
+          id[px] = v;
+        });
       });
     }
   };
@@ -353,7 +417,9 @@ function idPass(s: ViewScene, screen: Screen, perspective: boolean, kind: IdKind
         keys.push({ body: name, index });
         const v = keys.length;
         for (let i = e.start; i + 1 < e.start + e.count; i += 2) {
-          const a = r.at(lineEnd(mesh, i)), b = r.at(lineEnd(mesh, i + 1));
+          const p = lineEnd(mesh, i), q = lineEnd(mesh, i + 1);
+          const cut = perspective ? inFront(screen, p, q, near) : [p, q] as const;
+          const a = cut && r.at(cut[0]), b = cut && r.at(cut[1]);
           if (!a || !b) continue;
           segment(r, a, b, 0.5, (px, d) => {
             if (d > depth[px]! + bias) return;

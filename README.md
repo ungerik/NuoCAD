@@ -175,7 +175,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 - **Embeddable library, extensions & MCP server** (`src/lib/`, `src/mcp/`, `src/runtime/`,
   [docs/library.md](docs/library.md)): headless runtime (`nuocad`), Web Worker host with
   multi-client `MessagePort` push so an agent and the live viewport share one design
-  (`nuocad/worker`), extension SDK (`nuocad/sdk`), mountable UI (`nuocad/ui`), framework-agnostic
+  (`nuocad/worker`), extension SDK (`nuocad/sdk`), mountable UI (`nuocad/ui`),
+  read-only React viewer (`nuocad/viewer`), framework-agnostic
   MCP tools/resources (`nuocad/mcp`), Node MCP server over stdio or Streamable HTTP
   (`nuocad/mcp/server`), and the `nuocad-mcp` CLI.
 - **Agent views** (`src/mcp/view.ts`, `src/ui/agent/`, `src/view/`, `src/bridge/`,

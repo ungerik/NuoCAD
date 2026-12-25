@@ -14,7 +14,7 @@ import { FIXED, THEMES, type Tokens } from "../theme";
 import { useCadTokens } from "../theme/hooks";
 import { back, camera, dot as dotV, eye, fovOf, gridStep, halfHeight, originSize } from "./camera";
 import { cssColor, disposeLine, disposeMaterial, lineMaterial, lineSegments, segmentsWith, type LineStyle } from "./lines";
-import { candidatesOf, silhouetteSegments } from "./silhouette";
+import { candidatesOf, silhouetteSegments } from "../../view/silhouette.js";
 import { styleDraws, type VisualStyle } from "./viewSettings";
 import type { BodyTint } from "./previewLook";
 import { bodyMaterial, lifted, srgb } from "./materials";

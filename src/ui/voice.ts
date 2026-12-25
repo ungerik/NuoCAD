@@ -8,6 +8,7 @@
 // to the revision shown, so a tutorial can be narrated over a replay of the finished design; a watched recording is
 // another design, and notes are not recorded over it.
 
+import { inViewer } from "./inViewer";
 import { create } from "zustand";
 import { addAudio, MAX_CLIP_MS, removeAudio, audioOf, type AudioClip } from "../project/audio";
 import { newProject } from "../project/container";
@@ -400,7 +401,7 @@ export function installVoice(): () => void {
     if (down && (e.ctrlKey || e.metaKey || e.altKey || typing(e.target))) return;
     // Modal windows (Preferences, Demos, About, MCP Tutorial) take the keyboard: V there is a letter or ignored, not a
     // voice note. This listener runs before the windows' own, so they cannot stop it.
-    if (down && anyModalOpen()) return;
+    if (down && (inViewer(e) || anyModalOpen())) return;
     if (down && e.repeat) {
       if (useVoice.getState().settings.key.code === e.code) e.preventDefault(), e.stopPropagation();
       return;
@@ -411,6 +412,7 @@ export function installVoice(): () => void {
   // Mouse events, not pointer events: a pointer's down and up come only for its first button pressed and its last
   // released, so a button pressed while another is held (the left one, to orbit while speaking) would be missed.
   const button = (down: boolean) => (e: MouseEvent) => {
+    if (inViewer(e) && (down || !useVoice.getState().recording)) return;
     // A modal window takes the bound button's press as it takes the key's: no note starts behind it (the browser's
     // own action for the button, Back for a side button, stays suppressed). A note already running still ends: by its
     // release (hold) or by the next press (toggle), so a window opened while speaking cannot leave the microphone on.
@@ -425,7 +427,7 @@ export function installVoice(): () => void {
   // pointerup is kept only when its pointerdown was: one that ends a chord the left button began is the viewport's.
   let downKept = false;
   const pointerDown = (e: PointerEvent) => {
-    downKept = (!e.pointerType || e.pointerType === "mouse") && bound(e);
+    downKept = !inViewer(e) && (!e.pointerType || e.pointerType === "mouse") && bound(e);
     if (downKept) e.stopPropagation();
   };
   const pointerUp = (e: PointerEvent) => {
@@ -435,7 +437,7 @@ export function installVoice(): () => void {
   // The side buttons go back and forward in the page's history on their mouseup (Chromium) or auxclick: a bound one is
   // kept from it.
   const nav = (e: MouseEvent) => {
-    if (bound(e)) e.preventDefault(), e.stopPropagation();
+    if (!inViewer(e) && bound(e)) e.preventDefault(), e.stopPropagation();
   };
   // A window that loses focus gets no release: a held note ends there.
   const blur = () => {

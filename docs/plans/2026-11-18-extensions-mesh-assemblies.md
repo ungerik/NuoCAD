@@ -689,6 +689,29 @@ The core takes their location as a parameter, as it does today, and the host's b
 `@modelcontextprotocol/sdk` joins them as an optional peer of `nuocad/mcp/server` only, under the
 same rule: a host that builds an MCP server from NuoCAD's keeps it at NuoCAD's range.
 
+### Reusable components for embedding apps (2026-12-22)
+
+The read-only part of E8 (placing the viewport and tools in a host shell) is useful whichever shell Studio adopts.
+`nuocad/viewer` ships `DesignViewer` from the same package as the runtime and SDK. It takes a full snapshot,
+provides its own camera and PNG capture, and renders
+independently of the app using the same software renderer as headless agent pictures. See [the host example](../library.md#read-only-react-viewer).
+The MCP view tools can render the same design and move their own camera. They cannot address a third-party
+React instance because the host owns its lifetime and no mapping from an MCP session to a viewer exists.
+
+**Candidates for further package entries**, in recommended order, pending a host that needs them.
+Keep the single versioned tarball so the snapshot and storage contracts stay aligned.
+
+| Candidate | What the host gains | What to extract first |
+|---|---|---|
+| Project thumbnails and picker | A gallery for local, cloud or GitHub projects without opening the CAD editor | Once storage PR #89 lands, extract its project grid with preview URLs, callbacks and styles. Keep authentication, loading and deletion in the host. |
+| Headless picture generation | Server-side thumbnails from snapshots without React, a browser or an MCP server | Wrap `sceneOfSnapshot`, `renderScene` and PNG encoding behind one function. Leave mesh internals and label passes private. |
+| Project and storage helpers | Read previews and project files in a browser or Node without importing the runtime or MCP | Once storage PR #89 lands, separate browser-safe project codecs from the Node-only filesystem and Git adapters. |
+| Construction replay | Embed a tutorial with playback, steps and narration | Separate the playback clock and per-player state from `replay.ts`, the editor camera, tools and global store before exposing `ReplayBar`. |
+
+Keep the browser tree, timeline, parameter dialogs and editing toolbar in `nuocad/ui` until a host can explicitly
+supply selection, command dispatch and undo. The compass and navigation controls are part of the viewer.
+Exporting them separately would require a public camera controller and lifecycle.
+
 ### Files of an embedding app
 
 A project file is recognised by its content (a zip whose `manifest.json` names
@@ -2062,7 +2085,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **E5** | The zip loader, the manifest, the two version rules, "without the extension" in the UI | E3 | M |
 | **E6** | Signing and the install review | E5 | S |
 | **E7** | The SDK's UI: generated dialogs, context-menu entries that trigger an action of the extension on the selected step, part or assembly, widgets as data, canvases of the extension's own | E3 | L |
-| **E8** | NuoCAD's viewport and tools as components a host places in its own shell (only if "whose app shell" is answered that way) | E7 | L |
+| **E8** | Read-only viewport built as `nuocad/viewer` (2026-12-22, “Reusable components for embedding apps”). Embedding editing tools still depends on the choice of app shell | E7 | L |
 | **E9** | Scripts: the script as a user extension inside the file, the type stripper, the editor | E5 | M |
 | **M1** | Rename `BodyMesh` to `Tessellation`; `tessellate` takes a purpose. **Done** 2026-11-23: `tessellate(body, purpose, tolerance?)` with `display` and `print`; a print tessellation (`PrintTessellation`: positions, indices and face ranges only) is welded (`src/kernel/tessellation.ts`) and refused when it is not closed, is empty, or its weld gap passes the tolerance (a body far from the origin); `edgeDefects` is the closed-mesh rule M2's kind check can take | nothing | S |
 | **M2** | `MeshBody` and `MeshSurface`: the stored form, the kind check, display, picking, measure for a `MeshBody`, the refusals. **Done** 2026-12-20 (`CHANGELOG.md`): `src/mesh/` (`TriMesh`, the weld, orientation, defects, display regions split at a 30° crease) and `src/kernel/meshbody.ts`; measure counts triangles as faces and distinct sides as edges, volume only when closed; a picked face selects the body and a tool that wants a face refuses it in upstream's words; fillet, booleans, thicken, sketch on face and distance refuse a mesh body. Clearance and interference with a mesh body come back unchecked (the distance refuses it) | M1 | M |
