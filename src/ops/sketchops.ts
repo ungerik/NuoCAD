@@ -25,7 +25,7 @@ import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands,
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
-import { edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
+import { arcLength, edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
 import { flipForNegative, flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
@@ -1733,7 +1733,7 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
     const main = add();
     const report = solve(m);
     if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, before));
-    if (collapsed(before, m)) return undo(COLLAPSES);
+    if (collapsed(before, m) || closedUp(before, m)) return undo(COLLAPSES);
     if (report.dof >= was.dof) return restore({});
     const old = new Set(before.constraints.map((k) => k.id));
     const constraints = m.constraints.filter((k) => !old.has(k.id)).map((k) => k.id);
@@ -1781,6 +1781,23 @@ export function collapsed(before: SketchModel, after: SketchModel): boolean {
   return before.curves.some((c) => {
     const b = size(before, c.id), a = size(after, c.id);
     return b !== null && a !== null && b > 1e-6 && a < b * 1e-3;
+  });
+}
+
+/** Did a solve close an arc up, both its ends on one point whatever its radius: longer than 1e-3 mm before and shorter
+ *  than 1e-5 after (upstream shrunk judges an arc by its radius and by its length, each against its own size, #35313)?
+ *  Asked of an edit as it lands, not of a recorded one, which keeps what it built. An arc whose sweep closed to nothing
+ *  can read as a whole turn, so the way round between its ends counts too. */
+export function closedUp(before: SketchModel, after: SketchModel): boolean {
+  const size = (m: SketchModel, id: string): number | null => {
+    const c = m.curves.find((x) => x.id === id);
+    if (c?.type !== "arc") return null;
+    const l = arcLength(m, c);
+    return Math.min(l, 2 * Math.PI * radiusOf(m, c) - l);
+  };
+  return before.curves.some((c) => {
+    const b = size(before, c.id), a = size(after, c.id);
+    return b !== null && a !== null && b > 1e-3 && a < 1e-5;
   });
 }
 

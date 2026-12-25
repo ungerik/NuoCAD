@@ -31,7 +31,7 @@ import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMateri
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
-import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
+import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, refOfConflictKey, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
@@ -141,6 +141,9 @@ export interface StepResult {
   readonly cause?: "determined" | "not_ported";
   /** A sketch edit refused as over-constraining: the constraints the solver named as conflicting with it. */
   readonly conflicting?: readonly string[];
+  /** Why a step that built is refused as it lands or is amended (PilotCadOps.trial), though a design saved with it opens
+   *  as it was. */
+  readonly landRefusal?: string;
   readonly conflict?: Conflict;
   readonly bodyName?: string;
   /** What the step's references name: its body's faces, edges and corners, or for a step that changed several bodies (a
@@ -3583,7 +3586,9 @@ export class Replayer {
     if (path) ctx.removed.set(step.stepId, path.removed);
     target.report = report;
     markUnstable({ ...base, status: "ok", sketch: { curves: [], created: edit.created }, memoHit: false }, decided ?? made);
-    return settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}), ...(edit.pattern ? { pattern: edit.pattern } : {}), ...(merged ? { merged } : {}), ...(edit.spatial ? { spatial: edit.spatial } : {}) }, memoHit: false }, trim);
+    // Refused as it lands only: a design saved before 2026-12-25 may hold an arc a dimension closed up (#35313).
+    const landRefusal = edit.strict && report.status === "ok" && closedUp(before, target.model) ? COLLAPSES : undefined;
+    return settle({ ...base, status: "ok", ...(landRefusal ? { landRefusal, warning: "the dimension holds only by shrinking a curve to nothing" } : {}), sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}), ...(edit.pattern ? { pattern: edit.pattern } : {}), ...(merged ? { merged } : {}), ...(edit.spatial ? { spatial: edit.spatial } : {}) }, memoHit: false }, trim);
   }
 
   /**

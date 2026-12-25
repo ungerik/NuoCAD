@@ -6298,6 +6298,8 @@ export class PilotCadOps implements CadOps {
       return { decided: this.draft.state.decided.get(stepId), model: sketch === undefined ? undefined : this.draft.state.sketches.get(sketch)?.model };
     } finally {
       this.draft = outer;
+      const landRefusal = this.draft.state.steps.find((s) => s.stepId === stepId)?.landRefusal;
+      if (landRefusal) return { error: sketchRefused(command, landRefusal) };
     }
   }
 

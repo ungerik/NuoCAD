@@ -1514,12 +1514,16 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     const slot = (change: Record<string, unknown>) => {
       const ops = open();
       must(ops.sketch.slotCenterToCenter({ p0: [-20, -25], p1: [-5, 10], width: 7 }, meta(ops, "a slot")));
-      const d = must(ops.sketch.dimension({ entities: ["p1", "p2"], value: -28, text_at: [0, -15] }, meta(ops, "along its side"))).feature!;
+      const d = must(ops.sketch.dimension({ entities: ["p5", "p1"], value: -10, text_at: [0, -15] }, meta(ops, "across its end"))).feature!;
       must(ops.amend(d, { text_at: [10, -10] }, meta(ops, "its text")));
-      must(ops.amend(d, { value: -31, ...change }, meta(ops, "turned over")));
+      must(ops.amend(d, { value: -14, ...change }, meta(ops, "turned over")));
       return view(ops).points;
     };
     expect(slot({ text_at: [-5, 15] })).toEqual(slot({}));
+    // A turned-over distance that only a slot closed up to nothing can hold is refused (closedUp).
+    const flat = open();
+    must(flat.sketch.slotCenterToCenter({ p0: [-20, -25], p1: [-5, 10], width: 7 }, meta(flat, "a slot")));
+    expect(refused(flat.sketch.dimension({ entities: ["p1", "p2"], value: -28, text_at: [0, -15] }, meta(flat, "along its side")), "BadParams").what).toContain("shrinking a curve to nothing");
     // And the text itself moves, also when the record is kept for the rest.
     const ops = open();
     must(ops.sketch.line({ points: [[0, 0], [20, 12]], infer: false }, meta(ops, "a line")));
@@ -1815,5 +1819,47 @@ describe("what sketch.dimension refuses, named as it is", () => {
     must(ops.sketch.dimension({ entities: [`${arc}.start`, arc], type: "distance" }, meta(ops, "its end and the arc")));
     expect(last(ops).kind.kind).toBe("arc_length");
     expect((last(ops).kind as { value: number }).value).toBeCloseTo((Math.PI / 2) * 10, 9);
+  });
+});
+
+// Upstream an_arc_length_of_nothing_is_refused_like_a_radius_of_nothing and
+// a_radius_of_nothing_is_refused_on_an_arc_a_hair_long (#35313): the solver met such a length by closing the arc's sweep,
+// so both its ends sat on one point while the sketch said solved.
+describe("an arc dimensioned to nothing", () => {
+  const arc = (end: [number, number]): PilotCadOps => {
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [50, 30], start: [54, 30], end }, meta(ops, "an arc")));
+    return ops;
+  };
+
+  it("refuses an arc length of nothing or of a hair, new or edited", () => {
+    for (const value of [0, 1e-7]) {
+      const ops = arc([50, 34]);
+      const before = canonical(view(ops).points);
+      expect(refused(ops.sketch.dimension({ entities: ["a1"], type: "arc_length", value }, meta(ops, "nothing")), "BadParams").what).toContain("shrinking a curve to nothing");
+      expect(canonical(view(ops).points)).toBe(before);
+      const step = must(ops.sketch.dimension({ entities: ["a1"], type: "arc_length", value: 6 }, meta(ops, "6 long"))).feature!;
+      const at6 = canonical(view(ops).points);
+      refused(ops.amend(step, { value }, meta(ops, "edited to nothing")), "BadParams");
+      expect(canonical(view(ops).points)).toBe(at6);
+    }
+  });
+
+  it("still takes a short arc length that is no point", () => {
+    const ops = arc([50, 34]);
+    must(ops.sketch.dimension({ entities: ["a1"], type: "arc_length", value: 0.001 }, meta(ops, "a micrometre")));
+    expect((last(ops).kind as { value: number }).value).toBe(0.001);
+  });
+
+  it("refuses a radius of nothing on an arc a hair long", () => {
+    const ops = arc([54 - 2e-8, 30.0004]);
+    expect(refused(ops.sketch.dimension({ entities: ["a1"], type: "radius", value: 1e-7 }, meta(ops, "no radius")), "BadParams").what).toContain("shrinking a curve to nothing");
+  });
+
+  it("opens a design saved with one as it was", () => {
+    const ops = arc([50, 34]);
+    must(ops.sketch.dimension({ entities: ["a1"], type: "arc_length", value: 6 }, meta(ops, "6 long")));
+    const old = reopened(ops, { edit: (text) => text.replaceAll('"value":6', '"value":0') });
+    expect(last(old).kind).toMatchObject({ kind: "arc_length", value: 0 });
   });
 });
