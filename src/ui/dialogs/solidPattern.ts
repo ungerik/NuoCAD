@@ -1,16 +1,17 @@
-// Rectangular Pattern and Circular Pattern of bodies (upstream ui-egui dialogs.rs Kind::PatternRect and Kind::PatternCirc,
+// Rectangular Pattern and Circular Pattern of bodies and of picked faces (upstream ui-egui dialogs.rs Kind::PatternRect and Kind::PatternCirc,
 // dialogs_dense.rs pattern_direction_group, at solidcraft 0b976da3): the dialog's fields, what a pick becomes in them, and
 // the solid.pattern.* calls they make. Upstream leaves copies out by markers in the view; here they are listed in a field.
 
 import type { Vec3 } from "../../kernel/types";
 import { parseRevolveAxis } from "../../ops/revolve";
 import type { PatternDistance, SolidPatternCommand } from "../../ops/bodyPattern";
-import type { OpCall, Snapshot } from "../../runtime/protocol";
+import type { OpCall, Snapshot, StepParams } from "../../runtime/protocol";
 import { modelRef } from "../sketch/reference";
 import { parseAngle, parseLength, valueOrExpr } from "../sketch/snap";
-import type { Dialog, Sel } from "../store";
+import type { Dialog, EdgePick, Sel } from "../store";
 import type { DisplayTessellation } from "../../kernel/types";
 import { fieldText, OR_EXPR } from "./calls";
+import { storedFaces } from "./facePicks";
 
 /** Something picked for a direction or the axis: the value the command takes, and how its chip shows it. */
 export interface LinePick {
@@ -35,7 +36,10 @@ export interface PatternRowFields {
 export interface SolidPatternState {
   readonly kind: "solidPattern";
   readonly command: SolidPatternCommand;
+  /** Object Type: what is copied, whole bodies or the pocket, hole or boss of picked faces. Each keeps its own picks. */
+  readonly objects: "bodies" | "faces";
   readonly bodies: readonly string[];
+  readonly faces: readonly EdgePick[];
   readonly dir1: LinePick | null;
   readonly dir2: LinePick | null;
   readonly axis: LinePick | null;
@@ -63,17 +67,27 @@ export const usesExtent = (d: PatternDistance): boolean => d === "count_extent" 
 
 const newRow = (count: string): PatternRowFields => ({ distance: "count_spacing", count, spacing: "20 mm", extent: "100 mm", list: "10 mm; 20 mm", atEnd: false, flip: false, centered: false });
 
-/** A fresh dialog with upstream's defaults, the bodies selected picked already. */
-export function newSolidPattern(command: SolidPatternCommand, bodies: readonly string[] = []): SolidPatternState {
+/** A fresh dialog with upstream's defaults: the bodies selected picked already, and the faces for when Faces is chosen. */
+export function newSolidPattern(command: SolidPatternCommand, bodies: readonly string[] = [], faces: readonly EdgePick[] = []): SolidPatternState {
   const round = command === "solid.pattern.circular";
-  return { kind: "solidPattern", command, bodies, dir1: null, dir2: null, axis: null, rows: [newRow(round ? "6" : "3"), newRow("1")], angle: "360 deg", join: false, skip: "", active: bodies.length ? (round ? "axis" : "dir1") : "objects" };
+  return { kind: "solidPattern", command, objects: "bodies", bodies, faces, dir1: null, dir2: null, axis: null, rows: [newRow(round ? "6" : "3"), newRow("1")], angle: "360 deg", join: false, skip: "", active: bodies.length ? lineInput(command) : "objects" };
 }
+
+/** The input picked after the objects. */
+const lineInput = (command: SolidPatternCommand): "axis" | "dir1" => (command === "solid.pattern.circular" ? "axis" : "dir1");
+
+/** The dialog copying the other type of object; what was picked of either stays for when it is chosen again. */
+export function withObjects(d: SolidPatternState, objects: SolidPatternState["objects"]): SolidPatternState {
+  return d.objects === objects ? d : { ...d, objects, active: "objects" };
+}
+/** Whether the dialog has something to copy. */
+export const hasObjects = (d: SolidPatternState): boolean => (d.objects === "faces" ? d.faces : d.bodies).length > 0;
 
 /** The dialog as the other type of pattern, with what the two share. */
 export function asType(d: SolidPatternState, command: SolidPatternCommand): SolidPatternState {
   if (d.command === command) return d;
-  const fresh = newSolidPattern(command, d.bodies);
-  return { ...fresh, join: d.join, dir1: d.dir1, dir2: d.dir2, axis: d.axis };
+  const fresh = newSolidPattern(command, d.bodies, d.faces);
+  return { ...fresh, objects: d.objects, active: hasObjects(d) ? fresh.active : "objects", join: d.join, dir1: d.dir1, dir2: d.dir2, axis: d.axis };
 }
 
 /** `d` with fields of direction `k` changed. */
@@ -215,8 +229,9 @@ const KEYS: Readonly<Record<SolidPatternCommand, readonly string[]>> = {
 
 /** The call the fields make (an amend of the edited step), or why they make none yet. */
 export function solidPatternCall(d: SolidPatternState): OpCall | string {
-  if (!d.bodies.length) return "select the bodies to pattern";
-  const params: Record<string, unknown> = { bodies: [...d.bodies] };
+  const ofFaces = d.objects === "faces";
+  if (!hasObjects(d)) return ofFaces ? "select the faces of a pocket, hole or boss" : "select the bodies to pattern";
+  const params: Record<string, unknown> = ofFaces ? { faces: d.faces.map((f) => f.ref) } : { bodies: [...d.bodies] };
   if (d.command === "solid.pattern.circular") {
     if (!d.axis) return "select an axis: X, Y or Z, or click a straight or circular edge, a round face or a sketch line";
     const count = valueOrExpr(d.rows[0].count, WHOLE), angle = valueOrExpr(d.angle, parseAngle);
@@ -234,23 +249,26 @@ export function solidPatternCall(d: SolidPatternState): OpCall | string {
       Object.assign(params, { dir2: d.dir2.value }, row2, alignmentParams(d.rows[1], "2"));
     }
   }
-  if (d.join) params["join"] = true;
-  const skip = skipOf(d.skip);
-  if (typeof skip === "string") return skip;
-  if (skip.length) params["skip"] = skip;
+  // Copies of faces are always joined to their body or cut from it, and none is left out (upstream).
+  if (!ofFaces) {
+    if (d.join) params["join"] = true;
+    const skip = skipOf(d.skip);
+    if (typeof skip === "string") return skip;
+    if (skip.length) params["skip"] = skip;
+  }
   if (d.editing === undefined) return { op: "execute", id: d.command, params };
-  for (const k of KEYS[d.command]) if (!(k in params)) params[k] = null;
+  for (const k of KEYS[d.command]) if (!(k in params) && !(ofFaces && (k === "join" || k === "skip"))) params[k] = null;
   return { op: "amend", stepId: d.editing, params };
 }
 
 /** What the dialog's undo entry says. */
 export function solidPatternIntent(d: SolidPatternState): string {
-  return `${d.editing === undefined ? "a" : "edit the"} ${d.command === "solid.pattern.circular" ? "circular" : "rectangular"} pattern of ${d.bodies.join(", ")}`;
+  return `${d.editing === undefined ? "a" : "edit the"} ${d.command === "solid.pattern.circular" ? "circular" : "rectangular"} pattern of ${d.objects === "faces" ? `${d.faces.length} face${d.faces.length === 1 ? "" : "s"}` : d.bodies.join(", ")}`;
 }
 
-/** Edit Feature of a pattern step (`bodies`: its bodies by the names they have now). */
-export function solidPatternFromParams(command: SolidPatternCommand, step: string | null, p: Readonly<Record<string, unknown>>, bodies: readonly string[]): SolidPatternState {
-  const base = newSolidPattern(command, bodies), round = command === "solid.pattern.circular";
+/** Edit Feature of a pattern step (`bodies`: its bodies by the names they have now; `stored`: how its picked faces are named). */
+export function solidPatternFromParams(command: SolidPatternCommand, step: string | null, p: Readonly<Record<string, unknown>>, bodies: readonly string[], stored: Partial<Pick<StepParams, "picks" | "shelled">> = {}): SolidPatternState {
+  const base = newSolidPattern(command, bodies, storedFaces(p, stored)), round = command === "solid.pattern.circular";
   const count = (v: unknown, none: string) => (typeof v === "number" ? String(v) : typeof v === "string" ? v : none);
   const row = (k: 1 | 2): PatternRowFields => {
     const fresh = base.rows[k - 1]!, s = k === 1 ? "" : "2", v = (key: string) => p[round ? key : `${key}${k}`];
@@ -269,6 +287,7 @@ export function solidPatternFromParams(command: SolidPatternCommand, step: strin
   const dir = (v: unknown): LinePick | null => (Array.isArray(v) && v.length === 3 ? { value: v, label: directionLabel(v as unknown as Vec3) } : null);
   return {
     ...base,
+    objects: p["faces"] === undefined ? "bodies" : "faces",
     dir1: dir(p["dir1"]),
     dir2: dir(p["dir2"]),
     axis: round ? { value: p["axis"], label: axisLabel(p["axis"]) } : null,
@@ -309,10 +328,10 @@ export function solidPatternFields(d: SolidPatternState): [string, string][] {
   const round = d.command === "solid.pattern.circular";
   return [
     ["Type", round ? "Circular" : "Rectangular"],
-    ["Objects", d.bodies.join(", ") || "none"],
+    ...(d.objects === "faces" ? ([["Object Type", "Faces"], ["Faces", d.faces.map((f) => f.label).join(", ") || "none"]] as [string, string][]) : ([["Objects", d.bodies.join(", ") || "none"]] as [string, string][])),
     ...(round ? ([["Axis", d.axis?.label ?? "none"], ["Quantity", d.rows[0].count], ["Total angle", d.angle], ...alignmentFields(d.rows[0], "")] as [string, string][]) : [...row(0), ...row(1)]),
-    ...(d.join ? [["Join bodies if possible", "yes"] as [string, string]] : []),
-    ...(d.skip.trim() ? [["Instances to skip", d.skip] as [string, string]] : []),
+    ...(d.join && d.objects === "bodies" ? [["Join bodies if possible", "yes"] as [string, string]] : []),
+    ...(d.skip.trim() && d.objects === "bodies" ? [["Instances to skip", d.skip] as [string, string]] : []),
   ];
 }
 const alignmentFields = (r: PatternRowFields, n: string): [string, string][] => (r.flip || r.centered ? [[`Alignment${n}`, [...(r.centered ? ["Center"] : []), ...(r.flip ? ["Flip direction"] : [])].join(", ")]] : []);

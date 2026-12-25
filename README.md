@@ -115,7 +115,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   shafts and in holes, cosmetic or modelled (`solid.thread`), emboss on flat faces and
   cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves), pipes and sweeps
   along planar and 3D sketch curves (`solid.pipe`, `solid.sweep`, a sweep also with a twist, with their Pipe and Sweep dialogs), moving, turning and
-  copying whole bodies and mirroring them in a plane (`solid.move`, `solid.mirror`, with their Move/Copy and Mirror dialogs), rows, grids and rings of bodies
+  copying whole bodies and mirroring them in a plane (`solid.move`, `solid.mirror`, with their Move/Copy and Mirror dialogs), rows, grids and rings of bodies,
+  or of a pocket, hole or boss by its picked faces
   (`solid.pattern.rectangular`, `solid.pattern.circular`, with their dialogs),
   construction planes at a distance or an angle (`construct.plane.offset`, `construct.plane.at_angle`, with their Offset
   Plane and Plane at Angle dialogs) that the sketches on them follow,

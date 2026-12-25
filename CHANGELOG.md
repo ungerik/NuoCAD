@@ -6,17 +6,22 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 ## Unreleased: solid patterns (2026-12-25)
 
-**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`crates/engine/src/cmd/features.rs`, `crates/doc/src/eval.rs`).
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`crates/engine/src/cmd/features.rs`, `crates/doc/src/eval.rs`, `crates/doc/src/eval_pattern_faces.rs`).
 
 - **`solid.pattern.rectangular`** copies bodies in a row or a grid. Each direction is set by a count and a spacing, a count
   and an extent, a count and the total length, a spacing and an extent (with a last copy at the end on request), or a list
   of gaps. **`solid.pattern.circular`** copies them about an axis: X, Y or Z, a typed line, a sketch line, an edge or a
   round face, which it follows. Counts, lengths and angles take expressions.
-- **`join`** joins the copies where they touch, **`skip`** leaves copies out, **`body_names`** names them.
+- **Picked faces (#32536):** both commands take `faces` in place of `bodies`: the pocket, hole or boss that the faces close
+  in is cut from its body, or joined to it, again at every place. It needs no feature behind it, so it works on an
+  imported part, and it follows a pocket that gets deeper. One face is enough where the rest is clear: the floor of a
+  pocket brings its walls, and the step says how many faces came along. A copy that runs over the edge is cut off there,
+  one beside the body is counted in a warning, and a boss with nothing to stand on is refused.
+- **`join`** joins copied bodies where they touch, **`skip`** leaves copies out, **`body_names`** names them.
 - **References hold.** A fillet on the third copy stays on the third copy when the count, the spacing or the skipped copies
   change. While that copy is gone the fillet says so, and it is back with the copy.
 - **In the app:** Rectangular Pattern and Circular Pattern on SOLID › CREATE, with upstream's fields, a live preview and
-  Edit Feature.
+  Edit Feature; Object Type chooses bodies or faces. The new demo "Patterns of solids" shows both.
 - **For agents:** a batch and a recorded session name a pattern's copies as `$2~3:top`.
 - **Not ported, refused by name:** patterns along a path and of components, and ending a pattern at an object (`TODOS.md`,
   "Solid patterns: what the port left").

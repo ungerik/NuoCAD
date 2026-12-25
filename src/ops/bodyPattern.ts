@@ -18,6 +18,7 @@ import { alignmentMultiplier, PATTERN_ALIGNMENTS, type PatternAlignment } from "
 import type { Expr } from "./cadops.js";
 import { turnedBy } from "./bodyMotion.js";
 import { parseRevolveAxis } from "./revolve.js";
+import { MAX_SURFACE_REFS, parseFaceRefs } from "./surfacetools.js";
 import { PLACE_MARK } from "./roles.js";
 
 export type SolidPatternCommand = "solid.pattern.rectangular" | "solid.pattern.circular";
@@ -42,6 +43,9 @@ export type PatternSkip = number | readonly (readonly [number, number, number])[
 
 interface PatternObjects {
   bodies?: string[];
+  /** Instead of bodies: faces of a pocket, a hole or a boss of one body, which is cut from it, or joined to it, again at
+   *  each place. */
+  faces?: EntityRef[];
   /** Join the bodies and their copies where they touch or overlap (default false: each copy is a body of its own). */
   join?: boolean;
   /** Names for the copies, in the order of their numbers; "" for the name a copy gets by itself. */
@@ -80,7 +84,7 @@ export interface PatternCircularParams extends PatternObjects {
   reversed?: boolean;
 }
 
-const OBJECT_KEYS = ["bodies", "join", "body_names", "skip"] as const;
+const OBJECT_KEYS = ["bodies", "faces", "join", "body_names", "skip"] as const;
 const DIRECTION_KEYS = ["dir", "count", "spacing", "distance", "extent", "copy_at_end", "spacing_list"] as const;
 export const SOLID_PATTERN_KEYS: Readonly<Record<SolidPatternCommand, readonly string[]>> = {
   "solid.pattern.rectangular": [...OBJECT_KEYS, ...DIRECTION_KEYS.map((k) => `${k}1`), ...DIRECTION_KEYS.map((k) => `${k}2`), "alignment", "alignment2", "reversed", "reversed2"],
@@ -192,6 +196,8 @@ function rowOf(p: Readonly<Record<string, unknown>>, k: 1 | 2, alignment: Patter
     if (distance === "count_spacing" && (given("count") === undefined || given("spacing") === undefined)) return null;
     if (distance === "count_total" && (given("count") === undefined || given("extent") === undefined)) return null;
   }
+  // Of a value this distance type does not use too: another type may, after an amend.
+  for (const what of ["count", "spacing", "extent"]) if (given(what) !== undefined && typeof given(what) !== "number") refuse(key(what), "a number or an expression", given(what));
   const positive = (what: string): number => {
     const v = given(what);
     return typeof v === "number" && v > 0 && v < 1e9 ? v : refuse(key(what), `a length in mm: the pattern's ${what} must be greater than zero`, v);
@@ -354,9 +360,24 @@ export function patternSketch(command: string, p: Readonly<Record<string, unknow
   return a?.kind === "other" ? a : null;
 }
 
+/** The picked faces a pattern copies, or null for one of bodies. */
+export const patternFaces = (p: Readonly<Record<string, unknown>>): EntityRef[] | null => (p["faces"] === undefined ? null : parseFaceRefs(p["faces"]));
+
+/** What is wrong with the faces of a pattern and what goes with them (upstream face_pattern). */
+function facesError(p: Readonly<Record<string, unknown>>): PatternProblem | null {
+  if (p["faces"] === undefined) return null;
+  const faces = parseFaceRefs(p["faces"]);
+  if (!faces || faces.length > MAX_SURFACE_REFS) return ["/faces", `a list of 1 to ${MAX_SURFACE_REFS} faces {step, role} or {step, index} of one body: the walls of a pocket, a hole or a boss`, p["faces"]];
+  if (p["bodies"] !== undefined) return ["/faces", "absent: give `faces`, or `bodies`, not both: make one pattern for each", p["faces"]];
+  for (const key of ["join", "body_names"]) if (p[key] !== undefined && p[key] !== false) return [`/${key}`, `absent: \`${key}\` is for copied bodies: a pattern of faces changes one body and makes none`, p[key]];
+  return p["skip"] === undefined || (Array.isArray(p["skip"]) && !p["skip"].length) ? null : ["/skip", "absent: skipping instances is available for features and bodies", p["skip"]];
+}
+
 /** What is wrong with a pattern's params (what it copies apart) by the checks that need no document. Expressions have been
  *  read by then (exprFields.ts). */
 export function solidPatternError(command: SolidPatternCommand, p: Readonly<Record<string, unknown>>): PatternProblem | null {
+  const objects = facesError(p);
+  if (objects) return objects;
   if (p["join"] !== undefined && typeof p["join"] !== "boolean") return ["/join", "true or false", p["join"]];
   if (command === "solid.pattern.circular") {
     const a = parseRevolveAxis(p["axis"]);

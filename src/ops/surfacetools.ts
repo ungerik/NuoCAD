@@ -17,9 +17,9 @@ export const SURFACE_TOOLS: ReadonlySet<string> = new Set(["surface.stitch", "su
 export const SURFACE_MODIFIERS: ReadonlySet<string> = new Set(["surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.trim", "surface.extend", "surface.untrim", "surface.fair", "surface.match"]);
 
 /** Whether a step names its faces and edges as a surface tool does (surfaceRefList), recorded by role: the surface tools,
- *  and the two solid commands that take faces. */
+ *  and the solid commands that take a list of faces or one. */
 export function namesFaces(command: string): boolean {
-  return SURFACE_TOOLS.has(command) || command === "solid.thread" || command === "solid.shell";
+  return SURFACE_TOOLS.has(command) || command === "solid.thread" || command === "solid.shell" || command === "solid.pattern.rectangular" || command === "solid.pattern.circular";
 }
 
 /** Upstream's limit on points to keep (keep_points). */
@@ -169,6 +169,8 @@ export function surfaceRefList(step: Pick<FoldedStep, "command" | "params">): Su
       return list("edges", "edge");
     // No surface tools, but they name their faces as these do.
     case "solid.shell":
+    case "solid.pattern.rectangular":
+    case "solid.pattern.circular":
       return list("faces", "face");
     case "solid.thread":
       return one("face");

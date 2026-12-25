@@ -1,4 +1,4 @@
-// The RECTANGULAR PATTERN and CIRCULAR PATTERN dialogs of bodies (solidPattern.ts has their fields and calls): bodies, a
+// The RECTANGULAR PATTERN and CIRCULAR PATTERN dialogs (solidPattern.ts has their fields and calls): bodies or faces, a
 // direction or an axis picked in the view or the browser, a live preview, and OK. Rows and labels as upstream's
 // (dialogs_dense.rs pattern_direction_group, dialogs.rs Kind::PatternCirc).
 
@@ -9,9 +9,11 @@ import { designNow, useStore } from "../store";
 import { Chip, Frame, useApply } from "./Dialogs";
 import { Alignment, Quantity, Section } from "./PatternDialog";
 import { OriginButtons } from "./PlaneDialogs";
-import { asType, originAxisPick, PATTERN_DISTANCES, solidPatternCall, solidPatternIntent, usesCount, usesExtent, usesSpacing, withRow, type PatternRowFields, type SolidPatternState } from "./solidPattern";
+import { asType, hasObjects, originAxisPick, PATTERN_DISTANCES, solidPatternCall, solidPatternIntent, usesCount, usesExtent, usesSpacing, withObjects, withRow, type PatternRowFields, type SolidPatternState } from "./solidPattern";
 
 const patch = (p: Partial<SolidPatternState>) => useStore.getState().patchDialog(p as never);
+
+const NOTE = { color: "var(--text_dim)", fontSize: 12, whiteSpace: "normal", maxWidth: 260 } as const;
 
 /** A direction or the axis: a chip that takes the next click while it is active, and the origin's axes as buttons. */
 function LineRow({ d, input, label, title, none }: { d: SolidPatternState; input: "dir1" | "dir2" | "axis"; label: string; title: string; none: string }) {
@@ -79,11 +81,11 @@ function Direction({ d, k }: { d: SolidPatternState; k: 0 | 1 }) {
 
 export function SolidPatternDialog({ d }: { d: SolidPatternState }) {
   const s = useStore.getState();
-  const call = solidPatternCall(d), round = d.command === "solid.pattern.circular";
+  const call = solidPatternCall(d), round = d.command === "solid.pattern.circular", ofFaces = d.objects === "faces";
   const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
-    s.setDialogError(typeof call === "string" && d.bodies.length ? call : null);
+    s.setDialogError(typeof call === "string" && hasObjects(d) ? call : null);
   }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
@@ -99,8 +101,28 @@ export function SolidPatternDialog({ d }: { d: SolidPatternState }) {
         <option value="solid.pattern.rectangular">Rectangular</option>
         <option value="solid.pattern.circular">Circular</option>
       </select>
-      <span className="lbl">Objects</span>
-      <Chip text={d.bodies.length ? d.bodies.join(", ") : "Select"} filled={d.bodies.length > 0} active={d.active === "objects"} title="the bodies to copy: click them in the viewport or the browser (click again to remove)" onClear={() => patch({ bodies: [], active: "objects" })} onActivate={() => patch({ active: "objects" })} />
+      <span className="lbl">Object Type</span>
+      <select
+        aria-label="Object Type"
+        value={d.objects}
+        disabled={d.editing !== undefined}
+        title={d.editing ? "a pattern keeps what it copies: make a new one instead" : "Bodies: solid shapes, picked in the view or the Browser; each is copied whole.\nFaces: the faces of a pocket, hole or boss, picked in the view; it is cut from or joined to their body again."}
+        onChange={(e) => patch(withObjects(d, e.target.value as SolidPatternState["objects"]))}
+      >
+        <option value="bodies">Bodies</option>
+        <option value="faces">Faces</option>
+      </select>
+      <span className="lbl">{ofFaces ? "Faces" : "Objects"}</span>
+      {ofFaces ? (
+        <>
+          <Chip text={d.faces.length ? `${d.faces.length} selected` : "Select"} filled={d.faces.length > 0} active={d.active === "objects"} title="the faces of a pocket, hole or boss: click them in the viewport (click again to remove)" onClear={() => patch({ faces: [], active: "objects" })} onActivate={() => patch({ active: "objects" })} />
+          <span className="full" style={NOTE}>
+            Pick the faces of a pocket, hole or boss: each copy is cut from or joined to their body.
+          </span>
+        </>
+      ) : (
+        <Chip text={d.bodies.length ? d.bodies.join(", ") : "Select"} filled={d.bodies.length > 0} active={d.active === "objects"} title="the bodies to copy: click them in the viewport or the browser (click again to remove)" onClear={() => patch({ bodies: [], active: "objects" })} onActivate={() => patch({ active: "objects" })} />
+      )}
       {round ? (
         <>
           <LineRow d={d} input="axis" label="Axis" none="Select" title="click a straight or circular edge, a round face or a sketch line in the viewport, or an axis of the origin" />
@@ -114,10 +136,14 @@ export function SolidPatternDialog({ d }: { d: SolidPatternState }) {
           <Direction d={d} k={1} />
         </>
       )}
-      <Section title="Options" />
-      <Check label="Join bodies if possible" checked={d.join} title="join the bodies and their copies where they touch or overlap" onChange={(join) => patch({ join })} />
-      <Text label="Instances to skip" numeric={false} value={d.skip} title="the copies to leave out, such as 2, 5: 1 is the original, 2 the first copy. In a grid 3.2 is the third along the first direction, second along the other." onChange={(skip) => patch({ skip })} />
-      <span className="full" style={{ color: "var(--text_dim)", fontSize: 12, whiteSpace: "normal", maxWidth: 260 }}>
+      {!ofFaces && (
+        <>
+          <Section title="Options" />
+          <Check label="Join bodies if possible" checked={d.join} title="join the bodies and their copies where they touch or overlap" onChange={(join) => patch({ join })} />
+          <Text label="Instances to skip" numeric={false} value={d.skip} title="the copies to leave out, such as 2, 5: 1 is the original, 2 the first copy. In a grid 3.2 is the third along the first direction, second along the other." onChange={(skip) => patch({ skip })} />
+        </>
+      )}
+      <span className="full" style={NOTE}>
         Counts include the original. Center balances copies; Flip chooses the extra side for even totals.
       </span>
     </Frame>

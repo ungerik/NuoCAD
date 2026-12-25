@@ -559,6 +559,21 @@ export interface FaceAmong {
   readonly axes: readonly [Vec3, Vec3];
 }
 
+/** What picked faces of a body close in: a pocket, hole or boss as solids of its own (GeometryKernel.faceSetTool). */
+export interface FaceSetTool {
+  /** One solid for each pocket, hole or boss the faces belong to. The faces it has from the body keep their roles; a face
+   *  that closes it where it opens on the body's face `r` is `mouth(r)`. */
+  readonly tools: readonly RoledBody[];
+  /** Whether it is material of the body (a boss), which a copy is joined to, not space, which a copy is cut from. */
+  readonly joins: boolean;
+  /** The faces of the body that were not picked and that the solids need to close, by index. */
+  readonly added: readonly number[];
+}
+
+/** Why picked faces are nothing to copy: they do not close with their neighbours (`open`), hold no volume (`empty`), or
+ *  are partly a recess and partly raised (`mixed`). */
+export type FaceSetRefusal = "open" | "empty" | "mixed";
+
 export interface GeometryKernel {
   /** Extrude closed profiles on a frame into one body. Faces and edges of the result carry roles derived from the
    *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a
@@ -599,6 +614,12 @@ export interface GeometryKernel {
    *  must be a closed solid. Faces keep the roles of the operand faces they came from (BooleanResult). A KernelFailure
    *  when the operation fails or leaves an invalid shape. */
   boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult;
+  /** The pockets, holes or bosses that `faces` (indices) of a solid are the walls of, each closed where it opens on the
+   *  faces round it: on such a face's own surface where the opening is a hole in the face, else (a slot that runs out at
+   *  the side of a plate) by the surfaces beside it, extended. Faces on one surface side by side count as one. Where the
+   *  picked faces do not close, they grow over the faces beside them to the openings (`added`). `roles`: the body's face
+   *  roles, by index. */
+  faceSetTool(body: Body, faces: readonly number[], roles: readonly string[]): FaceSetTool | FaceSetRefusal;
   /** The separate solids of a body, each a body of its own (what a cut left in several pieces, upstream Body::lumps); a
    *  mesh body is one. Empty for a surface body. */
   lumps(body: Body): Body[];

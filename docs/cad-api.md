@@ -248,6 +248,9 @@ A pattern (`solid.pattern.rectangular`, `solid.pattern.circular`) makes all its 
 the step and its place: `{step: <the pattern>, role: "<patternStep>~3:top"}` is the third copy's top face, `~3.2` the copy
 third along direction 1 and second along direction 2, `~3~2` the third copy of the pattern's second body. Another count or
 spacing never moves a name to another copy.
+With `faces` in place of `bodies` a pattern repeats the pocket, hole or boss of the picked faces on their own body, and no
+body is made: the third copy's faces are `{step: <the pattern>, role: "<makerStep>:<patternStep>~3:<the face's own name>"}`,
+where `<makerStep>` made the body.
 A step records the bodies it names by the steps that made them, so a rename leaves it alone, and an `amend` that gives a
 recorded name again keeps that body, also after another body took the name; its `warnings` say so then. With
 `current_names: true` an amend reads the body names in its params as the bodies are called now (2026-12-23): the app's

@@ -1916,7 +1916,7 @@ first. Read at `0b976da3bc2406ccde5b057f049805e1a13a8ab6`: `crates/engine/src/cm
 | Slice | What a user gets | What it adds |
 |---|---|---|
 | **Bodies** (built 2026-12-25) | `solid.pattern.rectangular` and `solid.pattern.circular` with `bodies`: a row, a grid or a ring of copies, joined on request | the place maths, bodies made several to a step, both dialogs |
-| **Faces** | the same two commands with `faces`: the pocket, hole or boss that the picked faces close in, repeated on its body, on an imported part too | the kernel's tool from picked faces |
+| **Faces** (built 2026-12-25) | the same two commands with `faces`: the pocket, hole or boss that the picked faces close in, repeated on its body, on an imported part too | the kernel's tool from picked faces |
 | **Features** | the same two commands with `features`: a cut, a boss or a hole repeated by the step that made it | each step's tool kept beside its result |
 
 Left for later, refused by name until then and listed in `TODOS.md`: `solid.pattern.path`, patterns of `components` and
@@ -1941,6 +1941,11 @@ axis of a cylinder that is exact; elsewhere it is the seed's mouth, not one fitt
 body without the faces and takes the difference. NuoCAD's OCCT build has no such operation
 (`BRepAlgoAPI_Defeaturing` is not compiled in), so the kernel closes the mouth on the neighbour's own surface, which the
 fillets already do for the openings they carry.
+
+Three picks give more than upstream, whose answer looks like an accident of its healing: the floor of a pocket with an
+island takes the island along; the wide wall of a counterbore takes the whole hole; the wall of a chamfered hole takes the
+chamfer (upstream leaves a cone-shaped plug). Each says how many faces came along. A pattern of faces cannot itself be
+copied by a later pattern of features, as upstream.
 
 **What a copy that fails says.** Upstream's words throughout. A copy of a cut that lies outside the body changes nothing
 and is counted in a warning. A copy of a boss that does not touch the body is refused by its number. Faces that close

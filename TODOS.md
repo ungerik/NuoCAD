@@ -931,6 +931,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - `reference1`, `offset1`, `reference2`, `offset2` (To Object: the last copy at an edge, a face or a plane).
   - `skip_members` (leaving out one of several objects of a copy), `body_name`, `body_name_template` and
     `body_name_start` (`body_names` names the copies).
+  - `skip`, `join` and `body_names` with `faces` (as upstream): copies of faces are all made, on their own body.
   - More than 1000 instances (upstream: 10,000): each copy is a body or a tool of its own, and OCCT is far slower there.
 - **The dialogs:** upstream shows a marker on every copy in the view to click it out; NuoCAD's has a field, Instances to
   skip. The drag arrows for the spacing and the extent are missing, as is the Path type. A direction is taken from an edge
@@ -1679,7 +1680,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     hide that body again, as visibility is not part of undo.
   - **Agent views (the agent-views plan):** `isolate`, `hide` and `opacity` for one screenshot (#34022), `transparent`
     (#33939), and the agent cursor that fades after 60 s without use (#34425).
-  - **New functionality worth a plan of its own:** patterns of picked faces (#32536), a full-round fillet (#36400), Split
+  - **New functionality worth a plan of its own:** a full-round fillet (#36400), Split
     Body (#38585, #30697), Solid Sweep (#33511), body lists that follow a step (#23780), Rib and Web with a draft angle
     (#36499), comparing two saved designs (#35710), `inspect.distance_to_body` (#33131), `inspect.parameter_variants`,
     STEP files stored as triangles (#36700), Helix (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).

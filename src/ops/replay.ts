@@ -30,7 +30,7 @@ import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, me
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSetRefusal, type FaceSetTool, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -48,7 +48,7 @@ import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { parseRevolveAxis, parseRevolveTo, revolveParamsError, revolveRefList, revolveSpan, REVOLVES } from "./revolve.js";
 import { extraSketches, loftParamsError, loftSections, parseSweepOrientation, sweepParamsError, type LoftSectionParam } from "./sweeploft.js";
 import { changesInPlace, copiedNames, handedOn, mirrorMotion, mirrorParamsError, MOTION_COMMANDS, motionRefs, motionSince, movedThread, movedTopology, moveMotion, moveParamsError, parseMirrorPlane, parseMoveAbout, rolesThrough, sameThread, uniqueBodyName, type BodyMotion } from "./bodyMotion.js";
-import { isSolidPattern, patternIndex, patternMaker, solidPatternError, patternSketch, patternSlots, patternSource, SOLID_PATTERNS, sourceNumbers, type PatternProblem, type PatternSlot, type PatternSpace, type SolidPatternCommand } from "./bodyPattern.js";
+import { isSolidPattern, patternFaces, patternIndex, patternMaker, solidPatternError, patternSketch, patternSlots, patternSource, SOLID_PATTERNS, sourceNumbers, type PatternProblem, type PatternSlot, type PatternSpace, type SolidPatternCommand } from "./bodyPattern.js";
 import { makerStep } from "./roles.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
 import { featureCurves, freedAt, freedBy, isFreed, markReference, placeFreed } from "../sketch/link.js";
@@ -176,8 +176,8 @@ export interface StepResult {
   readonly followed?: readonly (string | { readonly sketch: string; readonly curve: string })[];
   /** Tapped solid.hole and solid.thread: the threads this step records, cosmetic or modelled. Absent without one. */
   readonly threads?: readonly ThreadInfo[];
-  /** solid.shell: the maker of the body it hollows and the step that had last changed that body, which names the body's
-   *  faces as they stood before it (also of a shell that failed); `prefixed`: the roles it names with the maker's id before
+  /** solid.shell, and a pattern of picked faces: the maker of the body it hollows or repeats them on, and the step that had last changed that body, which names the body's
+   *  faces as they stood before it (also of a step that failed); `prefixed`: the roles it names with the maker's id before
    *  them (`<maker>:top` for `top`), as a boolean leaves them. */
   readonly shelled?: { readonly maker: string; readonly before: string; readonly prefixed: readonly string[] };
   /** Component tree step results (C1): create, rename, delete, move_features, move_bodies. */
@@ -458,6 +458,8 @@ export class Replayer {
   /** A body's faces as the kernel names them now, read once per body (a requirement's faces are looked up on every
    *  replay). */
   private readonly topologies = new WeakMap<Body, Topology>();
+  /** What picked faces of a body close in (faceSet), by the faces and their names. */
+  private readonly faceSets = new WeakMap<Body, Map<string, { readonly value: FaceSetTool | FaceSetRefusal } | { readonly failure: KernelFailure }>>();
   /** Reads of a pair of bodies (a distance, an overlap), by the two bodies and what was read. */
   private readonly pairCache = new WeakMap<Body, WeakMap<Body, Map<string, unknown>>>();
   /** Which face a requirement saved without that had picked (PilotCadOps.foldOf), by the entry that sent the face: kept
@@ -1020,10 +1022,10 @@ export class Replayer {
         ]);
       case "solid.pattern.rectangular":
       case "solid.pattern.circular": {
-        // The bodies as they stand at its place in the log, and what a ring's axis is read off.
+        // The bodies as they stand at its place in the log, what a ring's axis is read off, and the steps of the faces it copies.
         const sketch = patternSketch(step.command, p)?.sketch;
         const finish = sketch === undefined ? undefined : folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === sketch && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
-        return withComp([...bodyStepsBefore(step, folded), ...(sketch === undefined ? [] : [sketch]), ...(finish ? [finish.stepId] : []), ...motionRefs(step.command, p).map(({ ref }) => resolvedStep(step, folded, ref))]);
+        return withComp([...bodyStepsBefore(step, folded), ...(sketch === undefined ? [] : [sketch]), ...(finish ? [finish.stepId] : []), ...[...motionRefs(step.command, p), ...surfaceRefList(step)].map(({ ref }) => resolvedStep(step, folded, ref))]);
       }
       case "solid.emboss":
       case "solid.engrave": {
@@ -1549,6 +1551,8 @@ export class Replayer {
     const problem = (x: PatternProblem) => fail(`${x[0].slice(1)} must be ${x[1]}`);
     const bad = solidPatternError(command, p);
     if (bad) return problem(bad);
+    const faces = patternFaces(p);
+    if (faces) return this.patternOfFaces(step, command, faces, folded, ctx, ownComp);
     const given = Array.isArray(p["bodies"]) ? p["bodies"] : [];
     if (!given.length) return fail("`bodies` must list bodies");
     const makers = Array.isArray(step.decided?.["bodies"]) ? step.decided["bodies"] : [];
@@ -1619,6 +1623,106 @@ export class Replayer {
       }
     });
     return made;
+  }
+
+  /**
+   * A pattern of picked faces (upstream crates/doc/src/eval_pattern_faces.rs): what the faces close in on their body, a
+   * pocket, a hole or a boss, is cut from that body, or joined to it, at every place. The kernel makes it from the body as
+   * it stands (GeometryKernel.faceSetTool), so a body without steps of its own, a file's, takes it too, and a deeper
+   * pocket is copied deeper. A copy keeps the shape it was picked with: one that runs over the body's edge is cut off
+   * there. Its faces are `<body maker>:<step>~3:<the face's own name>`.
+   */
+  private patternOfFaces(step: FoldedStep, command: SolidPatternCommand, faces: readonly EntityRef[], folded: Folded, ctx: Ctx, ownComp: string): { result: StepResult } {
+    const p = step.params, fail = (error: string) => stepFailed(step, error);
+    const located = this.pickedFaces(step, faces, folded, ctx);
+    if (!Array.isArray(located)) return located;
+    const first = located[0]!, other = located.find((f) => f.maker !== first.maker);
+    if (other) return fail(`the picked faces are on ${first.name} and ${other.name}: pick faces of one body, or make one pattern per body`);
+    const body = this.namedBody(ctx, first.maker, first.name, step.stepId);
+    if ("error" in body) return fail(`body: ${body.error}`);
+    if (this.isSurface(body.body)) return fail(`${body.name} is a ${isMeshBody(body.body) ? "mesh" : "surface"} body: a pattern of faces needs a solid body`);
+    const line = this.patternLine(step, folded, ctx, ownComp);
+    if (line && "retracted" in line) {
+      ctx.onPath.delete(step.stepId);
+      return stepRetracted(step);
+    }
+    if (line && "result" in line) return line;
+    const target = this.roled(ctx, body), topology = ctx.topologyOf.get(body.body) ?? this.kernel.topology(body.body);
+    const picked = new Set<number>();
+    for (const f of located) {
+      const k = this.leftOfFace(body, topology, f);
+      if (!k?.length || (k.length > 1 && !k.pieces)) return fail(`Pattern: no face of ${body.name} is left of ${f.what}: edit the pattern and pick the faces again`);
+      for (const i of k) picked.add(i);
+    }
+    const prefix = `${body.maker}:`, rel = relativeFrame(ctx, ownComp, body.component);
+    const made = () => this.faceSet(body.body, [...picked].sort((a, b) => a - b), target.faceRoles.map((r) => (r.startsWith(prefix) ? r.slice(prefix.length) : r)));
+    // Only a total length asks how wide the picked shape is, on every replay: faceSet keeps the answer.
+    const width = (dir: Vec3): number => {
+      const set = made();
+      if (typeof set === "string") throw new Error(FACE_SET_REFUSED[set]);
+      const [x, y] = frameAxes(dir), flat: Mat34 = [dir[0], dir[1], dir[2], 0, x[0], x[1], x[2], 0, y[0], y[1], y[2], 0];
+      const spans = set.tools.map((t) => this.measurePlaced(t.body, rel ? mulMat(flat, rel) : flat).bbox);
+      return Math.max(...spans.map((s) => s.max[0])) - Math.min(...spans.map((s) => s.min[0]));
+    };
+    let slots: ReturnType<typeof patternSlots>;
+    try {
+      slots = patternSlots(command, p, { frame: recordedFrame(step.decided?.["frame"]), ...(line ? { line } : {}), width });
+    } catch (e) {
+      return fail(describe(e));
+    }
+    if (!isSlots(slots)) return fail(`${slots[0].slice(1)} must be ${slots[1]}`);
+    const copies = slots.map((s) => ({ maker: patternMaker(step.stepId, s.place), m: rel ? mulMat(invertRigid(rel), mulMat(s.m, rel)) : s.m }));
+    const key = hash([step.stepId, "pattern faces", body.maker, ctx.stepHash.get(body.step) ?? "", [...picked].sort((a, b) => a - b), copies]);
+    const { result } = this.buildBodies(step, ctx, key, [body.name], () => {
+      const set = made();
+      if (typeof set === "string") throw new Error(FACE_SET_REFUSED[set]);
+      const warnings: string[] = [], more = set.added.length;
+      if (more) warnings.push(`also copied ${more} more face${more === 1 ? "" : "s"} of the same pocket or boss, which the picked faces need to close`);
+      const tools = copies.map((c) => set.tools.map((t): RoledBody => ({ body: this.kernel.transform(t.body, c.m), faceRoles: t.faceRoles.map((r) => `${prefix}${c.maker}:${r}`) })));
+      const met = tools.filter((ts) => ts.some((t) => this.kernel.meets(body.body, t.body)));
+      const outside = (n: number): void => void (n && warnings.push(`${n} of ${tools.length} copies fall outside ${backticked([body])} and change nothing`));
+      const as = (now: Body | null, of?: Topology): Outcome => ({ changes: [{ name: body.name, maker: body.maker, body: now, ...(of ? { topology: of } : {}) }], ...(now ? { primary: body.name } : {}), ...(warnings.length ? { warning: warnings.join("; ") } : {}) });
+      const pieces = met.length ? this.kernel.lumps(body.body).length : 0;
+      if (set.joins) {
+        const apart = tools.findIndex((ts) => !met.includes(ts));
+        if (apart >= 0) throw new Error(`copy ${apart + 1} of the picked shape does not touch ${body.name}: change the spacing or count so every copy lands on the body`);
+      }
+      if (!met.length) {
+        outside(tools.length);
+        return as(body.body, topology);
+      }
+      const now = this.kernel.boolean(set.joins ? "join" : "cut", target, met.flat());
+      if (!set.joins) {
+        // A copy that left no face on the body may only touch it: it takes nothing then either.
+        const left = new Set(now.topology.faces.map((f) => f.role.slice(prefix.length).split(":")[0]!));
+        const idle = now.body ? met.filter((ts) => !left.has(copies[tools.indexOf(ts)]!.maker) && ts.every((t) => !this.kernel.boolean("intersect", target, [t]).body)) : [];
+        outside(tools.length - met.length + idle.length);
+      }
+      if (set.joins && now.pieces > pieces) throw new Error(`a copy of the picked shape only touches ${body.name} along an edge or at a point: change the spacing or count`);
+      if (!now.body) warnings.push(`the cut removes all of ${backticked([body])}`);
+      else if (now.pieces > Math.max(pieces, 1)) warnings.push(piecesWarning(body.name, now.pieces));
+      return as(now.body, now.body ? now.topology : undefined);
+    });
+    return { result: { ...result, shelled: { maker: body.maker, before: body.step, prefixed: rolesUnder(prefix, topology) } } };
+  }
+
+  /** GeometryKernel.faceSetTool, once for a body, the faces and their names; a KernelFailure is kept too (pairRead). */
+  private faceSet(body: Body, faces: readonly number[], roles: readonly string[]): FaceSetTool | FaceSetRefusal {
+    let known = this.faceSets.get(body);
+    if (!known) this.faceSets.set(body, (known = new Map()));
+    const key = canonical([faces, roles]);
+    let got = known.get(key);
+    if (!got) {
+      try {
+        got = { value: this.kernel.faceSetTool(body, faces, roles) };
+      } catch (e) {
+        if (!(e instanceof KernelFailure)) throw e;
+        got = { failure: e };
+      }
+      known.set(key, got);
+    }
+    if ("failure" in got) throw got.failure;
+    return got.value;
   }
 
   /** The line a ring turns about where its axis is read off the model or a sketch, in the coordinates of the step's
@@ -5299,6 +5403,49 @@ export class Replayer {
     });
   }
 
+  /** The faces a step picked on a body (a shell's to open, a pattern's to copy), each found again by its name (locateFace),
+   *  or the result of a step that cannot find one. */
+  private pickedFaces(step: FoldedStep, refs: readonly EntityRef[], folded: Folded, ctx: Ctx): FoundFace[] | { result: StepResult } {
+    const located: FoundFace[] = [];
+    for (const ref of refs) {
+      const face = this.locateFace(step, ref, folded, ctx);
+      if ("retracted" in face) {
+        ctx.onPath.delete(step.stepId);
+        return stepRetracted({ stepId: step.stepId, command: step.command });
+      }
+      if ("result" in face) return face;
+      located.push({ at: face.at, maker: face.part.maker, name: face.part.name, role: face.info.role, on: face.part.body, index: face.info.index - face.part.faceOffset, what: `face ${face.info.role} of step ${face.ref.step}` });
+    }
+    return located;
+  }
+
+  /** What is left of a picked face on its body as it stands (`topology`: that body's), by index: `pieces` where it was cut
+   *  apart and every one is told by its name, else the faces at the place it had. Null when it is gone and another face is
+   *  level with it. */
+  private leftOfFace(body: ResolvedBody, topology: Topology, f: FoundFace): (number[] & { pieces?: true }) | null {
+    if (f.on === body.body) return [f.index];
+    const prefix = `${body.maker}:`;
+    /** A role without the maker's id before it and without the numbers of its pieces. */
+    const line = (role: string) => (role.startsWith(prefix) ? role.slice(prefix.length) : role).replace(/(#\d+)+$/, "");
+    let k = this.facesHolding(body.body, f.at);
+    // A hole made since may have its edge just there: of the faces that meet at it, the one in the picked face's plane.
+    const surface = k.length > 1 ? this.reads.faceSurfaces(f.on)[f.index] : undefined;
+    if (surface?.kind === "plane") {
+      const now = this.reads.faceSurfaces(body.body);
+      k = k.filter((i) => { const x = now[i]; return x?.kind === "plane" && dot(x.normal, surface.normal) > 1 - 1e-9; });
+    }
+    // A face that is gone, found again as the only one level with it, may be another, as the second of two bosses.
+    if (!this.reads.facesAt(f.on, f.at, 1e-5).includes(f.index)) return null;
+    // What is left of the face: those of its name that lie on it, or it on them where it grew. What a later step put just
+    // there instead, as a post level with the face round it, is another face.
+    const left = topology.faces.filter((x) => {
+      if (line(x.role) !== line(f.role)) return false;
+      const inside = k.length === 1 && k[0] === x.index ? null : this.reads.faceInside(body.body, x.index);
+      return !inside || this.reads.facesAt(f.on, inside, 1e-5).includes(f.index);
+    });
+    return left.length ? Object.assign(left.map((x) => x.index), { pieces: true as const }) : k;
+  }
+
   /**
    * Upstream solid.shell (crates/doc/src/eval.rs at b01cd951, FeatureKind::Shell): a solid hollowed out, the faces named
    * opened (none: a closed hollow body, named by `body`). The body keeps its name and its outer faces their roles; the
@@ -5312,16 +5459,8 @@ export class Replayer {
     const failed = (error: string) => stepFailed(base, error);
     const read = shellOptions(p);
     if (!read.ok) return failed(`${read.pointer.slice(1)} must be ${read.expected}`);
-    const located: { at: Vec3; maker: string; name: string; role: string; on: Body; index: number; what: string }[] = [];
-    for (const ref of read.faces) {
-      const face = this.locateFace(step, ref, folded, ctx);
-      if ("retracted" in face) {
-        ctx.onPath.delete(step.stepId);
-        return stepRetracted(base);
-      }
-      if ("result" in face) return face;
-      located.push({ at: face.at, maker: face.part.maker, name: face.part.name, role: face.info.role, on: face.part.body, index: face.info.index - face.part.faceOffset, what: `face ${face.info.role} of step ${face.ref.step}` });
-    }
+    const located = this.pickedFaces(step, read.faces, folded, ctx);
+    if (!Array.isArray(located)) return located;
     const first = located[0];
     const other = located.find((f) => f.maker !== first!.maker);
     if (other) return failed(`the picked faces are on more than one body (${first!.name} and ${other.name}): shell one body at a time`);
@@ -5332,39 +5471,18 @@ export class Replayer {
     if (first && first.maker !== body.maker) return failed(`${first.what} is on body ${first.name}, not ${body.name}: the faces must be on one body`);
     if (body.component !== readerOf(ctx, step)) return failed(`body ${body.name} belongs to another component; cross-component references wait for step A2`);
     const topology = ctx.topologyOf.get(body.body) ?? this.kernel.topology(body.body), prefix = `${body.maker}:`;
-    /** A role without the maker's id before it and without the numbers of its pieces. */
-    const line = (role: string) => (role.startsWith(prefix) ? role.slice(prefix.length) : role).replace(/(#\d+)+$/, "");
     const opened = new Set<number>();
     for (const f of located) {
-      if (f.on === body.body) {
-        opened.add(f.index);
-        continue;
-      }
-      let k = this.facesHolding(body.body, f.at);
-      // A hole made since may have its edge just there: of the faces that meet at it, the one in the picked face's plane.
-      const surface = k.length > 1 ? this.reads.faceSurfaces(f.on)[f.index] : undefined;
-      if (surface?.kind === "plane") {
-        const now = this.reads.faceSurfaces(body.body);
-        k = k.filter((i) => { const x = now[i]; return x?.kind === "plane" && dot(x.normal, surface.normal) > 1 - 1e-9; });
-      }
-      // A face that is gone, found again as the only one level with it, may be another, as the second of two bosses.
-      if (!this.reads.facesAt(f.on, f.at, 1e-5).includes(f.index)) return failed(`${f.what} is no longer on ${body.name}, which has another face level with it: name the face to open`);
-      // What is left of the face: those of its name that lie on it, or it on them where it grew. Cut apart since, it is no
-      // longer one to open, and its middle does not say which piece is meant. What a later step put just there instead, as
-      // a post level with the face round it, is another face.
-      const left = topology.faces.filter((x) => {
-        if (line(x.role) !== line(f.role)) return false;
-        const inside = k.length === 1 && k[0] === x.index ? null : this.reads.faceInside(body.body, x.index);
-        return !inside || this.reads.facesAt(f.on, inside, 1e-5).includes(f.index);
-      });
-      if (left.length > 1) return failed(`${f.what} is in ${left.length} pieces on ${body.name}: name those to open as step ${body.step} does (${left.map((x) => x.role).join(", ")})`);
-      if (left.length === 1) k = [left[0]!.index];
+      const k = this.leftOfFace(body, topology, f);
+      if (!k) return failed(`${f.what} is no longer on ${body.name}, which has another face level with it: name the face to open`);
+      // Cut apart since, it is no longer one to open, and its middle does not say which piece is meant.
+      if (k.length > 1 && k.pieces) return failed(`${f.what} is in ${k.length} pieces on ${body.name}: name those to open as step ${body.step} does (${k.map((i) => topology.faces.find((x) => x.index === i)!.role).join(", ")})`);
       if (k.length !== 1) return failed(`${f.what} is not one face of ${body.name} as it stands`);
       opened.add(k[0]!);
     }
     const open = [...opened];
     const { options } = read;
-    const prefixed = topology.faces.flatMap((f) => (f.role.startsWith(prefix) ? [f.role.slice(prefix.length)] : []));
+    const prefixed = rolesUnder(prefix, topology);
     const key = hash([step.stepId, open, options.thickness, options.direction, options.tangentChain, body.maker, ctx.stepHash.get(body.step) ?? ""]);
     const { result } = this.buildBodies(step, ctx, key, [body.name], () => {
       const made = this.kernel.shell(body.body, open, options, { topology, inner: (role) => `${step.stepId}:inner(${role})`, opening: (role) => `${step.stepId}:opening(${role})` });
@@ -7203,6 +7321,8 @@ function rolesByIndex(t: Topology): string[] {
 }
 
 /** Whether patternSlots found places, rather than what is wrong with the params. */
+/** The roles that `topology` names with `prefix`, a body's maker, before them, without it (StepResult.shelled). */
+const rolesUnder = (prefix: string, topology: Topology): string[] => topology.faces.flatMap((f) => (f.role.startsWith(prefix) ? [f.role.slice(prefix.length)] : []));
 const isSlots = (x: PatternSlot[] | PatternProblem): x is PatternSlot[] => typeof x[0] !== "string";
 
 /** Two directions that make a right-handed frame with the unit vector `z`. */
@@ -7453,8 +7573,8 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
 /** Whether `s` modifies or consumes existing bodies (as opposed to creating a fresh independent body). */
 function isBodyModifier(s: FoldedStep): boolean {
   if (EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "solid.shell" || SURFACE_MODIFIERS.has(s.command) || changesInPlace(s.command, s.params)) return true;
-  // A pattern that joins its copies changes the bodies they are of.
-  if (SOLID_PATTERNS.has(s.command)) return s.params["join"] === true;
+  // A pattern that joins its copies changes the bodies they are of, one of faces the body they are on.
+  if (SOLID_PATTERNS.has(s.command)) return s.params["join"] === true || s.params["faces"] !== undefined;
   // A blend stitched onto its two bodies takes them in.
   if (s.command === "surface.blend") return s.params["stitch"] === true;
   // A surface fillet or chamfer cuts its surfaces back unless it makes the round alone.
@@ -7516,6 +7636,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
       if (typeof t === "string") queue.push(t);
     } else if (MOTION_COMMANDS.has(s.command) || SOLID_PATTERNS.has(s.command)) {
       if (Array.isArray(s.decided?.["bodies"])) for (const t of s.decided["bodies"] as unknown[]) if (typeof t === "string") queue.push(t);
+      for (const { ref } of surfaceRefList(s)) queue.push(resolvedStep(s, folded, ref));
     } else if (namesFaces(s.command)) {
       for (const t of surfaceToolMakers(s)) queue.push(t);
       for (const { ref: r } of surfaceRefList(s)) {
@@ -7757,6 +7878,7 @@ function namedReads(s: FoldedStep, folded: Folded, ctx: Ctx): { readonly steps: 
     if (bound !== null) steps.push(bound);
   }
   for (const { ref } of motionRefs(s.command, p)) steps.push(resolved(ref));
+  if (SOLID_PATTERNS.has(s.command)) for (const { ref } of surfaceRefList(s)) steps.push(resolved(ref));
   const axis = patternSketch(s.command, p);
   if (axis) steps.push(axis.sketch);
   if (s.command === "component.move_bodies" || s.command === "solid.remove" || MOTION_COMMANDS.has(s.command) || SOLID_PATTERNS.has(s.command)) {
@@ -7785,6 +7907,25 @@ function staticSubtree(folded: Folded, target: string, before: FoldedStep): Set<
     if (gone.size === size) break;
   }
   return gone;
+}
+
+/** Why picked faces have nothing to copy (upstream eval_pattern_faces.rs, FaceSetRefusal). */
+const FACE_SET_REFUSED: Readonly<Record<FaceSetRefusal, string>> = {
+  open: "the picked faces do not close into a pocket or a boss (the neighbouring faces do not close the gap): pick every face of the pocket or boss, or pattern the feature that made it",
+  empty: "the picked faces hold no volume to copy: pick the faces of a pocket, hole or boss",
+  mixed: "the picked faces are partly a recess and partly a raised shape: pattern them in two patterns",
+};
+
+/** A face a step picked, found again by its name (Replayer.pickedFaces): a point on it, its body, and its own number on
+ *  that body as the step that names it left it (`on`). */
+interface FoundFace {
+  readonly at: Vec3;
+  readonly maker: string;
+  readonly name: string;
+  readonly role: string;
+  readonly on: Body;
+  readonly index: number;
+  readonly what: string;
 }
 
 /** A body a step names, as it stands on this pass. */

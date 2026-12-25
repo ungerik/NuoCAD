@@ -60,7 +60,7 @@ import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, suffixedName, uniqueBodyName } from "./bodyMotion.js";
-import { isSolidPattern, namesByPlace, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand } from "./bodyPattern.js";
+import { isSolidPattern, namesByPlace, patternFaces, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand } from "./bodyPattern.js";
 import { makerStep, PLACE_MARK, POSITIONAL_ROLE, roleParts } from "./roles.js";
 import { extentOf, isPlaneCommand, parsePlaneAxis, parsePlanePoint, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchPointAt, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
@@ -5741,6 +5741,10 @@ export class PilotCadOps implements CadOps {
         if (NEW_BY_DEFAULT.has(target.value.command)) params = this.extrudeAmendName(stepId, params);
         if (target.value.command === "surface.fillet" || target.value.command === "surface.chamfer") params = this.cornerAmendName(stepId, params);
         if (target.value.command === "solid.shell") params = this.shellAmendParams(stepId, params);
+        // Two picks of one face are one, as the pattern call takes them.
+        if (isSolidPattern(target.value.command) && params !== null && typeof params === "object" && Array.isArray((params as Record<string, unknown>)["faces"])) {
+          params = { ...params, faces: eachOnce((params as Record<string, unknown>)["faces"] as unknown[]) };
+        }
         const bad = this.amendError(target.value.command, stepId, params);
         if (bad) return fail(bad);
         // A size said twice is kept once, as the call keeps it.
@@ -8403,8 +8407,10 @@ export class PilotCadOps implements CadOps {
       if (!changed(key)) continue;
       const single = !Array.isArray(merged[key]);
       const list = this.shellFacesMeant(step, single ? [merged[key]] : (merged[key] as unknown[]));
-      const named = this.surfaceRefs("amend", `/${key}`, kind, list, comp, single);
+      const named = this.surfaceRefs("amend", `/${key}`, kind, list, this.facesComponent(command, list) ?? comp, single);
       if (!named.ok) return named.error;
+      const several = isSolidPattern(command) ? this.facesOnSeveral("amend", list, named.value.makers) : null;
+      if (several) return several;
       // The step keeps its place in the log: it reads faces and edges built before it, never its own or a later step's.
       const later = named.value.refs.findIndex((r) => order.indexOf(r.step) >= order.indexOf(stepId) || this.dependsOn(r.step, stepId));
       if (later >= 0) return badParams("amend", single ? `/${key}` : `/${key}/${later}`, `a ${kind} of a step before ${stepId} that does not build on it`, named.value.refs[later]);
@@ -8539,7 +8545,7 @@ export class PilotCadOps implements CadOps {
       const single = !Array.isArray(params[key]);
       const sent = single ? [params[key]] : (params[key] as unknown[]);
       const meant = step ? this.shellFacesMeant(step, sent) : sent;
-      const named = this.surfaceRefs("amend", `/${key}`, kind, meant, this.stepComponentOf(stepId));
+      const named = this.surfaceRefs("amend", `/${key}`, kind, meant, this.facesComponent(command, meant) ?? this.stepComponentOf(stepId));
       if (named.ok) out = { ...out, [key]: single ? named.value.refs[0] : named.value.refs.map((r, i) => (meant[i] === sent[i] ? r : (sent[i] as EntityRef))) };
     }
     return out;
@@ -9345,7 +9351,9 @@ export class PilotCadOps implements CadOps {
     }
     if (isSolidPattern(command)) {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
-      const refused = ("bodies" in params && canonical(params["bodies"]) !== canonical(current["bodies"]) ? this.removeBodiesError("amend", merged["bodies"] as unknown[], step) : null)
+      // What it copies is what the step makes to every later one: bodies of its own, or a change of the faces' body.
+      for (const k of ["faces", "bodies"]) if ((merged[k] === undefined) !== (current[k] === undefined)) return badParams("amend", `/${k}`, `${current[k] === undefined ? "absent" : "a list"}: a pattern of faces changes their body, one of bodies makes bodies of its own; run ${command} again and retract this one`, params[k]);
+      const refused = (Array.isArray(merged["bodies"]) && "bodies" in params && canonical(params["bodies"]) !== canonical(current["bodies"]) ? this.removeBodiesError("amend", merged["bodies"] as unknown[], step) : null)
         ?? ("axis" in params || "body_names" in params ? this.patternError("amend", command, merged, stepId) : null);
       if (refused) return refused;
     }
@@ -9961,16 +9969,37 @@ export class PilotCadOps implements CadOps {
     const bad = paramsError(id, params);
     if (bad) return fail(bad);
     if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
-    const refused = this.removeBodiesError(id, params["bodies"] as string[]) ?? this.patternError(id, id, params);
+    const refused = this.removeBodiesError(id, (params["bodies"] as string[] | undefined) ?? []) ?? this.patternError(id, id, params);
     if (refused) return fail(refused);
     const refs = this.motionRefsNamed(id, id, params);
     if (!refs.ok) return refs;
+    const faces = patternFaces(params);
+    if (faces) {
+      // Two picks of one face are one (upstream).
+      const named = this.surfaceRefs(id, "/faces", "face", eachOnce(faces), this.refComponent(faces[0]!, "faces"));
+      if (!named.ok) return named;
+      const several = this.facesOnSeveral(id, faces, named.value.makers);
+      if (several) return fail(several);
+      refs.value["faces"] = named.value.refs;
+    }
     const p: Record<string, unknown> = {};
     for (const k of KEYS[id]) if (refs.value[k] !== undefined) p[k] = refs.value[k];
     const skip = skipAsPlaces(id, p);
     if (skip) p["skip"] = skip;
     else delete p["skip"];
     return this.landTried(id, p, meta, this.patternDecision(p, this._activeComponent));
+  }
+
+  /** The component of the first of the faces a pattern copies: they may be of any, all of one body (facesOnSeveral). */
+  private facesComponent(command: string, faces: readonly unknown[]): string | undefined {
+    const first = isSolidPattern(command) ? parseFaceRef(faces[0]) : null;
+    return first ? this.refComponent(first, "faces") : undefined;
+  }
+
+  /** Faces a pattern copies that lie on several bodies (`makers`, of each), refused in upstream's words. */
+  private facesOnSeveral(id: string, faces: readonly unknown[], makers: readonly string[]): ErrorBase | null {
+    const on = [...new Set(makers)].map((m) => nameOfMaker(this.state, m) ?? m);
+    return on.length > 1 ? badParams(id, "/faces", `faces of one body: the picked faces are on ${on[0]!} and ${on[1]!}: pick faces of one body, or make one pattern per body`, faces) : null;
   }
 
   /** What is wrong with a pattern that only the design shows: the names of its copies, and the sketch line its axis names
@@ -10006,6 +10035,9 @@ export class PilotCadOps implements CadOps {
   /** What a pattern's bodies mean, recorded when it lands (bodyPattern.ts PatternDecision). An amend that takes a body out,
    *  or adds one, leaves the others the numbers their copies are known by. */
   private patternDecision(params: Record<string, unknown>, comp: string, step?: FoldedStep): Decided | undefined {
+    const world = worldOf(this.state.occurrences, comp);
+    const frame = step ? step.decided?.["frame"] : isIdentityMat(world, 1e-12) ? undefined : tidyMat(world);
+    if (params["faces"] !== undefined) return frame === undefined ? undefined : { frame };
     const makers = this.removeDecision(params, step);
     if (!makers) return undefined;
     const bodies = makers["bodies"] as string[];
@@ -10015,8 +10047,6 @@ export class PilotCadOps implements CadOps {
     const given = step?.decided?.["last"];
     let last = Math.max(typeof given === "number" ? given : 0, ...had.values());
     const numbers = bodies.map((m) => had.get(m) ?? ++last);
-    const world = worldOf(this.state.occurrences, comp);
-    const frame = step ? step.decided?.["frame"] : isIdentityMat(world, 1e-12) ? undefined : tidyMat(world);
     return { bodies, ...(numbers.some((n, i) => n !== i + 1) ? { numbers } : {}), ...(last > Math.max(...numbers) ? { last } : {}), ...(frame !== undefined ? { frame } : {}) };
   }
 
@@ -10855,6 +10885,11 @@ function bodyListError(id: string, p: Readonly<Record<string, unknown>>): ErrorB
   );
 }
 
+/** `list` without the entries that repeat an earlier one. */
+function eachOnce<T>(list: readonly T[]): T[] {
+  return [...new Map(list.map((x) => [canonical(x), x])).values()];
+}
+
 /** The names a pattern gives its copies (`body_names`), those left to the pattern apart. */
 function givenNames(s: Pick<FoldedStep, "command" | "params">): string[] {
   const names = SOLID_PATTERNS.has(s.command) ? s.params["body_names"] : undefined;
@@ -11022,7 +11057,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "solid.pattern.rectangular":
     case "solid.pattern.circular": {
       const wrong = solidPatternError(id, p);
-      return bodyListError(id, p) ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : null) ?? patternNamesProblem(id, p);
+      // Its faces are read with the rest.
+      return (p["faces"] === undefined ? bodyListError(id, p) : null) ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : null) ?? patternNamesProblem(id, p);
     }
     case "solid.emboss":
       return (

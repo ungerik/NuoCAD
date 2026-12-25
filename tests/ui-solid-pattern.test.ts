@@ -7,10 +7,12 @@ import type { OpCall } from "../src/runtime/protocol.js";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { COMMAND_HELP, IMPLEMENTED, SOLID_PANELS, panelCommands } from "../src/ui/commands.js";
 import { pickBody, pickedBodies, takesBodies } from "../src/ui/dialogs/bodyPicks.js";
-import { asType, linePick, newSolidPattern, originAxisPick, picksLine, sketchLinePick, skipText, solidPatternCall, solidPatternFromParams, withRow, type SolidPatternState } from "../src/ui/dialogs/solidPattern.js";
+import { asType, linePick, newSolidPattern, originAxisPick, picksLine, sketchLinePick, skipText, solidPatternCall, solidPatternFields, solidPatternFromParams, withObjects, withRow, type SolidPatternState } from "../src/ui/dialogs/solidPattern.js";
+import { litFaces, toggledFace } from "../src/ui/dialogs/facePicks.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureList } from "../src/ui/shell/features.js";
 import { useStore, type Sel } from "../src/ui/store.js";
+import { eventShapeOk } from "../src/ui/track.js";
 import { connected, mutated } from "./ui-support.js";
 
 const store = () => useStore.getState();
@@ -139,5 +141,74 @@ describe("the Circular Pattern dialog of bodies", () => {
     expect(d).toMatchObject({ command: "solid.pattern.circular", bodies: ["A"], join: true, active: "axis", rows: [{ count: "6" }, {}] });
     const read = solidPatternFromParams("solid.pattern.circular", null, { bodies: ["A"], axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, count: "n", angle: 90, alignment: "left" }, ["A"]);
     expect(read).toMatchObject({ axis: { label: "Axis by its point and direction" }, angle: "90 deg", rows: [{ count: "n", flip: true, centered: false }, {}] });
+  });
+});
+
+describe("the pattern dialogs of picked faces", () => {
+  const snap = () => store().snapshot!;
+  const plate = () => snap().bodies.find((b) => b.name === "Plate")!;
+  const volume = () => snap().state.bodies.find((b) => b.name === "Plate")!.measures.volume_mm3;
+  /** The face whose middle is at (x, y, z), as the view names it now. */
+  const faceAt = (x: number, y: number, z: number): number => plate().faces.findIndex((f) => {
+    const own = snap().state.steps.find((s) => s.stepId === f.ref!.step)!.topology!.faces.find((t) => t.role === f.ref!.role)!;
+    return Math.hypot(own.center[0] - x, own.center[1] - y, own.center[2] - z) < 1e-6;
+  });
+  const click = (x: number, y: number, z: number): string | null => {
+    const faces = toggledFace("pattern", dialog(), snap(), plate(), faceAt(x, y, z));
+    if (typeof faces === "string") return faces;
+    patch({ faces });
+    return null;
+  };
+  /** Upstream's plate with a pocket 4 deep: x 30 to 50, y -5 to 5. */
+  async function pocket(): Promise<string> {
+    await connected();
+    await mutated({ op: "execute", id: "solid.box", params: { length: 120, width: 120, height: 10, corner: [-60, -60, 0], name: "Plate" } }, "plate");
+    return (await mutated({ op: "execute", id: "solid.box", params: { length: 20, width: 10, height: 4, corner: [30, -5, 6], operation: "cut" } }, "pocket")).feature;
+  }
+
+  it("copies the pocket of the faces clicked, and Edit Feature picks others and keeps the rest", async () => {
+    const cut = await pocket();
+    await start("solid.pattern.rectangular");
+    patch(withObjects(dialog(), "faces"));
+    expect(dialog()).toMatchObject({ objects: "faces", faces: [], bodies: ["Plate"], active: "objects" });
+    expect(solidPatternCall(dialog())).toBe("select the faces of a pocket, hole or boss");
+    // A click goes to a face now, not to its body.
+    expect(takesBodies(dialog())).toBe(false);
+    expect(pickBody("Plate")).toBe(false);
+    expect(click(40, 0, 6)).toBeNull();
+    expect(click(30, 0, 8)).toBeNull();
+    expect(click(30, 0, 8)).toBeNull(); // and out again
+    patch({ ...originAxisPick({ ...dialog(), active: "dir1" }, "X"), ...withRow(dialog(), 0, { spacing: "30", flip: true }), join: true, skip: "2" });
+    // Join and the copies to leave out are of bodies.
+    expect(call()).toEqual({ op: "execute", id: "solid.pattern.rectangular", params: { faces: [{ step: cut, role: expect.any(String) }], dir1: [1, 0, 0], count1: 3, spacing1: 30, reversed: true } });
+    const r = await mutated(call(), "pockets");
+    expect(volume()).toBeCloseTo(144000 - 3 * 800, 3);
+
+    await editFeature(r.feature);
+    expect(dialog()).toMatchObject({ editing: r.feature, objects: "faces", faces: [{ body: "Plate" }], rows: [{ count: "3", spacing: "30 mm", flip: true }, {}] });
+    // The view names every face by the pattern now: the one picked is lit, a copy's is the pattern's own.
+    expect(litFaces(dialog(), snap(), snap().bodies)).toEqual([{ kind: "face", body: "Plate", index: faceAt(40, 0, 6) }]);
+    expect(click(10, 0, 6)).toBe("Pattern: this face was made by the pattern being edited");
+    for (const [x, y] of [[30, 0], [50, 0], [40, -5], [40, 5]] as const) expect(click(x, y, 8)).toBeNull();
+    patch(withRow(dialog(), 0, { count: "2" }));
+    await mutated(solidPatternCall(dialog()) as OpCall, "two");
+    expect(volume()).toBeCloseTo(144000 - 2 * 800, 3);
+    expect(snap().state.steps.at(-1)!.warning).toBeUndefined();
+    expect(snap().steps.at(-1)!.params["faces"]).toHaveLength(5);
+  });
+
+  it("opens with the faces selected kept for Faces, and turns them about an axis", async () => {
+    await pocket();
+    store().select({ kind: "face", body: "Plate", index: faceAt(40, 0, 6) });
+    await start("solid.pattern.circular");
+    expect(dialog()).toMatchObject({ objects: "bodies", bodies: ["Plate"], faces: [{ body: "Plate" }] });
+    patch(asType(withObjects(dialog(), "faces"), "solid.pattern.rectangular"));
+    expect(dialog()).toMatchObject({ objects: "faces", active: "dir1", faces: [{ body: "Plate" }] });
+    patch(asType(dialog(), "solid.pattern.circular"));
+    patch(originAxisPick(dialog(), "Z"));
+    await mutated(call(), "a ring");
+    expect(volume()).toBeCloseTo(144000 - 6 * 800, 3);
+    expect(solidPatternFields(dialog())).toEqual(expect.arrayContaining([["Object Type", "Faces"]]));
+    expect(eventShapeOk({ rev: 1, t: 0, kind: "dialog", dialog: dialog() } as never)).toBe(true);
   });
 });

@@ -342,9 +342,10 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
         }
         for (const t of Array.isArray(p["targets"]) ? p["targets"] : []) out.push(named(t));
       }
-      // A pattern's bodies, then the edge or face its copies turn about.
+      // A pattern's bodies or faces, then the edge or face its copies turn about.
       if (isSolidPattern(call.id)) {
         for (const b of Array.isArray(p["bodies"]) ? p["bodies"] : []) out.push(named(b));
+        for (const face of Array.isArray(p["faces"]) ? p["faces"] : []) out.push(at({ face }));
         out.push(at(p["axis"]));
       }
       // A move's or a mirror's bodies, then the edge or face it turns about or mirrors in.

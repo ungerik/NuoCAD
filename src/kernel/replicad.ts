@@ -77,6 +77,8 @@ import {
   type FaceGeometry,
   type FaceAmong,
   type FaceDescriptor,
+  type FaceSetRefusal,
+  type FaceSetTool,
   type FaceSurface,
   type Extent,
   type FaceInfo,
@@ -1313,6 +1315,16 @@ export class ReplicadKernel implements GeometryKernel {
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
       throw explain("boolean", e, summary);
+    }
+  }
+
+  faceSetTool(body: Body, faces: readonly number[], roles: readonly string[]): FaceSetTool | FaceSetRefusal {
+    refuseIfTrapped("faceSetTool");
+    try {
+      return pickedTool(brep(body, "faceSetTool"), faces, roles);
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("faceSetTool", e, `${faces.length} faces`);
     }
   }
 
@@ -7871,8 +7883,9 @@ function droppedFeatures(shape: Shape3D, rounded: Rounded, roleOf: (face: number
   return features.filter((x) => !features.some((y) => y.faces.size > x.faces.size && [...x.faces].every((f) => y.faces.has(f))));
 }
 
-/** The faces `own` of a body closed by a cap on each of the openings they stand in, or null when they do not close. */
-function featureSolid(faces: readonly Occ[], own: ReadonlySet<number>, mouths: readonly { readonly face: number; readonly wire: Occ }[], roleOf: (face: number) => string, temps: Occ[]): Feature | null {
+/** The faces `own` of a body closed by a cap on each of the openings they stand in, or null when they do not close.
+ *  `capOf`: the role of the cap on a face. */
+function featureSolid(faces: readonly Occ[], own: ReadonlySet<number>, mouths: readonly { readonly face: number; readonly wire: Occ }[], roleOf: (face: number) => string, temps: Occ[], capOf: (face: number) => string = () => CAP): Feature | null {
   const o = occ();
   const keep = (x: Occ): Occ => (temps.push(x), x);
   const sewing = keep(new o.BRepBuilderAPI_Sewing(1e-6, true, true, true, false));
@@ -7880,7 +7893,7 @@ function featureSolid(faces: readonly Occ[], own: ReadonlySet<number>, mouths: r
   for (const { face, wire } of mouths) {
     const maker = keep(new o.BRepBuilderAPI_MakeFace(keep(o.BRep_Tool.Surface(keep(o.TopoDS.Face(faces[face]!)))), keep(o.TopoDS.Wire(wire)), true));
     if (!maker.IsDone()) return null;
-    parts.push({ face: keep(maker.Face()), role: CAP });
+    parts.push({ face: keep(maker.Face()), role: capOf(face) });
   }
   for (const p of parts) sewing.Add(p.face);
   sewing.Perform(keep(new o.Message_ProgressRange()));
@@ -7902,6 +7915,291 @@ function featureSolid(faces: readonly Occ[], own: ReadonlySet<number>, mouths: r
   const skin = faced.find((f) => f.IsSame(now[from]!.face))!;
   const cavity = dot(faceNormalNear(parts[from]!.face, at), faceNormalNear(skin, at)) < 0;
   return { shape, roles: roles as string[], faces: own, cavity };
+}
+
+// ---- The pocket, hole or boss that picked faces stand for (a pattern of faces) ----
+
+/** The faces of a body and what lies beside them, as pickedTool walks them. */
+interface FaceNet {
+  readonly faces: readonly Occ[];
+  /** Each edge of the body with the faces it is an edge of. */
+  readonly owners: readonly { readonly edge: Occ; readonly faces: readonly number[] }[];
+  /** The edges of a face, by index. */
+  readonly edgesOf: (face: number) => readonly number[];
+  /** The hole in face `face` that edge `edge` is part of, or undefined for an edge of its outline. */
+  readonly opening: (face: number, edge: number) => FaceOpening | undefined;
+}
+interface FaceOpening {
+  readonly face: number;
+  readonly wire: Occ;
+  readonly edges: readonly number[];
+}
+
+function faceNet(shape: Shape3D, temps: Occ[]): FaceNet {
+  const o = occ();
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  const faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE").map(keep);
+  const owners = edgeOwners(faces, temps);
+  const indexOf = edgeFinder(owners.map((x) => x.edge));
+  const edges = (of: Occ): number[] => [...new Set(explore(of, "TopAbs_EDGE").map(keep).map((e) => indexOf(e)).filter((k) => k !== undefined))];
+  const known = new Map<number, { edges: readonly number[]; openings: ReadonlyMap<number, FaceOpening> }>();
+  const read = (face: number) => {
+    const before = known.get(face);
+    if (before) return before;
+    const wires = explore(faces[face]!, "TopAbs_WIRE").map(keep), openings = new Map<number, FaceOpening>();
+    if (wires.length > 1) {
+      const outer = keep(o.BRepTools.OuterWire(keep(o.TopoDS.Face(faces[face]!))));
+      for (const wire of wires) {
+        if (wire.IsSame(outer)) continue;
+        const opening = { face, wire, edges: edges(wire) };
+        for (const e of opening.edges) openings.set(e, opening);
+      }
+    }
+    const made = { edges: edges(faces[face]!), openings };
+    known.set(face, made);
+    return made;
+  };
+  return { faces, owners, edgesOf: (face) => read(face).edges, opening: (face, edge) => read(face).openings.get(edge) };
+}
+
+/** The share of a tool's volume by which its overlap with the body may miss what it must be. */
+const TOOL_VOLUME = 1e-4;
+
+/** GeometryKernel.faceSetTool of one solid. */
+function pickedTool(shape: Shape3D, picked: readonly number[], roles: readonly string[]): FaceSetTool | FaceSetRefusal {
+  return withTemps((temps): FaceSetTool | FaceSetRefusal => {
+    const net = faceNet(shape, temps);
+    const chosen = withSameSurface(shape, net, picked, temps);
+    const roleOf = (face: number) => roles[face] ?? `face:${face}`, capOf = (face: number) => `mouth(${roleOf(face)})`;
+    let refused: FaceSetRefusal = "open";
+    // What a solid must be to stand for its faces: all of it space beside the body, or all of it the body's material.
+    const checked = (x: Feature | null): Feature | null => {
+      if (!x) return null;
+      const volume = Math.abs(volumeOf(x.shape));
+      if (!(volume > Math.max(1e-9 * Math.abs(volumeOf(shape)), 1e-9))) {
+        refused = "empty";
+        return null;
+      }
+      let shared: number;
+      try {
+        const both = runBoolean("common", [{ shape, roles }], [x]).shape;
+        temps.push(both as unknown as Occ);
+        shared = solidCount(both.wrapped) === 0 ? 0 : volumeOf(both);
+      } catch (e) {
+        if (trapped) throw e;
+        shared = NaN;
+      }
+      if (Math.abs(shared - (x.cavity ? 0 : volume)) <= TOOL_VOLUME * volume) return x;
+      refused = "mixed";
+      return null;
+    };
+    const found: Feature[] = [];
+    for (const part of joinedFaces(net, chosen)) {
+      const capped = (own: ReadonlySet<number>): Feature | null => {
+        const mouths = openingsRound(net, own);
+        return mouths && checked(featureSolid(net.faces, own, mouths, roleOf, temps, capOf));
+      };
+      const cells = (own: ReadonlySet<number>) => cellFeature(shape, net, own, own === part, roleOf, capOf, temps);
+      // The picked faces themselves.
+      let one = capped(part), behind: ReadonlySet<number> | null = null;
+      if (!one && !openingsRound(net, part)) {
+        const made = cells(part);
+        if (made && "behind" in made) behind = made.behind;
+        else one = checked(made);
+      }
+      // Then more: the whole pocket, hole or boss they belong to; or, where its opening is no hole in one face (it runs
+      // over the seam of a round wall, or out at a side), the faces whose surfaces closed them from the wrong side.
+      if (!one) {
+        const was: FaceSetRefusal = refused, grown = grownFaces(net, part);
+        one = grown && capped(grown);
+        // All of a closed shell with nothing to open on: a hollow inside the body is one to copy, a separate piece of the
+        // body is no boss.
+        if (one && !one.cavity && !openingsRound(net, one.faces)?.length) one = null;
+        for (let own = part; !one && behind && own.size + behind.size < net.faces.length; ) {
+          own = new Set([...own, ...behind]);
+          behind = null;
+          one = capped(own);
+          const made = one ?? cells(own);
+          if (made && "behind" in made) behind = made.behind;
+          else one ??= checked(made);
+        }
+        // The refusal is about the faces that were picked.
+        if (!one) return was;
+      }
+      found.push(one);
+    }
+    // Two picked faces of one pocket that do not meet both grew to all of it.
+    const features = found.filter((x, k) => !found.some((y, m) => m !== k && (y.faces.size > x.faces.size || (y.faces.size === x.faces.size && m < k)) && [...x.faces].every((f) => y.faces.has(f))));
+    const [first] = features;
+    if (!first) return refused;
+    if (features.some((x) => x.cavity !== first.cavity)) return "mixed";
+    const used = new Set(features.flatMap((x) => [...x.faces]));
+    return {
+      tools: features.map((x) => {
+        keepFrom(temps, x.shape);
+        return { body: { __brand: "Body", shape: x.shape } as ReplicadBody, faceRoles: x.roles };
+      }),
+      joins: !first.cavity,
+      added: [...used].filter((f) => !chosen.has(f)).sort((a, b) => a - b),
+    };
+  });
+}
+
+/** `picked` with the faces beside them that lie on the same surface: a round wall a file brings in two halves is one. */
+function withSameSurface(shape: Shape3D, net: FaceNet, picked: readonly number[], temps: Occ[]): Set<number> {
+  const all = shape.faces;
+  temps.push(...(all as unknown as Occ[]));
+  const body: ReplicadBody = { __brand: "Body", shape };
+  const reach = reachPast(shape, centreOf(shape)), surfaces = new Map<number, Occ>();
+  const surface = (k: number): Occ => {
+    let s = surfaces.get(k);
+    if (!s) surfaces.set(k, (s = extendedFace(body, k, all[k]!.geomType === "CONE" ? 0 : reach, temps, "picked faces", "faceSetTool")));
+    return s;
+  };
+  const chosen = new Set(picked);
+  for (const k of chosen) {
+    const kind = all[k]!.geomType;
+    if (kind === "BSPLINE_SURFACE" || kind === "BEZIER_SURFACE") continue;
+    for (const e of net.edgesOf(k)) {
+      for (const next of net.owners[e]!.faces) {
+        if (chosen.has(next) || all[next]!.geomType !== kind) continue;
+        const at = insidePoint(all[next]!);
+        if (pointDistance(surface(k), at) < EPS && dot(faceNormalNear(net.faces[next]!, at), faceNormalNear(surface(k), at)) * dot(faceNormalNear(net.faces[k]!, at), faceNormalNear(surface(k), at)) > 0.99) chosen.add(next);
+      }
+    }
+  }
+  return chosen;
+}
+
+/** `chosen` in groups that hang together over the edges they share. */
+function joinedFaces(net: FaceNet, chosen: ReadonlySet<number>): Set<number>[] {
+  const left = new Set(chosen), out: Set<number>[] = [];
+  for (const first of chosen) {
+    if (!left.delete(first)) continue;
+    const group = new Set([first]);
+    for (const f of group) for (const e of net.edgesOf(f)) for (const next of net.owners[e]!.faces) if (left.delete(next)) group.add(next);
+    out.push(group);
+  }
+  return out;
+}
+
+/** The holes in the faces round `own` that `own` stands in, or null when it runs out over some other edge, or fills only
+ *  part of a hole. */
+function openingsRound(net: FaceNet, own: ReadonlySet<number>): FaceOpening[] | null {
+  const mouths = new Set<FaceOpening>();
+  for (const f of own) {
+    for (const e of net.edgesOf(f)) {
+      for (const next of net.owners[e]!.faces) {
+        if (own.has(next)) continue;
+        const opening = net.opening(next, e);
+        if (!opening || !opening.edges.every((k) => net.owners[k]!.faces.some((x) => own.has(x)))) return null;
+        mouths.add(opening);
+      }
+    }
+  }
+  return [...mouths];
+}
+
+/** `own` and every face reached from it without passing out through a hole in a face: the whole pocket, hole or boss it
+ *  belongs to. Null when that is the whole body, or no more than `own`. */
+function grownFaces(net: FaceNet, own: ReadonlySet<number>): Set<number> | null {
+  const all = new Set(own);
+  for (const f of all) for (const e of net.edgesOf(f)) for (const next of net.owners[e]!.faces) if (!net.opening(next, e)) all.add(next);
+  return all.size === own.size || all.size === net.faces.length ? null : all;
+}
+
+/** The solid that the faces `own` close in with the surfaces of the faces beside them, extended: a slot that runs out at
+ *  the sides of a plate, a notch in its corner. Null when that leaves it open; `behind`: the faces whose surfaces close it
+ *  from the wrong side, their own material on the far side (the floor of a hole whose wall was picked). `flush`: a face
+ *  beside them may lose a part to it, as the side of a plate does to a boss level with it. */
+function cellFeature(shape: Shape3D, net: FaceNet, own: ReadonlySet<number>, flush: boolean, roleOf: (face: number) => string, capOf: (face: number) => string, temps: Occ[]): Feature | { readonly behind: ReadonlySet<number> } | null {
+  const o = occ();
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  const walls = [...own], beside = [...new Set(walls.flatMap((f) => net.edgesOf(f).flatMap((e) => net.owners[e]!.faces.filter((x) => !own.has(x)))))];
+  if (!beside.length) return null;
+  const picked = cast(compoundOf(walls.map((f) => net.faces[f]!), temps) as never) as unknown as Shape3D;
+  keep(picked as unknown as Occ);
+  // Room round the faces that the solid must stay within, and surfaces that reach past it on every side.
+  const middle = centreOf(picked), half = reachPast(picked, middle) / 2;
+  const all = shape.faces;
+  temps.push(...(all as unknown as Occ[]));
+  const body: ReplicadBody = { __brand: "Body", shape };
+  const surfaces = beside.map((face) => ({ face, surface: extendedFace(body, face, all[face]!.geomType === "CONE" ? 0 : 8 * half, temps, "picked faces", "faceSetTool") }));
+  const corner = keep(new o.gp_Pnt(middle[0] - half, middle[1] - half, middle[2] - half));
+  const axes = keep(new o.gp_Ax2(corner, keep(new o.gp_Dir(0, 0, 1)), keep(new o.gp_Dir(1, 0, 0))));
+  const room = keep(new (getOC() as unknown as OcPrimitives).BRepPrimAPI_MakeBox(axes, 2 * half, 2 * half, 2 * half) as unknown as Occ);
+  const args = keep(new o.NCollection_List_TopoDS_Shape()), tools = keep(new o.NCollection_List_TopoDS_Shape());
+  args.Append(keep(room.Shape()));
+  for (const f of walls) tools.Append(net.faces[f]!);
+  for (const s of surfaces) tools.Append(s.surface);
+  const splitter = keep(new o.BRepAlgoAPI_Splitter());
+  splitter.SetArguments(args), splitter.SetTools(tools);
+  splitter.Build(keep(new o.Message_ProgressRange()));
+  if (!splitter.IsDone()) return null;
+
+  // The cells beside the picked faces, on their open side (a recess) and on their material side (a boss). A face of a cell
+  // lies on a picked face, on a neighbour's surface, or on the room's side, where the cell is open.
+  type Cell = { readonly shape: Shape3D; readonly roles: string[] };
+  // `over`: how much of a face beside the picked ones the cells take with them, where it closes them from the wrong side.
+  type Side = { readonly cells: Cell[]; area: number; readonly behind: Set<number>; readonly over: Map<number, number> };
+  const side = (): Side => ({ cells: [], area: 0, behind: new Set(), over: new Map() });
+  const sides = new Map<boolean, Side>([[true, side()], [false, side()]]);
+  for (const solid of explore(keep(splitter.Shape()), "TopAbs_SOLID").map(keep)) {
+    const cell = cast(solid as never) as unknown as Shape3D;
+    keep(cell as unknown as Occ);
+    const faces = cell.faces;
+    temps.push(...(faces as unknown as Occ[]));
+    const areas = new Map([[true, 0], [false, 0]]), cellRoles: string[] = [], outward: { face: number; same: boolean; on: number }[] = [];
+    let open = false;
+    for (const f of faces) {
+      const at = insidePoint(f), out = faceNormalNear(f.wrapped as unknown as Occ, at);
+      const wall = walls.find((k) => pointDistance(net.faces[k]!, at) < EPS);
+      if (wall !== undefined) {
+        const recess = dot(faceNormalNear(net.faces[wall]!, at), out) < 0;
+        areas.set(recess, areas.get(recess)! + measureArea(f));
+        cellRoles.push(roleOf(wall));
+        continue;
+      }
+      const next = surfaces.find((s) => pointDistance(s.surface, at) < EPS);
+      if (!next) {
+        open = true;
+        break;
+      }
+      outward.push({ face: next.face, same: dot(faceNormalNear(net.faces[next.face]!, at), out) > 0, on: pointDistance(net.faces[next.face]!, at) < EPS ? measureArea(f) : 0 });
+      cellRoles.push(capOf(next.face));
+    }
+    // A picked face beside an open cell is missing from the area below.
+    if (open) continue;
+    for (const [recess, side] of sides) {
+      const area = areas.get(recess)!;
+      if (!(area > 0)) continue;
+      // Filled, a recess ends where its neighbours' surfaces do, facing as they face; a boss taken off likewise.
+      // The other way round is right only (`flush`) on a part of the face itself, of which more is left.
+      for (const x of outward) {
+        if (x.same === recess) continue;
+        if (flush && x.on > 0) side.over.set(x.face, (side.over.get(x.face) ?? 0) + x.on);
+        else side.behind.add(x.face);
+      }
+      side.area += area;
+      side.cells.push({ shape: cell, roles: cellRoles });
+    }
+  }
+  const whole = walls.reduce((sum, f) => sum + measureArea(all[f]!), 0);
+  let wrong: ReadonlySet<number> | null = null;
+  for (const [recess, { cells, area, behind, over }] of sides) {
+    if (!cells.length || Math.abs(area - whole) > 1e-6 * whole) continue;
+    for (const [face, taken] of over) if (taken > (1 - 1e-6) * measureArea(all[face]!)) behind.add(face);
+    if (behind.size) {
+      wrong ??= behind;
+      continue;
+    }
+    const [first, ...others] = cells as [Cell, ...Cell[]];
+    const made = others.length ? runBoolean("fuse", [first], others) : { shape: cast(first.shape.wrapped as never) as unknown as Shape3D, roles: first.roles };
+    temps.push(made.shape as unknown as Occ);
+    if (solidCount(made.shape.wrapped) !== 1 || !validShape(made.shape)) continue;
+    return { shape: made.shape, roles: made.roles.map((r, k) => r ?? `face:${k}`), faces: own, cavity: recess };
+  }
+  return wrong && { behind: wrong };
 }
 
 /** The fillet built round the features OCCT dropped: `shape` without them is rounded and each hole and pocket cut out of

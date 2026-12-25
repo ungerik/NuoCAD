@@ -373,6 +373,8 @@ const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
 /** Three short texts (Move/Copy's 3D Manipulator fields). */
 const texts3 = (v: unknown): boolean => list(v) && (v as unknown[]).length === 3 && (v as unknown[]).every((t) => str(t) && (t as string).length <= 200);
 /** The bodies picked into Move/Copy or Mirror, by name. */
+/** Faces picked by step and role (dialogs/facePicks.ts). */
+const facesOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((f) => obj(f) && str(f["label"]) && (f["label"] as string).length <= 200);
 const bodyNamesOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((t) => str(t) && t.length <= 200);
 /** The Pipe's and the Sweep's path picks: {sketch, curve} ids. */
 const pathPicksOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((p) => obj(p) && str(p["sketch"]) && (p["sketch"] as string).length <= 200 && str(p["curve"]) && (p["curve"] as string).length <= 200);
@@ -468,7 +470,7 @@ function dialogShapeOk(d: unknown): boolean {
       return bodyNamesOk(d["bodies"]) && (d["plane"] === null || (obj(d["plane"]) && str(d["plane"]["label"]))) && typeof d["combine"] === "boolean" && (d["decidedFor"] === undefined || str(d["decidedFor"]))
         && (d["active"] === "bodies" || d["active"] === "plane") && (d["editing"] === undefined || str(d["editing"]));
     case "solidPattern":
-      return typeof d["command"] === "string" && isSolidPattern(d["command"]) && bodyNamesOk(d["bodies"])
+      return typeof d["command"] === "string" && isSolidPattern(d["command"]) && (d["objects"] === "bodies" || d["objects"] === "faces") && bodyNamesOk(d["bodies"]) && facesOk(d["faces"])
         && ["dir1", "dir2", "axis"].every((k) => d[k] === null || (obj(d[k]) && str((d[k] as Record<string, unknown>)["label"])))
         && list(d["rows"]) && (d["rows"] as unknown[]).length === 2 && (d["rows"] as unknown[]).every((r) => obj(r) && PATTERN_DISTANCES.some(([id]) => id === r["distance"]) && ["count", "spacing", "extent", "list"].every((k) => str(r[k]) && (r[k] as string).length <= MAX_EXPRESSION_BYTES) && ["atEnd", "flip", "centered"].every((k) => typeof r[k] === "boolean"))
         && ["angle", "skip"].every((k) => str(d[k]) && (d[k] as string).length <= MAX_EXPRESSION_BYTES) && typeof d["join"] === "boolean"
@@ -482,7 +484,7 @@ function dialogShapeOk(d: unknown): boolean {
     case "shell":
       return str(d["thickness"]) && (d["body"] === null || (str(d["body"]) && (d["body"] as string).length <= 200))
         && (d["direction"] === "inside" || d["direction"] === "outside" || d["direction"] === "both") && typeof d["tangentChain"] === "boolean"
-        && list(d["faces"]) && (d["faces"] as unknown[]).every((f) => obj(f) && str(f["label"]) && (f["label"] as string).length <= 200);
+        && facesOk(d["faces"]);
     case "primitive":
       return typeof d["command"] === "string" && isPrimitive(d["command"]) && obj(d["sizes"]) && Object.keys(d["sizes"]).length <= 10 && Object.values(d["sizes"]).every((t) => str(t) && t.length <= MAX_EXPRESSION_BYTES)
         && Array.isArray(d["at"]) && d["at"].length === 3 && d["at"].every((t) => str(t) && t.length <= MAX_EXPRESSION_BYTES) && typeof d["centred"] === "boolean"

@@ -23,7 +23,7 @@ export function pickBody(body: string, placement?: number): boolean {
     s.patchDialog({ bodies: toggledBody(d, body) });
     return true;
   }
-  if (d?.kind === "solidPattern" && d.active === "objects") {
+  if (d?.kind === "solidPattern" && d.active === "objects" && d.objects === "bodies") {
     s.patchDialog({ bodies: withBody(d, body) });
     return true;
   }
@@ -56,13 +56,13 @@ export function pickBody(body: string, placement?: number): boolean {
 
 /** Whether the open dialog takes bodies from a click now. */
 export function takesBodies(d: Dialog | null): boolean {
-  return d?.kind === "combine" || ((d?.kind === "moveBodies" || d?.kind === "mirrorBodies") && d.active === "bodies") || (d?.kind === "solidPattern" && d.active === "objects") || d?.kind === "interference" || d?.kind === "compareBodies" || (d?.kind === "appearance" && !d.faces) || ((d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep" || d?.kind === "coil" || d?.kind === "primitive") && d.pickTargets === true);
+  return d?.kind === "combine" || ((d?.kind === "moveBodies" || d?.kind === "mirrorBodies") && d.active === "bodies") || (d?.kind === "solidPattern" && d.active === "objects" && d.objects === "bodies") || d?.kind === "interference" || d?.kind === "compareBodies" || (d?.kind === "appearance" && !d.faces) || ((d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep" || d?.kind === "coil" || d?.kind === "primitive") && d.pickTargets === true);
 }
 
 /** The bodies the open dialog has picked, lit as a selection. Extrude's Target Bodies only while that input is the one
  *  being picked (dialogs.rs, upstream 0bec5dbbc6): lit the rest of the time, the whole target drew over the sketch being
  *  extruded. */
 export function pickedBodies(d: Dialog | null): Sel[] {
-  const names = d?.kind === "combine" ? [...(d.target ? [d.target] : []), ...d.tools] : d?.kind === "compareBodies" ? [d.a, d.b].filter((b) => b !== null) : d?.kind === "interference" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || d?.kind === "solidPattern" ? [...d.bodies] : d?.kind === "shell" ? (d.body !== null ? [d.body] : []) : (d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep" || d?.kind === "coil" || d?.kind === "primitive") && d.operation !== undefined && d.operation !== "new" && d.pickTargets ? (d.targets ?? []) : [];
+  const names = d?.kind === "combine" ? [...(d.target ? [d.target] : []), ...d.tools] : d?.kind === "compareBodies" ? [d.a, d.b].filter((b) => b !== null) : d?.kind === "interference" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || (d?.kind === "solidPattern" && d.objects === "bodies") ? [...d.bodies] : d?.kind === "shell" ? (d.body !== null ? [d.body] : []) : (d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep" || d?.kind === "coil" || d?.kind === "primitive") && d.operation !== undefined && d.operation !== "new" && d.pickTargets ? (d.targets ?? []) : [];
   return names.map((body) => ({ kind: "body", body }));
 }
