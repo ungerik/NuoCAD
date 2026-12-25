@@ -7,7 +7,7 @@ import { cancelSketch, start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, glyphLabelAt, sketchSelAt, startDimensionEdit, switchDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
-import { activeSketch, clickThroughBox, commitDimension, endTool, enterBoxes, setBox, toolEscape, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, clickThroughBox, commitDimension, endTool, enterBoxes, setBox, toolEscape, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toolPress, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { EMPTY_TRACKING, track, useTracking } from "../src/ui/sketch/tracking.js";
@@ -843,6 +843,49 @@ describe("starting a drawing tool", () => {
     await start("sketch.move");
     // Move opens its dialog with the selection as its Entities (sketch_modify_ui.rs start).
     expect(useStore.getState().dialog).toMatchObject({ kind: "sketchMove", entities: ["c1"] });
+  });
+});
+
+describe("a tool's click that drifts", () => {
+  // Value: protects=upstream #35907 (sketch_moving_click_tests.rs a_click_that_drifts_off_an_existing_point_still_takes_the_point,
+  // a_click_that_drifts_on_empty_space_lands_where_it_was_pressed): a click let go within 24 px of its press lands where
+  // the button went down, taking the point there; let go further it lands where it is let go; fails_when=the release
+  // decides, or a press that moved past the click threshold draws nothing (as NuoCAD's did); why_new=solidcraft port at
+  // 0b976da3; seam=toolPress, toolMove, toolClick as the viewport drives them.
+  it("lands where the button went down, a drag where it is let go", async () => {
+    const mods = { ctrl: true, alt: false, shift: false }; // Ctrl: no grid, so a few pixels are another place
+    const click = async (from: { x: number; y: number }, by: number, plain = false) => {
+      const m = plain ? { ...mods, ctrl: false } : mods;
+      toolMove(from.x, from.y, m);
+      toolPress(from.x, from.y);
+      toolMove(from.x + by, from.y + by, m);
+      await toolClick(from.x + by, from.y + by, by > 2, m);
+      await useStore.getState().settled();
+      return useTool.getState().pts[0];
+    };
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[-20, -10], [10, 15]], connect: false, infer: false } }, "a line");
+    for (const tool of ["sketch.line", "sketch.circle.center", "sketch.rectangle.two_point", "sketch.arc.three_point"]) {
+      const at = async (from: { x: number; y: number }, by: number, plain = false) => {
+        startTool(tool);
+        const p = await click(from, by, plain);
+        endTool();
+        return p;
+      };
+      for (const by of [2, 4, 10, 16]) expect(await at(screenOf([10, 15]), by, true), `${tool}, ${by} px off a point`).toMatchObject({ pos: [10, 15], ref: "l1.end" });
+      const empty = screenOf([-12, 12]);
+      for (const by of [2, 10]) expectClose([...(await at(empty, by))!.pos], [-12, 12], 1e-6);
+      const far = toSketch(activeSketch()!, empty.x + 40, empty.y + 40)!;
+      expectClose([...(await at(empty, 40))!.pos], [...far], 1e-6);
+    }
+    expect(activeSketch()!.curves).toHaveLength(1);
+    // A tool that takes geometry takes the curve the press was on.
+    startTool("sketch.trim");
+    const on = screenOf([-5, 2.5]);
+    toolPress(on.x, on.y);
+    await toolClick(on.x + 12, on.y - 12, true, mods);
+    expect(activeSketch()!.curves).toHaveLength(0);
+    endTool();
   });
 });
 

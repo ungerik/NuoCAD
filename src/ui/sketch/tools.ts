@@ -669,10 +669,15 @@ function breakAt(sk: SketchView, id: string, x: number, y: number, at: P2): P2 {
   return best?.pos ?? at;
 }
 
-/** Two-point tools also take press, drag and release; a release within 24 px of its press is the click itself. Other
- *  tools take a press that became a drag as a click at the release (viewport.rs:408, 2537-2548). */
+/** How far (px, each way) the pointer may drift between a press and its release and still click where it went down
+ *  (viewport.rs DRAW_DRAG_MIN, upstream #35907). */
+const DRIFT_PX = 24;
+
+/** A tool's click, let go at (x, y); `released`: the press moved past the view's click threshold. A hand drifts while the
+ *  button is down, and the press is where it aimed (an existing point, a curve): let go within DRIFT_PX of it, the click
+ *  lands there, with that place's snap. Let go further, it lands where it is let go (viewport.rs drifted, tool_click). */
 export async function toolClick(x: number, y: number, released: boolean, mods: Partial<Mods> = {}): Promise<void> {
-  const st = useTool.getState();
+  let st = useTool.getState();
   const press = st.pressAt;
   useTool.setState({ pressAt: null });
   const cmd = useStore.getState().tool;
@@ -698,9 +703,13 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   const sk = activeSketch();
   // While an edit is in flight the sketch on screen is the one before it: a click would build on stale geometry.
   if (!cmd || !kind || !sk || useStore.getState().busy) return;
+  if (press && !st.trimPath && (press.x !== x || press.y !== y) && Math.abs(press.x - x) <= DRIFT_PX && Math.abs(press.y - y) <= DRIFT_PX) {
+    ({ x, y } = press);
+    released = false;
+    toolMove(x, y, { ctrl: false, alt: false, shift: shiftDown, ...mods });
+    st = useTool.getState();
+  }
   if (kind.kind === "reference") return released ? undefined : referenceClick(x, y, cmd);
-  const twoPoint = kind.kind === "draw" && kind.n === 2;
-  if (released && (!twoPoint || !press || Math.hypot(x - press.x, y - press.y) < 24)) return;
   if (kind.kind === "draw") {
     if (!st.hover) return;
     // A tangent arc starts only at the end of a drawn line or arc (upstream #10653): another first click is refused.

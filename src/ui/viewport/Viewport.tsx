@@ -844,7 +844,7 @@ export function Viewport() {
     if (ctrlClick) recorder.pressAt(d.x0, d.y0);
     if ((d.kind === "click" || ctrlClick) && d.button === 0) {
       recorder.releaseAt(x, y, d.moved);
-      if (s.tool) return void toolClick(x, y, d.moved, { shift: e.shiftKey });
+      if (s.tool) return void toolClick(x, y, d.moved, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
       if (d.moved) return void (canvasDragging() ? canvasDragRelease() : dragRelease());
       dragCancel(); // a press that did not move is a click: it selects below
       canvasDragCancel();
