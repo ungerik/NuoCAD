@@ -281,9 +281,12 @@ export function solidPatternFromParams(command: SolidPatternCommand, step: strin
   const row = (k: 1 | 2): PatternRowFields => {
     const fresh = base.rows[k - 1]!, s = k === 1 ? "" : "2", v = (key: string) => p[round ? key : `${key}${k}`];
     const list = v("spacing_list");
+    const distance = round ? "count_spacing" : ((v("distance") as PatternDistance | undefined) ?? "count_spacing");
+    // A direction 2 without its spacing or its total length makes one row (bodyPattern.ts rowOf), whatever its count.
+    const single = k === 2 && ((distance === "count_spacing" && v("spacing") === undefined) || (distance === "count_total" && v("extent") === undefined));
     return {
-      distance: round ? "count_spacing" : ((v("distance") as PatternDistance | undefined) ?? "count_spacing"),
-      count: count(v("count"), fresh.count),
+      distance,
+      count: single ? fresh.count : count(v("count"), fresh.count),
       spacing: fieldText(v("spacing"), "mm", fresh.spacing),
       extent: fieldText(v("extent"), "mm", fresh.extent),
       list: Array.isArray(list) ? list.map((g) => fieldText(g, "mm")).join("; ") : fresh.list,

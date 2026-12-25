@@ -396,6 +396,21 @@ describe("references, edits and refusals", () => {
     expect(ops.getState().bodies.find((b) => b.component === copy)!.measures.volume_mm3).toBeCloseTo(72000 - 120 * Math.PI, 2);
   });
 
+  it("finds a body that went to another component after its features, wherever that is placed", () => {
+    for (const how of ["features", "bodies"]) {
+      const ops = plate(), p = ops.foldedSteps()[0]!.stepId, h = hole(ops), b = cylinder(ops, 5, 8, [-40, 20, 10], { operation: "join" });
+      const arm = run(ops, "component.create", { name: "Arm" }).feature!;
+      if (how === "features") run(ops, "component.move_features", { features: [p, h, b], component: arm });
+      else run(ops, "component.move_bodies", { bodies: ["Plate"], component: arm });
+      run(ops, "occurrence.move", { occurrence: "Arm:1", axis: [0, 0, 1], angle: 90, translate: [0, 0, 300], move_grounded: true });
+      // The arm lies along Y now, and so does the row.
+      expect(row(ops, [h, b], { dir1: [0, 1, 0] }).warnings).toEqual([]);
+      expect(ops.getState().bodies).toHaveLength(1);
+      expect(volume(ops)).toBeCloseTo(72000 - 270 * Math.PI + 600 * Math.PI, 2);
+      expect(reopened(ops).getState().bodies).toEqual(ops.getState().bodies);
+    }
+  });
+
   it("comes back the same from a saved design", () => {
     const ops = plate(), b = boss(ops), h = cylinder(ops, 2, 18, [-40, 0, 0], { operation: "cut" });
     row(ops, [b, h]);

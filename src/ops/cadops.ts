@@ -60,7 +60,7 @@ import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, suffixedName, uniqueBodyName } from "./bodyMotion.js";
-import { featureRefusal, isSolidPattern, namesByPlace, patternFaces, patternFeatures, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand } from "./bodyPattern.js";
+import { featureRefusal, isSolidPattern, namesByPlace, patternFaces, patternFeatures, patternGrid, renamesCopies, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand } from "./bodyPattern.js";
 import { makerStep, PLACE_MARK, POSITIONAL_ROLE, roleParts } from "./roles.js";
 import { extentOf, isPlaneCommand, parsePlaneAxis, parsePlanePoint, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchPointAt, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
@@ -5798,7 +5798,7 @@ export class PilotCadOps implements CadOps {
         if (isSolidPattern(target.value.command)) {
           const refs = this.motionRefsNamed("amend", target.value.command, params, stepId);
           if (!refs.ok) return refs;
-          params = this.patternAmended(target.value.command, base, refs.value);
+          params = this.patternAmended(target.value.command, this.folded.steps.find((s) => s.stepId === stepId)!, refs.value);
         }
         // What a construction plane is measured from, named and checked as the call does.
         if (isPlaneCommand(target.value.command)) {
@@ -8140,7 +8140,8 @@ export class PilotCadOps implements CadOps {
         return changed("bodies") ? this.motionDecision(step.command, merged, this.stepComponentOf(step.stepId), step) : step.decided;
       case "solid.pattern.rectangular":
       case "solid.pattern.circular":
-        return changed("bodies") || changed("features") ? this.patternDecision(merged, this.stepComponentOf(step.stepId), step) : step.decided;
+        if (changed("bodies") || changed("features")) return this.patternDecision(step.command, merged, this.stepComponentOf(step.stepId), step);
+        return renamesCopies(step.command, step, merged) ? withNamedGrid(step.command, merged, step.decided) : step.decided;
       case "solid.emboss": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         const targets = changed("targets") ? this.targetsMakersDecision(merged, kept) : step.decided?.["targets"];
@@ -9144,7 +9145,9 @@ export class PilotCadOps implements CadOps {
     // An amend sets keys; null removes an optional one (as DocumentLog.fold does).
     const merged: Record<string, unknown> = { ...current, ...params };
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
-    const bad = paramsError(command as KeyedCommand, merged) ?? dimensionWordError("amend", command, params);
+    // The names a pattern gave its copies follow them to another count (patternAmended): only names sent are checked.
+    const checked = isSolidPattern(command) && !("body_names" in params) ? without(merged, "body_names") : merged;
+    const bad = paramsError(command as KeyedCommand, checked) ?? dimensionWordError("amend", command, params);
     if (bad) return { ...bad, context: { ...bad.context, amend: stepId } };
     if (command === "sketch.create" && "project_edges" in params) {
       return badParams("amend", "/project_edges", "absent: the face's outline is a sketch.project step of its own; retract that step, or project the face with sketch.project", params["project_edges"]);
@@ -10021,7 +10024,7 @@ export class PilotCadOps implements CadOps {
     const skip = skipAsPlaces(id, p);
     if (skip) p["skip"] = skip;
     else delete p["skip"];
-    return this.landTried(id, p, meta, this.patternDecision(p, this._activeComponent));
+    return this.landTried(id, p, meta, this.patternDecision(id, p, this._activeComponent));
   }
 
   /** The component of the first of the faces a pattern copies: they may be of any, all of one body (facesOnSeveral). */
@@ -10053,14 +10056,13 @@ export class PilotCadOps implements CadOps {
 
   /** An amend of a pattern as it is recorded: the copies it leaves out by their places, and the names its copies were given
    *  still theirs where another count puts them elsewhere in the list. */
-  private patternAmended(command: SolidPatternCommand, base: Record<string, unknown>, sent: Record<string, unknown>): Record<string, unknown> {
-    const merged = { ...base, ...sent };
+  private patternAmended(command: SolidPatternCommand, step: FoldedStep, sent: Record<string, unknown>): Record<string, unknown> {
+    const base = step.params, merged = { ...base, ...sent };
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
-    if (paramsError(command, merged)) return sent; // refused where an amend's params are checked
     const out = { ...sent };
     if (Array.isArray(sent["skip"])) out["skip"] = skipAsPlaces(command, merged) ?? null;
-    if (!("body_names" in sent) && Array.isArray(base["body_names"])) {
-      const names = namesByPlace(command, base, merged);
+    if (!("body_names" in sent) && Array.isArray(base["body_names"]) && renamesCopies(command, step, merged)) {
+      const names = namesByPlace(command, step, merged);
       if (canonical(names) !== canonical(base["body_names"])) out["body_names"] = names;
     }
     return out;
@@ -10068,7 +10070,7 @@ export class PilotCadOps implements CadOps {
 
   /** What a pattern's bodies mean, recorded when it lands (bodyPattern.ts PatternDecision). An amend that takes a body out,
    *  or adds one, leaves the others the numbers their copies are known by. */
-  private patternDecision(params: Record<string, unknown>, comp: string, step?: FoldedStep): Decided | undefined {
+  private patternDecision(command: SolidPatternCommand, params: Record<string, unknown>, comp: string, step?: FoldedStep): Decided | undefined {
     const world = worldOf(this.state.occurrences, comp);
     const frame = step ? step.decided?.["frame"] : isIdentityMat(world, 1e-12) ? undefined : tidyMat(world);
     if (params["faces"] !== undefined) return frame === undefined ? undefined : { frame };
@@ -10084,7 +10086,7 @@ export class PilotCadOps implements CadOps {
     let last = Math.max(typeof given === "number" ? given : 0, ...had.values());
     const numbers = copied.map((m) => had.get(m) ?? ++last);
     const out = { ...(features ? {} : { bodies: copied }), ...(numbers.some((n, i) => n !== i + 1) ? { numbers } : {}), ...(last > Math.max(...numbers) ? { last } : {}), ...(frame !== undefined ? { frame } : {}) };
-    return Object.keys(out).length ? out : undefined;
+    return withNamedGrid(command, params, out);
   }
 
   /** Runs `run`, whose entries build on each other in a preview too: each lands on the draft's log the one before left. */
@@ -10933,9 +10935,22 @@ function givenNames(s: Pick<FoldedStep, "command" | "params">): string[] {
   return Array.isArray(names) ? names.filter((n): n is string => typeof n === "string" && n.trim() !== "") : [];
 }
 
-/** What is wrong with the names a pattern gives its copies. */
-function patternNamesProblem(id: SolidPatternCommand, p: Readonly<Record<string, unknown>>): ErrorBase | null {
-  const wrong = patternNamesError(id, p);
+/** What a pattern with `params` records, `decided`, with the grid its names are for (PatternDecision). */
+function withNamedGrid(command: SolidPatternCommand, params: Record<string, unknown>, decided: Decided | undefined): Decided | undefined {
+  const { grid: _was, ...rest } = (decided ?? {}) as Record<string, unknown>;
+  void _was;
+  const out = { ...rest, ...(givenNames({ command, params }).length ? { grid: patternGrid(command, params) } : {}) };
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** `params` without `key`. */
+function without(params: Readonly<Record<string, unknown>>, key: string): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(params).filter(([k]) => k !== key));
+}
+
+/** What is wrong with the names a pattern gives its copies (patternNamesError). */
+function patternNamesProblem(id: SolidPatternCommand, p: Readonly<Record<string, unknown>>, anyCount = false): ErrorBase | null {
+  const wrong = patternNamesError(id, p, anyCount);
   return wrong && badParams(id, wrong[0], wrong[1], brief(wrong[2]));
 }
 
@@ -11503,7 +11518,8 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
     params = sent;
   }
   if (texts.length) return null;
-  const bad = paramsError(id as KeyedCommand, params);
+  // A pattern's names were counted against its copies when they were given: a parameter may have changed how many it has.
+  const bad = isSolidPattern(id) ? (paramsError(id, without(params, "body_names")) ?? patternNamesProblem(id, params, true)) : paramsError(id as KeyedCommand, params);
   if (bad) return bad.what;
   const refs = EDGE_BLENDS.has(id) ? parseFilletEdges(params["edges"])?.refs.length ?? 0 : 0;
   return refs > MAX_FILLET_REFS ? `${id}: at most ${MAX_FILLET_REFS} references, not ${refs}` : null;

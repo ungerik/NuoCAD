@@ -207,6 +207,43 @@ describe("a pattern's copies", () => {
     expectReopens(ops);
   });
 
+  it("keep their names when an amend leaves fewer copies or bodies", () => {
+    const ops = fresh();
+    cube(ops, { name: "Two", corner: [0, 100, 0] });
+    const r = run(ops, RECT, { bodies: ["Cube", "Two"], dir1: [1, 0, 0], count1: 3, spacing1: 20, body_names: ["A", "B", "C", "D"] });
+    amended(ops, r.feature, { count1: 2 });
+    expect(names(ops)).toEqual(["Cube", "Two", "A", "C"]);
+    expect(at(ops, "C").map(Math.round)).toEqual([20, 100, 0]);
+    amended(ops, r.feature, { bodies: ["Two"] });
+    expect(names(ops)).toEqual(["Cube", "Two", "C"]);
+    expect(message(ops.amend(r.feature, { body_names: ["C", "E"] }, meta(ops, "too many")))).toContain("at most 1 names");
+    expectReopens(ops);
+  });
+
+  it("keep their names when a parameter changes how many there are", () => {
+    const ops = fresh();
+    run(ops, "parameters.add", { name: "n", expression: "3", unit: "" });
+    const r = row(ops, { count1: 2, dir2: [0, 1, 0], count2: "n", spacing2: 20, body_names: ["a12", "a13", "a21", "a22", "a23"] });
+    const places = () => Object.fromEntries(bodies(ops).filter((b) => b.name.startsWith("a")).map((b) => [b.name, b.measures.bbox.min.slice(0, 2).map(Math.round)]));
+    const all = { a12: [0, 20], a13: [0, 40], a21: [20, 0], a22: [20, 20], a23: [20, 40] };
+    const { a13: _a, a23: _b, ...two } = all;
+    void _a, void _b;
+    for (const [n, want, count] of [["2", two, 4], ["4", all, 8], ["3", all, 6]] as const) {
+      run(ops, "parameters.change", { changes: { n } });
+      expect(stepOf(ops, r.feature).status).toBe("ok");
+      expect(places()).toEqual(want);
+      expect(bodies(ops)).toHaveLength(count);
+      expectReopens(ops);
+    }
+    // An amend of something else, with fewer copies than names, leaves the names for when the copies are back.
+    run(ops, "parameters.change", { changes: { n: "2" } });
+    amended(ops, r.feature, { spacing1: 30 });
+    run(ops, "parameters.change", { changes: { n: "4" } });
+    amended(ops, r.feature, { count1: 3 });
+    expect(places()).toEqual({ a12: [0, 20], a13: [0, 40], a21: [30, 0], a22: [30, 20], a23: [30, 40] });
+    expectReopens(ops);
+  });
+
   it("follow their body, and a reference to one keeps its copy when the count changes", () => {
     const ops = fresh();
     const r = row(ops);
@@ -292,7 +329,18 @@ describe("a pattern that joins", () => {
     expect(ops.getState().threads!.map((t) => [t.body, Math.round(t.axis_point[0])]).sort()).toEqual([["A", 10], ["A", 30], ["A", 50], ["A", 70]]);
   });
 
-  it("refuses a surface body and an amend that turns joining on or off", () => {
+  it("refuses to join copies of a surface body, given as a body or as a feature", () => {
+    const ops = fresh();
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "sketch")));
+    must(ops.sketch.line({ points: [[0, 30], [20, 30]] }, meta(ops, "a line")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const wall = must(ops.surface.extrude({ curves: ["l1"], distance: 10, name: "Wall" }, meta(ops, "a sheet")));
+    for (const what of [{ bodies: ["Wall"] }, { features: [wall.feature] }]) {
+      expect(message(tried(ops, RECT, { ...what, dir1: [1, 0, 0], count1: 2, spacing1: 10, join: true }))).toContain("Wall is a surface body, and a join needs solids");
+    }
+  });
+
+  it("joins the copies when an amend turns joining on", () => {
     const ops = fresh();
     const r = run(ops, RECT, { bodies: ["Cube"], dir1: [1, 0, 0], count1: 3, spacing1: 20 });
     expect(bodies(ops)).toHaveLength(3);

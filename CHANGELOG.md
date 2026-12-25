@@ -22,7 +22,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   the bodies it meets, or the ones it names; a fillet or a chamfer goes along with the feature whose edge it changed; a
   feature that made a body gives copies of that body, and a pattern of features can be repeated itself. Where a copied boss
   fills a cut that is copied with it, that part is cut out again. Change the feature and every copy follows.
-- **`join`** joins copied bodies where they touch, **`skip`** leaves copies out, **`body_names`** names them.
+- **`join`** joins copied bodies where they touch, **`skip`** leaves copies out, **`body_names`** names them; a name
+  stays with its copy when an amend or a parameter changes how many there are.
 - **References hold.** A fillet on the third copy stays on the third copy when the count, the spacing or the skipped copies
   change. While that copy is gone the fillet says so, and it is back with the copy.
 - **Threads of joined bodies stay.** A tapped body that Combine or an extrude's join made part of another one lost its

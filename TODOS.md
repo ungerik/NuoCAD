@@ -977,6 +977,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Paste New** (`component.paste_new`): a move made outside the copied component of a body in it is frozen into the copy,
   so the copy has the right shape but not the earlier features (its notice says so). Upstream brings the move in as the
   copy's own step (`component_clone_external.rs`, `FeatureKind::Move`): a mode of `bringModeOf` in `src/ops/pastenew.ts`.
+- **Paste New of a copy step whose original is elsewhere is refused:** a 10 mm box "Cube", `solid.move` of it with `copy`
+  (or a pattern of it), a component Arm, `component.move_features` of the copying step to Arm, `component.paste_new` of
+  Arm: "copied feature failed: … component … is not on the path", and nothing is changed. With `component.move_bodies` of
+  the copy in place of `move_features` it works. The pasted step is given the new component as its own, which comes after
+  it in the log (`src/ops/cadops.ts`, `component.paste_new`). Found in the review of the solid patterns, 2026-12-25.
 - **Differences to know:** a mirror whose image does not touch its body, joined, stays one body in two pieces with a
   warning, as NuoCAD's booleans do.
 - **As upstream, though it can surprise:** Mirror's Operation starts on Join when the body reaches the mirror plane, also

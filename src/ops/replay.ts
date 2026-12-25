@@ -48,7 +48,7 @@ import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { parseRevolveAxis, parseRevolveTo, revolveParamsError, revolveRefList, revolveSpan, REVOLVES } from "./revolve.js";
 import { extraSketches, loftParamsError, loftSections, parseSweepOrientation, sweepParamsError, type LoftSectionParam } from "./sweeploft.js";
 import { changesInPlace, copiedNames, handedOn, mirrorMotion, mirrorParamsError, MOTION_COMMANDS, motionRefs, motionSince, movedThread, movedTopology, moveMotion, moveParamsError, parseMirrorPlane, parseMoveAbout, rolesThrough, sameThread, uniqueBodyName, type BodyMotion } from "./bodyMotion.js";
-import { featureRefusal, isSolidPattern, MAX_SOLID_INSTANCES, patternFaces, patternFeatures, patternIndex, patternMaker, solidPatternError, patternSketch, patternSlots, patternSource, SOLID_PATTERNS, sourceNumbers, type PatternProblem, type PatternSlot, type PatternSpace, type SolidPatternCommand } from "./bodyPattern.js";
+import { featureRefusal, isSolidPattern, MAX_SOLID_INSTANCES, patternFaces, patternFeatures, namesByPlace, patternGrid, patternIndex, patternMaker, solidPatternError, patternSketch, patternSlots, patternSource, SOLID_PATTERNS, sourceNumbers, type PatternProblem, type PatternSlot, type PatternSpace, type SolidPatternCommand } from "./bodyPattern.js";
 import { makerStep } from "./roles.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
 import { featureCurves, freedAt, freedBy, isFreed, markReference, placeFreed } from "../sketch/link.js";
@@ -1839,17 +1839,26 @@ export class Replayer {
       if (orderOf(id) >= here) return fail(`\`${nameOf(id)}\` comes after the pattern: a pattern copies the features before it`);
       const refused = featureRefusal(nameOf(id), src.command, src.params);
       if (refused) return fail(refused);
-      const applied = ctx.applied.get(id);
-      if (!applied) return stepSkipped(step, `producer step ${id} did not build`);
+      const did = ctx.applied.get(id);
+      if (!did) return stepSkipped(step, `producer step ${id} did not build`);
       const built = this.builtAt(ctx, id, step.stepId), part = built?.parts.find((x) => x.maker === id);
       if (built?.parts.some((x) => x.maker !== id && makerStep(x.maker) === id)) return fail(`\`${nameOf(id)}\` makes bodies of its own: give those in \`bodies\` instead`);
-      if (!part && !applied.length) return fail(`\`${nameOf(id)}\` cannot be patterned yet`);
+      if (!part && !did.length) return fail(`\`${nameOf(id)}\` cannot be patterned yet`);
       const body = part ? { name: ctx.makers.get(id) ?? part.name, body: part.body, step: id, maker: id, component: componentNow(id), topology: part.topology } : null;
       // A body the feature changed may have been moved since: the copies are where it is now.
-      const on = ctx.bodyOfStep.get(id)?.parts[0], since = on ? motionSince(ctx.motions.get(on.maker), on.moves, here) : null;
+      const changed = ctx.bodyOfStep.get(id)?.parts ?? [], on = changed[0], since = on ? motionSince(ctx.motions.get(on.maker), on.moves, here) : null;
+      // A body given to another component since keeps its coordinates there (component.move_bodies, move_features), and what
+      // the step did to it goes along, unless another of its bodies stayed.
+      const nowIn = (c: string): string => {
+        const there = changed.filter((x) => componentAt(ctx, x.maker, id) === c).map((x) => componentNow(x.maker));
+        return there.length ? (there.includes(c) ? c : there[0]!) : c === (src.component ?? ROOT_COMPONENT) ? (ctx.stepComponent.get(id) ?? c) : c;
+      };
+      const applied = did.map((a): Applied => (a.kind === "blend" ? { ...a, component: componentNow(a.body) } : { ...a, component: nowIn(a.component), on: isMakers(a.on) ? a.on : { component: nowIn(a.on.component) } }));
       sources.push({ id, number: numbers[i]!, command: src.command, params: src.params, applied, body, on: on?.maker ?? null, moved: since ? { m: since, component: componentNow(on!.maker) } : null });
     }
     sources.sort((a, b) => orderOf(a.id) - orderOf(b.id));
+    const open = p["join"] === true ? sources.find((s) => s.body && this.isSurface(s.body.body))?.body : undefined;
+    if (open) return fail(surfaceRefusal(open, "join"));
     const line = this.patternLine(step, folded, ctx, ownComp);
     if (line && "retracted" in line) {
       ctx.onPath.delete(step.stepId);
@@ -1890,11 +1899,10 @@ export class Replayer {
       ctx.copied.set(c.maker, source.maker);
     });
     // The bodies the features work on, as they stand at the pattern's place. A copied one's copies are made as it goes.
-    const scopeOf = (src: FeatureSource, a: AppliedTool | AppliedHole, label: string) => (isMakers(a.on) || label !== src.id ? a.on : { component: ctx.stepComponent.get(src.id) ?? a.on.component });
     const bodies = new Map<string, ResolvedBody>();
     for (const src of sources) {
       for (const a of src.applied) {
-        const on = a.kind === "blend" ? [a.body] : scopeOf(src, a, a.label);
+        const on = a.kind === "blend" ? [a.body] : a.on;
         if (!isMakers(on)) for (const b of this.bodiesIn(ctx, on.component, step.stepId)) bodies.set(b.maker, b);
         else for (const maker of on) {
           if (sources.some((s) => s.body?.maker === maker)) continue;
@@ -1909,7 +1917,7 @@ export class Replayer {
     const scope = [...bodies.values()].sort((a, b) => orderOf(a.maker) - orderOf(b.maker));
     const key = hash([
       step.stepId, "pattern features", p["join"] === true,
-      sources.map((s) => [s.id, s.number, nameOf(s.id), ctx.stepHash.get(s.id) ?? "", s.moved, s.body?.component ?? null]),
+      sources.map((s) => [s.id, s.number, nameOf(s.id), ctx.stepHash.get(s.id) ?? "", s.moved, [...s.applied.map((a) => a.component), ...(s.body ? [s.body.component] : [])].map((c) => { const rel = relativeFrame(ctx, ownComp, c); return [c, rel && placementKey(rel)]; })]),
       slots.map((s) => [s.place, s.m]),
       scope.map((b) => [b.maker, b.component, ctx.stepHash.get(b.step) ?? ""]),
       copies.map((c) => c.maker),
@@ -1919,7 +1927,7 @@ export class Replayer {
       const first = since(src, c), m = inside(s.m, c);
       return first ? mulMat(m, first) : m;
     });
-    const made = this.buildBodies(step, ctx, key, [...scope.map((b) => b.name), ...copies.map((c) => c.name)], () => this.repeated(ctx, step, sources, slots, scope, copies.map((c) => ({ ...c, source: sources[c.source]! })), { nameOf, since, moves, scopeOf }));
+    const made = this.buildBodies(step, ctx, key, [...scope.map((b) => b.name), ...copies.map((c) => c.name)], () => this.repeated(ctx, step, sources, slots, scope, copies.map((c) => ({ ...c, source: sources[c.source]! })), { nameOf, since, moves }));
     if (made.result.status !== "ok") return made;
     for (const c of copies) {
       // A copy is what its feature made: a thread of another step is on it only where the pattern cut it again (repeated).
@@ -1931,7 +1939,7 @@ export class Replayer {
   }
 
   /** What patternOfFeatures builds: every feature of `sources` done again at every slot, on `scope`. */
-  private repeated(ctx: Ctx, step: FoldedStep, sources: readonly FeatureSource[], slots: readonly PatternSlot[], scope: readonly ResolvedBody[], copies: readonly { readonly source: FeatureSource; readonly slot: PatternSlot; readonly maker: string; readonly name: string }[], use: { readonly nameOf: (id: string) => string; readonly since: (src: FeatureSource, c: string) => Mat34 | null; readonly moves: (src: FeatureSource, c: string) => Mat34[]; readonly scopeOf: (src: FeatureSource, a: AppliedTool | AppliedHole, label: string) => AppliedOn }): Outcome {
+  private repeated(ctx: Ctx, step: FoldedStep, sources: readonly FeatureSource[], slots: readonly PatternSlot[], scope: readonly ResolvedBody[], copies: readonly { readonly source: FeatureSource; readonly slot: PatternSlot; readonly maker: string; readonly name: string }[], use: { readonly nameOf: (id: string) => string; readonly since: (src: FeatureSource, c: string) => Mat34 | null; readonly moves: (src: FeatureSource, c: string) => Mat34[] }): Outcome {
     /** The bodies as they are so far, the copies made so far among them, by maker; and those a join made part of another. */
     const now = new Map(scope.map((b) => [b.maker, b])), joinedTo = new Map<string, string>();
     const changed = new Set<string>(), apart = new Set<string>(), pieces = new Map<string, number>();
@@ -1983,7 +1991,7 @@ export class Replayer {
           applied.push(...this.repeatedBlend(ctx, step, src, a, slots, at, label, use.nameOf(src.id), (slot) => bodyFor(a.body, slot), now, put, warnings));
           continue;
         }
-        const on = use.scopeOf(src, a, a.label), op = a.kind === "hole" ? "cut" : a.op;
+        const on = a.on, op = a.kind === "hole" ? "cut" : a.op;
         const targets = slots.map((slot) => targetsOf(on, slot, op));
         const reach = [...new Map(targets.flat().map((t) => [t.maker, t])).values()];
         if (a.kind === "hole") {
@@ -2283,15 +2291,16 @@ export class Replayer {
    *  (upstream), and a name another step on the path gives its body is left to that. A null among `bodies` is a feature
    *  that makes no body: it has its share of `body_names`, unused. */
   private patternNames(step: FoldedStep, folded: Folded, ctx: Ctx, command: SolidPatternCommand, bodies: readonly (ResolvedBody | null)[], numbers: readonly number[], slots: readonly PatternSlot[]): { source: number; slot: PatternSlot; maker: string; name: string }[] | string {
-    const { count, at } = patternIndex(command, step.params);
-    const names = Array.isArray(step.params["body_names"]) ? step.params["body_names"] : [];
+    const { count, at } = patternIndex(patternGrid(command, step.params));
+    // Another value of a parameter leaves every name with its copy: read by its place in the grid it was given for.
+    const names = namesByPlace(command, step, step.params);
     const taken = new Set([...ctx.bodies.keys(), ...ctx.consumed.keys()]);
     for (const s of folded.steps) {
       if (s === step || folded.retracted.has(s.stepId)) continue;
       if (namesBody(s.command) && typeof s.params["name"] === "string" && extrudeMayName(s.params)) taken.add(s.params["name"]);
       if (SOLID_PATTERNS.has(s.command) && Array.isArray(s.params["body_names"])) for (const n of s.params["body_names"]) if (typeof n === "string") taken.add(n);
     }
-    const givenName = (i: number) => (typeof names[i] === "string" && names[i].trim() ? (names[i] as string) : undefined);
+    const givenName = (i: number) => (typeof names[i] === "string" && names[i].trim() ? names[i] : undefined);
     const own = Array.from({ length: bodies.length * count }, (_, i) => givenName(i)).filter((n) => n !== undefined);
     const twice = own.find((n, i) => own.indexOf(n) !== i);
     if (twice !== undefined) return `body name ${twice} is given to two copies`;
@@ -9508,6 +9517,12 @@ function dimensionValued(step: FoldedStep, params: Record<string, unknown>): Dec
 /** The component a step builds in and reads for (`"root"` or a component's stepId), after component.move_features. */
 function readerOf(ctx: Ctx, step: FoldedStep): string {
   return ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
+}
+
+/** The component the body of `maker` was in as step `step` left it; undefined where that step did not change it. */
+function componentAt(ctx: Ctx, maker: string, step: string): string | undefined {
+  for (const history of ctx.bodyHistory.values()) for (const h of history) if (h.step === step && h.maker === maker) return h.component;
+  return undefined;
 }
 
 /** The component body `name` belongs to as it stands just before step `at` (bodyEntryAt), else as it stands now; the

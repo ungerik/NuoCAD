@@ -143,6 +143,13 @@ describe("the Circular Pattern dialog of bodies", () => {
     const read = solidPatternFromParams("solid.pattern.circular", null, { bodies: ["A"], axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, count: "n", angle: 90, alignment: "left" }, ["A"]);
     expect(read).toMatchObject({ axis: { label: "Axis by its point and direction" }, angle: "90 deg", rows: [{ count: "n", flip: true, centered: false }, {}] });
   });
+
+  it("reads a direction 2 without its spacing as the one row it is", () => {
+    const row = { bodies: ["A"], dir1: [1, 0, 0], count1: 2, spacing1: 20, dir2: [0, 1, 0], count2: 3 };
+    for (const [p, count] of [[row, 1], [{ ...row, distance2: "count_total" }, 1], [{ ...row, spacing2: 20 }, 3]] as const) {
+      expect(solidPatternCall(solidPatternFromParams("solid.pattern.rectangular", "s", p, ["A"]))).toMatchObject({ op: "amend", params: { count2: count } });
+    }
+  });
 });
 
 describe("the pattern dialogs of picked faces", () => {

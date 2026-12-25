@@ -432,14 +432,20 @@ export function solidPatternError(command: SolidPatternCommand, p: Readonly<Reco
 /** What an entry of a pattern records (cadops.ts patternDecision): the makers of the bodies it copies; their numbers in the
  *  copies' makers, or those of the features (which its params name by step id), where they are not 1, 2, 3… (`numbers`: one
  *  taken out of the list leaves the others theirs); and where the step's component stood in the world, when not at the
- *  origin (`frame`). */
+ *  origin (`frame`). A pattern that names its copies records the grid the names are for (`grid`). */
 export interface PatternDecision {
   bodies?: string[];
   numbers?: number[];
   /** The highest number given so far, where its body has left the list: no other body takes it. */
   last?: number;
   frame?: Mat34;
+  /** How many instances it had along each direction when `body_names` were given: a parameter may change that later, and
+   *  each name stays with its copy. */
+  grid?: PatternGrid;
 }
+
+/** The instances of a pattern along direction 1 and along direction 2 (1 for a ring or a single row). */
+export type PatternGrid = readonly [number, number];
 
 /** The number of each body a pattern copies in its copies' makers. */
 export function sourceNumbers(decided: Readonly<Record<string, unknown>> | undefined, count: number): number[] {
@@ -456,16 +462,25 @@ export function patternSource(step: { readonly stepId: string; readonly params: 
   return typeof found === "string" ? found : undefined;
 }
 
-/** Whether `place` still has an instance under `p`, and its index among a source's copies, the skipped ones counted
- *  (`body_names` lists the copies body by body in this order). */
-export function patternIndex(command: SolidPatternCommand, p: Readonly<Record<string, unknown>>): { readonly count: number; readonly at: (place: PatternPlace) => number; readonly place: (index: number) => PatternPlace } {
-  let rowsOf: { along1: number[]; along2: number[] } | null = null;
+/** How many instances a pattern has along each direction (one and one where its params are wrong: the step fails on them). */
+export function patternGrid(command: SolidPatternCommand, p: Readonly<Record<string, unknown>>): PatternGrid {
   try {
-    rowsOf = rows(command, p, null);
+    const { along1, along2 } = rows(command, p, null);
+    return [along1.length, along2.length];
   } catch {
-    // The step fails on its own values.
+    return [1, 1];
   }
-  const n = rowsOf?.along1.length ?? 1, columns = rowsOf?.along2.length ?? 1;
+}
+
+/** The grid a pattern's `body_names` were given for, as it recorded it; `now` where it recorded none. */
+const namedGrid = (decided: Readonly<Record<string, unknown>> | undefined, now: PatternGrid): PatternGrid => {
+  const g = decided?.["grid"];
+  return Array.isArray(g) && g.length === 2 && g.every((x) => Number.isInteger(x) && x >= 1) && g[0] * g[1] <= MAX_SOLID_INSTANCES ? (g as unknown as PatternGrid) : now;
+};
+
+/** How many copies of each source a grid has, and where each is among them, the skipped ones counted (`body_names` lists
+ *  the copies body by body in this order): -1 for a place the grid does not have. */
+export function patternIndex([n, columns]: PatternGrid): { readonly count: number; readonly at: (place: PatternPlace) => number; readonly place: (index: number) => PatternPlace } {
   return { count: n * columns - 1, at: ([i, j]) => (i < n && j < columns ? i * columns + j - 1 : -1), place: (k) => [Math.floor((k + 1) / columns), (k + 1) % columns] };
 }
 
@@ -475,23 +490,37 @@ export function placeOf(maker: string): PatternPlace | null {
   return m ? [Number(m[1]) - 1, m[2] === undefined ? 0 : Number(m[2]) - 1] : null;
 }
 
+/** A pattern step as its `body_names` are read: with the grid it recorded for them. */
+type PatternNamed = { readonly params: Readonly<Record<string, unknown>>; readonly decided?: Readonly<Record<string, unknown>> };
+
+/** Whether the names of a pattern step are recorded anew when its params become `now`: other names, other bodies or
+ *  features, or another number of copies. */
+export function renamesCopies(command: SolidPatternCommand, was: PatternNamed, now: Readonly<Record<string, unknown>>): boolean {
+  if (was.params["body_names"] === undefined && now["body_names"] === undefined) return false;
+  const read = (p: Readonly<Record<string, unknown>>) => JSON.stringify([p["body_names"] ?? [], copiedList(p), patternGrid(command, p)]);
+  return read(was.params) !== read(now);
+}
+
 /** What a pattern's copies are named by: its bodies, or its features. */
 const copiedList = (p: Readonly<Record<string, unknown>>): unknown[] => [p["bodies"], p["features"]].find(Array.isArray) ?? [];
 
-/** What is wrong with `body_names`: one name for each copy at most, "" for the name it gets by itself. */
-export function patternNamesError(command: SolidPatternCommand, p: Readonly<Record<string, unknown>>): PatternProblem | null {
+/** What is wrong with `body_names`: one name for each copy at most, "" for the name it gets by itself. `anyCount`: the names
+ *  of a step that landed, which another value of a parameter may leave with fewer copies than names (namesByPlace). */
+export function patternNamesError(command: SolidPatternCommand, p: Readonly<Record<string, unknown>>, anyCount = false): PatternProblem | null {
   const names = p["body_names"];
   if (names === undefined) return null;
-  const most = patternIndex(command, p).count * copiedList(p).length;
+  const most = (anyCount ? MAX_SOLID_INSTANCES : patternIndex(patternGrid(command, p)).count) * copiedList(p).length;
   if (!Array.isArray(names) || names.length > most || !names.every((n) => typeof n === "string" && n.length <= MAX_ID_CHARS)) return ["/body_names", `a list of at most ${most} names, one for each copy ("" for the name it gets by itself${p["features"] === undefined ? "" : ", or for a feature that makes no body"})`, names];
   const again = names.findIndex((n, i) => n.trim() !== "" && names.indexOf(n) < i);
   return again < 0 ? null : [`/body_names/${again}`, "a name no other copy has", names[again]];
 }
 
-/** The names `was.body_names` gives the copies, in the order `now` lists them: each copy by its body and place. */
-export function namesByPlace(command: SolidPatternCommand, was: Readonly<Record<string, unknown>>, now: Readonly<Record<string, unknown>>): string[] {
-  const names = Array.isArray(was["body_names"]) ? (was["body_names"] as string[]) : [], from = patternIndex(command, was), to = patternIndex(command, now);
-  const bodies = copiedList(was), left = copiedList(now);
+/** The names the step `was` gives its copies, in the order `now` lists them: each copy by its body and its place in the
+ *  grid the names were given for. A copy `now` does not have loses its name. */
+export function namesByPlace(command: SolidPatternCommand, was: PatternNamed, now: Readonly<Record<string, unknown>>): string[] {
+  const grid = patternGrid(command, now), names = Array.isArray(was.params["body_names"]) ? (was.params["body_names"] as string[]) : [];
+  const from = patternIndex(namedGrid(was.decided, patternGrid(command, was.params))), to = patternIndex(grid);
+  const bodies = copiedList(was.params), left = copiedList(now);
   const out: string[] = Array.from({ length: left.length * to.count }, () => "");
   names.forEach((n, i) => {
     const body = left.indexOf(bodies[Math.floor(i / from.count)]), k = to.at(from.place(i % from.count));
