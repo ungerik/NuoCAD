@@ -186,7 +186,9 @@ describe("inspect.parameter_sweep", () => {
     expect(r.results.map((x) => [x.value, x.ok])).toEqual([[10, true], [20, true], [30, true], [40, false]]);
     // At 30 its two other sides lie on it: it builds, as a sliver, with a warning.
     expect(r.results[2]!.warned).toEqual([{ feature: expect.any(String), name: "Extrude1", warning: expect.stringContaining("next to no area") }]);
-    expect(r.results[3]!.failed![0]!.error).toContain("over-constrain");
+    // At 40 the sketch refuses the value, as it refuses the change in the design itself (src/ops/sketchTakes.ts).
+    expect(r.results[3]).toMatchObject({ ok: false, error: expect.stringContaining("sketch `Triangle`") });
+    expect(r.results[3]!.failed).toBeUndefined();
   });
 
   it("rebuilds what an extension's builder made of the parameter", () => {
