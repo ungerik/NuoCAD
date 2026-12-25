@@ -3,10 +3,10 @@
 // in the preview (upstream viewport.rs preview_row_hover, dialogs_split_trim.rs pick_piece).
 
 import { curvePolyline, pickSketch } from "../../sketch/geom";
-import { choosePiece, chosenPiece, curveLabel, knownPieces, moreInput, planeTool, splitFace, withBody, withFace, withTool, type SplitBodyState, type SplitTool } from "../dialogs/splitCalls";
+import { choosePiece, chosenPiece, curveLabel, knownPieces, moreInput, planeTool, splitBodyCall, splitFace, withBody, withFace, withTool, type SplitBodyState, type SplitTool } from "../dialogs/splitCalls";
 import { projector } from "../sketch/tools";
 import { useReference, type ReferenceHover } from "../sketch/reference";
-import { useStore, type AppState, type Dialog, type Sel } from "../store";
+import { designNow, previewKey, useStore, type AppState, type Dialog, type Sel } from "../store";
 import { flatFaceNormal, type Pick as Picked } from "./pick";
 import { shownSketches } from "./planePick";
 import { toWorld } from "./scene";
@@ -14,8 +14,13 @@ import { toScreen } from "./view";
 
 const isSplit = (d: Dialog | null): d is SplitBodyState => d?.kind === "splitBody";
 
-/** Whether a click on a piece of the preview keeps it: every piece is shown and none is chosen yet. */
-export const choosesPiece = (d: Dialog | null): boolean => isSplit(d) && knownPieces(d) !== null && chosenPiece(d) === null && d.active !== "body";
+/** Whether a click on a piece of the preview keeps it: every piece is shown and none is chosen yet. Not while the preview
+ *  of another cut, or of the piece kept before, is still drawn: its bodies have the same names. */
+export function choosesPiece(d: Dialog | null): boolean {
+  if (!isSplit(d) || knownPieces(d) === null || chosenPiece(d) !== null || d.active === "body") return false;
+  const s = useStore.getState(), every = splitBodyCall(d, false);
+  return typeof every !== "string" && s.preview !== null && s.previewFor === previewKey(every, designNow(s.snapshot?.state));
+}
 
 /** What a click in the view may pick for the dialog's active input. */
 export function splitAccepts(d: SplitBodyState): readonly Sel["kind"][] {
@@ -28,7 +33,9 @@ export function splitAccepts(d: SplitBodyState): readonly Sel["kind"][] {
 /** The sketch curve under (x, y), as a splitting tool, and how it is lit. */
 function curveAt(d: SplitBodyState, x: number, y: number): { tool: SplitTool; hover: ReferenceHover } | null {
   if (d.active !== "tool" || d.keepOne) return null;
-  for (const k of shownSketches()) {
+  // An edited split's sketch is drawn though another feature used it, so its other curves can be picked too.
+  const shown = shownSketches(), cut = d.tools[0], own = cut?.kind === "curve" && !shown.some((k) => k.stepId === cut.sketch) ? useStore.getState().snapshot?.sketches.find((k) => k.stepId === cut.sketch) : undefined;
+  for (const k of own ? [own, ...shown] : shown) {
     const hit = pickSketch(k, projector(k), x, y, { points: false, active: false });
     const curve = hit?.kind === "curve" ? k.curves.find((c) => c.id === hit.id) : undefined;
     if (!curve) continue;
@@ -74,7 +81,7 @@ export function splitPick(d: SplitBodyState, sel: Sel, add: boolean): boolean {
     if (!view || !s.snapshot) return false;
     if (view.mesh) return put(`Split Body: \`${view.name}\` is a mesh body, not a solid: use Convert Mesh to make it a solid first`);
     const face = splitFace(d, s.snapshot, view, sel.index);
-    return put(typeof face === "string" ? face : withFace(d, face, flatFace(s, view.meshId, sel.index), add));
+    return put(typeof face === "string" ? face : withFace(d, view, face, flatFace(s, view.meshId, sel.index), add));
   }
   const tool = d.active === "tool" ? planeTool(sel, s.snapshot) : null;
   return put(tool && withTool(d, tool, add));

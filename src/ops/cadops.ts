@@ -5772,6 +5772,11 @@ export class PilotCadOps implements CadOps {
         if (NEW_BY_DEFAULT.has(target.value.command)) params = this.extrudeAmendName(stepId, params);
         if (target.value.command === "surface.fillet" || target.value.command === "surface.chamfer") params = this.cornerAmendName(stepId, params);
         if (target.value.command === "solid.shell") params = this.shellAmendParams(stepId, params);
+        // A full round's faces picked on the body as it is now, which the round itself or a later step names, are recorded as
+        // the step before the round names them.
+        if (params !== null && typeof params === "object" && isFullRound(target.value.command, { ...base, ...params }) && Array.isArray(params["faces"])) {
+          params = { ...params, faces: params["faces"].map((f: unknown) => { const ref = parseFaceRef(f); return (ref && this.refBefore(ref, "faces", stepId)) ?? f; }) };
+        }
         const bad = this.amendError(target.value.command, stepId, params);
         if (bad) return fail(bad);
         if (target.value.command === "solid.split_body") return this.amendSplit(stepId, params, meta);

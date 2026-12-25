@@ -38,7 +38,7 @@ import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDi
 import { coilDialogFromParams, threadDialogFromParams } from "../dialogs/helixCalls";
 import { primitiveDialogFromParams } from "../dialogs/primitiveCalls";
 import { isPrimitive } from "../../ops/primitives";
-import { shellDialogFromParams } from "../dialogs/shellCalls";
+import { faceOwner, shellDialogFromParams } from "../dialogs/shellCalls";
 import { SHOW_UNPORTED, unported } from "../unported";
 import { BADGE_TEXT, BADGE_TIP, breakLink, openUpdateLinks, relinkLink, useLinks, watchLinks } from "../links";
 
@@ -901,7 +901,7 @@ export async function editFeature(step: string): Promise<void> {
   }
   if (isFullRound(params.command, params.params)) {
     // Its faces as a shell's: by what the step names, found on the body by what a rebind answering one names.
-    const { faces } = shellDialogFromParams(step, params.params, params);
+    const faces = shellDialogFromParams(step, params.params, params).faces.map((f) => ({ ...f, body: faceOwner(s.snapshot, f.match ?? f.ref)?.name ?? "" }));
     s.openDialog({ kind: "fillet", type: "full_round", edges: [], radius: "2 mm", faces, editing: step });
     return;
   }

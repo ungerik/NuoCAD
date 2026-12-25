@@ -17,7 +17,7 @@ import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { dialogComponent, pickFrames } from "../dialogs/frames";
 import { coilFromWall, threadClick } from "../dialogs/helixCalls";
 import { facePlane, onMesh, placedOn } from "../dialogs/primitiveCalls";
-import { picksFace, shelledBody, shellFacePick } from "../dialogs/shellCalls";
+import { faceMadeSince, picksFace, shelledBody, shellFacePick } from "../dialogs/shellCalls";
 import { SketchReportWindow } from "../dialogs/SketchReport";
 import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
 import { AskWindow } from "../dialogs/AskWindow";
@@ -272,11 +272,13 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     return;
   }
   if (d?.kind === "fillet" && d.type === "full_round") {
-    if (p?.sel.kind !== "face") return;
-    const sel = p.sel, face = faceRef(sel.body, sel.index);
-    if (!face) return s.say(meshFaceRefusal("Fillet", sel.body) ?? "Fillet: this face has no stable reference yet (its step does not name it by a role)", true);
-    if (face.ref.step === d.editing) return s.say("Fillet: this face was made by the step being edited", true);
-    const faces = d.faces ?? [], same = (f: EdgePick) => picksEdge(f, face.ref);
+    if (p?.sel.kind !== "face" || !s.snapshot) return;
+    const sel = p.sel, face = faceRef(sel.body, sel.index), view = s.snapshot.bodies.find((b) => b.name === sel.body);
+    if (!face || !view) return s.say(meshFaceRefusal("Fillet", sel.body) ?? "Fillet: this face has no stable reference yet (its step does not name it by a role)", true);
+    // The faces of the body being edited are named by the round itself or a later step, those it had before too.
+    const faces = d.faces ?? [], same = (f: EdgePick) => picksFace(f, view.name, face.ref, view.maker);
+    const since = d.editing !== undefined && !faces.some(same) ? faceMadeSince(d.editing, s.snapshot, view, face.ref) : null;
+    if (since) return s.say(`Fillet: this face was made ${since} the step being edited`, true);
     s.patchDialog({ faces: faces.some(same) ? faces.filter((f) => !same(f)) : [...faces, { body: sel.body, index: sel.index, ref: face.ref, label: face.label }] });
     return;
   }
@@ -638,7 +640,7 @@ export function Viewport() {
     }
     if (dialog?.kind === "splitBody") {
       // The faces it cuts with, and its bodies: the one split only while it is being picked, so the pieces show as they are.
-      const faces = bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (x.ref && holdsFace(dialog, x.ref) ? [{ kind: "face" as const, body: b.name, index: k }] : [])));
+      const faces = bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (x.ref && holdsFace(dialog, b, x.ref) ? [{ kind: "face" as const, body: b.name, index: k }] : [])));
       return [...pickedBodies(dialog).filter((x) => x.kind === "body" && (x.body !== dialog.body || dialog.active === "body")), ...faces];
     }
     const maker = dialog?.kind === "shell" ? shelledBody(dialog, snap)?.maker : undefined;
@@ -647,7 +649,7 @@ export function Viewport() {
     const out: Sel[] = [];
     if (dialog.kind === "fillet" && dialog.type === "full_round") {
       for (const { view: b } of bodies) b.faces.forEach((x, k) => {
-        if (x.ref && dialog.faces?.some((f) => picksEdge(f, x.ref!))) out.push({ kind: "face", body: b.name, index: k });
+        if (dialog.faces?.some((f) => picksFace(f, b.name, x.ref, b.maker))) out.push({ kind: "face", body: b.name, index: k });
       });
       return out;
     }

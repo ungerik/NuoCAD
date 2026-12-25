@@ -10,6 +10,7 @@ import type { OpCall } from "../src/runtime/protocol.js";
 import { start } from "../src/ui/actions.js";
 import { DialogDock } from "../src/ui/dialogs/Dialogs.js";
 import { filletCall, FULL_ROUND_TIP } from "../src/ui/dialogs/calls.js";
+import { faceMadeSince, picksFace } from "../src/ui/dialogs/shellCalls.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import { dialogFields, eventShapeOk, type TrackEvent } from "../src/ui/track.js";
@@ -88,6 +89,24 @@ describe("the Fillet dialog's Full round", () => {
     expect(dialog()).toMatchObject({ radius: "1 mm", edges: [{ ref: edge }] });
     useStore.getState().patchDialog({ type: "full_round", edges: [], faces: faces.map((ref, index) => ({ body: "Bar", index, ref, label: ref.role })) });
     await mutated(filletCall(dialog()) as OpCall, "the whole end");
+    expect(volume()).toBeCloseTo(FULL, 6);
+  });
+
+  it("finds its faces on the rounded body, and takes them by the names they have there", async () => {
+    const step = await bar();
+    const made = (await mutated({ op: "solid.fillet", params: { type: "full_round", faces: SIDES.map((role) => ({ step, role })) } }, "round the end")).feature;
+    await editFeature(made);
+    const view = bodyNow(), face = (role: string) => view.faces.find((f) => f.ref?.role === role)!.ref!;
+    expect(face("side:l1").step).toBe(made);
+    // The sides stay lit; the end is the round now.
+    expect(view.faces.filter((f) => dialog().faces!.some((p) => picksFace(p, view.name, f.ref, view.maker))).map((f) => f.ref!.role).sort()).toEqual(["side:l1", "side:l3"]);
+    const snap = useStore.getState().snapshot!;
+    expect(faceMadeSince(made, snap, view, face("side:l4"))).toBeNull();
+    expect(faceMadeSince(made, snap, view, view.faces.find((f) => f.ref!.role!.startsWith(`${made}:`))!.ref!)).toBe("by");
+    // The other end, all three faces as the rounded body names them.
+    const faces = ["side:l1", "side:l4", "side:l3"].map((role, index) => ({ body: "Bar", index, ref: { step: face(role).step, role }, label: role }));
+    await mutated(filletCall({ ...dialog(), faces }) as OpCall, "the other end");
+    expect(useStore.getState().snapshot!.steps.find((s) => s.stepId === made)!.params["faces"]).toEqual(faces.map((f) => ({ step, role: f.ref.role })));
     expect(volume()).toBeCloseTo(FULL, 6);
   });
 

@@ -7,6 +7,7 @@ import type { EntityRef } from "../../log/document";
 import type { BodyView, OpCall, Snapshot, StepParams } from "../../runtime/protocol";
 import type { Sel } from "../store";
 import { planePickLabel } from "./planes";
+import { faceMadeSince, faceOwner, picksFace } from "./shellCalls";
 
 type Vec3 = readonly [number, number, number];
 
@@ -99,6 +100,8 @@ export const splitSetup = (d: SplitBodyState): string => JSON.stringify(planesOf
 /** Every key a split's tool is told by: an amend takes out those the dialog's tool does not use. */
 const TOOL_KEYS = ["plane", "trim_planes", "trim_piece", "tool", "tool_plane", "tool_sheet", "tool_faces", "tool_bodies", "sketch", "line", "curves", "extend"] as const;
 const named = (ref: EntityRef): EntityRef => (ref.role !== undefined ? { step: ref.step, role: ref.role } : ref);
+/** Whether `f` is the face `ref` of `view`, whichever step names it now (picksFace). */
+const isFace = (f: SplitFace, view: Pick<BodyView, "name" | "maker">, ref: EntityRef): boolean => picksFace({ ...f, index: -1 }, view.name, named(ref), view.maker);
 
 function toolParams(d: SplitBodyState): Record<string, unknown> | string {
   const t = d.tools[0];
@@ -111,12 +114,12 @@ function toolParams(d: SplitBodyState): Record<string, unknown> | string {
   const whole = toolBody(d);
   if (whole !== null) {
     if (whole === d.body) return SPLIT_ITSELF;
+    if (!whole) return "pick the splitting tool again: the body its face was on is not there now";
     const more = d.bodies.filter((b) => b !== whole);
     return { tool: { body: whole }, ...(more.length ? { tool_bodies: more } : {}) };
   }
   if (t.kind === "body") return SPLIT_ITSELF; // not reached: a whole body is answered above
   if (d.cutWith === "faces") {
-    if (d.faces.some((f) => f.body !== t.body)) return "pick the other tool faces on the splitting tool's body";
     const more = d.faces.filter((f) => !sameRef(f.ref, t.ref)).map((f) => named(f.ref));
     return { tool: named(t.ref), tool_sheet: "faces", ...(more.length ? { tool_faces: more } : {}) };
   }
@@ -139,8 +142,12 @@ export function splitBodyCall(d: SplitBodyState, keeping = true): OpCall | strin
   return { op: "amend", stepId: d.editing, params };
 }
 
-/** The piece chosen for the cut as it is now. */
-export const chosenPiece = (d: SplitBodyState): SplitPieceSide | null => (d.keepOne && d.piece && d.pieceOf === splitSetup(d) ? d.piece : null);
+/** The piece chosen for the cut as it is now; null once the pieces found have none on its sides (a plane moved since). */
+export function chosenPiece(d: SplitBodyState): SplitPieceSide | null {
+  if (!d.keepOne || !d.piece || d.pieceOf !== splitSetup(d)) return null;
+  const list = knownPieces(d);
+  return !list || pieceIndex(list, d.piece) >= 0 ? d.piece : null;
+}
 /** The pieces found for the cut as it is now. */
 export const knownPieces = (d: SplitBodyState): SplitPieces["list"] | null => (d.keepOne && d.pieces?.of === splitSetup(d) ? d.pieces.list : null);
 
@@ -194,24 +201,27 @@ export function withBody(d: SplitBodyState, body: string): Partial<SplitBodyStat
 export function splitFace(d: SplitBodyState, snap: Pick<Snapshot, "steps">, view: BodyView, index: number): SplitFace | string {
   const face = view.faces[index];
   if (!face?.ref) return "Split Body: this face has no stable reference yet (its step does not name it by a role)";
-  const at = (id: string) => snap.steps.findIndex((s) => s.stepId === id);
-  if (d.editing !== undefined && at(face.ref.step) >= at(d.editing)) return `Split Body: this face was made ${face.ref.step === d.editing ? "by" : "after"} the split being edited`;
+  const since = d.editing !== undefined ? faceMadeSince(d.editing, snap, view, face.ref) : null;
+  if (since) return `Split Body: this face was made ${since} the split being edited`;
   return { body: view.name, ref: named(face.ref), label: face.label };
 }
 
-/** A face clicked in the view, into the input that waits for one. */
-export function withFace(d: SplitBodyState, face: SplitFace, flat: boolean, add: boolean): Partial<SplitBodyState> | string | null {
+/** A face of `view` clicked in the view, into the input that waits for one. */
+export function withFace(d: SplitBodyState, view: Pick<BodyView, "name" | "maker">, face: SplitFace, flat: boolean, add: boolean): Partial<SplitBodyState> | string | null {
   if (d.active === "tool") return withTool(d, { kind: "face", flat, ...face }, add);
   if (d.active !== "more" || moreInput(d) !== "faces") return null;
   const tool = d.tools[0];
   if (tool?.kind !== "face") return null;
-  if (face.body !== tool.body) return "Split Body: pick the other tool faces on the splitting tool's body";
-  if (sameRef(face.ref, tool.ref)) return "Split Body: that face is the splitting tool already";
-  return { faces: d.faces.some((f) => sameRef(f.ref, face.ref)) ? d.faces.filter((f) => !sameRef(f.ref, face.ref)) : [...d.faces, face] };
+  const same = (f: SplitFace) => isFace(f, view, face.ref);
+  if (d.faces.some(same)) return { faces: d.faces.filter((f) => !same(f)) };
+  if (same(tool)) return "Split Body: that face is the splitting tool already";
+  // An edited split's face may be on a body that is gone; the split itself then says whether they are on one.
+  if (tool.body && face.body !== tool.body) return "Split Body: pick the other tool faces on the splitting tool's body";
+  return { faces: [...d.faces, face] };
 }
 
-/** Whether the dialog holds the face `ref`. */
-export const holdsFace = (d: SplitBodyState, ref: EntityRef): boolean => d.tools.some((t) => t.kind === "face" && sameRef(t.ref, ref)) || (moreInput(d) === "faces" && d.faces.some((f) => sameRef(f.ref, ref)));
+/** Whether the dialog holds the face `ref` of `view`. */
+export const holdsFace = (d: SplitBodyState, view: Pick<BodyView, "name" | "maker">, ref: EntityRef): boolean => d.tools.some((t) => t.kind === "face" && isFace(t, view, ref)) || (moreInput(d) === "faces" && d.faces.some((f) => isFace(f, view, ref)));
 
 /** The bodies the dialog holds. */
 export const splitBodies = (d: SplitBodyState): string[] => [...new Set([d.body, toolBody(d), ...(moreInput(d) === "bodies" ? d.bodies : [])].filter((b) => b !== null))];
@@ -231,7 +241,8 @@ export function splitPreselection(selection: readonly Sel[], snap: Pick<Snapshot
   const own = [...new Set(snap.bodies.map((b) => b.name))];
   const body = picked[0] ?? (own.length === 1 ? own[0]! : null);
   let d = newSplitBody({ body });
-  const planes = selection.flatMap((x) => planeTool(x, snap) ?? []);
+  // A plane selected in the view and by its row is one plane.
+  const planes = selection.flatMap((x) => planeTool(x, snap) ?? []).filter((t, i, all) => all.findIndex((x) => key(x) === key(t)) === i);
   if (planes.length) return { ...d, tools: planes };
   for (const x of selection) {
     const view = x.kind === "face" ? snap.bodies.find((b) => b.name === x.body) : undefined;
@@ -253,8 +264,8 @@ export function splitBodyFromParams(step: string | null, p: Readonly<Record<stri
   const names = stored.bodyNames?.tools;
   const plane = (value: unknown, i: number): SplitTool => ({ kind: "plane", value, label: isPlaneName(value) ? planePickLabel(value, snap) : `Fixed plane ${i + 1}` });
   const face = (ref: EntityRef): SplitFace => {
-    const body = snap?.bodies.find((b) => b.faces.some((f) => f.ref && sameRef(named(f.ref), ref))) ?? snap?.bodies.find((b) => b.step === ref.step);
-    return { body: body?.name ?? "", ref, label: planePickLabel({ face: ref }, snap) };
+    const view = faceOwner(snap, ref), found = { body: view?.name ?? "", ref, label: planePickLabel({ face: ref }, snap) };
+    return { ...found, label: view?.faces.find((f) => f.ref && isFace(found, view, f.ref))?.label ?? found.label };
   };
   const base = newSplitBody({ body: stored.bodyNames?.target ?? (str(p["body"]) || null), active: "tool", ...(step !== null ? { editing: step } : {}) });
   const planes = p["trim_planes"];

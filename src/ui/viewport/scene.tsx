@@ -133,6 +133,8 @@ export function Grid({ frame }: { frame: Frame | null }) {
 
 /** Positive half-axes (solid to `size`, dashed to 1.8·size), the three plane squares, and the origin point. */
 export function Origin({ xray, hover }: { xray: boolean; hover: Sel | null }) {
+  // Split Body's planes stay lit, as its construction planes do (ConstructionPlanes.tsx).
+  const cuts = useStore((s) => (s.dialog?.kind === "splitBody" ? s.dialog.tools : undefined));
   const group = useRef<THREE.Group>(null);
   const dot = useRef<THREE.Sprite>(null);
   const built = useMemo(() => {
@@ -174,7 +176,7 @@ export function Origin({ xray, hover }: { xray: boolean; hover: Sel | null }) {
   useEffect(() => {
     for (const [name, p] of built.planes) {
       const mat = p.fill.material as THREE.MeshBasicMaterial;
-      const lit = hover?.kind === "plane" && hover.name === name;
+      const lit = (hover?.kind === "plane" && hover.name === name) || cuts?.some((t) => t.kind === "plane" && t.value === name);
       const c = cssColor(lit ? FIXED.origin_plane_hover : FIXED.origin_plane);
       mat.color.copy(c.color);
       mat.opacity = c.alpha;
@@ -183,7 +185,7 @@ export function Origin({ xray, hover }: { xray: boolean; hover: Sel | null }) {
       p.edge.material.depthTest = !xray;
       p.edge.renderOrder = xray ? 6 : 0;
     }
-  }, [built, xray, hover]);
+  }, [built, xray, hover, cuts]);
   const scale = useMemo(
     () => () => {
       const c = camera.get();

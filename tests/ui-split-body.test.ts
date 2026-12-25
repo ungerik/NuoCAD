@@ -11,7 +11,7 @@ import type { OpCall } from "../src/runtime/protocol.js";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { DialogDock } from "../src/ui/dialogs/Dialogs.js";
 import { pickBody, pickedBodies } from "../src/ui/dialogs/bodyPicks.js";
-import { chosenPiece, knownPieces, newSplitBody, pieceIndex, splitBodyCall, withResult, type SplitBodyState } from "../src/ui/dialogs/splitCalls.js";
+import { chosenPiece, holdsFace, knownPieces, newSplitBody, pieceIndex, splitBodyCall, withResult, type SplitBodyState } from "../src/ui/dialogs/splitCalls.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { useStore, type Sel } from "../src/ui/store.js";
 import { dialogFields, eventShapeOk, type TrackEvent } from "../src/ui/track.js";
@@ -160,8 +160,38 @@ describe("the Split Body dialog", () => {
     expect(names()).toEqual(["Block", "Block (2)", "Peg", "Pin"]);
     // A face the split made is no tool of it.
     await editFeature(split);
-    click(faceOf("Block", snap().bodies.find((v) => v.name === "Block")!.faces[0]!.ref!.role!));
+    click(faceOf("Block", snap().bodies.find((v) => v.name === "Block")!.faces.find((f) => f.ref!.role!.startsWith(`${split}:`))!.ref!.role!));
     expect(said()).toContain("made by the split being edited");
+  });
+
+  it("edits a split by a face whose body changed since", async () => {
+    await connected();
+    await block();
+    const post = await make("solid.box", { corner: [10, 10, -5], length: 5, width: 5, height: 30, name: "Post" });
+    const split = await make("solid.split_body", { body: "Block", tool: { step: post, role: "-x" }, tool_sheet: "faces", tool_faces: [{ step: post, role: "+x" }, { step: post, role: "-y" }, { step: post, role: "+y" }] });
+    // The fillet names every face of the post anew.
+    const round = await make("solid.fillet", { edges: [{ step: post, role: "+x|+z" }], radius: 0.5 });
+    await editFeature(split);
+    expect(dialog()).toMatchObject({ tools: [{ body: "Post", ref: { step: post, role: "-x" } }], faces: [{ body: "Post" }, { body: "Post" }, { body: "Post" }] });
+    const view = snap().bodies.find((b) => b.name === "Post")!;
+    expect(view.faces.filter((f) => holdsFace(dialog(), view, f.ref!)).map((f) => f.ref!.role).sort()).toEqual(["+x", "+y", "-x", "-y"]);
+    // A face held comes out again, and goes in by the name it has now.
+    patch({ active: "more" });
+    click(faceOf("Post", "+y"));
+    expect(dialog().faces.map((f) => f.ref.role)).toEqual(["+x", "-y"]);
+    click(faceOf("Post", "+y"));
+    expect(dialog().faces).toHaveLength(3);
+    await ok();
+    expect((snap().steps.find((s) => s.stepId === split)!.params["tool_faces"] as unknown[])[2]).toEqual({ step: post, role: "+y" });
+    // The whole body of the face, and another face as the tool.
+    patch({ cutWith: "body" });
+    expect(splitBodyCall(dialog())).toMatchObject({ params: { tool: { body: "Post" } } });
+    patch({ cutWith: "extended", active: "tool" });
+    click(faceOf("Post", "+x"));
+    expect(dialog().tools).toMatchObject([{ kind: "face", ref: { role: "+x" } }]);
+    await ok();
+    click(faceOf("Post", view.faces.find((f) => f.ref!.role!.startsWith(`${round}:`))!.ref!.role!));
+    expect(said()).toContain("made after the split being edited");
   });
 
   it("takes a curve of a finished sketch, lit under the pointer, and keeps an edited split's chain", async () => {
@@ -231,10 +261,35 @@ describe("the Split Body dialog", () => {
     expect(chosenPiece(dialog())).toBeNull();
     click({ kind: "cplane", step: up });
     expect(chosenPiece(dialog())).not.toBeNull();
+    // "Select a piece" again: until every piece is drawn, the piece kept, called as the first one, is not taken for it.
+    act(() => patch({ piece: null }));
+    expect([knownPieces(dialog())?.length, choosesPiece(dialog())]).toEqual([4, false]);
+    await settled();
+    expect(choosesPiece(dialog())).toBe(true);
     // Every piece again, each a body.
     patch(withResult(dialog(), false));
     await ok();
     expect(names()).toHaveLength(4);
+  });
+
+  it("asks for another piece where the one kept is gone", async () => {
+    await connected();
+    await block();
+    const near = await make("construct.plane.offset", { base: "YZ", offset: 10 });
+    const far = await make("construct.plane.offset", { base: "YZ", offset: 25 });
+    const split = await make("solid.split_body", { body: "Block", trim_planes: [near, far], trim_piece: { sides: [true, false] } });
+    // The planes change places: no piece is in front of the first and behind the second.
+    await mutated({ op: "amend", stepId: near, params: { offset: 30 } }, "move the plane");
+    await editFeature(split);
+    expect(chosenPiece(dialog())).toEqual({ sides: [true, false] });
+    await drawn();
+    expect(knownPieces(dialog())).toHaveLength(3);
+    expect(chosenPiece(dialog())).toBeNull();
+    expect(choosesPiece(dialog())).toBe(true);
+    await act(async () => void click({ kind: "body", body: knownPieces(dialog())!.find((p) => p.sides[1] && !p.sides[0])!.name }));
+    await settled();
+    await act(async () => void (await ok()));
+    expect(volume("Block")).toBeCloseTo(5 * 30 * 20, 6);
   });
 
   it("is a card of a recording, with its fields", () => {
