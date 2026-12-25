@@ -1322,6 +1322,7 @@ export class ReplicadKernel implements GeometryKernel {
       let made: ReturnType<typeof runBoolean>;
       /** The names of the faces that several tools made one, before the target was intersected with them. */
       let several = new Set<string | null>();
+      let valid: boolean | null = null;
       if (operation === "intersect" && rest.length > 1) {
         // upstream intersection_tool_union: the tools act as one body.
         const [first, ...others] = rest as [(typeof rest)[number], ...typeof rest];
@@ -1335,21 +1336,25 @@ export class ReplicadKernel implements GeometryKernel {
         } finally {
           free(union.shape);
         }
-      } else made = runBoolean(operation === "join" ? "fuse" : operation === "cut" ? "cut" : "common", [t], rest);
+      } else {
+        const kind = operation === "join" ? "fuse" : operation === "cut" ? "cut" : "common";
+        made = runBoolean(kind, [t], rest);
+        // Merging the faces that lie side by side breaks a sound result now and then (a wall of many short flat sides
+        // joined to a block): it is kept with its faces unmerged.
+        valid = solidCount(made.shape.wrapped) === 0 || validShape(made.shape);
+        if (!valid) {
+          free(made.shape);
+          made = runBoolean(kind, [t], rest, false);
+          valid = validShape(made.shape);
+        }
+      }
       const pieces = solidCount(made.shape.wrapped);
       // The result is returned only as a body: an empty or invalid one is freed here.
       if (pieces === 0) {
         free(made.shape);
         return { body: null, topology: { faces: [], edges: [], vertices: [] }, pieces: 0 };
       }
-      const check = new (getOC() as unknown as OcBoolean).BRepCheck_Analyzer(made.shape.wrapped, true);
-      let valid: boolean;
-      try {
-        valid = check.IsValid();
-      } finally {
-        check.delete();
-      }
-      if (!valid) {
+      if (!(valid ?? validShape(made.shape))) {
         free(made.shape);
         throw new KernelFailure("boolean", UNRESOLVED, summary);
       }

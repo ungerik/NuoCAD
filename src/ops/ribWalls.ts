@@ -69,10 +69,14 @@ export function buildWalls(kernel: GeometryKernel, spec: RibSpec, model: SketchM
     const fits = shape.probes.length ? keptPieces(kernel, wall, solids, shape.probes) : [wall];
     return fits.map((w) => fitted(kernel, w, solids, ids));
   });
-  if (walls.length === 1) return walls[0]!;
-  const [first, ...rest] = walls.map(roled) as [RoledBody, ...RoledBody[]];
+  return united(kernel, walls);
+}
+
+function united(kernel: GeometryKernel, parts: readonly Tool[]): Tool {
+  if (parts.length === 1) return parts[0]!;
+  const [first, ...rest] = parts.map(roled) as [RoledBody, ...RoledBody[]];
   const made = kernel.boolean("join", first, rest);
-  if (!made.body) throw new KernelFailure("boolean", "the rib made no solid", `${walls.length} walls`);
+  if (!made.body) throw new KernelFailure("boolean", "the rib made no solid", `${parts.length} walls`);
   return { body: made.body, topology: made.topology };
 }
 
@@ -118,13 +122,14 @@ function named(piece: Topology, whole: Topology): Topology {
   };
 }
 
-const extruded = (kernel: GeometryKernel, s: RibWallShape, frame: Frame): Tool => kernel.extrude([s.profile], frame, { type: "span", low: s.low, high: s.high });
+const extruded = (kernel: GeometryKernel, s: RibWallShape, frame: Frame): Tool => united(kernel, s.profiles.map((p) => kernel.extrude([p], frame, { type: "span", low: s.low, high: s.high })));
 
 /** The wall with its two sides leaning `spec.draft` degrees about the plane through its neutral point square to the pull. */
 function drafted(kernel: GeometryKernel, spec: RibSpec, shape: RibWallShape, frame: Frame, normal: boolean): Tool {
   if (spec.draft === 0) return extruded(kernel, shape, frame);
   const pull = unit(spec.pull ?? shape.narrows);
   if (!normal) return betweenCaps(kernel, spec, shape, frame, pull);
+  if (shape.profiles.length > 1 || shape.profiles[0]!.outer.segments.some((s) => s.kind === "bezier")) return betweenBands(kernel, spec, shape, frame, pull);
   const wall = extruded(kernel, shape, frame);
   const tilted = wall.topology.faces.filter((f) => /^side:.*:(left|right)(#\d+)?$/.test(f.role)).map((f) => {
     const surface = kernel.faceSurfaces(wall.body)[f.index]!;
@@ -133,6 +138,37 @@ function drafted(kernel: GeometryKernel, spec: RibSpec, shape: RibWallShape, fra
     return { index: f.index, pull };
   });
   return kernel.draftFaces(wall.body, wall.topology, tilted, { origin: shape.neutral, normal: pull }, spec.draft);
+}
+
+/** A wall along the sketch's normal with a spline or an ellipse in it, or one of several parts, drafted along that normal:
+ *  every side moves in step with the height, so the wall is what straight lines between its outlines at both ends sweep,
+ *  one face to a side. Where a free-form side ends at a corner it ends elsewhere along its curve at every height, so there
+ *  the walls of the curves are built one by one, with a mitre at the corner, and united. */
+function betweenBands(kernel: GeometryKernel, spec: RibSpec, shape: RibWallShape, frame: Frame, pull: Vec3): Tool {
+  const up = dot(pull, frame.normal);
+  if (Math.abs(up) < 1 - 1e-9) throw new RangeError("not supported yet: draft: a drafted face is not an extrusion along the pull");
+  const lean = Math.tan((spec.draft * Math.PI) / 180) * Math.sign(up), ends = [shape.low, shape.high];
+  const halves = ends.map((h) => spec.thickness / 2 - h * lean);
+  if (!(Math.min(...halves) > 5e-7)) throw new RangeError("the draft is too steep for the wall: its sides would meet before its end; use a smaller angle or a thicker wall");
+  const band = shape.profiles.length > 1 ? null : shape.bandAt?.(halves);
+  const parts = band && !band.cutFree ? [band.profiles] : shape.partsAt?.(halves);
+  if (!parts) throw new RangeError("the draft is too steep for the wall: a drafted side would fold where the curve bends; use a smaller angle");
+  return united(kernel, parts.map((profiles) => lofted(kernel, profiles, ends, frame)));
+}
+
+/** A wall between its outlines at both ends, its caps named as an extrusion's. */
+function lofted(kernel: GeometryKernel, profiles: readonly Profile[], ends: readonly number[], frame: Frame): Tool {
+  const { body, topology } = kernel.loftProfiles(profiles.map((profile, i) => ({ profile, frame: { ...frame, origin: add(frame.origin, frame.normal, ends[i]!) } })));
+  const role = (r: string) => (r === "start" ? "bottom" : r === "end" ? "top" : r);
+  const names = (r: string) => r.split("|").map(role).sort().join("|");
+  return {
+    body,
+    topology: {
+      faces: topology.faces.map((f) => ({ ...f, role: role(f.role) })),
+      edges: topology.edges.map((e) => ({ ...e, role: names(e.role) })),
+      ...(topology.vertices ? { vertices: topology.vertices.map((v) => ({ ...v, role: names(v.role) })) } : {}),
+    },
+  };
 }
 
 /** The part of `pull` in a flat face of normal `n`: the way the face leans. */
@@ -153,17 +189,25 @@ function betweenCaps(kernel: GeometryKernel, spec: RibSpec, shape: RibWallShape,
   // Each side turns about where its face meets the plane square to the pull, not square to the way it leans.
   const turns = [1, -1].map((s) => (-s * half * dot(pull, frame.normal)) / dot(pull, along)) as [number, number];
   const reach = (d: Vec3) => {
-    const at = loopPolyline(shape.profile.outer).map((q) => dot(sub(add(add(frame.origin, frame.xDir, q[0]), frame.yDir, q[1]), shape.neutral), d));
+    const at = loopPolyline(shape.profiles[0]!.outer).map((q) => dot(sub(add(add(frame.origin, frame.xDir, q[0]), frame.yDir, q[1]), shape.neutral), d));
     return [Math.min(...at), Math.max(...at)] as const;
   };
   const [s0, s1] = reach(along), [w0, w1] = reach(across);
   const top = (s: number) => half - (s - turns[0]) * lean, bottom = (s: number) => -half + (s - turns[1]) * lean;
   const thin = Math.min(top(s0) - bottom(s0), top(s1) - bottom(s1));
   if (thin < 1e-6) throw new RangeError("the draft is too steep for the wall: its sides would meet before its end; use a smaller angle or a thicker wall");
+  const outline = shape.profiles[0]!;
+  // Many short sides, as a curve followed in samples has: OCCT leans the two flat faces themselves, where cutting to a
+  // wedge can fail along the sides.
+  if (outline.outer.segments.length > 8 && outline.outer.segments.every((x) => x.kind === "line")) {
+    const wall = extruded(kernel, shape, frame);
+    const caps = wall.topology.faces.filter((f) => f.role === "top" || f.role === "bottom").map((f) => ({ index: f.index, pull: along }));
+    return kernel.draftFaces(wall.body, wall.topology, caps, { origin: shape.neutral, normal: pull }, spec.draft);
+  }
   // Past the outline's ends, but not to where the sloping sides would meet.
   const margin = Math.min(1, thin / (4 * Math.abs(lean)));
   const [a, b] = [s0 - margin, s1 + margin], high = Math.max(top(a), top(b)) + 1, low = Math.min(bottom(a), bottom(b)) - 1;
-  const wide = kernel.extrude([shape.profile], frame, { type: "span", low, high });
+  const wide = kernel.extrude([outline], frame, { type: "span", low, high });
   const corners: [Vec2, string][] = [[[a, bottom(a)], "bottom"], [[b, bottom(b)], "end"], [[b, top(b)], "top"], [[a, top(a)], "start"]];
   const wedge: Profile = { outer: { segments: corners.map(([from, curveId], i) => ({ kind: "line", from, to: corners[(i + 1) % 4]![0], curveId })) }, holes: [], area: 1 };
   const made = kernel.extrude([wedge], { origin: shape.neutral, xDir: along, yDir: frame.normal, normal: cross(along, frame.normal) }, { type: "span", low: w0 - 1, high: w1 + 1 });

@@ -27,8 +27,12 @@ function sketch(ops: PilotCadOps, plane: Plane, draw: () => void, name?: string)
   return s.feature;
 }
 const line = (ops: PilotCadOps, a: P2, b: P2, id?: string) => must(ops.sketch.line({ points: [a, b], ...(id ? { ids: [id] } : {}) }, meta(ops, "a line")));
+const run = (ops: PilotCadOps, command: string, params: Record<string, unknown>) => must(ops.execute(command, params, meta(ops, command)));
 const xz = (y: number, z = 0): Plane => ({ origin: [0, y, z], x_dir: [1, 0, 0], y_dir: [0, 0, 1] });
 const xy = (z: number, y = 0): Plane => ({ origin: [0, y, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
+
+/** Whether a point is in, on or outside the design's one body. */
+const where = (ops: PilotCadOps, p: P3) => kernel.where(ops.displayBodies()[0]!.body, p);
 
 /** Upstream's L bracket (7500 mm³): a plate 40 × 20 × 5 and a wall 5 × 20 × 40 on it, with a line from the wall to the
  *  plate on the plane halfway across. */
@@ -70,6 +74,209 @@ describe("solid.rib in the sketch's plane", () => {
     expect(e.what).toContain("the rib curves do not face a body (give a depth)");
     expect(ops.entries()).toHaveLength(steps);
   });
+
+  it("leans its sides by a draft angle, thinner along the pull", () => {
+    // 20 mm long, 10 high, 2 thick at the line: each side leans 2° over the 10 mm down to the block.
+    const at = (draft: unknown, more: Record<string, unknown> = {}) => {
+      const ops = design();
+      block(ops, 40, 40, 5);
+      sketch(ops, xz(20, 15), () => line(ops, [10, 0], [30, 0]));
+      const steps = ops.entries().length;
+      const r = ops.execute("solid.rib", { curves: ["l1"], thickness: 2, draft, ...more }, meta(ops, "a drafted rib"));
+      return { volume: volume(ops), r, landed: ops.entries().length > steps };
+    };
+    const lean = (deg: number) => 8000 + 200 * (2 + 10 * Math.tan((deg * Math.PI) / 180));
+    expect(at(2).volume).toBeCloseTo(lean(2), 5);
+    expect(at("2 deg").volume).toBeCloseTo(lean(2), 5);
+    expect(at(0).volume).toBeCloseTo(8400, 6);
+    expect(at(-2).volume).toBeCloseTo(8330.158461, 5);
+    // The same pull said out loud, one that leans along the wall, and one along it, which draws nothing in.
+    expect(at(2, { pull: "Z" }).volume).toBeCloseTo(lean(2), 5);
+    expect(at(2, { pull: [0.1, 0, 1] }).volume).toBeCloseTo(8469.494929, 5);
+    expect(at(2, { pull: "X" }).volume).toBeCloseTo(8400, 5);
+    for (const [draft, more] of [["2 mm", {}], [true, {}], [95, {}], [2, { pull: [0, 0, 0] }], [2, { pull: "Y" }], [undefined, { pull: "Z" }], [-12, {}]] as const) {
+      const { r, landed } = at(draft, more);
+      expect(r.ok, JSON.stringify([draft, more])).toBe(false);
+      expect(landed).toBe(false);
+    }
+  });
+
+  it("follows a spline and an arc with one face each, and with a draft too", () => {
+    const at = (draw: (ops: PilotCadOps) => void, curve: string, more: Omit<RibParams, "curves" | "thickness"> = {}) => {
+      const ops = design();
+      block(ops, 40, 40, 5);
+      sketch(ops, xz(20, 15), () => draw(ops));
+      const r = must(rib(ops, { curves: [curve], thickness: 2, ...more }));
+      return { volume: volume(ops), faces: r.faces!.length, along: faces(r).filter((f) => f.endsWith(`side:${curve}`)).length };
+    };
+    const spline = (ops: PilotCadOps) => run(ops, "sketch.spline.fit_point", { points: [[10, 0], [17, 2], [23, -1], [30, 0]] });
+    expect(at(spline, "s1")).toEqual({ volume: expect.closeTo(8414.285271, 5), faces: 11, along: 1 });
+    expect(at(spline, "s1", { draft: 2 })).toEqual({ volume: expect.closeTo(8483.061408, 5), faces: 11, along: 1 });
+    expect(at(spline, "s1", { draft: 2, pull: "X" }).volume).toBeCloseTo(8421.269712, 5);
+    // Along samples: chords in many faces, with a draft too.
+    const sampled = at(spline, "s1", { whole_curves: false });
+    expect(sampled.faces).toBeGreaterThan(31);
+    expect(sampled.volume / 8414.285271).toBeCloseTo(1, 4);
+    expect(at(spline, "s1", { whole_curves: false, draft: 2 }).volume).toBeCloseTo(8483.058867, 4);
+    // Clear of the block both long sides follow the spline: the strip between it and itself 2 mm down.
+    const floating = at(spline, "s1", { depth: 2 });
+    expect(floating).toMatchObject({ volume: expect.closeTo(8000 + 2 * 20 * 2, 5), faces: 12 });
+    const arc = (ops: PilotCadOps) => run(ops, "sketch.arc.three_point", { start: [10, 0], end: [30, 0], through: [20, 4] });
+    expect(at(arc, "a1", { draft: 2 })).toEqual({ volume: expect.closeTo(8573.622015, 5), faces: 11, along: 1 });
+  });
+
+  it("runs open ends on to a curved wall with extend", () => {
+    const at = (extend: boolean) => {
+      const ops = design();
+      block(ops, 60, 20, 5);
+      must(ops.solid.box({ length: 5, width: 20, height: 40, corner: [0, 0, 0], operation: "join" }, meta(ops, "a wall")));
+      must(ops.solid.cylinder({ radius: 6, height: 40, base: [0, 10, 35], axis: "X", operation: "join" }, meta(ops, "a bar over it")));
+      sketch(ops, xz(10), () => line(ops, [20, 5], [20, 25]));
+      const before = volume(ops);
+      must(rib(ops, { thickness: 4, extend }));
+      expect(bodies(ops)).toHaveLength(1);
+      return volume(ops) - before;
+    };
+    // Up to the line's end: 15 from the line to the wall, 20 high, 4 thick; and on to the bar, 29 up at the wall's middle
+    // and 29.34 at its sides.
+    expect(at(false)).toBeCloseTo(1200, 5);
+    expect(at(true)).toBeGreaterThan(1200 + 15 * 4 * 4 * 0.98);
+    expect(at(true)).toBeLessThan(1200 + 15 * 4 * 10);
+  });
+
+  it("meets a tube across its whole thickness and leaves the bore clear", () => {
+    const ops = design();
+    block(ops, 80, 80, 5, [-40, -40, 0]);
+    must(ops.solid.cylinder({ radius: 10, height: 40, base: [0, 0, 5], operation: "join" }, meta(ops, "a tube")));
+    must(ops.solid.cylinder({ radius: 7, height: 40, base: [0, 0, 5], operation: "cut" }, meta(ops, "its bore")));
+    sketch(ops, xz(0), () => line(ops, [25, 5], [25, 35]));
+    must(rib(ops, { thickness: 12 }));
+    expect(bodies(ops)).toHaveLength(1);
+    for (const z of [8, 20, 32]) for (const y of [5.7, -5.7]) expect(where(ops, [8.25, y, z])).toBe("in");
+    for (const p of [[6.5, 0, 20], [5, 4, 20], [0, 0, 20], [8.25, 6.5, 20]] as P3[]) expect(where(ops, p)).toBe("out");
+  });
+
+  it("stays inside a plate's corner, and a tray's walls", () => {
+    for (const symmetric of [false, true]) {
+      const ops = design();
+      block(ops, 24, 18, 10);
+      must(ops.solid.cylinder({ base: [12, 9, 10], radius: 4.7, height: 8, operation: "join" }, meta(ops, "a boss")));
+      sketch(ops, xy(10), () => line(ops, [12, 9], [0, 0]));
+      const before = volume(ops);
+      must(rib(ops, { thickness: 2, symmetric }));
+      expect(volume(ops) - before).toBeGreaterThan(symmetric ? 17 : 8);
+      expect(bodies(ops)).toHaveLength(1);
+      const { min } = bodies(ops)[0]!.measures.bbox;
+      expectClose([min[0], min[1]], [0, 0]);
+    }
+    for (const [x, y] of [[3, 57], [57, 3], [10, 57], [3, 50], [10, 50]] as const) {
+      const ops = design();
+      block(ops, 60, 40, 20);
+      must(ops.solid.box({ length: 54, width: 34, height: 17, corner: [3, 3, 3], operation: "cut" }, meta(ops, "hollow")));
+      expect(volume(ops)).toBeCloseTo(16788, 6);
+      const [a, b] = [Math.min(x, y), Math.max(x, y)];
+      sketch(ops, xz(20, 12), () => line(ops, x < y ? [a, 0] : [b, 0], x < y ? [b, 0] : [a, 0]));
+      must(rib(ops, { thickness: 4 }));
+      expect(volume(ops), `${x} to ${y}`).toBeCloseTo(16788 + (b - a) * 4 * 9, 5);
+    }
+  });
+
+  it("finds a thin floor under a long line", () => {
+    for (const [long, t] of [[40, 0.1], [90, 0.1], [200, 0.1], [400, 0.1], [400, 4]] as const) {
+      for (const extend of [false, true]) {
+        const ops = design();
+        block(ops, long, 30, 12);
+        must(ops.solid.box({ length: long, width: 26, height: 10, corner: [0, 2, 2], operation: "cut" }, meta(ops, "hollow")));
+        const before = volume(ops);
+        sketch(ops, { origin: [long / 2, 0, 8], x_dir: [0, 1, 0], y_dir: [0, 0, 1] }, () => line(ops, [5, 0], [25, 0]));
+        must(rib(ops, { thickness: t, extend }));
+        expect(volume(ops) - before, `${long} mm, ${t} thick, ${extend}`).toBeCloseTo((extend ? 26 : 20) * 6 * t, 5);
+      }
+    }
+  });
+
+  it("keeps the fitted wall as a body of its own with operation new", () => {
+    const ops = design();
+    block(ops, 40, 40, 5);
+    sketch(ops, xz(20, 15), () => line(ops, [10, 0], [30, 0]));
+    must(rib(ops, { thickness: 2, operation: "new", draft: 2, name: "Tapered" }));
+    expect(bodies(ops).map((b) => b.name)).toEqual(["Base", "Tapered"]);
+    expect(volume(ops)).toBeCloseTo(8000 + 200 * (2 + 10 * Math.tan(Math.PI / 90)), 5);
+    expect(refused(ops.execute("solid.rib", { curves: ["l1"], thickness: 2, operation: "cut" }, meta(ops, "cut")), "BadParams").what).toContain("join or new");
+  });
+
+  it("grows both ways with symmetric", () => {
+    const between = (symmetric: boolean, normal: boolean) => {
+      const ops = design();
+      block(ops, 40, 10, 20, [0, 0, 0], "Left");
+      block(ops, 40, 10, 20, [0, 20, 0], "Right");
+      if (normal) sketch(ops, xz(15), () => line(ops, [10, 10], [30, 10]));
+      else sketch(ops, xy(10), () => line(ops, [10, 15], [30, 15]));
+      must(rib(ops, { thickness: 4, symmetric, ...(normal ? { direction: "normal" as const } : {}) }));
+      return bodies(ops);
+    };
+    for (const normal of [false, true]) {
+      expect(between(false, normal)).toHaveLength(2);
+      const one = between(true, normal);
+      expect(one).toHaveLength(1);
+      expect(one[0]!.measures.volume_mm3).toBeCloseTo(16800, 5);
+    }
+    // A side that faces nothing gets no wall: the same part as one-sided.
+    for (const [t, want] of [[1, 8988.1], [3, 9684.3]] as const) {
+      const built = [false, true].map((symmetric) => {
+        const ops = design();
+        must(ops.solid.box({ length: 40, width: 40, height: 3, corner: [0, -40, 0], name: "Base" }, meta(ops, "a plate")));
+        must(ops.solid.box({ length: 3, width: 40, height: 35, corner: [0, -40, 0], operation: "join" }, meta(ops, "a wall")));
+        sketch(ops, { origin: [0, -20, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] }, () => line(ops, [5, 25], [30, 5]));
+        const r = must(rib(ops, { thickness: t, extend: true, symmetric }));
+        return { volume: volume(ops), faces: r.faces!.length, edges: r.edges!.length };
+      });
+      expect(built[1]!.volume).toBeCloseTo(built[0]!.volume, 5);
+      expect(built[1]!.faces).toBe(built[0]!.faces);
+      // The triangle between them, 29.5 by 23.6 mm, as thick as the wall.
+      expect(built[1]).toEqual({ volume: expect.closeTo(want, 5), faces: 11, edges: 27 });
+    }
+  });
+
+  it("fills up to round walls of different heights", () => {
+    const ops = design();
+    block(ops, 180, 60, 8, [-50, -30, 0]);
+    must(ops.solid.cylinder({ radius: 40, height: 60, base: [0, 0, 0], operation: "join" }, meta(ops, "a tall boss")));
+    must(ops.solid.cylinder({ radius: 25, height: 26, base: [105, 0, 0], operation: "join" }, meta(ops, "a short boss")));
+    const before = volume(ops);
+    sketch(ops, xz(0), () => line(ops, [40, 60], [80, 26]));
+    must(rib(ops, { thickness: 2 }));
+    // 1400 mm² between the line, the bosses and the plate's top.
+    expect(Math.abs(volume(ops) - before - 2800)).toBeLessThan(8);
+    for (const y of [0.99, -0.99]) expect(where(ops, [80.01, y, 18])).toBe("in");
+  });
+
+  it("takes its curves in any order and direction", () => {
+    const order = (draw: (ops: PilotCadOps) => void, curves: string[], more: Omit<RibParams, "curves" | "thickness"> = {}) => {
+      const ops = design();
+      const l = sketch(ops, xz(0), () => run(ops, "sketch.line", { points: [[0, 0], [40, 0], [40, -2], [2, -2], [2, -30], [0, -30]], closed: true }));
+      must(ops.solid.extrude({ sketch: l, distance: 10, extent: "symmetric", name: "L" } as never, meta(ops, "a profile")));
+      const before = volume(ops);
+      sketch(ops, xz(0), () => draw(ops));
+      must(rib(ops, { curves, thickness: 2, ...more }));
+      return volume(ops) - before;
+    };
+    const two = (ops: PilotCadOps) => {
+      line(ops, [2, -22], [12, -12]);
+      line(ops, [12, -12], [22, -2]);
+    };
+    const back = (ops: PilotCadOps) => {
+      line(ops, [22, -2], [12, -12]);
+      line(ops, [2, -22], [12, -12]);
+    };
+    for (const draw of [two, back]) for (const curves of [["l1", "l2"], ["l2", "l1"]]) expect(order(draw, curves)).toBeCloseTo(400, 3);
+    const three = (ops: PilotCadOps) => {
+      line(ops, [2, -22], [8, -16]);
+      line(ops, [16, -8], [8, -16]);
+      line(ops, [16, -8], [22, -2]);
+    };
+    for (const curves of [["l1", "l2", "l3"], ["l3", "l1", "l2"], ["l2", "l3", "l1"]]) expect(order(three, curves)).toBeCloseTo(400, 3);
+  });
 });
 
 describe("solid.rib along the sketch's normal", () => {
@@ -80,6 +287,89 @@ describe("solid.rib along the sketch's normal", () => {
     sketch(ops, xz(-10), () => line(ops, [2, 5], [18, 5]));
     return ops;
   };
+
+  /** A wall 10 mm above a 40 × 40 × 5 block, along what `draw` draws on the plane there: what it adds and its faces. */
+  const above = (draw: (ops: PilotCadOps) => void, curves: string[], more: Omit<RibParams, "curves" | "thickness"> & { thickness?: number } = {}) => {
+    const ops = design();
+    block(ops, 40, 40, 5);
+    sketch(ops, xy(15, 20), () => draw(ops));
+    const r = must(rib(ops, { curves, thickness: 2, direction: "normal", ...more }));
+    expect(bodies(ops)).toHaveLength(1);
+    return { added: volume(ops) - 8000, faces: r.faces!.length };
+  };
+  const spline = (ops: PilotCadOps) => run(ops, "sketch.spline.fit_point", { points: [[10, 0], [17, 2], [23, -1], [30, 0]] });
+  const lines = (points: P2[], closed = false) => (ops: PilotCadOps) => run(ops, "sketch.line", { points, closed });
+
+  it("follows curves exactly, one face to a side", () => {
+    expect(above(spline, ["s1"])).toEqual({ added: expect.closeTo(427.091121, 4), faces: 11 });
+    expect(above(lines([[10, -10], [30, -10], [30, 10], [10, 10]], true), ["l1", "l2", "l3", "l4"])).toEqual({ added: expect.closeTo(1600, 5), faces: 16 });
+    expect(above(lines([[10, -10], [30, -10], [30, 10]]), ["l1", "l2"])).toEqual({ added: expect.closeTo(800, 5), faces: 13 });
+    expect(above((ops) => run(ops, "sketch.circle.center", { center: [20, 0], radius: 10 }), ["c1"])).toEqual({ added: expect.closeTo(1256.637061, 5), faces: 10 });
+    // An ellipse of 10 by 5 mm half axes: its length, 48.44224 mm, times 2 mm times 10 mm.
+    expect(above((ops) => run(ops, "sketch.ellipse", { center: [20, 0], major: [30, 0], minor_radius: 5 }), ["e1"])).toEqual({ added: expect.closeTo(968.8448, 2), faces: 10 });
+    // A line that meets the spline at a corner.
+    expect(above((ops) => (line(ops, [5, 0], [10, 0]), spline(ops)), ["l1", "s1"])).toEqual({ added: expect.closeTo(527.091124, 4), faces: 13 });
+  });
+
+  it("unites a wall that crosses itself, and fills an arc tighter than it is thick", () => {
+    expect(above(lines([[10, -10], [30, 10], [30, -10], [10, 10]]), ["l1", "l2", "l3"])).toEqual({ added: expect.closeTo(1491.37085, 4), faces: 20 });
+    expect(above((ops) => run(ops, "sketch.arc.three_point", { start: [18, 0], end: [22, 0], through: [20, 2] }), ["a1"], { thickness: 6 })).toEqual({ added: expect.closeTo(392.699082, 5), faces: 9 });
+  });
+
+  it("leans both sides of every curve with a draft", () => {
+    expect(above((ops) => line(ops, [10, 0], [30, 0]), ["l1"], { draft: 2 }).added).toBeCloseTo(469.841539, 5);
+    expect(above((ops) => line(ops, [10, 0], [30, 0]), ["l1"], { draft: 2, pull: [0.1, 0, 1] }).added).toBeCloseTo(441.696957, 5);
+    expect(above(lines([[10, -10], [30, -10], [30, 10]]), ["l1", "l2"], { draft: 2 }).added).toBeCloseTo(939.683078, 5);
+    expect(above(lines([[10, -10], [30, -10], [30, 10], [10, 10]], true), ["l1", "l2", "l3", "l4"], { draft: 2 }).added).toBeCloseTo(1879.366156, 5);
+    expect(above((ops) => run(ops, "sketch.arc.three_point", { start: [10, 0], end: [30, 0], through: [20, 4] }), ["a1"], { draft: 2 }).added).toBeCloseTo(518.455335, 5);
+    expect(above(spline, ["s1"], { draft: 2 })).toEqual({ added: expect.closeTo(501.661831, 2), faces: 11 });
+    expect(above(spline, ["s1"], { draft: -2 }).added).toBeCloseTo(352.520411, 2);
+    expect(above((ops) => (line(ops, [5, 0], [10, 0]), spline(ops)), ["l1", "s1"], { draft: 2 }).added).toBeCloseTo(619.122222, 2);
+  });
+
+  it("refuses what it cannot draft, chains that do not join and curves that face nothing", () => {
+    const why = (draw: (ops: PilotCadOps) => void, curves: string[], more: Record<string, unknown> = {}) => {
+      const ops = design();
+      block(ops, 40, 40, 5);
+      sketch(ops, xy(15, 20), () => draw(ops));
+      const steps = ops.entries().length;
+      const r = ops.execute("solid.rib", { curves, thickness: 2, direction: "normal", ...more }, meta(ops, "a rib"));
+      expect(ops.entries()).toHaveLength(steps);
+      return refused(r, "BadParams").what;
+    };
+    expect(why(spline, ["s1"], { draft: 2, pull: [0.1, 0, 1] })).toContain("a drafted face is not an extrusion along the pull");
+    expect(why(spline, ["s1"], { draft: 20 })).toContain("would fold");
+    expect(why((ops) => line(ops, [10, 0], [30, 0]), ["l1"], { draft: -12 })).toContain("the draft is too steep for the wall");
+    expect(why((ops) => (line(ops, [10, 0], [15, 0]), line(ops, [20, 0], [30, 0])), ["l1", "l2"])).toContain("the rib curves are not connected end to end");
+    expect(why((ops) => line(ops, [60, 0], [80, 0]), ["l1"])).toContain("the rib curves do not face a body along the sketch normal (give a depth)");
+    expect(why((ops) => line(ops, [10, 0], [30, 0]), ["l1"], { direction: "sideways" })).toContain("in_plane");
+    const flat = why(lines([[10, 0], [30, 0], [30, 10], [10, 10]], true), ["l1", "l2", "l3", "l4"], { direction: "in_plane" });
+    expect(flat).toContain("a closed or zero-length rib curve");
+  });
+
+  it("leans the many sides of a sampled curve evenly", () => {
+    for (const draw of [(ops: PilotCadOps) => run(ops, "sketch.arc.three_point", { start: [5, -2], end: [35, -2], through: [20, 2] }), spline]) {
+      const curve = draw === spline ? "s1" : "a1";
+      const upright = above(draw, [curve], { whole_curves: false }).added, leaning = above(draw, [curve], { whole_curves: false, draft: 2 }).added;
+      // The mean thickness over the 10 mm of wall is 2 + 10 tan 2°.
+      expect(leaning / (upright * (1 + 5 * Math.tan(Math.PI / 90)))).toBeCloseTo(1, 6);
+    }
+  });
+
+  it("stops in a thin plate, and drops what comes out past the part", () => {
+    const ops = design();
+    block(ops, 40, 40, 0.5);
+    sketch(ops, xy(4.3, 20), () => line(ops, [4, 0], [36, 0]));
+    must(rib(ops, { thickness: 2, direction: "normal" }));
+    expect(volume(ops)).toBeCloseTo(800 + 32 * 2 * 3.8, 5);
+  });
+
+  it("makes a first body when there is none, with a depth", () => {
+    const ops = design();
+    sketch(ops, xy(0), () => line(ops, [0, 0], [20, 0]));
+    must(rib(ops, { thickness: 2, direction: "normal", depth: 4 }));
+    expect(bodies(ops).map((b) => [b.name, b.measures.volume_mm3])).toEqual([["Body1", expect.closeTo(160, 6)]]);
+  });
 
   it("runs the line's wall to the body, or as deep as asked", () => {
     const ops = facing();
@@ -93,5 +383,30 @@ describe("solid.rib along the sketch's normal", () => {
     expect(volume(deep)).toBeCloseTo(4128, 6);
     expect(apart.warnings?.join(" ")).toContain("the joined piece doesn't touch `Base`, so `Base` is now in 2 separate pieces");
     expect(apart.warnings?.join(" ")).not.toContain("New Body");
+  });
+});
+
+describe("what follows a rib", () => {
+  it("keeps a sketch on a wall's side when the rib's line moves, after a rename and a reopening too", () => {
+    const ops = design();
+    block(ops, 60, 40, 10);
+    must(ops.solid.box({ length: 58, width: 38, height: 9, corner: [1, 1, 1], operation: "cut" }, meta(ops, "hollow")));
+    let drew = "";
+    const drawn = sketch(ops, xy(10), () => (drew = line(ops, [30, 1], [30, 39]).feature), "Divider line");
+    const r = must(rib(ops, { sketch: "Divider line", thickness: 2, direction: "normal" }));
+    const sides = r.faces!.filter((f) => /:side:l1:(left|right)$/.test(f.role));
+    expect(sides).toHaveLength(2);
+    const on = sides.map((f) => {
+      const s = must(ops.sketch.create({ plane: { face: { step: r.feature, role: f.role } } }, meta(ops, "on a side"))).feature;
+      run(ops, "sketch.circle.center", { center: [0, 0], radius: 1 });
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      return s;
+    });
+    const at = (o: PilotCadOps) => on.map((s) => o.sketches().find((x) => x.stepId === s)!.frame.origin[0]).sort();
+    expectClose(at(ops), [29, 31]);
+    must(ops.amend(drawn, { name: "Moved line" }, meta(ops, "a new name")));
+    must(ops.amend(drew, { points: [[35, 1], [35, 39]] }, meta(ops, "5 mm along")));
+    expectClose(at(ops), [34, 36]);
+    expectClose(at(reopened(ops)), [34, 36]);
   });
 });

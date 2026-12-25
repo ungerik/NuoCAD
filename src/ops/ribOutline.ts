@@ -15,7 +15,7 @@ import { TriangleTree } from "../mesh/compare.js";
 import { loopPolyline, signedArea } from "../sketch/profiles.js";
 import { curveSegments, reversedSegment } from "../sketch/sheets.js";
 import type { SketchModel } from "../sketch/model.js";
-import { thinBand } from "../sketch/thinBand.js";
+import { bandParts, thinBand, type Band } from "../sketch/thinBand.js";
 
 /** Curve ends this close join in a chain (upstream chain_order's and sample_chain's 1e-5). */
 const JOINED_MM = 1e-5;
@@ -117,6 +117,8 @@ export class RibMaterial {
 /** The curves of one wall end to end: their pieces, each run the way the chain goes, and the chain as a polyline. */
 export interface RibChain {
   readonly pieces: readonly ProfileSegment[];
+  /** For each piece, whether the chain runs it against the way it was drawn. */
+  readonly turned: readonly boolean[];
   readonly points: readonly Vec2[];
   /** For each chord of `points`, the piece it was sampled from. */
   readonly of: readonly number[];
@@ -178,7 +180,8 @@ export function ribChain(model: SketchModel, ids: readonly string[]): RibChain {
   });
   let length = 0;
   for (let i = 1; i < points.length; i++) length += apart(points[i - 1]!, points[i]!);
-  return { pieces, points, of, length };
+  const asDrawn = new Set(drawn.flat());
+  return { pieces, turned: pieces.map((s) => !asDrawn.has(s)), points, of, length };
 }
 
 type Curve = readonly ProfileSegment[];
@@ -237,9 +240,14 @@ export interface RibWallOptions {
   readonly wholeCurves: boolean;
 }
 
-/** A wall to extrude: `profile` in the sketch's plane, from `low` to `high` along its normal. */
+/** A wall to extrude: `profiles` in the sketch's plane, from `low` to `high` along its normal. */
 export interface RibWallShape {
-  readonly profile: Profile;
+  /** One outline, or, for a wall along the normal that crosses itself, overlapping parts to unite. */
+  readonly profiles: readonly Profile[];
+  /** For a wall along the normal: its outline at each of these half thicknesses, null when one has none. */
+  readonly bandAt?: (halves: readonly number[]) => Band | null;
+  /** The same as overlapping parts, each at every half thickness. */
+  readonly partsAt?: (halves: readonly number[]) => readonly (readonly Profile[])[] | null;
   readonly low: number;
   readonly high: number;
   /** A point of the plane its thickness is measured in, and the way it narrows with a draft when no pull is given. */
@@ -387,7 +395,7 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
   // one-sided wall toward the other.
   const side = toward ? n : scale2(n, -1), wall = (toward ?? back)!;
   const shape = (segments: readonly ProfileSegment[]): RibWallShape => ({
-    profile: profileOf(segments.filter((s) => apart(startOf(s), endOf(s)) > tol || s.kind !== "line")),
+    profiles: [profileOf(segments.filter((s) => apart(startOf(s), endOf(s)) > tol || s.kind !== "line"))],
     low: -t / 2, high: t / 2, neutral: world(lerp(drawn[0], drawn[1], 0.5)), narrows, probes: [],
   });
   const reached = (run: Run, d: Vec2) => straightened(run.map(({ q, h }) => plus(q, d, h)), tol);
@@ -541,8 +549,9 @@ export function wallAlongNormal(chain: RibChain, frame: Frame, material: RibMate
     if (h === null) throw noBody();
     (low = sign > 0 ? 0 : -h), (high = sign > 0 ? h : 0), (probes = between(reached, sign));
   }
-  const profile = (o.wholeCurves ? thinBand(chain.pieces, t / 2) : null) ?? sampledBand(chain, t / 2);
-  return { profile, low, high, neutral: frame.origin, narrows: scale(frame.normal, low === 0 ? -1 : 1), probes };
+  const bandAt = (halves: readonly number[]) => thinBand(chain.pieces, chain.turned, halves);
+  const profiles = (o.wholeCurves ? (bandAt([t / 2])?.profiles ?? bandParts(chain.pieces, chain.turned, [t / 2])?.map((p) => p[0]!)) : null) ?? [sampledBand(chain, t / 2)];
+  return { profiles, ...(o.wholeCurves ? { bandAt, partsAt: (halves: readonly number[]) => bandParts(chain.pieces, chain.turned, halves) } : {}), low, high, neutral: frame.origin, narrows: scale(frame.normal, low === 0 ? -1 : 1), probes };
 }
 
 /** The curves' samples moved half the thickness to each side along the mitres of their corners, joined into one band with
@@ -560,11 +569,11 @@ function sampledBand(chain: RibChain, half: number): Profile {
     left.push(plus(p, m, s));
     right.push(plus(p, m, -s));
   });
-  const wall = (side: readonly Vec2[], name: string) => side.slice(1).flatMap((q, i) => (apart(side[i]!, q) > JOINED_MM / 10 ? [line(side[i]!, q, `${chain.pieces[chain.of[i]!]!.curveId}:${name}`)] : []));
+  const wall = (side: readonly Vec2[], name: string, other: string) => side.slice(1).flatMap((q, i) => (apart(side[i]!, q) > JOINED_MM / 10 ? [line(side[i]!, q, `${chain.pieces[chain.of[i]!]!.curveId}:${chain.turned[chain.of[i]!] ? other : name}`)] : []));
   if (closed) {
-    const [a, b] = [profileOf(wall(left, "left")), profileOf(wall(right, "right"))], [outer, hole] = a.area > b.area ? [a, b] : [b, a];
-    return { outer: outer.outer, holes: insidePolygon(loopPolyline(hole.outer)[0]!, loopPolyline(outer.outer)) ? [hole.outer] : [], area: outer.area - hole.area };
+    const [a, b] = [profileOf(wall(left, "left", "right")), profileOf(wall(right, "right", "left"))], [outer, hole] = a.area > b.area ? [a, b] : [b, a];
+    return { outer: outer.outer, holes: insidePolygon(loopPolyline(hole.outer)[0]!, loopPolyline(outer.outer)) ? [{ segments: [...hole.outer.segments].reverse().map(reversedSegment) }] : [], area: outer.area - hole.area };
   }
-  const segments = [...wall(left, "left"), line(left.at(-1)!, right.at(-1)!, "end edge"), ...wall(right, "right").reverse().map(reversedSegment), line(right[0]!, left[0]!, "start edge")];
+  const segments = [...wall(left, "left", "right"), line(left.at(-1)!, right.at(-1)!, "end edge"), ...wall(right, "right", "left").reverse().map(reversedSegment), line(right[0]!, left[0]!, "start edge")];
   return profileOf(segments);
 }
