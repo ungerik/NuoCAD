@@ -734,6 +734,8 @@ filtered, and the names would change on the move.
   answers are the same in both (`tests/browser-parity.test.ts`, `tests/screenshot-shown.test.ts`). What shows through a
   faded body counts as seen and is labelled; a body the picture leaves out is not listed as `hidden`. `view.pick` in the
   last picture follows what that picture showed.
+- **What lies on a body left out goes with it** in the tab's pictures: the agent's highlights and decals. The tint of a
+  highlighted face or body is left out of a faded one too, which it would show solid; a decal stays on it.
 - **`transparent: true`**: clear pixels where nothing is drawn. The tab leaves the background unpainted; the software
   renderer works them out from the picture over black and over white. Refused together with `labels`.
 
