@@ -10,7 +10,7 @@
 import { MODEL_RANGE_MM } from "../sketch/model";
 import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
 import { MAX_EXPRESSION_BYTES } from "../ops/parameters";
-import { CHAMFER_TYPES } from "./dialogs/calls";
+import { CHAMFER_CORNERS, CHAMFER_TYPES } from "./dialogs/calls";
 import { SHELL_DIRECTIONS } from "./dialogs/shellCalls";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
@@ -128,6 +128,7 @@ export function dialogFields(d: Dialog): [string, string][] {
         ["Distance", d.distance],
         ...(d.size === "two" ? ([["Distance 2", d.distance2]] as [string, string][]) : d.size === "angle" ? ([["Angle", d.angle]] as [string, string][]) : []),
         ...(d.size !== "equal" && d.flip ? ([["Flip", "yes"]] as [string, string][]) : []),
+        ...(d.size === "equal" && d.corner === "chamfer" ? ([["Corners", CHAMFER_CORNERS.chamfer]] as [string, string][]) : []),
         ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"],
       ];
     case "shell":
@@ -465,7 +466,7 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "chamfer":
       return (d["size"] === "equal" || d["size"] === "two" || d["size"] === "angle")
-        && str(d["distance"]) && str(d["distance2"]) && str(d["angle"]) && typeof d["flip"] === "boolean"
+        && str(d["distance"]) && str(d["distance2"]) && str(d["angle"]) && typeof d["flip"] === "boolean" && (d["corner"] === undefined || d["corner"] === "mitre" || d["corner"] === "chamfer")
         && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "shell":
       return str(d["thickness"]) && (d["body"] === null || (str(d["body"]) && (d["body"] as string).length <= 200))

@@ -199,6 +199,9 @@ export interface ChamferSize {
   readonly distance2: number | null;
   readonly angle: number | null;
   readonly flip: boolean;
+  /** Where all three edges at a corner are chamfered (upstream's `corner`): `mitre` runs the bevels on until they meet in a
+   *  point, `chamfer` cuts the corner off flat through the ends of the bevels, as OCCT builds it. */
+  readonly corner: "mitre" | "chamfer";
 }
 
 /** How a solid is hollowed out (upstream solid.shell): walls `thickness` thick, into the body, out of it, or half to each
@@ -577,9 +580,11 @@ export interface GeometryKernel {
   /** A flat bevel on the edges whose midpoints are given and on each one's whole tangent chain (every edge that takes one
    *  when `edgeMidpoints` is "all"). Faces are named as a fillet's are, each edge of a chain giving its bevel its own
    *  name. Midpoint `i` is of an edge of `namedOn[i]`, the body as an earlier step made it (default: `body`): what is left
-   *  of such an edge now is chamfered, every piece of it. A KernelFailure for a surface body, and when a given edge is gone or takes no chamfer (a
-   *  seam, faces that meet smoothly) or the size does not fit. */
-  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology };
+   *  of such an edge now is chamfered, every piece of it. `size.corner` says how three bevels meet at a corner; one asked
+   *  to run to a point stays flat, with a `warning`, where the kernel cannot build the point. A
+   *  KernelFailure for a surface body, and when a given edge is gone or takes no chamfer (a seam, faces that meet
+   *  smoothly) or the size does not fit. */
+  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology; warning?: string };
   /** The body hollowed out, the faces in `open` (indices) left open; none leaves a closed cavity. The walls' faces meet at
    *  their intersections, sharp. The outer side of a wall keeps the role of the body's face, also where the walls grew
    *  outward, its inner side takes `names.inner(<role>)`, and the rim round an opening the opened face's own role, numbered

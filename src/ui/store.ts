@@ -382,6 +382,10 @@ export type Dialog =
       readonly distance2: string;
       readonly angle: string;
       readonly flip: boolean;
+      /** Corners: how three bevels meet, a point or the corner cut flat. `cornerWas`, what an edited chamfer has: `flat`
+       *  is one made when every corner was cut flat, which says nothing of its corners (StepParams.flatCorners). */
+      readonly corner: "mitre" | "chamfer";
+      readonly cornerWas?: "mitre" | "chamfer" | "flat";
       readonly editing?: string;
       readonly all?: string;
     }

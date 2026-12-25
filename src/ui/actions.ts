@@ -392,7 +392,7 @@ export async function start(id: string): Promise<void> {
     }
     case "solid.chamfer": {
       if (sketching && !(await finishSketch())) return;
-      s.openDialog({ kind: "chamfer", edges: preselectedEdges(), size: "equal", distance: "1 mm", distance2: "1 mm", angle: "45 deg", flip: false }, true);
+      s.openDialog({ kind: "chamfer", edges: preselectedEdges(), size: "equal", distance: "1 mm", distance2: "1 mm", angle: "45 deg", flip: false, corner: "mitre" }, true);
       return;
     }
     case "solid.emboss": {

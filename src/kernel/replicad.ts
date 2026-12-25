@@ -1246,7 +1246,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology } {
+  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology; warning?: string } {
     refuseIfTrapped("chamfer");
     return chamferedShape(brep(body, "chamfer"), earlierBodies("chamfer", body, namedOn), edgeMidpoints, size, names ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` });
   }
@@ -8252,10 +8252,280 @@ function newFaceCrosses(faces: readonly Occ[], old: ReadonlySet<number>, allowed
   });
 }
 
+// ---- The corner where three chamfers meet: run to a point (upstream's `corner: mitre`) ----
+
+/** What a chamfer says of corners it leaves cut flat though it was asked to run them to a point. */
+const flatCorners = (at: readonly string[]): string =>
+  `${at.length === 1 ? `the corner ${at[0]!} stays` : `${at.length} corners (${at.slice(0, 3).join(", ")}${at.length > 3 ? ", …" : ""}) stay`} cut flat: the chamfers cannot be run on to a point there, because a curved side is in the way or another part of the body is`;
+
+/** One corner of the input where all three edges are chamfered, on the chamfered body as OCCT leaves it: cut off by a flat
+ *  `patch`. Faces by their index on that body; bevel `i` runs between the sides `i` and `i + 1`. */
+interface FlatCorner {
+  readonly at: string;
+  readonly patch: number;
+  readonly bevels: readonly [number, number, number];
+  readonly sides: readonly [number, number, number];
+}
+
+/** What turns a flat corner into a pointed one: the material between the patch and the point where the bevels meet. An
+ *  outer corner lacks it (`fuse`); an inner one, or one of both kinds of edge, has it too much (`cut`). */
+interface CornerPlug {
+  readonly kind: "fuse" | "cut";
+  readonly shape: Shape3D;
+  readonly volume: number;
+}
+
+/** The point three planes share, or null when two of them are (nearly) parallel. */
+function planesMeet(planes: readonly { readonly at: Vec3; readonly normal: Vec3 }[]): Vec3 | null {
+  const [a, b, c] = planes as [{ at: Vec3; normal: Vec3 }, { at: Vec3; normal: Vec3 }, { at: Vec3; normal: Vec3 }];
+  const [bc, ca, ab] = [cross(b.normal, c.normal), cross(c.normal, a.normal), cross(a.normal, b.normal)];
+  const det = dot(a.normal, bc);
+  if (Math.abs(det) < 1e-9) return null;
+  const [da, db, dc] = [dot(a.at, a.normal), dot(b.at, b.normal), dot(c.at, c.normal)];
+  return [0, 1, 2].map((k) => (da * bc[k]! + db * ca[k]! + dc * ab[k]!) / det) as unknown as Vec3;
+}
+
+/** A solid with these flat faces, each a loop of points; null when they do not close. */
+function polyhedron(loops: readonly (readonly Vec3[])[], temps: Occ[]): Shape3D | null {
+  const o = occ();
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  const sewing = keep(new o.BRepBuilderAPI_Sewing(EPS, true, true, true, false));
+  for (const loop of loops) {
+    const sides = loop.map((p, k) => makeLine([...p], [...loop[(k + 1) % loop.length]!]));
+    temps.push(...(sides as unknown as Occ[]));
+    const wire = assembleWire(sides);
+    temps.push(wire as unknown as Occ);
+    const face = keep(new o.BRepBuilderAPI_MakeFace(wire.wrapped, true));
+    if (!face.IsDone()) return null;
+    sewing.Add(keep(face.Face()));
+  }
+  sewing.Perform(keep(new o.Message_ProgressRange()));
+  const shells = explore(keep(sewing.SewedShape()), "TopAbs_SHELL").map(keep);
+  if (shells.length !== 1 || Number(sewing.NbFreeEdges()) > 0) return null;
+  const solid = keep(keep(new o.BRepBuilderAPI_MakeSolid(keep(o.TopoDS.Shell(shells[0]!)))).Solid());
+  o.BRepLib.OrientClosedSolid(solid);
+  const shape = cast(solid as never) as unknown as Shape3D;
+  temps.push(shape as unknown as Occ);
+  return validShape(shape) ? shape : null;
+}
+
+/** The plug of a corner between flat faces, from the points where its planes meet: each side with its two bevels (the end
+ *  of the bevels' rails), and the three bevels. A patch that is not flat (four corners, where outer and inner edges with
+ *  two distances meet) is taken as the middle plane of its outline, and the plug reaches a little past it. */
+function flatPlug(shape: Shape3D, faces: readonly Occ[], corner: FlatCorner, temps: Occ[]): CornerPlug | null {
+  const rest = [...corner.bevels, ...corner.sides].map((k) => planeOf(faces[k]!));
+  if (rest.some((p) => !p)) return null;
+  const planes = rest as { at: Vec3; normal: Vec3 }[];
+  const [bevels, sides] = [planes.slice(0, 3), planes.slice(3)];
+  const on = (p: Vec3, plane: { at: Vec3; normal: Vec3 }) => Math.abs(dot(plane.normal, p) - dot(plane.normal, plane.at)) < 10 * EPS;
+  const point = planesMeet(bevels);
+  // Side i lies between the bevels i - 1 and i.
+  const rails = sides.map((s, i) => planesMeet([s, bevels[(i + 2) % 3]!, bevels[i]!]));
+  if (!point || rails.some((p) => !p)) return null;
+  const edges = explore(faces[corner.patch]!, "TopAbs_EDGE");
+  temps.push(...edges);
+  const ends = edges.map((e) => {
+    const r = cast(e as never) as unknown as ReplicadEdge;
+    return [tuple(r.startPoint), tuple(r.endPoint)] as [Vec3, Vec3];
+  });
+  const chain = edgeChain(ends, EPS);
+  if (!chain?.closed) return null;
+  const outline = chain.order.map(({ k, forward }) => ends[k]![forward ? 0 : 1]);
+  const flat = planeOf(faces[corner.patch]!);
+  const patch = flat ?? middlePlane(outline, faces[corner.patch]!);
+  if (!patch) return null;
+  const over = (p: Vec3) => dot(patch.normal, p) - dot(patch.normal, patch.at);
+  const warp = flat ? 0 : Math.max(...outline.map((p) => Math.abs(over(p))));
+  const loops: Vec3[][] = [];
+  for (const [i, p] of outline.entries()) {
+    const q = outline[(i + 1) % outline.length]!;
+    const bevel = bevels.findIndex((b) => on(p, b) && on(q, b));
+    const side = sides.findIndex((s) => on(p, s) && on(q, s));
+    const railOf = (x: Vec3) => [bevel, (bevel + 1) % 3].find((k) => on(x, sides[k]!));
+    let loop: Vec3[];
+    if (side >= 0) loop = [p, rails[side]!, q];
+    else {
+      const [a, b] = bevel < 0 ? [undefined, undefined] : [railOf(p), railOf(q)];
+      if (a === undefined || b === undefined || a === b) return null;
+      loop = [p, rails[a]!, point, rails[b]!, q];
+    }
+    loops.push(loop.filter((x, k) => k === 0 || dist(x, loop[k - 1]!) > 10 * EPS));
+  }
+  // Every corner of the plug on one side of the patch, or on it.
+  const heights = [point, ...(rails as Vec3[])].map(over);
+  const outward = heights[0]! > 0;
+  const kind = outward ? "fuse" : "cut";
+  if (Math.abs(heights[0]!) < warp + 10 * EPS || heights.some((h) => (outward ? h < -warp - 10 * EPS : h > warp + 10 * EPS))) return null;
+  if (flat) {
+    const plug = polyhedron([outline, ...loops], temps);
+    return plug && { kind, shape: plug, volume: volumeOf(plug) };
+  }
+  // A warped patch is closed over by a low tent on its far side: in the body for what is added, in the open for what goes.
+  const wide = Math.max(...outline.map((p) => dist(p, patch.at)));
+  const reach = (outward ? -1 : 1) * Math.max(4 * warp, wide / 10);
+  const top = patch.at.map((x, k) => x + reach * patch.normal[k]!) as unknown as Vec3;
+  const plug = polyhedron([...outline.map((p, i) => [p, outline[(i + 1) % outline.length]!, top]), ...loops], temps);
+  if (!plug) return null;
+  const shared = shape.intersect(plug);
+  temps.push(shared as unknown as Occ);
+  return { kind, shape: plug, volume: outward ? volumeOf(plug) - volumeOf(shared) : volumeOf(shared) };
+}
+
+/** The plane through the middle of a loop that is nearly flat, facing as the face it bounds does. */
+function middlePlane(loop: readonly Vec3[], face: Occ): { readonly at: Vec3; readonly normal: Vec3 } | null {
+  const at = [0, 1, 2].map((k) => loop.reduce((x, p) => x + p[k]!, 0) / loop.length) as unknown as Vec3;
+  const from = (p: Vec3) => [0, 1, 2].map((k) => p[k]! - at[k]!) as unknown as Vec3;
+  const sum = loop.reduce<Vec3>((n, p, i) => {
+    const c = cross(from(p), from(loop[(i + 1) % loop.length]!));
+    return [n[0] + c[0], n[1] + c[1], n[2] + c[2]];
+  }, [0, 0, 0]);
+  const size = Math.hypot(...sum);
+  if (size < EPS * EPS) return null;
+  const facing = dot(faceNormalNear(face, at), sum) < 0 ? -size : size;
+  return { at, normal: sum.map((x) => x / facing) as unknown as Vec3 };
+}
+
+/** The plug of a corner with a curved side or bevel: a block round the patch cut up by the patch and by the bevels' own
+ *  surfaces run on, of which it is the one piece that does not reach the outside of the block. */
+function curvedPlug(faces: readonly Occ[], corner: FlatCorner, temps: Occ[]): CornerPlug | null {
+  const o = occ();
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  const patch = faces[corner.patch]!;
+  const [lo, hi] = (cast(patch as never) as unknown as ReplicadFace).boundingBox.bounds as [Vec3, Vec3];
+  const reach = 2 * dist(lo, hi);
+  const [from, to] = [lo.map((x) => x - reach), hi.map((x) => x + reach)] as unknown as [Vec3, Vec3];
+  const axes = keep(new o.gp_Ax2(keep(new o.gp_Pnt(...from)), keep(new o.gp_Dir(0, 0, 1)), keep(new o.gp_Dir(1, 0, 0))));
+  const block = keep(keep(new o.BRepPrimAPI_MakeBox(axes, to[0] - from[0], to[1] - from[1], to[2] - from[2])).Shape());
+  const grown = corner.bevels.map((k) => {
+    const f = cast(faces[k]! as never) as unknown as ReplicadFace;
+    if (!["PLANE", "CYLINDRE", "CONE"].includes(f.geomType)) return null;
+    const flat = f.geomType === "PLANE";
+    const { uMin, uMax, vMin, vMax } = f.UVBounds;
+    const [u1, u2] = flat ? [uMin - 2 * reach, uMax + 2 * reach] : [0, 2 * Math.PI];
+    const maker = keep(new o.BRepBuilderAPI_MakeFace(keep(o.BRep_Tool.Surface(keep(o.TopoDS.Face(faces[k]!)))), u1, u2, vMin - 2 * reach, vMax + 2 * reach, 1e-7));
+    return maker.IsDone() ? keep(maker.Face()) : null;
+  });
+  if (grown.some((f) => !f)) return null;
+  const splitter = keep(new o.BRepAlgoAPI_Splitter());
+  const args = keep(new o.NCollection_List_TopoDS_Shape()), tools = keep(new o.NCollection_List_TopoDS_Shape());
+  args.Append(block);
+  for (const f of [patch, ...(grown as Occ[])]) tools.Append(f);
+  splitter.SetArguments(args), splitter.SetTools(tools);
+  splitter.Build(keep(new o.Message_ProgressRange()));
+  if (!splitter.IsDone()) return null;
+  const inPatch = strictInsidePoint(cast(patch as never) as unknown as ReplicadFace, EPS);
+  if (!inPatch) return null;
+  const inner = explore(keep(splitter.Shape()), "TopAbs_SOLID").map(keep).filter((s) => {
+    const [a, b] = (cast(s as never) as unknown as Shape3D).boundingBox.bounds as [Vec3, Vec3];
+    return a.every((x, k) => x > from[k]! + 1e-3 && b[k]! < to[k]! - 1e-3) && pointDistance(s, inPatch) < EPS;
+  });
+  if (inner.length !== 1) return null;
+  const shape = cast(inner[0]! as never) as unknown as Shape3D;
+  temps.push(shape as unknown as Occ);
+  const { volume, centerOfMass } = volumePropertiesOf(shape);
+  const height = heightOver(patch, centerOfMass, true);
+  if (!validShape(shape) || !(volume > 0) || height === null || Math.abs(height) < EPS) return null;
+  return { kind: height > 0 ? "fuse" : "cut", shape, volume };
+}
+
+/** `shape` with the plugs added or cut away, and the bevels grown by it one face again; the faces that were side by side on
+ *  one surface before stay so. The role of each face, null for one that came from nowhere. */
+function plugged(shape: Shape3D, roles: readonly (string | null)[], plugs: readonly CornerPlug[], temps: Occ[]): { shape: Shape3D; roles: (string | null)[] } | null {
+  const o = occ();
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  let now = shape.wrapped as unknown as Occ;
+  for (const kind of ["fuse", "cut"] as const) {
+    const some = plugs.filter((p) => p.kind === kind);
+    if (!some.length) continue;
+    const builder = keep(kind === "fuse" ? new o.BRepAlgoAPI_Fuse() : new o.BRepAlgoAPI_Cut());
+    const args = keep(new o.NCollection_List_TopoDS_Shape()), tools = keep(new o.NCollection_List_TopoDS_Shape());
+    args.Append(now);
+    for (const p of some) tools.Append(p.shape.wrapped);
+    builder.SetArguments(args), builder.SetTools(tools);
+    builder.SetRunParallel(false);
+    builder.Build(keep(new o.Message_ProgressRange()));
+    if (builder.HasErrors()) return null;
+    now = keep(builder.Shape());
+  }
+  // Only what a plug brought or touched merges: every other edge and corner of the body stays as it is.
+  const unify = keep(new o.ShapeUpgrade_UnifySameDomain(now, true, true, false));
+  unify.SetLinearTolerance(EPS);
+  unify.SetAngularTolerance(UNIFY_ANGLE);
+  const near = (p: Vec3) => plugs.some((x) => pointDistance(x.shape.wrapped as unknown as Occ, p) < 10 * EPS);
+  for (const e of explore(now, "TopAbs_EDGE").map(keep)) if (!near(edgeMid(e))) unify.KeepShape(e);
+  for (const v of explore(now, "TopAbs_VERTEX").map(keep)) {
+    const p = keep(o.BRep_Tool.Pnt(keep(o.TopoDS.Vertex(v))));
+    if (!near([Number(p.X()), Number(p.Y()), Number(p.Z())])) unify.KeepShape(v);
+  }
+  unify.Build();
+  const solids = explore(keep(unify.Shape()), "TopAbs_SOLID").map(keep);
+  const made = solids.length === 1 && solidCount(shape.wrapped) === 1 ? cast(solids[0]! as never) as unknown as Shape3D : cast(keep(unify.Shape()) as never) as unknown as Shape3D;
+  temps.push(made as unknown as Occ);
+  const before = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE").map(keep);
+  const after = explore(made.wrapped as unknown as Occ, "TopAbs_FACE").map(keep);
+  // A face the plugs changed is the one of before whose inside it holds, or, where they cut that place away, the one that
+  // holds its inside.
+  const held = new Map<number, Vec3 | null>();
+  const inside = (k: number) => {
+    if (!held.has(k)) held.set(k, strictInsidePoint(cast(before[k]! as never) as unknown as ReplicadFace, EPS));
+    return held.get(k)!;
+  };
+  const taken = new Set<number>();
+  const from = after.map((f) => {
+    const k = before.findIndex((b) => b.IsSame(f));
+    if (k >= 0) taken.add(k);
+    return k;
+  });
+  const match = (holds: (b: number, j: number) => boolean) => {
+    for (const j of after.keys()) {
+      if (from[j]! >= 0) continue;
+      from[j] = before.findIndex((_, b) => !taken.has(b) && holds(b, j));
+      if (from[j]! >= 0) taken.add(from[j]!);
+    }
+  };
+  match((b, j) => inside(b) !== null && pointDistance(after[j]!, inside(b)!) < EPS);
+  match((b, j) => {
+    const p = strictInsidePoint(cast(after[j]! as never) as unknown as ReplicadFace, EPS);
+    return p !== null && pointDistance(before[b]!, p) < EPS;
+  });
+  return { shape: made, roles: from.map((k) => (k < 0 ? null : (roles[k] ?? null))) };
+}
+
+/** A chamfered body with its flat corners run to a point, and the corners that stay flat because their point would lie past
+ *  another part of the body, or on a surface the kernel does not run on. Null when no corner changed. The caller frees the
+ *  new shape. */
+function mitred(shape: Shape3D, roles: readonly (string | null)[], corners: readonly FlatCorner[]): { made: { shape: Shape3D; roles: (string | null)[] } | null; flat: string[] } {
+  return withTemps((temps) => {
+    const faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+    temps.push(...faces);
+    const plugs = corners.map((c): CornerPlug | null => {
+      const plug = [...c.bevels, ...c.sides].includes(-1) ? null : (flatPlug(shape, faces, c, temps) ?? curvedPlug(faces, c, temps));
+      if (!plug) return null;
+      const own = new Set([c.patch, ...c.bevels, ...c.sides]);
+      const solid = plug.shape.wrapped as unknown as Occ;
+      return faces.some((f, k) => !own.has(k) && !boxesApart(f, solid, 10 * EPS) && shapeDistance(f, solid) < 10 * EPS) ? null : plug;
+    });
+    // Two points that run into each other: neither corner has the room.
+    const clear = plugs.map((p, i) => p && !plugs.some((q, j) => q && i !== j && !boxesApart(p.shape.wrapped, q.shape.wrapped, 10 * EPS) && shapeDistance(p.shape.wrapped as unknown as Occ, q.shape.wrapped as unknown as Occ) < 10 * EPS) ? p : null);
+    const all = corners.map((c) => c.at);
+    const some = clear.filter((p): p is CornerPlug => p !== null);
+    if (!some.length) return { made: null, flat: all };
+    const made = plugged(shape, roles, some, temps);
+    const before = volumeOf(shape);
+    const wanted = some.reduce((v, p) => v + (p.kind === "fuse" ? p.volume : -p.volume), before);
+    const fits =
+      made && validShape(made.shape) && solidCount(made.shape.wrapped) === solidCount(shape.wrapped) && made.roles.length === roles.length - some.length &&
+      made.roles.every((r) => r !== null) && Math.abs(volumeOf(made.shape) - wanted) < 1e-9 * before + EPS;
+    if (!fits) return { made: null, flat: all };
+    keepFrom(temps, made.shape);
+    return { made, flat: corners.filter((_, i) => !clear[i]).map((c) => c.at) };
+  });
+}
+
 /** chamfer (upstream chamfer and chamfer_sides, crates/kernel-solidcore/src/blend.rs at b01cd951): BRepFilletAPI_MakeChamfer
  *  on the edges at the given points, each with its tangent chain, and the result's faces named from its history. The
  *  point `i` is the middle of an edge of `namedOn[i]`, the body as an earlier step made it (none: of `shape` itself). */
-function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | undefined)[], edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names: FilletNames): { body: Body; topology: Topology } {
+function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | undefined)[], edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names: FilletNames): { body: Body; topology: Topology; warning?: string } {
   const o = occ();
   const operation = "chamfer";
   const { distance, distance2, angle } = size;
@@ -8445,11 +8715,61 @@ function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | unde
         if (corner) claim(images(builder.Generated(v)), names.blend(corner.role));
       }
     }
-    const raw = resultFaces.map((f, index) => {
-      const r = cast(f as never) as unknown as ReplicadFace;
-      return { index, role: resultRoles[index] ?? `face:${index}`, center: tuple(r.center), normal: tuple(r.normalAt()) };
+    let named: readonly { face: Occ; role: string }[] = resultFaces.map((face, k) => ({ face, role: resultRoles[k] ?? `face:${k}` }));
+    let warning: string | undefined;
+    if (size.corner === "mitre") {
+      const chained = new Set(chains.flat());
+      const faceOf = (list: readonly Occ[], beside?: number): number => {
+        const at = list.map((x) => resultFaces.findIndex((r) => r.IsSame(x))).filter((k) => k >= 0 && (beside === undefined || shapeDistance(resultFaces[k]!, resultFaces[beside]!) < EPS));
+        return at.length === 1 ? at[0]! : -1;
+      };
+      const corners: { vertex: Occ; edges: number[] }[] = [];
+      for (const [k, owner] of owners.entries()) {
+        const ends = explore(owner.edge, "TopAbs_VERTEX");
+        temps.push(...ends);
+        for (const v of ends) {
+          const corner = corners.find((x) => x.vertex.IsSame(v));
+          if (!corner) corners.push({ vertex: v, edges: [k] });
+          else if (!corner.edges.includes(k)) corner.edges.push(k);
+        }
+      }
+      const cut: FlatCorner[] = [];
+      for (const { vertex, edges } of corners) {
+        // Upstream: every edge at the corner is chamfered. Four or more it closes with the flat cut whatever is asked.
+        if (edges.length !== 3 || !edges.every((k) => chained.has(k))) continue;
+        const patch = faceOf(images(builder.Generated(vertex)));
+        if (patch < 0) continue;
+        const [a, b, c] = edges.map((k) => owners[k]!.faces) as [number[], number[], number[]];
+        const shared = [[c, a], [a, b], [b, c]].map(([x, y]) => x!.find((f) => y!.includes(f)));
+        const bevels = edges.map((k) => faceOf(images(builder.Generated(owners[k]!.edge)), patch));
+        const sides = shared.map((f) => {
+          if (f === undefined) return -1;
+          const modified = images(builder.Modified(inputFaces[f]!));
+          return faceOf(modified.length ? modified : [inputFaces[f]!], patch);
+        });
+        const p = o.BRep_Tool.Pnt(o.TopoDS.Vertex(vertex));
+        const point: Vec3 = [Number(p.X()), Number(p.Y()), Number(p.Z())];
+        temps.push(p);
+        const at = names.topology.vertices?.find((x) => dist(x.point, point) < EPS)?.role ?? `at ${pointText(point)} mm`;
+        cut.push({ at, patch, bevels: bevels as [number, number, number], sides: sides as [number, number, number] });
+      }
+      if (cut.length) {
+        const { made: pointed, flat } = mitred(made, named.map((x) => x.role), cut);
+        if (pointed) {
+          free(made);
+          made = pointed.shape;
+          const faces = explore(made.wrapped as unknown as Occ, "TopAbs_FACE");
+          temps.push(...faces);
+          named = faces.map((face, k) => ({ face, role: pointed.roles[k]! }));
+        }
+        if (flat.length) warning = flatCorners(flat);
+      }
+    }
+    const raw = named.map(({ face, role }, index) => {
+      const r = cast(face as never) as unknown as ReplicadFace;
+      return { index, role, center: tuple(r.center), normal: tuple(r.normalAt()) };
     });
-    const out = { body: { __brand: "Body", shape: made } as ReplicadBody as Body, topology: namedTopology(made, raw) };
+    const out = { body: { __brand: "Body", shape: made } as ReplicadBody as Body, topology: namedTopology(made, raw), ...(warning ? { warning } : {}) };
     made = null;
     return out;
   } catch (e) {
@@ -9643,7 +9963,8 @@ type OccMember =
   | "BRepFilletAPI_MakeChamfer" | "ChFi3d_FilletShape" | "ChFi3d_Rational" | "IsDeleted" | "AddDA" | "Geom_BSplineSurface" | "NbUPoles" | "NbVPoles"
   | "NbContours" | "Contour" | "NbEdges" | "UDegree" | "VDegree" | "UKnotSequence" | "VKnotSequence" | "Pole" | "SetPole" | "Lower" | "Upper" | "SameParameter" | "LowerDistance"
   | "InnerSolution" | "Inverted" | "GeomAbs_Arc" | "BRepOffsetAPI_MakeThickSolid" | "MakeThickSolidByJoin" | "GeomAbs_Cone" | "GeomAbs_Sphere" | "GeomAbs_Torus" | "UContinuity" | "VContinuity"
-  | "NbFreeEdges" | "ModifiedSubShape" | "OrientClosedSolid" | "BRepCheck_Analyzer" | "IsValid" | "NbSolution" | "PointOnShape1" | "ParOnEdgeS1" | "t" | "BRepAdaptor_Curve";
+  | "NbFreeEdges" | "ModifiedSubShape" | "OrientClosedSolid" | "BRepCheck_Analyzer" | "IsValid" | "NbSolution" | "PointOnShape1" | "ParOnEdgeS1" | "t" | "BRepAdaptor_Curve"
+  | "BRepPrimAPI_MakeBox" | "BRepAlgoAPI_Fuse" | "BRepAlgoAPI_Cut" | "SetRunParallel" | "HasErrors" | "SetLinearTolerance" | "SetAngularTolerance" | "KeepShape";
 type Occ = { readonly [K in OccMember]: Occ } & {
   (...args: unknown[]): Occ;
   new (...args: unknown[]): Occ;

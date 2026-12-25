@@ -790,6 +790,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     - A chamfer that runs over a whole hole or boss is refused as one that does not fit, because OCCT drops the feature;
       one that would rightly remove a feature lying entirely inside the bevel is refused with it.
     - `solid.vertex_chamfer` (a corner cut by a flat face) is not started.
+    - **The corner where three chamfers meet** runs to a point since 2026-12-25 (`corner`). It stays flat, with a warning,
+      where a side is neither a plane, a cylinder nor a cone (a spline outline), and without one where more than three
+      edges meet, or where a fourth, smooth one ends at the corner. Upstream refuses `corner: chamfer` at a corner of inner
+      and outer edges; NuoCAD builds it.
+    - An angle chamfer on an edge between a flat and a round wall takes off a little more than upstream's: 2 mm at 30
+      degrees on the upright edge of a half disc (radius 20, height 10) leaves 6270.33 mm³, upstream 6272.86. With two
+      distances they agree.
     - `solid.fillet` still names the rounds of a chain's unpicked edges after a corner or `face:<k>`; a chamfer names
       each after its own edge, which the fillet could take over (it moves the names in saved designs, so it needs a
       decision).
@@ -1618,8 +1625,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   unit; each row's `notes` names the upstream pull request. The port round that followed (CHANGELOG "ports from
   0b976da3") took the fixes to what NuoCAD has. What is left:
   - **Owner decides:**
-    - The corner where three equal chamfers meet: NuoCAD cuts it flat; upstream runs it to a point by default
-      (`corner: mitre`), with `chamfer` for the flat one (#35110, #34854).
     - A parameter change that a sketch cannot take: upstream refuses the change and keeps the values, a batch too
       (#28499, #33947). NuoCAD lands it with a warning; a length that turns negative is drawn at its absolute value.
     - What a two-distance chamfer's first distance is measured from in a tilted component (#38474).

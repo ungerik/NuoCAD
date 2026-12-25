@@ -452,8 +452,8 @@ describe("mesh.convert", () => {
     must(ops.execute("mesh.convert", { body: "Scan" }, meta(ops, "make it a solid")));
     const c = must(ops.solid.chamfer({ edges: { all: r.generated!["mesh-1"]! }, distance: 1 }, meta(ops, "break its edges")));
     expect(c.evaluation).toMatchObject({ status: "ok" });
-    // 12 edges of 1/2 mm² by 10 mm, less what the three at each of the 8 corners share: 2/3 mm³.
-    expect(ops.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(1000 - 60 + 8 * (2 / 3), 6);
+    // 12 edges of 1/2 mm² by 10 mm, less what the three at each of the 8 corners share, run on to a point: 3/4 mm³.
+    expect(ops.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(1000 - 60 + 8 * 0.75, 6);
   });
 
   // Value: protects=a mesh.convert whose mesh import is gone or builds nothing leaves no body and does not throw: a

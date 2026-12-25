@@ -2375,7 +2375,7 @@ export class Replayer {
         return this.surfaceTool(step, folded, ctx, ownComp);
       case "solid.fillet":
       case "solid.chamfer": {
-        const chamfer = step.command === "solid.chamfer" ? chamferSize(p) : null;
+        const chamfer = step.command === "solid.chamfer" ? chamferSize(p, step.decided) : null;
         if (chamfer && !chamfer.ok) return stepFailed(base, `${chamfer.pointer.slice(1)} must be ${chamfer.expected}`);
         const radius = p["radius"];
         if (!chamfer && !(typeof radius === "number" && Number.isFinite(radius) && radius >= MIN_LENGTH_MM)) return stepFailed(base, `radius must be a finite number of at least ${MIN_LENGTH_MM} mm`);
@@ -4263,10 +4263,10 @@ export class Replayer {
 
   /** A step that produces a body: memo hit, or build through the kernel; either way the body becomes `name`'s current shape.
    *  `maker` is the body's identity: the step itself for a new body, the body's maker for a step that changes it. */
-  private buildBody(step: FoldedStep, ctx: Ctx, key: string, name: string, maker: string, build: () => { body: Body; topology: Topology; refused?: string }): { result: StepResult } {
+  private buildBody(step: FoldedStep, ctx: Ctx, key: string, name: string, maker: string, build: () => { body: Body; topology: Topology; refused?: string; warning?: string }): { result: StepResult } {
     return this.buildBodies(step, ctx, key, [name], () => {
-      const { body, topology, refused } = build();
-      const made: Outcome = { changes: [{ name, maker, body, topology }], primary: name };
+      const { body, topology, refused, warning } = build();
+      const made: Outcome = { changes: [{ name, maker, body, topology }], primary: name, ...(warning ? { warning } : {}) };
       return refused ? refusedAsItLands(made, refused) : made;
     });
   }

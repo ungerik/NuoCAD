@@ -32809,6 +32809,7 @@
         "distance and angle: distance along the first face, the bevel at angle degrees to it",
         "flip: the first face is the one that faces up most (+Z); true takes the other",
         "tangent_chain: true or absent (each picked edge with its whole tangent chain)",
+        "corner: mitre (the default; miter is an alias) runs the bevels on to a point where three chamfered edges meet, chamfer cuts the corner off flat (equal distances only); a corner that cannot run to a point stays flat, with a warning",
         "faces named <step>:blend(<edge role>), for every edge of a chain, as a fillet's",
         "distance, distance2 and angle: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
@@ -32819,8 +32820,7 @@
         "body (a pick's body; picks are references here)",
         "name (a feature has no name of its own in NuoCAD)",
         "a size that does not fit, a seam and an edge its faces meet smoothly along are a committed EvaluationFailed that names the edge",
-        "overflow: keep_edges|roll_past (a chamfer larger than a face beside its edge; upstream #36506 at 0b976da3bc24)",
-        "corner: mitre|chamfer (where three chamfers meet: OCCT cuts the corner flat, upstream's chamfer, and upstream's default runs them to a point; upstream #35110 at 0b976da3bc24)"
+        "overflow: keep_edges|roll_past (a chamfer larger than a face beside its edge; upstream #36506 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -32944,6 +32944,15 @@
           "flip": {
             "type": "boolean",
             "description": "take the other face as the first: by default it is the one that faces up most (+Z), decided once per tangent chain, and by role order where both face up alike"
+          },
+          "corner": {
+            "type": "string",
+            "enum": [
+              "mitre",
+              "miter",
+              "chamfer"
+            ],
+            "description": "how the bevels close a corner where exactly three edges meet and all three are chamfered: mitre (the default) runs them on until they meet in a point, chamfer cuts the corner off flat and takes one distance only; miter is an alias of mitre"
           },
           "tangent_chain": {
             "const": true,

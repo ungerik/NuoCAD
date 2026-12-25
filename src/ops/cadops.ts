@@ -66,7 +66,7 @@ import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
 import { MATCH_KEEPS_CUTS, namesFaces, patchDecision, recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimDecision, trimTool } from "./surfacetools.js";
 import { cornerSide, networkEntries, surfaceShapeParamsError } from "./surfaceshape.js";
-import { chamferSize, type SolidChamferParams } from "./chamfer.js";
+import { chamferSize, MITRED, type SolidChamferParams } from "./chamfer.js";
 import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
 import { canonical } from "../util/json.js";
 import { patternParamsError } from "./sketchpattern.js";
@@ -973,7 +973,7 @@ const KEYS = {
   "sketch.solve": ["sketch"],
   "solid.extrude": ["sketch", "distance", "extent", "direction", "through_all", "to", "to_offset", "distance2", "through_all2", "taper", "taper2", "profiles", "name", "operation", "targets", "touching", "all_bodies_touched"],
   "solid.fillet": ["edges", "radius"],
-  "solid.chamfer": ["edges", "distance", "distance2", "angle", "flip", "tangent_chain"],
+  "solid.chamfer": ["edges", "distance", "distance2", "angle", "flip", "tangent_chain", "corner"],
   "solid.combine": ["target", "tools", "operation", "keep_tools"],
   "solid.remove": ["bodies"],
   "solid.move": ["bodies", "translate", "axis", "angle", "origin", "about", "matrix", "tolerance", "copy", "name"],
@@ -1737,7 +1737,8 @@ export class PilotCadOps implements CadOps {
      * Upstream solid.chamfer: a flat bevel on a solid's edges, each with its tangent chain. `distance` alone goes back
      * from the edge along both faces; with `distance2` it is along the first face and distance2 along the second; with
      * `angle` the bevel leaves the first face at that angle. The first face is the one that faces up most, the other with
-     * `flip` (kernel/chamferSides.ts).
+     * `flip` (kernel/chamferSides.ts). Three bevels at a corner run on to a point, or with `corner: chamfer` are cut off
+     * flat.
      */
     chamfer: (params: SolidChamferParams, meta: Meta): Result<OpResult> =>
       this.mutate("solid.chamfer", params, meta, () => this.expressed("solid.chamfer", params, meta, (params, meta) => {
@@ -1748,8 +1749,8 @@ export class PilotCadOps implements CadOps {
         const refused = this.filletRefsError(id, params.edges);
         if (refused) return fail(refused);
         const p: Record<string, unknown> = { edges: params.edges, distance: params.distance };
-        for (const k of ["distance2", "angle", "flip", "tangent_chain"] as const) if (params[k] !== undefined) p[k] = params[k];
-        return this.appendOp(id, p, meta, this.mintStep(), this.filletDecision(params.edges));
+        for (const k of ["distance2", "angle", "flip", "tangent_chain", "corner"] as const) if (params[k] !== undefined) p[k] = params[k];
+        return this.appendOp(id, p, meta, this.mintStep(), { ...this.filletDecision(params.edges), ...MITRED });
       })),
     /**
      * Upstream solid.combine: the target body joined with, cut by, or intersected with the tool bodies. The tools are
@@ -6178,7 +6179,7 @@ export class PilotCadOps implements CadOps {
    *  brought into a component placed turned: its own axes are not the component's; `shelled`, the
    *  body a solid.shell hollows, by its name now and its maker, and the step that names its faces as the shell met them,
    *  `prefixed` as StepResult.shelled says. */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; bodyMakers?: Record<string, string>; threaded?: { axis_point: Vec3; axis: Vec3 }; turned?: true; shelled?: { body: string; maker: string; before: string; prefixed: readonly string[] } }[] {
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; flatCorners?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; bodyMakers?: Record<string, string>; threaded?: { axis_point: Vec3; axis: Vec3 }; turned?: true; shelled?: { body: string; maker: string; before: string; prefixed: readonly string[] } }[] {
     return this.folded.steps.map((s) => {
       const makers = new Map<string, string>();
       const nameOf = (maker: unknown, fallback: unknown): string => {
@@ -6188,6 +6189,7 @@ export class PilotCadOps implements CadOps {
       };
       const picks = recordedPicks(s, this.folded.resolutions);
       const nested = (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.revolve" || s.command === "solid.sweep" || s.command === "solid.coil") && s.decided?.["profiles"] === NESTED;
+      const flatCorners = s.command === "solid.chamfer" && s.params["corner"] === undefined && s.decided?.["corner"] === undefined;
       let bodyNames: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } | undefined;
       if (s.command === "solid.combine") {
         const target = nameOf(s.decided?.["target"], s.params["target"]);
@@ -6229,7 +6231,7 @@ export class PilotCadOps implements CadOps {
       const thread = s.command === "solid.thread" ? res?.threads?.[0] : undefined;
       const comp = this.state.stepComponent.get(s.stepId) ?? s.component;
       const retracted = this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || res?.status === "retracted";
-      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}), ...(makers.size ? { bodyMakers: Object.fromEntries(makers) } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}), ...(isPrimitive(s.command) && turnOf(s.decided) ? { turned: true as const } : {}), ...(res?.shelled ? { shelled: { body: this.bodyNameNow(res.shelled.maker, ""), ...res.shelled } } : {}) };
+      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(flatCorners ? { flatCorners: true as const } : {}), ...(bodyNames ? { bodyNames } : {}), ...(makers.size ? { bodyMakers: Object.fromEntries(makers) } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}), ...(isPrimitive(s.command) && turnOf(s.decided) ? { turned: true as const } : {}), ...(res?.shelled ? { shelled: { body: this.bodyNameNow(res.shelled.maker, ""), ...res.shelled } } : {}) };
     });
   }
 
@@ -8089,8 +8091,13 @@ export class PilotCadOps implements CadOps {
         return withSplitsSeen(changed("profiles") || changed("sketch") ? this.sheetDecision(merged) : Object.keys(decided).length ? decided : undefined, this.splitsSeen(step, merged, params, changed("sketch")));
       }
       case "solid.fillet":
-      case "solid.chamfer":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
+      case "solid.chamfer": {
+        // How its corners close by default stays as it landed: an edit of an older chamfer does not change its corners.
+        const corner = step.decided?.["corner"];
+        const edges = changed("edges") ? this.filletDecision(merged["edges"], step)?.["edges"] : step.decided?.["edges"];
+        return edges === undefined && corner === undefined ? undefined : { ...(edges === undefined ? {} : { edges }), ...(corner === undefined ? {} : { corner }) };
+      }
       case "solid.pipe": {
         const decided = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
         return withSplitsSeen(decided, this.pathSplitsSeen(step, merged, params, changed("path_sketch")));

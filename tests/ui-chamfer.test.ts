@@ -12,7 +12,7 @@ import type { OpCall } from "../src/runtime/protocol.js";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { ChamferDialog } from "../src/ui/dialogs/ChamferDialog.js";
 import { DialogDock } from "../src/ui/dialogs/Dialogs.js";
-import { chamferCall } from "../src/ui/dialogs/calls.js";
+import { chamferCall, chamferFields } from "../src/ui/dialogs/calls.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
@@ -109,9 +109,35 @@ describe("the Chamfer dialog", () => {
     expect(chamferCall(dialog())).toBe("select edges first");
   });
 
+  it("chooses the corners where three edges can meet, and an older chamfer's stay flat until they are changed", async () => {
+    await connected();
+    const pick = (role: string) => ({ body: "Plate", index: 0, ref: { step: "E1", role }, label: role });
+    const three = [pick("a|b"), pick("b|c"), pick("a|c")];
+    const params = (d: Chamfer) => (chamferCall(d) as { params: Record<string, unknown> }).params;
+    const fresh: Chamfer = { kind: "chamfer", edges: three, size: "equal", distance: "2", distance2: "3", angle: "45", flip: false, corner: "mitre" };
+    expect(params(fresh)).not.toHaveProperty("corner");
+    expect(params({ ...fresh, corner: "chamfer" })).toMatchObject({ corner: "chamfer" });
+    // Two distances meet in a point whatever Corners said before.
+    expect(params({ ...fresh, corner: "chamfer", size: "two" })).not.toHaveProperty("corner");
+    const shown = (d: Chamfer) => /aria-label="Corners"[^>]*>/.exec(renderToStaticMarkup(createElement(ChamferDialog, { d })))?.[0];
+    expect(shown({ ...fresh, edges: three.slice(1) })).toBeUndefined();
+    expect(shown(fresh)).not.toContain("disabled");
+    expect(shown({ ...fresh, size: "angle" })).toContain("disabled");
+    expect(shown({ ...fresh, edges: [], all: "E1" })).toBeDefined();
+    // Editing: only a change is sent, and one that says nothing of its corners since all were flat is shown as flat.
+    const edit = (p: Record<string, unknown>, flat?: boolean): Chamfer => ({ kind: "chamfer", edges: three, editing: "C1", ...chamferFields({ distance: 2, ...p }, flat) });
+    expect(edit({}, true).corner).toBe("chamfer");
+    expect(params(edit({}, true))).not.toHaveProperty("corner");
+    expect(params({ ...edit({}, true), corner: "mitre" })).toMatchObject({ corner: "mitre" });
+    expect(shown({ ...edit({ distance2: 3 }, true) })).not.toContain("disabled");
+    expect(params(edit({ distance2: 3 }, true))).not.toHaveProperty("corner");
+    expect(params(edit({}))).not.toHaveProperty("corner");
+    expect(params({ ...edit({ corner: "chamfer" }), size: "two" })).toMatchObject({ corner: "mitre", distance2: 1 });
+  });
+
   it("says what a field needs, and shows only the fields its type uses", async () => {
     await connected();
-    const d: Chamfer = { kind: "chamfer", edges: [{ body: "Plate", index: 0, ref: { step: "E1", role: "a|b" }, label: "a|b" }], size: "equal", distance: "1 mm", distance2: "0", angle: "180", flip: true };
+    const d: Chamfer = { kind: "chamfer", edges: [{ body: "Plate", index: 0, ref: { step: "E1", role: "a|b" }, label: "a|b" }], size: "equal", distance: "1 mm", distance2: "0", angle: "180", flip: true, corner: "mitre" };
     // The hidden fields hold nothing back, and an equal chamfer has no side to flip.
     expect(chamferCall(d)).toEqual({ op: "execute", id: "solid.chamfer", params: { edges: [{ step: "E1", role: "a|b" }], distance: 1 } });
     expect(chamferCall({ ...d, distance: "0" })).toContain("Distance must be a positive length");

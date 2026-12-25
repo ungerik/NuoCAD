@@ -599,8 +599,16 @@ export function filletCall(d: Extract<Dialog, { kind: "fillet" }>): OpCall | str
 /** Chamfer Type's choices, as upstream names them. */
 export const CHAMFER_TYPES: Readonly<Record<Extract<Dialog, { kind: "chamfer" }>["size"], string>> = { equal: "Equal Distance", two: "Two Distances", angle: "Distance and Angle" };
 
-/** The Chamfer dialog's call: the sizes its type shows, and Flip where the two faces differ. An edit clears the ones the
- *  type does not use, so a change of type leaves no second size behind. */
+/** Corners' choices, as upstream names them. */
+export const CHAMFER_CORNERS: Readonly<Record<Extract<Dialog, { kind: "chamfer" }>["corner"], string>> = { mitre: "Mitre", chamfer: "Chamfer" };
+
+/** The corners a Chamfer dialog stands for: a mitre for two distances or an angle, whose corners are not cut flat, except
+ *  in a chamfer that was made when all were. */
+export const chamferCorner = (d: Extract<Dialog, { kind: "chamfer" }>): "mitre" | "chamfer" => (d.size === "equal" || d.cornerWas === "flat" ? d.corner : "mitre");
+
+/** The Chamfer dialog's call: the sizes its type shows, Flip where the two faces differ, and Corners when they
+ *  are not what the chamfer has (a new one: a mitre). An edit clears the sizes the type does not use, so a change of type
+ *  leaves no second size behind. */
 export function chamferCall(d: Extract<Dialog, { kind: "chamfer" }>): OpCall | string {
   const positive = (v: number | string | null): v is number | string => v !== null && !(typeof v === "number" && v <= 0);
   const distance = valueOrExpr(d.distance, parseLength);
@@ -617,6 +625,8 @@ export function chamferCall(d: Extract<Dialog, { kind: "chamfer" }>): OpCall | s
     sizes["angle"] = angle;
   }
   if (d.size !== "equal" && d.flip) sizes["flip"] = true;
+  const corner = chamferCorner(d);
+  if (corner !== (d.cornerWas === "flat" ? "chamfer" : (d.cornerWas ?? "mitre"))) sizes["corner"] = corner;
   if (d.all === undefined && !d.edges.length) return "select edges first";
   // An {all} chamfer's edges left alone go back as {all}, as a fillet's.
   const edges = d.all !== undefined ? { all: d.all } : d.edges.map((e) => e.ref);
@@ -624,15 +634,19 @@ export function chamferCall(d: Extract<Dialog, { kind: "chamfer" }>): OpCall | s
   return { op: "execute", id: "solid.chamfer", params: { edges, ...sizes } };
 }
 
-/** The Chamfer dialog's sizes for a stored `solid.chamfer` step's params (Edit Feature). */
-export function chamferFields(p: Readonly<Record<string, unknown>>): Pick<Extract<Dialog, { kind: "chamfer" }>, "size" | "distance" | "distance2" | "angle" | "flip"> {
+/** The Chamfer dialog's sizes and corners for a stored `solid.chamfer` step's params (Edit Feature); `flat`: one made when
+ *  every corner was cut flat (StepParams.flatCorners). */
+export function chamferFields(p: Readonly<Record<string, unknown>>, flat = false): Pick<Extract<Dialog, { kind: "chamfer" }>, "size" | "distance" | "distance2" | "angle" | "flip" | "corner" | "cornerWas"> {
   const has = (k: string) => p[k] !== undefined && p[k] !== null;
+  const corner = p["corner"] === "chamfer" || (!has("corner") && flat) ? "chamfer" : "mitre";
   return {
     size: has("distance2") ? "two" : has("angle") ? "angle" : "equal",
     distance: fieldText(p["distance"], "mm"),
     distance2: fieldText(p["distance2"], "mm", "1 mm"),
     angle: fieldText(p["angle"], "deg", "45 deg"),
     flip: p["flip"] === true,
+    corner,
+    cornerWas: !has("corner") && flat ? "flat" : corner,
   };
 }
 

@@ -1,14 +1,19 @@
 // Chamfer dialog, ported from solidcraft crates/ui-egui/src/dialogs.rs (Kind::Chamfer, which shares Fillet's) at
-// b01cd951: Edges, Chamfer Type (Equal Distance, Two Distances, Distance and Angle), its sizes, and Flip where the two
-// faces differ, with live preview. Upstream's Tangent Chain box is left out: a chamfer here always follows the chain.
+// 0b976da3: Edges, Chamfer Type (Equal Distance, Two Distances, Distance and Angle), its sizes, Flip where the two faces
+// differ, and Corners where three edges can meet (upstream looks whether they do), with live preview. Upstream's Tangent
+// Chain box is left out: a chamfer here always follows the chain.
 
 import { useEffect } from "react";
 import { Input } from "../components/ui/index.js";
 import { designNow, useStore, type Dialog } from "../store";
-import { CHAMFER_TYPES, chamferCall } from "./calls";
+import { CHAMFER_CORNERS, CHAMFER_TYPES, chamferCall, chamferCorner } from "./calls";
 import { Chip, Frame, useApply } from "./Dialogs";
 
 type ChamferDialogState = Extract<Dialog, { kind: "chamfer" }>;
+
+/** Upstream's ui.chamfer_corner_tip and ui.chamfer_corner_equal_only. */
+const CORNERS_TIP = "Where three or more chamfered edges meet at a corner, such as the three edges of a box corner.\nMitre: the chamfers run on until they meet in a point.\nChamfer: the corner itself is cut off by a flat face through the ends of the chamfers.";
+const CORNERS_EQUAL_ONLY = "A chamfered corner is made for equal-distance chamfers only. Chamfers with two distances or an angle meet in a mitre.";
 
 /** The size as typed, for the timeline: `2 mm`, `2 mm × 5 mm`, `2 mm at 30 deg`. */
 const sizeText = (d: ChamferDialogState): string => (d.size === "two" ? `${d.distance} × ${d.distance2}` : d.size === "angle" ? `${d.distance} at ${d.angle}` : d.distance);
@@ -67,6 +72,24 @@ export function ChamferDialog({ d }: { d: ChamferDialogState }) {
             onChange={(e) => s.patchDialog({ flip: e.target.checked })}
             style={{ justifySelf: "start" }}
           />
+        </>
+      )}
+      {(d.all !== undefined || d.edges.length > 2 || d.corner === "chamfer") && (
+        <>
+          <span className="lbl">Corners</span>
+          <select
+            aria-label="Corners"
+            title={d.size === "equal" ? CORNERS_TIP : CORNERS_EQUAL_ONLY}
+            disabled={d.size !== "equal" && d.cornerWas !== "flat"}
+            value={chamferCorner(d)}
+            onChange={(e) => s.patchDialog({ corner: e.target.value as ChamferDialogState["corner"] })}
+          >
+            {Object.entries(CHAMFER_CORNERS).map(([corner, label]) => (
+              <option key={corner} value={corner}>
+                {label}
+              </option>
+            ))}
+          </select>
         </>
       )}
     </Frame>

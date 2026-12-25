@@ -35,6 +35,10 @@ a new refusal applies to new steps and edits, and a step that is built in a new 
   path, with the place and the sizes (#39597, #34650); a raised emboss that stands apart from its body, or profiles that
   would all land at one height on a cylinder (#34369, #37373, #34035); a circle tapered past its tip, which made a double
   cone (NuoCAD's own fault).
+- **Three chamfers that meet at a corner run to a point**, as upstream's do by default; NuoCAD cut the corner off flat.
+  `solid.chamfer` takes `corner: "chamfer"` for the flat one, and the Chamfer dialog has a Corners choice where three edges
+  can meet (#35110, #34854). Chamfers in saved designs keep their flat corners, also when they are edited, until Corners is
+  changed. A corner the kernel cannot run to a point (beside a free-form wall) stays flat, with a warning.
 - **Steps that change nothing say so:** a join that adds nothing (#34754), a cut that takes the whole body (#34736), an
   extrude of a profile with next to no area (#34705), a cut that leaves a mesh body alone (#36141).
 - **Threads** start on the wall they are cut into, so the groove turns with the part (`start_on_face`, #29831).
