@@ -33788,7 +33788,8 @@
         "no face: the profiles raised (or sunk) from the sketch's plane and joined to (cut from) the bodies they meet; a flat top with rounded edges or a pocket floor with rounded inside corners is raised flat (#21195)",
         "no face with the sketch tangent to a cylinder wall the profiles reach and no flat face holding them: wrapped round that wall (infer_cylinder_emboss, infer_emboss_selection), that wall's body the one changed; two such bodies refused (multiple tangent cylinders ...)",
         "offset_x, offset_y (mm, along the sketch's x and y) and angle (degrees, counter-clockwise about the middle of the profiles' bounds; the offsets are not turned)",
-        "warnings: an emboss or deboss that changes nothing, a join apart from its target (no New Body hint)"
+        "an emboss apart from its body, or profiles a sketch square to a cylinder's axis would lay at one height, refused as the step lands or is edited (a saved step keeps what it built, with a warning)",
+        "warnings: an emboss or deboss that changes nothing"
       ],
       "rejectedModes": [
         "face on a curved face that is not a cylinder wall (a sphere, a torus, a free-form face): not ported yet, refused (cause not_ported)",

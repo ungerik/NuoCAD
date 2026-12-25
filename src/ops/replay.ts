@@ -4587,6 +4587,7 @@ export class Replayer {
       // Upstream note_join_apart (#4434): a join that meets nothing still joins, to the first target as a separate piece.
       const apart = !met.length && made.pieces > 1;
       // Upstream #34754: a join whose material lies inside the body already changes nothing, and says so.
+      const alone = emboss === "emboss" && made.body ? this.embossApart(first.name, made.body, [first.body, ...others.map((t) => this.roledIn(ctx, t, first.component).body)]) : null;
       const nothing = met.length > 0 && !others.length && made.body !== null && this.sameVolume(first.body, made.body);
       const warnings = [
         // An emboss has no operation to pick, so no New Body to point to (upstream note_join_apart's hint).
@@ -4597,6 +4598,7 @@ export class Replayer {
         changes: [{ name: first.name, maker: first.maker, body: made.body, topology: made.topology }, ...others.map((t) => ({ name: t.name, maker: t.maker, body: null }))],
         primary: first.name,
         ...(warnings.length ? { warning: warnings.join("; ") } : {}),
+        ...(alone ? { landRefusal: alone } : {}),
       };
     }
     const changes: Outcome["changes"][number][] = [];
@@ -6128,7 +6130,7 @@ export class Replayer {
       throw wallError(e);
     }
     if (plan) return this.wrapOnWall(ctx, step, body, frame, profiles, plan, depth, deboss);
-    const { ring, prisms } = layOnWall(surfaces, k, at, frame, profiles, signed, tol);
+    const { ring, prisms, stacked } = layOnWall(surfaces, k, at, frame, profiles, signed, tol);
     const band = ringOnAxis(ring.origin, ring.axis, ring.rIn, ring.rOut, ring.zLo, ring.zHi, "ring");
     const slab = this.kernel.extrude([band.profile], band.frame, { type: "distance", distance: band.length, direction: "positive" });
     const slabRoled: RoledBody = { body: slab.body, faceRoles: rolesOf(slab.topology) };
@@ -6140,7 +6142,8 @@ export class Replayer {
       if (!piece.body) throw new RangeError(`emboss: ${NOT_FITTING}`);
       pieces.push({ body: piece.body, faceRoles: rolesOf(piece.topology).map((r) => `${body.maker}:${step.stepId}:${r}`) });
     });
-    return this.embossPieces(ctx, body, pieces, deboss);
+    const made = this.embossPieces(ctx, body, pieces, deboss);
+    return stacked ? refusedAsItLands(made, STACKED_EMBOSS) : made;
   }
 
   /**
@@ -6193,7 +6196,26 @@ export class Replayer {
       ...(made.pieces > 1 ? [piecesWarning(body.name, made.pieces)] : []),
       ...(this.sameVolume(body.body, made.body) ? [embossChangedNothing(deboss ? "deboss" : "emboss")] : []),
     ];
-    return { changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }], primary: body.name, ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+    const outcome: Outcome = { changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }], primary: body.name, ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+    const apart = deboss ? null : this.embossApart(body.name, made.body, [body.body]);
+    return apart ? { ...outcome, landRefusal: apart } : outcome;
+  }
+
+  /** Upstream emboss_apart (#34369): why an emboss that left `made`, the body named `name`, is refused as it lands: one of
+   *  its pieces holds nothing of `olds`, the bodies it joined. An emboss has no New Body for a piece of its own. A piece
+   *  the kernel cannot intersect counts as holding some. */
+  private embossApart(name: string, made: Body, olds: readonly Body[]): string | null {
+    const lumps = this.kernel.lumps(made);
+    if (lumps.length < 2) return null;
+    const holds = (piece: Body) => olds.some((old) => {
+      try {
+        return this.kernel.boolean("intersect", { body: piece, faceRoles: [] }, [{ body: old, faceRoles: [] }]).body !== null;
+      } catch {
+        return true;
+      }
+    });
+    if (lumps.every(holds)) return null;
+    return `the raised profile doesn't touch \`${name}\` and would leave it in ${lumps.length} separate pieces; draw the profile over the body, or pick a target \`face\` to raise it onto`;
   }
 
   /** Whether the flat face of `body` at `at` holds every profile: the face's thin slab cuts each profile's prism in two. */
@@ -7507,6 +7529,13 @@ function keepNames(kernel: GeometryKernel, twisted: readonly RoledBody[], plain:
   const used = new Set(names.values());
   const own = (role: string) => { let name = role; for (let n = 2; used.has(name); n++) name = `${role}#${n}`; used.add(name); return name; };
   return twisted.map((p, k) => ({ ...p, faceRoles: p.faceRoles.map((r) => names.get(tag(k, r)) ?? own(r)) }));
+}
+
+const STACKED_EMBOSS = "this sketch plane is square to the cylinder's axis, so the profiles would all land at one height; draw them on a plane along the axis";
+
+/** `made` as a step recorded before the refusal keeps it, with `why` as a warning, and refused as it lands. */
+function refusedAsItLands(made: Outcome, why: string): Outcome {
+  return { ...made, warning: [made.warning, why].filter(Boolean).join("; "), landRefusal: made.landRefusal ?? why };
 }
 
 function embossChangedNothing(what: "emboss" | "deboss"): string {

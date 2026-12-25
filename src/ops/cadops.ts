@@ -5726,7 +5726,7 @@ export class PilotCadOps implements CadOps {
         }
         // A sweep with a twist too, which not every profile and path can take, and one that loses it: the shape changes.
         const twisted = step.command === "solid.sweep" && (params["twist"] ?? step.params["twist"] ?? null) !== null;
-        if (step.command === "solid.hole" || step.command === "solid.coil" || PRIMITIVES.has(step.command) || step.command === "solid.thread" || step.command === "solid.shell" || twisted) {
+        if (step.command === "solid.emboss" || step.command === "solid.hole" || step.command === "solid.coil" || PRIMITIVES.has(step.command) || step.command === "solid.thread" || step.command === "solid.shell" || twisted) {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
@@ -6306,7 +6306,10 @@ export class PilotCadOps implements CadOps {
     } finally {
       this.draft = outer;
       const landRefusal = this.draft.state.steps.find((s) => s.stepId === stepId)?.landRefusal;
-      if (landRefusal) return { error: sketchRefused(command, landRefusal) };
+      // A body step of a design saved before the refusal, which holds what it refuses already, may still be edited
+      // (upstream refuse_emboss_apart).
+      const held = !isSketchEdit(command) && this.state.steps.find((s) => s.stepId === stepId)?.landRefusal !== undefined;
+      if (landRefusal && !held) return { error: sketchRefused(command, landRefusal) };
     }
   }
 
