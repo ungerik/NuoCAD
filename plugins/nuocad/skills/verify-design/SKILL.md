@@ -46,9 +46,9 @@ it covered.
 - Change the design, not the requirement: amend the step that causes it and read `requirement.list` again.
 - Loosening a requirement (amending its limit) or retracting one that is not met is refused unless it carries
   `weaken: {"reason": "…"}`. The reason stays in the requirement's history; ask the user before you weaken one.
-- `file.save_mesh` (STL or 3MF), `file.export_step` and `sketch.export_dxf` are refused while a requirement fails or a
-  step does not build. `proceed: true` exports anyway and names what is unmet in the reply; use it only when the user
-  agrees.
+- `file.save_mesh` (STL or 3MF), `file.export_step` and `sketch.export_dxf` are refused while any requirement fails or
+  any step fails, conflicts or is skipped. `proceed: true` overrides unmet requirements only (never a failed, conflicting
+  or skipped step) and names what is unmet in the reply; use it only when the user agrees.
 - To write an export to disk, send it through the `file` tool with a `path` in the server's working folder, such as
   `part.step` or `part.3mf`. Through `read` the reply holds the file's contents instead, which is the only way while you
   work in the user's open NuoCAD.

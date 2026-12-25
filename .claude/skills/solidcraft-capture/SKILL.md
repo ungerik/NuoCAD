@@ -8,8 +8,8 @@ description: Upstream solidcraft's real desktop app as a reference, captured or 
 `scripts/solidcraft-capture.py` builds upstream's desktop app at a revision (default: the ledger pin, so the
 picture shows what NuoCAD ported), starts a fresh copy with its own settings folder, and drives it over
 upstream's control channel. `--help` lists the subcommands and flags. Upstream's own reference for every
-method used here is `~/Projects/solidcraft/docs/control-protocol.md` (the **UI** section) and its command
-ids in `docs/generated/` and `docs/mcp.md`.
+method used here is `~/Projects/solidcraft/docs/control-protocol.md` (the **UI** section),
+`~/Projects/solidcraft/docs/mcp.md`, and the extracted command ids in NuoCAD's `docs/generated/`.
 
 ## Steps
 

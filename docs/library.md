@@ -174,13 +174,14 @@ mountNuoCAD(el, {
 });
 ```
 
-The user's settings (Preferences, custom themes, and the voice note keys) are kept in the page's `localStorage` under
-keys that start with `nuocad.` (`nuocad.prefs`, `nuocad.themes`, `nuocad.voice`), so they sit beside the host's own
+The user's settings (Preferences, custom themes, voice note keys, and browser compute/MCP settings) are kept in the
+page's `localStorage` under keys that start with `nuocad.` (`nuocad.prefs`, `nuocad.themes`, `nuocad.voice`,
+`nuocad.compute`), so they sit beside the host's own
 keys. A host may keep them elsewhere through the `preferences` option (`PrefsOptions`; `nuocad/ui` exports it with
 `PrefsStorage` and `Prefs`): `storage`, an object with the Web Storage shape (`getItem`, `setItem`, and an optional
 `subscribe(key, listener)` through which it reports another tab's writes), or `null` to keep them only for the page's
-life; `key`, the key in place of `nuocad.prefs` (custom themes and voice note keys stay under `nuocad.themes` and
-`nuocad.voice` in that storage); and `defaults`, a partial `Prefs` for the settings the user has not chosen. A change is
+life; `key`, the key in place of `nuocad.prefs` (custom themes, voice note keys and compute/MCP settings stay under
+`nuocad.themes`, `nuocad.voice` and `nuocad.compute` in that storage); and `defaults`, a partial `Prefs` for the settings the user has not chosen. A change is
 written at once, and only the settings the user chose are written, so defaults you change in a later release still reach
 every setting a user left alone. NuoCAD's own storage hears other tabs through the browser's `storage` event;
 `unmount()` stops listening, to that and to your storage's `subscribe`.
@@ -246,10 +247,11 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   analyse}})`. A handler gets the params the runtime checked against the command's schema and the context, and answers
   `{structured, text?, revision?}` (the revision of the design it read or wrote) or `{error}`. The `file` and `external`
   tools are listed only with handlers, and a file-io or external command without one is hidden from `list_commands`
-  and `describe_command` and refused as `Unavailable`. `nodeFileHandlers({root, file, project, onFile})` from
+  and `describe_command` and refused as `Unavailable`. `nodeFileHandlers({root, file, project, onFile, onUnsavedRecord})` from
   `nuocad/mcp/server` are the file handlers over Node's file system, confined to `root` (`onFile(file, revision)` reports each
   `doc.open` and `file.save`: the path, so `nodeStepReader` and `nodeLinkFiles` can take a dynamic `projectDir` getter, and
-  the revision the file holds, for `unsaved` below; `FILE_INSTRUCTIONS` tell an agent to save). Pass
+  the revision the file holds, for `unsaved` below; `onUnsavedRecord()` reports each export evidence record added
+  before a `.nuocad` save, and also fires after saving a bare `.jsonl` log when evidence remains unsaved; `FILE_INSTRUCTIONS` tell an agent to save). Pass
   `linkFiles: nodeLinkFiles({root, projectDir})` and merge `linkHandlers(linkFiles, stepFiles)` into `files` on
   `nuocadTools` to serve `component.links`' host fields, `component.update_links`, and `component.relink`. A handler in `files` for a
   read-only export (`nodeFileHandlers` has `file.save_mesh`, `sketch.export_dxf` and `file.export_step`) lets the `file` tool write that

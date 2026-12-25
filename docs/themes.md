@@ -182,7 +182,8 @@ The theme choice is kept with the other preferences (`nuocad.prefs`):
 | `theme_id_light` | a theme id, or `null` to follow `theme_id` | `null` |
 | `theme_id_dark` | a theme id, or `null` to follow `theme_id` | `null` |
 
-`theme_id_light` and `theme_id_dark` apply only while `theme` is `"system"`. An id that names no installed theme
+Under `"system"`, `theme_id_light` and `theme_id_dark` pick the palette for each OS appearance; under `"dark"` or
+`"light"`, they also act as the fallback palette when `theme_id` lacks that appearance ([above](#picking-a-theme)). An id that names no installed theme
 shows the default NuoCAD theme. Imported themes themselves are stored under `nuocad.themes`, as a list of theme files.
 
 Themes are a display preference, like the mouse settings, so agents have no MCP tool for them (decision 6 of the

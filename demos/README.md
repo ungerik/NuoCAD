@@ -44,7 +44,7 @@ makes it a demo:
 Then record it, which writes `<name>.nuocad`, `<name>.golden.json` and `<name>.png` beside it: the last is the
 gallery's picture of the finished part, drawn from the home view (`src/runtime/thumbnail.ts`). The project also gets a session track
 generated from the calls (`sessions/demo.jsonl`, `src/runtime/demo-track.ts`): each step's caption, the tool, the dialog
-card (Create Sketch, Extrude, Fillet, Chamfer, Combine, Move/Copy, Mirror, Pipe, Sweep, Coil, Thread, Box, Cylinder, Sphere, Torus, Offset Plane, Plane at Angle, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), a
+card (Create Sketch, Extrude, Fillet, Chamfer, Shell, Combine, Move/Copy, Mirror, Pipe, Sweep, Coil, Thread, Box, Cylinder, Sphere, Torus, Offset Plane, Plane at Angle, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), a
 click at every point a sketch command places and one at every face, edge or body a step picks in the model (a pipe's
 or a sweep's path curves at their middles), so the replay shows
 the pointer as it does for a recording made by hand. Recording again keeps voice notes added with
@@ -62,7 +62,8 @@ digits and fail the re-record check.
 Every command a log can hold must be shown by some demo: the demo coverage gate in `tests/sessions.test.ts` names any
 that none shows. A new command goes into the demo of its group. `DEMO_UNCOVERED` there lists the commands no demo
 shows yet (the plan scans' import, canvas, emboss and engrave commands, the requirements and intended contacts, STEP
-import, `file.insert_step` and `file.import_body`, `appearance.paste`, which lands the look the `appearance.copy`
+import, `file.insert_step` and `file.import_body`, mesh import and conversion, `file.insert_mesh`, `file.import_mesh`
+and `mesh.convert`, `solid.remove`, `appearance.paste`, which lands the look the `appearance.copy`
 read kept, and a demo holds no read, and the 13 `parameters.*` changes, whose demo is still to come; `TODOS.md`,
 "Feature demos" and "Parameters: what the 2026-12-20 port (step P1) left") and may only shrink.
 

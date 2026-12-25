@@ -4,10 +4,12 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## v0.11.1 (2026-12-25): sweeps with a twist, checked against real drills
+## v0.11.1 (2026-12-25): corrected documentation, and real twisted drills as tests
 
-- **Two real twisted drills are test parts now,** so a change that breaks a sweep with a twist shows. Nothing in the app
-  changes.
+- **The documentation matches the program again:** the API and library guides, the desktop guides, the MCP tutorial in the
+  app and the agent plugin's skills were checked against the code and corrected.
+- **Two real twisted drills are test parts now,** so a change that breaks a sweep with a twist shows.
+- **The app works as in `v0.11.0`;** only the text of its MCP tutorial changed.
 
 Everything between this heading and `v0.11.0` is in this release.
 
@@ -19,6 +21,26 @@ Tests only: nothing in the app changes, and this is no port iteration, so it nam
   twist set from the drill's depth) and held to BenchCAD's STEP files. They are optional cases, run with
   `scripts/test.sh --bench`; on a busy machine they need `--limit 300`.
 - **File size:** a twisted drill's two STEP files may take up to 500 kB together, as a part with a screw thread may.
+
+### Documentation audit and updates (2026-12-25)
+
+This is no port iteration, so it names no solidcraft commit.
+
+- **Core docs & API (`README.md`, `AGENTS.md`, `docs/cad-api.md`, `docs/library.md`, `docs/compute-bridge.md`,
+  `docs/themes.md`, `docs/deploy.md`):** aligned the command-registry count, error contexts/side effects, generic MCP
+  tool examples and annotations, `GeometryKernel`/`SketchSolver` seams, storage keys (`nuocad.compute`),
+  `nodeFileHandlers` (`onUnsavedRecord`), compute error classes and Electron preload signatures, theme fallback rules,
+  desktop privacy/preferences wording, and the `--bench` / desktop release test lanes with the live codebase.
+- **Desktop & MCP tutorial (`docs/desktop/*`, `docs/mcp-tutorial.md`, `src/ui/generated/mcp-tutorial.ts`):** updated
+  `/v1/health` examples to `0.11.0`, fixed Preferences navigation, Agent chip display, `This computer` connection output,
+  and local-build update behavior, and expanded the MCP tutorial tool table (`get_operation`, `ui.*`,
+  `pending`/`cancel`/`running`).
+- **Porting guide, plans, sessions, demos & skills (`docs/solidcraft-porting-guide.md`, `docs/plans/README.md`,
+  `TODOS.md`, `demos/README.md`, `tests/sessions/README.md`, `plugins/nuocad/skills/*`,
+  `.claude/skills/solidcraft-capture/SKILL.md`):** recorded landed milestones and the 2026-12-20 `uc4c` lift, added
+  missing session rows (`coil-of-a-sketch`, `compare-bodies`, `sweep-twist`), marked completed `TODOS.md` items done,
+  and fixed skill guidance on `describe_command` version thresholds (`0.7.1`) and `proceed: true` (unmet requirements
+  only).
 
 ## v0.11.0 (2026-12-24) — A read-only React viewer
 

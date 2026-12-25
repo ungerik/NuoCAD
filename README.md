@@ -49,7 +49,7 @@ NuoCAD is built around three pillars:
   is a read: it writes no log entry, it is refused while any step fails, conflicts or is skipped,
   it writes nothing while a requirement is not met until the caller repeats it with `proceed: true`
   (the app asks first), and NuoCAD's core returns the bytes for the app or host to save (`nuocad-mcp`'s `file` tool
-  writes them to a `path`; Also save as writes STL and 3MF beside the design file at every save, in the app into the
+  writes them to a `path`; Also save as writes STL, 3MF and STEP beside the design file at every save, in the app into the
   folder granted with File › Choose Folder for Also Save As…). Each file saved adds a record to
   `evidence.jsonl` in the `.nuocad` container: the command and its parameters, the log revision the
   file came from, and the file's name, size and SHA-256 (with each member's hash for a zip).
@@ -223,8 +223,9 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: nineteen scripted demos that together show every construction command but the plan-scan ones (SVG and
-  DXF import, canvases, emboss, engrave; their demo is still to come) and the parameters (their demo is still to come too),
+- **Feature demos**: nineteen scripted demos that together show most construction commands (still without a demo: the
+  plan-scan ones — SVG and DXF import, canvases, emboss, engrave — parameters, requirements and intended contacts, STEP
+  and mesh imports, `solid.remove` and `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`),
   watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in
@@ -241,7 +242,7 @@ bun install --frozen-lockfile   # pinned dependencies (tsc, ajv, tsx, vite, Reac
 bun run dev                     # launch the browser CAD app at http://localhost:5173
 bun run build:lib               # build the embeddable `nuocad` package and the `nuocad-mcp` and `nuocad-bridge` CLIs into dist/lib and dist/types
 bun run electron                # build and open the desktop app (Electron); electron:dev opens it on the dev server
-bun run package:desktop         # package the desktop app for this system into dist/desktop (--mac, --win, --linux, --dir)
+bun run package:desktop         # package the desktop app for this system into dist/desktop (--mac, --win, --linux, --dir, --release)
 scripts/macos-local-signing.sh  # once per Mac: an identity local macOS builds are signed with, so the keychain asks once
 bun run check                   # type-check src/, spec/, tests/, and scripts/
 bun run test                    # run vitest (oracle cases, sketch/kernel/solver/runtime/UI tests, recorded sessions)
@@ -278,6 +279,8 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | Path | What it covers |
 |---|---|
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
+| [docs/cad-landscape.md](docs/cad-landscape.md) | Survey of open-source CAD tools, kernels, AI CAD projects, and benchmarks |
+| [docs/desktop/tutorial.md](docs/desktop/tutorial.md) | Desktop app (Electron): getting started tutorial; beside [how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md) |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
 | [docs/release.md](docs/release.md) | The version: the `VERSION` file, where it shows, how to bump it and make a release |
 | [docs/deploy.md](docs/deploy.md) | The release to nuocad.com: what CI builds and uploads, the secrets and variable, the source archives' GitHub release and the written offer of source (the desktop app's `licences.txt` links them too), the legal pages, the unported placeholders (shown in `bun run dev`, compiled out of production builds) and the visitor wording, rollback |
@@ -297,11 +300,12 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute, and why every contributor agrees to the [CLA](CLA.md) once |
 
-Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `runtime`, `mcp`, `lib`,
-`ui`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the software renderer for agent pictures),
+Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `log`, `ops`, `project`, `runtime`, `mcp`, `lib`,
+`ui`, `electron`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the software renderer for agent pictures),
 and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
-(the feature demos the app bundles), `plugins/` (the agent plugin), `listings/` (its prepared directory listings), and
+(the feature demos the app bundles), `plugins/` (the agent plugin), `listings/` (its prepared directory listings),
+`site/` (nuocad.com's legal pages), `licenses/` (LGPL texts and source pin), and
 `parts/` (home of upcoming engineering knowledge units).
 
 ## Licence & Attribution
