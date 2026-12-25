@@ -366,11 +366,11 @@ describe("sketch.export_dxf", () => {
   // spline, as a loose spline is written.
   it("keeps the ends of splines that run past an outline", () => {
     const outside = ([x, y]: readonly number[]) => x! < -1e-6 || x! > 40 + 1e-6 || y! < -1e-6 || y! > 20 + 1e-6;
-    const fit = (points: [number, number][]) => (ops: PilotCadOps) => must(ops.sketch.splineFitPoint({ points }, meta(ops, "a spline")));
+    const splineThrough = (points: [number, number][]) => (ops: PilotCadOps) => must(ops.sketch.splineFitPoint({ points }, meta(ops, "a spline")));
     for (const [draw, ends] of [
-      [fit([[10, -10], [15, 10], [30, 30]]), [[10, -10], [30, 30]]],
+      [splineThrough([[10, -10], [15, 10], [30, 30]]), [[10, -10], [30, 30]]],
       [(ops: PilotCadOps) => must(ops.sketch.splineControlPoint({ points: [[10, -10], [12, 12], [28, 8], [30, 30]] }, meta(ops, "a control spline"))), [[10, -10], [30, 30]]],
-      [fit([[0, 5], [20, 12], [40, 5]]), []],
+      [splineThrough([[0, 5], [20, 12], [40, 5]]), []],
     ] as const) {
       const ops = open();
       must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 20] }, meta(ops, "a rectangle")));

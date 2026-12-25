@@ -5,6 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
+import type { ReplayState } from "../src/ops/replay.js";
+import { sketchRefuses } from "../src/ops/sketchTakes.js";
 import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
 const call = (ops: PilotCadOps, id: string, params: Record<string, unknown>): Result<OpResult> => ops.execute(id, params, meta(ops, id));
@@ -190,6 +192,46 @@ describe("a parameter change its sketch cannot take", () => {
     must(change(sum, "w", "40 mm"));
     expect(gap(sum)).toBeCloseTo(10, 6);
     refuses(sum, "parameters.change", { name: "w", expression: "60 mm" });
+  });
+
+  // Value: protects=a value given when a reference is made driving (sketch.toggle_driven) follows the same refusals as one
+  // sketch.dimension set; fails_when=dimensionOf no longer finds the dimension of a toggle step, so a negative size lands and
+  // a conflict is not named; why_new=every other case sets its value with sketch.dimension; seam=sketchTakes.ts dimensionOf;
+  // no_claim=angles.
+  it("is refused for a dimension that was made driving with a parameter", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    run(
+      ops,
+      ["parameters.add", { name: "w", expression: "20 mm" }],
+      ["sketch.create", { plane: "XY", name: "S" }],
+      ["sketch.line", { points: [[0, 0], [0, 30]], infer: false }],
+      ["sketch.line", { points: [[20, 0], [20, 30]], infer: false }],
+      ["sketch.dimension", { entities: ["l1.start", "l2.start"], type: "horizontal", driven: true }],
+    );
+    const width = ops.sketches().at(-1)!.constraints.find((c) => c.kind.kind === "distance_x")!.id;
+    run(ops, ["sketch.toggle_driven", { constraint: width, driven: false, value: "w" }], ["sketch.finish", {}]);
+    expect(refuses(ops, "parameters.change", { name: "w", expression: "-5 mm" })).toContain("sketch `S`: invalid value: dimension value -5");
+    must(change(ops, "w", "35 mm"));
+    expect(gap(ops)).toBeCloseTo(35, 6);
+    expect(failing(ops)).toEqual([]);
+  });
+
+  // Value: protects=upstream collapse_reason's second half: a sketch that solves only with a point thrown far off is refused;
+  // fails_when=the check is dropped or measures against nothing, so the change lands and wrecks what stands on the sketch;
+  // why_new=only shrinking to a point is tested through the commands, and no small sketch makes the real solver do this;
+  // seam=sketchRefuses, exported for cadops.ts; no_claim=which sketches the solver throws.
+  it("is refused when the sketch solves only with a point thrown far away", () => {
+    const ops = apart();
+    const before = (ops as unknown as { state: ReplayState }).state;
+    const step = ops.foldedSteps().find((s) => s.command === "sketch.dimension")!;
+    const id = step.params["sketch"] as string;
+    const why = (x: number) => {
+      const s = before.sketches.get(id)!;
+      const model = { ...s.model, points: s.model.points.map((p, i, all) => (i === all.length - 1 ? { ...p, pos: [x, p.pos[1]] as const } : p)) };
+      return sketchRefuses(before, { ...before, sketches: new Map(before.sketches).set(id, { ...s, model } as typeof s) }, ops.foldedSteps(), [{ step, was: 20, is: 21 }], () => "S", (m, o) => solver.solve(m, o));
+    };
+    expect(why(1e7)).toBe("sketch `S`: that would throw points of the sketch far away: its constraints have no solution near the sketch as it is; the values were not changed");
+    expect(why(21)).toBeNull();
   });
 
   // Value: protects=only the sketch whose own value moved refuses: a solid step whose value no longer builds, and a sketch
