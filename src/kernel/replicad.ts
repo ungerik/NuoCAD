@@ -829,6 +829,7 @@ const THINNEST_MM = 3e-3;
 const TOO_THIN = "one of the bodies is too thin (a few thousandths of a millimetre) to join, cut or intersect with a helical or twisted one: the kernel loses parts that size unnoticed";
 /** Of the cuts found to come out wrong, each came out right in one of these ways, and few with a slightly larger body. */
 const WRONG_SOLID = "the kernel answered a wrong solid where the bodies meet; take the last steps in another order, or do this one in two halves";
+const UNRESOLVED = "the result is not a valid solid (the kernel could not resolve where the bodies meet)";
 const LOST_AT_HELIX = "the kernel lost part of a body at the helical or twisted faces; make one of the bodies a little larger or smaller, or move it a little sideways";
 
 /** Whether a boolean of helical or twisted bodies has part of them wrong: where the triangles of throwaway copies disagree
@@ -1155,7 +1156,7 @@ export class ReplicadKernel implements GeometryKernel {
         // Straight: one prism over the whole span. Tapered: each side drafted from the plane on its own, then joined
         // there (upstream extrude_tapered_between per side, joined per profile).
         const pieces = sides ? sides.map(([reach, deg]) => drafted(basicFaceExtrusion(face(), along(reach)) as unknown as Shape3D, origin, frame.normal, reach, deg)) : [basicFaceExtrusion(face(), along(length)) as unknown as Shape3D];
-        for (const piece of pieces) solid = solid ? (solid.fuse(piece) as Shape3D) : piece;
+        for (const piece of pieces) solid = solid ? mergedBoolean("fuse", solid, piece, ["extrude", sides ? TAPER_CLOSES + TAPER_HINT : "the extruded profiles do not join into a valid solid", `${summary}, extent ${JSON.stringify(extent)}`]) : piece;
       }
       shape = solid!;
       if (sides && (solidCount(shape.wrapped) < 1 || !validShape(shape))) throw new KernelFailure("extrude", TAPER_CLOSES + TAPER_HINT, JSON.stringify(extent));
@@ -1299,7 +1300,7 @@ export class ReplicadKernel implements GeometryKernel {
       }
       if (!valid) {
         free(made.shape);
-        throw new KernelFailure("boolean", "the result is not a valid solid (the kernel could not resolve where the bodies meet)", summary);
+        throw new KernelFailure("boolean", UNRESOLVED, summary);
       }
       const faces = made.shape.faces;
       let raw: { index: number; role: string; also?: string[]; mixed?: true; center: Vec3; normal: Vec3 }[];
@@ -2674,7 +2675,7 @@ export class ReplicadKernel implements GeometryKernel {
       for (const shell of shells) {
         const fix = keep(new o.ShapeFix_Solid());
         const piece = cast(fix.SolidFromShell(shell) as never) as unknown as Shape3D;
-        solid = solid ? (solid.fuse(piece) as Shape3D) : piece;
+        solid = solid ? mergedBoolean("fuse", solid, piece, ["wrap", "the wrapped profiles do not make a valid solid", summary]) : piece;
       }
       shape = solid!;
     } catch (e) {
@@ -3169,10 +3170,10 @@ export class ReplicadKernel implements GeometryKernel {
       }
       let shape = solids[0]!;
       if (solids.length > 1) {
-        const fused = (cast(solids[0] as never) as unknown as Shape3D).fuse(cast(solids[1] as never) as never) as Shape3D;
-        let acc = fused;
+        const joined = (a: Shape3D, x: Occ) => mergedBoolean("fuse", a, cast(x as never) as unknown as Shape3D, ["revolve", "the turned profile is not a valid solid", summary]);
+        let acc = joined(cast(solids[0] as never) as unknown as Shape3D, solids[1]!);
         for (const x of solids.slice(2)) {
-          const next = acc.fuse(cast(x as never) as never) as Shape3D;
+          const next = joined(acc, x);
           free(acc);
           acc = next;
         }
@@ -3367,7 +3368,7 @@ export class ReplicadKernel implements GeometryKernel {
         const hole = through((s) => s.profile.holes[k]!, true);
         nameFaces(hole, false);
         crosses ||= !ruled && loftWallsCross(hole.shape, temps);
-        const next = acc.cut(cast(hole.shape as never) as never) as Shape3D;
+        const next = mergedBoolean("cut", acc, cast(hole.shape as never) as unknown as Shape3D, ["loft", "the loft twists or crosses itself between the sections", summary]);
         temps.push(next as unknown as Occ);
         acc = next;
       }
@@ -4657,7 +4658,7 @@ interface OcWrap {
 }
 
 /** Whether OCCT's checker finds the shape valid (geometry included). */
-function validShape(shape: Shape3D): boolean {
+function validShape(shape: { readonly wrapped: unknown }): boolean {
   const check = new (getOC() as unknown as OcBoolean).BRepCheck_Analyzer(shape.wrapped, true);
   return withTemps((temps) => {
     temps.push(check as unknown as Occ);
@@ -5348,6 +5349,39 @@ function hasRingOrBall(shape: Shape3D): boolean {
   return readAndFree(shape.faces, (faces) => faces.some((f) => f.geomType === "TORUS" || f.geomType === "SPHERE"));
 }
 
+/** Merges the faces and edges a built boolean left side by side on one surface into one (`faces`: false for the edges alone),
+ *  or refuses its result as `invalid` says. OCCT reports no error for a boolean it could not resolve, and merging the faces
+ *  of what it left then reads past an array, which ends the kernel for every later call, or takes minutes and more. */
+function mergeBuilt(builder: OcBooleanBuilder, faces: boolean, invalid: ConstructorParameters<typeof KernelFailure>): void {
+  const valid = withTemps((temps) => {
+    const bare = builder.Shape() as Occ;
+    temps.push(bare);
+    return validShape({ wrapped: bare });
+  });
+  if (!valid) throw new KernelFailure(...invalid);
+  builder.SimplifyResult(true, faces, UNIFY_ANGLE);
+}
+
+/** The boolean of two shapes a feature is made of, as replicad's own `fuse`, `cut` and `intersect` make it, but refused as
+ *  `invalid` says where the kernel could not resolve it (mergeBuilt). */
+function mergedBoolean(kind: "fuse" | "cut" | "common", a: Shape3D, b: Shape3D, invalid: ConstructorParameters<typeof KernelFailure>): Shape3D {
+  const o = getOC() as unknown as OcBoolean;
+  return withTemps((temps) => {
+    const keep = <T>(x: T): T => (temps.push(x as Occ), x);
+    const builder = keep(kind === "fuse" ? new o.BRepAlgoAPI_Fuse() : kind === "cut" ? new o.BRepAlgoAPI_Cut() : new o.BRepAlgoAPI_Common());
+    const args = keep(new o.NCollection_List_TopoDS_Shape()), tools = keep(new o.NCollection_List_TopoDS_Shape());
+    args.Append(a.wrapped);
+    tools.Append(b.wrapped);
+    builder.SetArguments(args);
+    builder.SetTools(tools);
+    builder.SetRunParallel(false);
+    builder.Build();
+    if (builder.HasErrors()) throw new KernelFailure(...invalid);
+    mergeBuilt(builder, true, invalid);
+    return castOwned(builder.Shape());
+  });
+}
+
 /** One OCCT boolean of `args` with `tools`: the result and, for each of its faces, the role of the first operand face
  *  (arguments before tools, in order) it came from, and those of the others merged into it (FaceInfo.also). `merge`: whether
  *  faces side by side on one surface become one. */
@@ -5380,7 +5414,7 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     if (builder.HasErrors()) throw new Error(`the ${kind} did not build (OCCT reported errors)`);
     // Faces a boolean leaves side by side on one surface (a join's flush bottoms) become one; the builder's history
     // follows the merge.
-    builder.SimplifyResult(true, merge, UNIFY_ANGLE);
+    mergeBuilt(builder, merge, ["boolean", UNRESOLVED, `a ${kind}`]);
     const answer = builder.Shape() as Occ;
     let whole: Shape3D | null = null;
     if (merge) {
@@ -11002,7 +11036,7 @@ function overlapError(solids: readonly Shape3D[]): string | null {
       let common: Shape3D | null = null;
       let shared: number;
       try {
-        common = solids[i]!.intersect(solids[j]!) as Shape3D;
+        common = mergedBoolean("common", solids[i]!, solids[j]!, ["thicken", UNRESOLVED, `shells ${i + 1} and ${j + 1}`]);
         shared = volumeProperties(common).volume;
       } finally {
         free(common);
