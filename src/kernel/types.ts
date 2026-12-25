@@ -359,6 +359,34 @@ export type TrimTool =
  *  on it; for any other tool the piece it lies on); with several, the pieces they lie on. */
 export type TrimKeep = { readonly side: Vec3 } | { readonly regions: readonly Vec3[] };
 
+/** What a body is split by (upstream split_body): a plane; a face's surface, extended past the face; faces of a body as
+ *  they are (`"all"`: the whole sheet or solid); or one chain of sketch curves swept along the sketch's normal through the
+ *  body, an open chain with `extend` going on along the tangents at its ends. */
+export type SplitTool =
+  | { readonly kind: "plane"; readonly origin: Vec3; readonly normal: Vec3 }
+  | { readonly kind: "surface"; readonly body: Body; readonly face: number }
+  | { readonly kind: "faces"; readonly body: Body; readonly faces: readonly number[] | "all" }
+  | { readonly kind: "curves"; readonly chain: SegmentChain; readonly frame: Frame; readonly extend: boolean };
+
+/** One cut of a split. */
+export interface SplitCut {
+  readonly tool: SplitTool;
+  /** The role of a face the cut leaves on both sides of it: from which face of the tool body, or which sketch curve. */
+  readonly role: (of: { readonly face: number; readonly curve?: string }) => string;
+  /** What a split is refused with when it goes through no piece the cuts before it left; null: it may miss (one of several
+   *  planes). */
+  readonly refusal: string | null;
+}
+
+/** One connected piece of a split body: on which side of each cut it lies (`key`: `+` or `-` per cut), its volume (a surface's area), its centre and its faces' roles. `+` is in front of a plane, behind a
+ *  face or inside a solid, and to the right of a chain of curves, as upstream orders the pieces. */
+export interface SplitLump {
+  readonly key: string;
+  readonly size: number;
+  readonly center: Vec3;
+  readonly roles: readonly string[];
+}
+
 /** How an extension continues a surface past an edge (upstream ExtendMode): `natural` the surface itself, `tangent` along
  *  its tangent plane (G1), `curvature` keeping its curvature too (G2), `law` a ruled strip off the edges at an angle. */
 export type ExtendMode = "natural" | "tangent" | "curvature" | "law";
@@ -577,6 +605,12 @@ export interface GeometryKernel {
    *  drop a boss or fill a hole, or runs into another part of the body or another round. A round OCCT gives up on fails
    *  with OCCT's own error, which names no edge. */
   fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology };
+  /** The end faces[1] of a solid made one half round between its parallel sides faces[0] and faces[2] (indices; upstream
+   *  full_round), and the round's radius, half the distance between them. The end is flat with four straight edges, and may
+   *  slope between the sides; its two other neighbours are flat and square to the edges taken away. The round takes
+   *  `names.blend(<the end's role>)`, every other face keeps its role; a hole the round runs over stays, open on it. A
+   *  KernelFailure for other faces, a surface body, and where the round would not take the whole end or leave both sides. */
+  fullRound(body: Body, faces: readonly [number, number, number], names?: FilletNames): { body: Body; topology: Topology; radius: number };
   /** A flat bevel on the edges whose midpoints are given and on each one's whole tangent chain (every edge that takes one
    *  when `edgeMidpoints` is "all"). Faces are named as a fillet's are, each edge of a chain giving its bevel its own
    *  name. Midpoint `i` is of an edge of `namedOn[i]`, the body as an earlier step made it (default: `body`): what is left
@@ -676,6 +710,11 @@ export interface GeometryKernel {
    *  second piece of one face, in position order); an edge along the cut is `trim:<face>`, the others keep their roles.
    *  A solid is refused (Trim cuts sheets). */
   trim(source: NamedBody, tool: TrimTool, keep: TrimKeep): { body: Body; topology: Topology };
+  /** A solid or surface body cut apart by `cuts`, one after another (upstream split_body). `group` puts the connected
+   *  pieces together into bodies, in the order the bodies are wanted (`had`: how many pieces the source is in; a piece in
+   *  no group is dropped); `sides`, when given, are the keys (SplitLump.key) there may be: a cut that would make only
+   *  another one is not made there. Faces keep their roles, those along a cut take `cut.role`. */
+  split(source: NamedBody, cuts: readonly SplitCut[], group: (lumps: readonly SplitLump[], had: number) => readonly (readonly number[])[], sides?: ReadonlySet<string>): { body: Body; topology: Topology }[];
   /** Face `face` of a body with holes taken away (upstream untrim): the inner loops with an edge through a point of
    *  `holes` (each point on one), or every one; `outer` also gives the face its surface's whole span back (a free-form
    *  surface's own bounds, an analytic surface's span of the face). `inPlace`: the face replaced in the body (a surface
@@ -762,6 +801,8 @@ export interface GeometryKernel {
    *  in face order (upstream Body::faces_within at Body::size() * 1e-4): two where `at` is on the edge between them.
    *  `within` (mm) instead of that distance. */
   facesAt(body: Body, at: Vec3, within?: number): number[];
+  /** Whether `at` is in a solid of `body` or on one of its faces (within 1e-5 mm); of a surface body, on a face. */
+  holds(body: Body, at: Vec3): boolean;
   /** Which way face `index` of `body` faces at the point of it nearest to `at`, out of a solid; null when the body has no
    *  such face. */
   faceNormal(body: Body, index: number, at: Vec3): Vec3 | null;

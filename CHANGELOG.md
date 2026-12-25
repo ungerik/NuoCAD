@@ -4,6 +4,41 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Split Body (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.
+
+- **Split Body** (upstream `solid.split_body`; #30697, #38585) cuts a body into separate bodies: by a plane or up to 16 at
+  once (`trim_planes`), by a face with its surface carried on past its edges, by picked faces as they are, by whole
+  bodies along their faces, or by a line, an arc, a spline or a chain of curves of a sketch. With several planes,
+  `trim_piece` keeps one piece alone.
+- **Which piece keeps the name** is upstream's rule: the one on the side the plane faces, behind a surface, inside a whole
+  body; `keep_name_at` puts it on the piece a point is in. The others are called `B (1)`, `B (2)`, or as `body_names` says.
+- **References stay.** Each further piece is a body of a step of its own (`solid.split_piece`, which the split writes and no
+  call makes), so what is built on a piece names a step and not a name. Each body stays the piece it was when the body
+  split is renamed, a step before it changes or the cut moves; a piece an edit adds becomes a new body, and one it takes
+  away goes with its step. Upstream finds the pieces by name and order.
+- **The dialog** is under Modify, on a face's context menu and in the S box: Result (Keep All Pieces, Keep One Piece), Body
+  to split, Splitting tool or Trimming Planes (Ctrl/Cmd+click adds a plane), Cut with (Face, extended; Picked faces; Whole
+  body) with its further picks, and Piece to Keep, chosen by a click in the preview or from the list. Edit Feature opens it.
+- A demo, "Splitting a body", makes a hollow case and cuts it into a base and a lid.
+- The reply names the pieces of a split by several planes (`pieces`: the body, its side of each plane, and a point in it).
+- Paste New copies a sketch with a dragged circle, or with a circle that touches a doubled line, as its original was built;
+  it refused both when the design was saved before these were marked.
+
+## Unreleased: full-round fillet (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.
+
+- **Full round** (upstream #36400): `solid.fillet` with `type: "full_round"` and `faces: [side, end, side]` makes the end
+  between two flat parallel sides one half round. There is no radius to give: it is half the distance between the sides,
+  the reply says it (`radius_applied`), and it follows the sides when an edit moves them. The end may slope; a hole beside
+  the round or under it stays. The Fillet dialog has it under **Type**, beside "Constant radius", and an edit changes one
+  into the other. Refused, with what is wrong: sides that are not flat and parallel, an end that does not lie between them
+  or is too short for the half round, and a radius beside it.
+- OCCT rounds both edges of an end at 2.9999999 mm of a 6 mm bar and gives up at 3 mm, exactly half, so the round is built
+  directly: a face tangent to all three, its two corners cut away.
+
 ## Unreleased: pipes and sweeps round tight corners and bends (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.

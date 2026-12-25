@@ -20,7 +20,6 @@ export const VISITOR_WORDING: UnportedWording = {
   otherUnits: "Coming later: units other than mm",
   startOffsets: "Coming later: starting at an offset",
   combineNewComponent: "Coming later: putting the result in a new component",
-  radiusTypes: "Coming later: Chord Length, Variable, Spline and Curvature",
   tangentChains: "Coming later: tangent chains",
   stackedOffsets: "Coming later: several offsets one behind another",
   measureDistances: "(distances between items are coming later)",

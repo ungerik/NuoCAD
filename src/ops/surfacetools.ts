@@ -7,6 +7,7 @@ import type { EntityRef, FoldedStep } from "../log/document.js";
 import type { ExtendMode, PatchContinuity, Vec3 } from "../kernel/types.js";
 import { MAX_FAIR_ITERATIONS } from "../kernel/fair.js";
 import { isEdgeRef } from "./edgeRefs.js";
+import { isFullRound } from "./fullRound.js";
 import { parseFaceRef } from "./sketchplane.js";
 
 /** The surface tools of slices T1, T2, T4 and T5, each a step that builds or changes bodies from faces and edges it names. */
@@ -17,9 +18,9 @@ export const SURFACE_TOOLS: ReadonlySet<string> = new Set(["surface.stitch", "su
 export const SURFACE_MODIFIERS: ReadonlySet<string> = new Set(["surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.trim", "surface.extend", "surface.untrim", "surface.fair", "surface.match"]);
 
 /** Whether a step names its faces and edges as a surface tool does (surfaceRefList), recorded by role: the surface tools,
- *  and the two solid commands that take faces. */
-export function namesFaces(command: string): boolean {
-  return SURFACE_TOOLS.has(command) || command === "solid.thread" || command === "solid.shell";
+ *  and the solid commands that take faces, a fillet only as a full round. */
+export function namesFaces(command: string, params: unknown): boolean {
+  return SURFACE_TOOLS.has(command) || command === "solid.thread" || command === "solid.shell" || isFullRound(command, params);
 }
 
 /** Upstream's limit on points to keep (keep_points). */
@@ -170,6 +171,8 @@ export function surfaceRefList(step: Pick<FoldedStep, "command" | "params">): Su
     // No surface tools, but they name their faces as these do.
     case "solid.shell":
       return list("faces", "face");
+    case "solid.fillet":
+      return isFullRound(step.command, p) ? list("faces", "face") : [];
     case "solid.thread":
       return one("face");
     case "surface.trim":

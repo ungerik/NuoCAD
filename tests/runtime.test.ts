@@ -471,6 +471,22 @@ describe("CadRuntime", () => {
       expect(named.every((e) => e.ref!.step === cutStep.stepId && part.has(e.ref!.role!))).toBe(true);
     }
   });
+
+  // Every face of either body can be picked, the one along the cut too, and what it is called fits the command it goes to.
+  it("names the faces and edges of a split's pieces, each by its own step", () => {
+    const rt = new CadRuntime(kernel, solver);
+    plate(rt);
+    const split = mutate(rt, { op: "execute", id: "solid.split_body", params: { body: rt.snapshot().bodies[0]!.name, plane: { origin: [10, 0, 0], normal: [1, 0, 0] } } }, "in two");
+    if (!split.ok) throw new Error(split.error.what);
+    const pieces = split.snapshot.bodies;
+    expect(pieces).toHaveLength(2);
+    for (const b of pieces) {
+      expect([b.faces.length, b.edges.length]).toEqual([6, 12]);
+      expect([...b.faces, ...b.edges].every((x) => x.ref?.step === b.step)).toBe(true);
+      const cut = b.edges.find((e) => e.ref!.role!.includes(":cut"))!;
+      expect(mutate(rt, { op: "solid.fillet", params: { edges: [{ step: cut.ref!.step, role: cut.ref!.role! }], radius: 1 } }, "round the cut").ok).toBe(true);
+    }
+  });
 });
 
 describe("the runtime's read request", () => {

@@ -167,6 +167,7 @@ describe("demo coverage", () => {
 // canvas.decal lands as a canvas.insert step on the face (cadops.ts insertDecal); the decals recording calls it.
 // component.activate and component.activate.parent update session state with no log entry; component.from_bodies lands
 // component.create + component.move_bodies steps in one unit (components.calls.json and demos/components.calls.json call all three).
+// solid.split_body lands a solid.split_piece step for every further piece in one unit, which no call makes itself.
 // Occurrences (step A1): occurrence.move, .ground and .reparent amend the entry that placed the occurrence (owner decision
 // 2026-12-20: a move is no step); component.paste_new lands a copy of the component's steps in one unit;
 // component.mirror lands occurrence.copy (as instance) or component.create and component.mirror.body steps (as

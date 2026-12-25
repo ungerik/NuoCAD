@@ -1,0 +1,25 @@
+{
+  "description": "solid.split_body: a block split by a plane, the name kept on the piece a point is in; a plane that misses and two tools at once refused; the plane moved, made two planes and undone; the block longer and renamed; a body's shape cut out by a whole body that is then renamed and moved; a cut along three sketch lines, taken back with its piece, and undone; one corner of two planes kept alone",
+  "calls": [
+    {"intent": "a block", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [0, 0, 0], "length": 40, "width": 30, "height": 20, "name": "Block"}}},
+    {"intent": "a plane beside it splits nothing", "refused": "BadParams", "call": {"op": "execute", "id": "solid.split_body", "params": {"body": "Block", "plane": {"origin": [50, 0, 0], "normal": [1, 0, 0]}}}},
+    {"intent": "one tool at a time", "refused": "BadParams", "call": {"op": "execute", "id": "solid.split_body", "params": {"body": "Block", "plane": "YZ", "trim_planes": ["YZ"]}}},
+    {"intent": "in two at x 10, the small piece keeping the name", "call": {"op": "execute", "id": "solid.split_body", "params": {"body": "Block", "plane": {"origin": [10, 0, 0], "normal": [1, 0, 0]}, "keep_name_at": [2, 15, 10], "body_name": "Rest"}}},
+    {"intent": "the plane further in: the name stays on the small piece", "call": {"op": "amend", "stepId": "$3", "params": {"plane": {"origin": [12, 0, 0], "normal": [1, 0, 0]}}}},
+    {"intent": "cut across as well: two more bodies", "call": {"op": "amend", "stepId": "$3", "params": {"plane": null, "trim_planes": [{"origin": [12, 0, 0], "normal": [1, 0, 0]}, {"origin": [0, 20, 0], "normal": [0, 1, 0]}]}}},
+    {"intent": "back to two", "call": {"op": "undo"}},
+    {"intent": "a longer block: each body stays the piece it was", "call": {"op": "amend", "stepId": "$0", "params": {"length": 50}}},
+    {"intent": "rename the block", "call": {"op": "amend", "stepId": "$0", "params": {"name": "End"}}},
+    {"intent": "a post through the rest", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [30, 10, -5], "length": 6, "width": 6, "height": 30, "name": "Post"}}},
+    {"intent": "cut the post's shape out of it", "call": {"op": "execute", "id": "solid.split_body", "params": {"body": "Rest", "tool": {"body": "Post"}, "body_names": ["Frame"]}}},
+    {"intent": "rename the post", "call": {"op": "amend", "stepId": "$9", "params": {"name": "Pin"}}},
+    {"intent": "move the post: the plug goes with it", "call": {"op": "amend", "stepId": "$9", "params": {"corner": [32, 12, -5]}}},
+    {"intent": "a sketch for a stepped cut", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Step"}}},
+    {"intent": "its three lines", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 10], [6, 10], [6, 16], [12, 16]]}}},
+    {"intent": "done with the sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the end cut along the lines", "call": {"op": "execute", "id": "solid.split_body", "params": {"body": "End", "sketch": "$13", "curves": ["$14.created.curves.0", "$14.created.curves.1", "$14.created.curves.2"]}}},
+    {"intent": "take the stepped cut back, its piece with it", "call": {"op": "retract", "stepId": "$16"}},
+    {"intent": "and have it again", "call": {"op": "undo"}},
+    {"intent": "two planes, one corner kept", "call": {"op": "execute", "id": "solid.split_body", "params": {"body": "Frame", "trim_planes": [{"origin": [0, 8, 0], "normal": [0, 1, 0]}, {"origin": [0, 0, 10], "normal": [0, 0, 1]}], "trim_piece": {"sides": [false, true]}}}}
+  ]
+}

@@ -106,6 +106,8 @@ import {
   type ExtendOptions,
   type StitchOptions,
   type TrimKeep,
+  type SplitCut,
+  type SplitLump,
   type TrimTool,
   type Profile,
   type ProfileLoop,
@@ -1275,6 +1277,20 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  fullRound(body: Body, faces: readonly [number, number, number], names?: FilletNames): { body: Body; topology: Topology; radius: number } {
+    refuseIfTrapped("fullRound");
+    const shape = brep(body, "fullRound"), summary = `faces ${faces.join(", ")}`;
+    try {
+      refuseOpen("fullRound", shape, summary);
+      const made = fullRoundShape(shape, faces, names ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` });
+      return { body: { __brand: "Body", shape: made.shape } as ReplicadBody, topology: made.topology, radius: made.radius };
+    } catch (e) {
+      latchTrap(e);
+      if (e instanceof KernelFailure) throw e;
+      throw explain("fullRound", e, summary);
+    }
+  }
+
   chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology; warning?: string } {
     refuseIfTrapped("chamfer");
     return chamferedShape(brep(body, "chamfer"), earlierBodies("chamfer", body, namedOn), edgeMidpoints, size, names ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` });
@@ -2066,6 +2082,19 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  split(source: NamedBody, cuts: readonly SplitCut[], group: (lumps: readonly SplitLump[], had: number) => readonly (readonly number[])[], sides?: ReadonlySet<string>): { body: Body; topology: Topology }[] {
+    refuseIfTrapped("split");
+    const shape = brep(source.body, "split"), summary = `${cuts.length} cut(s): ${cuts.map((c) => c.tool.kind).join(", ")}`;
+    for (const { tool } of cuts) if ("body" in tool) brep(tool.body, "split");
+    try {
+      return splitShape(shape, source, cuts, group, sides, summary);
+    } catch (e) {
+      latchTrap(e);
+      if (e instanceof KernelFailure) throw e;
+      throw explain("split", e, summary);
+    }
+  }
+
   untrim(source: NamedBody, face: number, holes: readonly Vec3[] | "all", outer: boolean, inPlace: boolean): { body: Body; topology: Topology } {
     refuseIfTrapped("untrim");
     const { shape } = source.body as ReplicadBody;
@@ -2591,6 +2620,18 @@ export class ReplicadKernel implements GeometryKernel {
       return readAndFree(found, () => readAndFree(shape.faces, (faces) => faces.flatMap((f, k) => (found.some((g) => g.isSame(f as never)) ? [k] : []))));
     } catch (e) {
       throw explain("facesAt", e, `faces at ${JSON.stringify(at)}`);
+    }
+  }
+
+  holds(body: Body, at: Vec3): boolean {
+    if (this.facesAt(body, at, 1e-5).length) return true;
+    const solids = explore(brep(body, "holds").wrapped as unknown as Occ, "TopAbs_SOLID");
+    try {
+      return insideAny(solids, at);
+    } catch (e) {
+      throw explain("holds", e, `a point at ${JSON.stringify(at)}`);
+    } finally {
+      freeAll(solids);
     }
   }
 
@@ -8245,6 +8286,114 @@ function filletedShape(shape: Shape3D, picked: readonly Edge[], all: boolean, ra
   throw new KernelFailure("fillet", `${where}: it needs more room than the faces beside the edge have, or runs into another part of the body; make it smaller`, summary);
 }
 
+// ---- Full round: the end between two parallel sides made one half round ----
+
+const FULL_ROUND_PICKS = "a full round needs three distinct flat faces of one solid in order: a side, the end to round and the parallel side";
+const FULL_ROUND_PRISM = "a full round needs a four-edged end between parallel sides, with flat caps square to the two edges to round";
+const FULL_ROUND_LEAVES = "the full round must replace the whole end and leave both sides";
+/** How far from parallel the two sides may be, and from square the caps: as a sine. */
+const FULL_ROUND_ANGLE = 1e-9;
+
+/** The section of a full round, seen along the two edges it takes away: `at` is the axis of the round, on the middle plane
+ *  of the sides; `across` runs from the first side to the second and `up` out of the end, at a right angle to it. `end` is
+ *  the end's normal and `corners` how far over the axis it meets either side. */
+interface FullRoundSection {
+  readonly at: Vec3;
+  readonly across: Vec3;
+  readonly up: Vec3;
+  readonly end: Vec3;
+  readonly corners: readonly [number, number];
+  readonly radius: number;
+  /** How far the end reaches along its edges, measured from `at`. */
+  readonly along: readonly [number, number];
+}
+
+/** Where a round tangent to all three faces lies (upstream eval_full_round.rs `section`): the end may slope between the
+ *  sides, its two other neighbours are flat and square to the edges it takes away. */
+function fullRoundSection(faces: readonly Occ[], [first, end, last]: readonly [number, number, number]): FullRoundSection {
+  const refuse = (what: string): never => {
+    throw new KernelFailure("fullRound", what, `faces ${first}, ${end} and ${last}`);
+  };
+  if (new Set([first, end, last]).size < 3 || [first, end, last].some((k) => !faces[k])) refuse(FULL_ROUND_PICKS);
+  const [a, m, b] = [first, end, last].map((k) => planeOf(faces[k]!));
+  if (!a || !m || !b) return refuse(FULL_ROUND_PICKS);
+  return withTemps((temps) => {
+    const wires = explore(faces[end]!, "TopAbs_WIRE");
+    temps.push(...wires);
+    const ring = edgeOwners(faces, temps).filter((x) => x.faces.includes(end));
+    if (wires.length !== 1 || ring.length !== 4) refuse(FULL_ROUND_PRISM);
+    const besides = ring.map((x) => {
+      const e = cast(x.edge as never) as unknown as ReplicadEdge;
+      return { by: x.faces.find((k) => k !== end) ?? -1, straight: e.geomType === "LINE", from: tuple(e.startPoint), to: tuple(e.endPoint) };
+    });
+    const sides = [first, last].map((k) => besides.filter((x) => x.by === k));
+    const caps = besides.filter((x) => x.by !== first && x.by !== last);
+    if (besides.some((x) => !x.straight) || sides.some((x) => x.length !== 1) || caps.length !== 2 || caps[0]!.by === caps[1]!.by) refuse(FULL_ROUND_PRISM);
+    const [near, far] = [sides[0]![0]!, sides[1]![0]!];
+    const edge = unit([near.to[0] - near.from[0], near.to[1] - near.from[1], near.to[2] - near.from[2]]);
+    const slant = (x: Vec3, y: Vec3) => Math.hypot(...cross(x, y));
+    if (slant(a.normal, b.normal) > FULL_ROUND_ANGLE || slant(unit([far.to[0] - far.from[0], far.to[1] - far.from[1], far.to[2] - far.from[2]]), edge) > FULL_ROUND_ANGLE) refuse(FULL_ROUND_PRISM);
+    if (caps.some((x) => x.by < 0 || slant(planeOf(faces[x.by]!)?.normal ?? a.normal, edge) > FULL_ROUND_ANGLE)) refuse(FULL_ROUND_PRISM);
+    const across = b.normal, width = dot(across, [b.at[0] - a.at[0], b.at[1] - a.at[1], b.at[2] - a.at[2]]);
+    // Sides that face each other are the walls of a slot, whose bottom a round would fill instead of taking it away.
+    if (dot(a.normal, b.normal) > 0 || width <= 0) refuse(FULL_ROUND_LEAVES);
+    const radius = width / 2, lean = dot(m.normal, across);
+    const up = unit([m.normal[0] - lean * across[0], m.normal[1] - lean * across[1], m.normal[2] - lean * across[2]]);
+    const rise = dot(m.normal, up);
+    // From a corner of the end to the middle plane and along the end's slope, then back in by the radius.
+    const over = dot(across, [near.from[0] - a.at[0], near.from[1] - a.at[1], near.from[2] - a.at[2]]);
+    const middle = add(near.from, across, radius - over);
+    const at = add(add(middle, up, -((radius - over) * lean) / rise), up, -radius / rise);
+    const reach = [near.from, near.to, far.from, far.to].map((p) => dot(edge, [p[0] - at[0], p[1] - at[1], p[2] - at[2]]));
+    // The section is drawn on a plane whose normal is `across` x `up`: `along` is measured that way.
+    const turned = dot(cross(across, up), edge) > 0 ? reach : reach.map((x) => -x);
+    return { at, across, up, end: m.normal, corners: [(radius + radius * lean) / rise, (radius - radius * lean) / rise], radius, along: [Math.min(...turned), Math.max(...turned)] };
+  });
+}
+
+/** The end `picks[1]` of a solid made a half round between the parallel sides picks[0] and picks[2] (upstream full_round):
+ *  what lies past a cylinder tangent to all three is cut away, in two wedges that meet where it touches the end. OCCT's own
+ *  fillet of the end's two edges gives up at just this radius, where nothing of the end is left between the rounds
+ *  (StdFail_NotDone, measured 2026-12-25). A hole the round runs over stays, open on the round. */
+function fullRoundShape(shape: Shape3D, picks: readonly [number, number, number], names: FilletNames): { shape: Shape3D; topology: Topology; radius: number } {
+  const ROUND = "\0round", CUT = "\0cut";
+  return withTemps((temps) => {
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const s = fullRoundSection(explore(shape.wrapped as unknown as Occ, "TopAbs_FACE").map(keep), picks);
+    if (!(s.radius >= MIN_LENGTH_MM)) throw new KernelFailure("fullRound", `the sides are ${2 * s.radius} mm apart, too close for a round`, `radius ${s.radius}`);
+    const r = s.radius, normal = cross(s.across, s.up);
+    const world = (x: number, y: number) => add(add(add(s.at, s.across, x), s.up, y), normal, s.along[0]) as [number, number, number];
+    const touch: Vec2 = [r * dot(s.end, s.across), r * dot(s.end, s.up)];
+    const wedge = (side: -1 | 1): { shape: Shape3D; roles: string[] } => {
+      const halfway = Math.hypot(side * r + touch[0], touch[1]);
+      const mid = world(((side * r + touch[0]) * r) / halfway, (touch[1] * r) / halfway);
+      const start = world(side * r, 0), corner = world(side * r, s.corners[side < 0 ? 0 : 1]), end = world(...touch);
+      const outline = assembleWire([makeLine(start, corner), makeLine(corner, end), makeThreePointArc(end, mid, start)]);
+      const length = s.along[1] - s.along[0];
+      const solid = basicFaceExtrusion(makeFace(outline), new Vector([normal[0] * length, normal[1] * length, normal[2] * length])) as unknown as Shape3D;
+      temps.push(solid as unknown as Occ);
+      const walls = solid.faces;
+      temps.push(...(walls as unknown as Occ[]));
+      return { shape: solid, roles: walls.map((f) => (f.geomType === "PLANE" ? CUT : ROUND)) };
+    };
+    const roles = [...names.topology.faces].sort((x, y) => x.index - y.index).map((f) => f.role);
+    const made = runBoolean("cut", [{ shape, roles: roles.map((_, k) => String(k)) }], [wedge(-1), wedge(1)]);
+    temps.push(made.shape as unknown as Occ);
+    // A flat face of a wedge that is left is a wall where a side ended before the round reached it.
+    const cutInto = made.roles.some((role, k) => role === null || role === CUT || made.also[k]!.includes(CUT));
+    const has = (k: number) => made.roles.some((role, i) => role === String(k) || made.also[i]!.includes(String(k)));
+    if (cutInto || has(picks[1]) || !has(picks[0]) || !has(picks[2]) || !made.roles.includes(ROUND) || solidCount(made.shape.wrapped) !== solidCount(shape.wrapped)) throw new KernelFailure("fullRound", FULL_ROUND_LEAVES, `radius ${r}`);
+    if (!validShape(made.shape)) throw new KernelFailure("fullRound", "the kernel could not build this round (the result is not a valid solid)", `radius ${r}`);
+    const faces = made.shape.faces;
+    temps.push(...(faces as unknown as Occ[]));
+    const nameOf = (role: string) => (role === ROUND ? names.blend(roles[picks[1]]!) : roles[Number(role)]!);
+    const raw = faces.map((f, index): RawFace => ({ index, role: nameOf(made.roles[index]!), ...(made.also[index]!.length ? { also: made.also[index]!.map(nameOf) } : {}), center: tuple(f.center), normal: tuple(f.normalAt()) }));
+    const topology = namedTopology(made.shape, raw);
+    keepFrom(temps, made.shape);
+    return { shape: made.shape, topology, radius: r };
+  });
+}
+
 // ---- Chamfer: a flat bevel on a solid's edges ----
 
 /** The most chains tried one by one to name the one a chamfer does not fit. */
@@ -12591,6 +12740,274 @@ function cutTopology(out: Shape3D, source: NamedBody, cut: Cut, keptFaces: reado
     }
   }
   return carriedTopology(out, faceTraces, edgeTraces, tol);
+}
+
+// ---- Split body: one body cut apart into several ----
+
+/** A cell of a split: what lies on one side of every cut so far, a connected piece (a solid, or faces of a sheet) each. */
+interface SplitCell {
+  readonly key: string;
+  readonly pieces: readonly { readonly shape: Occ; readonly roles: readonly string[] }[];
+}
+
+/** A cut's faces as OCCT shapes and which way each looks at a point on it: the unit normal turned to the first side. */
+interface Cutter {
+  readonly shape: Occ;
+  readonly faces: readonly Occ[];
+  readonly toFirst: (face: number, at: Vec3) => Vec3;
+  readonly role: (face: number, at: Vec3) => string;
+  /** Whether a point is on the first side, for a piece the cut does not touch. */
+  readonly onFirst: (at: Vec3) => boolean;
+}
+
+/** The chain with each open end carried on by `reach` along its tangent: a straight end is made longer, a line off any
+ *  other is `<curve>.start` or `<curve>.end`. */
+function extendedChain(chain: SegmentChain, reach: number): SegmentChain {
+  const first = chain[0]!, last = chain.at(-1)!;
+  if (first.kind === "circle" || last.kind === "circle" || Math.hypot(first.from[0] - last.to[0], first.from[1] - last.to[1]) < EPS) return chain;
+  const out = [...chain];
+  const past = (s: ProfileSegment, end: boolean): Vec2 => {
+    const at = s.kind === "circle" ? s.center : end ? s.to : s.from;
+    let d = segmentTangent(s, at);
+    if (s.kind === "bezier") {
+      const poles = end ? [...s.pieces.at(-1)!].reverse() : [...s.pieces[0]!];
+      const next = poles.find((q) => Math.hypot(q[0] - poles[0]![0], q[1] - poles[0]![1]) > EPS) ?? poles[0]!;
+      d = end ? [poles[0]![0] - next[0], poles[0]![1] - next[1]] : [next[0] - poles[0]![0], next[1] - poles[0]![1]];
+    }
+    const l = Math.hypot(...d) || 1, by = end ? reach : -reach;
+    return [at[0] + (d[0] / l) * by, at[1] + (d[1] / l) * by];
+  };
+  const [from, to] = [past(first, false), past(last, true)];
+  if (last.kind === "line") out[out.length - 1] = { ...last, to };
+  else out.push({ kind: "line", from: last.to, to, curveId: `${last.curveId}.end` });
+  const head = out[0]!;
+  if (head.kind === "line") out[0] = { ...head, from };
+  else out.unshift({ kind: "line", from, to: first.from, curveId: `${first.curveId}.start` });
+  return out;
+}
+
+/** The cutter of one cut through `body`. */
+function splitCutter(cut: SplitCut, body: Shape3D, temps: Occ[], summary: string): Cutter {
+  const { tool } = cut;
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  const facesOf = (shape: Occ) => explore(shape, "TopAbs_FACE").map(keep);
+  const normalAt = (face: Occ, at: Vec3): Vec3 => tuple((cast(face as never) as unknown as ReplicadFace).normalAt([...at] as [number, number, number]));
+  // A piece the cut does not touch: by the nearest point of the cutter and which way it looks there.
+  const nearestSide = (faces: readonly Occ[], toFirst: Cutter["toFirst"]) => (p: Vec3): boolean => {
+    let best = Infinity, first = false;
+    faces.forEach((f, k) => {
+      const q = nearestOn(f, p), d = q ? dist(q, p) : Infinity;
+      if (q && d < best) (best = d), (first = dot(sub(p, q), toFirst(k, q)) > 0);
+    });
+    return first;
+  };
+  switch (tool.kind) {
+    case "plane": {
+      const n = unit(tool.normal), face = trimCutter(tool, body, temps, summary, "split");
+      return { shape: face, faces: [face], toFirst: () => n, role: () => cut.role({ face: 0 }), onFirst: (p) => dot(sub(p, tool.origin), n) > 0 };
+    }
+    case "surface": {
+      const face = trimCutter(tool, body, temps, summary, "split");
+      // The surface made whole looks along its own normal; the face it is of may be turned over.
+      const picked = facesOf((tool.body as ReplicadBody).shape.wrapped as unknown as Occ)[tool.face]!, o = occ();
+      const turned = picked.Orientation() === o.TopAbs_Orientation.TopAbs_REVERSED ? 1 : -1;
+      const faces = [face], toFirst = (k: number, p: Vec3) => scale3(normalAt(faces[k]!, p), turned);
+      return { shape: face, faces, toFirst, role: () => cut.role({ face: tool.face }), onFirst: nearestSide(faces, toFirst) };
+    }
+    case "faces": {
+      const all = facesOf((tool.body as ReplicadBody).shape.wrapped as unknown as Occ);
+      const of = tool.faces === "all" ? all.map((_, k) => k) : [...tool.faces];
+      if (!of.length || of.some((k) => !all[k])) throw new KernelFailure("split", "the tool body has no such face", summary);
+      const faces = of.map((k) => all[k]!), toFirst = (k: number, p: Vec3) => scale3(normalAt(faces[k]!, p), -1);
+      const inside = tool.faces === "all" ? insideTest((tool.body as ReplicadBody).shape.wrapped as unknown as Occ, temps) : null;
+      return { shape: compoundOf(faces, temps), faces, toFirst, role: (k) => cut.role({ face: of[k]! }), onFirst: inside ?? nearestSide(faces, toFirst) };
+    }
+    case "curves": {
+      const { frame } = tool, along = unit(frame.normal);
+      const chain = tool.extend ? extendedChain(tool.chain, reachPast(body, frame.origin)) : tool.chain;
+      const shape = trimCutter({ kind: "curves", chains: [chain], frame, along }, body, temps, summary, "split");
+      const faces = facesOf(shape);
+      const flat = (v: Vec3): Vec2 => [dot(v, frame.xDir), dot(v, frame.yDir)];
+      const segmentAt = (k: number, p: Vec3) => chain[wallSegment(chain, flat(sub(p, frame.origin)), flat(normalAt(faces[k]!, p)))]!;
+      const toFirst = (k: number, p: Vec3): Vec3 => {
+        const t = segmentTangent(segmentAt(k, p), flat(sub(p, frame.origin)));
+        const run = add(scale3(frame.xDir, t[0]), frame.yDir, t[1]), n = normalAt(faces[k]!, p);
+        return dot(cross(run, along), n) >= 0 ? n : scale3(n, -1);
+      };
+      return { shape, faces, toFirst, role: (k, p) => cut.role({ face: k, curve: segmentAt(k, p).curveId }), onFirst: nearestSide(faces, toFirst) };
+    }
+  }
+}
+
+/** Shapes by identity (the same face, whatever handle holds it). */
+class ShapeIndex<T> {
+  private readonly buckets = new Map<number, { shape: Occ; value: T }[]>();
+  private readonly o = occ();
+  private hash(s: Occ): number {
+    return Number(this.o.ReplicadShapeHasher.HashCode(s, HASH_CODE_MAX));
+  }
+  set(shape: Occ, value: T): void {
+    const h = this.hash(shape), b = this.buckets.get(h) ?? [];
+    b.push({ shape, value });
+    this.buckets.set(h, b);
+  }
+  get(shape: Occ): T | undefined {
+    return this.buckets.get(this.hash(shape))?.find((x) => x.shape.IsSame(shape))?.value;
+  }
+}
+
+/** How much smaller or larger all pieces together may be than what they were cut from, as a share of it. */
+const SPLIT_SIZE = 1e-6;
+
+/** Split Body: `shape` cut by each of `cuts` in turn (GeometryKernel.split). OCCT's splitter cuts every piece at once and
+ *  tells which face came from which; a piece lies on the side its cut faces look away from. */
+function splitShape(shape: Shape3D, source: NamedBody, cuts: readonly SplitCut[], group: (lumps: readonly SplitLump[], had: number) => readonly (readonly number[])[], sides: ReadonlySet<string> | undefined, summary: string): { body: Body; topology: Topology }[] {
+  const solid = solidCount(shape.wrapped) > 0, o = occ();
+  return withTemps((temps) => {
+    const keep = (x: Occ): Occ => (temps.push(x), x);
+    const facesOf = (s: Occ) => explore(s, "TopAbs_FACE").map(keep);
+    const sizeOf = (s: Occ) => (solid ? measureShapeVolumeProperties({ wrapped: s } as never).volume : surfaceArea(cast(s as never) as unknown as Shape3D));
+    const helical = hasScrewWall(shape);
+    const roleOf = new Map(source.topology.faces.map((f) => [f.index, f.role]));
+    // The body's own pieces: its solids, or the sheets of a surface body.
+    const own = new ShapeIndex<string>();
+    facesOf(shape.wrapped as unknown as Occ).forEach((f, k) => own.set(f, roleOf.get(k) ?? `face:${k}`));
+    const pieceOf = (s: Occ, role: (f: Occ) => string) => ({ shape: s, roles: facesOf(s).map(role) });
+    const sheetShape = (faces: readonly Occ[]): Occ => {
+      const made = shellOf(faces);
+      temps.push(made as unknown as Occ);
+      return made.wrapped as unknown as Occ;
+    };
+    const connected = (s: Occ): Occ[] => explore(solid ? s : sheetShape(facesOf(s)), solid ? "TopAbs_SOLID" : "TopAbs_SHELL").map(keep);
+    const start = connected(shape.wrapped as unknown as Occ).map((s) => pieceOf(s, (f) => own.get(f) ?? "face:0"));
+    let cells: SplitCell[] = [{ key: "", pieces: start }];
+    /** Of a surface body, the edges the cuts opened, each named after its face. */
+    const opened: { mid: Vec3; role: string }[] = [];
+    /** What a surface body's cell falls into along the cut: faces joined through an edge that does not lie on it. */
+    const sheetsOf = (cell: SplitCell, cutter: Cutter, cut: SplitCut) => {
+      const by = splitBy(compoundOf(cell.pieces.map((p) => p.shape), temps), cutter.shape, temps, "split", summary), roles = cell.pieces.flatMap((p) => p.roles);
+      const onCut = new ShapeIndex<Set<number>>();
+      for (const e of by.cutEdges) onCut.set(e, new Set());
+      by.faces.forEach((f, k) => {
+        for (const e of explore(f, "TopAbs_EDGE").map(keep)) {
+          const beside = onCut.get(e);
+          if (!beside) continue;
+          // The same piece on both sides: the cut ends inside it.
+          if (beside.has(by.pieces[k]!)) throw new KernelFailure("split", cut.refusal ?? "the cut ends inside the body", summary);
+          beside.add(by.pieces[k]!);
+          opened.push({ mid: edgeMid(e), role: `cut:${roles[by.from[k]!] ?? `face:${k}`}` });
+        }
+      });
+      return [...new Set(by.pieces)].map((g) => {
+        const own = by.faces.flatMap((_, k) => (by.pieces[k] === g ? [k] : []));
+        return { shape: sheetShape(own.map((k) => by.faces[k]!)), roles: own.map((k) => roles[by.from[k]!] ?? `face:${k}`) };
+      });
+    };
+    const farSide = (faces: readonly Occ[], cutter: Cutter, cut: SplitCut): boolean => {
+      // No face of the piece lies along the cut: any point of it off the cut tells the side.
+      let far: Vec3 | null = null, farBy = -1;
+      for (const f of faces.slice(0, 50)) {
+        const p = insidePoint(cast(f as never) as unknown as ReplicadFace), d = pointDistance(cutter.shape, p);
+        if (d > farBy) (farBy = d), (far = p);
+        if (farBy > size * 0.05) break;
+      }
+      if (!far || farBy < tol * 1e-2) throw new KernelFailure("split", cut.refusal ?? "the cut runs along the body's own faces", summary);
+      return cutter.onFirst(far);
+    };
+    const size = bodySize(shape), tol = pickTolerance(size);
+    cuts.forEach((cut, n) => {
+      const cutter = splitCutter(cut, shape, temps, summary);
+      let through = false;
+      const next: SplitCell[] = [];
+      for (const cell of cells) {
+        const may = (side: "+" | "-") => !sides || [...sides].some((k) => k.startsWith(cell.key + side));
+        if (sides && may("+") !== may("-")) {
+          next.push({ ...cell, key: cell.key + (may("+") ? "+" : "-") });
+          through = true;
+          continue;
+        }
+        const first: SplitCell["pieces"][number][] = [], second: SplitCell["pieces"][number][] = [];
+        if (!solid) for (const p of sheetsOf(cell, cutter, cut)) (farSide(facesOf(p.shape), cutter, cut) ? first : second).push(p);
+        else {
+          const sp = keep(new o.BRepAlgoAPI_Splitter());
+          const args = keep(new o.NCollection_List_TopoDS_Shape()), tools = keep(new o.NCollection_List_TopoDS_Shape());
+          for (const p of cell.pieces) args.Append(p.shape);
+          tools.Append(cutter.shape);
+          sp.SetArguments(args), sp.SetTools(tools);
+          if (helical) (sp as unknown as { SetFuzzyValue(mm: number): void }).SetFuzzyValue(SCREW_FUZZY_MM);
+          const range = new o.Message_ProgressRange();
+          sp.Build(range);
+          range.delete();
+          if (!sp.IsDone()) throw new KernelFailure("split", "OCCT could not cut the body", summary);
+          const result = keep(sp.Shape());
+          const images = (f: Occ): Occ[] => {
+            const items = listItems(keep(sp.Modified(f))).map(keep);
+            return items.length ? items : [f];
+          };
+          const came = new ShapeIndex<string>(), along = new ShapeIndex<number>();
+          for (const p of cell.pieces) facesOf(p.shape).forEach((f, k) => images(f).forEach((m) => came.set(m, p.roles[k]!)));
+          cutter.faces.forEach((f, k) => images(f).forEach((m) => along.set(m, k)));
+          const made = connected(result);
+          for (const s of made) {
+            let side: boolean | null = null;
+            const once = new ShapeIndex<true>();
+            const faces = facesOf(s);
+            const roles = faces.map((f) => {
+              const from = came.get(f);
+              if (from !== undefined) return from;
+              const at = along.get(f);
+              if (at === undefined) throw new KernelFailure("split", "OCCT made a face neither the body nor the tool has", summary);
+              // A face of the tool with the same piece on both sides ends inside it.
+              if (once.get(f)) throw new KernelFailure("split", cut.refusal ?? "the cut ends inside the body", summary);
+              once.set(f, true);
+              const face = cast(f as never) as unknown as ReplicadFace, p = insidePoint(face);
+              side ??= dot(tuple(face.normalAt([...p] as [number, number, number])), cutter.toFirst(at, p)) < 0;
+              return cutter.role(at, p);
+            });
+            (side ?? farSide(faces, cutter, cut) ? first : second).push({ shape: s, roles });
+          }
+        }
+        const [was, now] = [cell.pieces, [...first, ...second]].map((ps) => ps.reduce((sum, p) => sum + sizeOf(p.shape), 0)) as [number, number];
+        if (!(Math.abs(was - now) <= SPLIT_SIZE * was)) throw new KernelFailure("split", "the kernel lost part of the body in the cut", `${summary}: ${was} before, ${now} after`);
+        if (first.length) next.push({ key: `${cell.key}+`, pieces: first });
+        if (second.length) next.push({ key: `${cell.key}-`, pieces: second });
+        through ||= first.length > 0 && second.length > 0;
+      }
+      if (cut.refusal !== null && !through) throw new KernelFailure("split", cut.refusal, `${summary}: cut ${n + 1} leaves every piece on one side`);
+      cells = next;
+    });
+    const all = cells.flatMap((c) => c.pieces.map((p) => ({ ...p, key: c.key })));
+    const lumps = all.map((p): SplitLump => {
+      if (solid) {
+        const m = measureShapeVolumeProperties({ wrapped: p.shape } as never);
+        return { key: p.key, size: m.volume, center: tuple(m.centerOfMass as never), roles: p.roles };
+      }
+      const s = cast(p.shape as never) as unknown as Shape3D;
+      return { key: p.key, size: surfaceArea(s), center: centreOf(s), roles: p.roles };
+    });
+    const out: { body: Body; topology: Topology }[] = [];
+    try {
+      for (const g of group(lumps, start.length)) {
+        if (!g.length) throw new KernelFailure("split", "an empty piece", summary);
+        const parts = g.map((k) => all[k]!);
+        // A copy, so the pieces share no face or edge with each other or the body they were cut from.
+        const joined = cast(compoundOf(parts.map((p) => p.shape), temps) as never) as unknown as Shape3D;
+        const made = copyOfShape(joined);
+        out.push({ body: { __brand: "Body", shape: made } as ReplicadBody as Body, topology: { faces: [], edges: [], vertices: [] } });
+        if (!validShape(made)) throw new KernelFailure("split", "a piece is not a valid shape (the kernel could not resolve the cut)", summary);
+        const faces = made.faces, roles = parts.flatMap((p) => p.roles);
+        temps.push(...(faces as unknown as Occ[]));
+        if (faces.length !== roles.length) throw new KernelFailure("split", "the kernel lost a face of a piece", summary);
+        const raw = () => faces.map((f, index): RawFace => ({ index, role: roles[index]!, center: tuple(f.center), normal: tuple(f.normalAt()) }));
+        const topology = solid ? namedTopology(made, raw()) : carriedTopology(made, faces.map((f, k) => ({ center: tuple(f.center), mid: tuple(f.pointOnSurface(0.5, 0.5)), role: roles[k]! })), [...opened, ...source.topology.edges.map((e) => ({ mid: e.midpoint, role: e.role }))], tol);
+        out[out.length - 1] = { body: out.at(-1)!.body, topology };
+      }
+      return out;
+    } catch (e) {
+      for (const x of out) freeAfterFailure((x.body as ReplicadBody).shape);
+      throw e;
+    }
+  });
 }
 
 /** Upstream's limit on an extension's distance. */

@@ -181,8 +181,16 @@ export function toScript(recipe: Json): Step[] {
         break;
       }
       case "construction_plane":
-        if (f["method"] !== "offset") throw new RecipeUnsupported(`recipe: a construction plane by \`${String(f["method"])}\` is not in the translator yet`);
+        if (f["method"] !== "offset") {
+          // Any other method by the plane the recipe says it comes to.
+          if (!Array.isArray(f["result_normal"])) throw new RecipeUnsupported(`recipe: construction plane method \`${String(f["method"])}\` without result_normal`);
+          out.push({ command: "construct.plane.offset", params: { base: { origin: f["result_origin"] ?? [0, 0, 0], normal: f["result_normal"] }, offset: 0, name: f["name"] ?? null } });
+          break;
+        }
         out.push({ command: "construct.plane.offset", params: { base: f["base"] ?? null, offset: f["offset"] ?? null, name: f["name"] ?? null } });
+        break;
+      case "split_body":
+        out.push({ command: "solid.split_body", params: { body: f["body"] ?? null, plane: f["tool"] ?? null, name: f["name"] ?? null } });
         break;
       case "hole": {
         const fc = obj(f["face"]);
@@ -257,11 +265,14 @@ export function toScript(recipe: Json): Step[] {
 export const DIALECT = [
   { what: "caller-chosen ids (sketch.line `ids`, the other drawing commands' `id`)", how: "dropped; the translator maps the recipe's ids to the ids NuoCAD mints (`created`)", owner: "nobody: NuoCAD mints its ids" },
   { what: "solid.extrude `operation`, `body_names` and a feature `name`", how: "`operation: new` dropped (the default), join/cut/intersect sent as they are; a new body's first body name as `name`, none for a join, cut or intersect (the body keeps its own)", owner: "nobody: NuoCAD steps carry no feature names" },
+  { what: "solid.extrude `direction: symmetric`", how: "sent as `extent: symmetric`; `distance` is the whole length in both", owner: "nobody: NuoCAD's extent says it" },
   { what: "solid.combine `name` (a feature name)", how: "dropped", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "solid.hole `name` (a feature name)", how: "dropped", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "solid.mirror `name` (a feature name)", how: "dropped (NuoCAD's solid.mirror `name` is the new body's)", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "sketch.constraint.coincident of two points the sketch already ties (a line drawn from the origin is tied to it as it is drawn)", how: "skipped: upstream answers `existing` and adds nothing (CoincidentMade::Existing), NuoCAD refuses it", owner: "the sketch port, if NuoCAD takes upstream's `existing` answer" },
   { what: "solid.fillet and solid.chamfer `edges` as points, and their `name` (a feature name)", how: "each point becomes `{step, role}`: the edge of the newest body step whose middle it is; the name dropped", owner: "nobody: NuoCAD names geometry by reference, and steps carry no feature names" },
+  { what: "construct.plane.offset from a plane given as `{origin, normal}`", how: "skipped; the split that names the plane takes the frame itself", owner: "nobody: NuoCAD measures a construction plane from geometry it can follow" },
+  { what: "solid.split_body `name` (a feature name)", how: "dropped", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "solid.shell `faces` as points, and its `name` (a feature name)", how: "each point becomes `{step, role}`: the face of the newest body step whose plane at its centre it is on, the nearest where several are; the name dropped", owner: "nobody: NuoCAD names geometry by reference, and steps carry no feature names" },
   { what: "solid.extrude `profiles` as `{sketch, loops: [{outer, curves}]}`", how: "each profile picked by its outer loop's curves (`{curves}`); the inner loops are the holes it has anyway", owner: "nobody: NuoCAD's pick names the region" },
 ] as const;
@@ -294,6 +305,8 @@ function facesAt(points: readonly Json[], ops: PilotCadOps): Obj[] {
 interface Names {
   readonly entities: Map<string, string>;
   readonly sketches: Map<string, string>;
+  /** Construction planes given by a frame, which NuoCAD has no step for. */
+  readonly planes: Map<string, Json>;
 }
 
 /** A recipe reference (`l1`, `l1.end`, `origin`) in NuoCAD's ids. */
@@ -327,6 +340,7 @@ function adapt(step: Step, names: Names, ops: PilotCadOps): { command: string; p
     if (makes) delete p["operation"];
     const bodies = arr(p["body_names"]);
     delete p["body_names"];
+    if (p["direction"] === "symmetric") delete p["direction"], (p["extent"] = "symmetric");
     if (makes && bodies.length > 0) p["name"] = bodies[0];
     else delete p["name"];
     if (typeof p["sketch"] === "string") p["sketch"] = names.sketches.get(p["sketch"]) ?? p["sketch"];
@@ -337,7 +351,7 @@ function adapt(step: Step, names: Names, ops: PilotCadOps): { command: string; p
       });
     }
   }
-  if (step.command === "solid.combine" || step.command === "solid.mirror") delete p["name"];
+  if (step.command === "solid.combine" || step.command === "solid.mirror" || step.command === "solid.split_body") delete p["name"];
   if (step.command === "solid.fillet" || step.command === "solid.chamfer") {
     delete p["name"];
     p["edges"] = edgesAt(arr(p["edges"]), ops);
@@ -346,6 +360,7 @@ function adapt(step: Step, names: Names, ops: PilotCadOps): { command: string; p
     delete p["name"];
     p["faces"] = facesAt(arr(p["faces"]), ops);
   }
+  if (step.command === "solid.split_body" && typeof p["plane"] === "string") p["plane"] = names.planes.get(p["plane"]) ?? p["plane"];
   if (step.command === "solid.hole") {
     delete p["name"];
     if (typeof p["sketch"] === "string") p["sketch"] = names.sketches.get(p["sketch"]) ?? p["sketch"];
@@ -372,8 +387,12 @@ const metaOf = (ops: PilotCadOps, intent: string): Meta => ({ intent, expected_r
 
 /** Sends the script through ops.execute, step by step as an agent would, and returns each step's result. */
 export function runScript(ops: PilotCadOps, script: readonly Step[]): OpResult[] {
-  const names: Names = { entities: new Map(), sketches: new Map() };
+  const names: Names = { entities: new Map(), sketches: new Map(), planes: new Map() };
   return script.flatMap((step, i) => {
+    if (step.command === "construct.plane.offset" && typeof step.params["base"] === "object" && step.params["offset"] === 0) {
+      names.planes.set(String(step.params["name"]), step.params["base"]);
+      return [];
+    }
     const { command, params, mints } = adapt(step, names, ops);
     const r = ops.execute(command, params, metaOf(ops, `recipe step ${i}: ${step.command}`));
     // Upstream answers a coincidence the sketch already holds with `existing` and adds nothing (DIALECT).

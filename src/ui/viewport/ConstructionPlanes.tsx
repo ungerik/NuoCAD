@@ -25,6 +25,7 @@ export function ConstructionPlanes({ xray }: { xray: boolean }) {
   const size = useOriginSize();
   const drafted = useStore((s) => (isPlaneDialog(s.dialog) ? (s.dialog.editing ?? s.preview?.snapshot.result.feature) : undefined));
   const base = useStore((s) => (isPlaneDialog(s.dialog) ? s.dialog.base?.ref : s.dialog?.kind === "redefine" ? s.dialog.plane : undefined));
+  const cuts = useStore((s) => (s.dialog?.kind === "splitBody" ? s.dialog.tools : undefined));
   const hidden = useStore((s) => s.hiddenPlanes);
   const selection = useStore((s) => s.selection);
   const hover = useStore((s) => s.hover);
@@ -34,7 +35,7 @@ export function ConstructionPlanes({ xray }: { xray: boolean }) {
   return (
     <>
       {drawnPlanes(shown, size, bodies ?? [], (id) => drafts?.get(id) ?? meshes.get(id)).map((p) => {
-        const selected = p.id === drafted || p.id === base || selection.some((x) => (x.kind === "cplane" || x.kind === "feature") && x.step === p.id);
+        const selected = p.id === drafted || p.id === base || cuts?.some((t) => t.kind === "plane" && t.value === p.id) || selection.some((x) => (x.kind === "cplane" || x.kind === "feature") && x.step === p.id);
         return <PlaneSquare key={p.id} plane={p} xray={xray} look={hover?.kind === "cplane" && hover.step === p.id ? "hover" : selected ? "selected" : "plain"} />;
       })}
     </>

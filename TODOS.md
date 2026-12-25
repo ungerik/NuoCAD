@@ -814,8 +814,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
       - A hole or boss across the seam of a round face (OCCT starts a cylinder's face at +X, so a hole along X in a pin's side
         is one): its opening is no closed line inside the face, so it is not found to be cut again. A quarter turn further
         the same hole is kept.
-      - A hole or boss the round's end line only crosses or touches, a full round, and a radius equal to a face's width: OCCT
-        mostly gives up (`StdFail_NotDone`), as before. Some of the holes it does round, with the end line bent round the
+      - A hole or boss the round's end line only crosses or touches, and a radius equal to a face's width: OCCT mostly
+        gives up (`StdFail_NotDone`), as before; two rounds that meet in a full round are `type: full_round` since 2026-12-25. Some of the holes it does round, with the end line bent round the
         hole's rim in several pieces, where upstream rolls on past the hole; that shape is as it was before the checks.
       - A hole whose floor meets the round in a single point is refused by the new checks.
       - A round-bottomed dimple that reaches only a little past the round, up to some tenths of a mm depending on how the
@@ -1155,7 +1155,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
-  table lists all 408 units once each: 374 commands and 34 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 406 units once each: 373 commands and 33 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1175,7 +1175,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | **Solid features** | | | | |
 | Patterns of bodies or features | `solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`, `Pattern` (feature) | 4 | none blocked: BenchCAD's `rarray` (1,242 parts) and `polarArray` (519) place sketch points, which `sketch.pattern.*` covers | — |
 | Draft | `solid.draft`, `Draft` (feature), `solid.parting_draft`, `PartingDraft` (feature) | 4 | — | — |
-| Split a body or a face | `solid.split_body`, `Split` (feature), `solid.split_face`, `SplitFace` (feature) | 4 | — | — |
+| Split a face | `solid.split_face`, `SplitFace` (feature) | 2 | — (`solid.split_body` landed 2026-12-25) | — |
 | Direct face edits | `solid.offset_face`, `OffsetFace` (feature), `solid.replace_face`, `ReplaceFace` (feature), `solid.transform_face`, `TransformFace` (feature), `solid.press_pull`, `face.delete`, `DeleteFace` (feature) | 9 | — | — |
 | Scale | `solid.scale`, `Scale` (feature) | 2 | — | — |
 | Rib and web | `solid.rib`, `Rib` (feature), `solid.web` | 3 | — | — |
@@ -1566,8 +1566,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Sketcher UI package (7):** the sketch-tool commits among the 1,465 UI commits since `ui.baseline`: triaged and
     ported 2026-11-18 (#28); what remains is in "Sketch-tool UI commits triaged at 578451de" above.
 - **Not ported, outside the sketch work:** type-level params changes on in-scope units nobody has ported yet, read
-  when each is ported: `solid.rib` and `solid.web` (`extend?`), `solid.split_body`
-  (`tool_plane?`), `doc.open` (`reader?`), `file.insert_step` (`reader?`, `rigid_members?`; `flatten` landed 2026-12-20),
+  when each is ported: `solid.rib` and `solid.web` (`extend?`), `doc.open` (`reader?`), `file.insert_step` (`reader?`, `rigid_members?`; `flatten` landed 2026-12-20),
   `inspect.section` (`add?`, `folder`, `planes`, `remove`, `replace?`), `view.save` (`up?`); reworded docs of
   `model.faces`.
 - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`;
@@ -1683,8 +1682,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     hide that body again, as visibility is not part of undo.
   - **Agent views (the agent-views plan):** `isolate`, `hide` and `opacity` for one screenshot (#34022), `transparent`
     (#33939), and the agent cursor that fades after 60 s without use (#34425).
-  - **New functionality worth a plan of its own:** patterns of picked faces (#32536), a full-round fillet (#36400), Split
-    Body (#38585, #30697), Solid Sweep (#33511), body lists that follow a step (#23780), Rib and Web with a draft angle
+  - **New functionality worth a plan of its own:** patterns of picked faces (#32536), Solid Sweep (#33511), body lists that follow a step (#23780), Rib and Web with a draft angle
     (#36499), comparing two saved designs (#35710), `inspect.distance_to_body` (#33131), `inspect.parameter_variants`,
     STEP files stored as triangles (#36700), Helix (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
@@ -1708,6 +1706,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     curves and the model) of `docs/plans/2026-12-18-3d-sketches.md`, and built with them.
 - **See them:** `scripts/solidcraft-capture.py` and the `solidcraft-capture` skill show each in upstream's app.
 - **Priority:** P3 for Helix and Solid Sweep; the constraints follow their plan. **Depends on:** nothing for the first two.
+
+## P3 — Split Body: what the 2026-12-25 port left
+
+- **What:**
+  - A split takes the bodies, planes and sketches of the active component only, as the other solid commands do.
+  - An extension's own steps cannot split a body into several (`Disabled`); one piece kept by `trim_planes` with
+    `trim_piece` works there. Its rebuild amends the steps it made by their names in the builder, and pieces have none.
+  - The dialog picks one curve of a sketch, as upstream's; a chain of curves is an agent's (`curves`), and an edit keeps it.
+    It does not show the point that chose the piece with the name (`keep_name_at`), which an edit keeps, nor `body_names`.
+  - Switching Result from Keep All Pieces to Keep One Piece drops a tool that is no plane; upstream has it back when the
+    result is switched again.
+  - Paste New copies a split inside the component it copies. One that another component makes in a copied body is frozen:
+    the copy has the shape the split left, and no split to edit (`bringModeOf`, `src/ops/pastenew.ts`).
+- **Effort:** S each, the extension steps M. **Priority:** P3.
 
 ## P2 — Upstream changes found at b01cd951, not ported yet
 
