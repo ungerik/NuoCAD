@@ -16,14 +16,16 @@ import { isUnmet, type RequirementRow } from "../ops/requirements";
 import type { ExportedStep } from "../ops/commands/file.export_step";
 import { confirmUnmet, pickFile, recordExport, saveExport, STEP_FILES } from "./file";
 import { fileStem } from "./meshExport";
+import { prefs } from "./prefs";
 import { useStore, type Sel } from "./store";
 import { forgetHandle, linkRecordFor } from "./links";
 import { errorText } from "../util/error";
 
-/** The bodies Export STEP writes: those selected (a body, or one of its faces or edges), else every body. */
-export function stepExportBodies(selection: readonly Sel[], all: readonly { readonly name: string }[]): string[] {
+/** The bodies Export STEP writes: those selected (a body, or one of its faces or edges), else every body; without those in
+ *  `hidden` (File › Visible bodies only, upstream #34582). */
+export function stepExportBodies(selection: readonly Sel[], all: readonly { readonly name: string }[], hidden: ReadonlySet<string> = new Set()): string[] {
   const picked = [...new Set(selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
-  return picked.length ? picked : all.map((b) => b.name);
+  return (picked.length ? picked : all.map((b) => b.name)).filter((b) => !hidden.has(b));
 }
 
 /** The last file Export STEP made, kept until a save of it is not refused: the open document, its revision, bodies and
@@ -35,7 +37,9 @@ export async function exportStep(): Promise<void> {
   const s = useStore.getState();
   const snap = s.snapshot;
   if (!snap?.bodies.length) return s.say("Export STEP: there is no body to export yet", true);
-  const bodies = stepExportBodies(s.selection, snap.bodies);
+  const visibleOnly = prefs().export_visible_only;
+  const bodies = stepExportBodies(s.selection, snap.bodies, visibleOnly ? s.hiddenBodies : undefined);
+  if (!bodies.length) return s.say("Export STEP: every body to export is hidden, and Visible bodies only is ticked in the File menu", true);
   const name = fileStem(s.doc.name);
   // Requirements not met: the person decides (the plan's Q3), before anything is awaited.
   const requirements = snap.state.requirement_rows ?? [];
@@ -63,7 +67,8 @@ export async function exportStep(): Promise<void> {
   if (saved === null) return; // cancelled
   made = null;
   const rec = recordExport("file.export_step", file.params, file.revision, saved.design, [evidenceFile(saved.name, file.bytes)], file.requirements);
-  const what = `${saved.name}: ${bodies.length === 1 ? bodies[0] : `${bodies.length} bodies`}, ${file.bytes.length.toLocaleString("en")} bytes`;
+  // The tick is kept from one export to the next: say it was on, so a forgotten tick is seen (upstream exported).
+  const what = `${saved.name}: ${bodies.length === 1 ? bodies[0] : `${bodies.length} bodies`}${visibleOnly ? " (visible bodies only)" : ""}, ${file.bytes.length.toLocaleString("en")} bytes`;
   s.say("error" in rec ? `Exported ${what}; ${rec.error}` : `Exported ${what} (export record ${rec.id}, kept with the design when it is saved)`, "error" in rec);
 }
 

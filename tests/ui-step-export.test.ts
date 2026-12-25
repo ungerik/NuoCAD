@@ -3,13 +3,25 @@
 // refused for want of a recent click) is kept for the next Export STEP of the same design only, never handed to a
 // design opened since.
 
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { openFile, setFileIO } from "../src/ui/file";
 import { exportStep } from "../src/ui/stepFile";
+import { start } from "../src/ui/actions";
+import type { SaveMeshState } from "../src/ui/meshExport";
+import { DEFAULT_PREFS, prefs, restorePrefs } from "../src/ui/prefs";
+import { AppBar } from "../src/ui/shell/AppBar";
+import { useStore } from "../src/ui/store";
 import { kernel } from "./support";
 import { connected, mutated } from "./ui-support";
 
-afterEach(() => setFileIO(null));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+afterEach(() => {
+  setFileIO(null);
+  restorePrefs(DEFAULT_PREFS, new Set());
+});
 
 /** The log of a design of one body, Block, 40 × 30 × `height`. */
 async function blockLog(height: number): Promise<Uint8Array> {
@@ -55,5 +67,50 @@ describe("File › Export STEP…", () => {
     expect(saved).not.toBeNull();
     const [shape] = kernel.readStep(saved!, "z").shapes;
     expect(Math.round(kernel.measure(shape!.body).volume_mm3!)).toBe(40 * 30 * 25);
+  });
+
+  // Value: protects=upstream file_menu_exports_only_the_visible_bodies_while_ticked (toolbar.rs at 0b976da3, #34582): off
+  // by default, a tick that leaves the menu open and stays as last ticked; ticked, STEP leaves hidden bodies out, picked
+  // ones too, the status line says so, and Save as mesh starts with the shown bodies; fails_when=a hidden body is
+  // written while the tick is on, or left out while it is off; why_new=solidcraft port at 0b976da3; seam=the rendered
+  // File menu, exportStep and start over an in-process runtime.
+  it("writes only the visible bodies while Visible bodies only is ticked", async () => {
+    await connected();
+    for (const [name, x] of [["Shown", 0], ["Hidden", 10]] as const) await mutated({ op: "execute", id: "solid.box", params: { name, length: 2, width: 3, height: 4, corner: [x, 0, 0] } }, name);
+    useStore.getState().toggleBody("Hidden");
+    expect([...useStore.getState().hiddenBodies]).toEqual(["Hidden"]);
+    let bytes = new Uint8Array();
+    setFileIO({ pick: async () => null, save: async (name, b) => ((bytes = new Uint8Array(b)), { name, handle: null }), confirm: () => true });
+    const exported = async () => {
+      bytes = new Uint8Array();
+      await exportStep();
+      return [new TextDecoder().decode(bytes).match(/MANIFOLD_SOLID_BREP\(/gu)?.length ?? 0, useStore.getState().status?.text.includes("(visible bodies only)")];
+    };
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    act(() => root.render(createElement(AppBar)));
+    act(() => host.querySelector<HTMLButtonElement>("button.file")!.click());
+    const tick = () => [...document.querySelectorAll<HTMLElement>("[role=menuitemcheckbox]")].find((x) => x.textContent!.includes("Visible bodies only"))!;
+    const click = () => act(() => tick().click());
+    expect(tick().getAttribute("aria-checked")).toBe("false");
+    expect(await exported()).toEqual([2, false]);
+    click();
+    expect([tick().getAttribute("aria-checked"), prefs().export_visible_only]).toEqual(["true", true]);
+    expect(await exported()).toEqual([1, true]);
+    await start("file.save_mesh");
+    expect((useStore.getState().dialog as SaveMeshState).bodies).toBe("visible");
+    useStore.getState().openDialog(null);
+    // A hidden body picked in the browser is left out too, and an export of nothing says why.
+    useStore.getState().select({ kind: "body", body: "Hidden" });
+    expect(await exported()).toEqual([0, false]);
+    expect(useStore.getState().status?.text).toContain("every body to export is hidden");
+    await start("file.save_mesh");
+    expect((useStore.getState().dialog as SaveMeshState).bodies).toBe("visible");
+    useStore.getState().openDialog(null);
+    click();
+    expect(await exported()).toEqual([1, false]);
+    useStore.getState().select(null);
+    expect(await exported()).toEqual([2, false]);
+    act(() => root.unmount());
   });
 });

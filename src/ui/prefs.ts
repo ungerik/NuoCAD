@@ -93,6 +93,9 @@ export interface Prefs {
   /** A new sketch starts with its Sketch Grid off: the choice made last in an open sketch (prefs/fields/unpaged.rs at
    *  b01cd951, upstream be9ecd4d0c, #28838). */
   readonly sketch_grid_hidden: boolean;
+  /** File › Visible bodies only (prefs/fields/unpaged.rs, upstream #34582): ticked, Export STEP leaves hidden bodies out
+   *  and Save as mesh starts with the shown ones. Kept as last ticked; set from the menu only. */
+  readonly export_visible_only: boolean;
   /** Save as mesh (prefs/fields/unpaged.rs): the last format and quality, set from the dialog only. */
   readonly save_mesh_format: "stl" | "3mf" | "3mf-tagged";
   readonly save_mesh_quality: "standard" | "fine" | "finest";
@@ -208,6 +211,7 @@ export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   sketch_grid_hidden: { default: false, page: null, check: bool },
   // Save as mesh (prefs/fields/unpaged.rs at 0d753a90): the last choices, set from the dialog only. NuoCAD offers STL
   // alone, but keeps upstream's field and values. The chord, ASCII, unit, bodies and per-body fields are NuoCAD's.
+  export_visible_only: { default: false, page: null, check: bool },
   save_mesh_format: { default: "stl", page: null, check: oneOf("stl", "3mf", "3mf-tagged") },
   save_mesh_quality: { default: "standard", page: null, check: oneOf("standard", "fine", "finest") },
   save_mesh_chord: { default: null, page: null, check: (v): v is number | null => v === null || numberIn(0.001, 1000)(v) },

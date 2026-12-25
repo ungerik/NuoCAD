@@ -64,12 +64,14 @@ const ZIPS: Readonly<Record<MeshFormat, FileAccept>> = {
   "3mf": { description: "3MF models (zip)", mime: "application/zip", extensions: [".zip"] },
 };
 
-/** The dialog as last used (the preferences), Bodies on Selected when bodies are selected now. */
-export function newSaveMeshDialog(p: Prefs = prefs(), selection: readonly Sel[] = useStore.getState().selection): SaveMeshState {
-  const chosen = selectedBodies(selection).length > 0;
+/** The dialog as last used (the preferences), Bodies on Selected when bodies are selected now; with File › Visible bodies
+ *  only ticked, on Visible unless every selected body is shown (upstream dialogs_save_mesh.rs, #34582). */
+export function newSaveMeshDialog(p: Prefs = prefs(), selection: readonly Sel[] = useStore.getState().selection, hidden: ReadonlySet<string> = useStore.getState().hiddenBodies): SaveMeshState {
+  const picked = selectedBodies(selection);
+  const chosen = picked.length > 0 && !(p.export_visible_only && picked.some((b) => hidden.has(b)));
   return {
     kind: "saveMesh",
-    bodies: chosen ? "selected" : p.save_mesh_bodies === "selected" ? "visible" : p.save_mesh_bodies,
+    bodies: chosen ? "selected" : p.export_visible_only || p.save_mesh_bodies === "selected" ? "visible" : p.save_mesh_bodies,
     // A 3mf-tagged preference (upstream's) opens on plain 3MF, the nearest this dialog writes.
     format: p.save_mesh_format === "stl" ? "stl" : "3mf",
     quality: p.save_mesh_chord !== null ? "chord" : p.save_mesh_quality,
