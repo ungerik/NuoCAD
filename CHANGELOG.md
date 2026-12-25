@@ -13,7 +13,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   pipe reaches. Such a pipe passes through itself. A hollow one crashed the geometry kernel, so that every later step
   failed until a restart, and a solid one, or one a little too wide, landed with a wrong volume. A path without corners that
   comes back into the pipe is refused too. Upstream builds the true shape on an arc; that is not ported (TODOS.md).
-- **`solid.pipe` and `solid.sweep` have the right shape round every sharp corner**, built as upstream builds it: each
+- **`solid.pipe` and `solid.sweep` have the right shape round sharp corners**, built as upstream builds it: each
   stretch between two corners is swept on its own, cut to the planes that halve them, and joined to the next. A leg shorter
   than its corners take, legs that pass through each other, a section drawn slanted to a path of many corners, and a corner
   at an arc or a spline all work; the first two landed with a wrong volume and no word of it (18,096 mm³ for 33,386 in one
@@ -21,7 +21,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   where upstream fails, two are refused. A path that turns back on itself, and a section its corners leave nothing of, are
   refused. A spline that ends where it starts, and a drawing's spline of straight pieces, get their corners too; a pipe
   along one was refused. Where part of a corner's plane stays open, that face is called `mitre`. A sweep held toward a
-  direction gets these corners only where that direction is square to the plane of its path (TODOS.md).
+  direction gets these corners only where that direction is square to the plane of its path, and a slightly slanted section
+  round a corner between two straight legs can still, rarely, get a wrong volume, as before (TODOS.md).
 - **Measuring some swept bodies takes milliseconds**, where it took up to 10 seconds at every rebuild: a round section drawn
   slanted to its path and swept round a corner, a rectangle or a spline's outline swept round a full circle. Their volume and
   their centre of mass are integrated apart. Volumes are the same to the last digit, centres to 1e-6 mm (3e-5 where a
