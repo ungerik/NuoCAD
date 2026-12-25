@@ -15,6 +15,7 @@ import type { Asset } from "../ops/assets";
 import type { SketchInspected } from "../sketch/inspect";
 import { RuntimeClient, type Transport } from "../runtime/client";
 import { followRenames, type NamedBodies } from "./dialogs/followRenames";
+import type { HistoryLine } from "../ops/cadops";
 import type { BodyView, OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
 import type { History } from "../ops/player";
 import type { TrackEvent } from "./track";
@@ -424,6 +425,8 @@ export type Dialog =
   | InterferenceState
   /** Compare Bodies (src/ui/compareBodies.ts): the two bodies picked, the tolerance typed and the place shown alone. */
   | CompareBodiesState
+  /** Compare Designs (src/ui/compareDesigns.ts): the two designs chosen, the tolerance typed and the body shown alone. */
+  | CompareDesignsState
   /** Appearance (ui-egui dialogs_appearance.rs, src/ui/appearanceDialog.ts): a library look or a colour and opacity, on
    *  the bodies or faces picked. */
   | AppearanceState
@@ -483,6 +486,19 @@ export interface CompareBodiesState {
   readonly tolerance: string;
   /** The place of the result shown alone in the view, by its number; null: all of them. */
   readonly region: number | null;
+}
+
+/** A state of a design to compare (src/ui/compareDesigns.ts): the open one now, as last saved or as it was at a revision,
+ *  or a file, put in as a design asset while the dialog is open. */
+export type DesignChoice = { readonly from: "now" } | { readonly from: "saved" } | { readonly from: "revision"; readonly revision: number } | { readonly from: "file"; readonly name: string; readonly asset: string };
+
+export interface CompareDesignsState {
+  readonly kind: "compareDesigns";
+  readonly a: DesignChoice;
+  readonly b: DesignChoice;
+  readonly tolerance: string;
+  /** The row of the result shown alone in the view (compareDesigns.ts DesignRow.body); null: all that differ. */
+  readonly body: string | null;
 }
 
 /** What the viewport draws over the design for a check (src/ui/interference.ts): the volumes two bodies share in red,
@@ -701,6 +717,9 @@ export interface AppState {
   /** An asset's bytes by name (a canvas's image, for the viewport to draw), answered by the runtime, not queued behind
    *  the mutations: an asset never changes once added. */
   asset(name: string): Promise<Result<Uint8Array>>;
+  /** The latest entries of the design's history, oldest first (Compare Designs offers the design as it was after each);
+   *  none when the runtime cannot say. */
+  history(): Promise<readonly HistoryLine[]>;
   /** sketch.inspect of a sketch, after the mutations queued so far (the Sketch Report window). */
   inspectSketch(sketch: string): Promise<Result<SketchInspected>>;
   /** The document's log file and the revision it holds, after the mutations queued so far (Save). */
@@ -1292,6 +1311,11 @@ export const useStore = create<AppState>()((set, get) => {
       const r = await c.request({ kind: "asset", name });
       if (r.kind === "asset") return r.ok ? { ok: true as const, value: r.bytes } : { ok: false as const, error: r.error };
       return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
+    },
+
+    async history() {
+      const r = await client?.request({ kind: "history" });
+      return r?.kind === "history" ? r.entries : [];
     },
 
     inspectSketch(sketch) {

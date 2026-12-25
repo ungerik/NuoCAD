@@ -165,6 +165,9 @@ describe("a demo's generated track", () => {
     const d = { kind: "compareBodies", a: "A", b: null, active: "b", tolerance: "0.01", region: null };
     expect(cards(d)).toEqual([[["First", "A"], ["Second", "none"], ["Tolerance", "0.01"]]]);
     for (const bad of [{ a: 1 }, { active: "c" }, { tolerance: 0.01 }, { region: "1" }]) expect(cards({ ...d, ...bad }), JSON.stringify(bad)).toEqual([]);
+    const designs = { kind: "compareDesigns", a: { from: "revision", revision: 3 }, b: { from: "now" }, tolerance: "0.01", body: null };
+    expect(cards(designs)).toEqual([[["First", "the design at revision 3"], ["Second", "the design now"], ["Tolerance", "0.01"]]]);
+    for (const bad of [{ a: null }, { a: { from: "revision" } }, { b: { from: "file", name: "x.nuocad" } }, { tolerance: 0.01 }, { body: 1 }]) expect(cards({ ...designs, ...bad }), JSON.stringify(bad)).toEqual([]);
   });
 
   it("gives a mirror its card, and a copy turned about no named axis its own", () => {

@@ -108,8 +108,9 @@ export NUOCAD_MCP="$PWD/src/lib/nuocad-mcp.ts"   # runs under bun, no build need
 ## Where files go
 
 The server works in one folder and nowhere else. There it opens and saves `.nuocad` projects and `.jsonl` logs, writes
-exports (STL, 3MF, STEP and a sketch's DXF), and reads the STEP, mesh and image files an agent names. A save or an
-export replaces a file of the same name, but an export never replaces the open design's own file. The folder is:
+exports (STL, 3MF, STEP and a sketch's DXF), reads the STEP, mesh and image files an agent names, and reads the design
+files it compares with `inspect.compare_designs`, without opening them. A save or an export replaces a file of the same
+name, but an export never replaces the open design's own file. The folder is:
 
 1. `NUOCAD_WORKSPACE`, when it is set;
 2. else the folder the harness was started in (Claude Code gives it directly; Codex starts the server with a cleared

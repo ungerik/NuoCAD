@@ -623,7 +623,23 @@ export class Replayer {
   constructor(
     private readonly kernel: GeometryKernel,
     private readonly solver: SketchSolver,
+    /** How many entries the memo holds before the stale ones go (evictStale). */
+    private readonly memoLimit = MEMO_LIMIT,
   ) {}
+
+  /** A replayer of its own that starts with what this one has built, for a look at another state of the design
+   *  (designState.ts): a step the two states share gives the very same body, and nothing here is evicted for it. It keeps
+   *  all it builds, so it is let go after use. */
+  fork(): Replayer {
+    const f = new Replayer(this.kernel, this.solver, Infinity);
+    f.gen = this.gen;
+    for (const [k, m] of this.memo) f.memo.set(k, { ...m });
+    for (const [k, r] of this.stepReads) f.stepReads.set(k, r);
+    for (const [k, r] of this.meshReads) f.meshReads.set(k, r);
+    f.assetBytes = this.assetBytes;
+    f.valueCheck = this.valueCheck;
+    return f;
+  }
 
   /** A STEP import's component takes the part number, description and revision of the file's top product (owner,
    *  2026-12-20; step.ts stepPartProperties), as the import's step lands, so a component.metadata.set after it changes
@@ -7936,6 +7952,12 @@ export class Replayer {
     return this.kernel.tessellate(body, "print", tolerance);
   }
 
+  /** The body's display triangles within `tolerance` mm, a surface body's too, which printMesh refuses
+   *  (inspect.compare_designs' evidence): not cached, a comparison asks once. */
+  drawnMesh(body: Body, tolerance: number): DisplayTessellation {
+    return this.kernel.tessellate(body, "display", tolerance);
+  }
+
   /** A closed mesh rebuilt as a solid of flat faces within `tolerance` mm (file.stl_to_step, as mesh.convert builds it):
    *  not cached, a conversion asks once. A KernelFailure when the kernel cannot make it one. */
   meshSolid(mesh: TriMesh, tolerance: number): Body {
@@ -8425,11 +8447,11 @@ export class Replayer {
     this.memo.set(k, m);
   }
 
-  /** Past MEMO_LIMIT, drop the oldest entries the last replay did not use; a long path keeps all it needs. */
+  /** Past `memoLimit`, drop the oldest entries the last replay did not use; a long path keeps all it needs. */
   private evictStale(): void {
-    if (this.memo.size <= MEMO_LIMIT) return;
+    if (this.memo.size <= this.memoLimit) return;
     for (const [key, m] of this.memo) {
-      if (this.memo.size <= MEMO_LIMIT) break;
+      if (this.memo.size <= this.memoLimit) break;
       if (m.gen < this.gen) this.memo.delete(key);
     }
   }

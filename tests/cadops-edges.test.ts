@@ -378,6 +378,7 @@ describe("execute as the generic entry", () => {
       "inspect.silhouette",
       "inspect.compare_picture",
       "inspect.compare",
+      "inspect.compare_designs",
       "inspect.parameter_sweep",
       "inspect.parameter_variants",
       "sketch.picture",

@@ -10,6 +10,7 @@
 import { MODEL_RANGE_MM } from "../sketch/model";
 import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
 import { MAX_EXPRESSION_BYTES } from "../ops/parameters";
+import { choiceLabel } from "./compareDesigns";
 import { CHAMFER_CORNERS, CHAMFER_TYPES } from "./dialogs/calls";
 import { SHELL_DIRECTIONS } from "./dialogs/shellCalls";
 import { CUT_WITH, moreInput } from "./dialogs/splitCalls";
@@ -245,6 +246,8 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Bodies", d.bodies.join(", ") || "All bodies"], ["Clearance", d.clearance]];
     case "compareBodies":
       return [["First", d.a ?? "none"], ["Second", d.b ?? "none"], ["Tolerance", d.tolerance]];
+    case "compareDesigns":
+      return [["First", choiceLabel(d.a)], ["Second", choiceLabel(d.b)], ["Tolerance", d.tolerance]];
     case "appearance":
       return [
         [d.faces ? "Faces" : "Bodies", d.faces ? d.picks.map((p) => p.label).join(", ") || "none" : d.bodies.join(", ") || "none"],
@@ -338,6 +341,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   insertMesh: "Insert Mesh",
   interference: "Interference",
   compareBodies: "Compare Bodies",
+  compareDesigns: "Compare Designs",
   moveOccurrence: "Move",
   appearance: "Appearance",
   updateLinks: "Update Links",
@@ -625,6 +629,10 @@ function dialogShapeOk(d: unknown): boolean {
     case "compareBodies":
       return ["a", "b"].every((k) => d[k] === null || (str(d[k]) && (d[k] as string).length <= 200)) && (d["active"] === "a" || d["active"] === "b")
         && str(d["tolerance"]) && (d["tolerance"] as string).length <= 500 && (d["region"] === null || num(d["region"]));
+    case "compareDesigns": {
+      const choice = (v: unknown) => obj(v) && (v["from"] === "now" || v["from"] === "saved" || (v["from"] === "revision" && num(v["revision"])) || (v["from"] === "file" && str(v["asset"]) && str(v["name"]) && (v["name"] as string).length <= 500));
+      return choice(d["a"]) && choice(d["b"]) && str(d["tolerance"]) && (d["tolerance"] as string).length <= 500 && (d["body"] === null || str(d["body"]));
+    }
     case "appearance": {
       const spot = (v: unknown) => obj(v) && ((str(v["step"]) && str(v["role"])) || (str(v["body"]) && v3(v["point"])));
       return typeof d["faces"] === "boolean"

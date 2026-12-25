@@ -46,6 +46,7 @@ async function started(...args: string[]) {
     exportMesh: (file: string) => call("file", { id: "file.save_mesh", params: { path: file } }),
     save: (params: Record<string, unknown>) => call("file", { id: "file.save", params }),
     open: (file: string) => call("file", { id: "doc.open", params: { path: file } }),
+    compareWith: async (file: string) => ((await call("read", { id: "inspect.compare_designs", params: { a: { file } } })).structured as { value: { verdict: string } }).value.verdict,
     unsaved: async () => ((await call(SCENE_TOOL, {})).structured as SceneAnswer).unsaved,
     show: () => call(SHOW_TOOL, {}),
     highlight: (ref: string) => call("view", { id: "view.highlight", params: { refs: [ref] } }),
@@ -137,5 +138,21 @@ describe("nuocad-mcp's view instructions", () => {
     const pictures = (await started("--tools", "read,screenshot")).instructions;
     expect(pictures).toContain("take a screenshot");
     expect(pictures).not.toContain(SHOW_TOOL);
+  });
+});
+
+describe("nuocad-mcp's other designs", () => {
+  it("are compared with the open one by their paths, which leaves it as it was", async () => {
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(dir);
+    try {
+      const server = await started("--headless");
+      await server.plate();
+      await server.save({ path: "plate.nuocad" });
+      expect(await server.compareWith("plate.nuocad")).toBe("no change: 1 body is the same (tolerance 0.0100 mm)");
+      expect(await server.unsaved()).toBe(false);
+      await expect(server.compareWith("none.nuocad")).rejects.toThrow("none.nuocad");
+    } finally {
+      cwd.mockRestore();
+    }
   });
 });

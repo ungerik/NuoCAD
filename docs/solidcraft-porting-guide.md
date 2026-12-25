@@ -306,9 +306,10 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
     (`src/ui/commands.ts` places them after the upstream command named, drawn in `src/ui/assets/icons-nuocad`), summary
     and params JSON Schema (`src/runtime/commands.ts`). Registry own commands (`sketch.sweep`) are defined in
     `src/ops/commands/` with `own: true` on `CommandDef` and publish their summary and params/result schemas straight
-    from the registry. Every own command's id is listed in `scripts/port-docs-allowlist.txt` so the docs may name it; it
-    has no ledger row and no `featureKinds` entry, and its tests fail if upstream's extracted command list later gains
-    the id (the port then follows upstream's command instead).
+    from the registry; one with a place in the toolbar (`inspect.compare_designs`, 2026-12-25) also has an entry in
+    `src/ops/own-commands.ts`, without a params schema. Every own command's id is listed in
+    `scripts/port-docs-allowlist.txt` so the docs may name it; it has no ledger row and no `featureKinds` entry, and its
+    tests fail if upstream's extracted command list later gains the id (the port then follows upstream's command instead).
 
 ## 5. Unit conventions
 

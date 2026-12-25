@@ -26,6 +26,7 @@ import { MoveOccurrenceDialog } from "./MoveOccurrenceDialog";
 import { SaveMeshDialog } from "./SaveMeshDialog";
 import { InsertMeshDialog } from "./InsertMeshDialog";
 import { CompareBodiesDialog } from "./CompareBodiesDialog";
+import { CompareDesignsDialog } from "./CompareDesignsDialog";
 import { InterferenceDialog } from "./InterferenceDialog";
 import { UpdateLinksDialog } from "./UpdateLinksDialog";
 import { AppearanceDialog } from "./AppearanceDialog";
@@ -1126,6 +1127,7 @@ export function DialogDock() {
     case "insertMesh": return <InsertMeshDialog key={gen} d={d} />;
     case "interference": return <InterferenceDialog key={gen} d={d} />;
     case "compareBodies": return <CompareBodiesDialog key={gen} d={d} />;
+    case "compareDesigns": return <CompareDesignsDialog key={gen} d={d} />;
     case "appearance": return <AppearanceDialog key={gen} d={d} />;
     case "moveOccurrence": return <MoveOccurrenceDialog key={gen} d={d} />;
     case "moveBodies": return <MoveBodiesDialog key={gen} d={d} />;
