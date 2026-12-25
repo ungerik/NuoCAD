@@ -534,12 +534,12 @@ describe("solid.thread refuses", () => {
 describe("where a modelled thread's groove starts (upstream #29831)", () => {
   type Turn = readonly [axis: readonly [number, number, number], angle: number];
   const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
-  /** An M10 rod 3 long from the origin along `axis`, as a Cylinder or as a sketch circle extruded along Z; its round wall. */
+  /** An M10 rod 3.5 long (no whole number of turns) from the origin along `axis`, as a Cylinder or as a sketch circle extruded along Z; its round wall. */
   const rod = (ops: PilotCadOps, made: "cylinder" | "circle" | "revolved", axis: readonly number[] = [0, 0, 1]) => {
-    if (made === "cylinder") return { step: run(ops, "solid.cylinder", { radius: 5, height: 3, axis, name: "Body1" }).feature, role: "side" };
-    if (made === "circle") return shaft(ops, 5, 3);
+    if (made === "cylinder") return { step: run(ops, "solid.cylinder", { radius: 5, height: 3.5, axis, name: "Body1" }).feature, role: "side" };
+    if (made === "circle") return shaft(ops, 5, 3.5);
     must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a half section")));
-    run(ops, "sketch.rectangle.two_point", { p0: [0, 0], p1: [5, 3] });
+    run(ops, "sketch.rectangle.two_point", { p0: [0, 0], p1: [5, 3.5] });
     must(ops.sketch.finish({}, meta(ops, "done")));
     const r = run(ops, "solid.revolve", { axis: "Z", name: "Body1" });
     return { step: r.feature, role: ops.getState().steps.find((s) => s.stepId === r.feature)!.topology!.faces.find((x) => x.role.startsWith("side:") && Math.abs(Math.hypot(x.center[0], x.center[1]) - 5) < 5 && Math.abs(x.normal[2]) < 1e-6)!.role };
