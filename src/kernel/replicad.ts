@@ -45,6 +45,7 @@ import { booleanDoubts, heldVolume, type Doubt, type Triangles } from "./boolean
 import { atPathStart, MAX_TWIST_DEG, sectionReach, turnsOntoItself, twistCrosses, twistedLoop, twistMotion, type TwistMotion } from "./twist.js";
 import { pieceEnd, pieceLength, pieceNumbers, pieceStart, pieceTangent } from "./spacePath.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
+import { BELOW, closingDepth, closingWords, distanceBelow, firstClosing, TAPER_CLOSES, TAPER_HINT, taperBelow } from "./taperclose.js";
 import { isMeshBody, meshBody, refuseMesh } from "./meshbody.js";
 import { displayMesh } from "../mesh/display.js";
 import { mapMesh, measureMesh, orientMesh, weldMesh, type TriMesh } from "../mesh/trimesh.js";
@@ -1043,6 +1044,47 @@ interface OcProps {
 
 export class ReplicadKernel implements GeometryKernel {
   extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
+    try {
+      return this.extruded(profiles, frame, extent);
+    } catch (e) {
+      if (!(e instanceof KernelFailure && e.detail.startsWith(TAPER_CLOSES)) || trapped) throw e;
+      const why = this.taperCloses(profiles, frame, extent);
+      throw why ? new KernelFailure("extrude", `${TAPER_CLOSES}: ${why}`, e.inputSummary) : e;
+    }
+  }
+
+  /** Where the taper of a refused extrude closes its profile, and a distance and a taper that build, each tried (upstream
+   *  WallClosing); null when that can't be read off the profile. */
+  private taperCloses(profiles: readonly Profile[], frame: Frame, extent: Extent): string | null {
+    if (extent.type !== "span" || !extent.taper) return null;
+    const below = { reach: extent.low, deg: extent.taper[0] }, above = { reach: extent.high, deg: extent.taper[1] };
+    const builds = (reach: number, deg: number): boolean => {
+      if (trapped) return false;
+      try {
+        const { body } = this.extruded(profiles, frame, { type: "span", low: Math.min(reach, 0), high: Math.max(reach, 0), taper: reach < 0 ? [deg, 0] : [0, deg] });
+        (body as ReplicadBody).shape.delete();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const sides = (extent.firstBelow ? [below, above] : [above, below]).filter((s) => Math.abs(s.reach) >= MIN_LENGTH_MM);
+    const alike = sides.length === 2 && Math.abs(below.reach + above.reach) < 1e-9 && below.deg === above.deg;
+    for (const [i, { reach, deg }] of sides.entries()) {
+      const c = deg === 0 ? null : firstClosing(profiles, deg < 0);
+      if (!c || closingDepth(c.offset, deg) >= Math.abs(reach) || builds(reach, deg)) continue;
+      const distance = BELOW.map((share) => distanceBelow(c.offset, deg, share)).find((d) => d >= MIN_LENGTH_MM && builds(Math.sign(reach) * d, deg));
+      // Where the closing read off the profile is not the first one, no distance short of it builds either.
+      if (distance === undefined) return null;
+      const taper = BELOW.map((share) => taperBelow(c.offset, reach, share)).find((t) => t > 0 && builds(reach, Math.sign(deg) * t));
+      const which = alike ? " (for each side)" : sides.length === 2 ? ` (for the ${i ? "second" : "first"} side only)` : "";
+      return closingWords(c, deg, distance, taper ?? null) + which;
+    }
+    return null;
+  }
+
+  /** extrude, with the bare refusal of a taper that closes the profile. */
+  private extruded(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
     refuseIfTrapped("extrude");
     const segments = profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments);
     const summary = `${profiles.length} profile(s), ${segments.length} curves`;
@@ -1116,12 +1158,12 @@ export class ReplicadKernel implements GeometryKernel {
         for (const piece of pieces) solid = solid ? (solid.fuse(piece) as Shape3D) : piece;
       }
       shape = solid!;
-      if (sides && (solidCount(shape.wrapped) < 1 || !validShape(shape))) throw new KernelFailure("extrude", TAPER_CLOSES, JSON.stringify(extent));
+      if (sides && (solidCount(shape.wrapped) < 1 || !validShape(shape))) throw new KernelFailure("extrude", TAPER_CLOSES + TAPER_HINT, JSON.stringify(extent));
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
       const failed = explain("extrude", e, `${summary}, extent ${JSON.stringify(extent)}`);
       // OCCT's draft fails without a word of why (Standard_NoSuchObject) when a wall leans past its neighbour.
-      if (sides) throw new KernelFailure("extrude", `${TAPER_CLOSES} (${failed.detail})`, failed.inputSummary);
+      if (sides) throw new KernelFailure("extrude", `${TAPER_CLOSES}${TAPER_HINT} (${failed.detail})`, failed.inputSummary);
       throw failed;
     }
     const body: ReplicadBody = { __brand: "Body", shape };
@@ -4374,9 +4416,6 @@ function pathWire(segs: readonly ProfileSegment[], world: (p: Vec2) => [number, 
   return { wire: assembleWire(edges), start, tangent };
 }
 
-/** What a taper that the kernel cannot build says (upstream refuses a taper that closes the profile). */
-const TAPER_CLOSES = "the taper closes the profile before the far end; use a smaller taper or a shorter distance";
-
 /**
  * A straight prism of one profile, from `origin`'s plane `reach` mm along `normal` (negative: against it), its walls
  * drafted by `deg` degrees from that plane (OCCT BRepOffsetAPI_DraftAngle, the neutral plane the profile's): positive
@@ -4396,7 +4435,7 @@ function drafted(prism: Shape3D, origin: Vec3, normal: Vec3, reach: number, deg:
     for (const f of faces) {
       if (Math.abs(dot(tuple(f.normalAt()), normal)) > 1 - 1e-9) continue;
       builder.Add(f.wrapped, dir, (-deg * Math.PI) / 180, pln, true);
-      if (!builder.AddDone()) throw new KernelFailure("extrude", TAPER_CLOSES, `taper ${deg}°`);
+      if (!builder.AddDone()) throw new KernelFailure("extrude", TAPER_CLOSES + TAPER_HINT, `taper ${deg}°`);
     }
     const progress = new o.Message_ProgressRange();
     try {
@@ -4404,7 +4443,7 @@ function drafted(prism: Shape3D, origin: Vec3, normal: Vec3, reach: number, deg:
     } finally {
       progress.delete();
     }
-    if (!builder.IsDone()) throw new KernelFailure("extrude", TAPER_CLOSES, `taper ${deg}°`);
+    if (!builder.IsDone()) throw new KernelFailure("extrude", TAPER_CLOSES + TAPER_HINT, `taper ${deg}°`);
     return cast(builder.ModifiedShape(prism.wrapped) as never) as unknown as Shape3D;
   } finally {
     free(...faces);

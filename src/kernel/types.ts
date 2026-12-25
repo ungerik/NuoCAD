@@ -48,11 +48,12 @@ export interface Profile {
  *  `span`: from `low` to `high` mm along the frame's normal (the profile stays the section on the frame's plane, at 0),
  *  the walls of the part above the plane drafted by `taper[1]` degrees and those below it by `taper[0]` (upstream's taper
  *  and taper2 sign rule: positive leans outward, so the end away from the plane is larger; a hole's wall leans into the
- *  hole, as the material round it does). A taper needs `low` ≤ 0 ≤ `high`: each side is drafted from the plane. */
+ *  hole, as the material round it does). A taper needs `low` ≤ 0 ≤ `high`: each side is drafted from the plane.
+ *  `firstBelow`: the extrude's first side is the one below the plane; a refusal names the side by it. */
 export type Extent =
   | { readonly type: "distance"; readonly distance: number; readonly direction: "positive" | "negative" }
   | { readonly type: "symmetric"; readonly distance: number }
-  | { readonly type: "span"; readonly low: number; readonly high: number; readonly taper?: readonly [below: number, above: number] };
+  | { readonly type: "span"; readonly low: number; readonly high: number; readonly taper?: readonly [below: number, above: number]; readonly firstBelow?: true };
 
 /** The largest taper a side takes, in degrees: upstream's |taper| < 90° − 1e-3 rad (crates/kernel extrude_tapered_between). */
 export const MAX_TAPER_DEG = 90 - (1e-3 * 180) / Math.PI;

@@ -88,6 +88,7 @@ import type { TriMesh } from "../mesh/trimesh.js";
 import { meshAssetFormat } from "./assets.js";
 import { sectionCurves } from "../kernel/helix.js";
 import { foldingBend, runsIntoItself, twistWallsError } from "../kernel/twist.js";
+import { builtPastClosing } from "../kernel/taperclose.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
 import { isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnError, turnOf } from "./primitives.js";
 import { planThread, sideOf, sizedWall, startOnFace, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
@@ -2057,9 +2058,11 @@ export class Replayer {
           const loops = this.crossings(target);
           // Every profile: "all", or the default rule where nothing nests (upstream stores All then).
           const all = loops.length > 0 && (recorded === undefined || recorded === "all" || (nested && nestedMaterial(takenProfiles(target.model, this.profiles(target))) === null));
-          const notes = [...(flat ? [FLAT_PROFILE_NOTE] : []), ...(all ? loops.map((l) => crossingNote(sketchNameOf(ctx, folded, target.stepId), extrudeNameOf(folded, step.stepId), "extrudes", l)) : [])];
+          // OCCT runs a tapered circle on through its tip: a new step or an edit is refused, a saved design keeps its body.
+          const past = extent.type === "span" && extent.taper ? builtPastClosing(selectProfiles(target.model, recorded, foundApart(step)), extent) : null;
+          const notes = [...(past ? [past] : []), ...(flat ? [FLAT_PROFILE_NOTE] : []), ...(all ? loops.map((l) => crossingNote(sketchNameOf(ctx, folded, target.stepId), extrudeNameOf(folded, step.stepId), "extrudes", l)) : [])];
           if (!notes.length) return built;
-          return { result: { ...built.result, warning: [built.result.warning, ...notes].filter(Boolean).join("; ") } };
+          return { result: { ...built.result, warning: [built.result.warning, ...notes].filter(Boolean).join("; "), ...(past ? { landRefusal: built.result.landRefusal ?? past } : {}) } };
         };
         // A join with nothing to join makes a new body, as a new extrude does.
         if (!scope || (operation === "join" && !scope.targets.length)) {
