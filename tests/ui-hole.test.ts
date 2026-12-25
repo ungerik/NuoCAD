@@ -440,7 +440,7 @@ describe("the Hole dialog", () => {
     expect(mSimple).toContain('aria-label="Depth"');
     expect(mSimple).toContain('aria-label="Tip Angle"');
 
-    // 2. Clearance + Counterbore + ISO 4762 with M1.6 -> renders headProblem warning + CBore inputs
+    // 2. Clearance + Counterbore + ISO 4762 with M1.6 -> renders headProblem warning + Counterbore inputs
     const mHeadWarn = renderToStaticMarkup(
       createElement(HoleDialog, {
         d: newHoleDialog({
@@ -454,6 +454,8 @@ describe("the Hole dialog", () => {
     );
     expect(mHeadWarn).toContain('aria-label="Screw Head"');
     expect(mHeadWarn).toContain('aria-label="Counterbore Diameter"');
+    // dialogs_hole.rs captions, with the diameter sign U+2300 (upstream #36516).
+    expect(mHeadWarn).toContain(">Counterbore \u2300<");
     expect(mHeadWarn).toContain("no ISO 4762 head");
 
     // 3. Countersink + To Object
@@ -468,6 +470,7 @@ describe("the Hole dialog", () => {
       }),
     );
     expect(mCsink).toContain('aria-label="Countersink Diameter"');
+    expect(mCsink).toContain(">Countersink \u2300<");
     expect(mCsink).toContain('aria-label="Head Clearance"');
     expect(mCsink).toContain("bottom");
 
