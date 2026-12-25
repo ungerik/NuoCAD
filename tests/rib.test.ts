@@ -424,3 +424,50 @@ describe("what follows a rib", () => {
     expectClose(at(reopened(ops)), [34, 36]);
   });
 });
+
+describe("solid.rib across components", () => {
+  /** The bracket as a component of its own, placed 100 mm along x; the root active again. */
+  function placed(): PilotCadOps {
+    const ops = design();
+    run(ops, "component.create", { name: "Arm" });
+    block(ops, 40, 20, 5);
+    must(ops.solid.box({ length: 5, width: 20, height: 40, corner: [0, 0, 0], operation: "join" }, meta(ops, "a wall")));
+    run(ops, "occurrence.move", { occurrence: "Arm:1", translate: [100, 0, 0], move_grounded: true });
+    run(ops, "component.activate", { component: "root" });
+    return ops;
+  }
+
+  it("meets another component's body where it stands, and joins the active component's bodies only", () => {
+    const ops = placed();
+    sketch(ops, xz(10), () => line(ops, [105, 25], [125, 5]));
+    // Nothing to join in the root: a body of its own, which runs a little into the bracket (upstream: Body1).
+    must(rib(ops, { thickness: 4 }));
+    const own = () => bodies(ops).find((b) => b.name !== "Base")!.measures;
+    expect(bodies(ops)).toHaveLength(2);
+    expect(own().volume_mm3).toBeCloseTo(1019.7764565992869, 6);
+    expectClose(own().bbox.min, [103.61379310344827, 8, 3.6137931034482738], 1e-6);
+    // The bracket moves 2 mm: the rib is fitted to it again.
+    run(ops, "occurrence.move", { occurrence: "Arm:1", translate: [2, 0, 0], move_grounded: true });
+    expect(own().volume_mm3).toBeCloseTo(868.6991676575508, 6);
+    expect(bodies(reopened(ops)).map((b) => b.measures.volume_mm3)).toEqual(bodies(ops).map((b) => b.measures.volume_mm3));
+  });
+
+  it("joins inside a placed component as it does in the root", () => {
+    const ops = placed();
+    run(ops, "component.activate", { component: "Arm" });
+    sketch(ops, xz(10), () => line(ops, [5, 25], [25, 5]));
+    must(rib(ops, { thickness: 4 }));
+    expect(bodies(ops)).toHaveLength(1);
+    expect(volume(ops)).toBeCloseTo(8300, 6);
+  });
+
+  it("stands in its own component when it is a body of its own", () => {
+    const ops = placed();
+    sketch(ops, xz(10), () => line(ops, [105, 25], [125, 5]));
+    must(rib(ops, { thickness: 4, operation: "new", name: "Brace" }));
+    const brace = bodies(ops).find((b) => b.name === "Brace")!;
+    expect(brace.measures.volume_mm3).toBeCloseTo(800, 6);
+    expectClose(brace.measures.bbox.min, [105, 8, 5], 1e-4);
+    expectClose(brace.measures.bbox.max, [125, 12, 25], 1e-4);
+  });
+});

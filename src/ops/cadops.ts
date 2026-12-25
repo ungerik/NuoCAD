@@ -8242,7 +8242,7 @@ export class PilotCadOps implements CadOps {
     const i = curves.findIndex((c) => !sk.model.curves.some((x) => x.id === c));
     if (i < 0) return null;
     const have = sk.model.curves.map((x) => x.id);
-    return badParams(id, `/curves/${i}`, `no curve \`${String(curves[i])}\` in the sketch: a curve of sketch ${sketch} (${have.slice(0, 20).join(", ") || "none"}${have.length > 20 ? ", …" : ""})`, curves[i]);
+    return badParams(id, `/curves/${i}`, `a curve of sketch ${sketch} (${have.slice(0, 20).join(", ") || "none"}${have.length > 20 ? ", …" : ""})`, curves[i]);
   }
 
   /** Shared target/body/name validation for solid tool builders (`solid.pipe`, `solid.sweep`, `solid.coil`, the basic
