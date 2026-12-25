@@ -7,6 +7,7 @@ import { act, createElement, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { dialogKeyAction, Frame } from "../src/ui/dialogs/Dialogs";
+import { SketchReportWindow } from "../src/ui/dialogs/SketchReport";
 import { focusToRestore } from "../src/ui/shell/focus";
 import { Menu, type MenuItem } from "../src/ui/shell/Menu";
 import { SBox } from "../src/ui/shell/SBox";
@@ -76,6 +77,27 @@ describe("menus", () => {
     act(() => root!.unmount());
     root = null;
     expect(document.activeElement).toBe(opener);
+  });
+
+  // Upstream #35471 (menu.rs enter_without_keyboard_cursor_consumes_key_without_picking_a_row).
+  it("run a row on Enter only when the arrow keys chose it, and swallow Enter otherwise", () => {
+    const ran: string[] = [];
+    let open = true, behind = 0;
+    const outside = (e: KeyboardEvent) => void (e.key === "Enter" && behind++);
+    addEventListener("keydown", outside);
+    const rows: MenuItem[] = [{ label: "Trim", run: () => void ran.push("Trim") }, { label: "Extend", run: () => void ran.push("Extend") }];
+    const el = render(createElement(Menu, { x: 10, y: 10, items: rows, anchors: [], onClose: () => void (open = false) }));
+    const enter = () => act(() => void el.querySelector(".menu")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    enter();
+    // happy-dom's React listens for pointerover to tell a pointerenter.
+    act(() => void el.querySelectorAll(".menu .row")[1]!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
+    expect(el.querySelector(".menu .row.lit")!.textContent).toBe("Extend");
+    enter();
+    expect([ran, open, behind]).toEqual([[], true, 0]);
+    key("ArrowUp");
+    enter();
+    expect([ran, open, behind]).toEqual([["Trim"], false, 0]);
+    removeEventListener("keydown", outside);
   });
 
   it("hand the focus to a dialog a row opens, so Esc and Enter reach it", () => {
@@ -170,6 +192,58 @@ describe("the dialog frame", () => {
     act(() => root!.unmount());
     root = null;
     expect(document.activeElement).toBe(opener);
+  });
+});
+
+// Upstream #33315 (navigation.rs an_open_window_keeps_the_view_keys_until_a_click_in_the_view).
+describe("the arrow keys", () => {
+  it("stay in a window with the focus, and turn the view once it has none", async () => {
+    const { installKeys } = await import("../src/ui/keys");
+    const { usePrefsWindow } = await import("../src/ui/dialogs/prefsPages");
+    const { camera, DEFAULT_CAMERA } = await import("../src/ui/viewport/camera");
+    const uninstall = installKeys();
+    const turns = () => {
+      camera.set(DEFAULT_CAMERA);
+      const at = document.activeElement ?? document.body;
+      at.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      at.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowLeft", bubbles: true }));
+      return camera.goal().yaw !== DEFAULT_CAMERA.yaw;
+    };
+    try {
+      const el = render(createElement(Frame, { title: "DESIGN PROPERTIES", window: { cancel: () => {}, error: null }, children: null }));
+      expect(document.activeElement).toBe(el.querySelector(".dialog")); // opened, nothing in it focused
+      expect(turns()).toBe(false);
+      (document.activeElement as HTMLElement).blur(); // a click in the view
+      expect(turns()).toBe(true);
+      (el.querySelector(".dialog") as HTMLElement).focus(); // a press on the window
+      expect(turns()).toBe(false);
+      act(() => root!.unmount());
+      expect(turns()).toBe(true);
+
+      // The command dialog leaves the view its keys until something in it has the focus.
+      const cmd = render(createElement(Frame, { title: "EXTRUDE", children: null }));
+      expect(document.activeElement).toBe(cmd.querySelector(".dialog"));
+      expect(turns()).toBe(true);
+      (cmd.querySelector(".fold") as HTMLElement).focus();
+      expect(turns()).toBe(false);
+      act(() => root!.unmount());
+
+      // A modal window keeps them with nothing focused.
+      (document.activeElement as HTMLElement | null)?.blur();
+      usePrefsWindow.setState({ open: true });
+      expect(turns()).toBe(false);
+      usePrefsWindow.setState({ open: false });
+
+      // The Sketch Report takes the keyboard as it opens, and gives it back as it closes.
+      render(createElement(SketchReportWindow));
+      act(() => useStore.setState({ sketchReport: "s1" }));
+      expect(turns()).toBe(false);
+      act(() => useStore.setState({ sketchReport: null }));
+      expect(turns()).toBe(true);
+    } finally {
+      usePrefsWindow.setState({ open: false });
+      uninstall();
+    }
   });
 });
 
