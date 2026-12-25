@@ -25,6 +25,7 @@ import type { ThemeName } from "./themeName";
 import type { PatternDialogState } from "./dialogs/pattern";
 import type { SketchMoveDialogState } from "./dialogs/sketchMove";
 import type { MirrorBodiesState, MoveBodiesState } from "./dialogs/bodyMotion";
+import type { SolidPatternState } from "./dialogs/solidPattern";
 import type { MoveOccurrenceState } from "./dialogs/occurrenceMove";
 import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
@@ -441,6 +442,8 @@ export type Dialog =
   /** Move/Copy and Mirror of bodies: src/ui/dialogs/bodyMotion.ts. */
   | MoveBodiesState
   | MirrorBodiesState
+  /** Rectangular and Circular Pattern of bodies: src/ui/dialogs/solidPattern.ts. */
+  | SolidPatternState
   /** Insert Mesh: the unit, gap and up axis of a picked mesh file, with a preview (src/ui/meshImport.ts). */
   | InsertMeshState
   /** File › Update Links… (step A3a, decision 56): the linked files and which are ticked (src/ui/links.ts). */

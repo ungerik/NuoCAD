@@ -42,6 +42,20 @@ function agent(tap: Tap, session: string) {
 }
 
 describe("a session exported as a calls file", () => {
+  it("names a pattern's copy by the call that made the pattern", async () => {
+    const tap = new Tap();
+    const a = agent(tap, "s1");
+    const run = (id: string, params: Record<string, unknown>, intent: string) => a.call("execute", { id, params, intent, expected_revision: a.ctx.revision });
+    await run("solid.box", { length: 10, width: 10, height: 10, name: "Post" }, "a post");
+    const row = (await run("solid.pattern.rectangular", { bodies: ["Post"], dir1: [1, 0, 0], count1: 3, spacing1: 20 }, "three posts"))["feature"] as string;
+    await run("solid.fillet", { edges: [{ step: row, role: `${row}~3:+x|${row}~3:+z` }], radius: 1 }, "round the third one");
+    const file = callsFileOf(tap.list(), "s1", "2026-12-25");
+    expect(file.calls.at(-1)).toMatchObject({ call: { params: { edges: [{ step: "$1", role: "$1~3:+x|$1~3:+z" }] } } });
+    const recorded = recordCalls(kernel, solver, file);
+    if (!recorded.ok) throw new Error(recorded.what);
+    expect(recorded.log).toMatch(/~3:\+x\|/);
+  });
+
   it("records again, its step ids as references and its pictures checked", async () => {
     const tap = new Tap();
     const a = agent(tap, "s1");

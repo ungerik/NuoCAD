@@ -1,0 +1,29 @@
+{
+  "description": "solid.pattern.rectangular and solid.pattern.circular of bodies (upstream at 0b976da3): a grid of posts by a parameter, one left out and one named, and a fillet on the third post that follows a wider pitch, is a conflict when a lower count takes its post away and comes back with it; the grid set by its extent and centred, undone and redone; a hub and its spokes joined about the hub's wall, one spoke fewer; a row by spacing and extent with one at the end, one by a list of gaps run backwards, and a quarter turn about a block's own edge; the first post made taller; the grid retracted; and what is refused by name.",
+  "calls": [
+    {"intent": "a pitch", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "pitch", "expression": "30 mm"}}},
+    {"intent": "a post", "call": {"op": "execute", "id": "solid.box", "params": {"length": 10, "width": 10, "height": 20, "corner": [0, 0, 0], "name": "Post"}}},
+    {"intent": "no direction", "refused": "BadParams", "call": {"op": "execute", "id": "solid.pattern.rectangular", "params": {"bodies": ["Post"], "count1": 3, "spacing1": 20}}},
+    {"intent": "every copy on the original", "refused": "BadParams", "call": {"op": "execute", "id": "solid.pattern.rectangular", "params": {"bodies": ["Post"], "dir1": [1, 0, 0], "count1": 3, "spacing1": 0}}},
+    {"intent": "the original always stays", "refused": "BadParams", "call": {"op": "execute", "id": "solid.pattern.rectangular", "params": {"bodies": ["Post"], "dir1": [1, 0, 0], "count1": 3, "spacing1": 20, "skip": [1]}}},
+    {"intent": "a pattern that ends at an object is not ported", "refused": "BadParams", "call": {"op": "execute", "id": "solid.pattern.rectangular", "params": {"bodies": ["Post"], "dir1": [1, 0, 0], "count1": 3, "reference1": {"point": [90, 0, 0]}}}},
+    {"intent": "a grid of posts by the pitch, one left out and one named", "call": {"op": "execute", "id": "solid.pattern.rectangular", "params": {"bodies": ["Post"], "dir1": [1, 0, 0], "count1": 4, "spacing1": "pitch", "dir2": [0, 1, 0], "count2": 2, "spacing2": "pitch", "skip": [4], "body_names": ["", "Corner post"]}}},
+    {"intent": "round the third post's top edge", "call": {"op": "solid.fillet", "params": {"edges": [{"step": "$6", "role": "$6~3:+x|$6~3:+z"}], "radius": 2}}},
+    {"intent": "a wider pitch, the rounded post going along", "call": {"op": "execute", "id": "parameters.change", "params": {"changes": {"pitch": "40 mm"}}}},
+    {"intent": "two along the row: the third post is gone, and the fillet says so", "call": {"op": "amend", "stepId": "$6", "params": {"count1": 2}}},
+    {"intent": "four again, and the fillet is back", "call": {"op": "amend", "stepId": "$6", "params": {"count1": 4}}},
+    {"intent": "by the extent, with both directions about the post", "call": {"op": "amend", "stepId": "$6", "params": {"distance1": "count_extent", "spacing1": null, "extent1": 120, "alignment": "center", "alignment2": "center"}}},
+    {"intent": "no", "call": {"op": "undo"}},
+    {"intent": "yes", "call": {"op": "redo"}},
+    {"intent": "a spoke", "call": {"op": "execute", "id": "solid.box", "params": {"length": 30, "width": 6, "height": 4, "corner": [200, -3, 0], "name": "Spoke"}}},
+    {"intent": "a hub beside it", "call": {"op": "execute", "id": "solid.cylinder", "params": {"radius": 12, "height": 4, "base": [190, 0, 0], "name": "Hub"}}},
+    {"intent": "spokes about the hub's wall, joined where they touch", "call": {"op": "execute", "id": "solid.pattern.circular", "params": {"bodies": ["Hub", "Spoke"], "axis": {"face": {"step": "$15", "role": "side"}}, "count": 6, "join": true}}},
+    {"intent": "five of them", "call": {"op": "amend", "stepId": "$16", "params": {"count": 5}}},
+    {"intent": "a short row by spacing and extent, with one at the end", "call": {"op": "execute", "id": "solid.pattern.rectangular", "params": {"bodies": ["Hub"], "dir1": [0, 0, 1], "distance1": "spacing_extent", "spacing1": 15, "extent1": 40, "copy_at_end1": true}}},
+    {"intent": "a block", "call": {"op": "execute", "id": "solid.box", "params": {"length": 8, "width": 8, "height": 8, "corner": [300, 0, 0], "name": "Block"}}},
+    {"intent": "by a list of gaps, the other way", "call": {"op": "execute", "id": "solid.pattern.rectangular", "params": {"bodies": ["Block"], "dir1": [1, 0, 0], "distance1": "count_list", "count1": 4, "spacing_list1": [10, "pitch / 2"], "reversed": true}}},
+    {"intent": "a quarter turn about its edge", "call": {"op": "execute", "id": "solid.pattern.circular", "params": {"bodies": ["Block"], "axis": {"edge": {"step": "$19", "role": "+x|+y"}}, "count": 3, "angle": 90}}},
+    {"intent": "the first post taller, its copies with it", "call": {"op": "amend", "stepId": "$1", "params": {"height": 25}}},
+    {"intent": "the grid gone", "call": {"op": "retract", "stepId": "$6"}}
+  ]
+}

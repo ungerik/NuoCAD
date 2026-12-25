@@ -922,6 +922,23 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** per feature, its port unit plus about half a day for its BenchCAD cases. **Depends on:** B0 and B1 of
   the plan (the lift script, the corpus and the scorer) for the cases; the ports themselves depend on nothing new.
 
+## P3 — Solid patterns: what the port left
+
+- **What:** `solid.pattern.rectangular` and `solid.pattern.circular` are ported (K5 of
+  `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, "Solid patterns (K5)"). Refused by name, each with what to use
+  instead:
+  - `solid.pattern.path` (Pattern on Path); `components` and `occurrences` (placing a component again: `occurrence.copy`).
+  - `reference1`, `offset1`, `reference2`, `offset2` (To Object: the last copy at an edge, a face or a plane).
+  - `skip_members` (leaving out one of several objects of a copy), `body_name`, `body_name_template` and
+    `body_name_start` (`body_names` names the copies).
+  - More than 1000 instances (upstream: 10,000): each copy is a body or a tool of its own, and OCCT is far slower there.
+- **The dialogs:** upstream shows a marker on every copy in the view to click it out; NuoCAD's has a field, Instances to
+  skip. The drag arrows for the spacing and the extent are missing, as is the Path type. A direction is taken from an edge
+  as it is, as upstream's command takes it: it does not follow the edge.
+- **Where to start:** `src/ops/bodyPattern.ts` (`PATTERN_LEFT_OUT`), `src/ui/dialogs/solidPattern.ts`; upstream
+  `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/pattern_skip.rs`.
+- **Effort:** S to M per item. **Priority:** P3. **Depends on:** nothing; construction axes for an axis by name.
+
 ## P3 — Moving and mirroring bodies: what the 2026-12-22 port left
 
 - **What:** `solid.move` and `solid.mirror` are ported for bodies (CHANGELOG "Move, copy and mirror bodies"). Refused by
@@ -1153,7 +1170,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
-  table lists all 408 units once each: 374 commands and 34 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 405 units once each: 372 commands and 33 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1171,7 +1188,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Construction planes, axes and points | `construct.plane`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 25 | —. The offset and angled planes BenchCAD uses (8,283 parts, 62 families) are ported | — |
 | Cone and wedge | `solid.cone`, `Cone` (feature), `solid.wedge` | 3 | — (BenchCAD uses neither; the box, cylinder, sphere and torus, ported 2026-12-23, covered the 11,431 parts) | P3 |
 | **Solid features** | | | | |
-| Patterns of bodies or features | `solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`, `Pattern` (feature) | 4 | none blocked: BenchCAD's `rarray` (1,242 parts) and `polarArray` (519) place sketch points, which `sketch.pattern.*` covers | — |
+| Pattern along a path | `solid.pattern.path` | 1 | — (rows, grids and rings of bodies ported 2026-12-25; see "Solid patterns: what the port left") | — |
 | Draft | `solid.draft`, `Draft` (feature), `solid.parting_draft`, `PartingDraft` (feature) | 4 | — | — |
 | Split a body or a face | `solid.split_body`, `Split` (feature), `solid.split_face`, `SplitFace` (feature) | 4 | — | — |
 | Direct face edits | `solid.offset_face`, `OffsetFace` (feature), `solid.replace_face`, `ReplaceFace` (feature), `solid.transform_face`, `TransformFace` (feature), `solid.press_pull`, `face.delete`, `DeleteFace` (feature) | 9 | — | — |

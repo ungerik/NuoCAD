@@ -48,6 +48,8 @@ import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { parseRevolveAxis, parseRevolveTo, revolveParamsError, revolveRefList, revolveSpan, REVOLVES } from "./revolve.js";
 import { extraSketches, loftParamsError, loftSections, parseSweepOrientation, sweepParamsError, type LoftSectionParam } from "./sweeploft.js";
 import { changesInPlace, copiedNames, handedOn, mirrorMotion, mirrorParamsError, MOTION_COMMANDS, motionRefs, motionSince, movedThread, movedTopology, moveMotion, moveParamsError, parseMirrorPlane, parseMoveAbout, rolesThrough, sameThread, uniqueBodyName, type BodyMotion } from "./bodyMotion.js";
+import { isSolidPattern, patternIndex, patternMaker, solidPatternError, patternSketch, patternSlots, patternSource, SOLID_PATTERNS, sourceNumbers, type PatternProblem, type PatternSlot, type PatternSpace, type SolidPatternCommand } from "./bodyPattern.js";
+import { makerStep } from "./roles.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
 import { featureCurves, freedAt, freedBy, isFreed, markReference, placeFreed } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
@@ -77,7 +79,7 @@ import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, fr
 import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, type Mat34 } from "../geom/placement.js";
 import { capturedProfileRel, commonAncestor, losesPlacements, losesPlacementsText, pickedPlacement, placementChains, recordedFrame, sourceWorld, transformIn } from "./frames.js";
-import { add, dist3, dot, normalize, scale, sub, unit } from "../geom/vec3.js";
+import { add, cross, dist3, dot, normalize, scale, sub, unit } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
 import { directionalGap, type DirectionalGap } from "./clearance.js";
@@ -301,8 +303,9 @@ export interface SketchState {
 
 /** What a body step made: each body it built or changed, and each it removed (`body` null: a boolean consumed it). */
 interface Outcome {
-  /** `motion`: a body the step moved where it is (solid.move), and how, in its component's coordinates. */
-  readonly changes: readonly { readonly name: string; readonly maker: string; readonly body: Body | null; readonly topology?: Topology; readonly motion?: Mat34 }[];
+  /** `motion`: a body the step moved where it is (solid.move), and how, in its component's coordinates. `component`: the
+   *  one a new body goes into, where that is not the step's (a pattern's copy stays in its original's). */
+  readonly changes: readonly { readonly name: string; readonly maker: string; readonly body: Body | null; readonly topology?: Topology; readonly motion?: Mat34; readonly component?: string }[];
   /** The body the step reports (StepResult.bodyName and topology): an extrude's or a combine's target. */
   readonly primary?: string;
   readonly warning?: string;
@@ -900,7 +903,7 @@ export class Replayer {
         const maker = typeof p["source"] === "string" ? p["source"] : "";
         const { component: sourceComp, moveSteps } = effectiveStepComponent(folded, maker);
         const deps = new Set<string>(moveSteps);
-        if (maker && maker !== step.stepId) deps.add(maker);
+        if (maker && maker !== step.stepId) deps.add(makerStep(maker));
         for (const s of folded.steps) {
           if (s === step || s.stepId === step.component) continue;
           if (PLACING_COMMANDS.has(s.command) || s.command === "component.delete" || s.command === "component.mirror.body") continue;
@@ -936,7 +939,7 @@ export class Replayer {
             if (s.command === "component.move_bodies") {
               const makers = Array.isArray(s.decided?.["bodies"]) ? (s.decided["bodies"] as unknown[]).filter((x): x is string => typeof x === "string") : null;
               if (!makers || makers.some((m) => {
-                const ms = folded.steps.find((x) => x.stepId === m);
+                const ms = folded.steps.find((x) => x.stepId === makerStep(m));
                 return gone.has(m) || (ms !== undefined && gone.has(ms.component ?? ROOT_COMPONENT));
               })) {
                 transferredOut = true;
@@ -962,7 +965,7 @@ export class Replayer {
       }
       case "component.move_bodies": {
         const c = typeof p["component"] === "string" && p["component"] !== ROOT_COMPONENT ? [p["component"]] : [];
-        const makers = new Set(Array.isArray(step.decided?.["bodies"]) ? (step.decided["bodies"] as unknown[]).filter((x): x is string => typeof x === "string") : []);
+        const makers = new Set(Array.isArray(step.decided?.["bodies"]) ? (step.decided["bodies"] as unknown[]).filter((x): x is string => typeof x === "string").map(makerStep) : []);
         const bodyNames = new Set(Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).filter((x): x is string => typeof x === "string") : []);
         const stepOrder = new Map(folded.steps.map((s, i) => [s.stepId, i]));
         const myIdx = stepOrder.get(step.stepId) ?? Infinity;
@@ -1015,6 +1018,13 @@ export class Replayer {
             return res && "rebind" in res ? res.rebind.step : ref.step;
           }),
         ]);
+      case "solid.pattern.rectangular":
+      case "solid.pattern.circular": {
+        // The bodies as they stand at its place in the log, and what a ring's axis is read off.
+        const sketch = patternSketch(step.command, p)?.sketch;
+        const finish = sketch === undefined ? undefined : folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === sketch && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
+        return withComp([...bodyStepsBefore(step, folded), ...(sketch === undefined ? [] : [sketch]), ...(finish ? [finish.stepId] : []), ...motionRefs(step.command, p).map(({ ref }) => resolvedStep(step, folded, ref))]);
+      }
       case "solid.emboss":
       case "solid.engrave": {
         // The sketch and its last finish, the bodies as they stand at its place in the log, and the face's step (after its
@@ -1524,10 +1534,199 @@ export class Replayer {
     return made;
   }
 
+  /**
+   * solid.pattern.rectangular and solid.pattern.circular of whole bodies (bodyPattern.ts; upstream eval.rs pattern_bodies
+   * and join_pattern_copies). Every copy is a body of its own in the component of the body it is of, known by the step and
+   * its place in the pattern (patternMaker), so another count, spacing or skip leaves the other copies and what names them
+   * as they were. With `join`, the bodies and copies that touch or overlap become one body, the first of the bodies among
+   * them, or the first copy where none is.
+   */
+  private runPattern(step: FoldedStep, folded: Folded, ctx: Ctx, ownComp: string): { result: StepResult } {
+    const p = step.params;
+    if (!isSolidPattern(step.command)) return stepFailed(step, `${step.command} is no pattern`);
+    const command = step.command, join = p["join"] === true;
+    const fail = (error: string) => stepFailed(step, error);
+    const problem = (x: PatternProblem) => fail(`${x[0].slice(1)} must be ${x[1]}`);
+    const bad = solidPatternError(command, p);
+    if (bad) return problem(bad);
+    const given = Array.isArray(p["bodies"]) ? p["bodies"] : [];
+    if (!given.length) return fail("`bodies` must list bodies");
+    const makers = Array.isArray(step.decided?.["bodies"]) ? step.decided["bodies"] : [];
+    const bodies: ResolvedBody[] = [];
+    for (const [i, n] of given.entries()) {
+      const b = this.namedBody(ctx, typeof makers[i] === "string" ? makers[i] : undefined, n, step.stepId);
+      if ("error" in b) return fail(`body ${i + 1}: ${b.error}`);
+      if (bodies.some((x) => x.maker === b.maker)) return fail(`body ${b.name} is listed twice`);
+      bodies.push(b);
+    }
+    const open = join ? bodies.find((b) => this.isSurface(b.body)) : undefined;
+    if (open) return fail(surfaceRefusal(open, "join"));
+    const line = this.patternLine(step, folded, ctx, ownComp);
+    if (line && "retracted" in line) {
+      ctx.onPath.delete(step.stepId);
+      return stepRetracted(step);
+    }
+    if (line && "result" in line) return line;
+    // From the component of each body to the step's, whose coordinates the places are in.
+    const into = bodies.map((b) => relativeFrame(ctx, ownComp, b.component));
+    const width = (dir: Vec3): number => {
+      const [x, y] = frameAxes(dir), flat: Mat34 = [dir[0], dir[1], dir[2], 0, x[0], x[1], x[2], 0, y[0], y[1], y[2], 0];
+      const spans = bodies.map((b, i) => this.measurePlaced(b.body, into[i] ? mulMat(flat, into[i]) : flat).bbox);
+      return Math.max(...spans.map((s) => s.max[0])) - Math.min(...spans.map((s) => s.min[0]));
+    };
+    const space: PatternSpace = { frame: recordedFrame(step.decided?.["frame"]), ...(line ? { line } : {}), width };
+    const slots = patternSlots(command, p, space);
+    if (!isSlots(slots)) return problem(slots);
+    // Each copy: what it is of, what carries that body there in its own coordinates, who it is and what it is called.
+    const numbers = sourceNumbers(step.decided, bodies.length);
+    const copies = this.patternNames(step, folded, ctx, command, bodies, numbers, slots);
+    if (typeof copies === "string") return fail(copies);
+    const moves = copies.map(({ source, slot }) => {
+      const rel = into[source];
+      return rel ? mulMat(invertRigid(rel), mulMat(slot.m, rel)) : slot.m;
+    });
+    const order = ctx.order.get(step.stepId) ?? 0;
+    copies.forEach((c, k) => {
+      ctx.order.set(c.maker, order + (k + 1) / (copies.length + 1));
+      ctx.stepComponent.set(c.maker, bodies[c.source]!.component);
+      ctx.copied.set(c.maker, bodies[c.source]!.maker);
+    });
+    const key = hash([step.stepId, "pattern", join, bodies.map((b) => [b.maker, b.component, ctx.stepHash.get(b.step) ?? ""]), copies.map((c, k) => [c.maker, moves[k]]), ...(join ? crossKeys(ctx, bodies[0]!.component, bodies) : [])]);
+    const namedTopology = (b: ResolvedBody) => ctx.topologyOf.get(b.body) ?? this.kernel.topology(b.body);
+    const names = [...bodies.map((b) => b.name), ...copies.map((c) => c.name)];
+    const made = this.buildBodies(step, ctx, key, names, () => {
+      const built = copies.map((c, k) => {
+        const source = bodies[c.source]!;
+        return { name: c.name, maker: c.maker, component: source.component, step: step.stepId, body: this.kernel.transform(source.body, moves[k]!), topology: copiedNames(movedTopology(namedTopology(source), moves[k]!), c.maker, (r) => qualified(ctx, r), true) };
+      });
+      if (!join) return { changes: built, ...(built.length ? { primary: built[0]!.name } : {}) };
+      return this.joinedCopies(ctx, step, bodies, built);
+    });
+    if (made.result.status !== "ok") return made;
+    copies.forEach((c, k) => {
+      const e = ctx.bodies.get(c.name);
+      const own = e?.maker === c.maker ? e : undefined;
+      if (!join && own) return this.copyCarries(ctx, bodies[c.source]!, { name: c.name, maker: c.maker, topology: ctx.topologyOf.get(own.body)! }, moves[k]!);
+      // A joined copy is part of another body, whose look it takes; its threads stay.
+      const holder = own ?? [...ctx.bodies.values()].find((b) => b.step === step.stepId && ctx.topologyOf.get(b.body)?.faces.some((f) => [f.role, ...(f.also ?? [])].some((r) => r.startsWith(`${c.maker}:`))));
+      if (!holder) return;
+      const look = own ? ctx.appearances.bodies.get(bodies[c.source]!.maker) : undefined;
+      if (look && !ctx.appearances.bodies.has(c.maker)) ctx.appearances.bodies.set(c.maker, { look: look.look, body: c.name });
+      const rel = relativeFrame(ctx, holder.component, bodies[c.source]!.component);
+      for (const t of ctx.threads.filter((x) => x.maker === bodies[c.source]!.maker && x.step !== step.stepId)) {
+        const image = { ...movedThread(t, rel ? mulMat(rel, moves[k]!) : moves[k]!), step: step.stepId, maker: holder.maker, body: ctx.makers.get(holder.maker)! };
+        if (!ctx.threads.some((x) => sameThread(x, image))) ctx.threads.push(image);
+      }
+    });
+    return made;
+  }
+
+  /** The line a ring turns about where its axis is read off the model or a sketch, in the coordinates of the step's
+   *  component; null for an axis given by its numbers. */
+  private patternLine(step: FoldedStep, folded: Folded, ctx: Ctx, ownComp: string): { origin: Vec3; dir: Vec3 } | { result: StepResult } | { retracted: true } | null {
+    const fail = (error: string) => stepFailed(step, error);
+    const sketch = patternSketch(step.command, step.params), ref = motionRefs(step.command, step.params)[0];
+    let line: { origin: Vec3; dir: Vec3; component: string };
+    if (sketch) {
+      const sk = ctx.sketches.get(sketch.sketch);
+      if (!sk) return ctx.onPath.has(sketch.sketch) ? stepSkipped(step, `sketch ${sketch.sketch} did not build`) : fail(`sketch ${sketch.sketch} of the axis is not on the path`);
+      const c = sk.model.curves.find((x) => x.id === sketch.curve);
+      if (c?.type !== "line") return fail(c ? `\`${sketch.curve}\` is not a line` : `unknown sketch line \`${sketch.curve}\``);
+      const [a, b] = lineEnds(sk.model, c).map((x) => toWorld(sk.frame, x)) as [Vec3, Vec3];
+      line = { origin: a, dir: sub(b, a), component: sk.component };
+    } else if (ref) {
+      const found = this.modelLine(step, folded, ctx, { kind: ref.kind, ref: ref.ref }, (maker, name, what) => {
+        const b = this.namedBody(ctx, typeof maker === "string" ? maker : undefined, name, step.stepId);
+        return "error" in b ? fail(`${what}: ${b.error}`) : b;
+      });
+      if (!("origin" in found)) return found;
+      line = found;
+    } else return null;
+    if (!(Math.hypot(...line.dir) > 1e-12)) return fail("the pattern's axis has no direction");
+    const rel = relativeFrame(ctx, ownComp, line.component);
+    return rel ? { origin: applyPoint(rel, line.origin), dir: applyDir(rel, line.dir) } : line;
+  }
+
+  /** Who each copy is and what it is called: the name `body_names` gives it, else its body's with the first free number
+   *  (`Cube (2)`), in the order body by body and copy by copy. A skipped copy uses its name up, so the others keep theirs
+   *  (upstream), and a name another step on the path gives its body is left to that. */
+  private patternNames(step: FoldedStep, folded: Folded, ctx: Ctx, command: SolidPatternCommand, bodies: readonly ResolvedBody[], numbers: readonly number[], slots: readonly PatternSlot[]): { source: number; slot: PatternSlot; maker: string; name: string }[] | string {
+    const { count, at } = patternIndex(command, step.params);
+    const names = Array.isArray(step.params["body_names"]) ? step.params["body_names"] : [];
+    const taken = new Set([...ctx.bodies.keys(), ...ctx.consumed.keys()]);
+    for (const s of folded.steps) {
+      if (s === step || folded.retracted.has(s.stepId)) continue;
+      if (namesBody(s.command) && typeof s.params["name"] === "string" && extrudeMayName(s.params)) taken.add(s.params["name"]);
+      if (SOLID_PATTERNS.has(s.command) && Array.isArray(s.params["body_names"])) for (const n of s.params["body_names"]) if (typeof n === "string") taken.add(n);
+    }
+    const givenName = (i: number) => (typeof names[i] === "string" && names[i].trim() ? (names[i] as string) : undefined);
+    const own = Array.from({ length: bodies.length * count }, (_, i) => givenName(i)).filter((n) => n !== undefined);
+    const twice = own.find((n, i) => own.indexOf(n) !== i);
+    if (twice !== undefined) return `body name ${twice} is given to two copies`;
+    const free = new Set([...taken, ...own]);
+    const all = bodies.map((b, s) => Array.from({ length: count }, (_, k) => {
+      const mine = givenName(s * count + k);
+      if (mine !== undefined) return mine;
+      const name = uniqueBodyName(b.name, (n) => free.has(n));
+      free.add(name);
+      return name;
+    }));
+    const out: { source: number; slot: PatternSlot; maker: string; name: string }[] = [];
+    for (const s of bodies.keys()) {
+      for (const slot of slots) {
+        const k = at(slot.place), name = all[s]![k]!;
+        const holder = ctx.bodies.get(name);
+        if (holder) return `body name ${name} is already used by step ${makerStep(holder.maker)}`;
+        out.push({ source: s, slot, maker: patternMaker(step.stepId, slot.place, numbers[s]!), name });
+      }
+    }
+    return out;
+  }
+
+  /** The bodies and the copies of them joined where they touch or overlap (upstream join_pattern_copies): one body for each
+   *  group, the first original in it, else its first copy. An original that nothing touches stays as it is. */
+  private joinedCopies(ctx: Ctx, step: FoldedStep, bodies: readonly ResolvedBody[], built: readonly (ResolvedBody & { readonly topology: Topology })[]): Outcome {
+    // All in the coordinates of the first body's component, where the placements put them.
+    const home = bodies[0]!.component;
+    const all = [...bodies.map((b) => ({ ...b, original: true, roles: this.roled(ctx, b).faceRoles })), ...built.map((b) => ({ ...b, original: false, roles: rolesByIndex(b.topology) }))].map((b) => {
+      const rel = relativeFrame(ctx, home, b.component);
+      return { ...b, here: rel ? this.placedBody(b.body, rel) : b.body };
+    });
+    const boxes = all.map((b) => this.measure(b.here).bbox);
+    const near = (a: number, b: number) => [0, 1, 2].every((k) => boxes[a]!.min[k]! <= boxes[b]!.max[k]! + MIN_LENGTH_MM && boxes[b]!.min[k]! <= boxes[a]!.max[k]! + MIN_LENGTH_MM);
+    const left = new Set(all.keys());
+    const changes: Outcome["changes"][number][] = [], warnings: string[] = [];
+    for (const first of all.keys()) {
+      if (!left.delete(first)) continue;
+      const group = [first];
+      for (const at of group) for (const k of [...left]) if (near(at, k) && this.kernel.meets(all[at]!.here, all[k]!.here)) {
+        left.delete(k);
+        group.push(k);
+      }
+      // The originals come first in `all`, so the lowest of a group is its body.
+      const [lead, ...others] = group.sort((a, b) => a - b).map((k) => all[k]!);
+      if (!others.length) {
+        if (!lead!.original) changes.push(built.find((b) => b.maker === lead!.maker)!);
+        continue;
+      }
+      const lost = others.find((o) => o.original && losesPlacements(ctx.occurrences, o.component, lead!.component));
+      if (lost) throw new Error(losesPlacementsText(step.command, lost.name));
+      const rel = lead!.component === home ? null : relativeFrame(ctx, lead!.component, home);
+      const seen = (o: (typeof all)[number]): RoledBody => ({ body: o.component === lead!.component ? o.body : rel ? this.placedBody(o.here, rel) : o.here, faceRoles: o.roles });
+      const joined = this.kernel.boolean("join", seen(lead!), others.map(seen));
+      if (joined.pieces > 1) warnings.push(piecesWarning(lead!.name, joined.pieces));
+      changes.push({ name: lead!.name, maker: lead!.maker, body: joined.body, topology: joined.topology, component: lead!.component });
+      for (const o of others) if (o.original) changes.push({ name: o.name, maker: o.maker, body: null });
+    }
+    const primary = changes.find((c) => c.body)?.name;
+    return { changes, ...(primary === undefined ? {} : { primary }), ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+  }
+
   /** What a copy takes over from the body it was made from (upstream copy_keeps_appearance, copies_keep_looks,
    *  copied_threads): its look and its faces' looks as they are at the step, the colours its file gave it, its threads. A
    *  look given to either body later is that body's own. */
   private copyCarries(ctx: Ctx, source: ResolvedBody, copy: { readonly name: string; readonly maker: string; readonly topology: Topology }, m: Mat34): void {
+    const step = makerStep(copy.maker);
     const a = ctx.appearances;
     const look = a.bodies.get(source.maker);
     if (look && !a.bodies.has(copy.maker)) a.bodies.set(copy.maker, { look: look.look, body: copy.name });
@@ -1550,7 +1749,7 @@ export class Replayer {
       }
       for (const at of places.length ? places : [f.point]) {
         const role = faceAt(at);
-        if (role !== undefined) a.faces.push({ maker: copy.maker, body: copy.name, ref: { step: copy.maker, role }, point: applyPoint(m, at), look: f.look });
+        if (role !== undefined) a.faces.push({ maker: copy.maker, body: copy.name, ref: { step, role }, point: applyPoint(m, at), look: f.look });
       }
     }
     const paint = ctx.importedPaint.get(source.maker);
@@ -1563,7 +1762,7 @@ export class Replayer {
         }),
       });
     }
-    ctx.threads.push(...ctx.threads.filter((t) => t.maker === source.maker).map((t) => ({ ...movedThread(t, m), step: copy.maker, maker: copy.maker, body: copy.name })));
+    ctx.threads.push(...ctx.threads.filter((t) => t.maker === source.maker).map((t) => ({ ...movedThread(t, m), step, maker: copy.maker, body: copy.name })));
   }
 
   /** The faces of `body` lying on face `was` of the body a step built (`part`): the pieces later steps left of it. */
@@ -1803,7 +2002,7 @@ export class Replayer {
         const movedBodies: string[] = [];
         const atOrder = ctx.order.get(step.stepId) ?? Infinity;
         for (const [name, b] of [...ctx.bodies]) {
-          if (!featureSet.has(b.maker)) continue;
+          if (!featureSet.has(makerStep(b.maker))) continue;
           ctx.bodies.set(name, { ...b, component: dest });
           recordBodyHistory(ctx, name, atOrder, { body: b.body, step: b.step, maker: b.maker, component: dest, by: step.stepId });
           movedBodies.push(name);
@@ -2149,6 +2348,9 @@ export class Replayer {
       case "solid.move":
       case "solid.mirror":
         return this.runMotion(step, folded, ctx, ownComp);
+      case "solid.pattern.rectangular":
+      case "solid.pattern.circular":
+        return this.runPattern(step, folded, ctx, ownComp);
       case "solid.emboss":
         return this.emboss(step, folded, ctx, noSketch);
       case "solid.engrave":
@@ -4282,7 +4484,7 @@ export class Replayer {
       for (const c of outcome.changes) {
         const prev = ctx.bodies.get(c.name);
         const sameBody = prev !== undefined && prev.maker === c.maker;
-        const comp = sameBody ? prev.component : stepComp;
+        const comp = sameBody ? prev.component : (c.component ?? stepComp);
         const history = ctx.bodyHistory.get(c.name) ?? [];
         // A body stands no earlier in the log than the one it was built on: a fillet rebound onto a later extrude is built
         // right after that extrude, so a step between them reads the fillet's body, not the extrude's sharp one.
@@ -6543,7 +6745,7 @@ export class Replayer {
         const asMade = made?.body === b.body ? new Map(made.topology.faces.map((x) => [x.role, x.index])) : null;
         for (const f of paint.faces) {
           const index = asMade?.get(f.role);
-          const at = asMade ? (index === undefined ? [] : [index]) : this.lookFaces(state, ctx, name, b.body, { maker: b.maker, body: name, ref: { step: b.maker, role: f.role }, point: f.point, look: f.look });
+          const at = asMade ? (index === undefined ? [] : [index]) : this.lookFaces(state, ctx, name, b.body, { maker: b.maker, body: name, ref: { step: makerStep(b.maker), role: f.role }, point: f.point, look: f.look });
           for (const k of at) {
             faces.set(k, f.look);
             importedFaces.add(k);
@@ -6683,7 +6885,7 @@ export class Replayer {
           const { center } = mates[k]!;
           return { center, area, reach: dist3(center, inside), round, beside: new Set(beside.flatMap((i) => nameAt.get(i) ?? [])), axes };
         });
-        out.push({ step, faces, at: mates.findIndex((f) => f.role === name), carried: own === null && state.copied.has(step) });
+        out.push({ step, faces, at: mates.findIndex((f) => f.role === name), carried: own === null && (state.copied.has(step) || state.copied.has(maker)) });
       }
       if (!own) break;
       ({ at, maker, role } = own);
@@ -6993,6 +7195,23 @@ function bodyEntryAt(ctx: Ctx, name: string, at: string): BodyAt | undefined {
   return best;
 }
 
+/** The kernel's face numbers' names: `faceRoles` of a topology whose names are whole. */
+function rolesByIndex(t: Topology): string[] {
+  const out: string[] = [];
+  for (const f of t.faces) out[f.index] = f.role;
+  return out;
+}
+
+/** Whether patternSlots found places, rather than what is wrong with the params. */
+const isSlots = (x: PatternSlot[] | PatternProblem): x is PatternSlot[] => typeof x[0] !== "string";
+
+/** Two directions that make a right-handed frame with the unit vector `z`. */
+function frameAxes(z: Vec3): [Vec3, Vec3] {
+  const by: Vec3 = Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const x = unit(cross(by, z))!;
+  return [x, cross(z, x)];
+}
+
 /** One body a step changed (Outcome.changes), built. */
 type StepChange = { readonly name: string; readonly maker: string; readonly body: Body; readonly topology: Topology };
 
@@ -7118,7 +7337,7 @@ function namesOf(t: Topology): ReadonlySet<string> {
 /** The face that `role`, on the body of `maker` as step `at` of the path left it, was before that step: the step that last
  *  built the body it was on, that body's maker and its name there. Null where the step made the face. */
 function earlierFace(state: ReplayState, at: number, maker: string, role: string): { readonly at: number; readonly maker: string; readonly role: string } | null {
-  const step = state.steps[at]!.stepId, source = maker === step ? state.copied.get(step) : undefined;
+  const step = state.steps[at]!.stepId, source = makerStep(maker) === step ? state.copied.get(maker) : undefined;
   // What the step numbered had another name before it, whether or not a face then had the name it has now. A piece a fillet
   // named after its neighbours (`bottom@side:l2+side:l3`) has one too, but counts as the fillet's own face here: the picks
   // that saved requirements hold (PickedPlaces) were recorded so.
@@ -7136,12 +7355,17 @@ function earlierFace(state: ReplayState, at: number, maker: string, role: string
     return null;
   };
   // A boolean puts a body's maker before the names of its faces, and a copy or a mirror image its own step before those.
-  const lead = (name: string) => { const id = name.slice(0, Math.max(0, name.indexOf(":"))); return id !== "" && state.parts.has(id) ? id : null; };
+  const lead = (name: string) => { const id = name.slice(0, Math.max(0, name.indexOf(":"))); return id !== "" && state.parts.has(makerStep(id)) ? id : null; };
   const find = (name: string): ReturnType<typeof on> => {
     const own = on(maker, name) ?? (source !== undefined ? on(source, name) : null), id = lead(name);
     if (own || id === null) return own;
     const rest = name.slice(id.length + 1);
-    if (id === step) return lead(rest) !== null ? find(rest) : null;
+    if (makerStep(id) === step) {
+      if (lead(rest) !== null) return find(rest);
+      // A pattern's copies hold their own place before every name, one that was joined to its original too.
+      const copied = id === step ? undefined : state.copied.get(id);
+      return copied === undefined ? null : on(copied, rest);
+    }
     return on(id, name) ?? on(id, rest);
   };
   return find(had);
@@ -7221,7 +7445,7 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
   const out: string[] = [];
   for (const s of folded.steps) {
     if (s === step) break;
-    if (BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "solid.shell" || MOTION_COMMANDS.has(s.command) || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
+    if (BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "solid.shell" || MOTION_COMMANDS.has(s.command) || SOLID_PATTERNS.has(s.command) || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
   }
   return out;
 }
@@ -7229,6 +7453,8 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
 /** Whether `s` modifies or consumes existing bodies (as opposed to creating a fresh independent body). */
 function isBodyModifier(s: FoldedStep): boolean {
   if (EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "solid.shell" || SURFACE_MODIFIERS.has(s.command) || changesInPlace(s.command, s.params)) return true;
+  // A pattern that joins its copies changes the bodies they are of.
+  if (SOLID_PATTERNS.has(s.command)) return s.params["join"] === true;
   // A blend stitched onto its two bodies takes them in.
   if (s.command === "surface.blend") return s.params["stitch"] === true;
   // A surface fillet or chamfer cuts its surfaces back unless it makes the round alone.
@@ -7272,7 +7498,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
   const closure = new Set<string>();
   const queue = [...refSteps];
   while (queue.length) {
-    const id = queue.pop()!;
+    const id = makerStep(queue.pop()!);
     if (closure.has(id)) continue;
     closure.add(id);
     const s = byId.get(id);
@@ -7288,7 +7514,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
     } else if (s.command === "solid.combine") {
       const t = s.decided?.["target"];
       if (typeof t === "string") queue.push(t);
-    } else if (MOTION_COMMANDS.has(s.command)) {
+    } else if (MOTION_COMMANDS.has(s.command) || SOLID_PATTERNS.has(s.command)) {
       if (Array.isArray(s.decided?.["bodies"])) for (const t of s.decided["bodies"] as unknown[]) if (typeof t === "string") queue.push(t);
     } else if (namesFaces(s.command)) {
       for (const t of surfaceToolMakers(s)) queue.push(t);
@@ -7312,7 +7538,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
     if (s === step) break;
     if (s.command === "component.move_bodies" || (s.command === "solid.move" && changesInPlace(s.command, s.params))) {
       const makers = Array.isArray(s.decided?.["bodies"]) ? (s.decided["bodies"] as unknown[]).filter((x): x is string => typeof x === "string") : null;
-      if (!makers || makers.some((m) => closure.has(m))) out.push(s.stepId);
+      if (!makers || makers.some((m) => closure.has(makerStep(m)))) out.push(s.stepId);
     } else if (s.command === "component.move_features") {
       const feats = Array.isArray(s.params["features"]) ? (s.params["features"] as unknown[]).filter((x): x is string => typeof x === "string") : [];
       if (feats.some((f) => closure.has(f))) out.push(s.stepId);
@@ -7329,13 +7555,24 @@ export function resolvedStep(step: FoldedStep, folded: Folded, ref: EntityRef): 
 
 /** Effective component of `stepId` after any non-retracted `component.move_bodies` / `component.move_features` in log order. */
 function effectiveStepComponent(folded: Folded, stepId: string): { component: string; moveSteps: string[] } {
-  let comp = folded.steps.find((s) => s.stepId === stepId)?.component ?? ROOT_COMPONENT;
-  const moveSteps: string[] = [];
+  const maker = stepId, moveSteps: string[] = [];
+  stepId = makerStep(maker);
+  const own = folded.steps.find((s) => s.stepId === stepId);
+  let comp = own?.component ?? ROOT_COMPONENT;
+  if (own && maker !== stepId) {
+    // A pattern's copy is made in the component of the body it is of.
+    const source = patternSource(own, maker);
+    if (source !== undefined) {
+      const from = effectiveStepComponent({ ...folded, steps: folded.steps.slice(0, folded.steps.indexOf(own)) }, source);
+      comp = from.component;
+      moveSteps.push(...from.moveSteps);
+    }
+  }
   for (const s of folded.steps) {
     if (folded.retracted.has(s.stepId)) continue;
     if (s.command === "component.move_bodies") {
       const makers = Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"] : [];
-      if (makers.includes(stepId)) {
+      if (makers.includes(maker)) {
         comp = typeof s.params["component"] === "string" ? s.params["component"] : (s.component ?? ROOT_COMPONENT);
         moveSteps.push(s.stepId);
       }
@@ -7410,7 +7647,7 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
     work.push(id);
   };
   // The steps a body made by `maker` had been through before `at` (an order).
-  const historyOf = (maker: string, at: number): string[] => [maker, ...(byMaker.get(maker) ?? []).filter((h) => h.order < at && h.step !== del.stepId).map((h) => h.step)];
+  const historyOf = (maker: string, at: number): string[] => [makerStep(maker), ...(byMaker.get(maker) ?? []).filter((h) => h.order < at && h.step !== del.stepId).map((h) => h.step)];
   // What a step at order `at` uses through one name it reads: a sketch's live steps before the delete (producersOf waits
   // for a sketch's last finish, including later Edit Sketch sessions), or the bodies a step built up to `at`.
   const through = (id: string, at: number): string[] => {
@@ -7520,7 +7757,9 @@ function namedReads(s: FoldedStep, folded: Folded, ctx: Ctx): { readonly steps: 
     if (bound !== null) steps.push(bound);
   }
   for (const { ref } of motionRefs(s.command, p)) steps.push(resolved(ref));
-  if (s.command === "component.move_bodies" || s.command === "solid.remove" || MOTION_COMMANDS.has(s.command)) {
+  const axis = patternSketch(s.command, p);
+  if (axis) steps.push(axis.sketch);
+  if (s.command === "component.move_bodies" || s.command === "solid.remove" || MOTION_COMMANDS.has(s.command) || SOLID_PATTERNS.has(s.command)) {
     const recorded = makerList(s.decided?.["bodies"]);
     if (recorded.length || s.command === "component.move_bodies") makers.push(...recorded);
     else for (const n of Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]) : []) bodyNamed(n);
@@ -7769,6 +8008,8 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.remove": "Remove",
   "solid.move": "Move",
   "solid.mirror": "Mirror",
+  "solid.pattern.rectangular": "Pattern",
+  "solid.pattern.circular": "Pattern",
   "solid.emboss": "Emboss",
   "solid.engrave": "Engrave",
   "solid.hole": "Hole",

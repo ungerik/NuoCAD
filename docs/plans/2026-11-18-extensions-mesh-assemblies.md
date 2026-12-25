@@ -1915,7 +1915,7 @@ first. Read at `0b976da3bc2406ccde5b057f049805e1a13a8ab6`: `crates/engine/src/cm
 
 | Slice | What a user gets | What it adds |
 |---|---|---|
-| **Bodies** | `solid.pattern.rectangular` and `solid.pattern.circular` with `bodies`: a row, a grid or a ring of copies, joined on request | the place maths, bodies made several to a step, both dialogs |
+| **Bodies** (built 2026-12-25) | `solid.pattern.rectangular` and `solid.pattern.circular` with `bodies`: a row, a grid or a ring of copies, joined on request | the place maths, bodies made several to a step, both dialogs |
 | **Faces** | the same two commands with `faces`: the pocket, hole or boss that the picked faces close in, repeated on its body, on an imported part too | the kernel's tool from picked faces |
 | **Features** | the same two commands with `features`: a cut, a boss or a hole repeated by the step that made it | each step's tool kept beside its result |
 

@@ -13,7 +13,7 @@
 // (src/mcp/app/scene.ts).
 
 import type { EdgeInfo, Topology, Vec3 } from "../kernel/types.js";
-import { POSITIONAL_ROLE, roleParts } from "../ops/roles.js";
+import { makerStep, POSITIONAL_ROLE, roleParts } from "../ops/roles.js";
 
 /** A body as a step left it: the step that made the body (`maker`: which body it is, whatever its name). */
 export interface BodyStep {
@@ -457,7 +457,7 @@ function nameNow(now: Ref, kind: EntityKind, body: BodyStep, built: Built): stri
 
 function findNameNow(now: Ref, kind: EntityKind, body: BodyStep, built: Built): string | null {
   const nameOn = (maker: string) => {
-    const name = now.role === undefined ? null : fullName(now.role, maker, (id) => Object.hasOwn(built, id));
+    const name = now.role === undefined ? null : fullName(now.role, maker, (id) => Object.hasOwn(built, makerStep(id)));
     return name !== null && kind === "vertex" ? cornerName(name) : name;
   };
   const name = nameOn(body.maker), was = partOf(built, body)?.was;
@@ -500,7 +500,7 @@ function mayHave(b: BodyStep, name: string, built: Built): boolean {
       open.push(...(part?.from ?? []));
     }
   }
-  const isStep = (id: string) => Object.hasOwn(built, id);
+  const isStep = (id: string) => Object.hasOwn(built, makerStep(id));
   return roleParts(name.replace(CORNER, "")).every((p) => past!.has(frontOf(p, isStep)));
 }
 const pasts = new WeakMap<Built, Map<string, Set<string>>>();
@@ -625,7 +625,7 @@ export const makersAt = (step: string, built: Built): readonly string[] => parts
 export function followRef(ref: Ref & { readonly maker?: string | undefined }, bodies: readonly BodyStep[], built: Built, before: Built = built): Followed | null {
   if (ref.role === undefined) return null;
   const all = partsOf(before, ref.step).filter((p) => ref.maker === undefined || p.maker === ref.maker).flatMap((p) => {
-    const name = fullName(ref.role!, p.maker, (id) => Object.hasOwn(before, id));
+    const name = fullName(ref.role!, p.maker, (id) => Object.hasOwn(before, makerStep(id)));
     const at = { step: ref.step, maker: p.maker };
     // The reference does not say whether it is of a corner.
     return name === null || !mayHave(at, name, before) ? [] : [name, cornerName(name)].map((n) => followSince(at, n, before, bodies, built));

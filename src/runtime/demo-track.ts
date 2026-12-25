@@ -17,6 +17,8 @@ import { isPlaneCommand } from "../ops/constructplane.js";
 import { parseFilletEdges } from "../ops/edgeRefs.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
 import { mirrorBodiesFromParams, moveBodiesFromParams } from "../ui/dialogs/bodyMotion.js";
+import { solidPatternFromParams } from "../ui/dialogs/solidPattern.js";
+import { isSolidPattern } from "../ops/bodyPattern.js";
 import { chamferFields, extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
 import { coilDialogFromParams, threadDialogFromParams } from "../ui/dialogs/helixCalls.js";
 import { primitiveDialogFromParams } from "../ui/dialogs/primitiveCalls.js";
@@ -127,6 +129,7 @@ export function dialogOf(call: OpCall): Dialog | null {
         void _new;
         return made;
       }
+      if (isSolidPattern(call.id)) return solidPatternFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["bodies"]) ? call.params["bodies"].map(String) : []);
       if (isPlaneCommand(call.id)) {
         const { editing: _editing, ...card } = editPlaneDialog("", call.id, (call.params ?? {}) as Record<string, unknown>, null);
         return card as Dialog;
@@ -338,6 +341,11 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
           out.push(sk ? curveMiddle(sk, typeof e === "string" ? e : String(o2(e)["curve"])) : null);
         }
         for (const t of Array.isArray(p["targets"]) ? p["targets"] : []) out.push(named(t));
+      }
+      // A pattern's bodies, then the edge or face its copies turn about.
+      if (isSolidPattern(call.id)) {
+        for (const b of Array.isArray(p["bodies"]) ? p["bodies"] : []) out.push(named(b));
+        out.push(at(p["axis"]));
       }
       // A move's or a mirror's bodies, then the edge or face it turns about or mirrors in.
       if (call.id === "solid.move" || call.id === "solid.mirror") {

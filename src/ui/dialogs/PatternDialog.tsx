@@ -38,7 +38,7 @@ export function Input({ text, active, filled, onActivate, onClear, title }: { te
 }
 
 /** A quantity: Up and Down step it while it has focus, as do its ▲▼ buttons, within `min`…`max`. */
-function Quantity({ label, value, min, max, onChange, autoFocus }: { label: string; value: string; min: number; max: number; onChange: (v: string) => void; autoFocus?: boolean }) {
+export function Quantity({ label, value, min, max, onChange, autoFocus }: { label: string; value: string; min: number; max: number; onChange: (v: string) => void; autoFocus?: boolean }) {
   const step = (delta: 1 | -1) => {
     const next = stepCount(value, delta, min, max);
     if (next !== null) onChange(next);
@@ -71,7 +71,7 @@ function Quantity({ label, value, min, max, onChange, autoFocus }: { label: stri
   );
 }
 
-function Alignment({ label, flip, centered, onFlip, onCenter }: { label: string; flip: boolean; centered: boolean; onFlip: () => void; onCenter: () => void }) {
+export function Alignment({ label, flip, centered, onFlip, onCenter }: { label: string; flip: boolean; centered: boolean; onFlip: () => void; onCenter: () => void }) {
   const toggle = (on: boolean, icon: string, title: string, run: () => void) => (
     <Button variant="unstyled" size="unstyled" className={`btn icon-toggle ${on ? "on" : ""}`} aria-pressed={on} title={title} onClick={run}>
       <Icon id={icon} size={18} />
@@ -88,7 +88,7 @@ function Alignment({ label, flip, centered, onFlip, onCenter }: { label: string;
   );
 }
 
-function Section({ title }: { title: string }) {
+export function Section({ title }: { title: string }) {
   return <span className="lbl full" style={{ fontWeight: 600, marginTop: 2 }}>{title}</span>;
 }
 

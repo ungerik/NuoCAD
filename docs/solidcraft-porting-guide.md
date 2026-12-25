@@ -459,6 +459,14 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   of the image with the mirror's step and joins the image as a boolean does. Bodies are recorded by maker (`decided.bodies`),
   a move's component placements as `decided.frames` (and a copy's as `decided.copy_frame`), so neither a rename nor
   a component moved later changes what the step did.
+- **Roles a pattern's copies expose** (2026-12-25; `src/ops/bodyPattern.ts`, `Replayer.runPattern`): one step makes every
+  copy, since its count may follow a parameter, so a copy's maker is not a step id but the step and the copy's place:
+  `<step>~3` the third along direction 1, `<step>~3.2` the second along direction 2 beside it, `<step>~3~2` the third copy
+  of the pattern's second body (`decided.numbers` keeps those numbers when the list changes). A copy's faces are
+  `{step: <pattern>, role: "<step>~3:<role>"}`, so another count, spacing or skip moves no name to another copy; a copy
+  that is gone makes the reference a conflict, and it resolves again when the copy is back. `makerStep(maker)`
+  (`src/ops/roles.ts`) is the step of a maker: whatever looks a maker up among the steps goes through it. A joined group
+  keeps the maker and the names of the first original in it, the copies' faces in it `<step>~3:<role>`.
 - **No geometric fallback, measured.** A reference whose role does not exist on the producer at
   call time is refused with `UnresolvedReference` and the list of roles that do exist (nothing is
   appended). A reference that stops resolving on replay (the producer was retracted, or an
@@ -639,7 +647,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Sphere` | `solid.sphere` (`features.rs`) | `sphere` (`primitive`) + `boolean` | `op solid.sphere {radius \| diameter, center, operation, targets, touching, name}` (2026-12-23); face role `side` |
 | `Torus` | `solid.torus` (`features.rs`) | `torus` (`primitive`) + `boolean` | `op solid.torus {major, minor, center, operation, targets, touching, name}` (2026-12-23); face role `side` |
 | `Combine` | `solid.combine` (`features.rs`) | `boolean` (`boolean`) | `op solid.combine {target, tools, operation, keep_tools}` |
-| `Pattern` | `solid.pattern.rectangular/circular/path` (`features.rs`) | `transform` per instance + `boolean`; replays the patterned features' kernel calls (upstream hashes the chain fingerprint for this reason, `eval.rs:993-1009`) | `op solid.pattern.* {features | bodies, …}`; instances expose `<role>@F<k>.<i>` names (later unit) |
+| `Pattern` | `solid.pattern.rectangular/circular/path` (`features.rs`) | `transform` per instance + `boolean`; replays the patterned features' kernel calls (upstream hashes the chain fingerprint for this reason, `eval.rs:993-1009`) | `op solid.pattern.rectangular {bodies, dir1, count1, spacing1, distance1, …2, alignment, reversed, skip, join, body_names}`, `op solid.pattern.circular {bodies, axis, count, angle, …}` (2026-12-25; K5 of the extensions plan: `path`, components and To Object refused); one step makes every copy, each a body known by its place |
 | `Mirror` | `solid.mirror` (`features.rs`) | `transform` (mirror matrix) + `boolean` | `op solid.mirror {bodies, plane, combine, name}` (2026-12-22; upstream's `features` refused; a typed plane's origin within 1e9 mm); each new body is a step of its own |
 | `Hole` | `solid.hole` (`features.rs`, `schema/hole.rs`) | `revolve` tool + `boolean cut`; `modeled: true` cuts the thread's groove as `solid.thread` does (`screwSweep`, 2026-12-22) | `op solid.hole {position \| sketch+points, diameter \| clearance+fit+head \| thread, depth \| to, type: simple\|drilled\|counterbore\|countersink, …}`; face roles `bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`, `csink:wall`, `point:<id>:…` |
 | `Thread` | `solid.thread` (`features.rs`) | none when cosmetic; modelled: `screwSweep` + `boolean cut` | `op solid.thread {face, designation, series, class, hand, starts, extent, length, offset, from, modeled, to_bottom, start_on_face}` (2026-12-22; `start_on_face` 2026-12-25); face roles `root`, `lower`, `upper` |

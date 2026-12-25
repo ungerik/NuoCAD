@@ -60,6 +60,8 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   moveOccurrence: "occurrence.move",
   moveBodies: "solid.move",
   mirrorBodies: "solid.mirror",
+  // Its own command: activeCommand reads it from the dialog.
+  solidPattern: "solid.pattern.rectangular",
   appearance: "appearance.assign",
   updateLinks: "component.update_links",
   offsetPlane: "construct.plane.offset",
@@ -68,13 +70,13 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
 
 /** The commands whose button a dialog presses: every dialog kind's, Insert DXF's (Insert SVG's dialog with a DXF) and
  *  Decal's (Insert Canvas's card placing a decal). */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set([...Object.values(DIALOG_COMMAND), ...PRIMITIVES, "sketch.insert_dxf", "canvas.decal"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set([...Object.values(DIALOG_COMMAND), ...PRIMITIVES, "solid.pattern.circular", "sketch.insert_dxf", "canvas.decal"]);
 
 function activeCommand(): string | null {
   const s = useStore.getState();
   if (s.tool) return s.tool;
   const d = s.dialog;
-  if (d?.kind === "sketchPattern" || d?.kind === "primitive") return d.command;
+  if (d?.kind === "sketchPattern" || d?.kind === "solidPattern" || d?.kind === "primitive") return d.command;
   if (d?.kind === "insertSvg" && d.format === "dxf") return "sketch.insert_dxf";
   if (d?.kind === "insertCanvas" && d.decal) return "canvas.decal";
   return d ? DIALOG_COMMAND[d.kind] : null;

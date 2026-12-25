@@ -16,12 +16,14 @@ import { Button, Input } from "../components/ui/index.js";
 import { Menu, type MenuItem } from "./Menu";
 import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, showOccurrenceProperties, start } from "../actions";
 import { mirrorBodiesFromParams, moveBodiesFromParams, newMirrorBodies, newMoveBodies } from "../dialogs/bodyMotion";
+import { linePick, picksLine, solidPatternFromParams } from "../dialogs/solidPattern";
+import { isSolidPattern } from "../../ops/bodyPattern";
 import { newMoveOccurrence } from "../dialogs/occurrenceMove";
 import { ROOT_COMPONENT } from "../../log/document";
 import { referenceBrowserPick } from "../sketch/reference";
 import { axisBrowserPick } from "../sketch/tools";
 import { Icon } from "../icons/Icon";
-import { onDesignLeft, useStore, type EdgePick, type PlaneName, type Sel } from "../store";
+import { onDesignLeft, useStore, type EdgePick, type PlaneName, type Dialog, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
 import { lookAtOpenedSketch } from "../viewTurns";
 import { featureFolder, sketchNames } from "./features";
@@ -723,9 +725,14 @@ function stepProfiles(params: { readonly params: Record<string, unknown>; readon
   return { profiles: !named && params.nested && defaults ? defaults : listed, defaults };
 }
 
-/** A browser row clicked while Offset Plane or Plane at Angle is open goes into its active input; whether it did. */
+/** A browser row clicked while Offset Plane or Plane at Angle is open, or a pattern takes a direction or its axis, goes into
+ *  the active input; whether it did. */
 function planeRowPick(x: Sel): boolean {
   const s = useStore.getState();
+  if (picksLine(s.dialog) && x.kind === "axis" && s.snapshot) {
+    s.patchDialog(linePick(s.dialog, x, s.snapshot, s.meshes) as Partial<Dialog>);
+    return true;
+  }
   if (!isPlaneDialog(s.dialog)) return false;
   // The plane being edited is no plane to measure it from.
   const patch = x.kind === "cplane" && x.step === s.dialog.editing ? null : planeDialogPatch(s.dialog, x);
@@ -922,6 +929,10 @@ export async function editFeature(step: string): Promise<void> {
     const bodies = [...(params.bodyNames?.bodies ?? (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).map(String) : []))];
     const d = params.command === "solid.move" ? moveBodiesFromParams(step, p, bodies) : mirrorBodiesFromParams(step, p, bodies);
     return typeof d === "string" ? s.say(d, true) : s.openDialog(d);
+  }
+  if (isSolidPattern(params.command)) {
+    const p = params.params;
+    return s.openDialog(solidPatternFromParams(params.command, step, p, params.bodyNames?.bodies ?? (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).map(String) : [])));
   }
   // An imported body is its STEP file's as it is (file.insert_step owns its step): nothing to edit but what is built on it.
   if (params.command === "file.import_body" || params.command === "file.insert_step") return s.say("Edit Feature: an imported body is the STEP file's shape; build on its faces, or Insert STEP again for another file", true);

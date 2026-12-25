@@ -41,9 +41,12 @@ function refusalOf(result: unknown): string | null {
   return e && typeof e["code"] === "string" ? e["code"] : "Internal";
 }
 
-/** `v` with every string a step id the map names replaced by its `$<n>` reference. */
+/** A step id inside a name (`<step>~3`, `<step>:top`), as `substituteRefs` reads `$<n>` there. */
+const ID_WITHIN = /(?<![0-9A-Z])[0-9A-HJKMNP-TV-Z]{26}(?=[~:])/g;
+
+/** `v` with every string a step id the map names replaced by its `$<n>` reference, and so the ids inside a name. */
 function named(v: unknown, refs: ReadonlyMap<string, string>): unknown {
-  if (typeof v === "string") return refs.get(v) ?? v;
+  if (typeof v === "string") return refs.get(v) ?? (/\s/.test(v) ? v : v.replace(ID_WITHIN, (id) => (/^\$\d+$/.test(refs.get(id) ?? "") ? refs.get(id)! : id)));
   if (Array.isArray(v)) return v.map((x) => named(x, refs));
   if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, named(x, refs)]));
   return v;

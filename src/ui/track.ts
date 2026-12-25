@@ -16,6 +16,8 @@ import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
 import { keptAxisName } from "./dialogs/bodyMotion";
+import { PATTERN_DISTANCES, solidPatternFields } from "./dialogs/solidPattern";
+import { isSolidPattern } from "../ops/bodyPattern";
 import { axisNow, axisText, placeLabel, placeTexts, PRIMITIVE_FIELDS, sizeFields } from "./dialogs/primitiveCalls";
 import { isPrimitive } from "../ops/primitives";
 import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
@@ -120,6 +122,8 @@ export function dialogFields(d: Dialog): [string, string][] {
       ];
     case "mirrorBodies":
       return [["Bodies", d.bodies.join(", ") || "none"], ["Mirror Plane", d.plane?.label ?? "none"], ["Operation", d.combine ? "Join" : "New Body"]];
+    case "solidPattern":
+      return solidPatternFields(d);
     case "fillet":
       return [["Radius", d.radius], ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"]];
     case "chamfer":
@@ -303,6 +307,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   sketchMove: "Move/Copy",
   moveBodies: "Move/Copy",
   mirrorBodies: "Mirror",
+  solidPattern: "Pattern",
   offset: "Offset",
   redefine: "Redefine Sketch Plane",
   offsetPlane: "Offset Plane",
@@ -462,6 +467,12 @@ function dialogShapeOk(d: unknown): boolean {
     case "mirrorBodies":
       return bodyNamesOk(d["bodies"]) && (d["plane"] === null || (obj(d["plane"]) && str(d["plane"]["label"]))) && typeof d["combine"] === "boolean" && (d["decidedFor"] === undefined || str(d["decidedFor"]))
         && (d["active"] === "bodies" || d["active"] === "plane") && (d["editing"] === undefined || str(d["editing"]));
+    case "solidPattern":
+      return typeof d["command"] === "string" && isSolidPattern(d["command"]) && bodyNamesOk(d["bodies"])
+        && ["dir1", "dir2", "axis"].every((k) => d[k] === null || (obj(d[k]) && str((d[k] as Record<string, unknown>)["label"])))
+        && list(d["rows"]) && (d["rows"] as unknown[]).length === 2 && (d["rows"] as unknown[]).every((r) => obj(r) && PATTERN_DISTANCES.some(([id]) => id === r["distance"]) && ["count", "spacing", "extent", "list"].every((k) => str(r[k]) && (r[k] as string).length <= MAX_EXPRESSION_BYTES) && ["atEnd", "flip", "centered"].every((k) => typeof r[k] === "boolean"))
+        && ["angle", "skip"].every((k) => str(d[k]) && (d[k] as string).length <= MAX_EXPRESSION_BYTES) && typeof d["join"] === "boolean"
+        && (d["active"] === "objects" || d["active"] === "dir1" || d["active"] === "dir2" || d["active"] === "axis") && (d["editing"] === undefined || str(d["editing"]));
     case "fillet":
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "chamfer":

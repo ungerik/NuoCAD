@@ -4,6 +4,23 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: solid patterns (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`crates/engine/src/cmd/features.rs`, `crates/doc/src/eval.rs`).
+
+- **`solid.pattern.rectangular`** copies bodies in a row or a grid. Each direction is set by a count and a spacing, a count
+  and an extent, a count and the total length, a spacing and an extent (with a last copy at the end on request), or a list
+  of gaps. **`solid.pattern.circular`** copies them about an axis: X, Y or Z, a typed line, a sketch line, an edge or a
+  round face, which it follows. Counts, lengths and angles take expressions.
+- **`join`** joins the copies where they touch, **`skip`** leaves copies out, **`body_names`** names them.
+- **References hold.** A fillet on the third copy stays on the third copy when the count, the spacing or the skipped copies
+  change. While that copy is gone the fillet says so, and it is back with the copy.
+- **In the app:** Rectangular Pattern and Circular Pattern on SOLID › CREATE, with upstream's fields, a live preview and
+  Edit Feature.
+- **For agents:** a batch and a recorded session name a pattern's copies as `$2~3:top`.
+- **Not ported, refused by name:** patterns along a path and of components, and ending a pattern at an object (`TODOS.md`,
+  "Solid patterns: what the port left").
+
 ## Unreleased: ports from 0b976da3 (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin. Fixes and small additions to what

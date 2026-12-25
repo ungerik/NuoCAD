@@ -244,6 +244,10 @@ amend adds bodies to the move or takes some away. A copy (`solid.move` with `cop
 a body of its own step and named by it, `{step: <the copy>, role: "top"}`; a name that already holds a step gets the
 copy's in front (`<copyStep>:<makerStep>:<role>`), and so do the faces of an image joined to its own body
 (`solid.mirror` with `combine`: `<mirrorStep>:<makerStep>:<role>`).
+A pattern (`solid.pattern.rectangular`, `solid.pattern.circular`) makes all its copies in one step, so each is named by
+the step and its place: `{step: <the pattern>, role: "<patternStep>~3:top"}` is the third copy's top face, `~3.2` the copy
+third along direction 1 and second along direction 2, `~3~2` the third copy of the pattern's second body. Another count or
+spacing never moves a name to another copy.
 A step records the bodies it names by the steps that made them, so a rename leaves it alone, and an `amend` that gives a
 recorded name again keeps that body, also after another body took the name; its `warnings` say so then. With
 `current_names: true` an amend reads the body names in its params as the bodies are called now (2026-12-23): the app's
@@ -283,7 +287,7 @@ step's command with `id`; `spec/examples/plate.batch.json` uses the earlier draf
 
 **Built 2026-11-23** (`PilotCadOps.batch`, the MCP `batch` tool): the rules above, with references written as in a
 recorded session (`src/runtime/record.ts`, one resolver for both as stage 5 of the agent-interface plan has it): `"$2"`
-is step 2's `feature`, `"$2.created.curves.0"` a value of its result. The `$ref` form of the example file below is not
+is step 2's `feature`, `"$2.created.curves.0"` a value of its result, and `"$2~3:top"` a name made of its step id. The `$ref` form of the example file below is not
 accepted at run time. The batch's entries carry `unit` (its operationId), so one undo takes it back; each step may carry
 its own `intent`.
 

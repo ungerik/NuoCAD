@@ -18,15 +18,16 @@ import { errorText } from "../util/error.js";
 import { besides, namesBefore, toldBy, withTwice, type Built, type BuiltBody, type Told } from "../view/names.js";
 import { MESH_TOLERANCE, namedFace, type StepResult } from "../ops/replay.js";
 import { EDGE_BLENDS } from "../ops/edgeRefs.js";
+import { SOLID_PATTERNS } from "../ops/bodyPattern.js";
 import { PRIMITIVES } from "../ops/primitives.js";
-import { POSITIONAL_ROLE } from "../ops/roles.js";
+import { makerStep, POSITIONAL_ROLE } from "../ops/roles.js";
 import { importSource } from "../ops/sources.js";
 import type { Look } from "../ops/appearance.js";
 import type { Frame } from "../kernel/types.js";
 import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTessellation, type Mat34 } from "../geom/placement.js";
 
 /** The commands whose step results name the faces and edges of the bodies they build (views: pick references). */
-const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "solid.shell", "file.import_body", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
+const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", ...SOLID_PATTERNS, "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "solid.shell", "file.import_body", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
 
 /** One client of a runtime: the meshes it holds (a snapshot sends only the others), and where the runtime tells it what
  *  another client changed. The UI and an agent's server beside it are two sessions of one runtime. */
@@ -370,7 +371,7 @@ export class CadRuntime {
     const sources = new Map(folded.map((s) => [s.stepId, importSource(s)]));
     // A replay may show another file's steps: those are not this document's.
     const known = shown === this._ops ? this.built : new Map(this.built);
-    const isStep = (id: string) => steps.has(id) || known.has(id);
+    const isStep = (id: string) => steps.has(makerStep(id)) || known.has(makerStep(id));
     const left = (b: { readonly step: string; readonly maker: string }) => steps.get(b.step)?.find((p) => p.maker === b.maker);
     // Each body as the steps so far left it, by its maker, with the steps its names tell of.
     const last = new Map<string, { readonly step: string; readonly maker: string; readonly told: Told }>();

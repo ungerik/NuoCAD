@@ -16,6 +16,7 @@ import { MAX_ID_CHARS, type EntityRef } from "../log/document.js";
 import type { Topology, Vec3 } from "../kernel/types.js";
 import { applyDir, applyPoint, columnMajorProblem, determinant, IDENTITY_MAT, invertRigid, isPlacement, MAX_PLACEMENT_MM, MAX_ROTATION_TOLERANCE, mulMat, orthogonalityError, orthonormalised, readMat, reflectionMat, rotationMat, ROTATION_TOLERANCE, translationMat, type Mat34 } from "../geom/placement.js";
 import { isEdgeRef } from "./edgeRefs.js";
+import { parseRevolveAxis } from "./revolve.js";
 import { roleParts } from "./roles.js";
 import { parseFaceRef, resolveFrame } from "./sketchplane.js";
 import type { ThreadInfo } from "./hole.js";
@@ -137,11 +138,15 @@ export function parseMoveAbout(v: unknown): MoveAbout | null {
   return f ? { kind: "face", ref: f } : null;
 }
 
-/** The faces and edges of the model a move or a mirror names, with the pointer to each. */
-export function motionRefs(command: string, p: Readonly<Record<string, unknown>>): { key: "about" | "plane"; path: string; kind: "face" | "edge"; ref: EntityRef }[] {
+/** The faces and edges of the model a move, a mirror or a circular pattern names, with the pointer to each. */
+export function motionRefs(command: string, p: Readonly<Record<string, unknown>>): { key: "about" | "plane" | "axis"; path: string; kind: "face" | "edge"; ref: EntityRef }[] {
   if (command === "solid.move") {
     const a = parseMoveAbout(p["about"]);
     return a ? [{ key: "about", path: `/about/${a.kind}`, kind: a.kind, ref: a.ref }] : [];
+  }
+  if (command === "solid.pattern.circular") {
+    const a = parseRevolveAxis(p["axis"]);
+    return a?.kind === "edge" || a?.kind === "face" ? [{ key: "axis", path: `/axis/${a.kind}`, kind: a.kind, ref: a.ref }] : [];
   }
   const plane = command === "solid.mirror" ? parseMirrorPlane(p["plane"]) : null;
   return plane && "face" in plane ? [{ key: "plane", path: "/plane/face", kind: "face", ref: plane.face }] : [];
@@ -229,7 +234,7 @@ export function moveMotion(p: Readonly<Record<string, unknown>>, frame: Mat34 | 
 
 /** A turn of `degrees` about the line through `origin` along `axis`; a whole number of quarter turns about a coordinate
  *  axis is exact, so a part turned by 90° keeps faces square to the axes. */
-function turnedBy(axis: Vec3, degrees: number, origin: Vec3): Mat34 {
+export function turnedBy(axis: Vec3, degrees: number, origin: Vec3): Mat34 {
   const m = rotationMat(axis, (degrees * Math.PI) / 180, origin);
   if (!m) throw new RangeError("axis must be non-zero");
   if (degrees % 90 !== 0 || axis.filter((x) => x !== 0).length !== 1) return m;

@@ -94,6 +94,7 @@ import { minZoomDistance, onPlane, rayAt, syncCamera, toScreen, view } from "./v
 import { drawnCamera, useViewSettings } from "./viewSettings";
 import { prefs } from "../prefs";
 import type { MirrorBodiesState, MoveBodiesState } from "../dialogs/bodyMotion";
+import { picksLine } from "../dialogs/solidPattern";
 import { pickBody, pickedBodies, takesBodies } from "../dialogs/bodyPicks";
 import { EvidenceOverlay } from "./EvidenceOverlay";
 import { convertMesh, meshFaceRefusal } from "../meshPick";
@@ -199,6 +200,7 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "appearance" && s.dialog.faces ? ["face"]
     : s.dialog?.kind === "moveBodies" && s.dialog.active === "about" ? ["edge", "face"]
     : s.dialog?.kind === "mirrorBodies" && s.dialog.active === "plane" ? ["face"]
+    : picksLine(s.dialog) ? (s.dialog.active === "axis" ? ["edge", "face"] : ["edge"])
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
     : ["edge", "face", "plane", "cplane"];
@@ -292,7 +294,7 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     if (p?.sel.kind === "face" || p?.sel.kind === "edge") pickMotionRef(d, p.sel);
     return;
   }
-  if (d?.kind === "combine" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || d?.kind === "interference" || d?.kind === "compareBodies" || (d?.kind === "appearance" && !d.faces)) {
+  if (d?.kind === "combine" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || d?.kind === "solidPattern" || d?.kind === "interference" || d?.kind === "compareBodies" || (d?.kind === "appearance" && !d.faces)) {
     if (p?.sel.kind === "body") pickBody(p.sel.body, p.placement);
     return;
   }
@@ -621,6 +623,10 @@ export function Viewport() {
       // The face, edge or corner of each input, found again on its body by its reference.
       const scene = { snapshot: snap, meshes, hiddenBodies: hidden };
       return [dialog.base, ...(dialog.kind === "offsetPlane" ? [dialog.through] : [dialog.axis, dialog.pivot])].flatMap((p) => (p && typeof p.ref === "object" ? resolveRef(p.ref, scene).filter((f) => f.kind !== "sketch") : []));
+    }
+    if (dialog?.kind === "solidPattern") {
+      const axis = dialog.axis?.value;
+      return [...(dialog.active === "objects" ? pickedBodies(dialog) : []), ...(axis && typeof axis === "object" ? resolveRef(axis, { snapshot: snap, meshes, hiddenBodies: hidden }).filter((f) => f.kind !== "sketch") : [])];
     }
     const maker = dialog?.kind === "shell" ? shelledBody(dialog, snap)?.maker : undefined;
     if (dialog?.kind === "shell") return [...pickedBodies(dialog), ...bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (dialog.faces.some((f) => picksFace(f, b.name, x.ref, maker)) ? [{ kind: "face" as const, body: b.name, index: k }] : [])))];

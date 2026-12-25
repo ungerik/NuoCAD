@@ -5,6 +5,7 @@
 // references onto a body's snapshot, what happened to each body while the copied tree held it, and folding; step PN5:
 // which outside steps are brought into the copy as its own steps, and the frames they and the copied steps keep.
 
+import { makerStep } from "./roles.js";
 import { EDGE_BLENDS } from "./edgeRefs.js";
 import { conflictKey, ROOT_COMPONENT, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import type { Body, Topology, Vec3 } from "../kernel/types.js";
@@ -48,7 +49,7 @@ export function bodyMovesOf(folded: Folded, state: ReplayState, live: (s: Folded
     const names = Array.isArray(s.params["bodies"]) ? (s.params["bodies"] as unknown[]) : [];
     makers.forEach((m, i) => {
       if (typeof m !== "string") return;
-      out.push({ step: s, index, maker: m, name: String(names[i] ?? m), from: at.get(m) ?? logged.get(m) ?? ROOT_COMPONENT, to: dest });
+      out.push({ step: s, index, maker: m, name: String(names[i] ?? m), from: at.get(m) ?? logged.get(makerStep(m)) ?? ROOT_COMPONENT, to: dest });
       at.set(m, dest);
     });
   });
@@ -74,7 +75,7 @@ export function sourceChangeOf(copied: readonly string[], isCopied: (id: string)
     for (const part of byStep.get(id)?.bodies ?? []) changed.add(part.maker);
     const maker = state.makerOf.get(id);
     if (maker !== undefined) changed.add(maker);
-    for (const m of changed) if (m !== id && !isCopied(m)) return { step: id, maker: m, kind: "modify" };
+    for (const m of changed) if (makerStep(m) !== id && !isCopied(m)) return { step: id, maker: m, kind: "modify" };
     for (const m of consumed.get(id) ?? []) if (m !== id && !isCopied(m)) return { step: id, maker: m, kind: "remove" };
   }
   return null;
@@ -107,7 +108,7 @@ export function retainedOf(steps: readonly FoldedStep[], fresh: ReadonlyMap<stri
   const outside = (id: unknown): id is string => typeof id === "string" && byId.has(id) && !fresh.has(id) && !inCopy.has(id);
   const bodyName = (maker: string): string => {
     for (const [name, b] of state.bodies) if (b.maker === maker) return name;
-    return state.steps.find((r) => r.stepId === maker)?.bodyName ?? labelOf(maker);
+    return (maker === makerStep(maker) ? state.steps.find((r) => r.stepId === maker)?.bodyName : undefined) ?? labelOf(makerStep(maker));
   };
   // The body a step's faces are on: the body its result names (a join's target), else the one it made.
   const bodyOfStep = (id: string): string => bodyName(state.makerOf.get(id) ?? id);
@@ -148,13 +149,13 @@ export function retainedOf(steps: readonly FoldedStep[], fresh: ReadonlyMap<stri
       const recorded = s.decided?.[key];
       const makers = Array.isArray(recorded) ? recorded : typeof recorded === "string" ? [recorded] : null;
       if (makers) {
-        for (const m of makers) if (outside(m)) add(m, `retains external linked body ${bodyName(m)}`);
+        for (const m of makers) if (typeof m === "string" && outside(makerStep(m))) add(makerStep(m), `retains external linked body ${bodyName(m)}`);
         continue;
       }
       const named = s.params[key];
       for (const n of Array.isArray(named) ? named : [named]) {
         const b = typeof n === "string" ? state.bodies.get(n) : undefined;
-        if (b && outside(b.maker)) add(b.maker, `retains external linked body ${n}`);
+        if (b && outside(makerStep(b.maker))) add(makerStep(b.maker), `retains external linked body ${n}`);
       }
     }
     // Any other step id outside, in the params or what the step recorded.
@@ -411,6 +412,8 @@ export function bodyChangesOf(folded: Folded, state: ReplayState, inside: Readon
         if (!e.body) continue;
         comp = e.by === maker ? componentOf(maker) : e.component;
         shape = e.body;
+        // A pattern outside makes its copies in the component of the body they are of.
+        if (e.by !== maker && e.by === makerStep(maker) && inside.has(comp) && !copied.has(e.by) && !brought.has(e.by)) changes.push({ kind: "freeze", why: "entry", maker, index: k, by: e.by, name: e.name, body: shape, component: comp });
         continue;
       }
       if (shape === null) break;

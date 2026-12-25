@@ -36777,14 +36777,291 @@
       "toolName": "solid_pattern_circular",
       "method": "ops.solid.patternCircular",
       "namespace": "solid",
+      "summary": "Copies bodies about an axis, as bodies of their own or joined.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "bodies (body names, each once, of any component): one step makes every copy; without join each copy is a body of its own, in its original's component",
+        "axis: X, Y or Z of the world, {origin, dir}, {sketch, curve} (a line), {edge: {step, role}} (straight or circular) or {face: {step, role}} (a round face), each followed as the model changes",
+        "angle: 360 (the default) spreads the copies over the whole circle; less spreads them from the first to the last over that angle",
+        "a copy is named in references by its place: {step: \"<pattern step>\", role: \"<pattern step>~3:top\"} is the top of the third one along direction 1, `~3.2` the second along direction 2 beside it, `~3~2` the third one of the second body; it stays that copy when counts, spacings or skips change, and comes back when a lowered count is raised again",
+        "join: true joins what touches or overlaps; a joined body keeps the name of the first original in it",
+        "skip leaves copies out; the others keep their names and references",
+        "lengths, angles, counts and spacing lists are numbers or expressions over the design's parameters"
+      ],
+      "rejectedModes": [
+        "components, occurrences (patterns of components are not ported: place a component again with occurrence.copy)",
+        "skip_members (leaving out one of several objects of a copy), body_name, body_name_template, body_name_start (give body_names)",
+        "more than 1000 instances (upstream: 10,000)",
+        "construction axes (not ported yet)",
+        "expressions in the axis"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bodies",
+          "axis",
+          "count"
+        ],
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the bodies to copy, by name (each recorded by the step that made it, so a rename keeps it)"
+          },
+          "axis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "X",
+                  "Y",
+                  "Z"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "origin",
+                  "dir"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "a point on the axis, mm, in the world"
+                  },
+                  "dir": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "the axis's direction"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sketch",
+                  "curve"
+                ],
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "curve": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "a straight or circular edge, by the step that made it",
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "a round face, by the step that made it",
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "what the copies turn about: an axis of the world, a line in space, a line of a sketch (by its step id or name, and the curve's id), an edge or a round face"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            ],
+            "description": "how many, the original included, 1 to 1000; a number or an expression"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            ],
+            "description": "degrees the copies span, a number or an expression (default 360, the whole circle)"
+          },
+          "alignment": {
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ],
+            "description": "where the original sits in the arc of copies: right (the default) has the copies on the positive side, left on the other, center on both"
+          },
+          "reversed": {
+            "type": "boolean",
+            "description": "turn the other way"
+          },
+          "join": {
+            "type": "boolean",
+            "description": "true: the bodies and their copies are joined where they touch or overlap; false (the default): each copy is a body of its own"
+          },
+          "body_names": {
+            "type": "array",
+            "maxItems": 999000,
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "names for the copies, body by body in the order of their instance numbers, a skipped one counted; \"\" for the name a copy gets by itself (Body (2), Body (3)…)"
+          },
+          "skip": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 2
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              ]
+            },
+            "description": "the copies to leave out, by instance number: 1 is the original, 2 the first copy; with two directions the numbers run along direction 2 first. Recorded as places [[0, i, j]] counted from 0, so another count keeps the ones left out"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "changed_bodies",
+          "evaluation"
+        ]
+      },
+      "authored": true
     },
     "solid.pattern.path": {
       "canonicalId": "solid.pattern.path",
@@ -36805,14 +37082,287 @@
       "toolName": "solid_pattern_rectangular",
       "method": "ops.solid.patternRectangular",
       "namespace": "solid",
+      "summary": "Copies bodies in rows along one or two directions, as bodies of their own or joined.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "bodies (body names, each once, of any component): one step makes every copy; without join each copy is a body of its own, in its original's component",
+        "dir1 with count1 and spacing1, or by distance1: extent1, spacing_list1, copy_at_end1; the same with 2 for a second direction",
+        "a copy is named in references by its place: {step: \"<pattern step>\", role: \"<pattern step>~3:top\"} is the top of the third one along direction 1, `~3.2` the second along direction 2 beside it, `~3~2` the third one of the second body; it stays that copy when counts, spacings or skips change, and comes back when a lowered count is raised again",
+        "join: true joins what touches or overlaps; a joined body keeps the name of the first original in it",
+        "skip leaves copies out; the others keep their names and references",
+        "lengths, angles, counts and spacing lists are numbers or expressions over the design's parameters"
+      ],
+      "rejectedModes": [
+        "components, occurrences (patterns of components are not ported: place a component again with occurrence.copy)",
+        "skip_members (leaving out one of several objects of a copy), body_name, body_name_template, body_name_start (give body_names)",
+        "more than 1000 instances (upstream: 10,000)",
+        "reference1, offset1, reference2, offset2 (a pattern that ends at an object)",
+        "a direction by an edge or a construction axis: give its vector"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bodies",
+          "dir1"
+        ],
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the bodies to copy, by name (each recorded by the step that made it, so a rename keeps it)"
+          },
+          "dir1": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            },
+            "description": "the first direction, in the world"
+          },
+          "count1": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            ],
+            "description": "how many along this direction, the original included, 1 to 1000 (all directions together at most 1000); a number or an expression"
+          },
+          "spacing1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            ],
+            "description": "mm from one to the next, a number or an expression; negative runs the other way (count_spacing only)"
+          },
+          "distance1": {
+            "enum": [
+              "count_spacing",
+              "count_extent",
+              "spacing_extent",
+              "count_list",
+              "count_total"
+            ],
+            "description": "how the distances are set: count and spacing (the default); count and the extent from the first to the last; spacing and extent (the count is what fits); count and a spacing_list; count and the total length over everything, the width of the bodies included"
+          },
+          "extent1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            ],
+            "description": "mm from the first to the last (count_total: the length over everything), a number or an expression"
+          },
+          "copy_at_end1": {
+            "type": "boolean",
+            "description": "of spacing_extent: one more copy at the extent's end when the spacing does not come out even"
+          },
+          "spacing_list1": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              ]
+            },
+            "description": "of count_list: the gaps in mm going out from the original, each a number or an expression, used from the start again when there are more copies"
+          },
+          "alignment": {
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ],
+            "description": "where the original sits in the first row: right (the default) has the copies on the positive side, left on the other, center on both"
+          },
+          "reversed": {
+            "type": "boolean",
+            "description": "run the first row the other way"
+          },
+          "dir2": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            },
+            "description": "the second direction; without it there is one row"
+          },
+          "count2": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            ],
+            "description": "how many along this direction, the original included, 1 to 1000 (all directions together at most 1000); a number or an expression"
+          },
+          "spacing2": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            ],
+            "description": "mm from one to the next, a number or an expression; negative runs the other way (count_spacing only)"
+          },
+          "distance2": {
+            "enum": [
+              "count_spacing",
+              "count_extent",
+              "spacing_extent",
+              "count_list",
+              "count_total"
+            ],
+            "description": "how the distances are set: count and spacing (the default); count and the extent from the first to the last; spacing and extent (the count is what fits); count and a spacing_list; count and the total length over everything, the width of the bodies included"
+          },
+          "extent2": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            ],
+            "description": "mm from the first to the last (count_total: the length over everything), a number or an expression"
+          },
+          "copy_at_end2": {
+            "type": "boolean",
+            "description": "of spacing_extent: one more copy at the extent's end when the spacing does not come out even"
+          },
+          "spacing_list2": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              ]
+            },
+            "description": "of count_list: the gaps in mm going out from the original, each a number or an expression, used from the start again when there are more copies"
+          },
+          "alignment2": {
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ],
+            "description": "where the original sits in the second row: right (the default) has the copies on the positive side, left on the other, center on both"
+          },
+          "reversed2": {
+            "type": "boolean",
+            "description": "run the second row the other way"
+          },
+          "join": {
+            "type": "boolean",
+            "description": "true: the bodies and their copies are joined where they touch or overlap; false (the default): each copy is a body of its own"
+          },
+          "body_names": {
+            "type": "array",
+            "maxItems": 999000,
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "names for the copies, body by body in the order of their instance numbers, a skipped one counted; \"\" for the name a copy gets by itself (Body (2), Body (3)…)"
+          },
+          "skip": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 2
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              ]
+            },
+            "description": "the copies to leave out, by instance number: 1 is the original, 2 the first copy; with two directions the numbers run along direction 2 first. Recorded as places [[0, i, j]] counted from 0, so another count keeps the ones left out"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "changed_bodies",
+          "evaluation"
+        ]
+      },
+      "authored": true
     },
     "solid.pipe": {
       "canonicalId": "solid.pipe",
