@@ -14,7 +14,7 @@
 // 600 in one connected outline, which Simplify's fit counts too), each refused before anything is added, as upstream refuses its own; a placed point outside the modelling range is refused.
 
 import type { Vec2 } from "../kernel/types.js";
-import { MAX_SPLINE_POINTS } from "./curves.js";
+import { bezierExtremes, bsplineBeziers, MAX_SPLINE_POINTS } from "./curves.js";
 import { addArc, addCircle, addConstraint, addEllipse, addLineAt, addPoint, addSpline, MAX_ENTITIES, MODEL_RANGE_MM, radiusInRange, type SketchModel } from "./model.js";
 import { DXF_NOTHING_TO_IMPORT, dxfTextOf, readDxfDrawing } from "./dxfRead.js";
 import { dxfLeavesPlane } from "./dxf3d.js";
@@ -64,12 +64,15 @@ export function boundsOf(geom: readonly DrawingGeom[]): readonly [Vec2, Vec2] | 
         break;
       }
       case "ellipse": {
-        const r = Math.max(Math.hypot(g.major[0] - g.c[0], g.major[1] - g.c[1]), g.minor);
-        add([g.c[0] + r, g.c[1] + r]), add([g.c[0] - r, g.c[1] - r]);
+        // An ellipse reaches its two radii only along its axes: along x and y it reaches the length of the vector of
+        // what each axis gives there.
+        const ux = g.major[0] - g.c[0], uy = g.major[1] - g.c[1], a = Math.hypot(ux, uy), k = a > 0 ? g.minor / a : 0;
+        const rx = Math.hypot(ux, uy * k), ry = Math.hypot(uy, ux * k);
+        add([g.c[0] + rx, g.c[1] + ry]), add([g.c[0] - rx, g.c[1] - ry]);
         break;
       }
-      // A spline lies inside its control points' hull.
-      case "spline": for (const p of g.pts) add(p); break;
+      // By the curve the sketch draws, which lies inside its control points' hull but seldom reaches it (#34125).
+      case "spline": for (const p of splineExtremes(g)) add(p); break;
       // Points along the curve, not its apex, which can lie well outside it.
       case "conic":
         if (g.rho > 0 && g.rho < 1) for (let i = 0; i <= 64; i++) add(conicPoint(g.a, g.apex, g.b, g.rho / (1 - g.rho), i / 64));
@@ -81,6 +84,14 @@ export function boundsOf(geom: readonly DrawingGeom[]): readonly [Vec2, Vec2] | 
   if (!lo) return null;
   const l: Vec2 = lo;
   return [l, hi].every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])) ? [l, hi] : null;
+}
+
+/** Points that bound an imported spline as the sketch draws it. One with more control points than a curve takes is thinned
+ *  or cut as it lands, so it is measured by its control points, as is one whose curve cannot be worked out. */
+function splineExtremes(g: Extract<DrawingGeom, { kind: "spline" }>): readonly Vec2[] {
+  if (g.pts.length > MAX_SPLINE_POINTS) return g.pts;
+  const pts = bsplineBeziers(g.pts, g.degree).flatMap(bezierExtremes);
+  return pts.length && pts.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])) ? pts : g.pts;
 }
 
 /** The rational quadratic Bézier from `a` to `b` with middle weight `w`, at `t`. */

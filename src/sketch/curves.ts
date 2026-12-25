@@ -278,6 +278,37 @@ export function splineBeziers(p: readonly Vec2[], control: boolean, degree: numb
   return control ? bsplineBeziers(p, degree) : fitBeziersMode(p, periodic);
 }
 
+/** Points that bound a Bézier piece: its ends and where it turns along x or y, found between samples of its derivative.
+ *  The box round them is the curve's own, not its control points'. */
+export function bezierExtremes(c: readonly Vec2[]): Vec2[] {
+  const n = c.length - 1;
+  const out: Vec2[] = n >= 0 ? [c[0]!, c[n]!] : [];
+  if (n < 2) return out;
+  const slopes = c.slice(1).map((q, i): Vec2 => sub(q, c[i]!));
+  const steps = 8 * n;
+  for (const axis of [0, 1] as const) {
+    // A derivative whose coefficients keep one sign has no zero: the piece runs one way along this axis.
+    if (slopes.every((v) => v[axis] >= 0) || slopes.every((v) => v[axis] <= 0)) continue;
+    const slope = (t: number) => bezierAt(slopes, t)[axis];
+    let t0 = 0, s0 = slope(0);
+    for (let i = 1; i <= steps; i++) {
+      const t1 = i / steps, s1 = slope(t1);
+      if (s0 === 0) out.push(bezierAt(c, t0));
+      else if (s0 * s1 < 0) {
+        let lo = t0, hi = t1;
+        for (let k = 0; k < 50; k++) {
+          const mid = (lo + hi) / 2;
+          if (slope(mid) * s0 > 0) lo = mid;
+          else hi = mid;
+        }
+        out.push(bezierAt(c, (lo + hi) / 2));
+      }
+      (t0 = t1), (s0 = s1);
+    }
+  }
+  return out;
+}
+
 /** Point on the ellipse with centre `c`, major-axis end `m` and minor radius `r` at angle `t` (radians, from `m`
  *  counter-clockwise). */
 export function ellipsePoint(c: Vec2, m: Vec2, r: number, t: number): Vec2 {
