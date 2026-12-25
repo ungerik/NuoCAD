@@ -17,6 +17,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   Operation, Draft angle with Pull direction, Flip, Symmetric and Extend ends, with a live preview. Curves selected in the
   open sketch are taken along.
 - **A demo, "Ribs"**: a wall shelf with a brace in its corner and a rim that leans for the mould.
+- **What is built on a rib stays on it:** its faces are named by the curve, the side and the end they belong to, so a
+  round or a sketch on one keeps its place when a curve is added, or is reported lost.
 - **Closer than upstream in one place:** a rib whose ends run on to a wall ends in that wall; upstream leaves a gap of
   about 0.00003 mm there, which shows as three extra faces.
 - **Not brought:** `touching`, `copies_keep_side` (NuoCAD copies bodies, not steps) and `body_name` (the new body's name
