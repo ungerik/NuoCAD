@@ -4980,8 +4980,8 @@ describe("the session track", () => {
     await mutated({ op: "sketch.finish", params: {} }, "done");
     await mutated({ op: "solid.extrude", params: { distance: 5 } }, "plate thickness");
     const sketch = useStore.getState().snapshot!.sketches[0]!.stepId;
-    // The person's own: the origin hidden, a body name hidden, nothing else.
-    const own = { hiddenBodies: new Set(["Elsewhere"]), showOrigin: false, hiddenProjected: new Set<string>(), hiddenGrid: new Set<string>(), sketchReport: null };
+    // The person's own: the origin hidden, a body hidden that the design does not hold now, nothing else.
+    const own = { hiddenBodies: new Set<string>(), hiddenMakers: new Set(["op-elsewhere"]), showOrigin: false, hiddenProjected: new Set<string>(), hiddenGrid: new Set<string>(), sketchReport: null };
     useStore.setState(own);
     recorder.start();
     const recorded = recorder.text("op-first")?.text;
@@ -5017,10 +5017,10 @@ describe("the session track", () => {
     expect([...useStore.getState().hiddenBodies]).toEqual(["Body1"]);
     await seek(1);
     expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
-    expect([...useStore.getState().hiddenBodies]).toEqual(["Elsewhere"]);
+    expect(useStore.getState()).toMatchObject({ hiddenBodies: new Set(), hiddenMakers: new Set(["op-elsewhere"]) });
     await stopReplay();
     expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
-    expect([...useStore.getState().hiddenBodies]).toEqual(["Elsewhere"]);
+    expect(useStore.getState()).toMatchObject({ hiddenBodies: new Set(), hiddenMakers: new Set(["op-elsewhere"]) });
     // Ended (Esc) while it begins: the start gives up, no replay stands, and the next replay still gives the person's back.
     const starting = startReplay();
     await stopReplay();
@@ -5032,7 +5032,7 @@ describe("the session track", () => {
     expect(useStore.getState().showOrigin).toBe(true);
     await stopReplay();
     expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
-    expect([...useStore.getState().hiddenBodies]).toEqual(["Elsewhere"]);
+    expect(useStore.getState()).toMatchObject({ hiddenBodies: new Set(), hiddenMakers: new Set(["op-elsewhere"]) });
     // The recorder kept no display event of the replay or of the settings coming back.
     const displays = (text?: string) => (text ?? "").split("\n").filter((l) => l.includes('"kind":"display"'));
     expect(displays(recorder.text("op-first")?.text)).toEqual(displays(recorded));

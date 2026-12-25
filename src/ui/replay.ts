@@ -11,7 +11,7 @@ import type { Project } from "../project/container";
 import { endTool } from "./sketch/tools";
 import { drawingMode, setDrawingMode, type DrawingMode } from "./sketch/lineType";
 import { assetsOf, sessionsOf } from "../project/container";
-import { useStore, type AppState } from "./store";
+import { hiddenNames, useStore, type AppState } from "./store";
 import { logIdOf, mergeTracks, recorder, stateAt } from "./track";
 import { camera, type OrbitCamera } from "./viewport/camera";
 import { fitBodies, fitViewIfOutside } from "./viewport/Viewport";
@@ -86,7 +86,7 @@ export async function startReplay(log?: { text: string; source: string; tracks?:
   if (!rp) return (kept = null), false;
   // A watched file (a demo) is not the open design: the bodies, projections and sketch grids the person hid there, by
   // name, would hide the file's own of the same name. Its replay shows them all until a recorded display says otherwise.
-  base = log ? { ...own, hiddenBodies: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set() } : own;
+  base = log ? { ...own, hiddenBodies: new Set(), hiddenMakers: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set() } : own;
   if (log) showOwn(base);
   useStore.getState().setReplayTrack(tracks, tracks.length > 0);
   const n = rp.histories.everything.length;
@@ -113,7 +113,7 @@ export function shownRevision(rp: NonNullable<AppState["replay"]>): number {
  *  hidden, the origin, the Projected Geometries and Sketch Grid switches per sketch, the construction drawing mode and
  *  the Sketch Report window. The theme and snapping stay the viewer's: the theme is a Preference the viewer chose, and
  *  snapping changes only drawing, which a replay refuses. */
-type Display = { hiddenBodies: ReadonlySet<string>; hiddenPlanes: ReadonlySet<string>; showOrigin: boolean; hiddenProjected: ReadonlySet<string>; hiddenGrid: ReadonlySet<string>; sketchReport: string | null; mode: DrawingMode };
+type Display = { hiddenBodies: ReadonlySet<string>; hiddenMakers: ReadonlySet<string>; hiddenPlanes: ReadonlySet<string>; showOrigin: boolean; hiddenProjected: ReadonlySet<string>; hiddenGrid: ReadonlySet<string>; sketchReport: string | null; mode: DrawingMode };
 
 /** The person's own display settings while a replay shows the recorded ones; put back when it ends. */
 let kept: Display | null = null;
@@ -133,7 +133,7 @@ function showOwn(d: Display): void {
 
 function ownDisplay(): Display {
   const s = useStore.getState();
-  return { hiddenBodies: s.hiddenBodies, hiddenPlanes: s.hiddenPlanes, showOrigin: s.showOrigin, hiddenProjected: s.hiddenProjected, hiddenGrid: s.hiddenGrid, sketchReport: s.sketchReport, mode: drawingMode() };
+  return { hiddenBodies: s.hiddenBodies, hiddenMakers: s.hiddenMakers, hiddenPlanes: s.hiddenPlanes, showOrigin: s.showOrigin, hiddenProjected: s.hiddenProjected, hiddenGrid: s.hiddenGrid, sketchReport: s.sketchReport, mode: drawingMode() };
 }
 
 /** Shows a recorded display event. A track older than a field (no `planes`, `projected`, `grid`, `construction` or `report`)
@@ -147,6 +147,8 @@ function showDisplay(d: Extract<TrackEvent, { kind: "display" }>): void {
   const planes = d.planes ?? [];
   useStore.setState({
     ...(same(s.hiddenBodies, d.hidden) ? {} : { hiddenBodies: new Set(d.hidden) }),
+    // A track names bodies as they were called at its revision, which is the one shown.
+    hiddenMakers: new Set((s.snapshot?.bodies ?? []).flatMap((b) => (d.hidden.includes(b.name) ? [b.maker] : []))),
     ...(same(s.hiddenPlanes, planes) ? {} : { hiddenPlanes: new Set(planes) }),
     ...(same(s.hiddenProjected, projected) ? {} : { hiddenProjected: new Set(projected) }),
     ...(same(s.hiddenGrid, grid) ? {} : { hiddenGrid: new Set(grid) }),
@@ -189,7 +191,8 @@ export function applyTrack(): void {
     showDisplay(at.display);
     recordedShown = true;
   } else if (recordedShown && base) {
-    showOwn(base);
+    // The bodies it hides, by their names in the prefix shown.
+    showOwn({ ...base, hiddenBodies: hiddenNames(useStore.getState().snapshot?.bodies ?? [], base.hiddenMakers, base.hiddenBodies) });
     recordedShown = false;
   }
 }

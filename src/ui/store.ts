@@ -15,7 +15,7 @@ import type { Asset } from "../ops/assets";
 import type { SketchInspected } from "../sketch/inspect";
 import { RuntimeClient, type Transport } from "../runtime/client";
 import { followRenames, type NamedBodies } from "./dialogs/followRenames";
-import type { OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
+import type { BodyView, OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
 import type { History } from "../ops/player";
 import type { TrackEvent } from "./track";
 import type { Project } from "../project/container";
@@ -587,7 +587,11 @@ export interface AppState {
   /** A mutation is in flight or queued (sketch tools ignore clicks meanwhile). */
   readonly busy: boolean;
   readonly showOrigin: boolean;
+  /** The bodies hidden with their eye, by name: those of the snapshot shown that `hiddenMakers` hides. */
   readonly hiddenBodies: ReadonlySet<string>;
+  /** The hidden bodies by the step that made each (BodyView.maker): the eye follows a rename, a new body that takes a
+   *  deleted one's name starts shown, and Undo brings the deleted one back hidden (upstream #32615, #34155). */
+  readonly hiddenMakers: ReadonlySet<string>;
   /** Construction planes hidden with their eye, by step id: view state, as a body's eye is. */
   readonly hiddenPlanes: ReadonlySet<string>;
   /** Sketches whose linked reference geometry is hidden (the palette's Projected Geometries, sketch_palette.rs): view
@@ -737,6 +741,12 @@ export function mergeMeshes(prev: ReadonlyMap<string, DisplayTessellation>, snap
   return next;
 }
 
+/** The names of `bodies` that `makers` hides; `before` itself when it holds the same names, so nothing is told of a change. */
+export function hiddenNames(bodies: readonly BodyView[], makers: ReadonlySet<string>, before: ReadonlySet<string>): ReadonlySet<string> {
+  const names = new Set(bodies.flatMap((b) => (makers.has(b.maker) ? [b.name] : [])));
+  return names.size === before.size && [...names].every((n) => before.has(n)) ? before : names;
+}
+
 /** The dialogs of commands upstream enables only in a sketch (`enabled(in_sketch)`): Move/Copy, Offset, Rectangular and
  *  Circular Pattern, Intersect. */
 const SKETCH_ONLY_DIALOGS: ReadonlySet<string> = new Set(["sketchMove", "offset", "sketchPattern", "intersect"]);
@@ -751,7 +761,7 @@ export const useStore = create<AppState>()((set, get) => {
     get().openDialog(null);
     get().openProperties(null);
     get().openParameters(null);
-    set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), sketchReport: null });
+    set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenMakers: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), sketchReport: null });
   };
 
   /** Whether `document` (Snapshot.document) is another design than the one shown; not where either is untold. */
@@ -787,6 +797,7 @@ export const useStore = create<AppState>()((set, get) => {
     dialogBodies = followed.held;
     set((s) => ({
       snapshot: snap,
+      hiddenBodies: hiddenNames(snap.bodies, s.hiddenMakers, s.hiddenBodies),
       dialog: followed.dialog,
       meshes: mergeMeshes(s.meshes, snap),
       tab: sketching ? "SKETCH" : "SOLID",
@@ -890,6 +901,7 @@ export const useStore = create<AppState>()((set, get) => {
     busy: false,
     showOrigin: true,
     hiddenBodies: new Set(),
+    hiddenMakers: new Set(),
     hiddenPlanes: new Set(),
     hiddenProjected: new Set(),
     hiddenGrid: new Set(),
@@ -1106,10 +1118,13 @@ export const useStore = create<AppState>()((set, get) => {
     },
 
     toggleBody(name) {
-      const next = new Set(get().hiddenBodies);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      set({ hiddenBodies: next });
+      const { snapshot, hiddenBodies, hiddenMakers } = get();
+      const maker = snapshot?.bodies.find((b) => b.name === name)?.maker;
+      if (maker === undefined) return;
+      const makers = new Set(hiddenMakers);
+      if (hiddenBodies.has(name)) makers.delete(maker);
+      else makers.add(maker);
+      set({ hiddenMakers: makers, hiddenBodies: hiddenNames(snapshot!.bodies, makers, hiddenBodies) });
     },
 
     togglePlane(step) {
