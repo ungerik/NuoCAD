@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { Vec2 } from "../src/kernel/types.js";
-import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 import { addArc, addConstraint, addLineAt, addPoint, canMergePoints, curveRolePoint, emptySketch, MAX_ENTITIES, pointIsProtected } from "../src/sketch/model.js";
 import { followPatternSeeds, patternImage, placePattern, type SketchPattern } from "../src/sketch/pattern.js";
 import { applyPattern } from "../src/ops/sketchpattern.js";
@@ -828,13 +828,28 @@ describe("sketch patterns, /ship review fixes (pass 3)", () => {
     expect(ops.sketches().at(-1)!.patterns![0]!.kind).toMatchObject({ spacing: 20 });
   });
 
-  // Value: protects=a circular pattern takes 2 to 500 instances, as the catalogue and the dialog say; fails_when=count 1
-  // is accepted (a pattern with no copy, no glyph, that still blocks first-dimension scaling); why_new=/ship pass 3
-  // (outside voice); seam=none; no_claim=a rectangular pattern of one instance (upstream accepts it).
-  it("refuses a circular pattern of one instance", () => {
+  // Upstream circular_count_of_one_keeps_the_original_alone_and_an_expression_needs_two (#35283). NuoCAD's pattern counts
+  // take no expressions, so only the number's range applies.
+  it("keeps the original alone with a circular count of one, and edits it to more and back", () => {
     const ops = open();
-    must(ops.sketch.circleCenter({ center: [10, 0], radius: 2 }, meta(ops, "a hole")));
-    expect(refused(ops.sketch.patternCircular({ entities: ["c1"], center: "origin", count: 1 }, meta(ops, "one")), "BadParams").what).toContain("2 to 500");
+    must(ops.sketch.circleCenter({ center: [20, 0], radius: 1 }, meta(ops, "a hole")));
+    const circular = (p: Record<string, unknown>) => ops.sketch.patternCircular(p as never, meta(ops, "a pattern"));
+    const one = must(circular({ entities: ["c1"], center: [0, 0], count: 1 }));
+    expect(one.created!.curves).toEqual([]);
+    expect(ops.sketches().at(-1)!.curves).toHaveLength(1);
+    const more = must(circular({ pattern: one.pattern, count: 3 }));
+    expect(more.created!.curves).toHaveLength(2);
+    const back = must(circular({ pattern: one.pattern, count: 1 }));
+    expect(back.created!.curves).toEqual([]);
+    expect(ops.sketches().at(-1)!.curves).toHaveLength(1);
+    expect(ops.sketches().at(-1)!.patterns).toHaveLength(1);
+    // The step itself amended to more copies and back, and the design opened again.
+    must(ops.amend(back.feature, { count: 4 }, meta(ops, "four")));
+    expect(ops.sketches().at(-1)!.curves).toHaveLength(4);
+    must(ops.amend(back.feature, { count: 1 }, meta(ops, "one again")));
+    expect(ops.sketches().at(-1)!.curves).toHaveLength(1);
+    expect(reopened(ops).sketches().at(-1)!.curves).toEqual(ops.sketches().at(-1)!.curves);
+    for (const count of [0, 501]) expect(refused(circular({ entities: ["c1"], center: [0, 0], count }), "BadParams").what).toContain("1 to 500");
   });
 });
 

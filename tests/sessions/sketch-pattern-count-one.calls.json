@@ -1,0 +1,15 @@
+{
+  "description": "A circular pattern of one instance keeps the original alone (upstream #35283); edited to four holes, back to one, then its step amended to six.",
+  "calls": [
+    { "intent": "a disc's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the disc", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": "origin", "radius": 30 } } },
+    { "intent": "a hole", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [20, 0], "radius": 2 } } },
+    { "intent": "one hole for now", "call": { "op": "sketch.edit", "command": "sketch.pattern.circular", "params": { "entities": ["$2.created.curves.0"], "center": "origin", "count": 1 } } },
+    { "intent": "no hole at all", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.pattern.circular", "params": { "pattern": "$3.pattern", "count": 0 } } },
+    { "intent": "four holes", "call": { "op": "sketch.edit", "command": "sketch.pattern.circular", "params": { "pattern": "$3.pattern", "count": 4 } } },
+    { "intent": "one again", "call": { "op": "sketch.edit", "command": "sketch.pattern.circular", "params": { "pattern": "$3.pattern", "count": 1 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the disc with its one hole, 3 thick", "call": { "op": "solid.extrude", "params": { "distance": 3 } } },
+    { "intent": "six holes after all", "call": { "op": "amend", "stepId": "$6", "params": { "count": 6 } } }
+  ]
+}

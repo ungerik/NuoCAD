@@ -29704,7 +29704,7 @@
             "type": "integer",
             "minimum": 2,
             "maximum": 500,
-            "description": "instances around the centre, the original included, 2 to 500; required for a new pattern"
+            "description": "instances around the centre, the original included, 1 to 500 (1 keeps the original alone, with no copy); required for a new pattern"
           },
           "angle": {
             "type": "number",
