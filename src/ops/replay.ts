@@ -7096,6 +7096,7 @@ function renamedOutcome(o: Outcome, from: readonly string[], to: readonly string
     ...(o.primary !== undefined ? { primary: r(o.primary) } : {}),
     // Every warning names its bodies in backticks.
     ...(o.warning !== undefined ? { warning: o.warning.replace(/`([^`]*)`/g, (_m, n: string) => `\`${r(n)}\``) } : {}),
+    ...(o.landRefusal !== undefined ? { landRefusal: o.landRefusal } : {}),
     ...(o.threads ? { threads: o.threads.map((t) => ({ ...t, body: r(t.body) })) } : {}),
     ...(o.paint ? { paint: o.paint } : {}),
   };
@@ -7118,7 +7119,6 @@ function isBodyModifier(s: FoldedStep): boolean {
   if (s.command === "surface.blend") return s.params["stitch"] === true;
   // A surface fillet or chamfer cuts its surfaces back unless it makes the round alone.
   if (s.command === "surface.fillet" || s.command === "surface.chamfer") return s.params["trim"] !== "none";
-    ...(o.landRefusal !== undefined ? { landRefusal: o.landRefusal } : {}),
   if (s.command === "solid.revolve" || s.command === "solid.loft") return s.params["operation"] !== undefined && s.params["operation"] !== "new";
   if (s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || PRIMITIVES.has(s.command) || s.command === "surface.thicken") {
     return (s.params["operation"] !== undefined && s.params["operation"] !== "new") || throughAll(s.params) || s.params["through_all2"] === true;
