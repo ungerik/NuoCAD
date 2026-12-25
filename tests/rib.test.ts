@@ -529,3 +529,31 @@ describe("solid.rib across components", () => {
     expectClose(brace.measures.bbox.max, [125, 12, 25], 1e-4);
   });
 });
+
+describe("solid.rib beside split bodies and steps taken whole", () => {
+  it("joins the piece of a split body it stands on, and follows the cut", () => {
+    const ops = design();
+    block(ops, 40, 20, 5);
+    must(ops.solid.box({ length: 5, width: 20, height: 40, corner: [0, 0, 0], operation: "join" }, meta(ops, "a wall")));
+    const cut = run(ops, "solid.split_body", { body: "Base", trim_planes: [{ origin: [30, 0, 0], normal: [-1, 0, 0] }] });
+    expect(volume(ops)).toBeCloseTo(7500, 6);
+    sketch(ops, xz(10), () => line(ops, [5, 25], [25, 5]));
+    const r = must(rib(ops, { thickness: 4 }));
+    expect(r.warnings).toEqual([]);
+    expect(bodies(ops)).toHaveLength(2);
+    expect(volume(ops)).toBeCloseTo(8300, 6);
+    must(ops.amend(cut.feature, { trim_planes: [{ origin: [35, 0, 0], normal: [-1, 0, 0] }] }, meta(ops, "a cut further out")));
+    expect(bodies(ops)).toHaveLength(2);
+    expect(volume(ops)).toBeCloseTo(8300, 6);
+    expect(volume(reopened(ops))).toBeCloseTo(8300, 6);
+  });
+
+  it("is taken by its step in a combine", () => {
+    const ops = bracket();
+    const r = must(rib(ops, { thickness: 4, operation: "new", name: "Brace" }));
+    expect(bodies(ops)).toHaveLength(2);
+    must(ops.solid.combine({ target: "Base", tool_features: [r.feature], operation: "join" }, meta(ops, "one part")));
+    expect(bodies(ops)).toHaveLength(1);
+    expect(volume(ops)).toBeCloseTo(8300, 6);
+  });
+});
