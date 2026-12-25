@@ -35767,14 +35767,16 @@
       "toolName": "solid_fillet",
       "method": "ops.solid.fillet",
       "namespace": "solid",
-      "summary": "Rounds edges of one solid body by one radius (mm), each with the edges that run smoothly on from it.",
+      "summary": "Rounds edges of one solid body by one radius (mm), each with the edges that run smoothly on from it, or makes the end between two parallel sides one half round (type full_round).",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
         "edges: [{step, role}] (references by role)",
         "edges: {all: <step>}",
         "radius (number, mm)",
-        "type: constant (implicit)",
+        "type: full_round with faces [side, end, side]: the end becomes a half round tangent to all three, its radius half the distance between the sides; the reply's radius_applied says it (upstream #36400)",
+        "the round follows the sides when an edit moves them; its face is <step>:blend(<end role>)",
+        "type: constant (the default), edges by one radius",
         "a round over a hole or pocket: the hole stays, open on the round; one that lies wholly in the material the round takes goes with it",
         "radius: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
@@ -35790,10 +35792,11 @@
         "turn: mitre|swept",
         "body (a pick's body; picks are references here)",
         "edge_radii (a radius per picked edge in one fillet, upstream #18732; one radius for every edge here)",
-        "faces (round every boundary edge of the picked faces, upstream 81312ef6cd)",
+        "faces with a constant radius (round every boundary edge of the picked faces, upstream 81312ef6cd)",
         "overflow: keep_edges|roll_past (upstream #30567: new fillets keep the edge past a short face; OCCT fails there, so NuoCAD refuses what upstream builds)",
-        "full_round (three faces, no radius; upstream #36400 at 0b976da3bc24)",
-        "between_faces (the edges two faces share; upstream #36398 at 0b976da3bc24)"
+        "between_faces (the edges two faces share; upstream #36398 at 0b976da3bc24)",
+        "full_round with sides that are not flat and parallel, with an end that is not flat, does not lie between them or is too short for the half round, and with faces as points or {body, index} picks",
+        "full_round together with edges or radius (upstream refuses them too)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -35801,11 +35804,15 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "edges",
-          "radius"
-        ],
         "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "constant",
+              "full_round"
+            ],
+            "description": "constant (the default): one radius along the picked edges; full_round: the end between two parallel sides becomes one half round, with no radius to give"
+          },
           "edges": {
             "oneOf": [
               {
@@ -35861,7 +35868,7 @@
                 }
               }
             ],
-            "description": "the edges to round, all of one solid body: a list of references, each edge once, or {all: <step>} for every edge of the body that step left. A reference is {step, role}: the step whose result holds the edge and the edge's name there, as get_state lists them; {step, index} takes it by its zero-based place instead. Points and {body, index} picks are refused"
+            "description": "with a constant radius: the edges to round, all of one solid body: a list of references, each edge once, or {all: <step>} for every edge of the body that step left. A reference is {step, role}: the step whose result holds the edge and the edge's name there, as get_state lists them; {step, index} takes it by its zero-based place instead. Points and {body, index} picks are refused"
           },
           "radius": {
             "anyOf": [
@@ -35878,9 +35885,91 @@
                 "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
               }
             ],
-            "description": "mm"
+            "description": "with a constant radius: mm"
+          },
+          "faces": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "required": [
+                "step"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "step": {
+                  "type": "string"
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "role": {
+                  "type": "string"
+                }
+              },
+              "oneOf": [
+                {
+                  "required": [
+                    "step",
+                    "role"
+                  ]
+                },
+                {
+                  "required": [
+                    "step",
+                    "index"
+                  ]
+                }
+              ]
+            },
+            "description": "with type full_round: three flat faces of one solid body in order, a side, the end to round and the parallel side. A reference is {step, role}: the step whose result holds the face and the face's name there, as get_state lists them; {step, index} takes it by its zero-based place instead"
           }
-        }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "edges",
+              "radius"
+            ],
+            "not": {
+              "required": [
+                "faces"
+              ]
+            },
+            "properties": {
+              "type": {
+                "const": "constant"
+              }
+            }
+          },
+          {
+            "required": [
+              "type",
+              "faces"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "edges"
+                  ]
+                },
+                {
+                  "required": [
+                    "radius"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "type": {
+                "const": "full_round"
+              }
+            }
+          }
+        ]
       },
       "resultSchema": {
         "type": "object",
@@ -35888,7 +35977,13 @@
           "feature",
           "changed_bodies",
           "evaluation"
-        ]
+        ],
+        "properties": {
+          "radius_applied": {
+            "type": "number",
+            "description": "of a full round: the radius it got, mm"
+          }
+        }
       },
       "authored": true
     },
@@ -37701,6 +37796,8 @@
       ],
       "rejectedModes": [
         "diameter or wall as an expression string (numbers only)",
+        "a bend tighter than the pipe's radius, or a stretch between two corners that comes back into the pipe: it would cross itself (a saved step keeps what it built, with a warning, or fails where the kernel cannot build it; upstream builds the true shape on an arc)",
+        "a path that turns back on itself at a corner",
         "path_body / path_edges (a path of body edges)",
         "{sketch, curve} path entries (upstream refuses them for a pipe too)",
         "keep_removed",
@@ -37884,7 +37981,7 @@
         }
       },
       "authored": true,
-      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet, mitred corners); a hollow pipe's bore is cut from its outside. Faces: start and end (an open path's caps), side (the outside), inner (the bore)."
+      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet, mitred corners); a hollow pipe's bore is cut from its outside. Where its mitres would be wrong (a leg shorter than they take, legs that meet beside a corner, a corner at an arc or spline) each stretch between two corners is swept alone, cut to the planes that halve its corners and joined, as upstream does; a step saved before that keeps its body. Faces: start and end (an open path's caps), side (the outside), inner (the bore), mitre (a part of a corner's plane that no other stretch covers)."
     },
     "solid.press_pull": {
       "canonicalId": "solid.press_pull",
@@ -38945,14 +39042,706 @@
       "toolName": "solid_split_body",
       "method": "ops.solid.splitBody",
       "namespace": "solid",
+      "summary": "Cuts a body into separate bodies with a plane, several planes, a face or whole bodies, or sketch curves; one piece keeps the body's name and each other piece becomes a body of its own.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "plane: XY, XZ, YZ, {origin, normal}, {origin, x_dir, y_dir}, a construction plane (step id or name) or {face: {step, role}}: the piece the normal points to comes first",
+        "trim_planes: up to 16 such planes at once, each cell a body of its own; the reply's pieces names each body's sides and a point in it",
+        "trim_piece with trim_planes: {sides: [true or false per plane], at?} keeps that one piece alone, as the body",
+        "tool: {step, role}, a face whose surface, extended, cuts (the piece behind the face first); tool_plane: true cuts with the flat face's plane (the piece it faces first)",
+        "tool_sheet: faces, the tool face and tool_faces (of the same body) as they are, not extended",
+        "tool: {body} and tool_bodies, whole bodies that cut along all their faces and stay in the design (the piece inside the first one first); each cuts every piece",
+        "sketch with line, or curves joined end to end, swept along the sketch's normal; extend: false keeps an open chain to its drawn length (default true)",
+        "the first piece keeps the body's name and everything that refers to it; keep_name_at: [x, y, z] gives that to the piece the point is in",
+        "body_name or body_names: what the new bodies are called, in order; default <body> (1), <body> (2), ...",
+        "a surface body, by a plane, a body or sketch curves",
+        "faces along the cut are <step>:cut, <step>:cut(2) by the second plane, <step>:cut(<curve id>) by a curve, <step>:cut(<face role>) by a face of a body; the other faces keep their roles",
+        "an amend finds each piece again and leaves its body on it; a piece that is new gets a new body, and the body of a piece that is gone goes"
+      ],
+      "rejectedModes": [
+        "name (it names the feature upstream; a feature has no name of its own in NuoCAD)",
+        "faces as points [x, y, z] on them (named by reference)",
+        "tool_body_features (a tool body is recorded by the step that made it) and whole_curves (a curve is always taken whole)",
+        "more than one tool in a call (plane, trim_planes, tool or sketch; upstream takes the first it knows)",
+        "body_name and body_names in an amend (rename a body by an amend of its own step's name)",
+        "a retract of one piece alone (solid.remove the body, or retract the split)",
+        "bodies, faces, planes and sketches of another component (activate that component first), and mesh bodies (convert them first)",
+        "several pieces in an extension's own steps (trim_piece keeps one)"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the body to split, by name (recorded by the step that made it, so a rename keeps it)"
+          },
+          "plane": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "XY, XZ, YZ, or a construction plane by its step id or name"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "normal"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "a point on the plane, mm (default the origin)"
+                  },
+                  "normal": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "the plane's normal"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x_dir",
+                  "y_dir"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "a point on the plane, mm (default the origin)"
+                  },
+                  "x_dir": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "a direction in the plane"
+                  },
+                  "y_dir": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "another direction in the plane"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "a flat face, by the step that made it",
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "split by this plane, in the active component's coordinates"
+          },
+          "trim_planes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "XY, XZ, YZ, or a construction plane by its step id or name"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "normal"
+                  ],
+                  "properties": {
+                    "origin": {
+                      "type": "array",
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "a point on the plane, mm (default the origin)"
+                    },
+                    "normal": {
+                      "type": "array",
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "the plane's normal"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "x_dir",
+                    "y_dir"
+                  ],
+                  "properties": {
+                    "origin": {
+                      "type": "array",
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "a point on the plane, mm (default the origin)"
+                    },
+                    "x_dir": {
+                      "type": "array",
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "a direction in the plane"
+                    },
+                    "y_dir": {
+                      "type": "array",
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "another direction in the plane"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "face"
+                  ],
+                  "properties": {
+                    "face": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "step"
+                      ],
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "role": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        },
+                        "index": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "description": "a flat face, by the step that made it",
+                      "oneOf": [
+                        {
+                          "required": [
+                            "role"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "index"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ],
+              "description": "a plane"
+            },
+            "description": "split by all these planes at once; each piece they make is a body of its own"
+          },
+          "trim_piece": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sides"
+            ],
+            "properties": {
+              "sides": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "items": {
+                  "type": "boolean"
+                },
+                "description": "per trim plane, true for the side its normal points to"
+              },
+              "at": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                },
+                "description": "a point in the piece, where those sides hold several"
+              }
+            },
+            "description": "with trim_planes: keep only this piece, as the body"
+          },
+          "tool": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "body"
+                ],
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "a whole body, by name"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "step"
+                ],
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "role": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)",
+                "oneOf": [
+                  {
+                    "required": [
+                      "role"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "index"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "description": "split by a face, its surface extended, or by a whole body along its faces"
+          },
+          "tool_plane": {
+            "type": "boolean",
+            "default": false,
+            "description": "with a flat face as tool: cut with its plane, and the piece it faces comes first"
+          },
+          "tool_sheet": {
+            "enum": [
+              "extended",
+              "faces",
+              "body"
+            ],
+            "default": "extended",
+            "description": "how the tool cuts: a face's surface extended, the picked faces as they are, or a whole body (what {body} says already)"
+          },
+          "tool_faces": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "another face of the tool face's body",
+              "oneOf": [
+                {
+                  "required": [
+                    "role"
+                  ]
+                },
+                {
+                  "required": [
+                    "index"
+                  ]
+                }
+              ]
+            },
+            "description": "with tool_sheet faces: more faces that cut together with tool"
+          },
+          "tool_bodies": {
+            "type": "array",
+            "maxItems": 999,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "with a whole body as tool: more bodies that cut"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "split by curves of this finished sketch (its sketch.create step id or name)"
+          },
+          "line": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "with sketch: the id of the one curve that cuts"
+          },
+          "curves": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "with sketch: the ids of the curves that cut, joined end to end"
+          },
+          "extend": {
+            "type": "boolean",
+            "default": true,
+            "description": "with sketch: carry an open chain on past its ends"
+          },
+          "keep_name_at": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            },
+            "description": "a point, mm, in the piece that keeps the body's name"
+          },
+          "body_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body's name"
+          },
+          "body_names": {
+            "type": "array",
+            "maxItems": 255,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the new bodies' names, in the order of the pieces"
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "plane"
+            ]
+          },
+          {
+            "required": [
+              "trim_planes"
+            ]
+          },
+          {
+            "required": [
+              "tool"
+            ]
+          },
+          {
+            "required": [
+              "sketch"
+            ]
+          }
+        ],
+        "dependentRequired": {
+          "trim_piece": [
+            "trim_planes"
+          ],
+          "tool_plane": [
+            "tool"
+          ],
+          "tool_sheet": [
+            "tool"
+          ],
+          "tool_faces": [
+            "tool"
+          ],
+          "tool_bodies": [
+            "tool"
+          ],
+          "line": [
+            "sketch"
+          ],
+          "curves": [
+            "sketch"
+          ],
+          "extend": [
+            "sketch"
+          ]
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "body_name",
+                "body_names"
+              ]
+            },
+            {
+              "required": [
+                "trim_piece",
+                "keep_name_at"
+              ]
+            },
+            {
+              "required": [
+                "trim_piece",
+                "body_name"
+              ]
+            },
+            {
+              "required": [
+                "trim_piece",
+                "body_names"
+              ]
+            }
+          ]
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "sketch"
+              ]
+            },
+            "then": {
+              "oneOf": [
+                {
+                  "required": [
+                    "line"
+                  ]
+                },
+                {
+                  "required": [
+                    "curves"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "tool"
+              ],
+              "properties": {
+                "tool": {
+                  "required": [
+                    "body"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "tool_faces"
+                ]
+              },
+              "properties": {
+                "tool_sheet": {
+                  "const": "body"
+                },
+                "tool_plane": {
+                  "const": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "tool"
+              ],
+              "properties": {
+                "tool": {
+                  "required": [
+                    "step"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "tool_bodies"
+                ]
+              },
+              "properties": {
+                "tool_sheet": {
+                  "enum": [
+                    "extended",
+                    "faces"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "tool_faces"
+              ]
+            },
+            "then": {
+              "required": [
+                "tool_sheet"
+              ],
+              "properties": {
+                "tool_sheet": {
+                  "const": "faces"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "tool_plane"
+              ],
+              "properties": {
+                "tool_plane": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "tool_sheet"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "changed_bodies",
+          "created_bodies",
+          "evaluation",
+          "faces",
+          "edges"
+        ]
+      },
+      "authored": true,
+      "note": "Ported from solidcraft 0b976da3 (tests/split-body.test.ts, upstream's sizes and refusals; oracle case 22-split-body). Each further piece is a step of its own, solid.split_piece (NuoCAD's own, upstream finds pieces by name), so references and renames stay with the piece."
     },
     "solid.split_face": {
       "canonicalId": "solid.split_face",
@@ -38990,13 +39779,14 @@
         "path_body / path_edges (a path of body edges)",
         "scale (an end scale)",
         "a twist along a path with corners (unless orientation is parallel), of a circle about the path too: round the corner with a tangent arc; one along a closed path that does not bring the profile back onto itself; one so tight that the sweep crosses itself; more than 800 walls times turns, or 400 with holes, of several profiles, or joined to, cut from or intersected with a body (OCCT's boolean cannot be stopped once it runs)",
-        "a profile that reaches further towards the inside of a bend than the bend's radius, or a path without corners that comes back into the sweep: it would cross itself (a saved step keeps what it built, with a warning)",
+        "a profile that reaches further towards the inside of a bend than the bend's radius, or a stretch between two corners that comes back into the sweep: it would cross itself (a saved step keeps what it built, with a warning)",
+        "a path that turns back on itself at a corner, or one whose corners leave nothing of the profile along one of its lines",
         "rails / rail_fit (guide rails)",
         "whole_curves (face merging along one spline: NuoCAD keeps a wall per profile piece)",
         "keep_removed",
         "operation: new_component, component_name, new_component",
         "all_bodies_touched, body_name, body_names, participants",
-        "a section drawn slanted to its path along more than two path pieces (OCCT cannot mitre it; upstream assembles its own mitres)",
+        "held toward a direction that is not square to the plane of its path: a section drawn slanted to a path of more than two pieces with corners (OCCT cannot mitre it; upstream assembles its own mitres)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
         "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
@@ -39334,7 +40124,7 @@
         }
       },
       "authored": true,
-      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet for perpendicular, a fixed trihedron for parallel, binormal mode for a direction; mitred corners); several profiles are fused. Faces as an extrude's: start and end (an open path's caps), side:<curve> for each profile piece's wall."
+      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet for perpendicular, a fixed trihedron for parallel, binormal mode for a direction; mitred corners, as solid.pipe's); several profiles are fused. Faces as an extrude's: start and end (an open path's caps), side:<curve> for each profile piece's wall; mitre as solid.pipe's."
     },
     "solid.tab_slot": {
       "canonicalId": "solid.tab_slot",

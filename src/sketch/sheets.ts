@@ -37,7 +37,7 @@ export function reversedSegment(s: ProfileSegment): ProfileSegment {
 }
 
 /** A chain run the other way. */
-function reversedChain(chain: readonly ProfileSegment[]): ProfileSegment[] {
+export function reversedChain(chain: readonly ProfileSegment[]): ProfileSegment[] {
   return [...chain].reverse().map(reversedSegment);
 }
 

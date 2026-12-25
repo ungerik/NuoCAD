@@ -29,7 +29,8 @@ describe("surface tool icons", () => {
     const masters = new Set(["src/ui/assets/icons/svg", "src/ui/assets/icons-nuocad/svg"].flatMap((root) => readdirSync(root).flatMap((d) => readdirSync(join(root, d)).map((f) => f.replace(/\.svg$/, "")))));
     const known = (icon: string) => masters.has(resolveIcon(icon, ICON_TABLES).master);
     const tools = ["stitch", "unstitch", "reverse_normal", "offset", "patch", "trim", "untrim", "extend", "ruled", "blend", "boundary", "fillet", "chamfer", "fair", "match", "revolve", "sweep", "loft"];
-    const all = featureList(snapshotOf([...tools.map((t) => ({ command: `surface.${t}` })), ...["revolve", "sweep", "loft"].map((t) => ({ command: `solid.${t}` }))]));
+    const all = featureList(snapshotOf([...tools.map((t) => ({ command: `surface.${t}` })), ...["revolve", "sweep", "loft", "split_body"].map((t) => ({ command: `solid.${t}` }))]));
+    expect(all.at(-1)).toMatchObject({ name: "Split1", icon: "split_body" });
     expect(all.map((r) => r.icon).filter((i) => !known(i))).toEqual([]);
   });
 });

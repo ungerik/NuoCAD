@@ -23,6 +23,80 @@ the design.
   `transparent` (#33939) leaves the background out. Pictures drawn without the app now dim the edges behind a see-through
   face, as the app does.
 
+## Unreleased: Split Body (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.
+
+- **Split Body** (upstream `solid.split_body`; #30697, #38585) cuts a body into separate bodies: by a plane or up to 16 at
+  once (`trim_planes`), by a face with its surface carried on past its edges, by picked faces as they are, by whole
+  bodies along their faces, or by a line, an arc, a spline or a chain of curves of a sketch. With several planes,
+  `trim_piece` keeps one piece alone.
+- **Which piece keeps the name** is upstream's rule: the one on the side the plane faces, behind a surface, inside a whole
+  body; `keep_name_at` puts it on the piece a point is in. The others are called `B (1)`, `B (2)`, or as `body_names` says.
+- **References stay.** Each further piece is a body of a step of its own (`solid.split_piece`, which the split writes and no
+  call makes), so what is built on a piece names a step and not a name. Each body stays the piece it was when the body
+  split is renamed, a step before it changes or the cut moves; a piece an edit adds becomes a new body, and one it takes
+  away goes with its step. Upstream finds the pieces by name and order.
+- **The dialog** is under Modify, on a face's context menu and in the S box: Result (Keep All Pieces, Keep One Piece), Body
+  to split, Splitting tool or Trimming Planes (Ctrl/Cmd+click adds a plane), Cut with (Face, extended; Picked faces; Whole
+  body) with its further picks, and Piece to Keep, chosen by a click in the preview or from the list. Edit Feature opens it.
+- A demo, "Splitting a body", makes a hollow case and cuts it into a base and a lid.
+- The reply names the pieces of a split by several planes (`pieces`: the body, its side of each plane, and a point in it).
+- Paste New copies a sketch with a dragged circle, or with a circle that touches a doubled line, as its original was built;
+  it refused both when the design was saved before these were marked.
+
+## Unreleased: full-round fillet (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.
+
+- **Full round** (upstream #36400): `solid.fillet` with `type: "full_round"` and `faces: [side, end, side]` makes the end
+  between two flat parallel sides one half round. There is no radius to give: it is half the distance between the sides,
+  the reply says it (`radius_applied`), and it follows the sides when an edit moves them. The end may slope; a hole beside
+  the round or under it stays. The Fillet dialog has it under **Type**, beside "Constant radius", and an edit changes one
+  into the other. Refused, with what is wrong: sides that are not flat and parallel, an end that does not lie between them
+  or is too short for the half round, and a radius beside it.
+- OCCT rounds both edges of an end at 2.9999999 mm of a 6 mm bar and gives up at 3 mm, exactly half, so the round is built
+  directly: a face tangent to all three, its two corners cut away.
+
+## Unreleased: pipes and sweeps round tight corners and bends (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.
+
+- **`solid.pipe` refuses a bend tighter than its radius**, on arcs, splines and paths in space, with a wall and without, as
+  a new body, a join, a cut or an intersection, in the words of `solid.sweep`: where the bend is, its radius and how far the
+  pipe reaches. Such a pipe passes through itself. A hollow one crashed the geometry kernel, so that every later step
+  failed until a restart, and a solid one, or one a little too wide, landed with a wrong volume. A path without corners that
+  comes back into the pipe is refused too. Upstream builds the true shape on an arc; that is not ported (TODOS.md).
+- **`solid.pipe` and `solid.sweep` have the right shape round sharp corners**, built as upstream builds it: each
+  stretch between two corners is swept on its own, cut to the planes that halve them, and joined to the next. A leg shorter
+  than its corners take, legs that pass through each other, a section drawn slanted to a path of many corners, and a corner
+  at an arc or a spline all work; the first two landed with a wrong volume and no word of it (18,096 mm³ for 33,386 in one
+  case), the third was refused, the last had no mitre. Along 240 random routes 237 pipes have upstream's volume; one lands
+  where upstream fails, two are refused. A path that turns back on itself, and a section its corners leave nothing of, are
+  refused. A spline that ends where it starts, and a drawing's spline of straight pieces, get their corners too; a pipe
+  along one was refused. Where part of a corner's plane stays open, that face is called `mitre`. A sweep held toward a
+  direction gets these corners only where that direction is square to the plane of its path, and a slightly slanted section
+  round a corner between two straight legs can still, rarely, get a wrong volume, as before (TODOS.md).
+- **Measuring some swept bodies takes milliseconds**, where it took up to 10 seconds at every rebuild: a round section drawn
+  slanted to its path and swept round a corner, a rectangle or a spline's outline swept round a full circle. Their volume and
+  their centre of mass are integrated apart. Volumes are the same to the last digit, centres to 1e-6 mm (3e-5 where a
+  body's faces meet within the kernel's tolerance only).
+- **No boolean can crash the kernel this way any more:** the result of every join, cut and intersection is checked before
+  its faces are merged, also inside extrude, revolve, loft, emboss, thicken and Convert Mesh. One the kernel could not
+  resolve is an ordinary refusal.
+- **Saved designs** open to the shapes they had. A pipe that folds in a bend, and a pipe or sweep whose corners were built
+  wrong, keeps its body with a warning; an edit of anything but its name builds the corners right (the step records
+  `mitred`). Where building a folded pipe crashed, the step fails with the reason and the rest of the design builds.
+
+## Unreleased: the tests over seven jobs in CI (2026-12-25)
+
+- **CI runs vitest in six shares instead of four** (`.github/workflows/checks.yml`), beside the job for everything else. The
+  longest share had come to 8 to 10 minutes, and GitHub stops a job at 10: pull requests were cancelled with every test
+  passed, and a push to `main` could have been.
+- **The six longest test files are dealt out, one to a share, and start first** (`LONGEST` in `tests/shards.ts`): vitest's
+  own split had put the two longest in one share, in four as in six. The tests of where a thread's groove starts have a file
+  of their own, `tests/thread-start.test.ts`, since a share takes at least as long as its longest file.
+
 ## Unreleased: ports from 0b976da3 (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin. Fixes and small additions to what

@@ -66,6 +66,17 @@ describe("solid.revolve", () => {
     }
   });
 
+  // Each profile is turned on its own and the rings are joined into one body: 750π and, x 20…25 on the same height, 2,250π.
+  it("turns two profiles that do not touch into one body", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { feature } = must(ops.sketch.create({ plane: "XY", name: "Rings" }, meta(ops, "two profiles")));
+    for (const x of [5, 20]) must(ops.sketch.rectangleTwoPoint({ p0: [x, 0], p1: [x + 5, 10] }, meta(ops, "a profile")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const made = must(ops.solid.revolve({ sketch: feature, axis: "y", name: "Rings" }, meta(ops, "both")));
+    expectClose(volume(ops, "Rings"), 3000 * π, 1e-6);
+    expect(topology(ops, made.feature).faces).toHaveLength(8);
+  });
+
   // Value: protects=every axis form NuoCAD takes resolves to the same line, and an axis out of the sketch's plane or
   // through the profile is refused with upstream's words; fails_when=an axis is read in the wrong frame or a crossing
   // axis builds a self-intersecting solid; why_new=T3; seam=Replayer.revolveAxisIn.

@@ -21,6 +21,7 @@ view.state # NuoCAD's own view command (no upstream id), in the view tool, not t
 view.render # NuoCAD's own view command (no upstream id), the screenshot tool's read: src/mcp/view.ts
 view.highlight # NuoCAD's own view command (no upstream id): src/mcp/view.ts
 component.mirror.body # NuoCAD's own step (no upstream id): what component.mirror as opposite_hand logs per body, src/ops/own-commands.ts, docs/plans/2026-11-18-extensions-mesh-assemblies.md
+solid.split_piece # NuoCAD's own step (no upstream id): what solid.split_body logs per new body, src/ops/own-commands.ts, src/ops/splitbody.ts
 ui.click # upstream control-channel method; NuoCAD's ui tool input of the same name: src/mcp/ui.ts (V8)
 ui.drag # upstream control-channel method; NuoCAD's ui tool input of the same name: src/mcp/ui.ts (V8)
 ui.key # upstream control-channel method; NuoCAD's ui tool input of the same name: src/mcp/ui.ts (V8)

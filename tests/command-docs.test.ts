@@ -213,6 +213,23 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    id: "solid.fillet",
+    design: () => {
+      const { ops, step, edge } = boxed();
+      const edges = [edge("side:l1")];
+      const faces = ["side:l1", "side:l2", "side:l3"].map((role) => ({ step, role }));
+      const full = { type: "full_round", faces };
+      return {
+        ops,
+        takes: [{ edges, radius: 2 }, { type: "constant", edges: { all: step }, radius: "4 / 2" }, full],
+        refuses: [
+          { edges }, { radius: 2 }, { type: "constant", faces }, { faces }, { edges, radius: 2, faces }, { edges, radius: 2, type: "chord" },
+          { type: "full_round" }, { ...full, radius: 2 }, { ...full, edges }, { type: "full_round", faces: faces.slice(1) }, { type: "full_round", faces: [...faces, { step, role: "top" }] }, { type: "full_round", faces: [[20, 0, 5], [40, 15, 5], [20, 30, 5]] },
+        ],
+      };
+    },
+  },
+  {
     id: "solid.move",
     design: () => {
       const { ops, edge } = boxed();
@@ -221,6 +238,33 @@ const CASES: readonly Case[] = [
         ops,
         takes: [{ bodies, translate: [5, 0, "2 * 3"] }, { bodies, angle: 90, axis: [0, 0, 1], origin: [20, 15, 0] }, { bodies, about: { edge: edge("side:l1") }, axis: [1, 0, 0], angle: 10 }, { bodies, copy: true, name: "Twin" }, { bodies, matrix: [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0], tolerance: 1e-6 }],
         refuses: [{ bodies }, { bodies, axis: [0, 0, 1] }, { bodies, translate: [1, 0, 0], name: "Twin" }, { bodies, translate: [1, 0, 0], tolerance: 1e-6 }, { bodies, matrix: [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0], tolerance: 0.01 }, { bodies, matrix: [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0], angle: 5 }, { bodies, about: { edge: edge("side:l1") }, angle: 10 }],
+      };
+    },
+  },
+  {
+    id: "solid.split_body",
+    design: () => {
+      const { ops } = boxed();
+      const tool = must(ops.solid.box({ length: 60, width: 5, height: 5, corner: [-5, 10, 50], name: "Bar" }, meta(ops, "a bar"))).feature;
+      must(ops.solid.box({ length: 10, width: 10, height: 60, corner: [5, 5, -5], name: "Post" }, meta(ops, "a post")));
+      must(ops.construct.planeOffset({ base: "YZ", offset: 10, name: "Cut" }, meta(ops, "a plane")));
+      const sketch = must(ops.sketch.create({ plane: "XY", name: "Line" }, meta(ops, "a sketch"))).feature;
+      must(ops.sketch.line({ points: [[15, -5], [15, 60], [70, 60]] }, meta(ops, "a chain")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      const body = "Box", face = { step: tool, role: "-y" }, plane = { origin: [10, 0, 0], normal: [1, 0, 0] }, two = [plane, { x_dir: [1, 0, 0], y_dir: [0, 0, 1], origin: [0, 10, 0] }];
+      return {
+        ops,
+        takes: [
+          { body, plane }, { body, plane: "Cut", keep_name_at: [1, 1, 1], body_name: "Low" }, { body, plane: { face } }, { body, trim_planes: two, body_names: ["a", "b", "c"] }, { body, trim_planes: two, trim_piece: { sides: [true, false] } },
+          { body, tool: face }, { body, tool: face, tool_plane: true }, { body, tool: { body: "Post" }, tool_sheet: "body" }, { body, sketch, line: "l1" }, { body, sketch, curves: ["l1", "l2"], extend: true },
+        ],
+        refuses: [
+          { plane }, { body }, { body, plane, tool: face }, { body, plane, trim_planes: two }, { body, plane: { normal: [1, 0] } }, { body, plane: { face: { step: tool } } }, { body, trim_planes: [] }, { body, plane, trim_piece: { sides: [true] } },
+          { body, trim_planes: two, trim_piece: {} }, { body, tool: [20, 12, 50] }, { body, tool: face, tool_sheet: "whole" }, { body, plane, tool_plane: true }, { body, plane, tool_bodies: ["Post"] }, { body, line: "l1" }, { body, sketch }, { body, sketch, line: "l1", curves: ["l2"] },
+          { body, sketch, curves: ["l1", "l1"] }, { body, plane, extend: false }, { body, plane, body_name: "" }, { body, plane, name: "Split1" }, { body, plane, body_name: "a", body_names: ["b"] },
+          { body, tool: { body: "Post" }, tool_faces: [face] }, { body, tool: { body: "Post" }, tool_sheet: "faces" }, { body, tool: face, tool_bodies: ["Post"] }, { body, tool: face, tool_faces: [face] }, { body, tool: face, tool_sheet: "body" }, { body, tool: face, tool_sheet: "extended", tool_plane: true },
+          { body, trim_planes: two, trim_piece: { sides: [true, true] }, body_name: "a" }, { body, trim_planes: two, trim_piece: { sides: [true, true] }, keep_name_at: [1, 1, 1] },
+        ],
       };
     },
   },
@@ -433,12 +477,13 @@ describe("a command's description and what it takes", () => {
       "solid.engrave": [{ sketch: "Plan", tool: { shape: "ball", diameter: 1, depth: 0.5 } }],
       "solid.hole": [{ sketch: "Plan", diameter: 2 }],
       "solid.pipe": [{ path_sketch: "Rail", path: ["l1"], diameter: 2 }],
+      "solid.split_body": [{ body: "Box", sketch: "Ground", line: "l1" }],
       "solid.sweep": [{ sketch: "Plan", path_sketch: "Rail", path: ["l4"] }, { sketch: "Plan", path_sketch: "Rail", path: [{ sketch: "Rail", curve: "l4" }] }],
     };
     const drawn = (id: string) => {
       const ops = newOps();
       const run = (command: string, params: Json) => must(ops.execute(command, params as Record<string, unknown>, meta(ops, command)));
-      if (id === "solid.hole" || id === "solid.engrave") box(ops, { p1: [60, 30], ...(id === "solid.engrave" ? { direction: "negative" as const } : {}) });
+      if (id === "solid.hole" || id === "solid.engrave" || id === "solid.split_body") box(ops, { p1: [60, 30], ...(id === "solid.split_body" ? { p0: [0, -10] as [number, number] } : {}), ...(id === "solid.engrave" ? { direction: "negative" as const } : {}) });
       run("sketch.create", { plane: "XY", name: "Plan" });
       run("sketch.rectangle.two_point", { p0: [20, 0], p1: [24, 4] });
       run("sketch.point", { point: [22, 2] });

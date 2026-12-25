@@ -80,6 +80,30 @@ export function picksFace(pick: EdgePick, body: string, ref: PickRef["ref"], mak
   return pick.body === body && r.role !== undefined && ref.role !== undefined && plainRole(r.role, maker) === plainRole(ref.role, maker);
 }
 
+/** The body the face `ref` a step names is on now: the body that has it, or whose maker or last step it names, for a face a
+ *  later step names now. */
+export function faceOwner(snap: Pick<Snapshot, "bodies"> | null | undefined, ref: EdgePick["ref"]): BodyView | undefined {
+  const bodies = snap?.bodies ?? [];
+  return bodies.find((b) => b.faces.some((f) => f.ref?.step === ref.step && (ref.role !== undefined ? f.ref.role === ref.role : f.ref.index === ref.index)))
+    ?? bodies.find((b) => b.maker === ref.step || b.step === ref.step || ref.role?.startsWith(`${b.maker}:`));
+}
+
+/** Why the step `editing` cannot take the face `ref` of `view`: it or a later step made the face. Null when it can: a face
+ *  the body had before is named by the last step that changed the body, and an amend finds it as it was called before. */
+export function faceMadeSince(editing: string, snap: Pick<Snapshot, "steps">, view: Pick<BodyView, "maker">, ref: EdgePick["ref"]): "by" | "after" | null {
+  const at = (id: string) => snap.steps.findIndex((s) => s.stepId === id);
+  const from = at(editing);
+  if (at(ref.step) < from) return null;
+  // A face without a role says nothing of what it was before.
+  if (ref.role === undefined) return ref.step === editing ? "by" : "after";
+  // A role a step made up starts with the step's id; a body made since has no face from before.
+  const role = plainRole(ref.role, view.maker);
+  const made = snap.steps.slice(from).find((s) => role.startsWith(`${s.stepId}:`)) ?? (at(view.maker) >= from ? snap.steps[at(view.maker)] : undefined);
+  if (!made) return null;
+  // A split's further pieces are steps of their own (`split`: the one that made them).
+  return made.stepId === editing || made.params["split"] === editing ? "by" : "after";
+}
+
 /** A face clicked in the view: into Faces, or out again (the string: why it can't be). In Edit Shell the body's faces are
  *  named by its last step, the shell itself or a later one, which the shell can't name: the face goes in under the same
  *  role as the step before the shell had it. */

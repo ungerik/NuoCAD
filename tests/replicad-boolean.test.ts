@@ -4,7 +4,7 @@
 // failures. The ops-level behaviour (solid.combine, extrude join/cut/intersect) is in tests/booleans.test.ts.
 
 import { describe, expect, it } from "vitest";
-import { KernelFailure, type Body, type Frame, type Profile, type RoledBody, type Topology, type Vec2 } from "../src/kernel/types.js";
+import { KernelFailure, type Body, type Frame, type Profile, type RoledBody, type SpacePiece, type Topology, type Vec2 } from "../src/kernel/types.js";
 import { expectClose, kernel } from "./support.js";
 
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
@@ -137,5 +137,15 @@ describe("the kernel boolean", () => {
     expect(new Set(faceRoles).size).toBe(faceRoles.length);
     expect(new Set(edgeRoles).size).toBe(edgeRoles.length);
     expect(faceRoles.filter((r) => r.startsWith("A:side:l2")).sort()).toEqual(["A:side:l2", "A:side:l2#2", "A:side:l2#3"]);
+  });
+
+  // Two tubes that pass through themselves, each of which OCCT calls valid: it cuts them without an error, and merging the
+  // faces of what is left read past an array (60 mm round a bend of 15 mm).
+  it("refuses a result that is no solid before it merges the faces, and lives on", () => {
+    const pieces: SpacePiece[] = [{ kind: "line", from: [0, 0, 0], to: [0, 0, 40], curveId: "a" }, { kind: "arc", center: [15, 0, 40], x: [-1, 0, 0], y: [0, 0, 1], radius: 15, start: 0, end: 180, curveId: "b" }, { kind: "line", from: [30, 0, 40], to: [30, 0, 0], curveId: "c" }];
+    const tube = (r: number) => kernel.sweepPath({ frame: XY, outer: circle(0, 0, r)[0]!.outer, holes: [] }, { pieces }, "perpendicular");
+    for (const [outer, bore] of [[30, 28.5], [20, 18.5]] as const) expect(failure(() => kernel.boolean("cut", named("A", tube(outer)), [named("B", tube(bore))])).detail).toBe("the result is not a valid solid (the kernel could not resolve where the bodies meet)");
+    const r = kernel.boolean("cut", named("A", tube(10)), [named("B", tube(8.5))]);
+    expectClose(kernel.measure(r.body!).volume_mm3! / (Math.PI * (100 - 8.5 ** 2) * (80 + 15 * Math.PI)), 1, 1e-6);
   });
 });

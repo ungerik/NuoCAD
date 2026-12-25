@@ -65,7 +65,8 @@ amends only, never against a loaded log (`givenParams` in `src/ops/parameters.ts
 **NuoCAD's own commands** (`solid.engrave`, 2026-12-13; `requirement.clearance`, `requirement.no_overlap` and
 `requirement.rationale`, 2026-12-18; `file.import_body`, the step `file.insert_step` makes per body,
 `file.import_mesh`, the step `file.insert_mesh` makes per mesh, `component.mirror.body`, the step
-`component.mirror` makes per body of an opposite-hand mirror, and `component.apply_link_update`, the registry command
+`component.mirror` makes per body of an opposite-hand mirror, `solid.split_piece`, the step `solid.split_body` makes per
+new body (2026-12-25), and `component.apply_link_update`, the registry command
 that matches and applies new copies of linked STEP files in one undo step, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.gap`, `requirement.list`,
@@ -190,7 +191,8 @@ result face the role of the operand face it came from, qualified by the maker st
 (`<makerStep>:<role>`; an extrude's own faces `<makerStep>:<extrudeStep>:<role>`), and names edges and corners from
 those roles (the guide, §6). A fillet (2026-12-13) keeps the roles of the faces it trims and names each round after
 the edge it replaced, `<filletStep>:blend(<edgeRole>)`, and a corner patch after its corner,
-`<filletStep>:blend(<cornerRole>)` (upstream `F<feature>:blend(<edge>)`); what is left of a round on top of an island
+`<filletStep>:blend(<cornerRole>)` (upstream `F<feature>:blend(<edge>)`); a full round (2026-12-25) is named after the
+end face it replaced, `<filletStep>:blend(<endRole>)`; what is left of a round on top of an island
 in a pocket is named after the faces of the island and the pocket that it ends at too,
 `<filletStep>:blend(<edgeRole>)@<faceRole>+<faceRole>` (2026-12-24), and so is each piece where the round cuts a face of
 a pocket in several, `<faceRole>@<faceRole>+<faceRole>`; pieces that end at the same faces hold a number by position
@@ -314,10 +316,10 @@ tools rather than one tool per catalogue entry:
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-25 with `--dry-run`
 at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
-+ 6 non-catalogue), 206 params schemas (authored, code or registry), 376 of 582 fell
-back to a draft from the params doc (681 params were opaque and carry only a description; every draft
-validates as JSON Schema), 829,631 bytes of serialised tool definitions (828,167 earlier that day with 203 params
-schemas, before `inspect.distance_to_body`, `inspect.parameter_variants` and `inspect.parameter_sweep`; 820,625 before that, when the pin
++ 6 non-catalogue), 207 params schemas (authored, code or registry), 375 of 582 fell
+back to a draft from the params doc (676 params were opaque and carry only a description; every draft
+validates as JSON Schema), 837,027 bytes of serialised tool definitions (828,167 earlier that day with 203 params
+schemas, before Split Body, the full round, `inspect.distance_to_body`, `inspect.parameter_variants` and `inspect.parameter_sweep`; 820,625 before that, when the pin
 moved, before the ports from it changed params and descriptions; 781,834 on 2026-12-24 at `b01cd951`, before
 this pin's 17 new in-scope ids and its longer params docs; 767,853 earlier that day with 197 params
 schemas, before Compare Bodies, Shell and the basic solids; 739,579 on 2026-12-23 with 189 params
@@ -358,7 +360,7 @@ reads' schemas were generated from their definitions; 211,669 on 2026-11-21, bef
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of
-JSON (the Nov 2026 size; proportionally higher at the current 830 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
+JSON (the Nov 2026 size; proportionally higher at the current 837 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
 **MCP-only tools, not catalogue rows** (`docs/plans/2026-12-18-agent-views.md`, "Ledger and upstream"; each follows
@@ -436,10 +438,10 @@ upstream at `b01cd951`):
 
 ## 7. Seams
 
-- `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, fillet, chamfer, shell,
+- `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves; 2026-12-25), fillet, a full round, chamfer, shell,
   offsetFaces, transform, section, measure, tessellate, topology, lumps, and the reads reference
   geometry, emboss and face tracking need (edgeCurve, faceInside, faceGeometry, faceSurfaces, facesShare, faceStays,
-  facesAmong, facesAt, faceNormal, faceSlab, wrap, silhouette), and meets (whether two bodies touch
+  facesAmong, facesAt, faceNormal, faceSlab, wrap, silhouette), holds (whether a point is in a body or on its faces), and meets (whether two bodies touch
   or overlap; 2026-12-13), distance (the shortest distance between two bodies, or chosen faces of each, with a closest
   point on each, optionally with the first body shifted; 2026-12-18), signedDistances (how far points lie from a closed
   solid's skin, negative inside its material, with the closest point and its face; 2026-12-25), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20), screwSweep (a closed section carried by a screw motion, which `solid.coil` and modelled threads build on; 2026-12-22) and revolve
@@ -454,7 +456,7 @@ and meshToSolid (a closed mesh body as a solid of flat faces; 2026-12-20), and f
 (2026-12-20) the surface tools stitch, unstitch, reverseFaces, offsetFaces (a surface body's faces), patchRegions,
 patchEdges, trim, untrim, extend, ruled, blend, boundaryLoop, boundaryNetwork, surfaceCorner (surface fillet and
 chamfer), matchSurface and fairFaces, and revolveProfiles, revolveSheet, sweepSheet, loftProfiles and
-loftSheet (`loft`, `draft` and `split` remain in draft `spec/cad-api.ts` only). Lengths are in mm; the command API
+loftSheet (`loft` and `draft` remain in draft `spec/cad-api.ts` only). Lengths are in mm; the command API
   takes angles in degrees, while internal `GeometryKernel` methods take radians or degrees as typed in `src/kernel/types.ts`
   and adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`).
 - `SketchSolver` (`src/sketch/solver.ts`): `solve`, optional `determined` and `freedoms`, with `SolveReport { status, dof, redundant, conflicting,
@@ -657,8 +659,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   may not remove `fixed` or `value`; geometry steps report the sketch's solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 376 of 582 commands in the overlay;
-206 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+Draft until their units are ported: every `paramsSchema: null` entry (currently 375 of 582 commands in the overlay;
+207 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,

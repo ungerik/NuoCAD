@@ -444,7 +444,10 @@ describe("the wording for features not ported yet", () => {
 
     renderDlg({ kind: "fillet", edges: [], radius: "2 mm" });
     const filletFields = [...el.querySelectorAll(".dialog .unported-field.unported")] as HTMLElement[];
-    expect(filletFields.map((f) => f.getAttribute("title"))).toEqual([DEVELOPER_WORDING.radiusTypes, DEVELOPER_WORDING.tangentChains]);
+    expect(filletFields.map((f) => f.getAttribute("title"))).toEqual([DEVELOPER_WORDING.tangentChains]);
+    const filletTypes = [...el.querySelectorAll(".dialog option")] as HTMLOptionElement[];
+    expect(filletTypes.filter((o) => !o.disabled).map((o) => o.textContent)).toEqual(["Constant radius", "Full round"]);
+    expect(filletTypes.filter((o) => o.disabled).map((o) => o.textContent)).toContain(`Two distance ${DEVELOPER_WORDING.option}`);
 
     renderDlg({ kind: "offset", curves: [], mode: "one", distance: "2 mm", distance2: "2 mm", flip: false, chain: false });
     expect(el.querySelector(".dialog .unported-field.unported")?.getAttribute("title")).toBe(DEVELOPER_WORDING.stackedOffsets);

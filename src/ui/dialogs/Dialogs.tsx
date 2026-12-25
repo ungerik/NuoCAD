@@ -12,7 +12,7 @@ import { Button, Input } from "../components/ui/index.js";
 import { designNow, previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
 import { ROOT_COMPONENT } from "../../log/document";
-import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, hiddenJoined, offsetCall, pipeCall, shownScope, sweepCall } from "./calls";
+import { combineCall, embossCall, engraveCall, extrudeCall, FULL_ROUND_TIP, filletCall, hiddenJoined, offsetCall, pipeCall, shownScope, sweepCall } from "./calls";
 import { grooveWidth, toolSection, type EngraveTool } from "../../ops/engrave";
 import { featureList } from "../shell/features";
 import { SHOW_UNPORTED, unported } from "../unported";
@@ -32,6 +32,7 @@ import { CoilDialog, ThreadDialog } from "./HelixDialogs";
 import { PrimitiveDialog } from "./PrimitiveDialogs";
 import { ChamferDialog } from "./ChamferDialog";
 import { ShellDialog } from "./ShellDialog";
+import { SplitBodyDialog } from "./SplitBodyDialog";
 import { HoleDialog } from "./HoleDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
@@ -713,44 +714,63 @@ function SweepDialog({ d }: { d: Extract<Dialog, { kind: "sweep" }> }) {
   );
 }
 
-// ---- FILLET (dialogs.rs:552, 2638-2787, 3973-4038) ---------------------------------------------------------------------
+// ---- FILLET (dialogs.rs:552, 2638-2787, 3973-4038; Full round dialogs_dense.rs at 0b976da3, #36400) ---------------------
 
 function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
   const s = useStore.getState();
   const call = filletCall(d);
+  const full = d.type === "full_round", faces = d.faces ?? [];
   const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     // An {all} fillet lists no edges, so a bad radius is said there too.
-    s.setDialogError(typeof call === "string" && (d.edges.length || d.all !== undefined) ? call : null);
-  }, [JSON.stringify(call), design]);
+    // Fewer than a full round's three faces are no error yet: the card says what to pick next.
+    s.setDialogError(typeof call === "string" && (full ? faces.length > 3 : d.edges.length || d.all !== undefined) ? call : null);
+  }, [JSON.stringify(call), design, full && faces.length]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
-    const r = await s.mutate(call, d.editing ? `edit the fillet: radius ${d.radius}` : `round ${d.edges.length} edge${d.edges.length === 1 ? "" : "s"} with radius ${d.radius}`);
+    const r = await s.mutate(call, full ? `${d.editing ? "edit the fillet: " : ""}round the whole end` : d.editing ? `edit the fillet: radius ${d.radius}` : `round ${d.edges.length} edge${d.edges.length === 1 ? "" : "s"} with radius ${d.radius}`);
     if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
   };
   const ok = useApply(call, () => void apply());
   return (
     <Frame title={d.editing ? "EDIT FILLET" : "FILLET"} ok={ok}>
-      <span className="lbl">Edges</span>
-      <Chip
-        text={d.all !== undefined ? "All edges" : d.edges.length ? `${d.edges.length} selected` : "Select"}
-        filled={d.all !== undefined || d.edges.length > 0}
-        active
-        title={d.all !== undefined ? "every edge of the body as it stands when the fillet runs (clear to pick edges instead)" : "click edges in the viewport (click again to remove)"}
-        onClear={() => s.patchDialog({ edges: [] })}
-      />
-      {SHOW_UNPORTED && (
-        <UnportedField label="Radius Type" why={unported().radiusTypes}>
-          <select disabled tabIndex={-1} value="constant">
-            <option value="constant">Constant</option>
-          </select>
-        </UnportedField>
+      <span className="lbl">{full ? "Faces" : "Edges"}</span>
+      {full ? (
+        <Chip text={faces.length ? `${faces.length} selected` : "Select"} filled={faces.length > 0} active title={FULL_ROUND_TIP} onClear={() => s.patchDialog({ faces: [] })} />
+      ) : (
+        <Chip
+          text={d.all !== undefined ? "All edges" : d.edges.length ? `${d.edges.length} selected` : "Select"}
+          filled={d.all !== undefined || d.edges.length > 0}
+          active
+          title={d.all !== undefined ? "every edge of the body as it stands when the fillet runs (clear to pick edges instead)" : "click edges in the viewport (click again to remove)"}
+          onClear={() => s.patchDialog({ edges: [] })}
+        />
       )}
-      <span className="lbl">Radius</span>
-      <Input unstyled numeric type="text" autoFocus value={d.radius} onChange={(e) => s.patchDialog({ radius: e.target.value })} onFocus={(e) => e.target.select()} />
-      {SHOW_UNPORTED && (
+      <span className="lbl">Type</span>
+      <select
+        aria-label="Type"
+        title="how the round is sized: by a radius, or by the two sides beside the end it takes the place of"
+        value={d.type ?? "constant"}
+        // Full round takes faces only, and the other type edges only (upstream fillet_input).
+        onChange={(e) => s.patchDialog(e.target.value === "full_round" ? { type: "full_round", edges: [], faces, ...(d.radius.trim() ? {} : { radius: "2 mm" }) } : { type: "constant" })}
+      >
+        <option value="constant">Constant radius</option>
+        {SHOW_UNPORTED && ["Chord length", "Variable radius", "Spline", "Two distance"].map((name) => (
+          <option key={name} value={name} disabled>{`${name} ${unported().option}`}</option>
+        ))}
+        <option value="full_round">Full round</option>
+      </select>
+      {full ? (
+        <span className="hint full" role="status">{FULL_ROUND_TIP}</span>
+      ) : (
+        <>
+          <span className="lbl">Radius</span>
+          <Input unstyled numeric type="text" autoFocus value={d.radius} onChange={(e) => s.patchDialog({ radius: e.target.value })} onFocus={(e) => e.target.select()} />
+        </>
+      )}
+      {SHOW_UNPORTED && !full && (
         <UnportedField label="Tangent Chain" why={unported().tangentChains} alignStart>
           <input type="checkbox" disabled tabIndex={-1} checked={false} />
         </UnportedField>
@@ -1075,6 +1095,7 @@ export function DialogDock() {
     case "fillet": return <FilletDialog key={gen} d={d} />;
     case "chamfer": return <ChamferDialog key={gen} d={d} />;
     case "shell": return <ShellDialog key={gen} d={d} />;
+    case "splitBody": return <SplitBodyDialog key={gen} d={d} />;
     case "combine": return <CombineDialog key={gen} d={d} />;
     case "emboss": return <EmbossDialog key={gen} d={d} />;
     case "engrave": return <EngraveDialog key={gen} d={d} />;

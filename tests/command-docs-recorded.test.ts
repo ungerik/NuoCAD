@@ -101,7 +101,17 @@ describe("what a description excludes, its command refuses", () => {
     expect(UNRECORDED.filter((id) => recorded.has(id))).toEqual([]);
   });
 
-  for (const d of byHand.filter((x) => recorded.has(x.id))) {
+  // A step another command writes: called itself, it is refused whatever it is given.
+  const written = new Set(["solid.split_piece"]);
+  for (const id of written) {
+    it(`${id}, which no call makes`, () => {
+      const { entry, at, entries, assets } = recorded.get(id)![0]!;
+      const ops = new LogPlayer(kernel, solver, assets).at(entries, at);
+      expect(ops.execute(id, sent(entry), meta(ops, "the recorded call"))).toMatchObject({ ok: false, error: { code: "Disabled" } });
+    });
+  }
+
+  for (const d of byHand.filter((x) => recorded.has(x.id) && !written.has(x.id))) {
     it(d.id, () => {
       const fits = ajv.compile(d.params as object);
       const calls = recorded.get(d.id)!;
