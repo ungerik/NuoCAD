@@ -14,6 +14,8 @@
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
     { "intent": "the stop", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Stop" } } },
     { "intent": "what overlaps", "read": "inspect.interference", "params": {}, "expect": { "count": 1, "interferences": [{ "a": "Block", "b": "Insert", "volume_mm3": 3000, "intent": "unintended" }], "pairs_candidate": 2, "pairs_intersected": 2 } },
+    { "intent": "only the totals", "read": "inspect.interference", "params": { "limit": 0 }, "expect": { "count": 1, "interferences": [], "total_volume_mm3": 3000, "omitted": 1 } },
+    { "intent": "one body makes no pair", "read": "inspect.interference", "params": { "bodies": ["Stop"] }, "expect": { "count": 0, "note": "no pair of solid bodies was left to check, so nothing was checked for interference and `count: 0` does not mean the bodies are clear: name a second body in `bodies`, or give the others in `against` (\"*\": the rest of the design)" } },
     { "intent": "the insert's pair left out", "read": "inspect.interference", "params": { "exclude_pairs": [["Insert", "Block"]] }, "expect": { "count": 0, "pairs_excluded": 1 } },
     { "intent": "join the insert, keeping it", "call": { "op": "solid.combine", "params": { "target": "Block", "tools": ["Insert"], "keep_tools": true } } },
     { "intent": "the overlap is meant now", "read": "inspect.interference", "params": { "bodies": ["Block", "Insert"] }, "expect": { "count": 1, "interferences": [{ "volume_mm3": 9000 }] } },

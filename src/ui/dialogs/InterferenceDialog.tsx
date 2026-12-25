@@ -59,7 +59,7 @@ export function InterferenceDialog({ d }: { d: InterferenceState }) {
         <>
           <span className="lbl">Checked</span>
           <span>{`${r.bodies} bodies`}</span>
-          {r.overlaps.length === 0 && r.unchecked.length === 0 && <span className="hint full">no interference</span>}
+          {r.overlaps.length === 0 && r.unchecked.length === 0 && <span className="hint full">{r.note ? "nothing was checked: there is no pair of bodies to compare" : "no interference"}</span>}
           {groups.length > 0 && (
             <div className="full results" role="table" aria-label="Interference results">
               {groups.map((g) => (

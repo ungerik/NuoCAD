@@ -29,6 +29,9 @@ export const MAX_CLEARANCE = 1e6;
 export const MAX_NEAREST = 1000;
 export const MAX_PAIR_LIST = 100_000;
 
+/** The note of a call that leaves no pair to check, whatever left it out (one body alone in `bodies` has its own). */
+const NOTHING_CHECKED = "no pair of solid bodies was left to check, so nothing was checked for overlap or clearance: fewer than two solid bodies are in play, or `bodies`, `against`, `pairs` or `skip_within` leave none; empty `overlaps` and `near` do not mean the bodies are clear";
+
 /** A number from `min` to `max` (the schema builder has no ranged number). */
 function between(min: number, max: number, description: string): Schema<number> {
   const base = number(description);
@@ -129,7 +132,7 @@ const result = object({
   truncated: flag(),
   ms: number(),
   elapsed_ms: number(),
-  note: optional(string("one body in `bodies` and no `against`: no pair, nothing checked")),
+  note: optional(string("the call makes no pair, so nothing was checked: one body in `bodies` and no `against`, fewer than two solid bodies, or `bodies`, `against`, `pairs` or `skip_within` leave none")),
   param_warnings: array(string()),
 });
 
@@ -320,7 +323,8 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
     truncated: false,
     ms,
     elapsed_ms: ms,
-    ...(alone ? { note: "one body in `bodies` and no `against` makes no pair, so nothing was checked for overlap or clearance: name a second body, or give the others in `against`" } : {}),
+    // Any other call that left no pair says so too: its empty lists are no more "clear" (upstream #34511).
+    ...(alone ? { note: "one body in `bodies` and no `against` makes no pair, so nothing was checked for overlap or clearance: name a second body, or give the others in `against`" } : pairs.length === 0 ? { note: NOTHING_CHECKED } : {}),
     param_warnings: [] as string[],
   });
 }

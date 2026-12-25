@@ -12248,7 +12248,7 @@
           "note": {
             "type": "string",
             "x-kind": "text",
-            "description": "one body in `bodies` and no `against`: no pair, nothing checked"
+            "description": "the call makes no pair, so nothing was checked: one body in `bodies` and no `against`, fewer than two solid bodies, or `bodies`, `against`, `pairs` or `skip_within` leave none"
           },
           "param_warnings": {
             "type": "array",
@@ -14218,6 +14218,7 @@
       "supportedVariants": [
         "bodies, against (a list or \"*\")",
         "budget_s (pairs past it are listed as not checked)",
+        "limit (the largest overlaps only, with the totals of them all)",
         "exclude_pairs ([a, b] or [a, b, reason]: left out of this call)",
         "every placement of a component's bodies, by world name (\"Block (Bracket:2)\" for a further place), and skip_within",
         "envelopes, ignore_thread_engagement (taken; no envelopes, no threads yet)"
@@ -14346,6 +14347,32 @@
                 "maxItems": 100000,
                 "x-kind": "array",
                 "description": "pairs left out, such as a pin in its hole"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000000,
+                    "x-kind": "count"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "list only this many overlaps, the largest first (0: none, for the totals); `count` and total_volume_mm3 stay those of them all"
               },
               {
                 "type": "null"
@@ -14568,6 +14595,21 @@
             "type": "integer",
             "x-kind": "integer",
             "description": "0 is not \"no overlap\" while `unchecked` lists pairs"
+          },
+          "total_volume_mm3": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "with `limit`: the volume of every overlap together, listed or not"
+          },
+          "omitted": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "with `limit`: how many overlaps the list leaves out"
+          },
+          "note": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "no pair of solid bodies was left to check, so `count: 0` does not mean the bodies are clear"
           },
           "thread_engagements": {
             "type": "array",

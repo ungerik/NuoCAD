@@ -22,7 +22,7 @@
 import { badParams, fail, ok, unresolvedReference, type ErrorBase } from "../errors.js";
 import { boxesMeet, OPEN_BODY_NOT_CHECKED } from "../clearance.js";
 import { defineCommand, type ReadContext } from "../registry.js";
-import { array, flag, integer, literal, nullable, number, object, oneOf, optional, point3, string, text, union, type Infer, type Schema } from "../schema.js";
+import { array, count, flag, integer, literal, nullable, number, object, oneOf, optional, point3, string, text, union, type Infer, type Schema } from "../schema.js";
 import { KernelFailure, type Vec3 } from "../../kernel/types.js";
 import { partPlace, skipKeepsPair, worldBodies } from "../worldBodies.js";
 
@@ -34,6 +34,9 @@ export const MAX_BUDGET_S = 86_400;
 const MAX_EXCLUDED = 100_000;
 /** Most pairs listed under `slowest`. */
 const SLOWEST = 8;
+
+/** The note of a call whose scope holds no pair of solid bodies (upstream #34511). */
+const NOTHING_CHECKED = 'no pair of solid bodies was left to check, so nothing was checked for interference and `count: 0` does not mean the bodies are clear: name a second body in `bodies`, or give the others in `against` ("*": the rest of the design)';
 
 const names = (description: string) => array(text(), { max: 20_000 }, description);
 
@@ -55,6 +58,7 @@ const params = object({
   skip_within: optional(nullable(oneOf(["occurrence", "component"], "pairs of bodies of one placement (occurrence), or of one component placed in the design and what it holds (component), are skipped"))),
   budget_s: optional(nullable(number(`seconds (default ${DEFAULT_BUDGET_S}, above 0, at most ${MAX_BUDGET_S}): pairs not finished by then are listed in unchecked`))),
   exclude_pairs: optional(nullable(array(excluded, { max: MAX_EXCLUDED }, "pairs left out, such as a pin in its hole"))),
+  limit: optional(nullable(count(0, 1e9, "list only this many overlaps, the largest first (0: none, for the totals); `count` and total_volume_mm3 stay those of them all"))),
   envelopes: optional(nullable(flag("component envelopes checked instead of the bodies inside them; NuoCAD has no component envelopes yet, so it changes nothing"))),
   ignore_thread_engagement: optional(nullable(flag("leave a threaded part seated in a tapped hole of its own thread out; NuoCAD has no library threads yet, so it changes nothing"))),
 });
@@ -77,6 +81,9 @@ const notChecked = object({ a: string(), b: nullable(string()), reason: string()
 const result = object({
   interferences: array(hit),
   count: integer("0 is not \"no overlap\" while `unchecked` lists pairs"),
+  total_volume_mm3: optional(number("with `limit`: the volume of every overlap together, listed or not")),
+  omitted: optional(integer("with `limit`: how many overlaps the list leaves out")),
+  note: optional(string("no pair of solid bodies was left to check, so `count: 0` does not mean the bodies are clear")),
   thread_engagements: array(object({}), { max: 0 }, "always empty: NuoCAD has no library threads"),
   thread_hand_mismatches: array(object({}), { max: 0 }, "always empty: NuoCAD has no library threads"),
   checked: integer("the bodies checked (with `against`, those of `bodies`)"),
@@ -162,8 +169,16 @@ export function interference(p: InterferenceParams, doc: ReadContext, declared?:
   const place = (n: string) => partPlace(doc.state, world.get(n));
   const inScope = (a: string, b: string) =>
     (against === null || (isSubject(a) && inAgainst(b)) || (isSubject(b) && inAgainst(a))) && skipKeepsPair(p.skip_within, bodyOf(a).path, bodyOf(b).path);
+  const solid = new Map(taken.map((n) => [n, doc.replayer.measure(bodyOf(n).body).closed]));
   let candidates: [string, string][] = [];
-  for (let i = 0; i < taken.length; i++) for (let j = i + 1; j < taken.length; j++) if (inScope(taken[i]!, taken[j]!) && boxesMeet(boxOf(taken[i]!), boxOf(taken[j]!), 1e-6)) candidates.push([taken[i]!, taken[j]!]);
+  // Whether the scope holds a pair of solid bodies at all, near or far: without one, no overlap was looked for.
+  let paired = false;
+  for (let i = 0; i < taken.length; i++) for (let j = i + 1; j < taken.length; j++) {
+    const a = taken[i]!, b = taken[j]!;
+    if (!inScope(a, b)) continue;
+    paired ||= solid.get(a)! && solid.get(b)!;
+    if (boxesMeet(boxOf(a), boxOf(b), 1e-6)) candidates.push([a, b]);
+  }
   const before = candidates.length;
   candidates = candidates.filter(([a, b]) => !leftOut(a, b));
   const excludedCount = before - candidates.length;
@@ -235,9 +250,12 @@ export function interference(p: InterferenceParams, doc: ReadContext, declared?:
     hits.push({ a, b, volume_mm3: shared.volume_mm3, area_mm2: shared.area_mm2, bbox: shared.bbox, center: shared.center as Vec3, a_part: place(a), b_part: place(b), intent: intentOf(doc, bodyOf(a).maker, bodyOf(b).maker, declared, a === bodyOf(a).source && b === bodyOf(b).source) });
   }
   slowest.sort((x, y) => y.ms - x.ms);
+  const listed = p.limit == null ? hits : [...hits].sort((x, y) => y.volume_mm3 - x.volume_mm3).slice(0, p.limit);
   return ok({
-    interferences: hits,
+    interferences: listed,
     count: hits.length,
+    ...(p.limit == null ? {} : { total_volume_mm3: hits.reduce((sum, h) => sum + h.volume_mm3, 0), omitted: hits.length - listed.length }),
+    ...(paired ? {} : { note: NOTHING_CHECKED }),
     thread_engagements: [] as Record<string, never>[],
     thread_hand_mismatches: [] as Record<string, never>[],
     checked: against !== null ? taken.filter(isSubject).length : taken.length,
@@ -270,6 +288,7 @@ export const inspectInterference = defineCommand({
   supported: [
     "bodies, against (a list or \"*\")",
     "budget_s (pairs past it are listed as not checked)",
+    "limit (the largest overlaps only, with the totals of them all)",
     "exclude_pairs ([a, b] or [a, b, reason]: left out of this call)",
     "every placement of a component's bodies, by world name (\"Block (Bracket:2)\" for a further place), and skip_within",
     "envelopes, ignore_thread_engagement (taken; no envelopes, no threads yet)",
