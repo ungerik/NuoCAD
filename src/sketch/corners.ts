@@ -58,6 +58,26 @@ export function weldCorner(m: SketchModel, p: CornerPick): void {
   }
 }
 
+/** How near (mm) an end of each line may lie to be one corner: where profiles let an end touch (upstream END_TOL). A
+ *  solved sketch leaves ends that touch a few millionths of a millimetre apart. */
+const END_TOL = 1e-5;
+
+/** The nearest ends of two lines made one point when they lie within END_TOL (upstream #35217, its case 0), so a corner
+ *  whose ends are held by other geometry is rounded all the same: the edges move by no more than that. The origin or a
+ *  fixed end is the one kept; false, changing nothing, where neither end can go. */
+function weldNearEnds(m: SketchModel, a: SketchLine, b: SketchLine): boolean {
+  const at = (x: string) => pointById(m, x).pos;
+  const near = [a.start, a.end].flatMap((x) => [b.start, b.end].map((y) => ({ x, y, d: dist(at(x), at(y)) }))).sort((p, q) => p.d - q.d)[0]!;
+  if (near.d > END_TOL) return false;
+  const both = (refs: readonly string[]) => refs.includes(near.x) && refs.includes(near.y);
+  if (m.curves.some((c) => both(curvePoints(c))) || m.constraints.some((k) => both(constraintRefs(k.kind).points))) return false;
+  const held = (x: string) => x === ORIGIN || pointById(m, x).fixed === true;
+  if (held(near.x) && held(near.y)) return false;
+  if (held(near.y)) weldPoint(m, near.x, near.y);
+  else weldPoint(m, near.y, near.x);
+  return true;
+}
+
 /**
  * Upstream meet_lines: two lines given as `a` and `b` that share no end are brought to where their lines meet. The end of
  * each on the shorter side of the meeting point moves there (the nearer end, for a line that stops short; a line that
@@ -72,6 +92,7 @@ export function meetLines(m: SketchModel, p: CornerPick): void {
   // Ends that share a point, or are held together by a coincident constraint (welded, or refused, by cornerOf), meet.
   const groups = coincidentGroups(m), root = (x: string) => groups.get(x) ?? x;
   if ([A.start, A.end].some((x) => [B.start, B.end].some((y) => root(x) === root(y)))) return;
+  if (weldNearEnds(m, A, B)) return;
   const p0 = pointById(m, A.start).pos, p1 = pointById(m, A.end).pos, q0 = pointById(m, B.start).pos, q1 = pointById(m, B.end).pos;
   const da: Vec2 = [p1[0] - p0[0], p1[1] - p0[1]], db: Vec2 = [q1[0] - q0[0], q1[1] - q0[1]];
   const cross = (u: Vec2, v: Vec2) => u[0] * v[1] - u[1] * v[0];

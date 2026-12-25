@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "../src/kernel/types.js";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
-import { weldCorner } from "../src/sketch/corners.js";
+import { meetLines, weldCorner } from "../src/sketch/corners.js";
 import { addArc, addConstraint, addLineAt, emptySketch, type SketchCurve, type SketchModel } from "../src/sketch/model.js";
 import { findProfiles } from "../src/sketch/profiles.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
@@ -337,6 +337,42 @@ describe("sketch.fillet and the chamfers: corners from the code review", () => {
     const tangents = view(ops).constraints.flatMap((k) => (k.kind.kind === "tangent" && (k.kind.a === arc || k.kind.b === arc) ? [k.kind.a === arc ? k.kind.b : k.kind.a] : []));
     expect(tangents.sort()).toEqual([a, l].sort());
     expect(JSON.stringify(curve(ops, d)), "the construction line is untouched").toBe(diagonal);
+  });
+
+  // Upstream a_fillet_rounds_a_corner_standing_a_hair_off_an_edge_that_runs_past_it (#35217), its half with the edge
+  // broken at the corner: a square stands on a plate whose top edge lies 5e-6 mm off the square's corner. Both ends there
+  // are held by the rest of their shapes, and the corner is one corner all the same.
+  it("rounds a corner whose two ends stand a hair apart", () => {
+    const ops = open();
+    const off = 5e-6;
+    const left = created(must(ops.sketch.rectangleCenter({ center: [0, 0], corner: [17, 17] }, meta(ops, "a square"))))[3]!;
+    const top = created(must(ops.sketch.rectangleTwoPoint({ p0: [-45, -21], p1: [35, -17 - off] }, meta(ops, "a plate"))))[2]!;
+    must(ops.sketch.break({ curve: top, points: [[-17, -17 - off]] }, meta(ops, "the plate's edge broken at the corner")));
+    const before = view(ops).points.length;
+    must(ops.sketch.fillet({ a: top, b: left, radius: 2 }, meta(ops, "round the corner")));
+    expect(solvedOk(ops)).toBe(true);
+    const arc = arcs(ops)[0]!, c = pos(ops, arc.center);
+    expectClose(radiusOf(ops, arc), 2, 1e-7);
+    expect(Math.hypot(c[0] + 15, c[1] + 15), "the arc's centre").toBeLessThan(1e-4);
+    // The two ends are one point now, the plate's edge past the corner still ends there, and the arc adds three.
+    expect(view(ops).points).toHaveLength(before - 1 + 3);
+    const atCorner = (q: Vec2, x: number) => Math.hypot(q[0] - x, q[1] + 17) < 1e-4;
+    const kept = view(ops).curves.filter((k) => k.type === "line").map((k) => lineEnds(ops, k.id)).filter((e) => e.some((q) => atCorner(q, -45)) && e.some((q) => atCorner(q, -17)));
+    expect(kept, "the plate's edge from the corner to its far corner").toHaveLength(1);
+  });
+
+  // The same tolerance as profiles use for touching ends (1e-5 mm): two fixed ends cannot become one, and ends further
+  // apart than that are two ends, as before.
+  it("leaves ends apart that can't be one point", () => {
+    const m = emptySketch();
+    const a = addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] }), b = addLineAt(m, { pos: [10, 5e-5] }, { pos: [10, 10] });
+    for (const id of [a.end, b.start]) m.points = m.points.map((q) => (q.id === id ? { ...q, fixed: true } : q));
+    expect(() => meetLines(m, { a: a.id, b: b.id })).toThrow(/doesn't reach the other line/);
+    m.points = m.points.map((q) => (q.id === b.start ? { ...q, pos: [10, 5e-6] } : q));
+    expect(() => meetLines(m, { a: a.id, b: b.id })).toThrow(/doesn't reach the other line/);
+    m.points = m.points.map((q) => (q.id === a.end ? { ...q, fixed: false } : q));
+    meetLines(m, { a: a.id, b: b.id });
+    expect(m.points.some((q) => q.id === a.end), "the free end goes, the fixed one stays").toBe(false);
   });
 
   // Value: protects=two nearly parallel lines whose meeting point lies outside the model range (±1e6 mm per coordinate,
