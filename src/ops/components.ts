@@ -11,7 +11,7 @@ import type { Frame } from "../kernel/types.js";
 import { IDENTITY_FRAME } from "../geom/frame.js";
 import { MAX_ID_CHARS, ROOT_COMPONENT } from "../log/document.js";
 import { clip, preview, type ErrorBase } from "./errors.js";
-import { MAX_PLACEMENT_DEPTH, rigidPlacement } from "../geom/placement.js";
+import { columnMajorProblem, MAX_PLACEMENT_DEPTH, rigidPlacement } from "../geom/placement.js";
 import { mirrorSpecOf } from "./occurrences.js";
 import { BOM_QUANTITY } from "./metadata.js";
 import { amount, COMPONENT_METADATA_KEYS, componentMetadataParamsError } from "./partprops.js";
@@ -228,7 +228,7 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
         return componentRefused(id, "/parent_path", "`parent_path` must list occurrence ids from the design down to a placement of the parent", p["parent_path"]);
       }
       if (p["grounded"] !== undefined && typeof p["grounded"] !== "boolean") return componentRefused(id, "/grounded", "`grounded` must be true or false", p["grounded"]);
-      if (p["transform"] !== undefined && !rigidPlacement(p["transform"], 1e-6)) return componentRefused(id, "/transform", "`transform` must be a rigid placement in the parent: 12 numbers (row-major 3×4, flat or as three rows) or 16 (4×4 ending [0, 0, 0, 1]), a rotation (no scale or mirror) and a translation within 1e9 mm", p["transform"]);
+      if (p["transform"] !== undefined && !rigidPlacement(p["transform"], 1e-6)) return componentRefused(id, "/transform", columnMajorProblem(p["transform"], 1e-6) ? `\`transform\` ${columnMajorProblem(p["transform"], 1e-6)}` : "`transform` must be a rigid placement in the parent: 12 numbers (row-major 3×4, flat or as three rows) or 16 (4×4 ending [0, 0, 0, 1]), a rotation (no scale or mirror) and a translation within 1e9 mm", p["transform"]);
       if (p["mirror"] !== undefined && !mirrorSpecOf(p)) return componentRefused(id, "/mirror", "`mirror` must be {of, plane: {origin, normal}, axis: 0|1|2} (what component.mirror records)", p["mirror"]);
       if (p["transform"] !== undefined && p["mirror"] !== undefined) return componentRefused(id, "/transform", "a mirrored component's placement follows its source: not with `transform`", p["transform"]);
       if (p["bom_quantity"] !== undefined && p["bom_quantity"] !== null) {

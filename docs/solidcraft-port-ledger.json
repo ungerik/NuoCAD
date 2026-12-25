@@ -2614,7 +2614,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: A1: local (parent frame, about origin) or world transform; amends the placing entry, not a history step (decision 47); b01cd9515700: 2026-12-20 (A2 frames, the plan's \"Frames, as upstream at b01cd951\"): a move re-places every live read across components into it (a root sketch on a moved part's face follows it), while a frame recorded at the pick keeps its reader where it was made; session cross-component-frames; 0b976da3bc24: port: column-major refusal (#33360), thousands separator in typed offsets (#35009); #35621 does not apply"
+      "notes": "b01cd9515700: A1: local (parent frame, about origin) or world transform; amends the placing entry, not a history step (decision 47); b01cd9515700: 2026-12-20 (A2 frames, the plan's \"Frames, as upstream at b01cd951\"): a move re-places every live read across components into it (a root sketch on a moved part's face follows it), while a frame recorded at the pick keeps its reader where it was made; session cross-component-frames; 0b976da3bc24: port: column-major refusal (#33360), thousands separator in typed offsets (#35009); #35621 does not apply; 0b976da3bc24: ported (#33360): a column-major 4×4 is refused as column-major (also occurrence.copy, component.create, solid.move, file.insert_step)"
     },
     {
       "id": "occurrence.properties",

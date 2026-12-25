@@ -14,7 +14,7 @@
 
 import { MAX_ID_CHARS, type EntityRef } from "../log/document.js";
 import type { Topology, Vec3 } from "../kernel/types.js";
-import { applyDir, applyPoint, determinant, IDENTITY_MAT, invertRigid, isPlacement, MAX_PLACEMENT_MM, MAX_ROTATION_TOLERANCE, mulMat, orthogonalityError, orthonormalised, readMat, reflectionMat, rotationMat, ROTATION_TOLERANCE, translationMat, type Mat34 } from "../geom/placement.js";
+import { applyDir, applyPoint, columnMajorProblem, determinant, IDENTITY_MAT, invertRigid, isPlacement, MAX_PLACEMENT_MM, MAX_ROTATION_TOLERANCE, mulMat, orthogonalityError, orthonormalised, readMat, reflectionMat, rotationMat, ROTATION_TOLERANCE, translationMat, type Mat34 } from "../geom/placement.js";
 import { isEdgeRef } from "./edgeRefs.js";
 import { roleParts } from "./roles.js";
 import { parseFaceRef, resolveFrame } from "./sketchplane.js";
@@ -177,6 +177,8 @@ export function moveParamsError(p: Readonly<Record<string, unknown>>): [string, 
     if (given.length) return [`/${given[0]!}`, "absent with matrix: matrix cannot be combined with translate, axis, angle, origin or about", p[given[0]!]];
     if (p["tolerance"] !== undefined && !(typeof p["tolerance"] === "number" && p["tolerance"] > 0 && p["tolerance"] <= MAX_ROTATION_TOLERANCE)) return ["/tolerance", `a number above 0 and at most ${MAX_ROTATION_TOLERANCE}`, p["tolerance"]];
     const m = readMat(p["matrix"]);
+    const columnMajor = m ? null : columnMajorProblem(p["matrix"], typeof p["tolerance"] === "number" ? p["tolerance"] : undefined);
+    if (columnMajor) return ["/matrix", `a row-major matrix: this one ${columnMajor}`, p["matrix"]];
     if (!m) return ["/matrix", "12 numbers (a row-major 3×4, flat or as three rows) or 16 (a 4×4 ending [0, 0, 0, 1])", p["matrix"]];
     const tol = typeof p["tolerance"] === "number" ? p["tolerance"] : ROTATION_TOLERANCE;
     if (orthogonalityError(m) > tol || determinant(m) <= 0) return ["/matrix", `a rigid move: a rotation and a translation, with no scale, shear or mirror (solid.mirror mirrors), within tolerance ${tol}`, p["matrix"]];

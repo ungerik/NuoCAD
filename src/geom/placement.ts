@@ -153,6 +153,17 @@ export function readMat(v: unknown): Mat34 | null {
   return null;
 }
 
+/** What to say of a 4×4 written column by column (its translation in the fourth row) where a row-major one is read, or
+ *  null when `v` is not one. It is still refused: a rotation alone reads the same both ways, so the layout can't be told
+ *  from the numbers (upstream component_matrix::rigid_numbers, #33360). */
+export function columnMajorProblem(v: unknown, tolerance = ROTATION_TOLERANCE): string | null {
+  if (readMat(v) !== null || !Array.isArray(v)) return null;
+  const flat = (v.length === 4 && v.every((r) => Array.isArray(r) && r.length === 4) ? (v as unknown[][]).flat() : v) as unknown[];
+  if (flat.length !== 16) return null;
+  if (!rigidPlacement(Array.from({ length: 16 }, (_, i) => flat[(i % 4) * 4 + Math.floor(i / 4)]), tolerance)) return null;
+  return "is column-major (its translation is in the fourth row): a matrix here is row-major, its translation in the last entry of each of the first three rows; transpose it";
+}
+
 /** A rigid placement read from a param (flat 12, flat 16, nested 3×4 or 4×4), or null. */
 export function rigidPlacement(v: unknown, tolerance = ROTATION_TOLERANCE): Mat34 | null {
   const m = readMat(v);

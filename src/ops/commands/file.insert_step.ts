@@ -51,7 +51,7 @@
 //   as part properties when the step lands (src/ops/replay.ts importPartProperties, step.ts stepPartProperties); a
 //   component.metadata.set after it changes them, and an amend to another file reads them again.
 
-import { isIdentityMat, isPlacement, MAX_ROTATION_TOLERANCE, mulMat, orthonormalised, readMat, ROTATION_TOLERANCE, tidyMat, type Mat34 } from "../../geom/placement.js";
+import { columnMajorProblem, isIdentityMat, isPlacement, MAX_ROTATION_TOLERANCE, mulMat, orthonormalised, readMat, ROTATION_TOLERANCE, tidyMat, type Mat34 } from "../../geom/placement.js";
 import { MAX_COMPONENT_NAME } from "../components.js";
 import { headerLine, MAX_GENERATED_STEPS_IMPORT, MAX_IMPORTED_NAME, placeholderName, stepBodyNames, type StepText } from "../step.js";
 import type { StepPlan } from "../stepAssembly.js";
@@ -158,6 +158,8 @@ export const fileInsertStep = defineCommand({
     if (v.tolerance !== undefined && !(Number.isFinite(v.tolerance) && v.tolerance > 0 && v.tolerance <= MAX_ROTATION_TOLERANCE)) return badParams(ID, "/tolerance", `a number above 0 and at most ${MAX_ROTATION_TOLERANCE}`, v.tolerance);
     if (v.matrix === undefined) return null;
     const m = readMat(v.matrix);
+    const columnMajor = m ? null : columnMajorProblem(v.matrix, v.tolerance);
+    if (columnMajor) return badParams(ID, "/matrix", `a row-major matrix: this one ${columnMajor}`, v.matrix);
     if (!m || !isPlacement(m, v.tolerance ?? ROTATION_TOLERANCE)) return badParams(ID, "/matrix", "a rigid placement: a rotation (no scale, shear or mirror) within `tolerance`, and a translation within 1e9 mm", v.matrix);
     return null;
   },

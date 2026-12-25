@@ -10,7 +10,7 @@
 // and `component.mirror` make more. The placement lives in that entry's params (`transform`, `grounded`, `parent`), and
 // `occurrence.move`, `.ground` and `.reparent` amend it (owner decision of 2026-12-20: a move is no step in the history).
 
-import { IDENTITY_MAT, invertRigid, MAX_PLACEMENT_DEPTH, MAX_PLACEMENT_MM, MAX_ROTATION_TOLERANCE, mulMat, orthonormalised, readMat, reflectionMat, rigidPlacement, tidyMat, type Mat34 } from "../geom/placement.js";
+import { columnMajorProblem, IDENTITY_MAT, invertRigid, MAX_PLACEMENT_DEPTH, MAX_PLACEMENT_MM, MAX_ROTATION_TOLERANCE, mulMat, orthonormalised, readMat, reflectionMat, rigidPlacement, tidyMat, type Mat34 } from "../geom/placement.js";
 import type { Vec3 } from "../geom/types.js";
 import { MAX_ID_CHARS, ROOT_COMPONENT } from "../log/document.js";
 import { clip, preview, type ErrorBase } from "./errors.js";
@@ -434,7 +434,11 @@ export function occurrenceParamsError(id: OccurrenceCommand | "component.mirror.
   const path = (k: string) => (p[k] === undefined || isPath(p[k]) ? null : r(`/${k}`, `\`${k}\` must list occurrence ids from the design down`, p[k]));
   const vec = (k: string) => (p[k] === undefined || isVec(p[k]) ? null : r(`/${k}`, `\`${k}\` must be [x, y, z] in mm (numbers; expressions wait for parameters, step P1)`, p[k]));
   const bool = (k: string) => (p[k] === undefined || typeof p[k] === "boolean" ? null : r(`/${k}`, `\`${k}\` must be true or false`, p[k]));
-  const placement = (k: string) => (p[k] === undefined || rigidPlacement(p[k], 1e-6) !== null ? null : r(`/${k}`, `\`${k}\` must be a rigid placement: 12 numbers (row-major 3×4, flat or as three rows) or 16 (4×4 ending [0, 0, 0, 1]), a rotation (no scale or mirror) and a translation within 1e9 mm`, p[k]));
+  const columnMajor = (k: string, tol?: number) => {
+    const problem = columnMajorProblem(p[k], tol);
+    return problem ? r(`/${k}`, `\`${k}\` ${problem}`, p[k]) : null;
+  };
+  const placement = (k: string) => (p[k] === undefined || rigidPlacement(p[k], 1e-6) !== null ? null : columnMajor(k, 1e-6) ?? r(`/${k}`, `\`${k}\` must be a rigid placement: 12 numbers (row-major 3×4, flat or as three rows) or 16 (4×4 ending [0, 0, 0, 1]), a rotation (no scale or mirror) and a translation within 1e9 mm`, p[k]));
   const mirror = () => (p["mirror"] === undefined || mirrorSpecOf(p) ? null : r("/mirror", "`mirror` must be {of, plane: {origin, normal}, axis: 0|1|2, mid?: true}", p["mirror"]));
   const first = (...checks: (ErrorBase | null)[]) => checks.find((c) => c !== null) ?? null;
   switch (id) {
@@ -455,7 +459,7 @@ export function occurrenceParamsError(id: OccurrenceCommand | "component.mirror.
       if (p["angle"] !== undefined && readAngleRad(p["angle"]) === null) return r("/angle", "`angle` must be degrees (a number) or a string such as \"30 deg\" or \"0.5 rad\"", p["angle"]);
       if (p["space"] !== undefined && p["space"] !== "local" && p["space"] !== "world") return r("/space", "space must be local or world", p["space"]);
       if (p["tolerance"] !== undefined && !(typeof p["tolerance"] === "number" && p["tolerance"] > 0 && p["tolerance"] <= MAX_ROTATION_TOLERANCE)) return r("/tolerance", `\`tolerance\` must be above 0 and at most ${MAX_ROTATION_TOLERANCE}`, p["tolerance"]);
-      for (const k of ["matrix", "to_matrix"]) if (p[k] !== undefined && readMat(p[k]) === null) return r(`/${k}`, `\`${k}\` must be 12 numbers (row-major 3×4, flat or as three rows) or 16 (a 4×4 ending [0, 0, 0, 1])`, p[k]);
+      for (const k of ["matrix", "to_matrix"]) if (p[k] !== undefined && readMat(p[k]) === null) return columnMajor(k, typeof p["tolerance"] === "number" ? p["tolerance"] : undefined) ?? r(`/${k}`, `\`${k}\` must be 12 numbers (row-major 3×4, flat or as three rows) or 16 (a 4×4 ending [0, 0, 0, 1])`, p[k]);
       if (p["to"] !== undefined) {
         const to = p["to"];
         if (to === null || typeof to !== "object" || Array.isArray(to) || Object.keys(to).some((k) => k !== "position" && k !== "axis" && k !== "angle")) return r("/to", "`to` must be {position: [x, y, z], axis?: [x, y, z], angle?}", to);
