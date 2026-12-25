@@ -6307,11 +6307,38 @@ export class PilotCadOps implements CadOps {
         const named = isLinkCommand(command) ? this.namedRefs(command, toggled, skComp) : this.namedOperands(command, toggled, skComp);
         if (!named.ok) return named;
         const p = named.value;
+        const elsewhere = model ? this.ofAnotherSketch(command, p, sketch.value, model) : null;
+        if (elsewhere) return fail(sketchRefused(command, elsewhere));
         const stepId = this.mintStep();
         const tried = this.trial(command, () => this.appendOp(command, p, meta, stepId, undefined, skComp), stepId, false, sketch.value);
         if ("error" in tried) return fail(tried.error);
         return this.appendOp(command, p, meta, stepId, tried.decided, skComp);
       }));
+  }
+
+  /** Why an Offset or MidPoint names a curve or point the edited sketch does not have but another sketch does, naming at
+   *  most three of those (upstream unknown_curve_error, midpoint_ids_known). Null where no other sketch has it either: the
+   *  edit's own refusal names it then. */
+  private ofAnotherSketch(command: SketchEditCommand, p: Record<string, unknown>, sketch: string, model: SketchModel): string | null {
+    const offset = command === "sketch.offset";
+    if (!offset && command !== "sketch.constraint.midpoint") return null;
+    const has = (m: SketchModel, id: string) => m.curves.some((c) => c.id === id) || (!offset && resolvePoint(m, id) !== null);
+    const ids = (offset ? (Array.isArray(p["curves"]) ? p["curves"] : []) : [p["a"], p["b"], p["point"], p["line"]]).filter((x): x is string => typeof x === "string");
+    const id = ids.find((x) => !has(model, x));
+    if (id === undefined) return null;
+    const owners = [...this.state.sketches].flatMap(([step, s], i) => (step !== sketch && has(s.model, id) ? [this.sketchTitle(step, i)] : []));
+    if (!owners.length) return null;
+    const named = owners.slice(0, 3).map((n) => `\`${n}\``).join(", ");
+    const where = owners.length === 1 ? `belongs to ${named}` : `found in ${named}`;
+    return offset
+      ? `unknown curve \`${id}\` in the sketch being edited (${where}; edit that sketch or project the curve first)`
+      : `unknown sketch point or curve \`${id}\`: it is not in the sketch being edited (${where}; project the curve first)`;
+  }
+
+  /** A sketch's name, or for one that has none the number it goes by among the sketches (from 0: `index`). */
+  private sketchTitle(id: string, index: number): string {
+    const name = this.folded.steps.find((s) => s.stepId === id)?.params["name"];
+    return typeof name === "string" ? name : `Sketch${index + 1}`;
   }
 
   /**
@@ -7747,9 +7774,7 @@ export class PilotCadOps implements CadOps {
 
   /** sketch.inspect's reply for a sketch on the path. */
   private inspectOf(sk: SketchState): InspectReport {
-    const create = this.folded.steps.find((s) => s.stepId === sk.stepId);
-    const index = [...this.state.sketches.keys()].indexOf(sk.stepId);
-    const name = typeof create?.params["name"] === "string" ? create.params["name"] : `Sketch${index + 1}`;
+    const name = this.sketchTitle(sk.stepId, [...this.state.sketches.keys()].indexOf(sk.stepId));
     return inspectSketch({
       id: sk.stepId,
       name,

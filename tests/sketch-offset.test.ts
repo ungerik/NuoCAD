@@ -8,7 +8,7 @@ import { PilotCadOps, type OpResult, type SketchView } from "../src/ops/cadops.j
 import type { Vec2 } from "../src/kernel/types.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
-import { box, expectClose, kernel, meta, must, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 // offsetValueEdit as it is, watched: an amend that reaches it is a value edit (cadops amendDecision), one that does not
 // runs the step again.
@@ -1761,5 +1761,29 @@ describe("a driving dimension on an offset's copy moves its source (an_offset_si
     const a = curveOf(v, arc.id) as { center: string; start: string }, b = curveOf(v, arcCopy!) as { center: string; start: string };
     expectClose(at(v, b.center), at(v, a.center), 1e-7);
     expect(dist(at(v, b.start), at(v, b.center))).toBeCloseTo(8, 7);
+  });
+});
+
+// Upstream #33532 (offset_names_owning_sketch_when_given_curve_ids_from_another_sketch) and #36329.
+describe("an id of another sketch", () => {
+  it("is refused by Offset and MidPoint with the sketches that have it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "BaseSketch" }, meta(ops, "the base")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 20] }, meta(ops, "a rectangle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch with no name")));
+    const offset = (curves: string[]) => refused(ops.sketch.offset({ curves, distance: 2 }, meta(ops, "offset")), "BadParams").what;
+    expect(offset(["l2", "l4", "l1"])).toContain("unknown curve `l2` in the sketch being edited (belongs to `BaseSketch`; edit that sketch or project the curve first)");
+    expect(offset(["l999"])).toMatch(/unknown curve `l999`$/);
+
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "l1 here too")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: "XY", name: "ThirdSketch" }, meta(ops, "a third")));
+    expect(offset(["l1"])).toContain("(found in `BaseSketch`, `Sketch2`; edit that sketch or project the curve first)");
+
+    must(ops.sketch.point({ point: [5, 5] }, meta(ops, "a point")));
+    const middle = (line: string) => refused(ops.sketch.constraintMidpoint({ a: "p1", b: line }, meta(ops, "to the middle")), "BadParams").what;
+    expect(middle("l3")).toContain("unknown sketch point or curve `l3`: it is not in the sketch being edited (belongs to `BaseSketch`; project the curve first)");
+    expect(middle("zz")).not.toContain("BaseSketch");
   });
 });
