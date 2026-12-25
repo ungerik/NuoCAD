@@ -213,6 +213,10 @@ export function disabledReason(id: string): string | null {
       const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
       return hasSk || state.activeSketch ? null : id === "solid.pipe" ? "there is no finished sketch with a path for the pipe" : "there is no finished sketch with a profile and a path to sweep";
     }
+    case "solid.rib": {
+      const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
+      return hasSk || state.activeSketch ? null : "there is no finished sketch with a curve for the rib";
+    }
     case "solid.thread":
       return s.snapshot?.bodies.length ? null : "no body to thread yet";
     case "solid.shell":
@@ -447,8 +451,10 @@ export async function start(id: string): Promise<void> {
     }
     case "solid.rib": {
       // The curves selected in the open sketch, if any, are its Curves (upstream preselects only what is selected).
-      const sketch = useStore.getState().snapshot?.state.activeSketch;
-      const path = sketch ? s.selection.flatMap((x) => (x.kind === "skcurve" ? [{ sketch, curve: x.id }] : [])) : [];
+      // Not a 3D curve: walls stand along planar ones only, so a click could not take it out again.
+      const snap = useStore.getState().snapshot, sketch = snap?.state.activeSketch;
+      const planar = new Set(snap?.sketches.find((k) => k.stepId === sketch)?.curves.map((c) => c.id));
+      const path = sketch ? s.selection.flatMap((x) => (x.kind === "skcurve" && planar.has(x.id) ? [{ sketch, curve: x.id }] : [])) : [];
       if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       s.openDialog(newRibDialog(id, { path }));
       return;

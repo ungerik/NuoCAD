@@ -5925,7 +5925,9 @@ export class PilotCadOps implements CadOps {
       if (isParameterCommand(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) changed the design's parameters, which an amend does not change`, "another parameters.* call (or an undo of the step)"));
       // Expressions in the values sent are checked and tried as their numbers; the amend records their texts.
       const base = this.folded.steps.find((s) => s.stepId === stepId)!.params;
-      return this.expressed(target.value.command, lowerDimensionWords(target.value.command, params), meta, (params, meta) => {
+      // A rib's or a web's go in as its call records them first: a blank depth is no expression.
+      const given = WALL_COMMANDS.has(target.value.command) ? this.wallAmend(params) : lowerDimensionWords(target.value.command, params);
+      return this.expressed(target.value.command, given, meta, (params, meta) => {
         // A pipe's or a sweep's sketches named by their names are recorded by their step ids, as the op records them, and a
         // sweep's {sketch, curve} entry on `path_sketch` as the bare curve id.
         if ((target.value.command === "solid.pipe" || target.value.command === "solid.sweep") && params !== null && typeof params === "object" && !Array.isArray(params)) {
@@ -5950,8 +5952,6 @@ export class PilotCadOps implements CadOps {
           const named = (params as Record<string, unknown>)["sketch"] as string;
           params = { ...params, sketch: this.sketchByKey(named) ?? named };
         }
-        // A rib's or a web's sketch too, and its operation is join when none is given.
-        if (WALL_COMMANDS.has(target.value.command)) params = this.wallAmend(params);
         // A basic solid's radius takes the place of its diameter, a box's centre that of its corner, and back.
         if (isPrimitive(target.value.command) && params !== null && typeof params === "object" && !Array.isArray(params)) params = primitiveAmend(target.value.command, base, params);
         if (NEW_BY_DEFAULT.has(target.value.command)) params = this.extrudeAmendName(stepId, params);

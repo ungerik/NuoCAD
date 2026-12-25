@@ -34,7 +34,7 @@ import { ORIGIN } from "../../sketch/model";
 import { lookAtSketch } from "./lookAtSketch.js";
 import { pickSketch, profileAt } from "../../sketch/geom";
 import { isWireId, wireBounds } from "../sketch/wires";
-import { consumedSketches, pathCurveAt, pathDialogSketches, sweepRegionAt, coilRegionPatch, sweepRegionPatch, togglePath } from "../dialogs/pathPicks";
+import { pathCurveAt, pathDialogSketches, sweepRegionAt, coilRegionPatch, sweepRegionPatch, togglePath, usedUpSketches } from "../dialogs/pathPicks";
 import { gridShownIn } from "../sketch/grid";
 import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } from "../sketch/SketchOverlay";
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
@@ -410,7 +410,7 @@ function pathSketchesNow(): SketchView[] {
   const s = useStore.getState();
   const d = s.dialog;
   if ((d?.kind !== "pipe" && d?.kind !== "sweep" && d?.kind !== "coil" && d?.kind !== "rib") || !s.snapshot) return [];
-  return pathDialogSketches(d, s.preview?.snapshot.sketches ?? s.snapshot.sketches, consumedSketches(s.snapshot.steps));
+  return pathDialogSketches(d, s.preview?.snapshot.sketches ?? s.snapshot.sketches, usedUpSketches(s.snapshot.steps, d.kind === "rib" ? d : undefined));
 }
 function pathCurveUnder(x: number, y: number): PathPick | null {
   const d = useStore.getState().dialog;
@@ -684,7 +684,8 @@ export function Viewport() {
   }, [dialog, bodies, snap, meshes, hidden, toolPicks]);
   // One list until it changes: every body is drawn again when it does (scene.tsx Body).
   const litSelection = useMemo(() => (lit.length ? [...selection, ...lit] : selection), [selection, lit]);
-  const consumed = useMemo(() => consumedSketches(snap?.steps ?? []), [snap]);
+  const ribOpen = dialog?.kind === "rib", editedRib = ribOpen ? dialog.editing : undefined;
+  const consumed = useMemo(() => usedUpSketches(snap?.steps ?? [], ribOpen ? { editing: editedRib } : undefined), [snap, ribOpen, editedRib]);
   const dialogSketch =
     dialog?.kind === "extrude" || dialog?.kind === "emboss"
       ? extrudeSketch()?.stepId

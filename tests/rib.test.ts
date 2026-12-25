@@ -68,6 +68,17 @@ describe("solid.rib in the sketch's plane", () => {
     expect(volume(short)).toBeLessThan(8300);
   });
 
+  it("takes a blank depth as none in an edit, as the call does", () => {
+    const ops = bracket();
+    const { feature } = must(rib(ops, { thickness: 4, depth: " " }));
+    expect(volume(ops)).toBeCloseTo(8300, 6);
+    must(ops.amend(feature, { depth: 2 }, meta(ops, "2 deep")));
+    expect(volume(ops)).toBeLessThan(8200);
+    must(ops.amend(feature, { depth: "" }, meta(ops, "to the next face again")));
+    expect(volume(ops)).toBeCloseTo(8300, 6);
+    expect(ops.foldedSteps().find((s) => s.stepId === feature)!.params).not.toHaveProperty("depth");
+  });
+
   it("fills under curves that turn back, and refuses an outline that would cross itself", () => {
     const at = (draw: (ops: PilotCadOps) => void, curves: string[], more: Record<string, unknown> = {}) => {
       const ops = design();

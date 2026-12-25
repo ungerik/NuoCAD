@@ -1776,6 +1776,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - A wall along the normal whose spline bends tighter than the wall is thick is built upright, but refused with a draft.
   - A rib in the sketch's plane whose outline would cross itself is refused with the reason (5 of 220 random ones; three
     of the five were nearly right without the check).
+  - A blank `draft` is refused, where upstream takes it as none; a blank `depth` is taken. The catalogue's schema for
+    `draft` would have to allow it.
 - **Why:** Ribs along open chains, the ordinary ones, are not affected.
 - **Effort:** S for the ring, the others only when asked for. **Depends on:** nothing.
 

@@ -5,7 +5,10 @@
 import { pickSketch, profileAt } from "../../sketch/geom";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
 import type { SketchView } from "../../ops/cadops";
-export { consumedSketches } from "../../ops/views";
+import type { StepParams } from "../../runtime/protocol";
+import { WALL_COMMANDS } from "../../ops/rib";
+import { consumedSketches } from "../../ops/views";
+export { consumedSketches };
 import { pickWire } from "../sketch/wires";
 import { projector, toSketch } from "../sketch/tools";
 import { toScreen } from "../viewport/view";
@@ -24,6 +27,18 @@ export function pathDialogSketches(d: PathDialog | CoilDialog | RibDialog, sketc
   // earlier path sketch's region lies under it (sweepRegionAt takes the first sketch with a region there).
   const mine = own.flatMap((id) => all.filter((k) => k.stepId === id));
   return [...mine, ...all.filter((k) => !own.includes(k.stepId))];
+}
+
+/** The sketches features have used up, as the view and the picks take them. Beside the Rib dialog `rib` a sketch that only
+ *  ribs and webs use still shows, so its other curves can carry the next one (upstream's consumed_sketches counts neither),
+ *  and so does the one the step it edits stands on, whatever else uses it: its curves have to stay in the view to be picked
+ *  again once Curves is cleared. */
+export function usedUpSketches(steps: readonly StepParams[], rib?: { readonly editing?: string | undefined }): Set<string> {
+  if (!rib) return consumedSketches(steps);
+  const used = consumedSketches(steps.filter((s) => !WALL_COMMANDS.has(s.command)));
+  const own = rib.editing === undefined ? undefined : steps.find((s) => s.stepId === rib.editing)?.params["sketch"];
+  if (typeof own === "string") used.delete(own);
+  return used;
 }
 
 /** The path curve under (x, y): a drawn planar curve or a 3D wire of one of `sketches`, not of the sweep's profile

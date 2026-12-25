@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { COMMANDS, IMPLEMENTED } from "../src/ui/commands.js";
-import { consumedSketches, pathCurveAt, pathDialogSketches, togglePath } from "../src/ui/dialogs/pathPicks.js";
+import { pathCurveAt, pathDialogSketches, togglePath, usedUpSketches } from "../src/ui/dialogs/pathPicks.js";
 import { newRibDialog, ribCall, ribDialogFromParams, type RibDialogState } from "../src/ui/dialogs/ribCalls.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureList } from "../src/ui/shell/features.js";
@@ -50,7 +50,7 @@ describe("the Rib dialog", () => {
 
     // A click on the line picks it, a second one takes it out; its sketch is shown while no feature used it.
     const s = useStore.getState();
-    const shown = () => pathDialogSketches(dialog(), s.snapshot!.sketches, consumedSketches(useStore.getState().snapshot!.steps));
+    const shown = () => pathDialogSketches(dialog(), s.snapshot!.sketches, usedUpSketches(useStore.getState().snapshot!.steps, dialog()));
     const on = toScreen([15, 10, 15])!;
     const pick = pathCurveAt(dialog(), shown(), on.x, on.y)!;
     expect(pick).toEqual({ sketch, curve: "l1" });
@@ -66,10 +66,35 @@ describe("the Rib dialog", () => {
     expect(dialog()).toMatchObject({ editing: r.feature, path: [{ sketch, curve: "l1" }], thickness: "4 mm", depth: "", draft: "" });
     // The rib's own sketch stays in the view of its Edit dialog, though the rib uses it up.
     expect(shown().map((k) => k.stepId)).toEqual([sketch]);
+    // With its Curves cleared too, so they can be picked again.
+    useStore.getState().patchDialog({ path: [] });
+    expect(pathCurveAt(dialog(), shown(), on.x, on.y)).toEqual(pick);
+    useStore.getState().patchDialog({ path: [pick] });
     useStore.getState().patchDialog({ thickness: "3 mm" });
     expect(amendOf(dialog())).toEqual({ op: "amend", stepId: r.feature, params: { sketch, curves: ["l1"], thickness: 3, depth: null, direction: null, operation: null, draft: null, pull: null, flip: null, symmetric: null, extend: null } });
     await mutated(amendOf(dialog()), "a thinner rib");
     expect(volume("Bracket")).toBeCloseTo(L + (20 * 20) / 2 * 3, 6);
+  });
+
+  it("picks the next rib's curve from a sketch a rib uses already", async () => {
+    const sketch = await bracket();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 15], [15, 5]] } }, "a second edge");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "execute", id: "solid.rib", params: { sketch, curves: ["l1"], thickness: 2, operation: "new", name: "First" } }, "the first rib");
+    await start("solid.rib");
+    const snap = useStore.getState().snapshot!, on = toScreen([10, 10, 10])!;
+    expect(pathCurveAt(dialog(), pathDialogSketches(dialog(), snap.sketches, usedUpSketches(snap.steps, dialog())), on.x, on.y)).toEqual({ sketch, curve: "l2" });
+    // Beside any other dialog the sketch is used up, as before.
+    expect(usedUpSketches(snap.steps)).toEqual(new Set([sketch]));
+    // One an extrude uses too is, but not to the edit of the rib that stands on it.
+    const steps = [...snap.steps, { ...snap.steps.at(-1)!, stepId: "x", command: "solid.extrude", params: { sketch } }];
+    expect(usedUpSketches(steps, {})).toEqual(new Set([sketch]));
+    expect(usedUpSketches(steps, { editing: snap.steps.at(-1)!.stepId })).toEqual(new Set());
+  });
+
+  it("is off, with the reason, while there is no sketch to take a curve from", async () => {
+    await connected();
+    expect(disabledReason("solid.rib")).toBe("there is no finished sketch with a curve for the rib");
   });
 
   it("takes the curves selected in the open sketch", async () => {
@@ -77,6 +102,16 @@ describe("the Rib dialog", () => {
     useStore.getState().select({ kind: "skcurve", id: "l1" });
     await start("solid.rib");
     expect(useStore.getState().snapshot!.state.activeSketch ?? null).toBeNull();
+    expect(dialog().path).toEqual([{ sketch, curve: "l1" }]);
+  });
+
+  it("leaves out a 3D curve selected with them, which a click could not take out", async () => {
+    const sketch = await bracket();
+    await mutated({ op: "sketch.edit", command: "sketch.options", params: { sketch_3d: true } }, "3D drawing");
+    await mutated({ op: "sketch.edit", command: "sketch.line3d", params: { points: [[0, 0, 0], [10, 10, 10]] } }, "a 3D line");
+    const wire = useStore.getState().snapshot!.sketches.find((k) => k.stepId === sketch)!.wires![0]!.id;
+    useStore.setState({ selection: [{ kind: "skcurve", id: "l1" }, { kind: "skcurve", id: wire }] });
+    await start("solid.rib");
     expect(dialog().path).toEqual([{ sketch, curve: "l1" }]);
   });
 
