@@ -18,6 +18,8 @@ import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
 import { keptAxisName } from "./dialogs/bodyMotion";
+import { PATTERN_DISTANCES, solidPatternFields } from "./dialogs/solidPattern";
+import { isSolidPattern } from "../ops/bodyPattern";
 import { fieldBodies, type StepPick } from "./dialogs/stepPicks";
 import { axisNow, axisText, placeLabel, placeTexts, PRIMITIVE_FIELDS, sizeFields } from "./dialogs/primitiveCalls";
 import { isPrimitive } from "../ops/primitives";
@@ -123,6 +125,8 @@ export function dialogFields(d: Dialog): [string, string][] {
       ];
     case "mirrorBodies":
       return [["Bodies", d.bodies.join(", ") || "none"], ["Mirror Plane", d.plane?.label ?? "none"], ["Operation", d.combine ? "Join" : "New Body"]];
+    case "solidPattern":
+      return solidPatternFields(d);
     case "fillet":
       if (d.type === "full_round") return [["Type", "Full round"], ["Faces", d.faces?.map((f) => f.label).join(", ") || "none"]];
       return [["Radius", d.radius], ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"]];
@@ -321,6 +325,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   sketchMove: "Move/Copy",
   moveBodies: "Move/Copy",
   mirrorBodies: "Mirror",
+  solidPattern: "Pattern",
   offset: "Offset",
   redefine: "Redefine Sketch Plane",
   offsetPlane: "Offset Plane",
@@ -386,7 +391,11 @@ const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v
 const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
 /** Three short texts (Move/Copy's 3D Manipulator fields). */
 const texts3 = (v: unknown): boolean => list(v) && (v as unknown[]).length === 3 && (v as unknown[]).every((t) => str(t) && (t as string).length <= 200);
-/** The bodies picked into Move/Copy or Mirror, by name. */
+/** Features picked by step (dialogs/featurePicks.ts). */
+const featuresOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((f) => obj(f) && str(f["step"]) && (f["step"] as string).length <= 200 && str(f["label"]) && (f["label"] as string).length <= 200);
+/** Faces picked by step and role (dialogs/facePicks.ts). */
+const facesOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((f) => obj(f) && str(f["label"]) && (f["label"] as string).length <= 200);
+/** The bodies picked into Move/Copy, Mirror or a pattern, by name. */
 const bodyNamesOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((t) => str(t) && t.length <= 200);
 /** The whole steps in a body field: each with its id and its name. */
 const stepsOk = (v: unknown): boolean => v === undefined || (list(v) && (v as unknown[]).every((f) => obj(f) && str(f["step"]) && f["step"].length <= 200 && str(f["label"]) && f["label"].length <= 200));
@@ -485,6 +494,12 @@ function dialogShapeOk(d: unknown): boolean {
     case "mirrorBodies":
       return bodyNamesOk(d["bodies"]) && (d["plane"] === null || (obj(d["plane"]) && str(d["plane"]["label"]))) && typeof d["combine"] === "boolean" && (d["decidedFor"] === undefined || str(d["decidedFor"]))
         && (d["active"] === "bodies" || d["active"] === "plane") && (d["editing"] === undefined || str(d["editing"]));
+    case "solidPattern":
+      return typeof d["command"] === "string" && isSolidPattern(d["command"]) && (d["objects"] === "bodies" || d["objects"] === "features" || d["objects"] === "faces") && featuresOk(d["features"]) && bodyNamesOk(d["bodies"]) && facesOk(d["faces"])
+        && ["dir1", "dir2", "axis"].every((k) => d[k] === null || (obj(d[k]) && str((d[k] as Record<string, unknown>)["label"])))
+        && list(d["rows"]) && (d["rows"] as unknown[]).length === 2 && (d["rows"] as unknown[]).every((r) => obj(r) && PATTERN_DISTANCES.some(([id]) => id === r["distance"]) && ["count", "spacing", "extent", "list"].every((k) => str(r[k]) && (r[k] as string).length <= MAX_EXPRESSION_BYTES) && ["atEnd", "flip", "centered"].every((k) => typeof r[k] === "boolean"))
+        && ["angle", "skip"].every((k) => str(d[k]) && (d[k] as string).length <= MAX_EXPRESSION_BYTES) && typeof d["join"] === "boolean"
+        && (d["active"] === "objects" || d["active"] === "dir1" || d["active"] === "dir2" || d["active"] === "axis") && (d["editing"] === undefined || str(d["editing"]));
     case "fillet":
       return str(d["radius"]) && (d["type"] === undefined || d["type"] === "constant" || d["type"] === "full_round")
         && [d["edges"], d["faces"] ?? []].every((picks) => list(picks) && (picks as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200));
@@ -495,7 +510,7 @@ function dialogShapeOk(d: unknown): boolean {
     case "shell":
       return str(d["thickness"]) && (d["body"] === null || (str(d["body"]) && (d["body"] as string).length <= 200))
         && (d["direction"] === "inside" || d["direction"] === "outside" || d["direction"] === "both") && typeof d["tangentChain"] === "boolean"
-        && list(d["faces"]) && (d["faces"] as unknown[]).every((f) => obj(f) && str(f["label"]) && (f["label"] as string).length <= 200);
+        && facesOk(d["faces"]);
     case "splitBody": {
       const label = (v: unknown): boolean => str(v) && v.length <= 300;
       const face = (f: unknown): boolean => obj(f) && label(f["label"]) && obj(f["ref"]) && label(f["body"]);

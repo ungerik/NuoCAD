@@ -17,7 +17,9 @@ import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { dialogComponent, pickFrames } from "../dialogs/frames";
 import { coilFromWall, threadClick } from "../dialogs/helixCalls";
 import { facePlane, onMesh, placedOn } from "../dialogs/primitiveCalls";
-import { faceMadeSince, picksFace, shelledBody, shellFacePick } from "../dialogs/shellCalls";
+import { faceMadeSince, litFaces, picksFace, toggledFace } from "../dialogs/facePicks";
+import { featureOfFace, litFeatures, pickFeature, takesFeatures } from "../dialogs/featurePicks";
+import { shellFacePick } from "../dialogs/shellCalls";
 import { SketchReportWindow } from "../dialogs/SketchReport";
 import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
 import { AskWindow } from "../dialogs/AskWindow";
@@ -96,6 +98,7 @@ import { minZoomDistance, onPlane, rayAt, syncCamera, toScreen, view } from "./v
 import { drawnCamera, useViewSettings } from "./viewSettings";
 import { prefs } from "../prefs";
 import type { MirrorBodiesState, MoveBodiesState } from "../dialogs/bodyMotion";
+import { picksLine } from "../dialogs/solidPattern";
 import { pickBody, pickedBodies, takesBodies } from "../dialogs/bodyPicks";
 import { EvidenceOverlay } from "./EvidenceOverlay";
 import { convertMesh, meshFaceRefusal } from "../meshPick";
@@ -195,13 +198,14 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
     : s.dialog?.kind === "emboss" || s.dialog?.kind === "engrave" ? (s.dialog.pickFace ? ["face"] : [])
-    : s.dialog?.kind === "shell" || s.dialog?.kind === "thread" || (s.dialog?.kind === "coil" && s.dialog.pickAxis) ? ["face"]
+    : s.dialog?.kind === "shell" || (s.dialog?.kind === "solidPattern" && s.dialog.active === "objects" && s.dialog.objects !== "bodies") || s.dialog?.kind === "thread" || (s.dialog?.kind === "coil" && s.dialog.pickAxis) ? ["face"]
     : s.dialog?.kind === "primitive" && s.dialog.pickPoint ? ["vertex", "face"]
     : s.dialog?.kind === "hole" ? (s.dialog.pickTo ? ["vertex", "face"] : s.dialog.placement === "point" ? ["face"] : [])
     : s.dialog?.kind === "extrude" && s.dialog.pickTo ? ["vertex", "face"]
     : s.dialog?.kind === "appearance" && s.dialog.faces ? ["face"]
     : s.dialog?.kind === "moveBodies" && s.dialog.active === "about" ? ["edge", "face"]
     : s.dialog?.kind === "mirrorBodies" && s.dialog.active === "plane" ? ["face"]
+    : picksLine(s.dialog) ? (s.dialog.active === "axis" ? ["edge", "face"] : ["edge"])
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
     : ["edge", "face", "plane", "cplane"];
@@ -304,11 +308,25 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     else s.patchDialog(picked);
     return;
   }
+  if (d?.kind === "solidPattern" && d.active === "objects" && d.objects === "faces") {
+    const sel = p?.sel, view = sel?.kind === "face" ? s.snapshot?.bodies.find((b) => b.name === sel.body) : undefined;
+    if (sel?.kind !== "face" || !s.snapshot || !view) return;
+    const faces = toggledFace("pattern", d, s.snapshot, view, sel.index);
+    if (typeof faces === "string") s.say(meshFaceRefusal("Pattern", sel.body) ?? faces, true);
+    else s.patchDialog({ faces });
+    return;
+  }
+  if (takesFeatures(d)) {
+    const sel = p?.sel, view = sel?.kind === "face" ? s.snapshot?.bodies.find((b) => b.name === sel.body) : undefined;
+    const step = sel?.kind === "face" && s.snapshot && view ? featureOfFace(view, sel.index, s.snapshot) : null;
+    if (step) pickFeature(step, true);
+    return;
+  }
   if ((d?.kind === "moveBodies" && d.active === "about") || (d?.kind === "mirrorBodies" && d.active === "plane")) {
     if (p?.sel.kind === "face" || p?.sel.kind === "edge") pickMotionRef(d, p.sel);
     return;
   }
-  if (d?.kind === "combine" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || d?.kind === "interference" || d?.kind === "compareBodies" || (d?.kind === "appearance" && !d.faces)) {
+  if (d?.kind === "combine" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || d?.kind === "solidPattern" || d?.kind === "interference" || d?.kind === "compareBodies" || (d?.kind === "appearance" && !d.faces)) {
     if (p?.sel.kind === "body") pickBody(p.sel.body, p.placement);
     return;
   }
@@ -643,8 +661,12 @@ export function Viewport() {
       const faces = bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (x.ref && holdsFace(dialog, b, x.ref) ? [{ kind: "face" as const, body: b.name, index: k }] : [])));
       return [...pickedBodies(dialog).filter((x) => x.kind === "body" && (x.body !== dialog.body || dialog.active === "body")), ...faces];
     }
-    const maker = dialog?.kind === "shell" ? shelledBody(dialog, snap)?.maker : undefined;
-    if (dialog?.kind === "shell") return [...pickedBodies(dialog), ...bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (dialog.faces.some((f) => picksFace(f, b.name, x.ref, maker)) ? [{ kind: "face" as const, body: b.name, index: k }] : [])))];
+    if (dialog?.kind === "solidPattern") {
+      const axis = dialog.axis?.value;
+      const objects = dialog.objects === "faces" ? litFaces(dialog, snap, bodies.map((b) => b.view)) : dialog.objects === "features" ? litFeatures(dialog, snap, bodies.map((b) => b.view)) : pickedBodies(dialog);
+      return [...(dialog.active === "objects" ? objects : []), ...(axis && typeof axis === "object" ? resolveRef(axis, { snapshot: snap, meshes, hiddenBodies: hidden }).filter((f) => f.kind !== "sketch") : [])];
+    }
+    if (dialog?.kind === "shell") return [...pickedBodies(dialog), ...litFaces(dialog, snap, bodies.map((b) => b.view))];
     if (dialog?.kind !== "fillet" && dialog?.kind !== "chamfer") return [];
     const out: Sel[] = [];
     if (dialog.kind === "fillet" && dialog.type === "full_round") {

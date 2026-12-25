@@ -14,6 +14,7 @@ import { Menu, type MenuItem } from "./Menu";
 import { resetToolPending } from "../sketch/tools";
 import { openRedefine } from "../actions";
 import { deletePlane, planeById } from "../planeActions";
+import { pickFeature } from "../dialogs/featurePicks";
 import { scrollSideways } from "./scroll";
 import { SHOW_UNPORTED, unported } from "../unported";
 
@@ -53,8 +54,10 @@ export function Timeline() {
   const selection = useStore((s) => s.selection);
   const editing = useStore(editingStep);
   const lastEdited = useStore((s) => s.lastEdited);
+  const dialog = useStore((s) => s.dialog);
+  const picked = new Set(dialog?.kind === "solidPattern" && dialog.objects === "features" ? dialog.features.map((f) => f.step) : []);
   // The steps in the open dialog's body field: their items show as selected.
-  const inField = new Set(pickedSteps(useStore((s) => s.dialog)));
+  const inField = new Set(pickedSteps(dialog));
   const [menu, setMenu] = useState<{ x: number; y: number; f: FeatureItem } | null>(null);
   useEffect(() => onDesignLeft(() => setMenu(null)), []);
   const features = snap ? featureList(snap) : [];
@@ -89,7 +92,7 @@ export function Timeline() {
       <div className="strip" onWheel={scrollSideways}>
         {features.map((f) => {
           const broken = f.status === "failed" || f.status === "conflict" || f.status === "skipped";
-          const selected = inField.has(f.step) || selection.some((x) => x.kind === "feature" && x.step === f.step);
+          const selected = inField.has(f.step) || selection.some((x) => x.kind === "feature" && x.step === f.step) || picked.has(f.step);
           // The one open for editing is marked strongly, and once it closes the last one edited finely (upstream #33061).
           const edited = editing === f.step ? "editing" : editing === null && lastEdited === f.step ? "recent" : "";
           return (
@@ -99,7 +102,7 @@ export function Timeline() {
               className={`tlitem ${selected ? "selected" : ""} ${edited} ${broken ? "error" : ""}`}
               aria-current={edited === "editing" ? "step" : undefined}
               title={tip(f)}
-              onClick={(e) => (pickStep(f.step) ? undefined : s.select({ kind: "feature", step: f.step }, e.ctrlKey || e.metaKey ? "toggle" : "replace"))}
+              onClick={(e) => pickFeature(f.step, e.ctrlKey || e.metaKey) || pickStep(f.step) || s.select({ kind: "feature", step: f.step }, e.ctrlKey || e.metaKey ? "toggle" : "replace")}
               onDoubleClick={() => void editFeature(f.step)}
               onContextMenu={(e) => {
                 e.preventDefault();

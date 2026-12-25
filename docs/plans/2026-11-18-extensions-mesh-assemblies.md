@@ -4,7 +4,7 @@ Written 2026-11-18 from the code of PR #14 (construction replay), merged into `m
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
-`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, P1 (parameters and expressions) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, A2 (references across components, decisions 61 to 63) built 2026-12-20 with its frame mapping and the STEP case, the rest not built.
+`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, P1 (parameters and expressions) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, A2 (references across components, decisions 61 to 63) built 2026-12-20 with its frame mapping and the STEP case, K5 (solid patterns) built 2026-12-25, the rest not built.
 A3 (linked files: linked STEP files A3a, linked designs A3b) planned 2026-12-20 (decisions 54 to 57); A3a built 2026-12-20 ("A3a as built"), A3b planned in full 2026-12-20 (decisions 64 to 67, decided the same day), not built.
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
@@ -1662,8 +1662,8 @@ are P1's acceptance.
 49. **Which values take an expression:** every number in a registry command's params (extension steps,
     `file.insert_step`, the registry's reads), and the hand-written tools' main fields: the extrude's distances and
     tapers, a fillet's radius, a hole's sizes and depths, a thickness, a surface extrude's distance, and a sketch
-    dimension's value. Sketch coordinates, patterns, emboss and engrave offsets and canvas values stay numbers for
-    now.
+    dimension's value. Sketch coordinates, sketch patterns, emboss and engrave offsets and canvas values stay numbers for
+    now (solid patterns, step K5, take expressions).
 50. **UI in P1:** the Parameters dialog (name, expression, value, unit, comment, favourite, groups), value boxes that take
     an expression, and a definition typed into any such box (`width = 80`, upstream #2916 and #4071), which makes the
     user parameter and leaves the box reading `width`.
@@ -1902,6 +1902,66 @@ smooth. The kernel draws a closed interpolated curve through each list and lofts
 which is what Studio's `src/cad/build/recipes.ts` does with replicad today. It names the faces
 `start`, `end` and `skin`; finer names for a wing's skin are decided with K1.
 
+### Solid patterns (K5)
+
+Asked for on 2026-12-25: "repeat a hole, pocket or boss by picking its faces, also on an imported part that has no
+features" (upstream #32536, `8cad599d0c9`). NuoCAD had patterns of sketch curves only, so the pattern commands come
+first. Read at `0b976da3bc2406ccde5b057f049805e1a13a8ab6`: `crates/engine/src/cmd/features.rs`
+(`rectangular_pattern_input`, `circular_pattern_input`, `finish_pattern`, `face_pattern`),
+`crates/doc/src/eval.rs` (`PatternRow`, `pattern_transforms`, `pattern_bodies`, `join_pattern_copies`),
+`crates/doc/src/eval_pattern_faces.rs`, and `face_set_tool` in `crates/kernel/src/modelling.rs`.
+
+**Slices.** Each lands with its dialog, its tests against upstream's values, a recorded session and its ledger row.
+
+| Slice | What a user gets | What it adds |
+|---|---|---|
+| **Bodies** (built 2026-12-25) | `solid.pattern.rectangular` and `solid.pattern.circular` with `bodies`: a row, a grid or a ring of copies, joined on request | the place maths, bodies made several to a step, both dialogs |
+| **Faces** (built 2026-12-25) | the same two commands with `faces`: the pocket, hole or boss that the picked faces close in, repeated on its body, on an imported part too | the kernel's tool from picked faces |
+| **Features** (built 2026-12-25) | the same two commands with `features`: a cut, a boss or a hole repeated by the step that made it | each step's tool kept beside its result |
+
+Left for later and listed in `TODOS.md`: the command `solid.pattern.path`, and, refused by name until then, patterns of
+`components` and `occurrences`, `skip_members`, To Object (`reference1`, `reference2`).
+
+**One step makes every copy.** A move that copies lands one step for each copy, because a body is known by the step that
+made it. A pattern cannot: its count may be an expression, and a parameter edit adds no entries to the log. So a copy is
+known by the pattern's step and its place, `<step>~3` for the third along direction 1 and `<step>~3.2` for the third along
+direction 1 and the second along direction 2 (the original's own row carries no second number). A second source body adds
+its own number, `<step>~3~2`, recorded when the step lands and kept when the list of bodies is edited.
+
+**A reference to a copy's face keeps its meaning when the count changes.** It is `{step: <pattern>, role:
+"<step>~3:top"}`: the place, never a position in a list. Another count along either direction, another spacing or a
+skipped copy leaves every other place as it is. When its copy goes, the reference becomes the usual conflict (the step
+that uses it says so and offers a rebind or a retract), and it resolves again when the count comes back. The faces that a
+pattern of faces or features puts on a body are named `<body>:<step>~3:<the face's own name>`.
+
+**How a copy of a pocket is made.** As upstream: the picked faces and the walls they need are closed into a solid, the
+shape is moved without bending it, and each copy is cut from the body or joined to it by the one boolean everything else
+uses. So a copy that runs over an edge is cut off there, and on a curved face a copy keeps the seed's shape. Around the
+axis of a cylinder that is exact; elsewhere it is the seed's mouth, not one fitted to the new place. Upstream heals the
+body without the faces and takes the difference. NuoCAD's OCCT build has no such operation
+(`BRepAlgoAPI_Defeaturing` is not compiled in), so the kernel closes the mouth on the neighbour's own surface, which the
+fillets already do for the openings they carry.
+
+Three picks give more than upstream, whose answer looks like an accident of its healing: the floor of a pocket with an
+island takes the island along; the wide wall of a counterbore takes the whole hole; the wall of a chamfered hole takes the
+chamfer (upstream leaves a cone-shaped plug). Each says how many faces came along. A pattern of faces cannot itself be
+copied by a later pattern of features, as upstream.
+
+**How a feature is repeated.** Each step that joins, cuts, drills or rounds keeps what it did beside its result
+(`Outcome.applied`): the tool bodies and which bodies they went to, a hole's spots and sizes, the middles of a blend's
+edges. A pattern of features takes them in the order of the history, whatever order they were picked in, and does each at
+every place before the next. A cut or a boss is the feature's tool moved, on every body it meets or on the ones the
+feature names; an extrude through all reaches as far as it has to there; a hole is drilled afresh from the face at its
+place. A blend goes on the edge found at the moved place, which is there only when the feature that made the edge is copied
+too. A move made after a feature carries its copies along. Where a copied boss fills the original of a cut copied after it,
+the part inside the boss is cut out again and nothing else, so what a later feature put into the cut stays. Checked against
+upstream's command line on 720 random designs; the differences left are in `TODOS.md`.
+
+**What a copy that fails says.** Upstream's words throughout. A copy of a cut that lies outside the body changes nothing
+and is counted in a warning. A copy of a boss from picked faces that does not touch the body is refused by its number;
+one from a feature lands, with a warning that the body is now in separate pieces. Faces that close nothing are refused with
+what to pick instead. A pattern that cannot build leaves the design as it was.
+
 ### Exports written to files (M4's MCP host, Also save as)
 
 *Built 2026-12-20 (`CHANGELOG.md`), from decisions 39 to 41.*
@@ -2067,7 +2127,7 @@ the STEP export.
 
 Each step lands with its tests and, where it adds or changes a command, a recorded session
 (`tests/sessions/`). Sizes are relative agent effort. "Milestone" is the porting guide's roadmap
-(§16): 1 is the sketcher, 2 solids, 3 parameters and the timeline, 4 files. K1 to K4 are units of
+(§16): 1 is the sketcher, 2 solids, 3 parameters and the timeline, 4 files. K1 to K5 are units of
 milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 
 | Step | What | Waits for | Size |
@@ -2077,6 +2137,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **K2** | `solid.mirror`. **Done** 2026-12-22 for bodies (a new body or joined to its own; origin planes, a typed plane, a flat face), with `solid.move`; mirroring features and construction planes are open (`TODOS.md`, "Moving and mirroring bodies") | milestone 1 | S |
 | **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes. The combine is **done** 2026-12-13 (#45), with `solid.extrude`'s join, cut and intersect; `solid.revolve` is **done** 2026-12-20 with slice T3 of `docs/plans/2026-12-07-surfaces.md` | milestone 1 | M |
 | **K4** | `solid.hole`: simple, counterbore and countersink; a clearance hole by ISO 273 with a counterbore for a named screw head; a tapped hole with the tap maker's tabulated drill, its thread listed and not modelled — **built 2026-12-18** (`reconciled` at `b01cd951`; simple/drilled/counterbore/countersink, ISO 273 M1.6–M64 + ISO 4762/7380-1/10642 heads, cosmetic tapped threads, sketch-point placement, Hole dialog & toolbar, oracle cases 18 & 57 + 55 analytic) | milestone 1 | M |
+| **K5** | Solid patterns: `solid.pattern.rectangular` and `solid.pattern.circular` ("Solid patterns (K5)" under "Design"), in three slices: bodies, then the picked faces of a pocket, hole or boss, then features — **built 2026-12-25** | K3, K4 | L |
 | **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7. **Done** 2026-11-22 (`docs/library.md`): the worker is a fourth entry, `nuocad/worker`; the first release, `v0.1.0`, was tagged 2026-12-20; between releases a host installs a tarball packed from a checkout | nothing | S |
 | **E2** | The step registry (one registry with the agent plan's `CommandDef`), with an extension's reads and external commands beside its steps; `defineCommand` and the schema builder exported from `nuocad/sdk`; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch`. **Partly done** 2026-11-23 (`docs/plans/2026-11-22-mcp-library.md`, "Built so far"): the registry with `registerExtension`, reads and external commands, `defineCommand` in `nuocad/sdk`, `owner` and units in the log, the loader accepting a registered extension's steps, `batch`. Open: `requires`, `release`, opening without the extension | E1 | M |
 | **C1** | Components (decision 24): the ledger's scope widened to the component tree; `component` on every `op` entry, the root left out; `component.create` minting the component's id; the active component; steps, bodies and sketches scoped to their component and drawn in its frame; moving features and bodies between components; the browser tree. Every component sits once at its parent's origin until A1. **Done** 2026-12-18 (`CHANGELOG.md`): all ten component tree commands (`component.create`, `.activate`, `.activate.parent`, `.list`, `.rename`, `.delete`, `.from_bodies`, `.move_features`, `.move_bodies`, `.properties`) ported at `b01cd9515700`, extension `component: "own" | "active"` supported, browser component tree scoped per component, pre-C1 logs open as all-root unchanged | nothing | L |

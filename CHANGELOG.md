@@ -4,6 +4,41 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: solid patterns (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`crates/engine/src/cmd/features.rs`, `crates/doc/src/eval.rs`, `crates/doc/src/eval_pattern_faces.rs`, `crates/ui-egui/src/dialogs.rs`).
+
+- **`solid.pattern.rectangular`** copies bodies in a row or a grid. Each direction is set by a count and a spacing, a count
+  and an extent, a count and the total length, a spacing and an extent (with a last copy at the end on request), or a list
+  of gaps. **`solid.pattern.circular`** copies them about an axis: X, Y or Z, a typed line, a sketch line, an edge or a
+  round face, which it follows. Counts, lengths and angles take expressions.
+- **Picked faces (#32536):** both commands take `faces` in place of `bodies`: the pocket, hole or boss that the faces close
+  in is cut from its body, or joined to it, again at every place. It needs no feature behind it, so it works on an
+  imported part, and it follows a pocket that gets deeper. One face is enough where the rest is clear. The floor of a
+  pocket brings its walls, and the step says how many faces came along. A copy that runs over the edge is cut off there,
+  one beside the body is counted in a warning, and a boss with nothing to stand on is refused.
+- **Features:** both commands take `features` in place of `bodies`: steps of the history done again at every place. A hole is
+  drilled from the face it finds there, and through whatever thickness it finds; an extrude or a basic solid cuts or joins
+  the bodies it meets, or the ones it names; a fillet or a chamfer goes along with the feature whose edge it changed; a
+  feature that made a body gives copies of that body, and a pattern of features can be repeated itself. Where a copied boss
+  fills a cut that is copied with it, that part is cut out again. Change the feature and every copy follows.
+- **`join`** joins copied bodies where they touch, **`skip`** leaves copies out, **`body_names`** names them; a name
+  stays with its copy when an amend or a parameter changes how many there are.
+- **References hold.** A fillet on the third copy stays on the third copy when the count, the spacing or the skipped copies
+  change. While that copy is gone the fillet says so, and it is back with the copy.
+- **Threads of joined bodies stay.** A tapped body that Combine or an extrude's join made part of another one lost its
+  threads, though its holes were still there. They are listed on the body that has the holes now, and so are those of a
+  tool on what an intersect leaves, and of bodies a pattern joins. Designs saved before show them too.
+- **In the app:** Rectangular Pattern and Circular Pattern on SOLID › CREATE, with upstream's fields, a live preview and
+  Edit Feature; Object Type chooses bodies, features or faces. A click on a step in the
+  history while the dialog waits for bodies turns it to features, and in the view a face stands for the feature that made
+  it. The new demo "Patterns of solids" shows all three.
+- **For agents:** a batch and a recorded session name a pattern's copies as `$2~3:top`. Compare Designs knows a copy by its
+  place in the pattern, whatever its name.
+- **Not ported:** patterns along a path. Refused by name: patterns of components, features that are an intersect, a shell,
+  a thread, a split or a full-round fillet, and ending a pattern at an object (`TODOS.md`, "Solid patterns: what the port
+  left"). Patterns do copy the pieces of a split body and bodies with a full round.
+
 ## Unreleased: Compare Designs (2026-12-25)
 
 **solidcraft commit:** `5961549b18a79fff4998c2c76256fa1725186794` (upstream #35710, before the ledger pin `0b976da3bc2406ccde5b057f049805e1a13a8ab6`), whose

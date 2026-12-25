@@ -247,6 +247,8 @@ describe("execute as the generic entry", () => {
       "solid.remove",
       "solid.move",
       "solid.mirror",
+      "solid.pattern.rectangular",
+      "solid.pattern.circular",
       "solid.emboss",
       "solid.hole",
       "solid.pipe",

@@ -26,6 +26,7 @@ import type { ThemeName } from "./themeName";
 import type { PatternDialogState } from "./dialogs/pattern";
 import type { SketchMoveDialogState } from "./dialogs/sketchMove";
 import type { MirrorBodiesState, MoveBodiesState } from "./dialogs/bodyMotion";
+import type { SolidPatternState } from "./dialogs/solidPattern";
 import type { SplitBodyState } from "./dialogs/splitCalls";
 import type { StepPick } from "./dialogs/stepPicks";
 import type { MoveOccurrenceState } from "./dialogs/occurrenceMove";
@@ -457,6 +458,8 @@ export type Dialog =
   /** Move/Copy and Mirror of bodies: src/ui/dialogs/bodyMotion.ts. */
   | MoveBodiesState
   | MirrorBodiesState
+  /** Rectangular and Circular Pattern of bodies: src/ui/dialogs/solidPattern.ts. */
+  | SolidPatternState
   /** Split Body: src/ui/dialogs/splitCalls.ts. */
   | SplitBodyState
   /** Insert Mesh: the unit, gap and up axis of a picked mesh file, with a preview (src/ui/meshImport.ts). */

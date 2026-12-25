@@ -20,7 +20,7 @@ export const SURFACE_MODIFIERS: ReadonlySet<string> = new Set(["surface.stitch",
 /** Whether a step names its faces and edges as a surface tool does (surfaceRefList), recorded by role: the surface tools,
  *  and the solid commands that take faces, a fillet only as a full round. */
 export function namesFaces(command: string, params: unknown): boolean {
-  return SURFACE_TOOLS.has(command) || command === "solid.thread" || command === "solid.shell" || isFullRound(command, params);
+  return SURFACE_TOOLS.has(command) || command === "solid.thread" || command === "solid.shell" || command === "solid.pattern.rectangular" || command === "solid.pattern.circular" || isFullRound(command, params);
 }
 
 /** Upstream's limit on points to keep (keep_points). */
@@ -170,6 +170,8 @@ export function surfaceRefList(step: Pick<FoldedStep, "command" | "params">): Su
       return list("edges", "edge");
     // No surface tools, but they name their faces as these do.
     case "solid.shell":
+    case "solid.pattern.rectangular":
+    case "solid.pattern.circular":
       return list("faces", "face");
     case "solid.fillet":
       return isFullRound(step.command, p) ? list("faces", "face") : [];

@@ -27,8 +27,9 @@ what it also answers.
   design (no `file`), or the open design as it is now (`{}`, the default for `b`). A `.nuocad` file is the whole history, so
   one file holds every state it went through.
 - **Pairing** goes by the history first, since a step id is never reused: two bodies made by the same recorded step are one
-  body, whatever its name or shape. What is left is paired as upstream does, by equal name, then by similarity. A
-  component's body is paired place by place.
+  body, whatever its name or shape. A pattern makes all its copies in one step, so each copy is known by that step and its
+  place in the pattern. What is left is paired as upstream does, by equal name, then by similarity. A component's body is
+  paired place by place.
 - **Joined and split bodies.** A body the other design's history used up in a later step is `removed`, with that step
   (`removed_by`) and the bodies the step made or changed (`into`), followed on where a later step used those up too; it
   is not paired by name or shape with something else, and neither is one whose step is there but does not build. A body

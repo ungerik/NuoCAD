@@ -1,0 +1,16 @@
+{
+  "description": "The threads of a body that solid.combine or a box's join uses up go to the body that holds its material (upstream solidcraft at 0b976da3 keeps them too): two tapped blocks combined, the tool kept and not, and a bar that joins a third to them, then falls short of it",
+  "calls": [
+    {"intent": "a block", "call": {"op": "execute", "id": "solid.box", "params": {"length": 20, "width": 20, "height": 10, "corner": [0, 0, 0], "name": "A"}}},
+    {"intent": "tapped", "call": {"op": "execute", "id": "solid.hole", "params": {"position": [10, 10, 10], "direction": [0, 0, -1], "thread": "M6x1", "targets": ["A"]}}},
+    {"intent": "one beside it", "call": {"op": "execute", "id": "solid.box", "params": {"length": 20, "width": 20, "height": 10, "corner": [20, 0, 0], "name": "B"}}},
+    {"intent": "tapped too", "call": {"op": "execute", "id": "solid.hole", "params": {"position": [30, 10, 10], "direction": [0, 0, -1], "thread": "M6x1", "targets": ["B"]}}},
+    {"intent": "one body, with both threads", "call": {"op": "execute", "id": "solid.combine", "params": {"target": "A", "tools": ["B"], "operation": "join"}}},
+    {"intent": "the tool kept keeps its thread", "call": {"op": "amend", "stepId": "$4", "params": {"keep_tools": true}}},
+    {"intent": "no", "call": {"op": "undo"}},
+    {"intent": "a third, apart", "call": {"op": "execute", "id": "solid.box", "params": {"length": 20, "width": 20, "height": 10, "corner": [50, 0, 0], "name": "C"}}},
+    {"intent": "tapped", "call": {"op": "execute", "id": "solid.hole", "params": {"position": [60, 10, 10], "direction": [0, 0, -1], "thread": "M6x1", "targets": ["C"]}}},
+    {"intent": "a bar from one to the other joins them, with three threads", "call": {"op": "execute", "id": "solid.box", "params": {"length": 14, "width": 4, "height": 4, "corner": [38, 1, 1], "operation": "join"}}},
+    {"intent": "too short to reach the third, which keeps its thread", "call": {"op": "amend", "stepId": "$9", "params": {"length": 6}}}
+  ]
+}

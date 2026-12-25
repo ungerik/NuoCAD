@@ -15,6 +15,8 @@
 // ones.
 
 import type { EntityRef } from "../log/document.js";
+import { patternSource } from "./bodyPattern.js";
+import { makerStep } from "./roles.js";
 
 /** The `decided` key the sources are recorded under. */
 export const SOURCES = "sources";
@@ -30,7 +32,7 @@ export interface RefSource {
 /** What tracing a role needs: a step by id as the log holds it now, and the maker of the body a step built (ReplayState
  *  makerOf: a fillet's or a cut's, the body it changed). */
 export interface SourceLookup {
-  step(id: string): { readonly command: string; readonly params: Readonly<Record<string, unknown>> } | undefined;
+  step(id: string): { readonly command: string; readonly params: Readonly<Record<string, unknown>>; readonly decided?: Readonly<Record<string, unknown>> } | undefined;
   maker(id: string): string | undefined;
 }
 
@@ -62,8 +64,9 @@ export function parseImportSource(file: string): { readonly asset: string; reado
  *  to the maker of the body the step changed). Empty for a reference to faces no import numbered. */
 export function importsBehind(ref: EntityRef, look: SourceLookup): Record<string, string> {
   const out: Record<string, string> = {};
-  const follow = (stepId: string, role: string | undefined, depth: number): void => {
+  const follow = (maker: string, role: string | undefined, depth: number): void => {
     if (depth > MAX_DEPTH) return;
+    const stepId = makerStep(maker);
     const step = look.step(stepId);
     if (!step) return;
     const file = importSource(step);
@@ -71,16 +74,17 @@ export function importsBehind(ref: EntityRef, look: SourceLookup): Record<string
       out[stepId] = file;
       return;
     }
-    const maker = look.maker(stepId);
+    // A pattern's copy has the faces of the body it is of, by their numbers too.
+    const holds = maker === stepId ? look.maker(stepId) : patternSource({ ...step, stepId }, maker);
     if (role === undefined) {
       // A pick by index names a face of the body as the step left it: its numbers may be an import's.
-      if (maker && maker !== stepId) follow(maker, undefined, depth + 1);
+      if (holds && makerStep(holds) !== stepId) follow(holds, undefined, depth + 1);
       return;
     }
     for (const part of role.split("|")) {
       const colon = part.indexOf(":");
-      if (colon > 0 && look.step(part.slice(0, colon))) follow(part.slice(0, colon), part.slice(colon + 1), depth + 1);
-      else if (IMPORTED_FACE.test(part) && maker && maker !== stepId) follow(maker, part, depth + 1);
+      if (colon > 0 && look.step(makerStep(part.slice(0, colon)))) follow(part.slice(0, colon), part.slice(colon + 1), depth + 1);
+      else if (IMPORTED_FACE.test(part) && holds && makerStep(holds) !== stepId) follow(holds, part, depth + 1);
     }
   };
   follow(ref.step, ref.role, 0);

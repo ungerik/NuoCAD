@@ -64,6 +64,20 @@ describe("frames across components (A2 stage 1, live)", () => {
     expectBox(cold(ops), "Bracket", [102, 52, 10], [108, 58, 14]);
   });
 
+  it("gives a joined tool's thread to the target where the tool's placement puts it, and follows a later move", () => {
+    const { ops } = movedMotor();
+    must(ops.component.activate({ component: "Motor" }, meta(ops, "into the motor")));
+    must(ops.execute("solid.hole", { position: [10, 10, 10], direction: [0, 0, -1], thread: "M6x1", targets: ["Housing"] }, meta(ops, "a tapped hole in it")));
+    must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+    box(ops, 0, 0, 100, 20, 10, "Plate");
+    must(ops.solid.combine({ target: "Plate", tools: ["Housing"], operation: "join" }, meta(ops, "join the motor into the plate")));
+    const threads = (o: PilotCadOps) => o.getState().threads!.map((t) => [t.body, t.axis_point.map((x) => Math.round(x))]);
+    expect(threads(ops)).toEqual([["Plate", [110, 10, 10]]]);
+    must(ops.occurrence.move({ occurrence: "Motor:1", translate: [0, 5, 0], move_grounded: true }, meta(ops, "the motor along the plate's end")));
+    expect(threads(ops)).toEqual([["Plate", [110, 15, 10]]]);
+    expect(threads(cold(ops))).toEqual(threads(ops));
+  });
+
   it("projects a moved component's face and edge into a root sketch where they are in the world", () => {
     // Value: a projection reads another component's geometry through its placement, so a footprint traced from it sits
     // under the part and not at the part's own origin.

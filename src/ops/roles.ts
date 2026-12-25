@@ -6,6 +6,15 @@
  *  step is amended, so a reference to it is refused (cadops.ts numberedRole). */
 export const POSITIONAL_ROLE = /(^|[:|(@+])(face|edge|vertex):\d+(?=$|[|)#@+])/;
 
+/** What a pattern writes between its step and the place of a copy (`<step>~3`, `<step>~3.2`; bodyPattern.ts patternMaker). */
+export const PLACE_MARK = "~";
+
+/** The step that made a body, of the body's maker: a pattern makes several, each known by the step and its place. */
+export function makerStep(maker: string): string {
+  const at = maker.indexOf(PLACE_MARK);
+  return at < 0 ? maker : maker.slice(0, at);
+}
+
 /** A role's parts between `|` outside parentheses: the faces an edge or corner lies between (a round's own name holds the
  *  edge it replaced in parentheses, `s3:blend(side:l1|top)`). */
 export function roleParts(role: string): string[] {

@@ -30,7 +30,7 @@ import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, me
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
+import { type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -51,6 +51,8 @@ import { parseRevolveAxis, parseRevolveTo, revolveParamsError, revolveRefList, r
 import { extraSketches, loftParamsError, loftSections, parseSweepOrientation, sweepParamsError, type LoftSectionParam } from "./sweeploft.js";
 import { canHaveBodies, FEATURE_SELECTIONS, featureIds, featureParamsError, generatedBy, namesTargets, type FeatureBodies, type FeatureFrame } from "./featureBodies.js";
 import { changesInPlace, copiedNames, handedOn, mirrorMotion, mirrorParamsError, MOTION_COMMANDS, motionRefs, motionSince, movedThread, movedTopology, moveMotion, moveParamsError, parseMirrorPlane, parseMoveAbout, rolesThrough, sameThread, uniqueBodyName, type BodyMotion } from "./bodyMotion.js";
+import { featureRefusal, isSolidPattern, MAX_SOLID_INSTANCES, patternFaces, patternFeatures, namesByPlace, patternGrid, patternIndex, patternMaker, solidPatternError, patternSketch, patternSlots, patternSource, SOLID_PATTERNS, sourceNumbers, type PatternProblem, type PatternSlot, type PatternSpace, type SolidPatternCommand } from "./bodyPattern.js";
+import { makerStep } from "./roles.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
 import { featureCurves, freedAt, freedBy, isFreed, markReference, placeFreed } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
@@ -80,7 +82,7 @@ import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, fr
 import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, type Mat34 } from "../geom/placement.js";
 import { capturedProfileRel, commonAncestor, losesPlacements, losesPlacementsText, pickedPlacement, placementChains, recordedFrame, sourceWorld, transformIn } from "./frames.js";
-import { add, dist3, dot, normalize, scale, sub, unit } from "../geom/vec3.js";
+import { add, cross, dist3, dot, normalize, scale, sub, unit } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
 import { directionalGap, type DirectionalGap } from "./clearance.js";
@@ -96,7 +98,7 @@ import { builtPastClosing } from "../kernel/taperclose.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
 import { isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnError, turnOf } from "./primitives.js";
 import { planThread, sideOf, sizedWall, startOnFace, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
-import { counterboreTooDeep, holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
+import { counterboreTooDeep, holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ResolvedHoleSizing, type ThreadInfo } from "./hole.js";
 
 /** Who a step result is for. */
 type StepOf = Pick<StepResult, "stepId" | "command">;
@@ -180,8 +182,8 @@ export interface StepResult {
   readonly threads?: readonly ThreadInfo[];
   /** solid.fillet's full round: the radius the two sides gave it (upstream radius_applied). */
   readonly radiusApplied?: number;
-  /** solid.shell: the maker of the body it hollows and the step that had last changed that body, which names the body's
-   *  faces as they stood before it (also of a shell that failed); `prefixed`: the roles it names with the maker's id before
+  /** solid.shell, and a pattern of picked faces: the maker of the body it hollows or repeats them on, and the step that had last changed that body, which names the body's
+   *  faces as they stood before it (also of a step that failed); `prefixed`: the roles it names with the maker's id before
    *  them (`<maker>:top` for `top`), as a boolean leaves them. */
   readonly shelled?: { readonly maker: string; readonly before: string; readonly prefixed: readonly string[] };
   /** A step that lists steps whose bodies it takes (featureBodies.ts): the bodies it took from each. */
@@ -311,8 +313,9 @@ export interface SketchState {
 
 /** What a body step made: each body it built or changed, and each it removed (`body` null: a boolean consumed it). */
 interface Outcome {
-  /** `motion`: a body the step moved where it is (solid.move), and how, in its component's coordinates. */
-  readonly changes: readonly { readonly name: string; readonly maker: string; readonly body: Body | null; readonly topology?: Topology; readonly motion?: Mat34 }[];
+  /** `motion`: a body the step moved where it is (solid.move), and how, in its component's coordinates. `component`: the
+   *  one a new body goes into, where that is not the step's (a pattern's copy stays in its original's). */
+  readonly changes: readonly { readonly name: string; readonly maker: string; readonly body: Body | null; readonly topology?: Topology; readonly motion?: Mat34; readonly component?: string }[];
   /** The body the step reports (StepResult.bodyName and topology): an extrude's or a combine's target. */
   readonly primary?: string;
   readonly warning?: string;
@@ -320,12 +323,88 @@ interface Outcome {
    *  warning (StepResult.landRefusal). */
   readonly landRefusal?: string;
   readonly threads?: readonly ThreadInfo[];
+  /** Removed bodies whose material another one holds now, by their makers: a join's, or an intersect's tools. Their
+   *  threads go to it. */
+  readonly absorbed?: { readonly into: string; readonly makers: readonly string[] };
   /** StepResult.radiusApplied. */
   readonly radiusApplied?: number;
   /** An import's: what the file paints the body it made with (appearance.ts ImportedPaint). */
   readonly paint?: ImportedPaint;
   /** A split's: its pieces in their order, the body itself first (Ctx.splitPieces); `fresh` where the step recorded none. */
   readonly split?: { readonly pieces: readonly SplitMade[]; readonly fresh: boolean; readonly facing: readonly (Vec3 | null)[] };
+  /** What the step did to bodies that were there before it, for a pattern to do again at other places. */
+  readonly applied?: readonly Applied[];
+}
+
+/** One thing a step did to bodies, kept beside its result (Outcome.applied) so a pattern of features can do it again at
+ *  other places (upstream feature_tools): its coordinates are those of component `component`. */
+type Applied = {
+  /** How the names of its faces begin, after the maker of the body they are on: the step, or a pattern's copy of one. */
+  readonly label: string;
+  readonly component: string;
+} & (AppliedTool | AppliedHole | AppliedBlend);
+
+/** The bodies a step's tool names (their makers), or the component whose every body it may change. */
+type AppliedOn = readonly string[] | { readonly component: string };
+
+/** A body joined to others, or cut from them. `again`: what it is at another place, where it reaches as far as the bodies
+ *  there do (Through All); null where that is the same shape moved. */
+interface AppliedTool {
+  readonly kind: "tool";
+  readonly op: "join" | "cut";
+  readonly on: AppliedOn;
+  readonly tools: readonly RoledBody[];
+  readonly again?: (m: Mat34, bodies: readonly { min: Vec3; max: Vec3 }[]) => { body: Body; topology: Topology } | null;
+}
+
+/** Holes, drilled again from the face at each place. `side`: the sketch's normal for holes at its points, which run into
+ *  the material on either side of it (`flip`: out of it). */
+interface AppliedHole {
+  readonly kind: "hole";
+  readonly on: AppliedOn;
+  readonly spec: HoleSpec;
+  readonly spots: readonly HoleSpot[];
+  readonly side?: { readonly normal: Vec3; readonly flip: boolean };
+  readonly tools: readonly Body[];
+}
+
+/** Edges of the body `body` rounded (`size` a radius) or cut back, by their middles. */
+interface AppliedBlend {
+  readonly kind: "blend";
+  readonly body: string;
+  readonly size: ChamferSize | number;
+  readonly mids: readonly Vec3[] | "all";
+}
+
+/** What every spot of a hole step is drilled with. */
+interface HoleSpec extends Pick<ResolvedHoleSizing, "diameter" | "form" | "thread"> {
+  /** How deep; through everything ahead without it, or to each spot's own `to`. */
+  readonly depth?: number;
+  /** Measured from the spot itself, wherever the material begins (`from_position`). */
+  readonly fromPosition: boolean;
+}
+
+/** Where a hole ends (To Object). */
+type HoleEnd = { readonly kind: "point"; readonly point: Vec3 } | { readonly kind: "plane"; readonly origin: Vec3; readonly normal: Vec3 };
+
+/** One place a hole is drilled at, and which way. */
+interface HoleSpot {
+  readonly at: Vec3;
+  readonly dir: Vec3;
+  /** The sketch point it is at. */
+  readonly point: string | null;
+  readonly to?: HoleEnd;
+  /** Whose hole it is (Applied.label), where not the step's own. */
+  readonly label?: string;
+}
+
+/** A hole's tool at one spot; its faces' names wait for the body they are cut into. */
+interface SpotTool {
+  readonly spot: HoleSpot;
+  readonly body: Body;
+  readonly faceRoles: readonly string[];
+  readonly depth: number;
+  readonly finiteDepth: boolean;
 }
 
 /** One piece a split made: what the split records of it, and its body (null: a piece it recorded and makes no more). */
@@ -425,6 +504,8 @@ interface Ctx {
   makers: Map<string, string>;
   /** Each body's topology, as the step that built it named its faces (a boolean names its operands' faces by them). */
   topologyOf: Map<Body, Topology>;
+  /** Per step that built, what it did to bodies before it (Outcome.applied; empty for one that has nothing to repeat). */
+  applied: Map<string, readonly Applied[]>;
   /** Per body name a boolean removed (a tool it consumed, a body a cut emptied), the step that removed it. */
   consumed: Map<string, string>;
   /** Each body name's shapes as its steps built them, with each step's place in the log: a step that reads a body (a
@@ -503,6 +584,8 @@ export class Replayer {
   /** A body's faces as the kernel names them now, read once per body (a requirement's faces are looked up on every
    *  replay). */
   private readonly topologies = new WeakMap<Body, Topology>();
+  /** What picked faces of a body close in (faceSet), by the faces and their names. */
+  private readonly faceSets = new WeakMap<Body, Map<string, { readonly value: FaceSetTool | FaceSetRefusal } | { readonly failure: KernelFailure }>>();
   /** Reads of a pair of bodies (a distance, an overlap), by the two bodies and what was read. */
   private readonly pairCache = new WeakMap<Body, WeakMap<Body, Map<string, unknown>>>();
   /** Which face a requirement saved without that had picked (PilotCadOps.foldOf), by the entry that sent the face: kept
@@ -747,7 +830,7 @@ export class Replayer {
   private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>, trialStart: TrialStart | undefined, certain: ReadonlySet<string>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null; needed: string[] } {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), splitPieces: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), splitPieces: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), applied: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
     const results = new Map<string, StepResult>();
     // The parameter steps on the path are folded first, in their order (parameters.ts): the table is design-wide, so a
     // change appended at the end is what every step before it reads too. A step that no longer applies fails at its place.
@@ -871,7 +954,7 @@ export class Replayer {
     }
     for (const step of waiting) run(step);
     // The bodies such a move took are known now: a step waits for it as for a move of those bodies by name.
-    const needed = guessed.filter(({ move, reads }) => ctx.taken?.get(move)?.some((m) => reads.has(m))).map(({ step, move }) => waitKey(step, move));
+    const needed = guessed.filter(({ move, reads }) => ctx.taken?.get(move)?.some((m) => reads.has(makerStep(m)))).map(({ step, move }) => waitKey(step, move));
     // Placements in the order the log made them, each numbered there: the lowest number no earlier placement of its
     // component holds. A placement that waits for a later parent (a reparent) keeps its name.
     if (ctx.occurrences.size) {
@@ -1018,7 +1101,7 @@ export class Replayer {
         const maker = typeof p["source"] === "string" ? p["source"] : "";
         const { component: sourceComp, moveSteps } = effectiveStepComponent(folded, maker);
         const deps = new Set<string>(moveSteps);
-        if (maker && maker !== step.stepId) deps.add(maker);
+        if (maker && maker !== step.stepId) deps.add(makerStep(maker));
         for (const s of folded.steps) {
           if (s === step || s.stepId === step.component) continue;
           if (PLACING_COMMANDS.has(s.command) || s.command === "component.delete" || s.command === "component.mirror.body") continue;
@@ -1054,7 +1137,7 @@ export class Replayer {
             if (s.command === "component.move_bodies") {
               const makers = Array.isArray(s.decided?.["bodies"]) ? (s.decided["bodies"] as unknown[]).filter((x): x is string => typeof x === "string") : null;
               if (!makers || makers.some((m) => {
-                const ms = folded.steps.find((x) => x.stepId === m);
+                const ms = folded.steps.find((x) => x.stepId === makerStep(m));
                 return gone.has(m) || (ms !== undefined && gone.has(ms.component ?? ROOT_COMPONENT));
               })) {
                 transferredOut = true;
@@ -1080,7 +1163,7 @@ export class Replayer {
       }
       case "component.move_bodies": {
         const c = typeof p["component"] === "string" && p["component"] !== ROOT_COMPONENT ? [p["component"]] : [];
-        const makers = new Set(Array.isArray(step.decided?.["bodies"]) ? (step.decided["bodies"] as unknown[]).filter((x): x is string => typeof x === "string") : []);
+        const makers = new Set(Array.isArray(step.decided?.["bodies"]) ? (step.decided["bodies"] as unknown[]).filter((x): x is string => typeof x === "string").map(makerStep) : []);
         const bodyNames = new Set(Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).filter((x): x is string => typeof x === "string") : []);
         const stepOrder = new Map(folded.steps.map((s, i) => [s.stepId, i]));
         const myIdx = stepOrder.get(step.stepId) ?? Infinity;
@@ -1133,6 +1216,13 @@ export class Replayer {
             return res && "rebind" in res ? res.rebind.step : ref.step;
           }),
         ]);
+      case "solid.pattern.rectangular":
+      case "solid.pattern.circular": {
+        // The bodies as they stand at its place in the log, what a ring's axis is read off, and the steps of the faces it copies.
+        const sketch = patternSketch(step.command, p)?.sketch;
+        const finish = sketch === undefined ? undefined : folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === sketch && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
+        return withComp([...bodyStepsBefore(step, folded), ...(sketch === undefined ? [] : [sketch]), ...(finish ? [finish.stepId] : []), ...[...motionRefs(step.command, p), ...surfaceRefList(step)].map(({ ref }) => resolvedStep(step, folded, ref))]);
+      }
       case "solid.emboss":
       case "solid.engrave": {
         // The sketch and its last finish, the bodies as they stand at its place in the log, and the face's step (after its
@@ -1659,10 +1749,806 @@ export class Replayer {
     return made;
   }
 
+  /**
+   * solid.pattern.rectangular and solid.pattern.circular of whole bodies (bodyPattern.ts; upstream eval.rs pattern_bodies
+   * and join_pattern_copies). Every copy is a body of its own in the component of the body it is of, known by the step and
+   * its place in the pattern (patternMaker), so another count, spacing or skip leaves the other copies and what names them
+   * as they were. With `join`, the bodies and copies that touch or overlap become one body, the first of the bodies among
+   * them, or the first copy where none is.
+   */
+  private runPattern(step: FoldedStep, folded: Folded, ctx: Ctx, ownComp: string): { result: StepResult } {
+    const p = step.params;
+    if (!isSolidPattern(step.command)) return stepFailed(step, `${step.command} is no pattern`);
+    const command = step.command, join = p["join"] === true;
+    const fail = (error: string) => stepFailed(step, error);
+    const problem = (x: PatternProblem) => fail(`${x[0].slice(1)} must be ${x[1]}`);
+    const bad = solidPatternError(command, p);
+    if (bad) return problem(bad);
+    const faces = patternFaces(p);
+    if (faces) return this.patternOfFaces(step, command, faces, folded, ctx, ownComp);
+    const features = patternFeatures(p);
+    if (features) return this.patternOfFeatures(step, command, features, folded, ctx, ownComp);
+    const given = Array.isArray(p["bodies"]) ? p["bodies"] : [];
+    if (!given.length) return fail("`bodies` must list bodies");
+    const makers = Array.isArray(step.decided?.["bodies"]) ? step.decided["bodies"] : [];
+    const bodies: ResolvedBody[] = [];
+    for (const [i, n] of given.entries()) {
+      const b = this.namedBody(ctx, typeof makers[i] === "string" ? makers[i] : undefined, n, step.stepId);
+      if ("error" in b) return fail(`body ${i + 1}: ${b.error}`);
+      if (bodies.some((x) => x.maker === b.maker)) return fail(`body ${b.name} is listed twice`);
+      bodies.push(b);
+    }
+    const open = join ? bodies.find((b) => this.isSurface(b.body)) : undefined;
+    if (open) return fail(surfaceRefusal(open, "join"));
+    const line = this.patternLine(step, folded, ctx, ownComp);
+    if (line && "retracted" in line) {
+      ctx.onPath.delete(step.stepId);
+      return stepRetracted(step);
+    }
+    if (line && "result" in line) return line;
+    // From the component of each body to the step's, whose coordinates the places are in.
+    const into = bodies.map((b) => relativeFrame(ctx, ownComp, b.component));
+    const width = (dir: Vec3): number => {
+      const [x, y] = frameAxes(dir), flat: Mat34 = [dir[0], dir[1], dir[2], 0, x[0], x[1], x[2], 0, y[0], y[1], y[2], 0];
+      const spans = bodies.map((b, i) => this.measurePlaced(b.body, into[i] ? mulMat(flat, into[i]) : flat).bbox);
+      return Math.max(...spans.map((s) => s.max[0])) - Math.min(...spans.map((s) => s.min[0]));
+    };
+    const space: PatternSpace = { frame: recordedFrame(step.decided?.["frame"]), ...(line ? { line } : {}), width };
+    const slots = patternSlots(command, p, space);
+    if (!isSlots(slots)) return problem(slots);
+    // Each copy: what it is of, what carries that body there in its own coordinates, who it is and what it is called.
+    const numbers = sourceNumbers(step.decided, bodies.length);
+    const copies = this.patternNames(step, folded, ctx, command, bodies, numbers, slots);
+    if (typeof copies === "string") return fail(copies);
+    const moves = copies.map(({ source, slot }) => {
+      const rel = into[source];
+      return rel ? mulMat(invertRigid(rel), mulMat(slot.m, rel)) : slot.m;
+    });
+    const order = ctx.order.get(step.stepId) ?? 0;
+    copies.forEach((c, k) => {
+      ctx.order.set(c.maker, order + (k + 1) / (copies.length + 1));
+      ctx.stepComponent.set(c.maker, bodies[c.source]!.component);
+      ctx.copied.set(c.maker, bodies[c.source]!.maker);
+    });
+    const key = hash([step.stepId, "pattern", join, bodies.map((b) => [b.maker, b.component, ctx.stepHash.get(b.step) ?? ""]), copies.map((c, k) => [c.maker, moves[k]]), ...(join ? crossKeys(ctx, bodies[0]!.component, bodies) : [])]);
+    const namedTopology = (b: ResolvedBody) => ctx.topologyOf.get(b.body) ?? this.kernel.topology(b.body);
+    const names = [...bodies.map((b) => b.name), ...copies.map((c) => c.name)];
+    const made = this.buildBodies(step, ctx, key, names, () => {
+      const built = copies.map((c, k) => {
+        const source = bodies[c.source]!;
+        return { name: c.name, maker: c.maker, component: source.component, step: step.stepId, body: this.kernel.transform(source.body, moves[k]!), topology: copiedNames(movedTopology(namedTopology(source), moves[k]!), c.maker, (r) => qualified(ctx, r), true) };
+      });
+      if (!join) return { changes: built, ...(built.length ? { primary: built[0]!.name } : {}) };
+      return this.joinedCopies(ctx, step, bodies, built);
+    });
+    if (made.result.status !== "ok") return made;
+    copies.forEach((c, k) => this.patternCopyCarries(ctx, step, bodies[c.source]!, c, moves[k]!));
+    this.joinedKeepThreads(ctx, step, bodies);
+    return made;
+  }
+
+  /** What copy `copy` of a pattern takes over from the body it is of, carried there by `m`: all copyCarries says, or, where
+   *  copies are joined, the look of one that stayed a body of its own, and the threads, which the body it is part of has
+   *  then. `topology`: the names of its faces as it was copied, where the step changed it since. `threads`: which of the
+   *  source's threads are on it. */
+  private patternCopyCarries(ctx: Ctx, step: FoldedStep, source: ResolvedBody, copy: { readonly name: string; readonly maker: string; readonly topology?: Topology }, m: Mat34, threads: (t: ThreadInfo) => boolean = () => true): void {
+    const e = ctx.bodies.get(copy.name), own = e?.maker === copy.maker ? e : undefined;
+    if (step.params["join"] !== true && own) return this.copyCarries(ctx, source, { name: copy.name, maker: copy.maker, topology: copy.topology ?? ctx.topologyOf.get(own.body)! }, m, threads);
+    const holder = own ?? this.joinedInto(ctx, step, copy.maker);
+    if (!holder) return;
+    const look = own ? ctx.appearances.bodies.get(source.maker) : undefined;
+    if (look && !ctx.appearances.bodies.has(copy.maker)) ctx.appearances.bodies.set(copy.maker, { look: look.look, body: copy.name });
+    const rel = relativeFrame(ctx, holder.component, source.component);
+    for (const t of ctx.threads.filter((x) => x.maker === source.maker && x.step !== step.stepId && threads(x))) {
+      const image = { ...movedThread(t, rel ? mulMat(rel, m) : m), step: step.stepId, maker: holder.maker, body: ctx.makers.get(holder.maker)! };
+      if (!ctx.threads.some((x) => sameThread(x, image))) ctx.threads.push(image);
+    }
+  }
+
+  /** The body `step` built that has faces of the body of `maker`, which it joined to it. */
+  private joinedInto(ctx: Ctx, step: FoldedStep, maker: string): { readonly maker: string; readonly component: string } | undefined {
+    return [...ctx.bodies.values()].find((b) => b.step === step.stepId && ctx.topologyOf.get(b.body)?.faces.some((f) => [f.role, ...(f.also ?? [])].some((r) => r.startsWith(`${maker}:`))));
+  }
+
+  /** The threads of those of `bodies` that pattern `step` joined to another body are that body's now. */
+  private joinedKeepThreads(ctx: Ctx, step: FoldedStep, bodies: readonly ResolvedBody[]): void {
+    const left = new Set([...ctx.bodies.values()].map((b) => b.maker));
+    for (const b of bodies) {
+      const holder = left.has(b.maker) || !ctx.threads.some((t) => t.maker === b.maker) ? undefined : this.joinedInto(ctx, step, b.maker);
+      if (holder) this.giveThreads(ctx, b, holder);
+    }
+  }
+
+  /** The threads of body `from` are body `into`'s from here on, in its component's coordinates. One it has already is not
+   *  listed twice. */
+  private giveThreads(ctx: Ctx, from: { readonly maker: string; readonly component: string }, into: { readonly maker: string; readonly component: string }): void {
+    const rel = relativeFrame(ctx, into.component, from.component), had = ctx.threads.filter((t) => t.maker === into.maker);
+    ctx.threads = ctx.threads.flatMap((t) => {
+      if (t.maker !== from.maker) return [t];
+      const given = { ...(rel ? movedThread(t, rel) : t), maker: into.maker, body: ctx.makers.get(into.maker)! };
+      return had.some((x) => sameThread(x, given)) ? [] : [given];
+    });
+  }
+
+  /**
+   * A pattern of picked faces (upstream crates/doc/src/eval_pattern_faces.rs): what the faces close in on their body, a
+   * pocket, a hole or a boss, is cut from that body, or joined to it, at every place. The kernel makes it from the body as
+   * it stands (GeometryKernel.faceSetTool), so a body without steps of its own, a file's, takes it too, and a deeper
+   * pocket is copied deeper. A copy keeps the shape it was picked with: one that runs over the body's edge is cut off
+   * there. Its faces are `<body maker>:<step>~3:<the face's own name>`.
+   */
+  private patternOfFaces(step: FoldedStep, command: SolidPatternCommand, faces: readonly EntityRef[], folded: Folded, ctx: Ctx, ownComp: string): { result: StepResult } {
+    const p = step.params, fail = (error: string) => stepFailed(step, error);
+    const found = this.pickedFaces(step, faces, folded, ctx);
+    if ("result" in found) return found;
+    const { located } = found;
+    const first = located[0]!, other = located.find((f) => f.maker !== first.maker);
+    if (other) return fail(`the picked faces are on ${first.name} and ${other.name}: pick faces of one body, or make one pattern per body`);
+    const body = this.namedBody(ctx, first.maker, first.name, step.stepId);
+    if ("error" in body) return fail(`body: ${body.error}`);
+    if (this.isSurface(body.body)) return fail(`${body.name} is a ${isMeshBody(body.body) ? "mesh" : "surface"} body: a pattern of faces needs a solid body`);
+    const line = this.patternLine(step, folded, ctx, ownComp);
+    if (line && "retracted" in line) {
+      ctx.onPath.delete(step.stepId);
+      return stepRetracted(step);
+    }
+    if (line && "result" in line) return line;
+    const target = this.roled(ctx, body), topology = ctx.topologyOf.get(body.body) ?? this.kernel.topology(body.body);
+    const picked = new Set<number>();
+    for (const f of located) {
+      const k = this.leftOfFace(body, topology, f);
+      if (!k?.length || (k.length > 1 && !k.pieces)) return fail(`Pattern: no face of ${body.name} is left of ${f.what}: edit the pattern and pick the faces again`);
+      for (const i of k) picked.add(i);
+    }
+    const prefix = `${body.maker}:`, rel = relativeFrame(ctx, ownComp, body.component);
+    const made = () => this.faceSet(body.body, [...picked].sort((a, b) => a - b), target.faceRoles.map((r) => (r.startsWith(prefix) ? r.slice(prefix.length) : r)));
+    // Only a total length asks how wide the picked shape is, on every replay: faceSet keeps the answer.
+    const width = (dir: Vec3): number => {
+      const set = made();
+      if (typeof set === "string") throw new Error(FACE_SET_REFUSED[set]);
+      const [x, y] = frameAxes(dir), flat: Mat34 = [dir[0], dir[1], dir[2], 0, x[0], x[1], x[2], 0, y[0], y[1], y[2], 0];
+      const spans = set.tools.map((t) => this.measurePlaced(t.body, rel ? mulMat(flat, rel) : flat).bbox);
+      return Math.max(...spans.map((s) => s.max[0])) - Math.min(...spans.map((s) => s.min[0]));
+    };
+    let slots: ReturnType<typeof patternSlots>;
+    try {
+      slots = patternSlots(command, p, { frame: recordedFrame(step.decided?.["frame"]), ...(line ? { line } : {}), width });
+    } catch (e) {
+      return fail(describe(e));
+    }
+    if (!isSlots(slots)) return fail(`${slots[0].slice(1)} must be ${slots[1]}`);
+    const copies = slots.map((s) => ({ maker: patternMaker(step.stepId, s.place), m: rel ? mulMat(invertRigid(rel), mulMat(s.m, rel)) : s.m }));
+    const key = hash([step.stepId, "pattern faces", body.maker, ctx.stepHash.get(body.step) ?? "", [...picked].sort((a, b) => a - b), copies]);
+    const { result } = this.buildBodies(step, ctx, key, [body.name], () => {
+      const set = made();
+      if (typeof set === "string") throw new Error(FACE_SET_REFUSED[set]);
+      const warnings: string[] = [], more = set.added.length;
+      if (more) warnings.push(`also copied ${more} more face${more === 1 ? "" : "s"} of the same pocket or boss, which the picked faces need to close`);
+      const tools = copies.map((c) => set.tools.map((t): RoledBody => ({ body: this.kernel.transform(t.body, c.m), faceRoles: t.faceRoles.map((r) => `${prefix}${c.maker}:${r}`) })));
+      const met = tools.filter((ts) => ts.some((t) => this.kernel.meets(body.body, t.body)));
+      const outside = (n: number): void => void (n && warnings.push(`${n} of ${tools.length} copies fall outside ${backticked([body])} and change nothing`));
+      const as = (now: Body | null, of?: Topology): Outcome => ({ changes: [{ name: body.name, maker: body.maker, body: now, ...(of ? { topology: of } : {}) }], ...(now ? { primary: body.name } : {}), ...(warnings.length ? { warning: warnings.join("; ") } : {}) });
+      const pieces = met.length ? this.kernel.lumps(body.body).length : 0;
+      if (set.joins) {
+        const apart = tools.findIndex((ts) => !met.includes(ts));
+        if (apart >= 0) throw new Error(`copy ${apart + 1} of the picked shape does not touch ${body.name}: change the spacing or count so every copy lands on the body`);
+      }
+      if (!met.length) {
+        outside(tools.length);
+        return as(body.body, topology);
+      }
+      const now = this.withCopies(set.joins ? "join" : "cut", target, met.flat());
+      if (!set.joins) {
+        // A copy that left no face on the body may only touch it: it takes nothing then either.
+        const left = new Set(now.topology.faces.map((f) => f.role.slice(prefix.length).split(":")[0]!));
+        const idle = now.body ? met.filter((ts) => !left.has(copies[tools.indexOf(ts)]!.maker) && ts.every((t) => !this.kernel.boolean("intersect", target, [t]).body)) : [];
+        outside(tools.length - met.length + idle.length);
+      }
+      if (set.joins && now.pieces > pieces) throw new Error(`a copy of the picked shape only touches ${body.name} along an edge or at a point: change the spacing or count`);
+      if (!now.body) warnings.push(`the cut removes all of ${backticked([body])}`);
+      else if (now.pieces > Math.max(pieces, 1)) warnings.push(piecesWarning(body.name, now.pieces));
+      return as(now.body, now.body ? now.topology : undefined);
+    });
+    return { result: { ...result, shelled: { maker: body.maker, before: body.step, prefixed: rolesUnder(prefix, topology) } } };
+  }
+
+  /**
+   * A pattern of features (upstream eval.rs replay_pattern): what each feature did, done again at every place, feature by
+   * feature in the order of the log, so a hole goes through a copied boss and a chamfer finds the edge of a copied hole. A
+   * boss or a cut is the step's own shape moved there (Outcome.applied), one Through All as long as the bodies there need;
+   * a hole is drilled from the face at its copy; a fillet or a chamfer takes the edge at the moved place, which another of
+   * the features makes. A feature that names its bodies changes those, any other one every body of its component it meets.
+   * A feature that made a body of its own is copied as it made it, each copy a body as in a pattern of bodies, and what
+   * the other features did to that body they do to its copies. The copies' faces are `<body maker>:<step>~3:<feature>:<role>`.
+   */
+  private patternOfFeatures(step: FoldedStep, command: SolidPatternCommand, given: readonly string[], folded: Folded, ctx: Ctx, ownComp: string): { result: StepResult } {
+    const p = step.params, fail = (error: string) => stepFailed(step, error);
+    const labels = featureNamesOf(folded, ctx.deletedSteps), nameOf = (id: string) => labels.get(id) ?? id;
+    const here = ctx.order.get(step.stepId) ?? Infinity, orderOf = (id: string) => ctx.order.get(id) ?? Infinity;
+    const componentNow = (maker: string) => [...ctx.bodies.values()].find((b) => b.maker === maker)?.component ?? ctx.stepComponent.get(maker) ?? ownComp;
+    const numbers = sourceNumbers(step.decided, given.length);
+    const sources: FeatureSource[] = [];
+    for (const [i, id] of given.entries()) {
+      const src = folded.steps.find((s) => s.stepId === id);
+      if (!src) return fail(`no feature \`${id}\``);
+      if (!ctx.onPath.has(id) || ctx.deletedSteps.has(id)) return fail(`feature ${id} (${src.command}) is not in the design any more: take it out of the pattern's \`features\``);
+      if (orderOf(id) >= here) return fail(`\`${nameOf(id)}\` comes after the pattern: a pattern copies the features before it`);
+      const refused = featureRefusal(nameOf(id), src.command, src.params);
+      if (refused) return fail(refused);
+      const did = ctx.applied.get(id);
+      if (!did) return stepSkipped(step, `producer step ${id} did not build`);
+      const built = this.builtAt(ctx, id, step.stepId), part = built?.parts.find((x) => x.maker === id);
+      if (built?.parts.some((x) => x.maker !== id && makerStep(x.maker) === id)) return fail(`\`${nameOf(id)}\` makes bodies of its own: give those in \`bodies\` instead`);
+      if (!part && !did.length) return fail(`\`${nameOf(id)}\` cannot be patterned yet`);
+      const body = part ? { name: ctx.makers.get(id) ?? part.name, body: part.body, step: id, maker: id, component: componentNow(id), topology: part.topology } : null;
+      // A body the feature changed may have been moved since: the copies are where it is now.
+      const changed = ctx.bodyOfStep.get(id)?.parts ?? [], on = changed[0], since = on ? motionSince(ctx.motions.get(on.maker), on.moves, here) : null;
+      // A body given to another component since keeps its coordinates there (component.move_bodies, move_features), and what
+      // the step did to it goes along, unless another of its bodies stayed.
+      const nowIn = (c: string): string => {
+        const there = changed.filter((x) => componentAt(ctx, x.maker, id) === c).map((x) => componentNow(x.maker));
+        return there.length ? (there.includes(c) ? c : there[0]!) : c === (src.component ?? ROOT_COMPONENT) ? (ctx.stepComponent.get(id) ?? c) : c;
+      };
+      const applied = did.map((a): Applied => (a.kind === "blend" ? { ...a, component: componentNow(a.body) } : { ...a, component: nowIn(a.component), on: isMakers(a.on) ? a.on : { component: nowIn(a.on.component) } }));
+      sources.push({ id, number: numbers[i]!, command: src.command, params: src.params, applied, body, on: on?.maker ?? null, moved: since ? { m: since, component: componentNow(on!.maker) } : null });
+    }
+    sources.sort((a, b) => orderOf(a.id) - orderOf(b.id));
+    const open = p["join"] === true ? sources.find((s) => s.body && this.isSurface(s.body.body))?.body : undefined;
+    if (open) return fail(surfaceRefusal(open, "join"));
+    const line = this.patternLine(step, folded, ctx, ownComp);
+    if (line && "retracted" in line) {
+      ctx.onPath.delete(step.stepId);
+      return stepRetracted(step);
+    }
+    if (line && "result" in line) return line;
+    // The motion of a feature's bodies since it, in component `c`; and slot motion `m`, given in the step's component.
+    const since = (src: FeatureSource, c: string): Mat34 | null => {
+      const rel = src.moved && relativeFrame(ctx, c, src.moved.component);
+      return src.moved && (rel ? mulMat(rel, mulMat(src.moved.m, invertRigid(rel))) : src.moved.m);
+    };
+    const inside = (m: Mat34, c: string): Mat34 => {
+      const rel = relativeFrame(ctx, ownComp, c);
+      return rel ? mulMat(invertRigid(rel), mulMat(m, rel)) : m;
+    };
+    // Only a total length asks how wide the features are.
+    const width = (dir: Vec3): number => {
+      const [x, y] = frameAxes(dir), flat: Mat34 = [dir[0], dir[1], dir[2], 0, x[0], x[1], x[2], 0, y[0], y[1], y[2], 0];
+      const spans = sources.flatMap((src) => [
+        ...(src.body ? [{ body: src.body.body, component: src.body.component, m: null }] : []),
+        ...src.applied.flatMap((a) => (a.kind === "blend" ? [] : a.tools.map((t) => ({ body: "faceRoles" in t ? t.body : t, component: a.component, m: since(src, a.component) })))),
+      ]).map(({ body, component, m }) => {
+        const rel = relativeFrame(ctx, ownComp, component), into = rel ? mulMat(flat, rel) : flat;
+        return this.measurePlaced(body, m ? mulMat(into, m) : into).bbox;
+      });
+      return spans.length ? Math.max(...spans.map((s) => s.max[0])) - Math.min(...spans.map((s) => s.min[0])) : 0;
+    };
+    const slots = patternSlots(command, p, { frame: recordedFrame(step.decided?.["frame"]), ...(line ? { line } : {}), width });
+    if (!isSlots(slots)) return fail(`${slots[0].slice(1)} must be ${slots[1]}`);
+    const size = slots.length * sources.reduce((n, src) => n + src.applied.length + (src.body ? 1 : 0), 0);
+    if (size > MAX_SOLID_INSTANCES) return fail(`the pattern would repeat ${size} features (its own copies of ${sources.length}): at most ${MAX_SOLID_INSTANCES} in one pattern`);
+    const copies = this.patternNames(step, folded, ctx, command, sources.map((s) => s.body), sources.map((s) => s.number), slots);
+    if (typeof copies === "string") return fail(copies);
+    copies.forEach((c, k) => {
+      const source = sources[c.source]!.body!;
+      ctx.order.set(c.maker, here + (k + 1) / (copies.length + 1));
+      ctx.stepComponent.set(c.maker, source.component);
+      ctx.copied.set(c.maker, source.maker);
+    });
+    // The bodies the features work on, as they stand at the pattern's place. A copied one's copies are made as it goes.
+    const bodies = new Map<string, ResolvedBody>();
+    for (const src of sources) {
+      for (const a of src.applied) {
+        const on = a.kind === "blend" ? [a.body] : a.on;
+        if (!isMakers(on)) for (const b of this.bodiesIn(ctx, on.component, step.stepId)) bodies.set(b.maker, b);
+        else for (const maker of on) {
+          if (sources.some((s) => s.body?.maker === maker)) continue;
+          const b = this.namedBody(ctx, maker, undefined, step.stepId);
+          if ("error" in b) return fail(`\`${nameOf(src.id)}\`: ${b.error}`);
+          bodies.set(maker, b);
+        }
+      }
+      const own = src.body && this.namedBody(ctx, src.id, undefined, step.stepId);
+      if (own && !("error" in own)) bodies.set(own.maker, own);
+    }
+    const scope = [...bodies.values()].sort((a, b) => orderOf(a.maker) - orderOf(b.maker));
+    const key = hash([
+      step.stepId, "pattern features", p["join"] === true,
+      sources.map((s) => [s.id, s.number, nameOf(s.id), ctx.stepHash.get(s.id) ?? "", s.moved, [...s.applied.map((a) => a.component), ...(s.body ? [s.body.component] : [])].map((c) => { const rel = relativeFrame(ctx, ownComp, c); return [c, rel && placementKey(rel)]; })]),
+      slots.map((s) => [s.place, s.m]),
+      scope.map((b) => [b.maker, b.component, ctx.stepHash.get(b.step) ?? ""]),
+      copies.map((c) => c.maker),
+      ...crossKeys(ctx, ownComp, scope),
+    ]);
+    const moves = (src: FeatureSource, c: string) => slots.map((s) => {
+      const first = since(src, c), m = inside(s.m, c);
+      return first ? mulMat(m, first) : m;
+    });
+    const made = this.buildBodies(step, ctx, key, [...scope.map((b) => b.name), ...copies.map((c) => c.name)], () => this.repeated(ctx, step, sources, slots, scope, copies.map((c) => ({ ...c, source: sources[c.source]! })), { nameOf, since, moves }));
+    if (made.result.status !== "ok") return made;
+    for (const c of copies) {
+      // A copy is what its feature made: a thread of another step is on it only where the pattern cut it again (repeated).
+      const source = sources[c.source]!.body!;
+      this.patternCopyCarries(ctx, step, source, { name: c.name, maker: c.maker, topology: copiedNames(source.topology, c.maker, (r) => qualified(ctx, r), true) }, inside(c.slot.m, source.component), (t) => t.step === source.maker);
+    }
+    this.joinedKeepThreads(ctx, step, scope);
+    return made;
+  }
+
+  /** The boolean of `target` with a pattern's copies: with all of them at once or, where the kernel cannot resolve that, one
+   *  after the other, from the first and else from the last: with some orders it finds where the bodies meet, with others
+   *  not. */
+  private withCopies(op: "join" | "cut", target: RoledBody, tools: readonly RoledBody[]): BooleanResult {
+    try {
+      return this.kernel.boolean(op, target, tools);
+    } catch (e) {
+      if (tools.length < 2 || tools.length > MAX_ONE_BY_ONE || !(e instanceof KernelFailure)) throw e;
+      const made = this.oneByOne(op, target, tools) ?? this.oneByOne(op, target, [...tools].reverse());
+      if (!made) throw e;
+      return made;
+    }
+  }
+
+  /** `target` joined with or cut by one of `tools` after the other, one the kernel refuses later than the rest; null when it
+   *  refuses all that are left. */
+  private oneByOne(op: "join" | "cut", target: RoledBody, tools: readonly RoledBody[]): BooleanResult | null {
+    let made: BooleanResult | null = null;
+    // What a face took in before the last of them (FaceInfo.also).
+    const also = new Map<string, readonly string[]>();
+    for (let left = tools; left.length; ) {
+      const refused: RoledBody[] = [];
+      for (const tool of left) {
+        try {
+          made = this.kernel.boolean(op, made ? { body: made.body!, faceRoles: rolesByIndex(made.topology) } : target, [tool]);
+        } catch (e) {
+          if (!(e instanceof KernelFailure)) throw e;
+          refused.push(tool);
+          continue;
+        }
+        if (!made.body) return made;
+        for (const f of made.topology.faces) if (f.also) also.set(f.role, [...new Set([...(also.get(f.role) ?? []), ...f.also])]);
+      }
+      if (refused.length === left.length) return null;
+      left = refused;
+    }
+    return made && { ...made, topology: { ...made.topology, faces: made.topology.faces.map((f) => (also.has(f.role) ? { ...f, also: also.get(f.role)! } : f)) } };
+  }
+
+  /** What patternOfFeatures builds: every feature of `sources` done again at every slot, on `scope`. */
+  private repeated(ctx: Ctx, step: FoldedStep, sources: readonly FeatureSource[], slots: readonly PatternSlot[], scope: readonly ResolvedBody[], copies: readonly { readonly source: FeatureSource; readonly slot: PatternSlot; readonly maker: string; readonly name: string }[], use: { readonly nameOf: (id: string) => string; readonly since: (src: FeatureSource, c: string) => Mat34 | null; readonly moves: (src: FeatureSource, c: string) => Mat34[] }): Outcome {
+    /** The bodies as they are so far, the copies made so far among them, by maker; and those a join made part of another. */
+    const now = new Map(scope.map((b) => [b.maker, b])), joinedTo = new Map<string, string>();
+    const changed = new Set<string>(), apart = new Set<string>(), pieces = new Map<string, number>();
+    /** The copies joined so far, each in the frame of its component, with the body it became part of. */
+    const filled: { readonly tool: RoledBody; readonly component: string; readonly label: string; readonly maker: string }[] = [];
+    /** With `join`, the bodies copied and their copies (`label`: their makers), as the feature `source` made them. */
+    const whole: { readonly tool: RoledBody; readonly component: string; readonly label: string; readonly source: FeatureSource; readonly slot: PatternSlot | null }[] = [];
+    const applied: Applied[] = [], warnings: string[] = [], threads: ThreadInfo[] = [];
+    const orderOf = (b: ResolvedBody) => ctx.order.get(b.maker) ?? Infinity;
+    const labelAt = (slot: PatternSlot) => patternMaker(step.stepId, slot.place);
+    const put = (b: ResolvedBody, body: Body, topology: Topology, count?: number) => {
+      ctx.topologyOf.set(body, topology);
+      now.set(b.maker, { ...b, body });
+      changed.add(b.maker);
+      if (count !== undefined) pieces.set(b.maker, count);
+    };
+    const remove = (b: ResolvedBody) => (now.delete(b.maker), changed.add(b.maker));
+    const bodyOf = (maker: string): string => (joinedTo.has(maker) ? bodyOf(joinedTo.get(maker)!) : maker);
+    /** The body `maker` made, at `slot` its copy there where the pattern copies it. */
+    const bodyFor = (maker: string, slot: PatternSlot | null): ResolvedBody | undefined => {
+      return now.get(bodyOf((slot && copies.find((c) => c.source.id === maker && c.slot === slot)?.maker) ?? maker));
+    };
+    const targetsOf = (on: AppliedOn, slot: PatternSlot | null, op: "join" | "cut"): ResolvedBody[] => {
+      const all = isMakers(on) ? [...new Set(on.flatMap((m) => bodyFor(m, slot) ?? []))] : [...now.values()].filter((b) => b.component === on.component).sort((a, b) => orderOf(a) - orderOf(b));
+      const solids = this.solidScope(all, isMakers(on), op);
+      if (typeof solids === "string") throw new RangeError(solids);
+      return solids;
+    };
+    const inFrame = (body: Body, to: string, from: string): Body => {
+      const rel = relativeFrame(ctx, to, from);
+      return rel ? this.placedBody(body, rel) : body;
+    };
+    /** Whether tools `cutters`, named `label`, took anything from `before`, which is `after` now. */
+    const cutSome = (before: ResolvedBody, after: Topology | null, label: string, cutters: readonly Body[]): boolean => {
+      const own = `${before.maker}:${label}:`;
+      if (after?.faces.some((f) => [f.role, ...(f.also ?? [])].some((r) => r.startsWith(own)))) return true;
+      return cutters.some((body) => this.kernel.boolean("intersect", this.roled(ctx, before), [{ body, faceRoles: [] }]).body !== null);
+    };
+    const idle = (hits: readonly boolean[]) => {
+      const none = hits.filter((h) => !h).length;
+      if (none) warnings.push(`${none} of ${hits.length} cut copies remove no material`);
+    };
+    for (const src of sources) {
+      const shapes = src.applied.filter((a) => a.kind === "tool" && a.op === "cut" || a.kind === "hole"), hits: boolean[] = [];
+      for (const a of src.applied) {
+        const at = use.moves(src, a.component), still = use.since(src, a.component);
+        const label = (k: number) => `${labelAt(slots[k]!)}:${a.label}`;
+        if (a.kind === "blend") {
+          applied.push(...this.repeatedBlend(ctx, step, src, a, slots, at, label, use.nameOf(src.id), (slot) => bodyFor(a.body, slot), now, put, warnings));
+          continue;
+        }
+        const on = a.on, op = a.kind === "hole" ? "cut" : a.op;
+        const targets = slots.map((slot) => targetsOf(on, slot, op));
+        const reach = [...new Map(targets.flat().map((t) => [t.maker, t])).values()];
+        if (a.kind === "hole") {
+          const groups = new Map<string, number[]>();
+          targets.forEach((ts, k) => {
+            const id = ts.map((t) => t.maker).join(" ");
+            groups.set(id, [...(groups.get(id) ?? []), k]);
+          });
+          const hit = slots.map(() => false);
+          const drillInto = (into: readonly ResolvedBody[], spotsIn: (viewed: readonly ResolvedBody[]) => HoleSpot[]) => {
+            const seen = this.seenFrom(ctx, a.component, into), viewed = seen.map((v) => v.seen), spots = spotsIn(viewed);
+            const tools = this.holeTools(a.spec, spots, viewed), out = this.drill(ctx, step, a.spec, tools, into.map((target, i) => ({ target, ...seen[i]! })));
+            for (const c of out.changes) {
+              const before = now.get(c.maker)!;
+              slots.forEach((_, k) => {
+                if (!hit[k]) hit[k] = cutSome(before, c.topology ?? null, label(k), tools.filter((t) => t.spot.label === label(k)).map((t) => inFrame(t.body, before.component, a.component)));
+              });
+              if (c.body) put(before, c.body, c.topology!, this.kernel.lumps(c.body).length);
+              else remove(before);
+            }
+            threads.push(...out.threads);
+            // Pieces are told of once, for the whole pattern.
+            warnings.push(...out.warnings.filter((w) => !w.includes(" pieces that share no face")));
+            return { spots, tools };
+          };
+          for (const ks of groups.values()) {
+            // As the groups before this one left them.
+            const into = targets[ks[0]!]!.flatMap((t) => now.get(t.maker) ?? []);
+            if (!into.length) continue;
+            const { spots, tools } = drillInto(into, (viewed) => ks.flatMap((k) => this.spotsAt(a, viewed, at[k]!, label(k))));
+            for (const k of ks) applied.push({ kind: "hole", label: label(k), component: a.component, on: isMakers(on) ? into.map((t) => t.maker) : on, spec: a.spec, spots: spots.filter((s) => s.label === label(k)), tools: tools.filter((t) => t.spot.label === label(k)).map((t) => t.body) });
+          }
+          hits.push(...hit);
+          continue;
+        }
+        const placed = at.map((m, k) => {
+          const boxes = a.again ? targets[k]!.map((t) => { const rel = relativeFrame(ctx, a.component, t.component); return (rel ? this.measurePlaced(t.body, rel) : this.measure(t.body)).bbox; }) : [];
+          const longer = a.again?.(m, boxes);
+          return longer ? [{ body: longer.body, faceRoles: rolesByIndex(longer.topology) }] : a.tools.map((t) => ({ body: this.kernel.transform(t.body, m), faceRoles: t.faceRoles }));
+        });
+        placed.forEach((tools, k) => applied.push({ kind: "tool", op: a.op, label: label(k), component: a.component, on: isMakers(on) ? targets[k]!.map((t) => t.maker) : on, tools }));
+        const onto = (tools: readonly RoledBody[], t: ResolvedBody, named: string): RoledBody[] => tools.map((x) => ({ body: inFrame(x.body, t.component, a.component), faceRoles: x.faceRoles.map((r) => `${t.maker}:${named}:${r}`) }));
+        if (a.op === "cut") {
+          const hit = slots.map(() => false);
+          // What a copied boss put back into the cut that is copied is cut out again, and no more than that: a feature
+          // after the cut keeps what it added there. Upstream refilled_cut_tools; a drilled hole is left as it is there too.
+          const first = still ? a.tools.map((x) => ({ ...x, body: this.kernel.transform(x.body, still) })) : a.tools;
+          const own = filled.length + whole.length ? targetsOf(on, null, op) : [];
+          const partsIn = (t: ResolvedBody, tools: readonly RoledBody[], named: string, within: { readonly tool: RoledBody; readonly component: string; readonly label: string }): RoledBody[] => {
+            const body = inFrame(within.tool.body, t.component, within.component);
+            return onto(tools, t, named).flatMap((x) => {
+              if (!this.toolMeets(body, x.body)) return [];
+              const part = this.kernel.boolean("intersect", x, [{ body, faceRoles: within.tool.faceRoles.map((r) => `${t.maker}:${within.label}:${r}`) }]);
+              return part.body && this.measure(part.body).volume_mm3! >= REFILL_MIN_VOLUME ? [{ body: part.body, faceRoles: rolesByIndex(part.topology) }] : [];
+            });
+          };
+          // New bodies the pattern joins would fill each other's cuts the same way: what the cut took from the body it was
+          // made in it takes from that body's copies, and a copied cut that names its body from the others of them.
+          const carriers = whole.filter((w) => !w.slot && own.some((t) => t.maker === w.label)).map((w) => w.source);
+          const carried = whole.filter((w) => carriers.includes(w.source));
+          const refillOf = (t: ResolvedBody): RoledBody[] => {
+            const self = carried.find((w) => w.label === t.maker);
+            return [
+              ...(own.includes(t) ? filled.filter((w) => bodyOf(w.maker) === t.maker).flatMap((w) => partsIn(t, first, a.label, w)) : []),
+              ...(self?.slot ? carried.filter((w) => !w.slot).flatMap((w) => partsIn(t, first, a.label, w)) : []),
+              ...(self && isMakers(on) ? carried.filter((w) => w.slot && w.slot !== self.slot).flatMap((w) => partsIn(t, placed[slots.indexOf(w.slot!)]!, label(slots.indexOf(w.slot!)), w)) : []),
+            ];
+          };
+          const all = [...new Map([...reach, ...carried.flatMap((w) => now.get(w.label) ?? [])].map((t) => [t.maker, t])).values()];
+          for (const t of all) {
+            const cutters = placed.map((tools, k) => (targets[k]!.includes(t) ? onto(tools, t, label(k)).filter((x) => this.toolMeets(t.body, x.body)) : []));
+            const cutting = [...cutters.flat(), ...refillOf(t)];
+            if (!cutting.length) continue;
+            if (this.isSurface(t.body)) throw new KernelFailure("boolean", surfaceRefusal(t, "cut"), step.command);
+            const cut = this.withCopies("cut", this.roled(ctx, t), cutting);
+            cutters.forEach((xs, k) => {
+              if (xs.length && !hit[k]) hit[k] = cutSome(t, cut.body ? cut.topology : null, label(k), xs.map((x) => x.body));
+            });
+            if (cut.body) put(t, cut.body, cut.topology, cut.pieces);
+            else {
+              remove(t);
+              warnings.push(`the cut removes all of \`${t.name}\``);
+            }
+          }
+          hits.push(...hit);
+          continue;
+        }
+        // Joins: each copy to every body it meets, which become one, as the feature itself joins them; a copy that meets
+        // none belongs with a copy it meets, else to the first body, as a piece of its own.
+        const meets = placed.map((tools, k) => targets[k]!.filter((t) => tools.some((x) => this.kernel.meets(t.body, inFrame(x.body, t.component, a.component)))));
+        for (let more = true; more; ) {
+          more = false;
+          meets.forEach((ts, k) => {
+            const beside = ts.length ? -1 : meets.findIndex((us, j) => us.length > 0 && placed[j]!.some((x) => placed[k]!.some((y) => this.kernel.meets(x.body, y.body))));
+            if (beside >= 0) meets[k] = [meets[beside]![0]!], (more = true);
+          });
+        }
+        const group = new Map(reach.map((t) => [t.maker, t.maker]));
+        const leadOf = (maker: string): string => (group.get(maker) === maker ? maker : leadOf(group.get(maker)!));
+        const alone = new Set<string>();
+        meets.forEach((ts, k) => {
+          const first = ts[0] ?? targets[k]![0];
+          if (!first) throw new RangeError(`\`${use.nameOf(src.id)}\` joins a body that is not in the design any more`);
+          if (!ts.length) alone.add(first.maker), (meets[k] = [first]);
+          for (const t of ts.slice(1)) {
+            const [x, y] = [leadOf(first.maker), leadOf(t.maker)].sort((m, n) => (ctx.order.get(m) ?? Infinity) - (ctx.order.get(n) ?? Infinity)) as [string, string];
+            group.set(y, x);
+          }
+        });
+        for (const lead of reach.filter((t) => leadOf(t.maker) === t.maker)) {
+          const mine = meets.flatMap((ts, k) => (leadOf(ts[0]!.maker) === lead.maker ? [k] : []));
+          if (!mine.length) continue;
+          const others = reach.filter((t) => t !== lead && leadOf(t.maker) === lead.maker);
+          const lost = others.find((t) => losesPlacements(ctx.occurrences, t.component, lead.component));
+          if (lost) throw new Error(losesPlacementsText(step.command, lost.name));
+          const joined = this.withCopies("join", this.roled(ctx, lead), [...mine.flatMap((k) => onto(placed[k]!, lead, label(k))), ...others.map((t) => this.roledIn(ctx, t, lead.component))]);
+          for (const t of others) remove(t), joinedTo.set(t.maker, lead.maker);
+          put(lead, joined.body!, joined.topology, joined.pieces);
+          for (const k of mine) for (const tool of placed[k]!) filled.push({ tool, component: a.component, label: label(k), maker: lead.maker });
+          if ([lead, ...others].some((t) => alone.has(t.maker))) apart.add(lead.maker);
+        }
+      }
+      if (shapes.length) idle(hits);
+      if (src.body) {
+        const own = src.body, keep = (body: Body, maker: string, slot: PatternSlot | null) => {
+          if (step.params["join"] === true) whole.push({ tool: { body, faceRoles: rolesByIndex(own.topology) }, component: own.component, label: maker, source: src, slot });
+        };
+        keep(own.body, own.maker, null);
+        for (const c of copies.filter((x) => x.source === src)) {
+          // `own` stands where its moves since carried it.
+          const m = use.moves({ ...src, moved: null }, own.component)[slots.indexOf(c.slot)]!;
+          const body = this.kernel.transform(own.body, m);
+          keep(body, c.maker, c.slot);
+          put({ name: c.name, maker: c.maker, component: own.component, step: step.stepId, body: own.body }, body, copiedNames(movedTopology(own.topology, m), c.maker, (r) => qualified(ctx, r), true));
+        }
+      }
+      // Upstream pattern_chain_note: a pattern among the features gives its own copies, not what they were copied from.
+      if (SOLID_PATTERNS.has(src.command)) {
+        const left = (patternFeatures(src.params) ?? []).filter((id) => !sources.some((s) => s.id === id)).map((id) => `\`${use.nameOf(id)}\``);
+        const mine = `\`${use.nameOf(src.id)}\``;
+        if (left.length) warnings.push(left.length === 1 ? `copies only the copies ${mine} made, not ${left[0]} itself: add ${left[0]} to repeat it too` : `copies only the copies ${mine} made, not ${left.slice(0, -1).join(", ")} and ${left.at(-1)} themselves: add them to repeat them too`);
+      }
+    }
+    const was = new Map(scope.map((b) => [b.maker, b])), made = new Set(copies.map((c) => c.maker));
+    let joined: Outcome | null = null;
+    if (step.params["join"] === true && made.size) {
+      const topology = (b: ResolvedBody) => ctx.topologyOf.get(b.body) ?? this.kernel.topology(b.body);
+      const originals = sources.flatMap((s) => (s.body && now.get(s.id)) ?? []);
+      const built = [...made].flatMap((m) => now.get(m) ?? []).map((b) => ({ ...b, topology: topology(b) }));
+      if (built.length) joined = this.joinedCopies(ctx, step, originals, built, joinedTo);
+      for (const b of [...originals, ...built]) if (joined) changed.delete(b.maker);
+      if (joined) for (const b of originals) if (b !== was.get(b.maker) && !joined.changes.some((c) => c.maker === b.maker)) changed.add(b.maker);
+    }
+    const changes: Outcome["changes"][number][] = [];
+    for (const maker of changed) {
+      const b = now.get(maker), before = was.get(maker);
+      if (b) changes.push({ name: b.name, maker, body: b.body, component: b.component, ...(ctx.topologyOf.has(b.body) ? { topology: ctx.topologyOf.get(b.body)! } : {}) });
+      else if (before) changes.push({ name: before.name, maker, body: null });
+      const count = pieces.get(maker) ?? 1;
+      if (b && count > 1 && count > (before ? this.kernel.lumps(before.body).length : 1)) warnings.push(apart.has(maker) ? `the joined piece doesn't touch \`${b.name}\`, so \`${b.name}\` is now in ${count} separate pieces (New Body makes it a body of its own)` : piecesWarning(b.name, count));
+    }
+    if (joined?.warning) warnings.push(joined.warning);
+    changes.push(...(joined?.changes ?? []));
+    // With nothing changed (a count of 1, or every copy beside the body) the step still stands for the body it works on, so
+    // that what names a copy of another count asks for its place, and does not take the step for a failed one.
+    const still = changes.length ? undefined : sources.flatMap((s) => (s.on !== null && now.get(s.on)) || [])[0];
+    if (still) changes.push({ name: still.name, maker: still.maker, body: still.body, component: still.component, topology: ctx.topologyOf.get(still.body) ?? this.kernel.topology(still.body) });
+    // The bodies that were there first, as the pattern's step changes them; then its copies.
+    changes.sort((a, b) => (ctx.order.get(a.maker) ?? Infinity) - (ctx.order.get(b.maker) ?? Infinity));
+    const primary = changes.find((c) => c.body)?.name;
+    const kept = threads.flatMap((t) => {
+      const b = bodyFor(t.maker, null);
+      if (!b) return [];
+      const from = scope.find((x) => x.maker === t.maker)?.component ?? ctx.stepComponent.get(t.maker), rel = from === undefined ? null : relativeFrame(ctx, b.component, from);
+      return [{ ...(rel ? movedThread(t, rel) : t), maker: b.maker, body: b.name }];
+    });
+    return { changes, ...(primary === undefined ? {} : { primary }), ...(warnings.length ? { warning: [...new Set(warnings)].join("; ") } : {}), ...(kept.length ? { threads: kept } : {}), applied };
+  }
+
+  /** The spots of hole `a` carried by `m`, each from the face the drill enters by there; `label` names the copy. */
+  private spotsAt(a: AppliedHole, viewed: readonly ResolvedBody[], m: Mat34, label: string): HoleSpot[] {
+    const spots = a.spots.map((s) => movedSpot(s, m));
+    // Holes at a sketch's points go into the material on either side of it, wherever it is at the copy.
+    const side = a.side && this.sketchHoleDir(viewed, spots.map((s) => s.at), normalize(applyDir(m, a.side.normal)));
+    return spots.map((s) => {
+      const dir: Vec3 = side ? (a.side!.flip ? [-side[0] || 0, -side[1] || 0, -side[2] || 0] : [side[0] || 0, side[1] || 0, side[2] || 0]) : s.dir;
+      return { ...s, dir, label, at: a.spec.fromPosition ? s.at : this.snapSpotToEntryFace(viewed, s.at, dir, true) };
+    });
+  }
+
+  /** Fillet or chamfer `a` of feature `src` at every slot: on the body's copy there, else on the body, else on another one
+   *  the pattern changed that has the edge. All the edges of a body are rounded together. */
+  private repeatedBlend(ctx: Ctx, step: FoldedStep, src: FeatureSource, a: Applied & AppliedBlend, slots: readonly PatternSlot[], at: readonly Mat34[], label: (k: number) => string, name: string, bodyAtSlot: (slot: PatternSlot) => ResolvedBody | undefined, now: ReadonlyMap<string, ResolvedBody>, put: (b: ResolvedBody, body: Body, topology: Topology) => void, warnings: string[]): Applied[] {
+    const chamfer = typeof a.size !== "number";
+    const picked = new Map<string, Vec3[] | "all">(), out: Applied[] = [];
+    slots.forEach((slot, k) => {
+      const own = bodyAtSlot(slot);
+      if (a.mids === "all") {
+        // Every edge of a body: of its copy, which the pattern makes.
+        if (!own || own.step !== step.stepId || now.get(own.maker) !== own || own.maker === a.body) throw new RangeError(`${name} ${chamfer ? "chamfers" : "rounds"} every edge of its body: pattern that body's feature with it, or name the edges`);
+        picked.set(own.maker, "all");
+        out.push({ ...a, label: label(k), body: own.maker });
+        return;
+      }
+      const mids = a.mids.map((q) => applyPoint(at[k]!, q));
+      const candidates = [...(own ? [own] : []), ...[...now.values()].filter((b) => b !== own && !this.isSurface(b.body))];
+      const placed = (b: ResolvedBody, q: Vec3) => {
+        const rel = relativeFrame(ctx, b.component, a.component);
+        return this.edgeThrough(ctx, b.body, rel ? applyPoint(rel, q) : q);
+      };
+      let missing = mids[0]!;
+      const on = candidates.find((b) => {
+        const gone = mids.find((q) => !placed(b, q));
+        if (gone && b === own) missing = gone;
+        return !gone;
+      });
+      if (!on) throw new RangeError(`${name} has no edge at (${missing.map((x) => mm(x)).join(", ")}) to ${chamfer ? "chamfer" : "round"}, the patterned position of its edge. The corner there may already be ${chamfer ? "chamfered" : "rounded"}; otherwise select the feature that makes that edge with it, so it is patterned too`);
+      const list = picked.get(on.maker) ?? [];
+      if (list !== "all") for (const q of mids.map((x) => placed(on, x)!)) if (!list.some((x) => Math.hypot(x[0] - q[0], x[1] - q[1], x[2] - q[2]) < 1e-9)) list.push(q);
+      picked.set(on.maker, list);
+      out.push({ ...a, label: label(k), body: on.maker, component: on.component, mids: mids.map((x) => placed(on, x)!) });
+    });
+    for (const [maker, mids] of picked) {
+      const b = now.get(maker)!, topology = ctx.topologyOf.get(b.body) ?? this.kernel.topology(b.body);
+      const names = { topology, blend: (replaced: string) => `${step.stepId}:blend(${replaced})` };
+      const made: { body: Body; topology: Topology; warning?: string } = typeof a.size === "number" ? this.kernel.fillet(b.body, mids, a.size, names) : this.kernel.chamfer(b.body, mids, a.size, names);
+      if (made.warning) warnings.push(made.warning);
+      put(b, made.body, made.topology);
+    }
+    return out;
+  }
+
+  /** The middle of the edge of `body` that goes through `q`: the edge with its middle there, else the one between the faces
+   *  there (a circle's middle is where its seam puts it, which a turned copy of a hole has elsewhere). */
+  private edgeThrough(ctx: Ctx, body: Body, q: Vec3): Vec3 | null {
+    const topology = ctx.topologyOf.get(body) ?? this.kernel.topology(body);
+    const near = (m: Vec3) => Math.hypot(m[0] - q[0], m[1] - q[1], m[2] - q[2]) < 1e-6;
+    const exact = topology.edges.find((e) => near(e.midpoint));
+    if (exact) return exact.midpoint;
+    const faces = new Set(this.reads.facesAt(body, q));
+    if (faces.size < 2) return null;
+    const through = topology.edges.filter((e) => {
+      const c = this.kernel.edgeCurve(body, e.midpoint);
+      if (c?.kind === "line") return Math.abs(Math.hypot(...sub(q, c.a)) + Math.hypot(...sub(q, c.b)) - Math.hypot(...sub(c.b, c.a))) < 1e-7;
+      return c?.kind === "circle" && Math.abs(Math.hypot(...sub(q, c.center)) - c.r) < 1e-6 && Math.abs(dot(sub(q, c.center), c.normal)) < 1e-6;
+    });
+    return through.length === 1 ? through[0]!.midpoint : null;
+  }
+
+  /** GeometryKernel.faceSetTool, once for a body, the faces and their names; a KernelFailure is kept too (pairRead). */
+  private faceSet(body: Body, faces: readonly number[], roles: readonly string[]): FaceSetTool | FaceSetRefusal {
+    let known = this.faceSets.get(body);
+    if (!known) this.faceSets.set(body, (known = new Map()));
+    const key = canonical([faces, roles]);
+    let got = known.get(key);
+    if (!got) {
+      try {
+        got = { value: this.kernel.faceSetTool(body, faces, roles) };
+      } catch (e) {
+        if (!(e instanceof KernelFailure)) throw e;
+        got = { failure: e };
+      }
+      known.set(key, got);
+    }
+    if ("failure" in got) throw got.failure;
+    return got.value;
+  }
+
+  /** The line a ring turns about where its axis is read off the model or a sketch, in the coordinates of the step's
+   *  component; null for an axis given by its numbers. */
+  private patternLine(step: FoldedStep, folded: Folded, ctx: Ctx, ownComp: string): { origin: Vec3; dir: Vec3 } | { result: StepResult } | { retracted: true } | null {
+    const fail = (error: string) => stepFailed(step, error);
+    const sketch = patternSketch(step.command, step.params), ref = motionRefs(step.command, step.params)[0];
+    let line: { origin: Vec3; dir: Vec3; component: string };
+    if (sketch) {
+      const sk = ctx.sketches.get(sketch.sketch);
+      if (!sk) return ctx.onPath.has(sketch.sketch) ? stepSkipped(step, `sketch ${sketch.sketch} did not build`) : fail(`sketch ${sketch.sketch} of the axis is not on the path`);
+      const c = sk.model.curves.find((x) => x.id === sketch.curve);
+      if (c?.type !== "line") return fail(c ? `\`${sketch.curve}\` is not a line` : `unknown sketch line \`${sketch.curve}\``);
+      const [a, b] = lineEnds(sk.model, c).map((x) => toWorld(sk.frame, x)) as [Vec3, Vec3];
+      line = { origin: a, dir: sub(b, a), component: sk.component };
+    } else if (ref) {
+      const found = this.modelLine(step, folded, ctx, { kind: ref.kind, ref: ref.ref }, (maker, name, what) => {
+        const b = this.namedBody(ctx, typeof maker === "string" ? maker : undefined, name, step.stepId);
+        return "error" in b ? fail(`${what}: ${b.error}`) : b;
+      });
+      if (!("origin" in found)) return found;
+      line = found;
+    } else return null;
+    if (!(Math.hypot(...line.dir) > 1e-12)) return fail("the pattern's axis has no direction");
+    const rel = relativeFrame(ctx, ownComp, line.component);
+    return rel ? { origin: applyPoint(rel, line.origin), dir: applyDir(rel, line.dir) } : line;
+  }
+
+  /** Who each copy is and what it is called: the name `body_names` gives it, else its body's with the first free number
+   *  (`Cube (2)`), in the order body by body and copy by copy. A skipped copy uses its name up, so the others keep theirs
+   *  (upstream), and a name another step on the path gives its body is left to that. A null among `bodies` is a feature
+   *  that makes no body: it has its share of `body_names`, unused. */
+  private patternNames(step: FoldedStep, folded: Folded, ctx: Ctx, command: SolidPatternCommand, bodies: readonly (ResolvedBody | null)[], numbers: readonly number[], slots: readonly PatternSlot[]): { source: number; slot: PatternSlot; maker: string; name: string }[] | string {
+    const { count, at } = patternIndex(patternGrid(command, step.params));
+    // Another value of a parameter leaves every name with its copy: read by its place in the grid it was given for.
+    const names = namesByPlace(command, step, step.params);
+    const taken = new Set([...ctx.bodies.keys(), ...ctx.consumed.keys()]);
+    for (const s of folded.steps) {
+      if (s === step || folded.retracted.has(s.stepId)) continue;
+      if (namesBody(s.command) && typeof s.params["name"] === "string" && extrudeMayName(s.params)) taken.add(s.params["name"]);
+      if (SOLID_PATTERNS.has(s.command) && Array.isArray(s.params["body_names"])) for (const n of s.params["body_names"]) if (typeof n === "string") taken.add(n);
+    }
+    const givenName = (i: number) => (typeof names[i] === "string" && names[i].trim() ? names[i] : undefined);
+    const own = Array.from({ length: bodies.length * count }, (_, i) => givenName(i)).filter((n) => n !== undefined);
+    const twice = own.find((n, i) => own.indexOf(n) !== i);
+    if (twice !== undefined) return `body name ${twice} is given to two copies`;
+    const free = new Set([...taken, ...own]);
+    const all = bodies.map((b, s) => Array.from({ length: count }, (_, k) => {
+      const mine = givenName(s * count + k);
+      if (mine !== undefined) return mine;
+      if (!b) return "";
+      const name = uniqueBodyName(b.name, (n) => free.has(n));
+      free.add(name);
+      return name;
+    }));
+    const out: { source: number; slot: PatternSlot; maker: string; name: string }[] = [];
+    for (const s of bodies.keys()) {
+      if (!bodies[s]) continue;
+      for (const slot of slots) {
+        const k = at(slot.place), name = all[s]![k]!;
+        const holder = ctx.bodies.get(name);
+        if (holder) return `body name ${name} is already used by step ${makerStep(holder.maker)}`;
+        out.push({ source: s, slot, maker: patternMaker(step.stepId, slot.place, numbers[s]!), name });
+      }
+    }
+    return out;
+  }
+
+  /** The bodies and the copies of them joined where they touch or overlap (upstream join_pattern_copies): one body for each
+   *  group, the first original in it, else its first copy. An original that nothing touches stays as it is. `joinedTo` gets
+   *  the body each one is part of now, by their makers. */
+  private joinedCopies(ctx: Ctx, step: FoldedStep, bodies: readonly ResolvedBody[], built: readonly (ResolvedBody & { readonly topology: Topology })[], joinedTo?: Map<string, string>): Outcome {
+    // All in the coordinates of the first body's component, where the placements put them.
+    const home = (bodies[0] ?? built[0])!.component;
+    const all = [...bodies.map((b) => ({ ...b, original: true, roles: this.roled(ctx, b).faceRoles })), ...built.map((b) => ({ ...b, original: false, roles: rolesByIndex(b.topology) }))].map((b) => {
+      const rel = relativeFrame(ctx, home, b.component);
+      return { ...b, here: rel ? this.placedBody(b.body, rel) : b.body };
+    });
+    const boxes = all.map((b) => this.measure(b.here).bbox);
+    const near = (a: number, b: number) => [0, 1, 2].every((k) => boxes[a]!.min[k]! <= boxes[b]!.max[k]! + MIN_LENGTH_MM && boxes[b]!.min[k]! <= boxes[a]!.max[k]! + MIN_LENGTH_MM);
+    const left = new Set(all.keys());
+    const changes: Outcome["changes"][number][] = [], warnings: string[] = [];
+    for (const first of all.keys()) {
+      if (!left.delete(first)) continue;
+      const group = [first];
+      for (const at of group) for (const k of [...left]) if (near(at, k) && this.kernel.meets(all[at]!.here, all[k]!.here)) {
+        left.delete(k);
+        group.push(k);
+      }
+      // The originals come first in `all`, so the lowest of a group is its body.
+      const [lead, ...others] = group.sort((a, b) => a - b).map((k) => all[k]!);
+      if (!others.length) {
+        if (!lead!.original) changes.push(built.find((b) => b.maker === lead!.maker)!);
+        continue;
+      }
+      const lost = others.find((o) => o.original && losesPlacements(ctx.occurrences, o.component, lead!.component));
+      if (lost) throw new Error(losesPlacementsText(step.command, lost.name));
+      const rel = lead!.component === home ? null : relativeFrame(ctx, lead!.component, home);
+      const seen = (o: (typeof all)[number]): RoledBody => ({ body: o.component === lead!.component ? o.body : rel ? this.placedBody(o.here, rel) : o.here, faceRoles: o.roles });
+      const joined = this.withCopies("join", seen(lead!), others.map(seen));
+      if (joined.pieces > 1) warnings.push(piecesWarning(lead!.name, joined.pieces));
+      changes.push({ name: lead!.name, maker: lead!.maker, body: joined.body, topology: joined.topology, component: lead!.component });
+      for (const o of others) {
+        joinedTo?.set(o.maker, lead!.maker);
+        if (o.original) changes.push({ name: o.name, maker: o.maker, body: null });
+      }
+    }
+    const primary = changes.find((c) => c.body)?.name;
+    return { changes, ...(primary === undefined ? {} : { primary }), ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+  }
+
   /** What a copy takes over from the body it was made from (upstream copy_keeps_appearance, copies_keep_looks,
    *  copied_threads): its look and its faces' looks as they are at the step, the colours its file gave it, its threads. A
    *  look given to either body later is that body's own. */
-  private copyCarries(ctx: Ctx, source: ResolvedBody, copy: { readonly name: string; readonly maker: string; readonly topology: Topology }, m: Mat34): void {
+  private copyCarries(ctx: Ctx, source: ResolvedBody, copy: { readonly name: string; readonly maker: string; readonly topology: Topology }, m: Mat34, threads: (t: ThreadInfo) => boolean = () => true): void {
+    const step = makerStep(copy.maker);
     const a = ctx.appearances;
     const look = a.bodies.get(source.maker);
     if (look && !a.bodies.has(copy.maker)) a.bodies.set(copy.maker, { look: look.look, body: copy.name });
@@ -1685,7 +2571,7 @@ export class Replayer {
       }
       for (const at of places.length ? places : [f.point]) {
         const role = faceAt(at);
-        if (role !== undefined) a.faces.push({ maker: copy.maker, body: copy.name, ref: { step: copy.maker, role }, point: applyPoint(m, at), look: f.look });
+        if (role !== undefined) a.faces.push({ maker: copy.maker, body: copy.name, ref: { step, role }, point: applyPoint(m, at), look: f.look });
       }
     }
     const paint = ctx.importedPaint.get(source.maker);
@@ -1698,7 +2584,7 @@ export class Replayer {
         }),
       });
     }
-    ctx.threads.push(...ctx.threads.filter((t) => t.maker === source.maker).map((t) => ({ ...movedThread(t, m), step: copy.maker, maker: copy.maker, body: copy.name })));
+    ctx.threads.push(...ctx.threads.filter((t) => t.maker === source.maker && threads(t)).map((t) => ({ ...movedThread(t, m), step, maker: copy.maker, body: copy.name })));
   }
 
   /** The faces of `body` lying on face `was` of the body a step built (`part`): the pieces later steps left of it. */
@@ -1938,7 +2824,7 @@ export class Replayer {
         const movedBodies: string[] = [];
         const atOrder = ctx.order.get(step.stepId) ?? Infinity;
         for (const [name, b] of [...ctx.bodies]) {
-          if (!featureSet.has(b.maker)) continue;
+          if (!featureSet.has(makerStep(b.maker))) continue;
           ctx.bodies.set(name, { ...b, component: dest });
           recordBodyHistory(ctx, name, atOrder, { body: b.body, step: b.step, maker: b.maker, component: dest, by: step.stepId });
           movedBodies.push(name);
@@ -2292,7 +3178,19 @@ export class Replayer {
           return noted(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
         }
         const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, ownComp, scope.targets), ...leftKey(ctx, scope)]);
-        return noted(this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope)));
+        return noted(this.buildBodies(step, ctx, key, scopeNames(scope), () => {
+          const outcome = this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope);
+          if (!readsModel(p) || !outcome.applied) return outcome;
+          // Through All reaches as far as the bodies at a copy's place do; To Object keeps its distance from the sketch.
+          const profiles = selectProfiles(target.model, recorded, foundApart(step));
+          const toLevel = spanned.toLevel === undefined ? {} : { toLevel: spanned.toLevel };
+          const again: AppliedTool["again"] = (m, bodies) => {
+            const at = placeFrame(m, frame);
+            const there = extrudeSpan(p, operation, at.origin, at.normal, { bodies, ...toLevel });
+            return "error" in there || canonical(there.span) === canonical(extent) ? null : this.kernel.extrude(profiles, at, there.span);
+          };
+          return { ...outcome, applied: outcome.applied.map((a) => (a.kind === "tool" ? { ...a, again } : a)) };
+        }));
       }
       case "solid.combine": {
         const operation = p["operation"] ?? "join";
@@ -2344,6 +3242,9 @@ export class Replayer {
             changes: [{ name: target.name, maker: target.maker, body: made.body, ...(made.body ? { topology: made.topology } : {}) }, ...(keep ? [] : toolBodies.map((t) => ({ name: t.name, maker: t.maker, body: null })))],
             primary: target.name,
             ...(warnings.length ? { warning: warnings.join("; ") } : {}),
+            // Upstream keeps the threads of a tool that is used up, under its old name. A cut leaves only the tool's outside.
+            ...(keep || operation === "cut" ? {} : { absorbed: { into: target.maker, makers: toolBodies.map((t) => t.maker) } }),
+            ...(operation === "intersect" ? {} : { applied: [{ kind: "tool" as const, label: step.stepId, component: target.component, op: operation, on: [target.maker], tools: toolBodies.map((t) => this.roledIn(ctx, t, target.component)) }] }),
           };
         });
       }
@@ -2367,6 +3268,9 @@ export class Replayer {
       case "solid.move":
       case "solid.mirror":
         return this.runMotion(step, folded, ctx, ownComp);
+      case "solid.pattern.rectangular":
+      case "solid.pattern.circular":
+        return this.runPattern(step, folded, ctx, ownComp);
       case "solid.emboss":
         return this.emboss(step, folded, ctx, noSketch);
       case "solid.engrave":
@@ -2672,7 +3576,8 @@ export class Replayer {
           // step so a boolean keeps it as it is (qualified).
           const topology = ctx.topologyOf.get(current.body) ?? this.kernel.topology(current.body);
           const names = { topology, blend: (replaced: string) => `${step.stepId}:blend(${replaced})` };
-          return chamfer ? this.kernel.chamfer(current.body, all ? "all" : mids, chamfer.size, names, namedOn) : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names, namedOn);
+          const made = chamfer ? this.kernel.chamfer(current.body, all ? "all" : mids, chamfer.size, names, namedOn) : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names, namedOn);
+          return { ...made, applied: [{ kind: "blend", label: step.stepId, component: current.component, body: current.maker, size: chamfer ? chamfer.size : (radius as number), mids: all ? "all" : mids }] };
         });
       }
       default:
@@ -4486,10 +5391,10 @@ export class Replayer {
 
   /** A step that produces a body: memo hit, or build through the kernel; either way the body becomes `name`'s current shape.
    *  `maker` is the body's identity: the step itself for a new body, the body's maker for a step that changes it. */
-  private buildBody(step: FoldedStep, ctx: Ctx, key: string, name: string, maker: string, build: () => SweptTool): { result: StepResult } {
+  private buildBody(step: FoldedStep, ctx: Ctx, key: string, name: string, maker: string, build: () => SweptTool & { applied?: readonly Applied[] }): { result: StepResult } {
     return this.buildBodies(step, ctx, key, [name], () => {
       const made = build();
-      return withFlaws({ changes: [{ name, maker, body: made.body, topology: made.topology }], primary: name }, made);
+      return withFlaws({ changes: [{ name, maker, body: made.body, topology: made.topology }], primary: name, ...(made.applied ? { applied: made.applied } : {}) }, made);
     });
   }
 
@@ -4501,10 +5406,14 @@ export class Replayer {
     if (!foundApart(step)) key = hash([key, "touches"]);
     const stepComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
     const settle = (outcome: Outcome): { topology?: Topology; bodies?: StepResult["bodies"] } => {
+      if (outcome.absorbed && ctx.threads.length) {
+        const byMaker = new Map([...ctx.bodies.values()].map((b) => [b.maker, b])), into = byMaker.get(outcome.absorbed.into);
+        for (const from of outcome.absorbed.makers.flatMap((m) => byMaker.get(m) ?? [])) if (into) this.giveThreads(ctx, from, into);
+      }
       for (const c of outcome.changes) {
         const prev = ctx.bodies.get(c.name);
         const sameBody = prev !== undefined && prev.maker === c.maker;
-        const comp = sameBody ? prev.component : stepComp;
+        const comp = sameBody ? prev.component : (c.component ?? stepComp);
         const history = ctx.bodyHistory.get(c.name) ?? [];
         // A body stands no earlier in the log than the one it was built on: a fillet rebound onto a later extrude is built
         // right after that extrude, so a step between them reads the fillet's body, not the extrude's sharp one.
@@ -4523,6 +5432,7 @@ export class Replayer {
         }
       }
       ctx.stepHash.set(step.stepId, key);
+      ctx.applied.set(step.stepId, outcome.applied ?? []);
       if (outcome.threads?.length) ctx.threads.push(...outcome.threads);
       if (outcome.paint) ctx.importedPaint.set(step.stepId, outcome.paint);
       if (outcome.split) this.settleSplit(step, ctx, outcome.split, outcome.changes[0]!.maker, stepComp);
@@ -4675,13 +5585,17 @@ export class Replayer {
     }
     // Every body in the step's component as it stands at the step's place, in the order their makers come in the log (a
     // join that meets none joins the first, upstream's document order). Bodies in other components are out of scope.
+    return { targets: this.bodiesIn(ctx, stepComp, step.stepId), named: false };
+  }
+
+  /** The bodies of `component` as they stand at step `at`, in the order their makers come in the log. */
+  private bodiesIn(ctx: Ctx, component: string, at: string): ResolvedBody[] {
     const all: ResolvedBody[] = [];
     for (const name of ctx.bodyHistory.keys()) {
-      const e = bodyEntryAt(ctx, name, step.stepId);
-      if (e?.body && e.component === stepComp) all.push({ name, body: e.body, step: e.step, maker: e.maker, component: e.component });
+      const e = bodyEntryAt(ctx, name, at);
+      if (e?.body && e.component === component) all.push({ name, body: e.body, step: e.step, maker: e.maker, component: e.component });
     }
-    all.sort((a, b) => (ctx.order.get(a.maker) ?? Infinity) - (ctx.order.get(b.maker) ?? Infinity) || (a.maker < b.maker ? -1 : a.maker > b.maker ? 1 : 0));
-    return { targets: all, named: false };
+    return all.sort((a, b) => (ctx.order.get(a.maker) ?? Infinity) - (ctx.order.get(b.maker) ?? Infinity) || (a.maker < b.maker ? -1 : a.maker > b.maker ? 1 : 0));
   }
 
   /**
@@ -4690,7 +5604,7 @@ export class Replayer {
    * Through All's reach from the bodies in its scope (its targets; every body before it for a new body). A face or corner
    * that is gone makes the step a conflict, as an emboss's face does; a retract of it retracts the step.
    */
-  private extrudeSpanOf(step: FoldedStep, folded: Folded, ctx: Ctx, frame: Frame, operation: string, scope: { targets: readonly ResolvedBody[] } | null): { span: Extract<Extent, { type: "span" }> } | { result: StepResult } {
+  private extrudeSpanOf(step: FoldedStep, folded: Folded, ctx: Ctx, frame: Frame, operation: string, scope: { targets: readonly ResolvedBody[] } | null): { span: Extract<Extent, { type: "span" }>; toLevel?: number } | { result: StepResult } {
     const p = step.params;
     const base = { stepId: step.stepId, command: step.command };
     const failed = (error: string) => stepFailed(base, error);
@@ -4731,7 +5645,7 @@ export class Replayer {
       });
     }
     const r = extrudeSpan(p, operation, frame.origin, frame.normal, toLevel === undefined ? { bodies } : { toLevel, bodies });
-    return "error" in r ? failed(r.error) : r;
+    return "error" in r ? failed(r.error) : { ...r, ...(toLevel === undefined ? {} : { toLevel }) };
   }
 
   /** The body an extrude's `to` face or corner is on, as it stands at the step's place; null for a point, or none. */
@@ -4865,6 +5779,7 @@ export class Replayer {
   private applyTool(ctx: Ctx, step: FoldedStep, operation: BooleanOperation, tool: { body: Body; topology: Topology }, scope: BoolScope, emboss?: "emboss" | "deboss" | "engrave", toolFrame: string = readerOf(ctx, step)): Outcome {
     const { targets, named } = scope;
     const thicken = step.command === "surface.thicken";
+    const applied: Pick<Outcome, "applied"> = operation === "intersect" ? {} : { applied: [{ kind: "tool", label: step.stepId, component: toolFrame, op: operation, on: appliedOn(ctx, step, scope), tools: [{ body: tool.body, faceRoles: rolesByIndex(tool.topology) }] }] };
     // The tool is built in component `toolFrame`'s coordinates (the step's own unless the caller says): a target of
     // another component gets it moved into its own (A2, upstream ToolFrames::install), where the placements put it.
     const toolIn = (t: ResolvedBody): Body => {
@@ -4898,7 +5813,9 @@ export class Replayer {
         changes: [{ name: first.name, maker: first.maker, body: made.body, topology: made.topology }, ...others.map((t) => ({ name: t.name, maker: t.maker, body: null }))],
         primary: first.name,
         ...(warnings.length ? { warning: warnings.join("; ") } : {}),
+        ...(others.length ? { absorbed: { into: first.maker, makers: others.map((t) => t.maker) } } : {}),
         ...(alone ? { landRefusal: alone } : {}),
+        ...applied,
       };
     }
     const changes: Outcome["changes"][number][] = [];
@@ -4927,7 +5844,7 @@ export class Replayer {
     const gone = operation === "cut" ? changes.filter((c) => !c.body) : [];
     if (gone.length) warnings.push(`the ${emboss ?? "cut"} removes all of ${backticked(gone)}`);
     const primary = changes.find((c) => c.body)?.name;
-    return { changes, ...(primary ? { primary } : {}), ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+    return { changes, ...(primary ? { primary } : {}), ...(warnings.length ? { warning: warnings.join("; ") } : {}), ...applied };
   }
 
   /**
@@ -5028,7 +5945,8 @@ export class Replayer {
    *  by `back`, its topology with it. The identity (`back` null) returns it as it is. */
   private homed(outcome: Outcome, back: Mat34 | null): Outcome {
     if (!back) return outcome;
-    return { ...outcome, changes: outcome.changes.map((c) => (c.body ? { ...c, body: this.kernel.transform(c.body, back), ...(c.topology ? { topology: movedTopology(c.topology, back) } : {}) } : c)) };
+    const applied = outcome.applied?.map((a) => (a.kind === "tool" ? { ...a, tools: a.tools.map((t) => ({ ...t, body: this.kernel.transform(t.body, back) })) } : a));
+    return { ...outcome, ...(applied ? { applied } : {}), changes: outcome.changes.map((c) => (c.body ? { ...c, body: this.kernel.transform(c.body, back), ...(c.topology ? { topology: movedTopology(c.topology, back) } : {}) } : c)) };
   }
 
   /**
@@ -5084,7 +6002,7 @@ export class Replayer {
     }
     // The pieces' faces are named on the body as an extrude's tool faces are (applyTool): <body maker>:<step>:<role>.
     const tools: RoledBody[] = pieces.map((pc) => ({ body: pc.body, faceRoles: roles(pc.topology).map((r) => `${body.maker}:${step.stepId}:${r}`) }));
-    return this.embossPieces(ctx, body, tools, deboss);
+    return this.embossPieces(ctx, step, body, tools, deboss);
   }
 
   /**
@@ -5336,6 +6254,33 @@ export class Replayer {
     });
   }
 
+  /** What is left of a picked face on its body as it stands (`topology`: that body's), by index: `pieces` where it was cut
+   *  apart and every one is told by its name, else the faces at the place it had. Null when it is gone and another face is
+   *  level with it. */
+  private leftOfFace(body: ResolvedBody, topology: Topology, f: PickedFaceAt): (number[] & { pieces?: true }) | null {
+    if (f.on === body.body) return [f.index];
+    const prefix = `${body.maker}:`;
+    /** A role without the maker's id before it and without the numbers of its pieces. */
+    const line = (role: string) => (role.startsWith(prefix) ? role.slice(prefix.length) : role).replace(/(#\d+)+$/, "");
+    let k = this.facesHolding(body.body, f.at);
+    // A hole made since may have its edge just there: of the faces that meet at it, the one in the picked face's plane.
+    const surface = k.length > 1 ? this.reads.faceSurfaces(f.on)[f.index] : undefined;
+    if (surface?.kind === "plane") {
+      const now = this.reads.faceSurfaces(body.body);
+      k = k.filter((i) => { const x = now[i]; return x?.kind === "plane" && dot(x.normal, surface.normal) > 1 - 1e-9; });
+    }
+    // A face that is gone, found again as the only one level with it, may be another, as the second of two bosses.
+    if (!this.reads.facesAt(f.on, f.at, 1e-5).includes(f.index)) return null;
+    // What is left of the face: those of its name that lie on it, or it on them where it grew. What a later step put just
+    // there instead, as a post level with the face round it, is another face.
+    const left = topology.faces.filter((x) => {
+      if (line(x.role) !== line(f.role)) return false;
+      const inside = k.length === 1 && k[0] === x.index ? null : this.reads.faceInside(body.body, x.index);
+      return !inside || this.reads.facesAt(f.on, inside, 1e-5).includes(f.index);
+    });
+    return left.length ? Object.assign(left.map((x) => x.index), { pieces: true as const }) : k;
+  }
+
   /**
    * Upstream solid.shell (crates/doc/src/eval.rs at b01cd951, FeatureKind::Shell): a solid hollowed out, the faces named
    * opened (none: a closed hollow body, named by `body`). The body keeps its name and its outer faces their roles; the
@@ -5370,7 +6315,7 @@ export class Replayer {
     }
     const open = [...opened];
     const { options } = read;
-    const prefixed = topology.faces.flatMap((f) => (f.role.startsWith(prefix) ? [f.role.slice(prefix.length)] : []));
+    const prefixed = rolesUnder(prefix, topology);
     const key = hash([step.stepId, open, options.thickness, options.direction, options.tangentChain, body.maker, ctx.stepHash.get(body.step) ?? ""]);
     const { result } = this.buildBodies(step, ctx, key, [body.name], () => {
       const made = this.kernel.shell(body.body, open, options, { topology, inner: (role) => `${step.stepId}:inner(${role})`, opening: (role) => `${step.stepId}:opening(${role})` });
@@ -5383,7 +6328,7 @@ export class Replayer {
     return { result: { ...result, shelled: { maker: body.maker, before: body.step, prefixed } } };
   }
 
-  /** The faces a shell or a full round names, as the steps they are named on left them, or why the step stops there: a
+  /** The faces a shell, a full round or a pattern names, as the steps they are named on left them, or why the step stops there: a
    *  reference that names none is a conflict, one answered by a retract takes the step off the path. */
   private pickedFaces(step: FoldedStep, refs: readonly EntityRef[], folded: Folded, ctx: Ctx): { located: PickedFaceAt[] } | { result: StepResult } {
     const located: PickedFaceAt[] = [];
@@ -5402,29 +6347,10 @@ export class Replayer {
   /** Which face of `body`, as it stands with `topology`, the picked face `f` is now, or why none is: it is gone, or a later
    *  step cut it apart. `toDo` says in the message what the step does with it. */
   private pickedFaceNow(f: PickedFaceAt, body: ResolvedBody, topology: Topology, toDo: string): number | string {
-    if (f.on === body.body) return f.index;
-    const prefix = `${body.maker}:`;
-    /** A role without the maker's id before it and without the numbers of its pieces. */
-    const line = (role: string) => (role.startsWith(prefix) ? role.slice(prefix.length) : role).replace(/(#\d+)+$/, "");
-    let k = this.facesHolding(body.body, f.at);
-    // A hole made since may have its edge just there: of the faces that meet at it, the one in the picked face's plane.
-    const surface = k.length > 1 ? this.reads.faceSurfaces(f.on)[f.index] : undefined;
-    if (surface?.kind === "plane") {
-      const now = this.reads.faceSurfaces(body.body);
-      k = k.filter((i) => { const x = now[i]; return x?.kind === "plane" && dot(x.normal, surface.normal) > 1 - 1e-9; });
-    }
-    // A face that is gone, found again as the only one level with it, may be another, as the second of two bosses.
-    if (!this.reads.facesAt(f.on, f.at, 1e-5).includes(f.index)) return `${f.what} is no longer on ${body.name}, which has another face level with it: name the face to ${toDo}`;
-    // What is left of the face: those of its name that lie on it, or it on them where it grew. Cut apart since, it is no
-    // longer one to name, and its middle does not say which piece is meant. What a later step put just there instead, as
-    // a post level with the face round it, is another face.
-    const left = topology.faces.filter((x) => {
-      if (line(x.role) !== line(f.role)) return false;
-      const inside = k.length === 1 && k[0] === x.index ? null : this.reads.faceInside(body.body, x.index);
-      return !inside || this.reads.facesAt(f.on, inside, 1e-5).includes(f.index);
-    });
-    if (left.length > 1) return `${f.what} is in ${left.length} pieces on ${body.name}: name ${toDo === "open" ? "those" : "the one"} to ${toDo} as step ${body.step} does (${left.map((x) => x.role).join(", ")})`;
-    if (left.length === 1) k = [left[0]!.index];
+    const k = this.leftOfFace(body, topology, f);
+    if (!k) return `${f.what} is no longer on ${body.name}, which has another face level with it: name the face to ${toDo}`;
+    // Cut apart since, it is no longer one to name, and its middle does not say which piece is meant.
+    if (k.length > 1 && k.pieces) return `${f.what} is in ${k.length} pieces on ${body.name}: name ${toDo === "open" ? "those" : "the one"} to ${toDo} as step ${body.step} does (${k.map((i) => topology.faces.find((x) => x.index === i)!.role).join(", ")})`;
     return k.length === 1 ? k[0]! : `${f.what} is not one face of ${body.name} as it stands`;
   }
 
@@ -6017,7 +6943,7 @@ export class Replayer {
     const viewed = seenAll.map((v) => v.seen);
 
     // Resolve To Object (if given), with conflict/retract support matching solid.extrude.
-    let toTarget: { kind: "point"; point: Vec3 } | { kind: "plane"; origin: Vec3; normal: Vec3 } | null = null;
+    let toTarget: HoleEnd | null = null;
     let toKey: unknown = null;
     if (p["to"] !== undefined) {
       const to = parseToObject(p["to"]);
@@ -6145,255 +7071,17 @@ export class Replayer {
     ]);
 
     const res = this.buildBodies(step, ctx, key, scopeNames(scope), () => {
-      // Overall scale of the bodies in scope for run-on & through-all reach.
-      let maxDiag = 1;
-      for (const t of viewed) {
-        const { min, max } = this.measure(t.body).bbox;
-        const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
-        if (Number.isFinite(diag) && diag > maxDiag) maxDiag = diag;
-      }
-      const maxRadius = Math.max(
-        diameter / 2,
-        form.kind === "counterbore" ? form.cbDiameter / 2 : form.kind === "countersink" ? form.csDiameter / 2 : 0,
-      );
-
-      // Compute bbox extent of a body along `dir` from `spot`.
-      const aheadOf = (b: ResolvedBody, spot: Vec3): number => bboxAhead(this.measure(b.body).bbox, spot, dir);
-
-      const recess = holeRecessDepth(diameter, form);
-      const negDir: Vec3 = [-dir[0] || 0, -dir[1] || 0, -dir[2] || 0];
-
-      // Build cutting tool for each spot.
-      const spotData: { spot: { at: Vec3; point: string | null }; body: Body; faceRoles: string[]; depth: number; finiteDepth: boolean; isBlind: boolean }[] = [];
-      for (const spot of spots) {
-        let spotDepth: number;
-        let isBlind: boolean;
-        let spotForm = form;
-        if (toTarget) {
-          if (toTarget.kind === "point") {
-            spotDepth = dot(sub(toTarget.point, spot.at), dir);
-          } else {
-            const denom = dot(dir, toTarget.normal);
-            if (Math.abs(denom) <= 1e-9) throw new RangeError("to face is parallel to the hole axis");
-            spotDepth = dot(sub(toTarget.origin, spot.at), toTarget.normal) / denom;
-          }
-          if (!(spotDepth > MIN_LENGTH_MM)) throw new RangeError("hole depth to object must be positive");
-          if (form.kind === "counterbore" && !(form.cbDepth < spotDepth)) {
-            throw new RangeError(counterboreTooDeep(form.cbDepth, spotDepth));
-          }
-          if (form.kind === "countersink" && form.headClearance > 0 && !(form.headClearance < spotDepth)) {
-            throw new RangeError("the countersink head clearance must be shallower than the hole");
-          }
-          isBlind = true;
-        } else if (explicitDepth !== undefined) {
-          spotDepth = explicitDepth;
-          isBlind = true;
-        } else {
-          // Through All: reach past every target body whose solid intersects this hole's cylinder along `dir`
-          // (ignoring laterally or diagonally disjoint bodies so an unrelated tall body cannot defeat #9088).
-          let maxAhead = 0;
-          for (const t of viewed) {
-            const span = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, dir, maxRadius);
-            if (span && span[1] > maxAhead) maxAhead = span[1];
-          }
-          // Upstream recess_past_exit (#33664): a counterbore or head clearance whose floor lies on the face the hole
-          // comes out of runs past it, so the hole is as wide as the recess all the way; one that stops short of the
-          // face by however little keeps its floor (#38537).
-          const wide = form.kind === "counterbore" ? form.cbDepth : form.kind === "countersink" ? form.headClearance : 0;
-          const past = wide > 0 ? this.holeExit(viewed, spot.at, dir, wide, maxRadius, maxRadius, Math.max(1e-7, maxDiag * 1e-9), true) : null;
-          if (past !== null) {
-            const deep = wide + holeRunOn(past, maxDiag);
-            if (form.kind === "counterbore") spotForm = { ...form, cbDepth: deep };
-            else if (form.kind === "countersink") spotForm = { ...form, headClearance: deep };
-          }
-          spotDepth = Math.max(Math.max(maxAhead, 0) + Math.max(maxDiag * 0.2, 2.0), recess + 1.0);
-          isBlind = false;
-        }
-
-        // Upstream #17873: a finite depth or To Object ending on a far exit face (with no other target body right behind
-        // it) is a through hole — suppress the drill tip and extend the bore slightly past the exit face so OCCT never
-        // leaves a coplanar film. Uses a fixed 1e-4 mm surface distance check and measures clearance against both body
-        // slabs and individual target faces (handling concave single bodies like C-brackets and oblique gaps).
-        const nominalDepth = spotDepth;
-        const finiteDepth = isBlind;
-        if (isBlind && !fromPosition) {
-          const gap = this.holeExit(viewed, spot.at, dir, spotDepth, diameter / 2, maxRadius, 1e-4, false);
-          if (gap !== null) {
-            // Suppress drill tip independently of how much extension fits in the gap so a tiny gap never restores a tip.
-            isBlind = false;
-            spotDepth += holeRunOn(gap, maxDiag);
-          }
-        }
-
-        // Run-on above the entry face: 0 for from_position, outward/flipped holes, internal sketches, or backed
-        // interfaces; otherwise enough to pierce flat, slanted, or curved entries cleanly without gouging any
-        // overhanging face or body behind spot.at.
-        let top = 0;
-        if (!fromPosition) {
-          let entering: { outwardNormal: Vec3 | null; isCurved: boolean } | null = null;
-          let backed = false;
-          let backGap = Infinity;
-          for (const t of viewed) {
-            if (this.isSurface(t.body)) continue;
-            const backSpan = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, negDir, maxRadius);
-            if (backSpan && backSpan[0] > 1e-4 && backSpan[0] < backGap) backGap = backSpan[0];
-            const surfaces = this.reads.faceSurfaces(t.body);
-            const hits = this.reads.facesAt(t.body, spot.at);
-            for (const idx of hits) {
-              const surf = surfaces[idx];
-              if (!surf) continue;
-              const info = surfaceNormalAndDist(surf, spot.at);
-              if (!info) {
-                if (!entering) entering = { outwardNormal: null, isCurved: true };
-                continue;
-              }
-              if (info.dist > 1e-3) continue;
-              const align = dot(info.normal, dir);
-              if (align < -1e-6) {
-                if (!entering || !entering.outwardNormal) entering = { outwardNormal: info.normal, isCurved: info.isCurved };
-              } else if (align > 1e-6) {
-                backed = true;
-              }
-            }
-          }
-          if (entering && !backed) {
-            let rise = 0;
-            if (entering.isCurved) {
-              rise = maxRadius * 1.1;
-            } else if (entering.outwardNormal) {
-              const cos = Math.min(1, Math.abs(dot(entering.outwardNormal, dir)));
-              if (cos < 1e-3) throw new RangeError("hole direction is nearly tangent to the entry face");
-              if (cos < 1 - 1e-6) {
-                rise = Math.min((maxRadius * Math.sqrt(1 - cos * cos)) / cos, MODEL_RANGE_MM * 0.5);
-              }
-            }
-            const wantTop = Math.min(0.5, Math.max(maxDiag * 0.01, 0.1)) + rise;
-            for (const t of viewed) {
-              if (this.isSurface(t.body)) continue;
-              const fg = this.nearestFaceGapAlong(t.body, this.reads.faceSurfaces(t.body), spot.at, negDir, maxRadius, wantTop + 0.5);
-              if (fg < backGap) backGap = fg;
-            }
-            top = Number.isFinite(backGap) ? Math.min(wantTop, backGap * 0.5) : wantTop;
-          }
-        }
-
-        const frame = holeRevolveFrame(spot.at, dir);
-        const section = holeToolSection(diameter, spotDepth, top, spotForm, isBlind);
-        const made = this.kernel.revolve(section, frame, { origin: [0, 0], direction: [0, 1] }, 360);
-        const prefix = spot.point !== null ? `${holePointRole(spot.point)}:` : "";
-        const faceRoles: string[] = [];
-        for (const f of made.topology.faces) faceRoles[f.index] = `${prefix}${f.role.replace(/^side:/, "")}`;
-        spotData.push({ spot, body: made.body, faceRoles, depth: nominalDepth, finiteDepth, isBlind });
-      }
-
-      // Cut every target body the tools meet through GeometryKernel.boolean("cut").
-      const changes: Outcome["changes"][number][] = [];
-      const warnings: string[] = [];
-      const threads: ThreadInfo[] = [];
-      let threadTurns = 0;
-
-      for (const [i, t] of scope.targets.entries()) {
-        // Into the target's own coordinates (A2): `into` carries the tool component's there.
-        const into = seenAll[i]!.back;
-        const toolIn = (b: Body) => (into ? this.placedBody(b, into) : b);
-        const hitting = spotData.filter((sd) => this.toolMeets(t.body, toolIn(sd.body)));
-        if (!hitting.length) continue;
-        if (this.isSurface(t.body)) throw new KernelFailure("boolean", surfaceRefusal(t, "cut"), step.command);
-        const tools: RoledBody[] = hitting.map((sd) => ({
-          body: toolIn(sd.body),
-          faceRoles: sd.faceRoles.map((r) => `${t.maker}:${step.stepId}:${r}`),
-        }));
-        let made = this.kernel.boolean("cut", this.roled(ctx, t), tools);
-        if (threadSpec && made.body && !this.sameVolume(t.body, made.body)) {
-          const bbox = this.measure(viewed[i]!.body).bbox;
-          // The thread's axis is the bore's on the cut body, in the body's own coordinates.
-          const axisDir = into ? applyDir(into, dir) : dir;
-          const drilled = made.body, found: ThreadInfo[] = [], cuts: Parameters<Replayer["cutThreads"]>[1][number][] = [];
-          for (const sd of hitting) {
-            const axisAt = into ? applyPoint(into, sd.spot.at) : sd.spot.at;
-            // Prefer exact axial extent of the surviving cylindrical bore face (accurate for oblique and multi-body
-            // cuts); fall back to the ray-bbox interval only if no matching cylinder face survived.
-            const boreSpan = this.threadBoreSpan(drilled, axisAt, axisDir, diameter / 2);
-            const fallbackSpan = rayHitsBboxSpan(bbox, sd.spot.at, dir, maxRadius);
-            const bodyStart = boreSpan ? Math.max(0, boreSpan[0]) : fallbackSpan ? Math.max(0, fallbackSpan[0]) : 0;
-            const bodyEnd = boreSpan ? Math.max(0, boreSpan[1]) : fallbackSpan ? Math.max(0, fallbackSpan[1]) : Math.max(0, aheadOf(viewed[i]!, sd.spot.at));
-            const wallStart = Math.max(recess, bodyStart);
-            const wallEnd = sd.finiteDepth ? Math.min(sd.depth, bodyEnd) : bodyEnd;
-            if (!boreSpan || wallEnd <= wallStart + 1e-6) {
-              warnings.push("the hole recess leaves no cylindrical wall to thread");
-              continue;
-            }
-            let end = wallEnd;
-            if (threadSpec.threadDepth !== undefined) {
-              const askedEnd = recess + threadSpec.threadDepth;
-              if (askedEnd <= bodyStart + 1e-6) {
-                warnings.push("thread_depth ends before the hole enters the body; no thread recorded");
-                continue;
-              }
-              if (askedEnd > wallEnd + 1e-6) {
-                warnings.push("thread_depth exceeds the cylindrical wall; threading the full wall");
-              } else {
-                end = askedEnd;
-              }
-            }
-            const info: ThreadInfo = {
-              step: step.stepId,
-              body: t.name,
-              maker: t.maker,
-              designation: threadSpec.spelled,
-              size: threadSpec.parsed.designation,
-              series: threadSpec.parsed.series,
-              major_diameter: threadSpec.parsed.majorDiameter,
-              pitch: threadSpec.parsed.pitch,
-              drill_diameter: diameter,
-              internal: true,
-              axis_point: axisAt,
-              axis: axisDir,
-              start: wallStart,
-              end,
-              ...(threadSpec.threadClass ? { class: threadSpec.threadClass } : {}),
-              hand: threadSpec.hand,
-              ...(threadSpec.modeled ? { modeled: true as const } : {}),
-            };
-            found.push(info);
-            if (!threadSpec.modeled) continue;
-            // The bore's wall, threaded from its entry (upstream thread_on_in on the hole's own wall).
-            const surfaces = this.reads.faceSurfaces(drilled);
-            const index = surfaces.findIndex((s) => { const at = wallSpan(s, axisAt, axisDir, diameter / 2, true); return at !== null && at[1] > wallStart && at[0] < wallEnd; });
-            const wall = index < 0 ? null : threadWall(this.kernel, drilled, surfaces, index);
-            if (!wall) throw new RangeError(`the hole leaves no round wall to model a ${threadSpec.parsed.designation} thread in; make the thread cosmetic`);
-            const groove = threadGroove(threadSpec.parsed, true);
-            // The hole may start or end in an older bore of its diameter, whose wall runs on from its own: the thread keeps
-            // to the hole. Without one the wall's own ends are the hole's: in a slanted face it starts before the point.
-            const along = (x: number) => dot(sub(add(axisAt, axisDir, x), wall.origin), wall.axis), out = dot(wall.axis, axisDir) * Infinity;
-            const older = this.reads.faceSurfaces(t.body).some((s) => { const at = wallSpan(s, axisAt, axisDir, diameter / 2, true); return at !== null && at[0] < wallStart - 1e-6; });
-            const near = older ? along(wallStart) : -out, far = threadSpec.threadDepth !== undefined || sd.finiteDepth ? along(end) : out;
-            const plan = planThread(this.kernel, drilled, wall, groove, {
-              modeled: true,
-              toBottom: false,
-              span: [Math.min(near, far), Math.max(near, far)],
-            });
-            cuts.push({ wall, groove, plan, role: made.topology.faces.find((f) => f.index === index)!.role, designation: threadSpec.parsed.designation, starts: 1, hand: threadSpec.hand, own: (r) => `${t.maker}:${step.stepId}:${sd.spot.point === null ? "" : `${holePointRole(sd.spot.point)}:`}thread:${r}` });
-          }
-          if (cuts.length) {
-            const faceRoles: string[] = [];
-            for (const f of made.topology.faces) faceRoles[f.index] = f.role;
-            const cut = this.cutThreads({ body: drilled, faceRoles }, cuts, threadTurns);
-            made = cut;
-            threadTurns = cut.turns;
-          }
-          threads.push(...found.filter((info) => this.hasThreadWall(made.body!, info)));
-        }
-        changes.push({ name: t.name, maker: t.maker, body: made.body, ...(made.body ? { topology: made.topology } : {}) });
-        if (made.pieces > 1) warnings.push(piecesWarning(t.name, made.pieces));
-      }
+      const spec: HoleSpec = { diameter, form, ...(threadSpec ? { thread: threadSpec } : {}), ...(toTarget || explicitDepth === undefined ? {} : { depth: explicitDepth }), fromPosition };
+      const placed = spots.map((spot): HoleSpot => ({ ...spot, dir, ...(toTarget ? { to: toTarget } : {}) }));
+      const tools = this.holeTools(spec, placed, viewed);
+      const { changes, warnings, threads } = this.drill(ctx, step, spec, tools, scope.targets.map((target, i) => ({ target, ...seenAll[i]! })));
 
       const kept = (c: Outcome["changes"][number]) => c.body !== null && this.sameVolume(scope.targets.find((t) => t.maker === c.maker)!.body, c.body);
       if (changes.every(kept)) {
         warnings.push("the hole removes no material; check where its position lies, the direction and the depth");
         const mesh = this.meshNear(scope, (b) => {
           const into = relativeFrame(ctx, b.component, toolComp);
-          return spotData.map((sd) => (into ? this.placedBody(sd.body, into) : sd.body));
+          return tools.map((t) => (into ? this.placedBody(t.body, into) : t.body));
         });
         if (mesh) warnings.push(mesh);
       }
@@ -6406,6 +7094,7 @@ export class Replayer {
         ...(primary ? { primary } : {}),
         ...(warnings.length ? { warning: warnings.join("; ") } : {}),
         ...(threads.length ? { threads } : {}),
+        applied: [{ kind: "hole", label: step.stepId, component: toolComp, on: appliedOn(ctx, step, scope), spec, spots: placed, ...(sketchState && !single ? { side: { normal: sketchState.frame.normal, flip } } : {}), tools: tools.map((t) => t.body) }],
       };
     });
 
@@ -6414,6 +7103,254 @@ export class Replayer {
       return { result: { ...res.result, warning: [res.result.warning, note].filter(Boolean).join("; ") } };
     }
     return res;
+  }
+
+  /** A hole's tool at each spot, among `viewed`, the bodies it is drilled into as the spots' component sees them (upstream
+   *  hole_tools_reaching). */
+  private holeTools(spec: HoleSpec, spots: readonly HoleSpot[], viewed: readonly ResolvedBody[]): SpotTool[] {
+    const { diameter, form, fromPosition } = spec;
+    // Overall scale of the bodies in scope for run-on & through-all reach.
+    let maxDiag = 1;
+    for (const t of viewed) {
+      const { min, max } = this.measure(t.body).bbox;
+      const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+      if (Number.isFinite(diag) && diag > maxDiag) maxDiag = diag;
+    }
+    const maxRadius = holeRadius(spec);
+
+    const recess = holeRecessDepth(diameter, form);
+
+    // Build cutting tool for each spot.
+    const out: SpotTool[] = [];
+    for (const spot of spots) {
+      const { dir, to: toTarget } = spot, negDir: Vec3 = [-dir[0] || 0, -dir[1] || 0, -dir[2] || 0];
+      let spotDepth: number;
+      let isBlind: boolean;
+      let spotForm = form;
+      if (toTarget) {
+        if (toTarget.kind === "point") {
+          spotDepth = dot(sub(toTarget.point, spot.at), dir);
+        } else {
+          const denom = dot(dir, toTarget.normal);
+          if (Math.abs(denom) <= 1e-9) throw new RangeError("to face is parallel to the hole axis");
+          spotDepth = dot(sub(toTarget.origin, spot.at), toTarget.normal) / denom;
+        }
+        if (!(spotDepth > MIN_LENGTH_MM)) throw new RangeError("hole depth to object must be positive");
+        if (form.kind === "counterbore" && !(form.cbDepth < spotDepth)) {
+          throw new RangeError(counterboreTooDeep(form.cbDepth, spotDepth));
+        }
+        if (form.kind === "countersink" && form.headClearance > 0 && !(form.headClearance < spotDepth)) {
+          throw new RangeError("the countersink head clearance must be shallower than the hole");
+        }
+        isBlind = true;
+      } else if (spec.depth !== undefined) {
+        spotDepth = spec.depth;
+        isBlind = true;
+      } else {
+        // Through All: reach past every target body whose solid intersects this hole's cylinder along `dir`
+        // (ignoring laterally or diagonally disjoint bodies so an unrelated tall body cannot defeat #9088).
+        let maxAhead = 0;
+        for (const t of viewed) {
+          const span = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, dir, maxRadius);
+          if (span && span[1] > maxAhead) maxAhead = span[1];
+        }
+        // Upstream recess_past_exit (#33664): a counterbore or head clearance whose floor lies on the face the hole
+        // comes out of runs past it, so the hole is as wide as the recess all the way; one that stops short of the
+        // face by however little keeps its floor (#38537).
+        const wide = form.kind === "counterbore" ? form.cbDepth : form.kind === "countersink" ? form.headClearance : 0;
+        const past = wide > 0 ? this.holeExit(viewed, spot.at, dir, wide, maxRadius, maxRadius, Math.max(1e-7, maxDiag * 1e-9), true) : null;
+        if (past !== null) {
+          const deep = wide + holeRunOn(past, maxDiag);
+          if (form.kind === "counterbore") spotForm = { ...form, cbDepth: deep };
+          else if (form.kind === "countersink") spotForm = { ...form, headClearance: deep };
+        }
+        spotDepth = Math.max(Math.max(maxAhead, 0) + Math.max(maxDiag * 0.2, 2.0), recess + 1.0);
+        isBlind = false;
+      }
+
+      // Upstream #17873: a finite depth or To Object ending on a far exit face (with no other target body right behind
+      // it) is a through hole — suppress the drill tip and extend the bore slightly past the exit face so OCCT never
+      // leaves a coplanar film. Uses a fixed 1e-4 mm surface distance check and measures clearance against both body
+      // slabs and individual target faces (handling concave single bodies like C-brackets and oblique gaps).
+      const nominalDepth = spotDepth;
+      const finiteDepth = isBlind;
+      if (isBlind && !fromPosition) {
+        const gap = this.holeExit(viewed, spot.at, dir, spotDepth, diameter / 2, maxRadius, 1e-4, false);
+        if (gap !== null) {
+          // Suppress drill tip independently of how much extension fits in the gap so a tiny gap never restores a tip.
+          isBlind = false;
+          spotDepth += holeRunOn(gap, maxDiag);
+        }
+      }
+
+      // Run-on above the entry face: 0 for from_position, outward/flipped holes, internal sketches, or backed
+      // interfaces; otherwise enough to pierce flat, slanted, or curved entries cleanly without gouging any
+      // overhanging face or body behind spot.at.
+      let top = 0;
+      if (!fromPosition) {
+        let entering: { outwardNormal: Vec3 | null; isCurved: boolean } | null = null;
+        let backed = false;
+        let backGap = Infinity;
+        for (const t of viewed) {
+          if (this.isSurface(t.body)) continue;
+          const backSpan = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, negDir, maxRadius);
+          if (backSpan && backSpan[0] > 1e-4 && backSpan[0] < backGap) backGap = backSpan[0];
+          const surfaces = this.reads.faceSurfaces(t.body);
+          const hits = this.reads.facesAt(t.body, spot.at);
+          for (const idx of hits) {
+            const surf = surfaces[idx];
+            if (!surf) continue;
+            const info = surfaceNormalAndDist(surf, spot.at);
+            if (!info) {
+              if (!entering) entering = { outwardNormal: null, isCurved: true };
+              continue;
+            }
+            if (info.dist > 1e-3) continue;
+            const align = dot(info.normal, dir);
+            if (align < -1e-6) {
+              if (!entering || !entering.outwardNormal) entering = { outwardNormal: info.normal, isCurved: info.isCurved };
+            } else if (align > 1e-6) {
+              backed = true;
+            }
+          }
+        }
+        if (entering && !backed) {
+          let rise = 0;
+          if (entering.isCurved) {
+            rise = maxRadius * 1.1;
+          } else if (entering.outwardNormal) {
+            const cos = Math.min(1, Math.abs(dot(entering.outwardNormal, dir)));
+            if (cos < 1e-3) throw new RangeError("hole direction is nearly tangent to the entry face");
+            if (cos < 1 - 1e-6) {
+              rise = Math.min((maxRadius * Math.sqrt(1 - cos * cos)) / cos, MODEL_RANGE_MM * 0.5);
+            }
+          }
+          const wantTop = Math.min(0.5, Math.max(maxDiag * 0.01, 0.1)) + rise;
+          for (const t of viewed) {
+            if (this.isSurface(t.body)) continue;
+            const fg = this.nearestFaceGapAlong(t.body, this.reads.faceSurfaces(t.body), spot.at, negDir, maxRadius, wantTop + 0.5);
+            if (fg < backGap) backGap = fg;
+          }
+          top = Number.isFinite(backGap) ? Math.min(wantTop, backGap * 0.5) : wantTop;
+        }
+      }
+
+      const frame = holeRevolveFrame(spot.at, dir);
+      const section = holeToolSection(diameter, spotDepth, top, spotForm, isBlind);
+      const made = this.kernel.revolve(section, frame, { origin: [0, 0], direction: [0, 1] }, 360);
+      const prefix = spot.point !== null ? `${holePointRole(spot.point)}:` : "";
+      const faceRoles: string[] = [];
+      for (const f of made.topology.faces) faceRoles[f.index] = `${prefix}${f.role.replace(/^side:/, "")}`;
+      out.push({ spot, body: made.body, faceRoles, depth: nominalDepth, finiteDepth });
+    }
+    return out;
+  }
+
+  /** The holes `tools` cut into each of `targets` they meet, seen from the holes' component (seenFrom), with their threads. */
+  private drill(ctx: Ctx, step: FoldedStep, spec: HoleSpec, tools: readonly SpotTool[], targets: readonly { readonly target: ResolvedBody; readonly seen: ResolvedBody; readonly back: Mat34 | null }[]): { changes: Outcome["changes"][number][]; warnings: string[]; threads: ThreadInfo[] } {
+    const { diameter, form, thread: threadSpec } = spec;
+    const recess = holeRecessDepth(diameter, form), maxRadius = holeRadius(spec);
+    // Cut every target body the tools meet through GeometryKernel.boolean("cut").
+    const changes: Outcome["changes"][number][] = [];
+    const warnings: string[] = [];
+    const threads: ThreadInfo[] = [];
+    let threadTurns = 0;
+
+    for (const { target: t, seen, back: into } of targets) {
+      // Into the target's own coordinates (A2): `into` carries the tool component's there.
+      const toolIn = (b: Body) => (into ? this.placedBody(b, into) : b);
+      const hitting = tools.filter((sd) => this.toolMeets(t.body, toolIn(sd.body)));
+      if (!hitting.length) continue;
+      if (this.isSurface(t.body)) throw new KernelFailure("boolean", surfaceRefusal(t, "cut"), step.command);
+      const cutters: RoledBody[] = hitting.map((sd) => ({
+        body: toolIn(sd.body),
+        faceRoles: sd.faceRoles.map((r) => `${t.maker}:${sd.spot.label ?? step.stepId}:${r}`),
+      }));
+      let made = this.kernel.boolean("cut", this.roled(ctx, t), cutters);
+      if (threadSpec && made.body && !this.sameVolume(t.body, made.body)) {
+        const bbox = this.measure(seen.body).bbox;
+        const drilled = made.body, found: ThreadInfo[] = [], cuts: Parameters<Replayer["cutThreads"]>[1][number][] = [];
+        for (const sd of hitting) {
+          const { dir } = sd.spot;
+          // The thread's axis is the bore's on the cut body, in the body's own coordinates.
+          const axisAt = into ? applyPoint(into, sd.spot.at) : sd.spot.at, axisDir = into ? applyDir(into, dir) : dir;
+          // Prefer exact axial extent of the surviving cylindrical bore face (accurate for oblique and multi-body
+          // cuts); fall back to the ray-bbox interval only if no matching cylinder face survived.
+          const boreSpan = this.threadBoreSpan(drilled, axisAt, axisDir, diameter / 2);
+          const fallbackSpan = rayHitsBboxSpan(bbox, sd.spot.at, dir, maxRadius);
+          const bodyStart = boreSpan ? Math.max(0, boreSpan[0]) : fallbackSpan ? Math.max(0, fallbackSpan[0]) : 0;
+          const bodyEnd = boreSpan ? Math.max(0, boreSpan[1]) : fallbackSpan ? Math.max(0, fallbackSpan[1]) : Math.max(0, bboxAhead(bbox, sd.spot.at, dir));
+          const wallStart = Math.max(recess, bodyStart);
+          const wallEnd = sd.finiteDepth ? Math.min(sd.depth, bodyEnd) : bodyEnd;
+          if (!boreSpan || wallEnd <= wallStart + 1e-6) {
+            warnings.push("the hole recess leaves no cylindrical wall to thread");
+            continue;
+          }
+          let end = wallEnd;
+          if (threadSpec.threadDepth !== undefined) {
+            const askedEnd = recess + threadSpec.threadDepth;
+            if (askedEnd <= bodyStart + 1e-6) {
+              warnings.push("thread_depth ends before the hole enters the body; no thread recorded");
+              continue;
+            }
+            if (askedEnd > wallEnd + 1e-6) {
+              warnings.push("thread_depth exceeds the cylindrical wall; threading the full wall");
+            } else {
+              end = askedEnd;
+            }
+          }
+          const info: ThreadInfo = {
+            step: step.stepId,
+            body: t.name,
+            maker: t.maker,
+            designation: threadSpec.spelled,
+            size: threadSpec.parsed.designation,
+            series: threadSpec.parsed.series,
+            major_diameter: threadSpec.parsed.majorDiameter,
+            pitch: threadSpec.parsed.pitch,
+            drill_diameter: diameter,
+            internal: true,
+            axis_point: axisAt,
+            axis: axisDir,
+            start: wallStart,
+            end,
+            ...(threadSpec.threadClass ? { class: threadSpec.threadClass } : {}),
+            hand: threadSpec.hand,
+            ...(threadSpec.modeled ? { modeled: true as const } : {}),
+          };
+          found.push(info);
+          if (!threadSpec.modeled) continue;
+          // The bore's wall, threaded from its entry (upstream thread_on_in on the hole's own wall).
+          const surfaces = this.reads.faceSurfaces(drilled);
+          const index = surfaces.findIndex((s) => { const at = wallSpan(s, axisAt, axisDir, diameter / 2, true); return at !== null && at[1] > wallStart && at[0] < wallEnd; });
+          const wall = index < 0 ? null : threadWall(this.kernel, drilled, surfaces, index);
+          if (!wall) throw new RangeError(`the hole leaves no round wall to model a ${threadSpec.parsed.designation} thread in; make the thread cosmetic`);
+          const groove = threadGroove(threadSpec.parsed, true);
+          // The hole may start or end in an older bore of its diameter, whose wall runs on from its own: the thread keeps
+          // to the hole. Without one the wall's own ends are the hole's: in a slanted face it starts before the point.
+          const along = (x: number) => dot(sub(add(axisAt, axisDir, x), wall.origin), wall.axis), out = dot(wall.axis, axisDir) * Infinity;
+          const older = this.reads.faceSurfaces(t.body).some((s) => { const at = wallSpan(s, axisAt, axisDir, diameter / 2, true); return at !== null && at[0] < wallStart - 1e-6; });
+          const near = older ? along(wallStart) : -out, far = threadSpec.threadDepth !== undefined || sd.finiteDepth ? along(end) : out;
+          const plan = planThread(this.kernel, drilled, wall, groove, {
+            modeled: true,
+            toBottom: false,
+            span: [Math.min(near, far), Math.max(near, far)],
+          });
+          cuts.push({ wall, groove, plan, role: made.topology.faces.find((f) => f.index === index)!.role, designation: threadSpec.parsed.designation, starts: 1, hand: threadSpec.hand, own: (r) => `${t.maker}:${sd.spot.label ?? step.stepId}:${sd.spot.point === null ? "" : `${holePointRole(sd.spot.point)}:`}thread:${r}` });
+        }
+        if (cuts.length) {
+          const faceRoles: string[] = [];
+          for (const f of made.topology.faces) faceRoles[f.index] = f.role;
+          const cut = this.cutThreads({ body: drilled, faceRoles }, cuts, threadTurns);
+          made = cut;
+          threadTurns = cut.turns;
+        }
+        threads.push(...found.filter((info) => this.hasThreadWall(made.body!, info)));
+      }
+      changes.push({ name: t.name, maker: t.maker, body: made.body, ...(made.body ? { topology: made.topology } : {}) });
+      if (made.pieces > 1) warnings.push(piecesWarning(t.name, made.pieces));
+    }
+    return { changes, warnings, threads };
   }
 
   /** Whether a hole drilled `depth` along `dir` from `at` ends on a face it comes out of, within `tolerance`, with no
@@ -6553,9 +7490,21 @@ export class Replayer {
   }
 
   /** Snap an off-face sketch point in air forward along `dir` to the first entry face it reaches (matching upstream
-   *  `holes_on_surface`), leaving points already on a face or strictly inside a body unchanged. */
-  private snapSpotToEntryFace(bodies: readonly ResolvedBody[], at: Vec3, dir: Vec3): Vec3 {
+   *  `holes_on_surface`), leaving points already on a face or strictly inside a body unchanged. With `fromInside`, a point
+   *  inside a body goes back against `dir` to the face the drill enters by, as a pattern's copy of a hole does. */
+  private snapSpotToEntryFace(bodies: readonly ResolvedBody[], at: Vec3, dir: Vec3, fromInside = false): Vec3 {
     if (this.findHoleEntryFace(bodies, at)) return at;
+    if (fromInside) {
+      const out: Vec3 = [-dir[0] || 0, -dir[1] || 0, -dir[2] || 0], hit = this.nextFaceAlong(bodies, at, out);
+      if (hit && !hit.enters) return hit.at;
+    }
+    const hit = this.nextFaceAlong(bodies, at, dir);
+    return hit?.enters ? hit.at : at;
+  }
+
+  /** The first flat or round face of `bodies` ahead of `at` along `dir`, and whether `dir` runs into the material there; one
+   *  body's exit where another begins counts as an exit. */
+  private nextFaceAlong(bodies: readonly ResolvedBody[], at: Vec3, dir: Vec3): { readonly at: Vec3; readonly enters: boolean } | null {
     let bestT = Infinity;
     let bestIsEntry = false;
     let bestPt: Vec3 | null = null;
@@ -6612,7 +7561,7 @@ export class Replayer {
         }
       }
     }
-    return bestIsEntry && bestPt ? bestPt : at;
+    return bestPt ? { at: bestPt, enters: bestIsEntry } : null;
   }
 
   /** Upstream `sketch_hole_dir`: choose `-normal` if material touches or lies on that side of the sketch spots, else
@@ -6797,7 +7746,7 @@ export class Replayer {
       if (!piece.body) throw new RangeError(`emboss: ${NOT_FITTING}`);
       pieces.push({ body: piece.body, faceRoles: rolesOf(piece.topology).map((r) => `${body.maker}:${step.stepId}:${r}`) });
     });
-    const made = this.embossPieces(ctx, body, pieces, deboss);
+    const made = this.embossPieces(ctx, step, body, pieces, deboss);
     return stacked ? refusedAsItLands(made, STACKED_EMBOSS) : made;
   }
 
@@ -6839,19 +7788,19 @@ export class Replayer {
         })
       : [this.kernel.wrap(profiles, frame, wall, from, to)];
     const tools = made.map((t) => ({ body: t.body, faceRoles: rolesOf(t.topology).map((role) => `${body.maker}:${step.stepId}:${role}`) }));
-    return this.embossPieces(ctx, body, tools, deboss);
+    return this.embossPieces(ctx, step, body, tools, deboss);
   }
 
   /** The emboss's pieces joined to the body (emboss) or cut from it (deboss), with the warnings of a body left in pieces
    *  and of a boolean that changed nothing. */
-  private embossPieces(ctx: Ctx, body: ResolvedBody, tools: readonly RoledBody[], deboss: boolean): Outcome {
+  private embossPieces(ctx: Ctx, step: FoldedStep, body: ResolvedBody, tools: readonly RoledBody[], deboss: boolean): Outcome {
     const made = this.kernel.boolean(deboss ? "cut" : "join", this.roled(ctx, body), tools);
     if (!made.body) throw new KernelFailure("boolean", "a profile would leave nothing of the body", "solid.emboss");
     const warnings = [
       ...(made.pieces > 1 ? [piecesWarning(body.name, made.pieces)] : []),
       ...(this.sameVolume(body.body, made.body) ? [embossChangedNothing(deboss ? "deboss" : "emboss")] : []),
     ];
-    const outcome: Outcome = { changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }], primary: body.name, ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+    const outcome: Outcome = { changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }], primary: body.name, ...(warnings.length ? { warning: warnings.join("; ") } : {}), applied: [{ kind: "tool", label: step.stepId, component: body.component, op: deboss ? "cut" : "join", on: [body.maker], tools: tools.map((t) => ({ body: t.body, faceRoles: t.faceRoles.map((r) => r.slice(`${body.maker}:${step.stepId}:`.length)) })) }] };
     const apart = deboss ? null : this.embossApart(body.name, made.body, [body.body]);
     return apart ? { ...outcome, landRefusal: apart } : outcome;
   }
@@ -7119,7 +8068,7 @@ export class Replayer {
         const asMade = made?.body === b.body ? new Map(made.topology.faces.map((x) => [x.role, x.index])) : null;
         for (const f of paint.faces) {
           const index = asMade?.get(f.role);
-          const at = asMade ? (index === undefined ? [] : [index]) : this.lookFaces(state, ctx, name, b.body, { maker: b.maker, body: name, ref: { step: b.maker, role: f.role }, point: f.point, look: f.look });
+          const at = asMade ? (index === undefined ? [] : [index]) : this.lookFaces(state, ctx, name, b.body, { maker: b.maker, body: name, ref: { step: makerStep(b.maker), role: f.role }, point: f.point, look: f.look });
           for (const k of at) {
             faces.set(k, f.look);
             importedFaces.add(k);
@@ -7259,7 +8208,7 @@ export class Replayer {
           const { center } = mates[k]!;
           return { center, area, reach: dist3(center, inside), round, beside: new Set(beside.flatMap((i) => nameAt.get(i) ?? [])), axes };
         });
-        out.push({ step, faces, at: mates.findIndex((f) => f.role === name), carried: own === null && state.copied.has(step) });
+        out.push({ step, faces, at: mates.findIndex((f) => f.role === name), carried: own === null && (state.copied.has(step) || state.copied.has(maker)) });
       }
       if (!own) break;
       ({ at, maker, role } = own);
@@ -7599,11 +8548,34 @@ function bodyEntryAt(ctx: Ctx, name: string, at: string): BodyAt | undefined {
   return best;
 }
 
+/** The kernel's face numbers' names: `faceRoles` of a topology whose names are whole. */
+function rolesByIndex(t: Topology): string[] {
+  const out: string[] = [];
+  for (const f of t.faces) out[f.index] = f.role;
+  return out;
+}
+
+/** The roles that `topology` names with `prefix`, a body's maker, before them, without it (StepResult.shelled). */
+const rolesUnder = (prefix: string, topology: Topology): string[] => topology.faces.flatMap((f) => (f.role.startsWith(prefix) ? [f.role.slice(prefix.length)] : []));
+/** Whether patternSlots found places, rather than what is wrong with the params. */
+const isSlots = (x: PatternSlot[] | PatternProblem): x is PatternSlot[] => typeof x[0] !== "string";
+
+/** Two directions that make a right-handed frame with the unit vector `z`. */
+function frameAxes(z: Vec3): [Vec3, Vec3] {
+  const by: Vec3 = Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const x = unit(cross(by, z))!;
+  return [x, cross(z, x)];
+}
+
 /** One body a step changed (Outcome.changes), built. */
 type StepChange = { readonly name: string; readonly maker: string; readonly body: Body; readonly topology: Topology };
 
 /** Two places nearer than this are one, whatever rounding left between them (mm). */
 const LEVEL_MM = 1e-6;
+/** Less than this (mm³) of a cut inside a copied boss is a touch, not material put back into the cut (upstream REFILL_MIN_VOLUME). */
+const REFILL_MIN_VOLUME = 1e-6;
+/** So many copies at the most are tried one after the other (withCopies). */
+const MAX_ONE_BY_ONE = 100;
 
 /** A face among others of its name: its centre, how far from it a point of the face lies (none of a ring's is near),
  *  which of the others lie in its holes, the names, without their numbers, of the faces it shares an edge with, and the
@@ -7724,7 +8696,7 @@ function namesOf(t: Topology): ReadonlySet<string> {
 /** The face that `role`, on the body of `maker` as step `at` of the path left it, was before that step: the step that last
  *  built the body it was on, that body's maker and its name there. Null where the step made the face. */
 function earlierFace(state: ReplayState, at: number, maker: string, role: string): { readonly at: number; readonly maker: string; readonly role: string } | null {
-  const step = state.steps[at]!.stepId, source = maker === step ? state.copied.get(step) : undefined;
+  const step = state.steps[at]!.stepId, source = makerStep(maker) === step ? state.copied.get(maker) : undefined;
   // What the step numbered had another name before it, whether or not a face then had the name it has now. A piece a fillet
   // named after its neighbours (`bottom@side:l2+side:l3`) has one too, but counts as the fillet's own face here: the picks
   // that saved requirements hold (PickedPlaces) were recorded so.
@@ -7744,12 +8716,17 @@ function earlierFace(state: ReplayState, at: number, maker: string, role: string
     return null;
   };
   // A boolean puts a body's maker before the names of its faces, and a copy or a mirror image its own step before those.
-  const lead = (name: string) => { const id = name.slice(0, Math.max(0, name.indexOf(":"))); return id !== "" && state.parts.has(id) ? id : null; };
+  const lead = (name: string) => { const id = name.slice(0, Math.max(0, name.indexOf(":"))); return id !== "" && state.parts.has(makerStep(id)) ? id : null; };
   const find = (name: string): ReturnType<typeof on> => {
     const own = on(maker, name) ?? (source !== undefined ? on(source, name) : null), id = lead(name);
     if (own || id === null) return own;
     const rest = name.slice(id.length + 1);
-    if (id === step) return lead(rest) !== null ? find(rest) : null;
+    if (makerStep(id) === step) {
+      if (lead(rest) !== null) return find(rest);
+      // A pattern's copies hold their own place before every name, one that was joined to its original too.
+      const copied = id === step ? undefined : state.copied.get(id);
+      return copied === undefined ? null : on(copied, rest);
+    }
     return on(id, name) ?? on(id, rest);
   };
   return find(had);
@@ -7820,9 +8797,11 @@ function renamedOutcome(o: Outcome, from: readonly string[], to: readonly string
     ...(o.warning !== undefined ? { warning: text(o.warning) } : {}),
     ...(o.landRefusal !== undefined ? { landRefusal: text(o.landRefusal) } : {}),
     ...(o.threads ? { threads: o.threads.map((t) => ({ ...t, body: r(t.body) })) } : {}),
+    ...(o.absorbed ? { absorbed: o.absorbed } : {}),
     ...(o.radiusApplied !== undefined ? { radiusApplied: o.radiusApplied } : {}),
     ...(o.paint ? { paint: o.paint } : {}),
     ...(o.split ? { split: o.split } : {}),
+    ...(o.applied ? { applied: o.applied } : {}),
   };
 }
 
@@ -7831,7 +8810,7 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
   const out: string[] = [];
   for (const s of folded.steps) {
     if (s === step) break;
-    if (BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "solid.shell" || s.command === "solid.split_body" || MOTION_COMMANDS.has(s.command) || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
+    if (BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "solid.shell" || s.command === "solid.split_body" || MOTION_COMMANDS.has(s.command) || SOLID_PATTERNS.has(s.command) || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
   }
   return out;
 }
@@ -7839,6 +8818,8 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
 /** Whether `s` modifies or consumes existing bodies (as opposed to creating a fresh independent body). */
 function isBodyModifier(s: FoldedStep): boolean {
   if (EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "solid.shell" || s.command === "solid.split_body" || SURFACE_MODIFIERS.has(s.command) || changesInPlace(s.command, s.params)) return true;
+  // A pattern that joins its copies changes the bodies they are of, one of faces the body they are on, one of features what they do.
+  if (SOLID_PATTERNS.has(s.command)) return s.params["join"] === true || s.params["bodies"] === undefined;
   // A blend stitched onto its two bodies takes them in.
   if (s.command === "surface.blend") return s.params["stitch"] === true;
   // A surface fillet or chamfer cuts its surfaces back unless it makes the round alone.
@@ -7895,14 +8876,14 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
         may ??= new Map(HELD_BODIES.get(folded));
         const moved = bodiesHeldBy(s.stepId, folded, byId, may);
         const read = moved && unionOf(refSteps.map((id) => bodiesHeldBy(id, folded, byId, may!)));
-        if (moved && read && ![...moved].some((m) => reads.has(m) || read.has(m))) continue;
+        if (moved && read && ![...moved].some((m) => reads.has(makerStep(m)) || read.has(m))) continue;
         const told = TOLD_WAITS.get(folded);
         if (told && !told.certain.has(waitKey(step.stepId, s.stepId))) told.left.set(step.stepId, [...(told.left.get(step.stepId) ?? []).filter((x) => x.move !== s.stepId), { move: s.stepId, reads }]);
         else out.push(s.stepId);
         continue;
       }
       const makers = Array.isArray(s.decided?.["bodies"]) ? (s.decided["bodies"] as unknown[]).filter((x): x is string => typeof x === "string") : null;
-      if (!makers || makers.some((m) => closure.has(m))) out.push(s.stepId);
+      if (!makers || makers.some((m) => closure.has(makerStep(m)))) out.push(s.stepId);
     } else if (s.command === "component.move_features") {
       const feats = Array.isArray(s.params["features"]) ? (s.params["features"] as unknown[]).filter((x): x is string => typeof x === "string") : [];
       if (feats.some((f) => closure.has(f))) out.push(s.stepId);
@@ -7982,7 +8963,7 @@ function stepsBehind(folded: Folded, byId: ReadonlyMap<string, FoldedStep>, ids:
   const closure = new Set<string>();
   const queue = [...ids];
   while (queue.length) {
-    const id = queue.pop()!;
+    const id = makerStep(queue.pop()!);
     if (closure.has(id)) continue;
     closure.add(id);
     const s = byId.get(id);
@@ -7998,8 +8979,10 @@ function stepsBehind(folded: Folded, byId: ReadonlyMap<string, FoldedStep>, ids:
     } else if (s.command === "solid.combine") {
       const t = s.decided?.["target"];
       if (typeof t === "string") queue.push(t);
-    } else if (MOTION_COMMANDS.has(s.command)) {
+    } else if (MOTION_COMMANDS.has(s.command) || SOLID_PATTERNS.has(s.command)) {
       if (Array.isArray(s.decided?.["bodies"])) for (const t of s.decided["bodies"] as unknown[]) if (typeof t === "string") queue.push(t);
+      for (const { ref } of surfaceRefList(s)) queue.push(resolvedStep(s, folded, ref));
+      if (SOLID_PATTERNS.has(s.command)) queue.push(...(patternFeatures(s.params) ?? []));
     } else if (namesFaces(s.command, s.params)) {
       for (const t of surfaceToolMakers(s)) queue.push(t);
       for (const { ref: r } of surfaceRefList(s)) {
@@ -8034,13 +9017,24 @@ export function resolvedStep(step: FoldedStep, folded: Folded, ref: EntityRef): 
 
 /** Effective component of `stepId` after any non-retracted `component.move_bodies` / `component.move_features` in log order. */
 function effectiveStepComponent(folded: Folded, stepId: string): { component: string; moveSteps: string[] } {
-  let comp = folded.steps.find((s) => s.stepId === stepId)?.component ?? ROOT_COMPONENT;
-  const moveSteps: string[] = [];
+  const maker = stepId, moveSteps: string[] = [];
+  stepId = makerStep(maker);
+  const own = folded.steps.find((s) => s.stepId === stepId);
+  let comp = own?.component ?? ROOT_COMPONENT;
+  if (own && maker !== stepId) {
+    // A pattern's copy is made in the component of the body it is of.
+    const source = patternSource(own, maker);
+    if (source !== undefined) {
+      const from = effectiveStepComponent({ ...folded, steps: folded.steps.slice(0, folded.steps.indexOf(own)) }, source);
+      comp = from.component;
+      moveSteps.push(...from.moveSteps);
+    }
+  }
   for (const s of folded.steps) {
     if (folded.retracted.has(s.stepId)) continue;
     if (s.command === "component.move_bodies") {
       const makers = Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"] : [];
-      if (makers.includes(stepId)) {
+      if (makers.includes(maker)) {
         comp = typeof s.params["component"] === "string" ? s.params["component"] : (s.component ?? ROOT_COMPONENT);
         moveSteps.push(s.stepId);
       }
@@ -8115,7 +9109,7 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
     work.push(id);
   };
   // The steps a body made by `maker` had been through before `at` (an order).
-  const historyOf = (maker: string, at: number): string[] => [maker, ...(byMaker.get(maker) ?? []).filter((h) => h.order < at && h.step !== del.stepId).map((h) => h.step)];
+  const historyOf = (maker: string, at: number): string[] => [makerStep(maker), ...(byMaker.get(maker) ?? []).filter((h) => h.order < at && h.step !== del.stepId).map((h) => h.step)];
   // What a step at order `at` uses through one name it reads: a sketch's live steps before the delete (producersOf waits
   // for a sketch's last finish, including later Edit Sketch sessions), or the bodies a step built up to `at`.
   const through = (id: string, at: number): string[] => {
@@ -8230,10 +9224,14 @@ function namedReads(s: FoldedStep, folded: Folded, ctx: Ctx): { readonly steps: 
     steps.push(...splitRefList(p).map(({ ref }) => resolved(ref)));
   }
   if (s.command === "solid.split_piece" && typeof p["split"] === "string") steps.push(p["split"]);
+  if (SOLID_PATTERNS.has(s.command)) for (const { ref } of surfaceRefList(s)) steps.push(resolved(ref));
+  const axis = patternSketch(s.command, p);
+  if (axis) steps.push(axis.sketch);
+  if (SOLID_PATTERNS.has(s.command)) steps.push(...(patternFeatures(p) ?? []));
   // The steps it takes every body of, and the bodies it took.
   steps.push(...(featureIds(s.command, p) ?? []));
   makers.push(...(ctx.taken?.get(s.stepId) ?? []));
-  if (s.command === "component.move_bodies" || s.command === "solid.remove" || MOTION_COMMANDS.has(s.command)) {
+  if (s.command === "component.move_bodies" || s.command === "solid.remove" || MOTION_COMMANDS.has(s.command) || SOLID_PATTERNS.has(s.command)) {
     const recorded = makerList(s.decided?.["bodies"]);
     if (recorded.length || s.command === "component.move_bodies") makers.push(...recorded);
     else for (const n of Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]) : []) bodyNamed(n);
@@ -8260,6 +9258,13 @@ function staticSubtree(folded: Folded, target: string, before: FoldedStep): Set<
   }
   return gone;
 }
+
+/** Why picked faces have nothing to copy (upstream eval_pattern_faces.rs, FaceSetRefusal). */
+const FACE_SET_REFUSED: Readonly<Record<FaceSetRefusal, string>> = {
+  open: "the picked faces do not close into a pocket or a boss (the neighbouring faces do not close the gap): pick every face of the pocket or boss, or pattern the feature that made it",
+  empty: "the picked faces hold no volume to copy: pick the faces of a pocket, hole or boss",
+  mixed: "the picked faces are partly a recess and partly a raised shape: pattern them in two patterns",
+};
 
 /** A body a step names, as it stands on this pass. */
 type ResolvedBody = { readonly name: string; readonly body: Body; readonly step: string; readonly maker: string; readonly component: string };
@@ -8491,6 +9496,8 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.remove": "Remove",
   "solid.move": "Move",
   "solid.mirror": "Mirror",
+  "solid.pattern.rectangular": "Pattern",
+  "solid.pattern.circular": "Pattern",
   "solid.emboss": "Emboss",
   "solid.engrave": "Engrave",
   "solid.hole": "Hole",
@@ -9278,6 +10285,12 @@ function readerOf(ctx: Ctx, step: FoldedStep): string {
   return ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
 }
 
+/** The component the body of `maker` was in as step `step` left it; undefined where that step did not change it. */
+function componentAt(ctx: Ctx, maker: string, step: string): string | undefined {
+  for (const history of ctx.bodyHistory.values()) for (const h of history) if (h.step === step && h.maker === maker) return h.component;
+  return undefined;
+}
+
 /** The component body `name` belongs to as it stands just before step `at` (bodyEntryAt), else as it stands now; the
  *  root for a body replay does not know (the read that wants it fails on its own). */
 function componentOfBody(ctx: Ctx, name: string, at: string): string {
@@ -9328,6 +10341,40 @@ function leftKey(ctx: Ctx, scope: BoolScope): unknown[] {
 /** The bodies a boolean's warnings may name, for the names its memo keeps (renamedOutcome). */
 function scopeNames(scope: BoolScope): string[] {
   return [...scope.targets, ...(scope.left ?? [])].map((b) => b.name);
+}
+
+/** A feature a pattern copies, with what it did (Applied) and the body it made, as it made it. */
+interface FeatureSource {
+  readonly id: string;
+  /** Its number in its copies' makers (sourceNumbers). */
+  readonly number: number;
+  readonly command: string;
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly applied: readonly Applied[];
+  readonly body: (ResolvedBody & { readonly topology: Topology }) | null;
+  /** The first body it changed or made. */
+  readonly on: string | null;
+  /** How the body it changed was moved since, in that body's component. */
+  readonly moved: { readonly m: Mat34; readonly component: string } | null;
+}
+
+const isMakers = (on: AppliedOn): on is readonly string[] => Array.isArray(on);
+
+/** A hole's spot, and where it ends, carried by `m`. */
+function movedSpot(s: HoleSpot, m: Mat34 | null): HoleSpot {
+  if (!m) return s;
+  const to = s.to && (s.to.kind === "point" ? { ...s.to, point: applyPoint(m, s.to.point) } : { ...s.to, origin: applyPoint(m, s.to.origin), normal: applyDir(m, s.to.normal) });
+  return { ...s, at: applyPoint(m, s.at), dir: applyDir(m, s.dir), ...(to ? { to } : {}) };
+}
+
+/** What a step whose tool applies to `scope` works on wherever a pattern applies it again. */
+function appliedOn(ctx: Ctx, step: FoldedStep, { named, targets }: BoolScope): AppliedOn {
+  return named ? targets.map((t) => t.maker) : { component: ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT };
+}
+
+/** Half as wide as a hole is at its widest, its recess included. */
+function holeRadius({ diameter, form }: HoleSpec): number {
+  return Math.max(diameter / 2, form.kind === "counterbore" ? form.cbDiameter / 2 : form.kind === "countersink" ? form.csDiameter / 2 : 0);
 }
 
 /** How far a hole's tool runs on past the face it comes out of into the free `gap` ahead, so the cut leaves no film. */

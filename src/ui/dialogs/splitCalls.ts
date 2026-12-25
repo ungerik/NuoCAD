@@ -7,7 +7,7 @@ import type { EntityRef } from "../../log/document";
 import type { BodyView, OpCall, Snapshot, StepParams } from "../../runtime/protocol";
 import type { Sel } from "../store";
 import { planePickLabel } from "./planes";
-import { faceMadeSince, faceOwner, picksFace } from "./shellCalls";
+import { faceMadeSince, faceOwner, picksFace } from "./facePicks";
 
 type Vec3 = readonly [number, number, number];
 

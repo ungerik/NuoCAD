@@ -392,7 +392,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     },
     batch: {
       description: (c) =>
-        `Run several commands that change the design as one change: all land, or none (the first refused or unbuildable step rolls back the rest, naming its index). A step names what an earlier one made: "$0" is step 0's step id, "$0.created.curves.1" a value of its result. One undo takes the batch back. Commands: ${ids(c, "mutating")}.`,
+        `Run several commands that change the design as one change: all land, or none (the first refused or unbuildable step rolls back the rest, naming its index). A step names what an earlier one made: "$0" is step 0's step id, "$0.created.curves.1" a value of its result, "$0~3:top" the top of a pattern's third copy. One undo takes the batch back. Commands: ${ids(c, "mutating")}.`,
       inputSchema: {
         type: "object",
         properties: {

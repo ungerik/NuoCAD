@@ -46,11 +46,11 @@ function PickRow({ d, input, label, pick, title }: { d: PlaneDialogState; input:
 }
 
 /** Buttons for the origin's planes or axes, which the view may not show. */
-function OriginButtons({ d, names, what }: { d: PlaneDialogState; names: readonly string[]; what: string }) {
+export function OriginButtons({ names, what, pick }: { names: readonly string[]; what: string; pick: (name: string) => void }) {
   return (
     <div className="full" style={{ display: "flex", gap: 6 }}>
       {names.map((n) => (
-        <Button key={n} variant="unstyled" size="unstyled" className="btn" style={{ minWidth: 40 }} title={`the origin's ${n} ${what}`} onClick={() => useStore.getState().patchDialog(putPick(d, { ref: n, label: `${n} ${what}` }))}>
+        <Button key={n} variant="unstyled" size="unstyled" className="btn" style={{ minWidth: 40 }} title={`the origin's ${n} ${what}`} onClick={() => pick(n)}>
           {n}
         </Button>
       ))}
@@ -77,7 +77,7 @@ export function OffsetPlaneDialog({ d }: { d: OffsetPlaneState }) {
   return (
     <Frame title={d.editing ? "EDIT OFFSET PLANE" : "OFFSET PLANE"} ok={ok}>
       <PickRow d={d} input="base" label="Plane" pick={d.base} title={`${PLANE_TIP}, or a sketch in the browser for the plane it is on`} />
-      {d.active === "base" && <OriginButtons d={d} names={["XY", "XZ", "YZ"]} what="plane" />}
+      {d.active === "base" && <OriginButtons names={["XY", "XZ", "YZ"]} what="plane" pick={(n) => s.patchDialog(putPick(d, { ref: n, label: `${n} plane` }))} />}
       <PickRow d={d} input="through" label="Through point" pick={d.through} title="optional: click a corner of a body or a point of a sketch; the plane then goes through it" />
       {!d.through && (
         <>
@@ -97,9 +97,9 @@ export function AnglePlaneDialog({ d }: { d: AnglePlaneState }) {
   return (
     <Frame title={d.editing ? "EDIT PLANE AT ANGLE" : "PLANE AT ANGLE"} ok={ok}>
       <PickRow d={d} input="base" label="Plane" pick={d.base} title={`${PLANE_TIP}; it may stay empty: an axis, a straight edge or a sketch line alone places the plane`} />
-      {d.active === "base" && <OriginButtons d={d} names={["XY", "XZ", "YZ"]} what="plane" />}
+      {d.active === "base" && <OriginButtons names={["XY", "XZ", "YZ"]} what="plane" pick={(n) => s.patchDialog(putPick(d, { ref: n, label: `${n} plane` }))} />}
       <PickRow d={d} input="axis" label="Axis" pick={d.axis} title="click a straight or circular edge, a round face or a line of a sketch in the viewport, or an axis of the origin in the browser" />
-      {d.active === "axis" && <OriginButtons d={d} names={["X", "Y", "Z"]} what="axis" />}
+      {d.active === "axis" && <OriginButtons names={["X", "Y", "Z"]} what="axis" pick={(n) => s.patchDialog(putPick(d, { ref: n, label: `${n} axis` }))} />}
       <span className="lbl">Angle</span>
       <Input unstyled numeric type="text" autoFocus aria-label="Angle" title="about the axis, by the right-hand rule" value={d.angle} onChange={(e) => s.patchDialog({ angle: e.target.value })} onFocus={(e) => e.target.select()} />
       <span className="lbl">Use axis direction only</span>

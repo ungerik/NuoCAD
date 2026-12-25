@@ -16,12 +16,14 @@ import { Button, Input } from "../components/ui/index.js";
 import { Menu, type MenuItem } from "./Menu";
 import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, showOccurrenceProperties, start } from "../actions";
 import { mirrorBodiesFromParams, moveBodiesFromParams, newMirrorBodies, newMoveBodies } from "../dialogs/bodyMotion";
+import { linePick, picksLine, solidPatternFromParams } from "../dialogs/solidPattern";
+import { isSolidPattern, patternFeatures } from "../../ops/bodyPattern";
 import { newMoveOccurrence } from "../dialogs/occurrenceMove";
 import { ROOT_COMPONENT } from "../../log/document";
 import { referenceBrowserPick } from "../sketch/reference";
 import { axisBrowserPick } from "../sketch/tools";
 import { Icon } from "../icons/Icon";
-import { onDesignLeft, useStore, type EdgePick, type PlaneName, type Sel } from "../store";
+import { onDesignLeft, useStore, type EdgePick, type PlaneName, type Dialog, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
 import { lookAtOpenedSketch } from "../viewTurns";
 import { featureFolder, sketchNames } from "./features";
@@ -30,6 +32,7 @@ import type { Vec2 } from "../../kernel/types";
 import { parseFilletEdges } from "../../ops/edgeRefs";
 import { isFullRound } from "../../ops/fullRound";
 import { pickBody, pickedSteps, pickStep } from "../dialogs/bodyPicks";
+import { featurePicks, pickFeature } from "../dialogs/featurePicks";
 import { splitBodyFromParams } from "../dialogs/splitCalls";
 import { splitPick } from "../viewport/splitPick";
 import { stepPicks } from "../dialogs/stepPicks";
@@ -39,7 +42,8 @@ import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDi
 import { coilDialogFromParams, threadDialogFromParams } from "../dialogs/helixCalls";
 import { primitiveDialogFromParams } from "../dialogs/primitiveCalls";
 import { isPrimitive } from "../../ops/primitives";
-import { faceOwner, shellDialogFromParams } from "../dialogs/shellCalls";
+import { faceOwner } from "../dialogs/facePicks";
+import { shellDialogFromParams } from "../dialogs/shellCalls";
 import { SHOW_UNPORTED, unported } from "../unported";
 import { BADGE_TEXT, BADGE_TIP, breakLink, openUpdateLinks, relinkLink, useLinks, watchLinks } from "../links";
 
@@ -182,7 +186,7 @@ export function Browser() {
   const isSel = (x: Sel) => selection.some((y) => JSON.stringify(y) === JSON.stringify(x));
   // A body row clicked while a dialog takes bodies (Combine, Extrude's Target Bodies) goes into it, as a click in the view.
   // So does a plane's, a sketch's or an origin axis's row while Offset Plane or Plane at Angle is open.
-  const click = (x: Sel) => (e: React.MouseEvent) => ((x.kind === "body" && pickBody(x.body)) || (x.kind === "feature" && pickStep(x.step)) || planeRowPick(x) || splitRowPick(x, e.ctrlKey || e.metaKey || e.shiftKey) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
+  const click = (x: Sel) => (e: React.MouseEvent) => ((x.kind === "body" && pickBody(x.body)) || (x.kind === "feature" && pickFeature(x.step, e.ctrlKey || e.metaKey)) || (x.kind === "feature" && pickStep(x.step)) || planeRowPick(x) || splitRowPick(x, e.ctrlKey || e.metaKey || e.shiftKey) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
 
   // The steps in the open dialog's body field: their rows show as selected.
   const inField = new Set(pickedSteps(useStore((x) => x.dialog)));
@@ -736,9 +740,14 @@ function splitRowPick(x: Sel, add: boolean): boolean {
   return d?.kind === "splitBody" && x.kind !== "body" && splitPick(d, x, add);
 }
 
-/** A browser row clicked while Offset Plane or Plane at Angle is open goes into its active input; whether it did. */
+/** A browser row clicked while Offset Plane or Plane at Angle is open, or a pattern takes a direction or its axis, goes into
+ *  the active input; whether it did. */
 function planeRowPick(x: Sel): boolean {
   const s = useStore.getState();
+  if (picksLine(s.dialog) && x.kind === "axis" && s.snapshot) {
+    s.patchDialog(linePick(s.dialog, x, s.snapshot, s.meshes) as Partial<Dialog>);
+    return true;
+  }
   if (!isPlaneDialog(s.dialog)) return false;
   // The plane being edited is no plane to measure it from.
   const patch = x.kind === "cplane" && x.step === s.dialog.editing ? null : planeDialogPatch(s.dialog, x);
@@ -948,6 +957,10 @@ export async function editFeature(step: string): Promise<void> {
     const bodies = [...(params.bodyNames?.bodies ?? (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).map(String) : []))];
     const d = params.command === "solid.move" ? moveBodiesFromParams(step, p, bodies, s.snapshot) : mirrorBodiesFromParams(step, p, bodies);
     return typeof d === "string" ? s.say(d, true) : s.openDialog(d);
+  }
+  if (isSolidPattern(params.command)) {
+    const p = params.params;
+    return s.openDialog(solidPatternFromParams(params.command, step, p, params.bodyNames?.bodies ?? (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).map(String) : []), params, featurePicks(patternFeatures(p) ?? [], s.snapshot)));
   }
   // An imported body is its STEP file's as it is (file.insert_step owns its step): nothing to edit but what is built on it.
   if (params.command === "file.import_body" || params.command === "file.insert_step") return s.say("Edit Feature: an imported body is the STEP file's shape; build on its faces, or Insert STEP again for another file", true);

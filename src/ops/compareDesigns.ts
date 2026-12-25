@@ -19,6 +19,7 @@ import { extensionSchema } from "./paramops.js";
 import { stepReads } from "./exprFields.js";
 import type { EvidenceMesh, Replayer, ReplayState } from "./replay.js";
 import { commandOf as requirementCommand } from "./requirements.js";
+import { makerStep } from "./roles.js";
 import { worldBodies, type WorldBody } from "./worldBodies.js";
 
 export type Change = "added" | "removed" | "changed" | "not_compared" | "unchanged";
@@ -174,6 +175,12 @@ function madeFrom(state: ReplayState, maker: string): string[] {
   return [...out];
 }
 
+/** Whether both designs have the step that made a body of maker `maker`, by one call: a pattern's copies share theirs. */
+const sharedMaker = (a: Side, b: Side, maker: string): boolean => {
+  const step = makerStep(maker);
+  return a.calls.has(step) && a.calls.get(step) === b.calls.get(step);
+};
+
 interface Pair {
   readonly a: WorldBody;
   readonly b: WorldBody;
@@ -189,7 +196,7 @@ function pairUp(a: Side, b: Side, measured: (body: Body) => Measures | null): { 
     leftA.delete(x);
     leftB.delete(y);
   };
-  const shared = (maker: string) => a.calls.has(maker) && a.calls.get(maker) === b.calls.get(maker);
+  const shared = (maker: string) => sharedMaker(a, b, maker);
   const byKey = (key: (w: WorldBody) => string | null, by: Pair["by"]) => {
     const there = new Map<string, WorldBody>();
     for (const y of leftB) {
@@ -206,7 +213,7 @@ function pairUp(a: Side, b: Side, measured: (body: Body) => Measures | null): { 
   byKey((w) => (shared(w.maker) && w.name === w.source ? w.maker : null), "step");
   // What the other history says became of a body is not guessed at again: used up, or its step is there and the body
   // stands elsewhere or did not build.
-  const known = (w: WorldBody, other: Side) => shared(w.maker) && (other.steps.has(w.maker) || usedUp(other, w.maker) !== null);
+  const known = (w: WorldBody, other: Side) => shared(w.maker) && (other.steps.has(makerStep(w.maker)) || usedUp(other, w.maker) !== null);
   const goneA = new Set([...leftA].filter((w) => known(w, b))), goneB = new Set([...leftB].filter((w) => known(w, a)));
   byKey((w) => (goneA.has(w) || goneB.has(w) ? null : w.name), "name");
   const restA = [...leftA].filter((w) => !goneA.has(w)), restB = [...leftB].filter((w) => !goneB.has(w));
@@ -308,13 +315,14 @@ function sourcesOf(side: Side): (step: string) => ReadonlySet<string> {
     if (have) return have;
     const out = new Set<string>(edits.get(step) ?? []);
     const s = side.steps.get(step);
-    for (const text of s ? texts([s.params, s.decided], []) : []) {
+    // A pattern's copy is named by the pattern's step and its place.
+    for (const text of s ? texts([s.params, s.decided], []).map(makerStep) : []) {
       // A split records its further pieces, which are made from it and not it from them.
       if (side.steps.has(text) && !(s!.command === "solid.split_body" && side.steps.get(text)!.command === "solid.split_piece")) out.add(text);
     }
     if (s?.owner !== undefined) out.add(s.owner);
     if (s) for (const name of stepReads(s.command, s.params, extensionSchema)) for (const d of definers(name)) out.add(d);
-    for (const maker of others.get(step) ?? []) out.delete(maker);
+    for (const maker of others.get(step) ?? []) out.delete(makerStep(maker));
     for (const maker of used.get(step) ?? []) for (const e of side.design.state.history.get(maker)!) out.add(e.by);
     // A piece of a split: what built the body until it was split.
     if (s?.command === "solid.split_piece") {
@@ -443,7 +451,7 @@ export function compareDesigns(designA: DesignState, designB: DesignState, repla
     }
     return [];
   };
-  const sameStep = (maker: string) => a.calls.has(maker) && a.calls.get(maker) === b.calls.get(maker);
+  const sameStep = (maker: string) => sharedMaker(a, b, maker);
   /** One of several places of a body the other design has too: what places it is why it is there. */
   const elsewhere = (w: WorldBody, other: Side) => sameStep(w.maker) && nameIn(other, w.maker) !== undefined;
   for (const x of leftA) {

@@ -120,9 +120,9 @@ export interface StepParams {
   readonly threaded?: { readonly axis_point: readonly [number, number, number]; readonly axis: readonly [number, number, number] };
   /** A box or torus Paste New brought into a component placed turned: its own axes are not the component's. */
   readonly turned?: true;
-  /** The body a shell hollows, by its name now, the step that made it, and the step that names its faces as the shell met
-   *  them: the shell itself or a later step names them in the view. `prefixed`: the roles that step names with the maker's
-   *  id before them (`<maker>:top` for `top`), as a boolean or a hole leaves them; on a copied body some are, some not. */
+  /** The body a shell hollows, or a pattern of picked faces repeats them on: its name now, the step that made it, and the
+   *  step that names its faces as this step met them (the step itself or a later one names them in the view). `prefixed`:
+   *  the roles that step names with the maker's id before them (`<maker>:top` for `top`), as a boolean or a hole leaves them; on a copied body some are, some not. */
   readonly shelled?: { readonly body: string; readonly maker: string; readonly before: string; readonly prefixed: readonly string[] };
 }
 

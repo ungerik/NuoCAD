@@ -21,6 +21,7 @@ import { PatternDialog } from "./PatternDialog";
 import { SketchMoveDialog } from "./SketchMoveDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
 import { MirrorBodiesDialog, MoveBodiesDialog } from "./BodyMotionDialogs";
+import { SolidPatternDialog } from "./SolidPatternDialog";
 import { MoveOccurrenceDialog } from "./MoveOccurrenceDialog";
 import { SaveMeshDialog } from "./SaveMeshDialog";
 import { InsertMeshDialog } from "./InsertMeshDialog";
@@ -1131,6 +1132,7 @@ export function DialogDock() {
     case "moveOccurrence": return <MoveOccurrenceDialog key={gen} d={d} />;
     case "moveBodies": return <MoveBodiesDialog key={gen} d={d} />;
     case "mirrorBodies": return <MirrorBodiesDialog key={gen} d={d} />;
+    case "solidPattern": return <SolidPatternDialog key={gen} d={d} />;
     case "updateLinks": return <UpdateLinksDialog key={gen} d={d} />;
   }
 }

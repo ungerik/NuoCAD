@@ -17,13 +17,15 @@ import { isPlaneCommand } from "../ops/constructplane.js";
 import { parseFilletEdges } from "../ops/edgeRefs.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
 import { mirrorBodiesFromParams, moveBodiesFromParams } from "../ui/dialogs/bodyMotion.js";
+import { solidPatternFromParams } from "../ui/dialogs/solidPattern.js";
+import { isSolidPattern, patternFeatures } from "../ops/bodyPattern.js";
 import { chamferFields, extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
 import { coilDialogFromParams, threadDialogFromParams } from "../ui/dialogs/helixCalls.js";
 import { primitiveDialogFromParams } from "../ui/dialogs/primitiveCalls.js";
 import { isPrimitive } from "../ops/primitives.js";
 import { shellDialogFromParams } from "../ui/dialogs/shellCalls.js";
 import { splitBodyFromParams } from "../ui/dialogs/splitCalls.js";
-import { stepPicks } from "../ui/dialogs/stepPicks.js";
+import { stepName, stepPicks } from "../ui/dialogs/stepPicks.js";
 import { editPlaneDialog } from "../ui/dialogs/planes.js";
 import type { Dialog } from "../ui/store.js";
 import type { TrackEvent } from "../ui/track.js";
@@ -32,8 +34,8 @@ import type { BodyView, OpCall, Snapshot } from "./protocol.js";
 type V3 = [number, number, number];
 
 /** A demo's step as recording sent it: the call with its `$n` references filled in, its caption, the log revision before
- *  it, the sketch it draws on (the one it names, else the open one; null outside a sketch), and where it picks in the
- *  model (picksOf). */
+ *  it, the sketch it draws on (the one it names, else the open one; null outside a sketch), where it picks in the model
+ *  (picksOf). */
 export interface DemoStep {
   readonly call: OpCall;
   readonly say: string;
@@ -135,6 +137,7 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
         void _new;
         return made;
       }
+      if (isSolidPattern(call.id)) return solidPatternFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["bodies"]) ? call.params["bodies"].map(String) : [], {}, (patternFeatures(call.params ?? {}) ?? []).map((step) => ({ step, label: stepName(snap, step) ?? step })));
       if (isPlaneCommand(call.id)) {
         const { editing: _editing, ...card } = editPlaneDialog("", call.id, (call.params ?? {}) as Record<string, unknown>, null);
         return card as Dialog;
@@ -358,6 +361,12 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
           out.push(sk ? curveMiddle(sk, typeof e === "string" ? e : String(o2(e)["curve"])) : null);
         }
         for (const t of Array.isArray(p["targets"]) ? p["targets"] : []) out.push(named(t));
+      }
+      // A pattern's bodies or faces, then the edge or face its copies turn about.
+      if (isSolidPattern(call.id)) {
+        for (const b of Array.isArray(p["bodies"]) ? p["bodies"] : []) out.push(named(b));
+        for (const face of Array.isArray(p["faces"]) ? p["faces"] : []) out.push(at({ face }));
+        out.push(at(p["axis"]));
       }
       // A move's or a mirror's bodies, then the edge or face it turns about or mirrors in.
       if (call.id === "solid.move" || call.id === "solid.mirror") {

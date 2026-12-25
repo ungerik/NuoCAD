@@ -67,7 +67,8 @@ import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, suffixedName, uniqueBodyName } from "./bodyMotion.js";
-import { POSITIONAL_ROLE, roleParts } from "./roles.js";
+import { featureRefusal, isSolidPattern, namesByPlace, patternFaces, patternFeatures, patternGrid, renamesCopies, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand } from "./bodyPattern.js";
+import { makerStep, PLACE_MARK, POSITIONAL_ROLE, roleParts } from "./roles.js";
 import { extentOf, isPlaneCommand, parsePlaneAxis, parsePlanePoint, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchPointAt, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
@@ -312,7 +313,7 @@ export interface OpResult extends ParameterReply {
   readonly batch?: readonly OpResult[];
 }
 
-/** One step of a batch: a mutating command, its params (`$<n>` and `$<n>.<path>` strings name what step n made, as in a
+/** One step of a batch: a mutating command, its params (`$<n>`, `$<n>.<path>` and `$<n>~3:top` strings name what step n made, as in a
  *  recorded session), and its own intent (default the batch's). */
 export interface BatchStep {
   readonly command: string;
@@ -1005,6 +1006,7 @@ const KEYS = {
   "solid.remove": ["bodies", "body_features"],
   "solid.move": ["bodies", "body_features", "translate", "axis", "angle", "origin", "about", "matrix", "tolerance", "copy", "name"],
   "solid.mirror": ["bodies", "plane", "combine", "name"],
+  ...SOLID_PATTERN_KEYS,
   "solid.emboss": ["sketch", "profiles", "depth", "mode", "targets", "target_features", "face", "offset_x", "offset_y", "angle"],
   "solid.hole": [
     "position", "from_position", "sketch", "points", "flip", "single", "direction",
@@ -1320,8 +1322,8 @@ function bodiesRead(folded: Folded, parts: ReplayState["parts"], steps: readonly
     let ids: readonly unknown[] = [];
     if (command === "solid.combine") ids = [decided?.["tools"], taken.get(stepId)].flat();
     else if (command === "solid.split_piece") ids = [params["split"]];
-    else if (command === "surface.thicken" || ((MOTION_COMMANDS.has(command) || SURFACE_TOOLS.has(command)) && made.some((p) => p.maker === stepId))) ids = [...Object.values(decided ?? {}).flat(), ...(taken.get(stepId) ?? []), ...entityRefsIn(params).map((r) => r.step)];
-    const makers = new Set(ids.flatMap((id) => (typeof id === "string" && id !== stepId ? (parts.get(id) ?? []).map((p) => p.maker) : [])));
+    else if (command === "surface.thicken" || ((MOTION_COMMANDS.has(command) || SOLID_PATTERNS.has(command) || SURFACE_TOOLS.has(command)) && made.some((p) => makerStep(p.maker) === stepId))) ids = [...Object.values(decided ?? {}).flat(), ...(taken.get(stepId) ?? []), ...entityRefsIn(params).map((r) => r.step), ...(SOLID_PATTERNS.has(command) ? (patternFeatures(params) ?? []) : [])];
+    const makers = new Set(ids.flatMap((id) => (typeof id === "string" && id !== stepId ? (parts.get(makerStep(id)) ?? []).filter((p) => id === makerStep(id) || p.maker === id).map((p) => p.maker) : [])));
     if (makers.size) out.set(stepId, [...makers]);
   }
   return out;
@@ -1864,6 +1866,22 @@ export class PilotCadOps implements CadOps {
      */
     mirror: (params: MirrorParams, meta: Meta): Result<OpResult> =>
       this.mutate("solid.mirror", params, meta, () => this.motionOp("solid.mirror", params as unknown as Record<string, unknown>, meta)),
+    /**
+     * Upstream solid.pattern.rectangular (features.rs rectangular_pattern_input at 0b976da3) for bodies, features
+     * (earlier steps done again) or picked faces (the pocket, hole or boss they close in): copies along
+     * `dir1`, and with `dir2` in a grid, by a count and a spacing, a count over an extent, a spacing over an extent, a list
+     * of spacings or a total length. One step makes them all, each a body named after its original; `join` makes one body
+     * of those that touch.
+     */
+    patternRectangular: (params: PatternRectangularParams, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.pattern.rectangular", params, meta, () => this.expressed("solid.pattern.rectangular", params, meta, (params, meta) => this.patternOp("solid.pattern.rectangular", params as unknown as Record<string, unknown>, meta))),
+    /**
+     * Upstream solid.pattern.circular (features.rs circular_pattern_input at 0b976da3) for bodies, features or picked
+     * faces: `count` instances turned
+     * about `axis`, spread over `angle` degrees (a whole turn by default), as solid.pattern.rectangular otherwise.
+     */
+    patternCircular: (params: PatternCircularParams, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.pattern.circular", params, meta, () => this.expressed("solid.pattern.circular", params, meta, (params, meta) => this.patternOp("solid.pattern.circular", params as unknown as Record<string, unknown>, meta))),
     /**
      * Upstream solid.emboss: closed profiles of a sketch (a logo, text, a plate outline) raised `depth` from the sketch's
      * plane and joined to the bodies they touch (`mode: emboss`, the default), or sunk `depth` into them and cut (`deboss`);
@@ -4120,7 +4138,7 @@ export class PilotCadOps implements CadOps {
       // A copied step that changed a body while it was outside the tree would change it twice in the copy (upstream bases
       // the copy on the body where it came in); it changed the original's body outside the tree (cc 2004).
       for (const o of changedOutside) {
-        if (!copied.has(o.maker) && !changes.some((c) => c.maker === o.maker)) continue;
+        if (!copied.has(makerStep(o.maker)) && !changes.some((c) => c.maker === o.maker)) continue;
         const entry = changes.find((c) => c.maker === o.maker && c.why === "entry" && c.index > o.index);
         return fail(occurrenceRefused(id, "/component", `copy would modify a source body; external destructive dependencies are not supported: ${sourceLabel(o.by)} changes ${o.name} ${entry ? `before step ${entry.by} moves it into ${treeName}` : `while it is outside ${treeName}`}`, params["component"]));
       }
@@ -4139,19 +4157,19 @@ export class PilotCadOps implements CadOps {
       const landing = candidates.filter((s) => !fold.dropped.has(s.stepId));
       const landingIds = new Set(landing.map((s) => s.stepId));
       const freezes = changes.filter((c) => c.kind === "freeze" && !fold.skipped.has(c));
-      const frozenMakers = new Set(freezes.filter((c) => !copied.has(c.maker)).map((c) => c.maker));
+      const frozenMakers = new Set(freezes.filter((c) => !copied.has(makerStep(c.maker))).map((c) => c.maker));
       // The first snapshot of a body made outside the tree that came in is its base, first among the copy's steps of the
       // component it came into (upstream freezes it before the copied history, cc 1012), in upstream's words for a mesh.
       const firstOf = new Map<string, BodyChange>();
       for (const c of changes) if (!firstOf.has(c.maker)) firstOf.set(c.maker, c);
-      const isBase = (c: BodyChange) => c.why === "entry" && !copied.has(c.maker) && firstOf.get(c.maker) === c;
+      const isBase = (c: BodyChange) => c.why === "entry" && !copied.has(makerStep(c.maker)) && firstOf.get(c.maker) === c;
       for (const c of freezes) {
         if (c.body && isMeshBody(c.body)) return fail(occurrenceRefused(id, "/component", isBase(c) ? `Paste New of a reassigned mesh body is not supported yet: ${c.name}` : `Paste New of a mesh body modified outside the component is not supported yet: ${c.name}`, params["component"]));
       }
       // A copied step that changes or removes a body outside the copy would change the original again (cc 2001, 2004).
-      const change = sourceChangeOf(landing.filter((s) => !bring.has(s.stepId)).map((s) => s.stepId), (m) => copied.has(m) || frozenMakers.has(m), this.state);
+      const change = sourceChangeOf(landing.filter((s) => !bring.has(s.stepId)).map((s) => s.stepId), (m) => copied.has(makerStep(m)) || frozenMakers.has(m), this.state);
       if (change) {
-        const body = [...this.state.bodies].find(([, b]) => b.maker === change.maker)?.[0] ?? this.state.steps.find((r) => r.stepId === change.maker)?.bodyName ?? sourceLabel(change.maker);
+        const body = [...this.state.bodies].find(([, b]) => b.maker === change.maker)?.[0] ?? this.bodyNameNow(change.maker, sourceLabel(makerStep(change.maker)));
         const why = change.kind === "modify" ? "copy would modify a source body; external destructive dependencies are not supported" : "copy would remove a source body outside its independent history";
         return fail(occurrenceRefused(id, "/component", `${why}: ${sourceLabel(change.step)} ${change.kind === "modify" ? "changes" : "removes"} ${body}, which is not in ${treeName}`, params["component"]));
       }
@@ -4197,6 +4215,7 @@ export class PilotCadOps implements CadOps {
         // A name of spaces alone is a name too.
         if (typeof s.params["name"] === "string" && taken.has(s.params["name"])) allocBodyName(s.params["name"]);
       }
+      for (const s of landing) for (const n of givenNames(s)) if (taken.has(n)) allocBodyName(n);
       for (const c of freezes) allocBodyName(c.name);
       // The snapshots (upstream freeze_body_snapshot): each body written as a STEP file of its own (the kernel's
       // writeStep, NuoCAD's header), put in the design's assets as an imported file is, and read back as the copy's
@@ -4249,7 +4268,12 @@ export class PilotCadOps implements CadOps {
       interface Snap { readonly index: number; readonly step: string }
       const snapNow = new Map<string, Snap>();
       const snapsAt = new Map<string, ReadonlyMap<string, Snap>>();
-      const holderOf = (maker: string): string | undefined => snapNow.get(maker)?.step ?? (landingIds.has(maker) ? fresh.get(maker) : undefined);
+      // A pattern's copy is known by its step and its place.
+      const freshMaker = (maker: string): string | undefined => {
+        const step = makerStep(maker), now = fresh.get(step);
+        return now === undefined ? undefined : now + maker.slice(step.length);
+      };
+      const holderOf = (maker: string): string | undefined => snapNow.get(maker)?.step ?? (landingIds.has(makerStep(maker)) ? freshMaker(maker) : undefined);
       const sourceParts = this.state.parts, sourceMotions = this.state.motions;
       const makersOf = (t: string) => [t, ...(sourceParts.get(t) ?? []).map((x) => x.maker)];
       // A step `t` a role names whose faces a snapshot had replaced where the copy's producer landed (`at`).
@@ -4273,7 +4297,7 @@ export class PilotCadOps implements CadOps {
           const at = snapsAt.get(producer) ?? new Map<string, Snap>();
           const then = at.get(part.maker);
           if (now !== then && frozen) return frozen;
-          if (then || (role !== undefined && (role.match(STEP_IDS_IN) ?? []).some((t) => superseded(t, at)))) return { step: fresh.get(producer)!, maker: then?.step ?? fresh.get(part.maker) ?? part.maker };
+          if (then || (role !== undefined && (role.match(STEP_IDS_IN) ?? []).some((t) => superseded(t, at)))) return { step: fresh.get(producer)!, maker: then?.step ?? freshMaker(part.maker) ?? part.maker };
           return undefined;
         },
         placed: (part, before) => this.replayer.partAt(part, sourceMotions, before),
@@ -4460,6 +4484,7 @@ export class PilotCadOps implements CadOps {
           if (typeof p["name"] === "string" && s.command !== "component.create" && s.command !== "component.rename" && s.command !== "sketch.create" && !isPlaneCommand(s.command) && renamed.has(p["name"])) {
             p = { ...p, name: renamed.get(p["name"]) };
           }
+          if (Array.isArray(p["body_names"])) p = { ...p, body_names: p["body_names"].map((n: unknown) => (typeof n === "string" ? (renamed.get(n) ?? n) : n)) };
           let decided = recorded ? (remap(structuredClone(recorded)) as Decided) : undefined;
           // An operand is called what the body its step recorded is called now: its recorded name may be the one another
           // body of the copy got.
@@ -4504,7 +4529,7 @@ export class PilotCadOps implements CadOps {
         const copy = fresh.get(root)!;
         // A body made by a copied step that is outside the tree now for any other reason (cc 1507-1522): one removal at the
         // end of the copy, in the copy itself.
-        const assignedOut = sources.filter((b) => copied.has(b.maker) && !inside.has(b.component) && !removedOut.has(b.maker)).map((b) => holderOf(b.maker)).filter((m): m is string => m !== undefined && copyOf(m) !== undefined);
+        const assignedOut = sources.filter((b) => copied.has(makerStep(b.maker)) && !inside.has(b.component) && !removedOut.has(b.maker)).map((b) => holderOf(b.maker)).filter((m): m is string => m !== undefined && copyOf(m) !== undefined);
         const outNames = assignedOut.map((m) => copyOf(m)!);
         if (outNames.length) {
           const r = this.appendOp("solid.remove", { bodies: outNames }, next("Assigned-out bodies"), this.mintStep(), { bodies: assignedOut }, copy);
@@ -4855,25 +4880,14 @@ export class PilotCadOps implements CadOps {
     const rawList = params["features"] as string[];
     const retractedByRes = new Set(this.state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
     const liveSteps = this.folded.steps.filter((s) => !this.folded.retracted.has(s.stepId) && !retractedByRes.has(s.stepId) && !this.state.deletedSteps.has(s.stepId));
-    const byId = new Map(liveSteps.map((s) => [s.stepId, s]));
     const namesById = featureNamesOf(this.folded, this.state.deletedSteps, retractedByRes);
-    const byName = new Map<string, FoldedStep[]>();
-    for (const s of liveSteps) {
-      if (!FEATURE_COMMANDS.has(s.command)) continue;
-      const label = namesById.get(s.stepId) ?? s.stepId;
-      const list = byName.get(label);
-      if (list) list.push(s);
-      else byName.set(label, [s]);
-    }
+    const find = this.featureFinder(liveSteps, namesById);
     const resolvedSteps: FoldedStep[] = [];
     const seen = new Set<string>();
     for (const [i, raw] of rawList.entries()) {
-      let step = byId.get(raw);
-      if (!step) {
-        const matches = byName.get(raw) ?? [];
-        if (matches.length > 1) return fail(componentRefused(id, `/features/${i}`, `ambiguous feature \`${clip(raw)}\`; use its step id`, raw));
-        step = matches[0];
-      }
+      const matches = find(raw);
+      if (matches.length > 1) return fail(componentRefused(id, `/features/${i}`, `ambiguous feature \`${clip(raw)}\`; use its step id`, raw));
+      const step = matches[0];
       if (!step) return fail(componentRefused(id, `/features/${i}`, `no feature \`${clip(raw)}\``, raw));
       if (step.command === "component.move_bodies") return fail(componentRefused(id, `/features/${i}`, "a recorded body transfer can't be moved", raw));
       if (!FEATURE_COMMANDS.has(step.command)) return fail(componentRefused(id, `/features/${i}`, `\`${clip(raw)}\` (${step.command}) is not a movable feature`, raw));
@@ -4922,9 +4936,39 @@ export class PilotCadOps implements CadOps {
     return this.appendOp(id, { features: toMove.map((s) => s.stepId), component: dest }, meta, this.mintStep(), undefined, dest);
   }
 
+  /** The steps of `live` a feature is named by: the one with that id, else each one of that name (featureNamesOf). */
+  private featureFinder(live: readonly FoldedStep[], names: ReadonlyMap<string, string>): (raw: string) => readonly FoldedStep[] {
+    const byId = new Map(live.map((s) => [s.stepId, [s]])), byName = new Map<string, FoldedStep[]>();
+    for (const s of live) if (FEATURE_COMMANDS.has(s.command)) byName.set(names.get(s.stepId) ?? s.stepId, [...(byName.get(names.get(s.stepId) ?? s.stepId) ?? []), s]);
+    return (raw) => byId.get(raw) ?? byName.get(raw) ?? [];
+  }
+
+  /** The features a pattern copies, by step id or name, as it records them: each step id once. `stepId`: the pattern amended,
+   *  which copies features before it; those it has already stay, also when they are gone (its replay says so). */
+  private patternFeaturesNamed(id: string, raw: readonly string[], stepId?: string): Result<string[]> {
+    const off = new Set(this.state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
+    const live = this.folded.steps.filter((s) => !this.folded.retracted.has(s.stepId) && !off.has(s.stepId) && !this.state.deletedSteps.has(s.stepId));
+    const names = featureNamesOf(this.folded, this.state.deletedSteps, off), find = this.featureFinder(live, names);
+    const amended = this.folded.steps.find((s) => s.stepId === stepId), had = amended ? (patternFeatures(amended.params) ?? []) : [];
+    const order = this.folded.steps.map((s) => s.stepId);
+    const out: string[] = [];
+    for (const [i, x] of raw.entries()) {
+      const bad = (expected: string) => fail(badParams(id, `/features/${i}`, expected, x));
+      const matches = had.includes(x) ? this.folded.steps.filter((s) => s.stepId === x) : find(x);
+      const step = matches[0];
+      if (!step) return bad(`a feature of the design, by step id or name: no feature \`${clip(x)}\``);
+      if (matches.length > 1) return bad(`a step id: ${matches.length} features are named \`${clip(x)}\` (${matches.map((s) => s.stepId).join(", ")})`);
+      const refused = featureRefusal(names.get(step.stepId) ?? step.stepId, step.command, step.params);
+      if (refused) return bad(`a feature a pattern can copy: ${refused}`);
+      if (stepId !== undefined && (order.indexOf(step.stepId) >= order.indexOf(stepId) || this.dependsOn(step.stepId, stepId))) return bad(`a feature before step ${stepId} that does not build on it`);
+      if (!out.includes(step.stepId)) out.push(step.stepId);
+    }
+    return ok(out);
+  }
+
   /** Effective component of step `stepId` as the design stands (`"root"` when omitted). */
   private stepComponentOf(stepId: string): string {
-    return this.state.stepComponent.get(stepId) ?? this.folded.steps.find((s) => s.stepId === stepId)?.component ?? ROOT_COMPONENT;
+    return this.state.stepComponent.get(stepId) ?? this.folded.steps.find((s) => s.stepId === makerStep(stepId))?.component ?? ROOT_COMPONENT;
   }
 
   /** A step as the timeline names it (featureNamesOf's `names`: a sketch by its name, a feature `<Kind><n>`), a component
@@ -4946,7 +4990,7 @@ export class PilotCadOps implements CadOps {
   private crossComponentMoveError(moving: ReadonlySet<string>, dest: string, liveSteps: readonly FoldedStep[], namesById: ReadonlyMap<string, string>): ErrorBase | null {
     const proposedStep = (sid: string): string => (moving.has(sid) ? dest : this.stepComponentOf(sid));
     const proposedMaker = (maker: string): string => {
-      if (moving.has(maker)) return dest;
+      if (moving.has(makerStep(maker))) return dest;
       for (const b of this.state.bodies.values()) if (b.maker === maker) return b.component;
       return this.stepComponentOf(maker);
     };
@@ -4965,16 +5009,16 @@ export class PilotCadOps implements CadOps {
       const sr = this.state.steps.find((x) => x.stepId === s.stepId);
       if (sr?.bodies?.length) {
         for (const part of sr.bodies) {
-          if (part.maker !== s.stepId && (sMoves || moving.has(part.maker)) && proposedMaker(part.maker) !== sComp) return clash(s.stepId, part.name, "body");
+          if (makerStep(part.maker) !== s.stepId && (sMoves || moving.has(makerStep(part.maker))) && proposedMaker(part.maker) !== sComp) return clash(s.stepId, part.name, "body");
         }
       } else {
         const maker = this.state.makerOf.get(s.stepId);
-        if (maker && maker !== s.stepId && (sMoves || moving.has(maker)) && proposedMaker(maker) !== sComp) return clash(s.stepId, maker, "body made by");
+        if (maker && makerStep(maker) !== s.stepId && (sMoves || moving.has(makerStep(maker))) && proposedMaker(maker) !== sComp) return clash(s.stepId, maker, "body made by");
       }
       // Bodies the step consumed (absorbed or removed), recorded in consumedBy.
       for (const [consumedMaker, byStep] of this.state.consumedBy) {
         if (byStep !== s.stepId || consumedMaker === s.stepId) continue;
-        if ((sMoves || moving.has(consumedMaker)) && proposedMaker(consumedMaker) !== sComp) return clash(s.stepId, consumedMaker, "consumed body made by");
+        if ((sMoves || moving.has(makerStep(consumedMaker))) && proposedMaker(consumedMaker) !== sComp) return clash(s.stepId, consumedMaker, "consumed body made by");
       }
       // Moving it while another body stays before it in its original component would leave it evaluating against that
       // body on replay.
@@ -5627,6 +5671,8 @@ export class PilotCadOps implements CadOps {
       case "solid.remove": return this.solid.remove(params as { bodies: string[] }, meta);
       case "solid.move": return this.solid.move(params as unknown as MoveParams, meta);
       case "solid.mirror": return this.solid.mirror(params as unknown as MirrorParams, meta);
+      case "solid.pattern.rectangular": return this.solid.patternRectangular(params as unknown as PatternRectangularParams, meta);
+      case "solid.pattern.circular": return this.solid.patternCircular(params as unknown as PatternCircularParams, meta);
       case "solid.emboss": return this.solid.emboss(params as unknown as EmbossParams, meta);
       case "solid.engrave": return this.solid.engrave(params as unknown as EngraveParams, meta);
       case "solid.hole": return this.solid.hole(params as unknown as HoleParams, meta);
@@ -5762,7 +5808,7 @@ export class PilotCadOps implements CadOps {
     for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
     const usedUp = this.usedUpNames().get(maker);
     if (usedUp !== undefined) return usedUp;
-    const made = this.folded.steps.find((x) => x.stepId === maker && !this.folded.retracted.has(x.stepId));
+    const made = this.folded.steps.find((x) => x.stepId === makerStep(maker) && !this.folded.retracted.has(x.stepId));
     let shown = made && typeof made.params["name"] === "string" ? made.params["name"] : String(fallback);
     // The body an edit finds by that name: one of the design, or one a later step used up.
     while (![undefined, maker].includes(this.bodyMaker(shown))) shown += GONE;
@@ -5777,7 +5823,9 @@ export class PilotCadOps implements CadOps {
       const commands = new Map(this.folded.steps.map((x) => [x.stepId, x.command])), results = new Map(this.state.steps.map((r) => [r.stepId, r]));
       const names = new Map<string, string>();
       for (const [maker, by] of this.state.consumedBy) {
-        const name = commands.get(by) === "component.delete" ? undefined : results.get(maker)?.bodyName;
+        const of = commands.get(by) === "component.delete" ? undefined : results.get(makerStep(maker));
+        // A pattern makes several bodies: this one's name, not its step's first.
+        const name = of?.stepId === maker ? of.bodyName : of && this.state.parts.get(of.stepId)?.find((p) => p.maker === maker)?.name;
         if (name !== undefined) names.set(maker, name);
       }
       this.usedUpRead = { state: this.state, steps: this.folded.steps, names };
@@ -5895,6 +5943,17 @@ export class PilotCadOps implements CadOps {
         if (NEW_BY_DEFAULT.has(target.value.command)) params = this.extrudeAmendName(stepId, params);
         if (target.value.command === "surface.fillet" || target.value.command === "surface.chamfer") params = this.cornerAmendName(stepId, params);
         if (target.value.command === "solid.shell") params = this.shellAmendParams(stepId, params);
+        // Two picks of one face are one, as the pattern call takes them.
+        if (isSolidPattern(target.value.command) && params !== null && typeof params === "object" && Array.isArray((params as Record<string, unknown>)["faces"])) {
+          params = { ...params, faces: eachOnce((params as Record<string, unknown>)["faces"] as unknown[]) };
+        }
+        // Features are recorded by step id, as the pattern call records them.
+        const features = isSolidPattern(target.value.command) && params !== null && typeof params === "object" && !Array.isArray(params) ? patternFeatures(params as Record<string, unknown>) : null;
+        if (features) {
+          const named = this.patternFeaturesNamed("amend", features, stepId);
+          if (!named.ok) return named;
+          params = { ...params, features: named.value };
+        }
         // A full round's faces picked on the body as it is now, which the round itself or a later step names, are recorded as
         // the step before the round names them.
         if (params !== null && typeof params === "object" && isFullRound(target.value.command, { ...base, ...params }) && Array.isArray(params["faces"])) {
@@ -5921,6 +5980,12 @@ export class PilotCadOps implements CadOps {
           const refs = this.motionRefsNamed("amend", target.value.command, params, stepId);
           if (!refs.ok) return refs;
           params = refs.value;
+        }
+        // What a ring turns about, as the call records it, and the copies it leaves out by their places.
+        if (isSolidPattern(target.value.command)) {
+          const refs = this.motionRefsNamed("amend", target.value.command, params, stepId);
+          if (!refs.ok) return refs;
+          params = this.patternAmended(target.value.command, this.folded.steps.find((s) => s.stepId === stepId)!, refs.value);
         }
         // What a construction plane is measured from, named and checked as the call does.
         if (isPlaneCommand(target.value.command)) {
@@ -6036,7 +6101,7 @@ export class PilotCadOps implements CadOps {
           if ("error" in tried) return fail(tried.error);
         }
         // A surface tool is tried first too, as it is when it lands: an amend it would refuse fresh is refused.
-        if (REVOLVES.has(step.command) || SWEEPS.has(step.command) || LOFTS.has(step.command) || SURFACE_TOOLS.has(step.command) || MOTION_COMMANDS.has(step.command)) {
+        if (REVOLVES.has(step.command) || SWEEPS.has(step.command) || LOFTS.has(step.command) || SURFACE_TOOLS.has(step.command) || MOTION_COMMANDS.has(step.command) || SOLID_PATTERNS.has(step.command)) {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
@@ -6411,7 +6476,7 @@ export class PilotCadOps implements CadOps {
           ? s.params["tools"].map((t, i) => nameOf(Array.isArray(s.decided?.["tools"]) ? s.decided["tools"][i] : undefined, t))
           : [];
         bodyNames = { target, tools };
-      } else if ((s.command === "solid.remove" || MOTION_COMMANDS.has(s.command)) && Array.isArray(s.params["bodies"])) {
+      } else if ((s.command === "solid.remove" || MOTION_COMMANDS.has(s.command) || SOLID_PATTERNS.has(s.command)) && Array.isArray(s.params["bodies"])) {
         // The bodies it removes, moves or mirrors, by the makers it recorded: a body renamed since it landed shows its name now.
         bodyNames = { bodies: s.params["bodies"].map((b, i) => nameOf(Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"][i] : undefined, b)) };
       } else if ((NEW_BY_DEFAULT.has(s.command) || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole") && Array.isArray(s.params["targets"])) {
@@ -8344,6 +8409,10 @@ export class PilotCadOps implements CadOps {
       case "solid.move":
       case "solid.mirror":
         return changed("bodies") ? this.motionDecision(step.command, merged, this.stepComponentOf(step.stepId), step) : step.decided;
+      case "solid.pattern.rectangular":
+      case "solid.pattern.circular":
+        if (changed("bodies") || changed("features")) return this.patternDecision(step.command, merged, this.stepComponentOf(step.stepId), step);
+        return renamesCopies(step.command, step, merged) ? withNamedGrid(step.command, merged, step.decided) : step.decided;
       case "solid.emboss": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         const targets = changed("targets") ? this.targetsMakersDecision(merged, kept) : step.decided?.["targets"];
@@ -8638,8 +8707,10 @@ export class PilotCadOps implements CadOps {
       if (!changed(key)) continue;
       const single = !Array.isArray(merged[key]);
       const list = this.shellFacesMeant(step, single ? [merged[key]] : (merged[key] as unknown[]));
-      const named = this.surfaceRefs("amend", `/${key}`, kind, list, comp, single);
+      const named = this.surfaceRefs("amend", `/${key}`, kind, list, this.facesComponent(command, list) ?? comp, single);
       if (!named.ok) return named.error;
+      const several = isSolidPattern(command) ? this.facesOnSeveral("amend", list, named.value.makers) : null;
+      if (several) return several;
       // The step keeps its place in the log: it reads faces and edges built before it, never its own or a later step's.
       const later = named.value.refs.findIndex((r) => order.indexOf(r.step) >= order.indexOf(stepId) || this.dependsOn(r.step, stepId));
       if (later >= 0) return badParams("amend", single ? `/${key}` : `/${key}/${later}`, `a ${kind} of a step before ${stepId} that does not build on it`, named.value.refs[later]);
@@ -8774,7 +8845,7 @@ export class PilotCadOps implements CadOps {
       const single = !Array.isArray(params[key]);
       const sent = single ? [params[key]] : (params[key] as unknown[]);
       const meant = step ? this.shellFacesMeant(step, sent) : sent;
-      const named = this.surfaceRefs("amend", `/${key}`, kind, meant, this.stepComponentOf(stepId));
+      const named = this.surfaceRefs("amend", `/${key}`, kind, meant, this.facesComponent(command, meant) ?? this.stepComponentOf(stepId));
       if (named.ok) out = { ...out, [key]: single ? named.value.refs[0] : named.value.refs.map((r, i) => (meant[i] === sent[i] ? r : (sent[i] as EntityRef))) };
     }
     return out;
@@ -9476,7 +9547,9 @@ export class PilotCadOps implements CadOps {
     // An amend sets keys; null removes an optional one (as DocumentLog.fold does).
     const merged: Record<string, unknown> = { ...current, ...params };
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
-    const bad = paramsError(command as KeyedCommand, merged) ?? dimensionWordError("amend", command, params);
+    // The names a pattern gave its copies follow them to another count (patternAmended): only names sent are checked.
+    const checked = isSolidPattern(command) && !("body_names" in params) ? without(merged, "body_names") : merged;
+    const bad = paramsError(command as KeyedCommand, checked) ?? dimensionWordError("amend", command, params);
     if (bad) return { ...bad, context: { ...bad.context, amend: stepId } };
     if (command === "solid.split_body") {
       for (const k of ["body_name", "body_names"]) if (k in params) return badParams("amend", `/${k}`, "absent: they name the new bodies as the split makes them; rename a body by an amend of its own step's name", params[k]);
@@ -9722,6 +9795,14 @@ export class PilotCadOps implements CadOps {
         if (this.namesHeld(stepId).has(String(params["name"]))) return badParams("amend", "/name", "a name no other body uses", params["name"]);
       }
     }
+    if (isSolidPattern(command)) {
+      const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+      // What it copies is what the step makes to every later one: bodies of its own, or a change of the faces' body.
+      for (const k of ["features", "faces", "bodies"]) if ((merged[k] === undefined) !== (current[k] === undefined)) return badParams("amend", `/${k}`, `${current[k] === undefined ? "absent" : "a list"}: a pattern of faces changes their body, one of bodies makes bodies of its own, one of features does what they do; run ${command} again and retract this one`, params[k]);
+      const refused = (Array.isArray(merged["bodies"]) && "bodies" in params && canonical(params["bodies"]) !== canonical(current["bodies"]) ? this.removeBodiesError("amend", merged["bodies"] as unknown[], step) : null)
+        ?? ("axis" in params || "body_names" in params ? this.patternError("amend", command, merged, stepId) : null);
+      if (refused) return refused;
+    }
     if (command === "surface.thicken") {
       if ("bodies" in params && canonical(params["bodies"] ?? null) !== canonical(current["bodies"] ?? null)) {
         const source = String((merged["bodies"] as unknown[])[0]);
@@ -9966,8 +10047,8 @@ export class PilotCadOps implements CadOps {
     for (const [i, n] of list.entries()) {
       if (kept?.has(String(n))) continue;
       const maker = this.bodyMaker(String(n));
-      const made = maker === undefined ? -1 : this.folded.steps.findIndex((s) => s.stepId === maker);
-      if (made > at) return badParams("amend", Array.isArray(names) ? `${pointer}/${i}` : pointer, `a body made before step ${stepId} (step ${maker} makes ${String(n)} after it)`, n);
+      const made = maker === undefined ? -1 : this.folded.steps.findIndex((s) => s.stepId === makerStep(maker));
+      if (made > at) return badParams("amend", Array.isArray(names) ? `${pointer}/${i}` : pointer, `a body made before step ${stepId} (step ${makerStep(maker!)} makes ${String(n)} after it)`, n);
       // A body a step before this one removed is not there for it to use (it would only fail on replay).
       const by = maker === undefined ? undefined : this.state.consumedBy.get(maker);
       const removed = by === undefined ? -1 : this.folded.steps.findIndex((s) => s.stepId === by);
@@ -10359,6 +10440,101 @@ export class PilotCadOps implements CadOps {
     }));
   }
 
+  /** solid.pattern.rectangular and solid.pattern.circular (bodyPattern.ts): checked, tried, and landed as one step that makes
+   *  every copy. */
+  private patternOp(id: SolidPatternCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+    const refused = this.removeBodiesError(id, (params["bodies"] as string[] | undefined) ?? []) ?? this.patternError(id, id, params);
+    if (refused) return fail(refused);
+    const refs = this.motionRefsNamed(id, id, params);
+    if (!refs.ok) return refs;
+    const faces = patternFaces(params);
+    if (faces) {
+      // Two picks of one face are one (upstream).
+      const named = this.surfaceRefs(id, "/faces", "face", eachOnce(faces), this.refComponent(faces[0]!, "faces"));
+      if (!named.ok) return named;
+      const several = this.facesOnSeveral(id, faces, named.value.makers);
+      if (several) return fail(several);
+      refs.value["faces"] = named.value.refs;
+    }
+    const features = patternFeatures(params);
+    if (features) {
+      const named = this.patternFeaturesNamed(id, features);
+      if (!named.ok) return named;
+      refs.value["features"] = named.value;
+    }
+    const p: Record<string, unknown> = {};
+    for (const k of KEYS[id]) if (refs.value[k] !== undefined) p[k] = refs.value[k];
+    const skip = skipAsPlaces(id, p);
+    if (skip) p["skip"] = skip;
+    else delete p["skip"];
+    return this.landTried(id, p, meta, this.patternDecision(id, p, this._activeComponent));
+  }
+
+  /** The component of the first of the faces a pattern copies: they may be of any, all of one body (facesOnSeveral). */
+  private facesComponent(command: string, faces: readonly unknown[]): string | undefined {
+    const first = isSolidPattern(command) ? parseFaceRef(faces[0]) : null;
+    return first ? this.refComponent(first, "faces") : undefined;
+  }
+
+  /** Faces a pattern copies that lie on several bodies (`makers`, of each), refused in upstream's words. */
+  private facesOnSeveral(id: string, faces: readonly unknown[], makers: readonly string[]): ErrorBase | null {
+    const on = [...new Set(makers)].map((m) => nameOfMaker(this.state, m) ?? m);
+    return on.length > 1 ? badParams(id, "/faces", `faces of one body: the picked faces are on ${on[0]!} and ${on[1]!}: pick faces of one body, or make one pattern per body`, faces) : null;
+  }
+
+  /** What is wrong with a pattern that only the design shows: the names of its copies, and the sketch line its axis names
+   *  (built before step `stepId`, the one amended). */
+  private patternError(id: string, command: SolidPatternCommand, params: Record<string, unknown>, stepId?: string): ErrorBase | null {
+    const names = Array.isArray(params["body_names"]) ? (params["body_names"] as string[]) : [];
+    const held = names.some((n) => n.trim()) ? this.namesHeld(stepId) : null;
+    const taken = held ? names.findIndex((n) => n.trim() && held.has(n)) : -1;
+    if (taken >= 0) return badParams(id, `/body_names/${taken}`, `a name no other body uses (taken: ${[...held!].join(", ")})`, names[taken]);
+    const axis = patternSketch(command, params);
+    if (!axis) return null;
+    const order = this.folded.steps.map((s) => s.stepId);
+    const sketch = this.state.sketches.get(axis.sketch);
+    if (!sketch || (stepId !== undefined && order.indexOf(axis.sketch) > order.indexOf(stepId))) return badParams(id, "/axis/sketch", `the sketch.create step id of a sketch${stepId === undefined ? "" : ` before step ${stepId}`} (${[...this.state.sketches.keys()].join(", ") || "none"})`, axis.sketch);
+    return sketch.model.curves.find((c) => c.id === axis.curve)?.type === "line" ? null : badParams(id, "/axis/curve", `a line of sketch ${axis.sketch}`, axis.curve);
+  }
+
+  /** An amend of a pattern as it is recorded: the copies it leaves out by their places, and the names its copies were given
+   *  still theirs where another count puts them elsewhere in the list. */
+  private patternAmended(command: SolidPatternCommand, step: FoldedStep, sent: Record<string, unknown>): Record<string, unknown> {
+    const base = step.params, merged = { ...base, ...sent };
+    for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+    const out = { ...sent };
+    if (Array.isArray(sent["skip"])) out["skip"] = skipAsPlaces(command, merged) ?? null;
+    if (!("body_names" in sent) && Array.isArray(base["body_names"]) && renamesCopies(command, step, merged)) {
+      const names = namesByPlace(command, step, merged);
+      if (canonical(names) !== canonical(base["body_names"])) out["body_names"] = names;
+    }
+    return out;
+  }
+
+  /** What a pattern's bodies mean, recorded when it lands (bodyPattern.ts PatternDecision). An amend that takes a body out,
+   *  or adds one, leaves the others the numbers their copies are known by. */
+  private patternDecision(command: SolidPatternCommand, params: Record<string, unknown>, comp: string, step?: FoldedStep): Decided | undefined {
+    const world = worldOf(this.state.occurrences, comp);
+    const frame = step ? step.decided?.["frame"] : isIdentityMat(world, 1e-12) ? undefined : tidyMat(world);
+    if (params["faces"] !== undefined) return frame === undefined ? undefined : { frame };
+    // The features are step ids in the params; bodies are named there, and recorded by their makers.
+    const features = patternFeatures(params), makers = features ? undefined : this.removeDecision(params, step);
+    const copied = features ?? (makers?.["bodies"] as string[] | undefined);
+    if (!copied) return undefined;
+    const before = features ? patternFeatures(step?.params ?? {}) : step?.decided?.["bodies"];
+    const was = Array.isArray(before) ? (before as string[]) : [];
+    const had = new Map(sourceNumbers(step?.decided, was.length).map((n, i) => [was[i]!, n]));
+    // A number is used once: a later step may still name a copy of a body that has left the list.
+    const given = step?.decided?.["last"];
+    let last = Math.max(typeof given === "number" ? given : 0, ...had.values());
+    const numbers = copied.map((m) => had.get(m) ?? ++last);
+    const out = { ...(features ? {} : { bodies: copied }), ...(numbers.some((n, i) => n !== i + 1) ? { numbers } : {}), ...(last > Math.max(...numbers) ? { last } : {}), ...(frame !== undefined ? { frame } : {}) };
+    return withNamedGrid(command, params, out);
+  }
+
   /** Runs `run`, whose entries build on each other in a preview too: each lands on the draft's log the one before left. */
   private chained<T>(run: () => T): T {
     const draft = this.draft;
@@ -10564,12 +10740,13 @@ export class PilotCadOps implements CadOps {
   private namesHeld(exceptStep?: string): Set<string> {
     const held = new Set<string>();
     const retractedByRes = new Set(this.state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
-    for (const [name, b] of this.state.bodies) if (b.step !== exceptStep) held.add(name);
+    for (const [name, b] of this.state.bodies) if (b.step !== exceptStep && (exceptStep === undefined || !b.maker.startsWith(`${exceptStep}${PLACE_MARK}`))) held.add(name);
     for (const s of this.folded.steps) {
-      if (!namesBody(s.command) || s.stepId === exceptStep || this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || retractedByRes.has(s.stepId)) continue;
+      if (!(namesBody(s.command) || SOLID_PATTERNS.has(s.command)) || s.stepId === exceptStep || this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || retractedByRes.has(s.stepId)) continue;
+      for (const n of givenNames(s)) held.add(n);
       if (typeof s.params["name"] === "string" && extrudeMayName(s.params)) held.add(s.params["name"]);
     }
-    for (const [maker, name] of this.usedUpNames()) if (maker !== exceptStep) held.add(name);
+    for (const [maker, name] of this.usedUpNames()) if (makerStep(maker) !== exceptStep) held.add(name);
     return held;
   }
 
@@ -10961,7 +11138,7 @@ function meshReadingDecision(path: string, reading: MeshReading): Decided | unde
 // A surface step's faces and edges are named as an extrude's are (side:<curve>, top, bottom, a patch's `patch`, and the
 // roles a stitch, an unstitch, a reverse or an offset carries from the faces it was given), so they are referenceable
 // too: an imported shell's faces must be (docs/plans/2026-12-07-surfaces.md, slice T1).
-const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.split_body", "solid.split_piece", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
+const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", ...SOLID_PATTERNS, "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.split_body", "solid.split_piece", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
 
 /** The steps whose `path` names a design asset beside canvas.insert: the imports and the steps they generate. */
 const ASSET_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.import_body", "file.insert_mesh", "file.import_mesh"]);
@@ -11034,6 +11211,7 @@ function extentTried(p: Readonly<Record<string, unknown>>): boolean {
 /** Upstream keys a command does not take yet, with what to send instead (shapeError). */
 const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>> = {
   ...MOTION_LEFT_OUT,
+  ...PATTERN_LEFT_OUT,
   "appearance.assign": {
     pbr: "absent: NuoCAD's looks are a colour, an opacity and a name; it draws no PBR (its viewport has no PBR renderer)",
   },
@@ -11292,6 +11470,36 @@ function bodyListError(id: string, p: Readonly<Record<string, unknown>>): ErrorB
   );
 }
 
+/** `list` without the entries that repeat an earlier one. */
+function eachOnce<T>(list: readonly T[]): T[] {
+  return [...new Map(list.map((x) => [canonical(x), x])).values()];
+}
+
+/** The names a pattern gives its copies (`body_names`), those left to the pattern apart. */
+function givenNames(s: Pick<FoldedStep, "command" | "params">): string[] {
+  const names = SOLID_PATTERNS.has(s.command) ? s.params["body_names"] : undefined;
+  return Array.isArray(names) ? names.filter((n): n is string => typeof n === "string" && n.trim() !== "") : [];
+}
+
+/** What a pattern with `params` records, `decided`, with the grid its names are for (PatternDecision). */
+function withNamedGrid(command: SolidPatternCommand, params: Record<string, unknown>, decided: Decided | undefined): Decided | undefined {
+  const { grid: _was, ...rest } = (decided ?? {}) as Record<string, unknown>;
+  void _was;
+  const out = { ...rest, ...(givenNames({ command, params }).length ? { grid: patternGrid(command, params) } : {}) };
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** `params` without `key`. */
+function without(params: Readonly<Record<string, unknown>>, key: string): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(params).filter(([k]) => k !== key));
+}
+
+/** What is wrong with the names a pattern gives its copies (patternNamesError). */
+function patternNamesProblem(id: SolidPatternCommand, p: Readonly<Record<string, unknown>>, anyCount = false): ErrorBase | null {
+  const wrong = patternNamesError(id, p, anyCount);
+  return wrong && badParams(id, wrong[0], wrong[1], brief(wrong[2]));
+}
+
 /** Whether two sketch planes, or a plane and a projection's reference, name the same face at the same placement. */
 function samePlace(a: unknown, b: unknown): boolean {
   const x = parseFacePlane(a), y = parseFacePlane(b);
@@ -11451,6 +11659,12 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         optionalString(id, p, "name") ??
         (p["name"] !== undefined && !copiesBody(id, p) ? badParams(id, "/name", id === "solid.move" ? "absent without copy: a moved body keeps its name" : "absent with combine: each body keeps its name", p["name"]) : null)
       );
+    }
+    case "solid.pattern.rectangular":
+    case "solid.pattern.circular": {
+      const wrong = solidPatternError(id, p);
+      // Its faces and features are read with the rest.
+      return (p["faces"] === undefined && p["features"] === undefined ? bodyListError(id, p) : null) ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : null) ?? patternNamesProblem(id, p);
     }
     case "solid.emboss":
       return (
@@ -11867,7 +12081,8 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
     params = sent;
   }
   if (texts.length) return null;
-  const bad = paramsError(id as KeyedCommand, params);
+  // A pattern's names were counted against its copies when they were given: a parameter may have changed how many it has.
+  const bad = isSolidPattern(id) ? (paramsError(id, without(params, "body_names")) ?? patternNamesProblem(id, params, true)) : paramsError(id as KeyedCommand, params);
   if (bad) return bad.what;
   const refs = EDGE_BLENDS.has(id) ? parseFilletEdges(params["edges"])?.refs.length ?? 0 : 0;
   return refs > MAX_FILLET_REFS ? `${id}: at most ${MAX_FILLET_REFS} references, not ${refs}` : null;

@@ -311,6 +311,36 @@ describe("two states of one design", () => {
     expect(back.bodies.filter((b) => b.change === "added")).toMatchObject([{ body: "Boss", from: ["Plate"] }]);
   });
 
+  it("knows a pattern's copies by their step and place", () => {
+    const ops = boxes(["Cube", [0, 0, 0], [10, 10, 10]]);
+    const cubeStep = ops.getState().steps[0]!.stepId;
+    const pattern = run(ops, "solid.pattern.rectangular", { bodies: ["Cube"], dir1: [1, 0, 0], count1: 3, spacing1: 20 }).feature!;
+    run(ops, "solid.move", { bodies: ["Cube (3)"], translate: [0, 50, 0], copy: true, name: "Far" });
+    const before = ops.getState().revision;
+    // The copies' names change places: by name each would be taken for the other.
+    must(ops.amend(pattern, { body_names: ["Cube (3)", "Cube (2)"] }, meta(ops, "swap the names")));
+    const renamed = read(ops, { a: { revision: before } });
+    expect(changes(renamed)).toEqual([["Cube", "unchanged"], ["Cube (2) → Cube (3)", "unchanged"], ["Cube (3) → Cube (2)", "unchanged"], ["Far", "unchanged"]]);
+    expect(renamed.bodies.map((b) => b.matched_by)).toEqual(["step", "step", "step", "step"]);
+
+    // A copy, and a copy of a copy, change with the body the pattern copies.
+    const named = ops.getState().revision;
+    must(ops.amend(cubeStep, { length: 12 }, meta(ops, "longer")));
+    const longer = read(ops, { a: { revision: named } });
+    expect(longer.bodies.map((b) => [b.change, b.steps])).toEqual(Array(4).fill(["changed", [cubeStep]]));
+
+    // A copy that a smaller count left out is gone by the pattern, and is not the new body of its shape in its place.
+    const three = ops.getState().revision;
+    must(ops.retract(ops.getState().steps.find((s) => s.bodyName === "Far")!.stepId, meta(ops, "without the far one")));
+    must(ops.amend(pattern, { count1: 2, body_names: ["Second"] }, meta(ops, "two are enough")));
+    block(ops, "Own", [40, 0, 0], [12, 10, 10]);
+    const fewer = read(ops, { a: { revision: three } });
+    expect(changes(fewer).slice(0, 3)).toEqual([["Own", "added"], ["Cube (2)", "removed"], ["Far", "removed"]]);
+    expect(fewer.bodies[1]!.steps).toEqual([pattern]);
+    const back = read(ops, { a: {}, b: { revision: three } });
+    expect(back.bodies.find((b) => b.body === "Cube (2)")).toMatchObject({ change: "added", from: ["Cube"], steps: [pattern] });
+  });
+
   it("knows the pieces of a split body, there and back", () => {
     const ops = boxes(["Bar", [0, 0, 0], [30, 10, 10]]);
     const whole = ops.getState().revision;

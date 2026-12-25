@@ -242,6 +242,29 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    id: "solid.pattern.rectangular",
+    design: () => {
+      const bodies = ["Box"], dir1 = [1, 0, 0];
+      return {
+        ops: boxed().ops,
+        takes: [{ bodies, dir1, count1: 3, spacing1: "20 * 3" }, { bodies, dir1, count1: 3, distance1: "count_extent", extent1: 200, dir2: [0, 1, 0], count2: 2, spacing2: -60, alignment: "center", reversed2: true }, { bodies, dir1, distance1: "spacing_extent", spacing1: 60, extent1: 200, copy_at_end1: true }, { bodies, dir1, distance1: "count_list", count1: 4, spacing_list1: [60, "2 * 40"], skip: [2] }, { bodies, dir1, count1: 3, spacing1: 60, skip: [[[0, 1, 0]]], body_names: ["", "Third"] }, { bodies, dir1, count1: 3, spacing1: 20, join: true }],
+        refuses: [{ bodies }, { dir1, count1: 3, spacing1: 20 }, { bodies, dir1: "X", count1: 3, spacing1: 20 }, { bodies, dir1, count1: 0, spacing1: 20 }, { bodies, dir1, count1: 3, spacing1: 60, distance1: "pitch" }, { bodies, dir1, count1: 3, spacing1: 60, skip: [1] }, { bodies, dir1, count1: 3, spacing1: 60, body_name: "Copy" }, { bodies, dir1, distance1: "count_list", count1: 3, spacing_list1: [] }],
+      };
+    },
+  },
+  {
+    id: "solid.pattern.circular",
+    design: () => {
+      const { ops, edge } = boxed();
+      const bodies = ["Box"];
+      return {
+        ops,
+        takes: [{ bodies, axis: "Z", count: 4 }, { bodies, axis: { edge: edge("side:l1") }, count: "2 + 1", angle: "90 deg", alignment: "left" }, { bodies, axis: { origin: [100, 0, 0], dir: [0, 0, 1] }, count: 5, reversed: true, skip: [3] }],
+        refuses: [{ bodies, count: 4 }, { bodies, axis: "Z" }, { bodies, axis: "W", count: 4 }, { bodies, axis: "Z", count: 1001 }, { bodies, axis: "Z", count: 4, skip_members: [] }],
+      };
+    },
+  },
+  {
     id: "solid.split_body",
     design: () => {
       const { ops } = boxed();

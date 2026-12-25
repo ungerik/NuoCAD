@@ -1316,7 +1316,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **Company policies, app updates, problem reports** (9): #32277 #32282 #35130 #34119 #34881 #35843 #33573 #35795 #39543
 - **Sheet metal** (8): #27890 #29748 #36089 #33145 #36343 #33147 #36763 #39545
 - **3D sketch drawing tools** (8): #33800 #30614 #33351 #34811 #36154 #36365 #37463 #37467
-- **Solid patterns** (8): #34130 #32536 #36359 #37668 #37868 #34452 #35549 #34930
+- **Solid patterns** (8): #34130 #32536 #36359 #37668 #37868 #34452 #35549 #34930. #32536 is ported, and Object Type has Bodies, Features and Faces (2026-12-25, "Solid patterns (K5)" in the extensions plan).
 - **Parts library and part generators** (7): #33977 #33488 #33271 #33243 #31313 #32590 #35298
 - **Section and surface analysis** (6): #34915 #36406 #37502 #39459 #32714 #33131. `inspect.distance_to_body` (#33131) landed 2026-12-25, for agents.
 - **Draft** (5): #30385 #31696 #32671 #36563 #35393

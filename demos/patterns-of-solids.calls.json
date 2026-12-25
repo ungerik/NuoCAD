@@ -1,0 +1,256 @@
+{
+  "title": "Patterns of solids",
+  "group": "Solid modeling",
+  "order": 5.72,
+  "description": "A mounting plate for a stepper motor: a slot repeated along a line by picking its faces, a screw hole and its chamfer repeated about the bore as features, a post copied to the four corners as bodies of their own, and the first slot made longer, its copies with it. Shows Rectangular Pattern and Circular Pattern.",
+  "calls": [
+    {
+      "intent": "the plate",
+      "say": "A mounting plate for a small stepper motor: Box, 120 by 70 mm and 8 mm thick, its middle on the origin.",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "length": 120,
+          "width": 70,
+          "height": 8,
+          "corner": [
+            -60,
+            -35,
+            0
+          ],
+          "name": "Plate"
+        }
+      }
+    },
+    {
+      "intent": "round its corners",
+      "say": "Fillet on the four upright edges.",
+      "call": {
+        "op": "solid.fillet",
+        "params": {
+          "edges": [
+            {
+              "step": "$0",
+              "role": "+x|+y"
+            },
+            {
+              "step": "$0",
+              "role": "+x|-y"
+            },
+            {
+              "step": "$0",
+              "role": "+y|-x"
+            },
+            {
+              "step": "$0",
+              "role": "-x|-y"
+            }
+          ],
+          "radius": 8
+        }
+      }
+    },
+    {
+      "intent": "a slot for air",
+      "say": "A second box, cut from the plate: a slot 4 mm wide at the left, right through.",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "length": 4,
+          "width": 36,
+          "height": 8,
+          "corner": [
+            -50,
+            -18,
+            0
+          ],
+          "operation": "cut",
+          "targets": [
+            "Plate"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "four more slots",
+      "say": "Rectangular Pattern repeats it. Object Type is Faces: the slot's four walls are picked, and every copy is cut from the plate again. Five in all, 9 mm apart along X; the count includes the first.",
+      "call": {
+        "op": "execute",
+        "id": "solid.pattern.rectangular",
+        "params": {
+          "faces": [
+            {
+              "step": "$2",
+              "role": "$0:$2:-x"
+            },
+            {
+              "step": "$2",
+              "role": "$0:$2:+x"
+            },
+            {
+              "step": "$2",
+              "role": "$0:$2:-y"
+            },
+            {
+              "step": "$2",
+              "role": "$0:$2:+y"
+            }
+          ],
+          "dir1": [
+            1,
+            0,
+            0
+          ],
+          "count1": 5,
+          "spacing1": 9
+        }
+      }
+    },
+    {
+      "intent": "the motor's bore",
+      "say": "A cylinder cut through at the right, for the round collar of the motor.",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "diameter": 22,
+          "height": 8,
+          "base": [
+            25,
+            0,
+            0
+          ],
+          "axis": "Z",
+          "operation": "cut",
+          "targets": [
+            "Plate"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "one screw hole",
+      "say": "One hole for an M3 screw, where the motor has its first thread.",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "diameter": 3.4,
+          "height": 8,
+          "base": [
+            40.5,
+            15.5,
+            0
+          ],
+          "axis": "Z",
+          "operation": "cut",
+          "targets": [
+            "Plate"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "countersink it",
+      "say": "Chamfer on its upper rim, so a countersunk screw sits in it.",
+      "call": {
+        "op": "execute",
+        "id": "solid.chamfer",
+        "params": {
+          "edges": [
+            {
+              "step": "$5",
+              "role": "$0:+z|$0:$5:side"
+            }
+          ],
+          "distance": 1.4
+        }
+      }
+    },
+    {
+      "intent": "the other three",
+      "say": "Circular Pattern with Object Type Features: the hole and its chamfer, clicked in the history, are made again at every place. The axis is the bore's own wall, clicked in the view; should the bore move, the holes move round it.",
+      "call": {
+        "op": "execute",
+        "id": "solid.pattern.circular",
+        "params": {
+          "features": [
+            "$5",
+            "$6"
+          ],
+          "axis": {
+            "face": {
+              "step": "$4",
+              "role": "$0:$4:side"
+            }
+          },
+          "count": 4
+        }
+      }
+    },
+    {
+      "intent": "a post",
+      "say": "A post 20 mm high near a corner, as a body of its own.",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "diameter": 8,
+          "height": 20,
+          "base": [
+            -51,
+            -26,
+            8
+          ],
+          "axis": "Z",
+          "name": "Post"
+        }
+      }
+    },
+    {
+      "intent": "a post at each corner",
+      "say": "With Object Type Bodies the pattern copies whole bodies. A second direction makes a grid: two along X and two along Y, each copy a body with its own name.",
+      "call": {
+        "op": "execute",
+        "id": "solid.pattern.rectangular",
+        "params": {
+          "bodies": [
+            "Post"
+          ],
+          "dir1": [
+            1,
+            0,
+            0
+          ],
+          "count1": 2,
+          "spacing1": 102,
+          "dir2": [
+            0,
+            1,
+            0
+          ],
+          "count2": 2,
+          "spacing2": 52
+        }
+      }
+    },
+    {
+      "intent": "longer slots",
+      "say": "A pattern follows what it copies: the first slot made longer makes all five longer.",
+      "call": {
+        "op": "amend",
+        "stepId": "$2",
+        "params": {
+          "width": 42,
+          "corner": [
+            -50,
+            -21,
+            0
+          ]
+        }
+      }
+    }
+  ]
+}

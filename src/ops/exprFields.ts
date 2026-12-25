@@ -20,7 +20,7 @@ type HandField = FieldKind | ((params: Record<string, unknown>) => FieldKind | n
 
 /** The hand-written commands' expression fields (decision 49); each number of a list field (a move's `translate`) and of a
  *  point given as {x, y, z} is one. A field whose kind is null for a call holds no expression in it (a cylinder's axis "X").
- *  Sketch coordinates, patterns, emboss and engrave offsets and
+ *  Sketch coordinates, sketch patterns, emboss and engrave offsets and
  *  canvas values stay numbers. */
 export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandField>>>> = {
   "solid.extrude": { distance: "length", distance2: "length", to_offset: "length", taper: "angle", taper2: "angle" },
@@ -28,6 +28,8 @@ export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandFi
   "solid.chamfer": { distance: "length", distance2: "length", angle: "angle" },
   "solid.hole": { diameter: "length", head_gap: "length", depth: "length", tip_angle: "angle", cb_diameter: "length", cb_depth: "length", cs_diameter: "length", cs_angle: "angle", head_clearance: "length", thread_depth: "length" },
   "solid.move": { translate: "length", origin: "length", angle: "angle" },
+  "solid.pattern.rectangular": { count1: "count", spacing1: "length", extent1: "length", spacing_list1: "length", count2: "count", spacing2: "length", extent2: "length", spacing_list2: "length" },
+  "solid.pattern.circular": { count: "count", angle: "angle" },
   "solid.coil": { diameter: "length", section_size: "length", revolutions: "unitless", height: "length", pitch: "length", start_angle: "angle" },
   "solid.sweep": { twist: "angle" },
   "solid.thread": { length: "length", offset: "length" },
@@ -73,8 +75,9 @@ export function exprFields(command: string, params: Readonly<Record<string, unkn
       const kind = typeof k === "function" ? k(params) : k;
       if (kind === null) continue;
       if (typeof v === "string") out.push({ pointer: `/${token(key)}`, text: v, kind });
-      // A point or a direction has three: a longer list is refused for its shape, before anything it defines lands.
-      else if (Array.isArray(v)) v.length <= 3 && v.forEach((x, i) => typeof x === "string" && out.push({ pointer: `/${token(key)}/${i}`, text: x, kind }));
+      // A point or a direction has three: a longer list is refused for its shape, before anything it defines lands. A
+      // pattern's list of spacings has any number.
+      else if (Array.isArray(v)) (v.length <= 3 || key.startsWith("spacing_list")) && v.forEach((x, i) => typeof x === "string" && out.push({ pointer: `/${token(key)}/${i}`, text: x, kind }));
       else if (v !== null && typeof v === "object") for (const [i, x] of Object.entries(v)) if (typeof x === "string" && /^[xyz]$/.test(i)) out.push({ pointer: `/${token(key)}/${i}`, text: x, kind });
     }
     return out;

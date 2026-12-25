@@ -18,6 +18,7 @@
 // - A conflict is mended by amending the requirement (new bodies or faces) or retracting it; no `resolution` rebinds it.
 // - No `suspect` yet: a face that moved is measured where it is.
 
+import { makerStep } from "./roles.js";
 import { KernelFailure, type Vec3 } from "../kernel/types.js";
 import type { ErrorBase } from "./errors.js";
 import type { Folded, FoldedStep, RequirementCheck } from "../log/document.js";
@@ -252,12 +253,12 @@ export function evaluateRequirements(state: Omit<ReplayState, "requirements">, f
     const gone = (k: "a" | "b", o: RequirementOperand | null): RequirementVerdict | null => {
       if (o === null) return verdict({ status: "conflict", why: `${k}: no body named ${JSON.stringify(p[k])}` });
       if (o.body !== null) return null;
-      const by = state.consumedBy.get(o.maker);
-      if (by) return verdict({ status: "conflict", why: `${k}: step ${by} consumed the body step ${o.maker} made (a Combine or a cut): amend the requirement to name the body now, or retract it` });
-      if (!onPath.has(o.maker)) return verdict({ status: "conflict", why: `${k}: step ${o.maker}, which made the body, is no longer in the design: amend the requirement to name another body, or retract it` });
-      const st = status.get(o.maker);
-      if (st && st.status !== "ok") return verdict({ status: "unknown", why: `${k}: step ${o.maker}, which makes the body, did not build (${st.status})` });
-      return verdict({ status: "conflict", why: `${k}: the body step ${o.maker} made is gone` });
+      const by = state.consumedBy.get(o.maker), made = makerStep(o.maker);
+      if (by) return verdict({ status: "conflict", why: `${k}: step ${by} consumed the body step ${made} made (a Combine or a cut): amend the requirement to name the body now, or retract it` });
+      if (!onPath.has(made)) return verdict({ status: "conflict", why: `${k}: step ${made}, which made the body, is no longer in the design: amend the requirement to name another body, or retract it` });
+      const st = status.get(made);
+      if (st && st.status !== "ok") return verdict({ status: "unknown", why: `${k}: step ${made}, which makes the body, did not build (${st.status})` });
+      return verdict({ status: "conflict", why: `${k}: the body step ${made} made is gone` });
     };
     const lost = gone("a", a) ?? gone("b", b);
     if (lost) {

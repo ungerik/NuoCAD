@@ -286,7 +286,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** step P1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` landed (CHANGELOG "parameters and
   expressions"). Left, each small unless said:
   - Values that take no expression yet (decision 49 chose the registry's numbers and the tools' main fields): sketch
-    coordinates, pattern counts and spacings, emboss and engrave offsets, canvas values, `sketch.offset`'s `param` and
+    coordinates, sketch pattern counts and spacings, emboss and engrave offsets, canvas values, `sketch.offset`'s `param` and
     `param2` (still refused "parameters are not ported yet"), and the extrude dialog's other boxes; each is one
     `HAND_FIELDS` line in `src/ops/exprFields.ts` plus its overlay schema and ledger note, S each.
   - `part_number_expression` (`document.metadata.set` and `component.metadata.set`), a `bom_quantity` that names a
@@ -924,6 +924,41 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** per feature, its port unit plus about half a day for its BenchCAD cases. **Depends on:** B0 and B1 of
   the plan (the lift script, the corpus and the scorer) for the cases; the ports themselves depend on nothing new.
 
+## P3 — Solid patterns: what the port left
+
+- **What:** `solid.pattern.rectangular` and `solid.pattern.circular` are ported (K5 of
+  `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, "Solid patterns (K5)"). `solid.pattern.path` (Pattern on
+  Path) is no command yet. Refused by name, each with what to use instead:
+  - `components` and `occurrences` (placing a component again: `occurrence.copy`).
+  - `reference1`, `offset1`, `reference2`, `offset2` (To Object: the last copy at an edge, a face or a plane).
+  - `skip_members` (leaving out one of several objects of a copy), `body_name`, `body_name_template` and
+    `body_name_start` (`body_names` names the copies).
+  - `skip`, `join` and `body_names` with `faces` (as upstream): copies of faces are all made, on their own body.
+  - Features that are an intersect, `solid.shell`, `solid.thread`, `solid.remove`, `solid.split_body`, a full-round fillet, a
+    move or mirror that keeps its body, or a pattern of faces (refused upstream too). A pattern of bodies: its copies go in `bodies`.
+  - More than 100 features in one pattern, and more than 1000 repeats of them.
+  - More than 1000 instances (upstream: 10,000): each copy is a body or a tool of its own, and OCCT is far slower there.
+- **Features, where a copy differs from upstream's:** a copied emboss or engraving is the original's shape moved, where
+  upstream lays the text on the face it finds there; a rounding of all edges of a body (`{all}`) is copied only with the
+  feature that made the body; a hole copied over an opening that the hole itself or an earlier copy made starts on the
+  floor of that opening, where upstream starts where the hole started (#23613, #36915).
+- **Bodies in separate pieces:** where a copy stands apart from the body it is joined to, or a cut parts one, upstream makes
+  each piece a body of its own; NuoCAD keeps them in one body, as its booleans do, with the same volume in all. In one
+  random design (a boss joined to a plate and a new body beside it, both turned about an axis with `join`) upstream left
+  two overlapping copies unjoined, where NuoCAD joins them.
+- **`solid.hole` by itself, found by 720 random designs against upstream's command line (2026-12-25; it was so before the
+  patterns):** the part of the drill above the face it starts on cuts what hangs over that face, such as a boss or another
+  body beside the hole; upstream leaves that material alone. A 100 x 60 x 10 plate with a box joined at [-38.98, -0.47,
+  9.32], 9.06 x 7.56 x 11.27, and a hole of 5.04, 3.83 deep, at [-29.97, -1.92, 10] loses 77.21 mm³ to the hole instead of
+  76.41. And a hole whose point lies in the plane of a face but over an opening in it is refused ("is not on a face of a
+  body") where upstream drills it from that plane.
+- **The dialogs:** upstream shows a marker on every copy in the view to click it out; NuoCAD's has a field, Instances to
+  skip. The drag arrows for the spacing and the extent are missing, as is the Path type. A direction is taken from an edge
+  as it is, as upstream's command takes it: it does not follow the edge.
+- **Where to start:** `src/ops/bodyPattern.ts` (`PATTERN_LEFT_OUT`), `src/ui/dialogs/solidPattern.ts`; upstream
+  `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/pattern_skip.rs`.
+- **Effort:** S to M per item. **Priority:** P3. **Depends on:** nothing; construction axes for an axis by name.
+
 ## P3 — Moving and mirroring bodies: what the 2026-12-22 port left
 
 - **What:** `solid.move` and `solid.mirror` are ported for bodies (CHANGELOG "Move, copy and mirror bodies"). Refused by
@@ -933,7 +968,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     on the bodies unless `leave` does), `body_name` and `body_names` (`name` names one copy),
     `origin` beside `about` (upstream keeps it as a fallback for a lost `about`; NuoCAD puts the step in conflict, to be
     answered by another edge or face), an `about` on a cone or a torus.
-  - `solid.mirror`: `features` (upstream's Mirror of features; waits, as feature patterns do, for replaying a feature's
+  - `solid.mirror`: `features` (upstream's Mirror of features; patterns of features, 2026-12-25, can now replay a feature's
     tool elsewhere), `components` (`component.mirror` does that), `placements` (one of several placements of a body), and
     a construction plane as `plane` (the planes are ported since: read it as a sketch's `plane` is, `parseMirrorPlane` in
     `src/ops/bodyMotion.ts`).
@@ -944,6 +979,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Paste New** (`component.paste_new`): a move made outside the copied component of a body in it is frozen into the copy,
   so the copy has the right shape but not the earlier features (its notice says so). Upstream brings the move in as the
   copy's own step (`component_clone_external.rs`, `FeatureKind::Move`): a mode of `bringModeOf` in `src/ops/pastenew.ts`.
+- **Paste New of a copy step whose original is elsewhere is refused:** a 10 mm box "Cube", `solid.move` of it with `copy`
+  (or a pattern of it), a component Arm, `component.move_features` of the copying step to Arm, `component.paste_new` of
+  Arm: "copied feature failed: … component … is not on the path", and nothing is changed. With `component.move_bodies` of
+  the copy in place of `move_features` it works. The pasted step is given the new component as its own, which comes after
+  it in the log (`src/ops/cadops.ts`, `component.paste_new`). Found in the review of the solid patterns, 2026-12-25.
 - **Differences to know:** a mirror whose image does not touch its body, joined, stays one body in two pieces with a
   warning, as NuoCAD's booleans do.
 - **As upstream, though it can surprise:** Mirror's Operation starts on Join when the body reaches the mirror plane, also
@@ -1177,7 +1217,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
-  table lists all 403 units once each: 370 commands and 33 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 400 units once each: 368 commands and 32 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1195,7 +1235,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Construction planes, axes and points | `construct.plane`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 25 | —. The offset and angled planes BenchCAD uses (8,283 parts, 62 families) are ported | — |
 | Cone and wedge | `solid.cone`, `Cone` (feature), `solid.wedge` | 3 | — (BenchCAD uses neither; the box, cylinder, sphere and torus, ported 2026-12-23, covered the 11,431 parts) | P3 |
 | **Solid features** | | | | |
-| Patterns of bodies or features | `solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`, `Pattern` (feature) | 4 | none blocked: BenchCAD's `rarray` (1,242 parts) and `polarArray` (519) place sketch points, which `sketch.pattern.*` covers | — |
+| Pattern along a path | `solid.pattern.path` | 1 | — (rows, grids and rings of bodies, features and picked faces ported 2026-12-25; see "Solid patterns: what the port left") | — |
 | Draft | `solid.draft`, `Draft` (feature), `solid.parting_draft`, `PartingDraft` (feature) | 4 | — | — |
 | Split a face | `solid.split_face`, `SplitFace` (feature) | 2 | — (`solid.split_body` landed 2026-12-25) | — |
 | Direct face edits | `solid.offset_face`, `OffsetFace` (feature), `solid.replace_face`, `ReplaceFace` (feature), `solid.transform_face`, `TransformFace` (feature), `solid.press_pull`, `face.delete`, `DeleteFace` (feature) | 9 | — | — |
@@ -1716,7 +1756,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     sheet from before a move of it: two sheets A and B, a move of A, one of B, a thicken of A, then the moves amended to B
     and to A, then an edit of an earlier sketch: the wall misses the second move. The latter needs a version in the file
     or a migration, since it changes what designs saved before build; a move by steps waits (`reads` there).
-  - **New functionality worth a plan of its own:** patterns of picked faces (#32536), Solid Sweep (#33511), Rib and Web
+  - **New functionality worth a plan of its own:** Solid Sweep (#33511), Rib and Web
     with a draft angle (#36499), STEP files stored as triangles (#36700), Helix
     (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.

@@ -239,7 +239,8 @@ when it winds a sketch's profile), one wall a turn (`#2`, `#3`… from the secon
 one for each of its Bézier pieces a turn, so with two or more pieces its `#2` is still in the first turn). A modelled thread (`solid.thread` with
 `modeled: true`) cuts its groove as a hole does, so its faces are `<makerStep>:<threadStep>:root`, `:lower` and
 `:upper`, numbered `#n` a turn, with `start<n>:` before them when it has several starts; a hole's own thread has `thread:` before them, after the hole's prefix. The wall
-the groove leaves keeps its role. A cosmetic thread changes no geometry: `get_state`'s `threads` lists it.
+the groove leaves keeps its role. A cosmetic thread changes no geometry: `get_state`'s `threads` lists it,
+on the body that has its wall now: when a body is joined to another, its threads are listed on that one (2026-12-25).
 
 A move (`solid.move`, 2026-12-22) keeps the names of what it moves: `{step: <the extrude>, role: "top"}` still finds the
 face where it now is, and so does `{step: <the move>, role: "top"}`; a move of several bodies names each one's faces by its
@@ -248,6 +249,16 @@ amend adds bodies to the move or takes some away. A copy (`solid.move` with `cop
 a body of its own step and named by it, `{step: <the copy>, role: "top"}`; a name that already holds a step gets the
 copy's in front (`<copyStep>:<makerStep>:<role>`), and so do the faces of an image joined to its own body
 (`solid.mirror` with `combine`: `<mirrorStep>:<makerStep>:<role>`).
+A pattern (`solid.pattern.rectangular`, `solid.pattern.circular`) makes all its copies in one step, so each is named by
+the step and its place: `{step: <the pattern>, role: "<patternStep>~3:top"}` is the third copy's top face, `~3.2` the copy
+third along direction 1 and second along direction 2, `~3~2` the third copy of the pattern's second body. Another count or
+spacing never moves a name to another copy.
+With `faces` in place of `bodies` a pattern repeats the pocket, hole or boss of the picked faces on their own body, and no
+body is made: the third copy's faces are `{step: <the pattern>, role: "<makerStep>:<patternStep>~3:<the face's own name>"}`,
+where `<makerStep>` made the body.
+With `features` a pattern does the named steps again at every place. On the body they changed a copy's faces carry the
+feature's step too, `{step: <the pattern>, role: "<makerStep>:<patternStep>~3:<featureStep>:<the feature's own name>"}`; a
+copy of a body that a feature made is named as in a pattern of bodies, `<patternStep>~3:top`.
 A step records the bodies it names by the steps that made them, so a rename leaves it alone, and an `amend` that gives a
 recorded name again keeps that body, also after another body took the name; its `warnings` say so then. With
 `current_names: true` an amend reads the body names in its params as the bodies are called now (2026-12-23): the app's
@@ -291,7 +302,7 @@ step's command with `id`; `spec/examples/plate.batch.json` uses the earlier draf
 
 **Built 2026-11-23** (`PilotCadOps.batch`, the MCP `batch` tool): the rules above, with references written as in a
 recorded session (`src/runtime/record.ts`, one resolver for both as stage 5 of the agent-interface plan has it): `"$2"`
-is step 2's `feature`, `"$2.created.curves.0"` a value of its result. The `$ref` form of the example file below is not
+is step 2's `feature`, `"$2.created.curves.0"` a value of its result, and `"$2~3:top"` a name made of its step id. The `$ref` form of the example file below is not
 accepted at run time. The batch's entries carry `unit` (its operationId), so one undo takes it back; each step may carry
 its own `intent`.
 
@@ -322,9 +333,10 @@ tools rather than one tool per catalogue entry:
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-25 with `--dry-run`
 at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
-+ 6 non-catalogue), 207 params schemas (authored, code or registry), 375 of 582 fell
-back to a draft from the params doc (676 params were opaque and carry only a description; every draft
-validates as JSON Schema), 843,127 bytes of serialised tool definitions (837,027 earlier that day, before `target_features`,
++ 6 non-catalogue), 209 params schemas (authored, code or registry), 373 of 582 fell
+back to a draft from the params doc (656 params were opaque and carry only a description; every draft
+validates as JSON Schema), 849,999 bytes of serialised tool definitions (843,127 earlier that day with 207 params
+schemas, before `solid.pattern.rectangular` and `solid.pattern.circular`; 837,027 before that, before `target_features`,
 `tool_features` and `body_features`; 828,167 before that with 203 params
 schemas, before Split Body, the full round, `inspect.distance_to_body`, `inspect.parameter_variants` and `inspect.parameter_sweep`; 820,625 before that, when the pin
 moved, before the ports from it changed params and descriptions; 781,834 on 2026-12-24 at `b01cd951`, before
@@ -367,7 +379,7 @@ reads' schemas were generated from their definitions; 211,669 on 2026-11-21, bef
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of
-JSON (the Nov 2026 size; proportionally higher at the current 843 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
+JSON (the Nov 2026 size; proportionally higher at the current 850 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
 **MCP-only tools, not catalogue rows** (`docs/plans/2026-12-18-agent-views.md`, "Ledger and upstream"; each follows
@@ -445,7 +457,7 @@ upstream at `b01cd951`):
 
 ## 7. Seams
 
-- `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves; 2026-12-25), fillet, a full round, chamfer, shell,
+- `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves; 2026-12-25), faceSetTool (the pocket, hole or boss that picked faces close in, as a solid to cut or join again elsewhere, which a pattern of `faces` builds on; 2026-12-25), fillet, a full round, chamfer, shell,
   offsetFaces, transform, section, measure, tessellate, topology, lumps, and the reads reference
   geometry, emboss and face tracking need (edgeCurve, faceInside, faceGeometry, faceSurfaces, facesShare, faceStays,
   facesAmong, facesAt, faceNormal, faceSlab, wrap, silhouette), holds (whether a point is in a body or on its faces), and meets (whether two bodies touch
@@ -668,8 +680,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   may not remove `fixed` or `value`; geometry steps report the sketch's solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 375 of 582 commands in the overlay;
-207 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+Draft until their units are ported: every `paramsSchema: null` entry (currently 373 of 582 commands in the overlay;
+209 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,

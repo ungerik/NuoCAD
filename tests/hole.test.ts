@@ -790,21 +790,23 @@ describe("solid.hole: refusals, amend, undo/redo and cold replay", () => {
     expect(upStep.warning).toMatch(/no longer exist in the sketch/);
   });
 
-  // Value: protects=cosmetic threads attached to a body are automatically removed from State.threads when that body is
-  // consumed by a boolean; fails_when=stale threads remain in State.threads after their host body is gone; why_new=covers
-  // ReplayState.threads liveNameByMaker filtering in replay.ts; seam=Replayer.replay + solid.combine; no_claim=none.
-  it("drops cosmetic threads from state when their host body is consumed", () => {
-    const ops = new PilotCadOps(kernel, solver);
-    plate(ops, 40, 40, 15, "Plate");
-    box(ops, { p0: [30, 0], p1: [70, 40], distance: 15, name: "Host" });
-    must(ops.solid.hole({ position: [20, 20, 15], thread: "M8", thread_class: "6H", depth: 10, targets: ["Plate"] }, meta(ops, "tapped hole")));
-    expect(ops.getState().threads).toHaveLength(1);
-    expect(ops.getState().threads![0]!.body).toBe("Plate");
-
-    // Combine consumes Plate (keep_tools: false) into Host -> Plate is no longer live, its thread is dropped.
-    must(ops.execute("solid.combine", { target: "Host", tools: ["Plate"], operation: "join", keep_tools: false }, meta(ops, "consume Plate")));
-    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Host"]);
-    expect(ops.getState().threads ?? []).toHaveLength(0);
+  // Value: protects=no thread in State.threads outlives its hole when its body is consumed by a boolean, and one whose hole
+  // is in the joined body goes to that body (upstream's model.threads keeps it); fails_when=a stale thread stays after a
+  // cut used its body up, or a join loses the thread of a hole that is still there; why_new=covers ReplayState.threads
+  // filtering in replay.ts; seam=Replayer.replay + solid.combine; no_claim=none.
+  it("drops a consumed body's cosmetic threads from state, or gives them to the body its hole is in now", () => {
+    const combined = (operation: "join" | "cut") => {
+      const ops = new PilotCadOps(kernel, solver);
+      plate(ops, 40, 40, 15, "Plate");
+      box(ops, { p0: [30, 0], p1: [70, 40], distance: 15, name: "Host" });
+      must(ops.solid.hole({ position: [20, 20, 15], thread: "M8", thread_class: "6H", depth: 10, targets: ["Plate"] }, meta(ops, "tapped hole")));
+      expect(ops.getState().threads!.map((t) => t.body)).toEqual(["Plate"]);
+      must(ops.execute("solid.combine", { target: "Host", tools: ["Plate"], operation, keep_tools: false }, meta(ops, "consume Plate")));
+      expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Host"]);
+      return (ops.getState().threads ?? []).map((t) => t.body);
+    };
+    expect(combined("cut")).toEqual([]);
+    expect(combined("join")).toEqual(["Host"]);
   });
 
   // Value: protects=Pass-1 review fixes for exit gap clamping, large-plate blind depth preservation, outward/internal

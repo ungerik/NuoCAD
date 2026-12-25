@@ -118,6 +118,8 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "solid.remove",
   "solid.move",
   "solid.mirror",
+  "solid.pattern.rectangular",
+  "solid.pattern.circular",
   "solid.emboss",
   "solid.engrave",
   "solid.pipe",

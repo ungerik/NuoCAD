@@ -48,6 +48,28 @@ describe("solid.combine", () => {
     expect(new Set(r.edges!.map((e) => e.role)).size).toBe(r.edges!.length);
   });
 
+  // Upstream's records (model.threads) at 0b976da3: a tool that is used up leaves its threads where they were, a cut's too,
+  // under the name it had. Here they are the target's, those whose wall it has.
+  it("keeps the threads of the tools a join or an intersect uses up", () => {
+    const threads = (operation: "join" | "cut" | "intersect", x: number, more: { keep_tools?: boolean; modeled?: boolean; a?: number; twice?: boolean } = {}) => {
+      const ops = new PilotCadOps(kernel, solver);
+      const run = (command: string, params: Record<string, unknown>) => must(ops.execute(command, params, meta(ops, command)));
+      const tap = (at: number, name: string) => run("solid.hole", { position: [at, 10, 10], direction: [0, 0, -1], thread: "M6x1", targets: [name], ...(more.modeled ? { modeled: true } : {}) });
+      run("solid.box", { length: more.a ?? 20, width: 20, height: 10, corner: [0, 0, 0], name: "A" });
+      if (!more.a) tap(10, "A");
+      run("solid.box", { length: 20, width: 20, height: 10, corner: [x, 0, 0], name: "B" });
+      tap(x + 10, "B");
+      run("solid.combine", { target: "A", tools: ["B"], operation, ...(more.keep_tools ? { keep_tools: true } : {}) });
+      return (ops.getState().threads ?? []).map((t) => [t.body, Math.round(t.axis_point[0])]);
+    };
+    expect(threads("join", 20)).toEqual([["A", 10], ["A", 30]]);
+    expect(threads("join", 20, { modeled: true })).toEqual([["A", 10], ["A", 30]]);
+    expect(threads("join", 20, { keep_tools: true })).toEqual([["A", 10], ["B", 30]]);
+    expect(threads("join", 0)).toEqual([["A", 10]]); // one hole, tapped the same in both
+    expect(threads("intersect", 10, { a: 40 })).toEqual([["A", 20]]);
+    expect(threads("cut", 10, { a: 40 })).toEqual([]);
+  });
+
   // Value: protects=upstream's cut, intersect and keep_tools: cut subtracts, intersect keeps the overlap, keep_tools leaves
   // the tools as they were; fails_when=an operation maps to the wrong OCCT builder or keep_tools is ignored;
   // why_new=the join above is one of three operations; seam=replay's combine; no_claim=none beyond protects.
@@ -158,6 +180,26 @@ describe("solid.extrude join, cut and intersect", () => {
     expect((decidedOf(ops, all.feature) as { decided?: Record<string, unknown> }).decided?.["targets"]).toBeUndefined();
     close(volumes(ops)["A"]!, JOIN + 20 * 20 * 5 - 5 * overlap);
     expect(refused(ops.solid.extrude({ distance: 5, operation: "join", all_bodies_touched: "yes" as unknown as boolean }, meta(ops, "bad")), "BadParams").context["pointer"]).toBe("/all_bodies_touched");
+  });
+
+  // Upstream eval_cost_tests.rs 8386 ("thread on absorbed B must move to A").
+  it("gives the threads of a body it joins to another to that one", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (command: string, params: Record<string, unknown>) => must(ops.execute(command, params, meta(ops, command)));
+    const block = (name: string, x: number) => {
+      run("solid.box", { length: 20, width: 20, height: 10, corner: [x, 0, 0], name });
+      run("solid.hole", { position: [x + 10, 10, 10], direction: [0, 0, -1], thread: "M6x1", targets: [name] });
+    };
+    const threads = () => ops.getState().threads!.map((t) => [t.body, t.axis_point.map(Math.round)[0]]);
+    block("A", 0);
+    block("B", 30);
+    const bridge = run("solid.box", { length: 14, width: 4, height: 4, corner: [18, 1, 1], operation: "join" });
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["A"]);
+    expect(threads()).toEqual([["A", 10], ["A", 40]]);
+    must(ops.amend(bridge.feature, { length: 6 }, meta(ops, "too short to reach B")));
+    expect(threads()).toEqual([["A", 10], ["B", 40]]);
+    must(ops.edit.undo(meta(ops, "back")));
+    expect(threads()).toEqual([["A", 10], ["A", 40]]);
   });
 
   // Value: protects=a cut with no targets cuts every body before it (upstream's default scope), and with targets only those;

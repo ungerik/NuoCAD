@@ -10,7 +10,7 @@ import type { OpCall } from "../src/runtime/protocol.js";
 import { start } from "../src/ui/actions.js";
 import { DialogDock } from "../src/ui/dialogs/Dialogs.js";
 import { filletCall, FULL_ROUND_TIP } from "../src/ui/dialogs/calls.js";
-import { faceMadeSince, picksFace } from "../src/ui/dialogs/shellCalls.js";
+import { faceMadeSince, picksFace } from "../src/ui/dialogs/facePicks.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import { dialogFields, eventShapeOk, type TrackEvent } from "../src/ui/track.js";
