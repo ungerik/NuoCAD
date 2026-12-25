@@ -125,7 +125,9 @@ nothing; `execute` refuses a read with `BadParams` at `/`.
 `edges[]` with `index` and `role`), the step's `evaluation` (`status`, and for a committed failure
 the `EvaluationFailed` error; for an orphaned binding the `conflict`), link-command results
 (`link_update` with `{report, failed, warnings?}` from `component.apply_link_update` /
-`PilotCadOps.component.applyLinkUpdate`, and `break_link` from `component.break_link`), and `warnings[]` (open
+`PilotCadOps.component.applyLinkUpdate`, and `break_link` from `component.break_link`), `taken[]` (for a step that
+lists other steps in `target_features`, `tool_features` or `body_features`: each of them as `feature`, with the names of
+the `bodies` taken from it), and `warnings[]` (open
 conflicts and unbuildable steps elsewhere on the path, and every requirement that fails, conflicts or is unknown
 (2026-12-18), at most 20 plus a line counting the rest;
 `get_state` lists them all). An error repeats an input it refuses only clipped to 200 characters.
@@ -260,6 +262,10 @@ A step records the bodies it names by the steps that made them, so a rename leav
 recorded name again keeps that body, also after another body took the name; its `warnings` say so then. With
 `current_names: true` an amend reads the body names in its params as the bodies are called now (2026-12-23): the app's
 dialogs, which list a step's bodies under their present names, always send it.
+Where a command takes whole steps (`target_features`, `tool_features`, `body_features`, 2026-12-25), it lists them by step
+id, and the bodies they stand for are worked out at each rebuild, not recorded: a listed step that is gone, failed or has
+no bodies left is a warning, not a conflict, and with nothing left the step fails (`src/ops/featureBodies.ts`,
+`docs/plans/2026-12-25-step-bodies.md`).
 An imported body (`file.import_body`, the step `file.insert_step` makes per body of a STEP file, 2026-12-20) names its
 faces `f1`, `f2`… in the file's order and its edges and corners by their faces (`f1|f3`); the file is a design asset
 fixed by its hash, so the numbering moves only when the import is amended to another file.
@@ -328,7 +334,8 @@ tools rather than one tool per catalogue entry:
 at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
 + 6 non-catalogue), 207 params schemas (authored, code or registry), 375 of 582 fell
 back to a draft from the params doc (676 params were opaque and carry only a description; every draft
-validates as JSON Schema), 837,027 bytes of serialised tool definitions (828,167 earlier that day with 203 params
+validates as JSON Schema), 843,127 bytes of serialised tool definitions (837,027 earlier that day, before `target_features`,
+`tool_features` and `body_features`; 828,167 before that with 203 params
 schemas, before Split Body, the full round, `inspect.distance_to_body`, `inspect.parameter_variants` and `inspect.parameter_sweep`; 820,625 before that, when the pin
 moved, before the ports from it changed params and descriptions; 781,834 on 2026-12-24 at `b01cd951`, before
 this pin's 17 new in-scope ids and its longer params docs; 767,853 earlier that day with 197 params
@@ -370,7 +377,7 @@ reads' schemas were generated from their definitions; 211,669 on 2026-11-21, bef
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of
-JSON (the Nov 2026 size; proportionally higher at the current 837 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
+JSON (the Nov 2026 size; proportionally higher at the current 843 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
 **MCP-only tools, not catalogue rows** (`docs/plans/2026-12-18-agent-views.md`, "Ledger and upstream"; each follows

@@ -31,10 +31,11 @@ import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/
 import type { Vec2 } from "../../kernel/types";
 import { parseFilletEdges } from "../../ops/edgeRefs";
 import { isFullRound } from "../../ops/fullRound";
-import { pickBody } from "../dialogs/bodyPicks";
+import { pickBody, pickedSteps, pickStep } from "../dialogs/bodyPicks";
 import { featurePicks, pickFeature } from "../dialogs/featurePicks";
 import { splitBodyFromParams } from "../dialogs/splitCalls";
 import { splitPick } from "../viewport/splitPick";
+import { stepPicks } from "../dialogs/stepPicks";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
 import { isUnmet } from "../../ops/requirements";
 import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
@@ -185,8 +186,10 @@ export function Browser() {
   const isSel = (x: Sel) => selection.some((y) => JSON.stringify(y) === JSON.stringify(x));
   // A body row clicked while a dialog takes bodies (Combine, Extrude's Target Bodies) goes into it, as a click in the view.
   // So does a plane's, a sketch's or an origin axis's row while Offset Plane or Plane at Angle is open.
-  const click = (x: Sel) => (e: React.MouseEvent) => ((x.kind === "body" && pickBody(x.body)) || (x.kind === "feature" && pickFeature(x.step, e.ctrlKey || e.metaKey)) || planeRowPick(x) || splitRowPick(x, e.ctrlKey || e.metaKey || e.shiftKey) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
+  const click = (x: Sel) => (e: React.MouseEvent) => ((x.kind === "body" && pickBody(x.body)) || (x.kind === "feature" && pickFeature(x.step, e.ctrlKey || e.metaKey)) || (x.kind === "feature" && pickStep(x.step)) || planeRowPick(x) || splitRowPick(x, e.ctrlKey || e.metaKey || e.shiftKey) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
 
+  // The steps in the open dialog's body field: their rows show as selected.
+  const inField = new Set(pickedSteps(useStore((x) => x.dialog)));
   const activeComp = snap?.state.activeComponent ?? ROOT_COMPONENT;
   const allComponents = snap?.state.components ?? [];
   const rootLabel = snap?.state.rootName ?? docName;
@@ -619,7 +622,7 @@ export function Browser() {
             depth={depth + 2}
             icon={f.icon}
             label={f.name}
-            selected={isSel(sel)}
+            selected={isSel(sel) || inField.has(f.step)}
             onClick={click(sel)}
             onDoubleClick={() => void editFeature(f.step)}
             onContextMenu={(e) => {
@@ -811,9 +814,10 @@ export async function editFeature(step: string): Promise<void> {
     const operation: { operation?: "join" | "cut" | "intersect" } = op === "join" || op === "cut" || op === "intersect" ? { operation: op } : {};
     // Target bodies by the names they hold now, as Edit Extrude lists them, so a renamed target is still lit and listed.
     const targets = Array.isArray(p["targets"]) ? { targets: [...(params.bodyNames?.targets ?? p["targets"].map(String))] } : {};
+    const features = stepPicks(p, "target_features", s.snapshot);
     if (params.command === "solid.pipe") {
       const num = (v: unknown) => (typeof v === "number" ? `${v} mm` : "");
-      s.openDialog({ kind: "pipe", path, diameter: num(p["diameter"]), hollow: typeof p["wall"] === "number", wall: num(p["wall"]), ...operation, ...targets, editing: step });
+      s.openDialog({ kind: "pipe", path, diameter: num(p["diameter"]), hollow: typeof p["wall"] === "number", wall: num(p["wall"]), ...operation, ...targets, ...features, editing: step });
       return;
     }
     const { profiles, defaults } = stepProfiles(params);
@@ -831,12 +835,13 @@ export async function editFeature(step: string): Promise<void> {
       twist: fieldText(p["twist"], "deg"),
       ...operation,
       ...targets,
+      ...features,
       editing: step,
     });
     return;
   }
   if (params.command === "solid.coil") {
-    s.openDialog(coilDialogFromParams(step, params.params, Array.isArray(params.params["targets"]) ? (params.bodyNames?.targets ?? params.params["targets"].map(String)) : undefined, typeof params.params["sketch"] === "string" ? stepProfiles(params) : undefined));
+    s.openDialog(coilDialogFromParams(step, params.params, Array.isArray(params.params["targets"]) ? (params.bodyNames?.targets ?? params.params["targets"].map(String)) : undefined, typeof params.params["sketch"] === "string" ? stepProfiles(params) : undefined, s.snapshot));
     return;
   }
   if (isPrimitive(params.command)) {
@@ -900,6 +905,7 @@ export async function editFeature(step: string): Promise<void> {
       editing: step,
       ...(p["operation"] === "join" || p["operation"] === "cut" || p["operation"] === "intersect" ? { operation: p["operation"] } : {}),
       ...(Array.isArray(p["targets"]) ? { targets: [...(params.bodyNames?.targets ?? (p["targets"] as unknown[]).map(String))] } : {}),
+      ...stepPicks(p, "target_features", s.snapshot),
       // Only a default extrude (one that names no profiles) is sent back as the default: explicit picks and "all" go back
       // as they are, so a distance edit never turns them into the default rule.
       ...(defaults ? { defaults } : {}),
@@ -943,13 +949,13 @@ export async function editFeature(step: string): Promise<void> {
     const op = p["operation"] === "cut" || p["operation"] === "intersect" ? p["operation"] : "join";
     const target = params.bodyNames?.target ?? String(p["target"]);
     const tools = [...(params.bodyNames?.tools ?? (Array.isArray(p["tools"]) ? (p["tools"] as unknown[]).map(String) : []))];
-    s.openDialog({ kind: "combine", target, tools, operation: op, keepTools: p["keep_tools"] === true, active: "tools", editing: step });
+    s.openDialog({ kind: "combine", target, tools, ...stepPicks(p, "tool_features", s.snapshot), operation: op, keepTools: p["keep_tools"] === true, active: "tools", editing: step });
     return;
   }
   if (params.command === "solid.move" || params.command === "solid.mirror") {
     const p = params.params;
     const bodies = [...(params.bodyNames?.bodies ?? (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).map(String) : []))];
-    const d = params.command === "solid.move" ? moveBodiesFromParams(step, p, bodies) : mirrorBodiesFromParams(step, p, bodies);
+    const d = params.command === "solid.move" ? moveBodiesFromParams(step, p, bodies, s.snapshot) : mirrorBodiesFromParams(step, p, bodies);
     return typeof d === "string" ? s.say(d, true) : s.openDialog(d);
   }
   if (isSolidPattern(params.command)) {

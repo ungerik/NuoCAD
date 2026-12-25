@@ -34,6 +34,8 @@ import { PrimitiveDialog } from "./PrimitiveDialogs";
 import { ChamferDialog } from "./ChamferDialog";
 import { ShellDialog } from "./ShellDialog";
 import { SplitBodyDialog } from "./SplitBodyDialog";
+import { stepsOf } from "./bodyPicks";
+import { fieldBodies } from "./stepPicks";
 import { HoleDialog } from "./HoleDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
@@ -334,11 +336,11 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
         <>
           <span className="lbl">Target Bodies</span>
           <Chip
-            text={targets.length ? targets.join(", ") : "Select"}
-            filled={targets.length > 0}
+            text={fieldBodies(targets, d.features) || "Select"}
+            filled={targets.length > 0 || Boolean(d.features?.length)}
             active={d.pickTargets === true}
-            title={operation === "join" ? "The bodies the extrusion joins. With none picked, it joins the body its sketch or face is on, or else every body." : "The bodies the extrusion cuts. With none picked, it cuts every body."}
-            onClear={() => s.patchDialog({ targets: [] })}
+            title={operation === "join" ? "The bodies the extrusion joins. With none picked, it joins the body its sketch or face is on, or else every body. A step clicked in the timeline stands for every body it has." : "The bodies the extrusion cuts. With none picked, it cuts every body. A step clicked in the timeline stands for every body it has."}
+            onClear={() => s.patchDialog({ targets: [], ...(stepsOf(d) ? { features: [] } : {}) })}
             onActivate={() => s.patchDialog({ pickTargets: true, pickTo: false })}
           />
           {alsoJoins.length > 0 && <span className="hint full warn" role="status">{`Also joins hidden bodies: ${alsoJoins.join(", ")}`}</span>}
@@ -367,12 +369,12 @@ function CombineDialog({ d }: { d: Extract<Dialog, { kind: "combine" }> }) {
   const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
-    s.setDialogError(typeof call === "string" && d.target && d.tools.length ? call : null);
+    s.setDialogError(typeof call === "string" && d.target && (d.tools.length || d.features?.length) ? call : null);
   }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
-    const r = await s.mutate(call, d.editing ? `edit the combine: ${d.operation} ${d.tools.join(", ")} with ${d.target}` : `${d.operation} ${d.tools.join(", ")} with ${d.target}`);
+    const r = await s.mutate(call, d.editing ? `edit the combine: ${d.operation} ${fieldBodies(d.tools, d.features)} with ${d.target}` : `${d.operation} ${fieldBodies(d.tools, d.features)} with ${d.target}`);
     if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
   };
   const ok = useApply(call, () => void apply());
@@ -381,7 +383,7 @@ function CombineDialog({ d }: { d: Extract<Dialog, { kind: "combine" }> }) {
       <span className="lbl">Target Body</span>
       <Chip text={d.target ?? "Select"} filled={d.target !== null} active={d.active === "target"} title="the body that keeps the result: click a body in the viewport or the browser" onClear={() => s.patchDialog({ target: null, active: "target" })} onActivate={() => s.patchDialog({ active: "target" })} />
       <span className="lbl">Tool Bodies</span>
-      <Chip text={d.tools.length ? d.tools.join(", ") : "Select"} filled={d.tools.length > 0} active={d.active === "tools"} title="the bodies combined with the target: click bodies in the viewport or the browser (click again to remove)" onClear={() => s.patchDialog({ tools: [] })} onActivate={() => s.patchDialog({ active: "tools" })} />
+      <Chip text={fieldBodies(d.tools, d.features) || "Select"} filled={d.tools.length > 0 || Boolean(d.features?.length)} active={d.active === "tools"} title="the bodies combined with the target: click bodies in the viewport or the browser, or a step in the timeline for every body it has (click again to remove)" onClear={() => s.patchDialog({ tools: [], ...(d.features ? { features: [] } : {}) })} onActivate={() => s.patchDialog({ active: "tools" })} />
       <span className="lbl">Operation</span>
       <select value={d.operation} onChange={(e) => s.patchDialog({ operation: e.target.value as typeof d.operation })}>
         {OPS.slice(1).map(([value, label]) => (
@@ -613,11 +615,11 @@ export function OperationRows({ d, what }: { d: SolidDialog; what: string }) {
         <>
           <span className="lbl">Target Bodies</span>
           <Chip
-            text={targets.length ? targets.join(", ") : "All"}
-            filled={targets.length > 0}
+            text={fieldBodies(targets, stepsOf(d)) || "All"}
+            filled={targets.length > 0 || Boolean(stepsOf(d)?.length)}
             active={d.pickTargets === true}
-            title={`The bodies the ${what} ${verb}: click bodies in the viewport or the browser. Set to All, it ${verb} every body it meets.`}
-            onClear={() => s.patchDialog({ targets: [] })}
+            title={`The bodies the ${what} ${verb}: click bodies in the viewport or the browser${d.kind === "primitive" ? "" : ", or a step in the timeline for every body it has"}. Set to All, it ${verb} every body it meets.`}
+            onClear={() => s.patchDialog({ targets: [], ...(stepsOf(d) ? { features: [] } : {}) })}
             onActivate={() => s.patchDialog({ pickTargets: true, ...(d.kind === "coil" ? { pickAxis: false, pickProfile: false } : d.kind === "primitive" ? { pickPoint: false } : {}) })}
           />
         </>

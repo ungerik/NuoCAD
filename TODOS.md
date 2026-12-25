@@ -1138,7 +1138,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     references could do too. A whole `solid.sphere` is right. A tolerant order would swap the names in designs saved before, so it needs a version in the
     file or a migration (`numberDuplicateRoles`, `src/kernel/replicad.ts`).
   - **A cut on a mirrored component's body can be lost:** the mirrored body waits for every step of the component it
-    mirrors, so a step added there later puts it after the cut in the replay. A cut that names it fails; one that cuts
+    mirrors, so a step added there later puts it after the cut in the replay. A cut or a move that names it fails (one
+    that lists its step with others leaves it out with a warning); one that cuts
     every body passes it over without a word (`bodyStepsBefore`, which cannot simply list `component.mirror.body`: a cut in
     the source would wait for itself, `src/ops/replay.ts`). To see it: mirror a component, draw a second box in the
     mirrored one, cut all of its bodies with one box that names none, then add a ball to the component mirrored: the
@@ -1720,9 +1721,23 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **App:** the other rows of the UI backlog plan's "Triaged at 0b976da3". Undoing a join into a hidden body does not
     hide that body again, as visibility is not part of undo.
   - **Agent views (the agent-views plan):** the agent cursor that fades after 60 s without use (#34425).
-  - **New functionality worth a plan of its own:** Solid Sweep (#33511), body lists that
-    follow a step (#23780), Rib and Web with a draft angle (#36499), comparing two saved designs (#35710), STEP files
-    stored as triangles (#36700), Helix (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
+  - **Body lists that follow a step (#23780, #35016)**, what the port left out (`docs/plans/2026-12-25-step-bodies.md`):
+    `body_features` with a copy (`solid.move` `copy: true`) and on `surface.thicken`; a body field in the app for Loft,
+    Revolve, Thicken, Stitch and Remove, which agents reach through MCP; `tool_body_features` on Split Body, and the params on
+    Scale and the other upstream commands that take them, when each is ported.
+    A move records where a listed step's bodies stood in components it has not met yet only when the owner of generated
+    steps is rebuilt (`recordGrownFrames`, `src/ops/cadops.ts`). To see it otherwise: move a cut by its step, amend the
+    cut to take a body of another component too, then turn that component: the body's share of the move turns along.
+    Two faults with a move by name that designs without lists of steps have as well (found 2026-12-25; `movesAffecting`,
+    `src/ops/replay.ts`). A sketch edit can be lost without a word where steps wait for each other: draw a block, a slot
+    cut from it with the block named as target, a sketch and a pocket cut from it, move the block by name, then edit the
+    sketch to use an edge of the slot and add a second pocket: the block keeps one pocket. And a thicken can take its
+    sheet from before a move of it: two sheets A and B, a move of A, one of B, a thicken of A, then the moves amended to B
+    and to A, then an edit of an earlier sketch: the wall misses the second move. The latter needs a version in the file
+    or a migration, since it changes what designs saved before build; a move by steps waits (`reads` there).
+  - **New functionality worth a plan of its own:** Solid Sweep (#33511), Rib and Web
+    with a draft angle (#36499), comparing two saved designs (#35710), STEP files stored as triangles (#36700), Helix
+    (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** S to M per bullet, the new functionality M to L each. **Priority:** P2 unless a bullet says otherwise.
   **Depends on:** the owner decisions for the bullets they name.

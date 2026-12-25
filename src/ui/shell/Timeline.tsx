@@ -1,11 +1,12 @@
 // The timeline, 40 px at the bottom (ui-egui timeline.rs:251-508): four playback buttons, the features as 28 px icon
 // buttons with their states, and the history marker. Double-click edits a feature in its dialog (an amend), right-click
-// opens its menu; Delete retracts the selected feature. A plain vertical wheel scrolls the strip sideways (upstream #3356).
+// opens its menu; Delete retracts the selected feature. While a dialog takes bodies, a click puts the whole step there. A plain vertical wheel scrolls the strip sideways (upstream #3356).
 
 import { useEffect, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { editingStep, onDesignLeft, useStore } from "../store";
+import { pickedSteps, pickStep } from "../dialogs/bodyPicks";
 import { editFeature } from "./Browser";
 import { featureList, type FeatureItem } from "./features";
 import { exportSketchDxf } from "../dxfExport";
@@ -55,6 +56,8 @@ export function Timeline() {
   const lastEdited = useStore((s) => s.lastEdited);
   const dialog = useStore((s) => s.dialog);
   const picked = new Set(dialog?.kind === "solidPattern" && dialog.objects === "features" ? dialog.features.map((f) => f.step) : []);
+  // The steps in the open dialog's body field: their items show as selected.
+  const inField = new Set(pickedSteps(dialog));
   const [menu, setMenu] = useState<{ x: number; y: number; f: FeatureItem } | null>(null);
   useEffect(() => onDesignLeft(() => setMenu(null)), []);
   const features = snap ? featureList(snap) : [];
@@ -89,7 +92,7 @@ export function Timeline() {
       <div className="strip" onWheel={scrollSideways}>
         {features.map((f) => {
           const broken = f.status === "failed" || f.status === "conflict" || f.status === "skipped";
-          const selected = selection.some((x) => x.kind === "feature" && x.step === f.step) || picked.has(f.step);
+          const selected = inField.has(f.step) || selection.some((x) => x.kind === "feature" && x.step === f.step) || picked.has(f.step);
           // The one open for editing is marked strongly, and once it closes the last one edited finely (upstream #33061).
           const edited = editing === f.step ? "editing" : editing === null && lastEdited === f.step ? "recent" : "";
           return (
@@ -99,7 +102,7 @@ export function Timeline() {
               className={`tlitem ${selected ? "selected" : ""} ${edited} ${broken ? "error" : ""}`}
               aria-current={edited === "editing" ? "step" : undefined}
               title={tip(f)}
-              onClick={(e) => pickFeature(f.step, e.ctrlKey || e.metaKey) || s.select({ kind: "feature", step: f.step }, e.ctrlKey || e.metaKey ? "toggle" : "replace")}
+              onClick={(e) => pickFeature(f.step, e.ctrlKey || e.metaKey) || pickStep(f.step) || s.select({ kind: "feature", step: f.step }, e.ctrlKey || e.metaKey ? "toggle" : "replace")}
               onDoubleClick={() => void editFeature(f.step)}
               onContextMenu={(e) => {
                 e.preventDefault();

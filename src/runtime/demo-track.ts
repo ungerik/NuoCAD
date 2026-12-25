@@ -25,6 +25,7 @@ import { primitiveDialogFromParams } from "../ui/dialogs/primitiveCalls.js";
 import { isPrimitive } from "../ops/primitives.js";
 import { shellDialogFromParams } from "../ui/dialogs/shellCalls.js";
 import { splitBodyFromParams } from "../ui/dialogs/splitCalls.js";
+import { stepName, stepPicks } from "../ui/dialogs/stepPicks.js";
 import { editPlaneDialog } from "../ui/dialogs/planes.js";
 import type { Dialog } from "../ui/store.js";
 import type { TrackEvent } from "../ui/track.js";
@@ -34,14 +35,15 @@ type V3 = [number, number, number];
 
 /** A demo's step as recording sent it: the call with its `$n` references filled in, its caption, the log revision before
  *  it, the sketch it draws on (the one it names, else the open one; null outside a sketch), where it picks in the model
- *  (picksOf), and the names of the features before it by their steps. */
+ *  (picksOf). */
 export interface DemoStep {
   readonly call: OpCall;
   readonly say: string;
   readonly rev: number;
   readonly sketch: SketchView | null;
   readonly picks?: readonly V3[];
-  readonly names?: ReadonlyMap<string, string>;
+  /** The design before it. */
+  readonly before?: Snapshot | null;
 }
 
 /** The id of a demo's generated track in its project (`sessions/demo.jsonl`). */
@@ -67,7 +69,7 @@ export function demoTrack(steps: readonly DemoStep[], log: string): string {
     events.push({ ...at, kind: "caption", text: s.say });
     const next = s.call.op === "sketch.edit" ? s.call.command : null;
     if (next !== tool) events.push({ ...at, kind: "tool", tool: (tool = next) });
-    const dialog = dialogOf(s.call, s.names);
+    const dialog = dialogOf(s.call, s.before);
     if (dialog) {
       events.push({ ...at, kind: "dialog", dialog });
       dialogOpen = true;
@@ -82,8 +84,9 @@ export function demoTrack(steps: readonly DemoStep[], log: string): string {
   return serializeTrack(header, events);
 }
 
-/** The dialog a call is made in, with the values it sends, or null (a sketch command is a tool, not a dialog). */
-export function dialogOf(call: OpCall, names?: ReadonlyMap<string, string>): Dialog | null {
+/** The dialog a call is made in, with the values it sends, or null (a sketch command is a tool, not a dialog). `snap`: the
+ *  design it is made in, which has the names of the steps it lists. */
+export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
   switch (call.op) {
     case "sketch.create":
       return { kind: "createSketch" };
@@ -105,6 +108,7 @@ export function dialogOf(call: OpCall, names?: ReadonlyMap<string, string>): Dia
         ...(picked ? {} : { all: true as const }),
         ...(p.operation ? { operation: p.operation } : {}),
         ...(p.targets ? { targets: p.targets } : {}),
+        ...stepPicks(p as unknown as Record<string, unknown>, "target_features", snap),
       };
     }
     case "solid.fillet": {
@@ -115,11 +119,11 @@ export function dialogOf(call: OpCall, names?: ReadonlyMap<string, string>): Dia
     }
     case "solid.combine": {
       const p = call.params;
-      return { kind: "combine", target: p.target, tools: p.tools, operation: p.operation ?? "join", keepTools: p.keep_tools ?? false, active: "tools" };
+      return { kind: "combine", target: p.target, tools: p.tools ?? [], ...stepPicks(p, "tool_features", snap), operation: p.operation ?? "join", keepTools: p.keep_tools ?? false, active: "tools" };
     }
     case "execute": {
-      if (call.id === "solid.pipe" || call.id === "solid.sweep") return pathDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>);
-      if (call.id === "solid.coil") return coilDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>);
+      if (call.id === "solid.pipe" || call.id === "solid.sweep") return pathDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>, snap);
+      if (call.id === "solid.coil") return coilDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>, undefined, undefined, snap);
       if (isPrimitive(call.id)) return primitiveDialogFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["targets"]) ? call.params["targets"].map(String) : undefined);
       if (call.id === "solid.thread") return threadDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>);
       if (call.id === "solid.split_body") return splitBodyFromParams(null, (call.params ?? {}) as Record<string, unknown>);
@@ -127,13 +131,13 @@ export function dialogOf(call: OpCall, names?: ReadonlyMap<string, string>): Dia
       if (call.id === "solid.move" || call.id === "solid.mirror") {
         const p = (call.params ?? {}) as Record<string, unknown>;
         const bodies = Array.isArray(p["bodies"]) ? p["bodies"].map(String) : [];
-        const d = call.id === "solid.move" ? moveBodiesFromParams("", p, bodies) : mirrorBodiesFromParams("", p, bodies);
+        const d = call.id === "solid.move" ? moveBodiesFromParams("", p, bodies, snap) : mirrorBodiesFromParams("", p, bodies);
         if (typeof d === "string") return null;
         const { editing: _new, ...made } = d;
         void _new;
         return made;
       }
-      if (isSolidPattern(call.id)) return solidPatternFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["bodies"]) ? call.params["bodies"].map(String) : [], {}, (patternFeatures(call.params ?? {}) ?? []).map((step) => ({ step, label: names?.get(step) ?? step })));
+      if (isSolidPattern(call.id)) return solidPatternFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["bodies"]) ? call.params["bodies"].map(String) : [], {}, (patternFeatures(call.params ?? {}) ?? []).map((step) => ({ step, label: stepName(snap, step) ?? step })));
       if (isPlaneCommand(call.id)) {
         const { editing: _editing, ...card } = editPlaneDialog("", call.id, (call.params ?? {}) as Record<string, unknown>, null);
         return card as Dialog;
@@ -157,16 +161,17 @@ export function dialogOf(call: OpCall, names?: ReadonlyMap<string, string>): Dia
 }
 
 /** The Pipe's or the Sweep's card, with the values the call sends as the dialog would show them. */
-function pathDialogOf(id: "solid.pipe" | "solid.sweep", p: Record<string, unknown>): Dialog {
+function pathDialogOf(id: "solid.pipe" | "solid.sweep", p: Record<string, unknown>, snap?: Snapshot | null): Dialog {
   const home = String(p["path_sketch"] ?? "");
   const entries: unknown[] = Array.isArray(p["path"]) ? p["path"] : typeof p["path"] === "string" ? [p["path"]] : [];
   const path = entries.map((e) => (typeof e === "string" ? { sketch: home, curve: e } : { sketch: String((e as Record<string, unknown>)["sketch"]), curve: String((e as Record<string, unknown>)["curve"]) }));
   const op = p["operation"];
   const operation: { operation?: "join" | "cut" | "intersect" } = op === "join" || op === "cut" || op === "intersect" ? { operation: op } : {};
   const targets = Array.isArray(p["targets"]) ? { targets: p["targets"].map(String) } : {};
+  const features = stepPicks(p, "target_features", snap);
   if (id === "solid.pipe") {
     const wall = typeof p["wall"] === "number" ? p["wall"] : null;
-    return { kind: "pipe", path, diameter: `${p["diameter"]} mm`, hollow: wall !== null, wall: wall === null ? "" : `${wall} mm`, ...operation, ...targets };
+    return { kind: "pipe", path, diameter: `${p["diameter"]} mm`, hollow: wall !== null, wall: wall === null ? "" : `${wall} mm`, ...operation, ...targets, ...features };
   }
   const picked = Array.isArray(p["profiles"]) ? p["profiles"] : null;
   const o = p["orientation"];
@@ -181,6 +186,7 @@ function pathDialogOf(id: "solid.pipe" | "solid.sweep", p: Record<string, unknow
     ...(typeof p["twist"] === "number" ? { twist: `${p["twist"]} deg` } : typeof p["twist"] === "string" ? { twist: p["twist"] } : {}),
     ...operation,
     ...targets,
+    ...features,
   };
 }
 

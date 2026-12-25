@@ -27,6 +27,7 @@ import type { SketchMoveDialogState } from "./dialogs/sketchMove";
 import type { MirrorBodiesState, MoveBodiesState } from "./dialogs/bodyMotion";
 import type { SolidPatternState } from "./dialogs/solidPattern";
 import type { SplitBodyState } from "./dialogs/splitCalls";
+import type { StepPick } from "./dialogs/stepPicks";
 import type { MoveOccurrenceState } from "./dialogs/occurrenceMove";
 import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
@@ -150,6 +151,8 @@ export type Dialog =
       /** Target Bodies (dialogs.rs EXTRUDE_TARGETS), for Join and Cut: none picked, the extrude chooses (its sketch's face
        *  body for a join, else every body before it). */
       readonly targets?: readonly string[];
+      /** Whole steps in Target Bodies (bodyPicks.ts pickStep): every body each has when this one runs. */
+      readonly features?: readonly StepPick[];
       /** Target Bodies is the active input: a click in the view or on a browser row picks a body instead of a region. */
       readonly pickTargets?: boolean;
     }
@@ -182,6 +185,7 @@ export type Dialog =
       readonly wall: string;
       readonly operation?: "new" | "join" | "cut" | "intersect";
       readonly targets?: readonly string[];
+      readonly features?: readonly StepPick[];
       /** Target Bodies is the active input: a click picks a body instead of a path curve. */
       readonly pickTargets?: boolean;
       readonly editing?: string;
@@ -207,6 +211,7 @@ export type Dialog =
       readonly twist?: string;
       readonly operation?: "new" | "join" | "cut" | "intersect";
       readonly targets?: readonly string[];
+      readonly features?: readonly StepPick[];
       readonly pickTargets?: boolean;
       readonly editing?: string;
     }
@@ -256,6 +261,7 @@ export type Dialog =
       readonly clockwise: boolean;
       readonly operation?: "new" | "join" | "cut" | "intersect";
       readonly targets?: readonly string[];
+      readonly features?: readonly StepPick[];
       readonly pickTargets?: boolean;
       /** Round Face is the active input: a click takes the axis, the base and the diameter of a round wall. */
       readonly pickAxis?: boolean;
@@ -359,6 +365,8 @@ export type Dialog =
       readonly kind: "combine";
       readonly target: string | null;
       readonly tools: readonly string[];
+      /** Whole steps in Tool Bodies, as Extrude's in its Target Bodies. */
+      readonly features?: readonly StepPick[];
       readonly operation: "join" | "cut" | "intersect";
       readonly keepTools: boolean;
       readonly active: "target" | "tools";

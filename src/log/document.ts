@@ -4,6 +4,8 @@
 // through `parent` (the head at append time), so the effective path is root→head and entries undone and
 // then superseded stay in the log but off the path.
 
+import { listsSteps, placeGeneratedSteps } from "./stepOrder.js";
+
 export type EntityRef = { readonly step: string; readonly index?: number; readonly role?: string };
 
 /** The most occurrence ids a reference's `path` lists (upstream MAX_PLACEMENT_PATH). */
@@ -128,6 +130,7 @@ export interface LogMark {
 }
 
 export interface Folded {
+  /** In log order, but for steps an edit gave an import another step takes every body of (placeGeneratedSteps). */
   readonly steps: readonly FoldedStep[];
   /** The requirements on the path, in the order made (amends applied; a retracted one is in `retracted`). Absent: none. */
   readonly requirements?: readonly FoldedRequirement[];
@@ -285,7 +288,7 @@ export class DocumentLog {
 
   /** The design's steps where the log stands, or as they were at the entry `head`. */
   fold(head = this._head): Folded {
-    const steps: FoldedStep[] = [];
+    let steps: FoldedStep[] = [];
     const byStep = new Map<string, number>();
     const retracted = new Set<string>();
     const resolutions = new Map<string, ResolutionChoice>();
@@ -293,6 +296,14 @@ export class DocumentLog {
     const resolutionMatch = new Map<string, "moved">();
     const requirements: FoldedRequirement[] = [];
     const byRequirement = new Map<string, number>();
+    // The generated steps in their places. Also before a step that lists steps is changed or taken out: what stands before
+    // it by then stays there, as the steps after it may build on it.
+    const place = () => {
+      const placed = placeGeneratedSteps(steps, retracted);
+      if (placed === steps) return;
+      steps = placed;
+      steps.forEach((s, i) => byStep.set(s.stepId, i));
+    };
     for (const rec of this.path(head)) {
       const e = rec.entry;
       switch (e.kind) {
@@ -319,6 +330,7 @@ export class DocumentLog {
             requirements[r] = { ...rest, params, ...(decided ? { decided } : {}) };
             break;
           }
+          if (listsSteps(steps[byStep.get(e.stepId) ?? -1])) place();
           const i = byStep.get(e.stepId);
           if (i !== undefined) {
             // A resolution of a reference the step no longer held when this amend came is history: an amend that picks
@@ -335,17 +347,18 @@ export class DocumentLog {
             // An amend sets keys; a key set to null is removed (an optional param goes back to its default).
             const params: Record<string, unknown> = { ...s.params, ...copy(e.params) };
             for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
-            // A step's decision that holds only the files its references were picked on decides nothing a later amend
-            // would keep as `prior`: the earlier prior stays.
-            const was = decided && Object.keys(decided).some((k) => k !== "sources") ? decided : prior;
-            // An amend that records only the files its references were picked on (src/ops/sources.ts) decides nothing
-            // else: the step decides again, as after an amend without `decided`.
-            const decides = e.decided !== undefined && Object.keys(e.decided).some((k) => k !== "sources");
+            // A step's decision that holds only the files its references were picked on, or how a drag moves a round
+            // curve, decides nothing a later amend would keep as `prior`: the earlier prior stays.
+            const was = decided && decidesStep(decided) ? decided : prior;
+            // An amend that records only those (src/ops/sources.ts, cadops.ts withWhole) decides nothing else: the step
+            // decides again, as after an amend without `decided`.
+            const decides = e.decided !== undefined && decidesStep(e.decided);
             steps[i] = { ...s, params, amended: true, changedAt: e.at, ...(e.decided ? { decided: copy(e.decided) } : {}), ...(!decides && was ? { prior: was } : {}) };
           }
           break;
         }
         case "retract":
+          if (listsSteps(steps[byStep.get(e.stepId) ?? -1])) place();
           retracted.add(e.stepId);
           break;
         case "resolution": {
@@ -362,8 +375,15 @@ export class DocumentLog {
           break;
       }
     }
+    place();
     return { steps, retracted, resolutions, ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
   }
+}
+
+/** Whether a record holds more than the files a step's references were picked on (`sources`) and how a drag moves a round
+ *  curve (`whole`), which are said of a step that still decides. */
+function decidesStep(decided: Decided): boolean {
+  return Object.keys(decided).some((k) => k !== "sources" && k !== "whole");
 }
 
 /** A resolution's recorded decision as resolve() writes it: exactly `{rebind: {step, role}}`, with the pick's `placement`

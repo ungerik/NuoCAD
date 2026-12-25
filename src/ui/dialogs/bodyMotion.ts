@@ -3,10 +3,11 @@
 // gizmo; NuoCAD's is its Translate and Rotate in one window of typed values: a distance along each world axis and a turn
 // about one, through the component's origin or along an edge or a round face picked in the view.
 
-import type { OpCall } from "../../runtime/protocol";
+import type { OpCall, Snapshot } from "../../runtime/protocol";
 import type { EntityRef } from "../../log/document";
 import { parseAngle, parseLength, valueOrExpr } from "../sketch/snap";
 import { fieldText } from "./calls";
+import { stepParams, stepPicks, type StepPick } from "./stepPicks";
 
 type Vec3 = readonly [number, number, number];
 const AXES: Readonly<Record<"X" | "Y" | "Z", Vec3>> = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
@@ -20,6 +21,8 @@ export interface MotionPick {
 export interface MoveBodiesState {
   readonly kind: "moveBodies";
   readonly bodies: readonly string[];
+  /** Whole steps in Bodies (stepPicks.ts): every body each has when the move runs. */
+  readonly features?: readonly StepPick[];
   /** Distances and the angle as typed: a value or an expression; empty is none. */
   readonly x: string;
   readonly y: string;
@@ -69,14 +72,15 @@ export const keptAxisName = (axis: Vec3 | undefined): string => (axis ? axis.map
 
 /** The solid.move call the fields make (an amend of the edited step), or why they make none yet. */
 export function moveBodiesCall(d: MoveBodiesState): OpCall | string {
-  if (!d.bodies.length) return "select the bodies to move";
+  if (!d.bodies.length && !d.features?.length) return "select the bodies to move";
+  if (d.copy && d.features?.length) return "Create Copy takes bodies, not whole steps: a copy is a step of its own for each body, so their number cannot follow a step. Click the bodies to copy";
   // An empty box is no distance; text that is no number goes as an expression, which the core evaluates or refuses.
   const [x, y, z] = [d.x, d.y, d.z].map((t) => valueOrExpr(t, parseLength) ?? 0) as [number | string, number | string, number | string];
   const angle = valueOrExpr(d.angle, parseAngle) ?? 0;
   const moves = x !== 0 || y !== 0 || z !== 0;
   const turns = angle !== 0;
   if (!moves && !turns) return "type a distance or an angle";
-  const params: Record<string, unknown> = { bodies: [...d.bodies] };
+  const params: Record<string, unknown> = { ...(d.bodies.length ? { bodies: [...d.bodies] } : {}), ...stepParams(d.features, "body_features", d.editing) };
   if (moves) params["translate"] = [x, y, z];
   if (turns) {
     const axis = d.axis === "kept" ? d.keptAxis : AXES[d.axis];
@@ -87,7 +91,7 @@ export function moveBodiesCall(d: MoveBodiesState): OpCall | string {
   }
   if (d.editing === undefined) return { op: "execute", id: "solid.move", params: { ...params, ...(d.copy ? { copy: true } : {}) } };
   // An amend sets keys: the ones this move no longer has are taken out.
-  for (const k of ["translate", "axis", "angle", "about", "origin"]) if (!(k in params)) params[k] = null;
+  for (const k of ["translate", "axis", "angle", "about", "origin", ...(d.bodies.length ? [] : ["bodies"])]) if (!(k in params)) params[k] = null;
   return { op: "amend", stepId: d.editing, params };
 }
 
@@ -142,7 +146,7 @@ const refOf = (v: unknown): EntityRef | null => {
 const refLabel = (kind: string, r: EntityRef): string => r.role ?? `${kind} ${r.index}`;
 
 /** Edit Feature of a solid.move step, or why the dialog cannot show it. `bodies`: its bodies by the names they have now. */
-export function moveBodiesFromParams(step: string, p: Readonly<Record<string, unknown>>, bodies: readonly string[]): MoveBodiesState | string {
+export function moveBodiesFromParams(step: string, p: Readonly<Record<string, unknown>>, bodies: readonly string[], snap?: Snapshot | null): MoveBodiesState | string {
   if (p["matrix"] !== undefined) return "Edit Feature: this move was given as a matrix, which has no dialog (an agent amends it)";
   const t = Array.isArray(p["translate"]) ? p["translate"] : [0, 0, 0];
   const given = Array.isArray(p["axis"]) && p["axis"].length === 3 ? (p["axis"] as unknown as Vec3) : undefined;
@@ -153,6 +157,7 @@ export function moveBodiesFromParams(step: string, p: Readonly<Record<string, un
   const edge = refOf(about?.edge), face = refOf(about?.face);
   return {
     ...newMoveBodies(bodies),
+    ...stepPicks(p, "body_features", snap),
     x: fieldText(t[0], "mm"),
     y: fieldText(t[1], "mm"),
     z: fieldText(t[2], "mm"),

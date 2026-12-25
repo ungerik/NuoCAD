@@ -540,3 +540,39 @@ describe("patterns and Split Body", () => {
     expectReopens(ops);
   });
 });
+
+describe("a pattern's step where a command takes the bodies of steps", () => {
+  const each = (ops: PilotCadOps) => bodies(ops).map((b) => [b.name, Math.round(b.measures.volume_mm3!)]);
+
+  it("stands for every copy, however many there are", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    run(ops, "solid.box", { length: 200, width: 20, height: 5, corner: [-5, -5, -5], name: "Plate" });
+    const c = cube(ops).feature!, row = run(ops, RECT, { bodies: ["Cube"], dir1: [1, 0, 0], count1: 3, spacing1: 20 }).feature!;
+    const joined = run(ops, "solid.combine", { target: "Plate", tool_features: [row] });
+    expect(joined).toMatchObject({ warnings: [], taken: [{ feature: row, bodies: ["Cube (2)", "Cube (3)"] }] });
+    expect(each(ops)).toEqual([["Plate", 22000], ["Cube", 1000]]);
+    amended(ops, row, { count1: 5 });
+    expect(each(ops)).toEqual([["Plate", 24000], ["Cube", 1000]]);
+    amended(ops, joined.feature!, { tool_features: [c, row] });
+    expect(each(ops)).toEqual([["Plate", 25000]]);
+    amended(ops, row, { count1: 3, skip: [2] });
+    expect(each(ops)).toEqual([["Plate", 22000]]);
+    expectReopens(ops);
+  });
+
+  it("moves and cuts the copies, and a pattern repeats such a cut", () => {
+    const ops = fresh(), row = run(ops, RECT, { bodies: ["Cube"], dir1: [1, 0, 0], count1: 3, spacing1: 20 }).feature!;
+    run(ops, "solid.move", { body_features: [row], translate: [0, 50, 0] });
+    amended(ops, row, { count1: 4 });
+    expect(bodies(ops).map((b) => b.measures.bbox.min[1]!)).toEqual([0, 50, 50, 50].map((y) => expect.closeTo(y, 6)));
+    const sketch = run(ops, "sketch.create", { plane: "XY" }).feature!;
+    run(ops, "sketch.rectangle.two_point", { p0: [-5, 53], p1: [100, 56] });
+    run(ops, "sketch.finish", {});
+    const slot = run(ops, "solid.extrude", { sketch, distance: 3, operation: "cut", target_features: [row] }).feature!;
+    run(ops, RECT, { features: [slot], dir1: [0, 0, 1], count1: 2, spacing1: 6 });
+    expect(each(ops)).toEqual([["Cube", 1000], ["Cube (2)", 820], ["Cube (3)", 820], ["Cube (4)", 820]]);
+    amended(ops, row, { count1: 5 });
+    expect(each(ops)).toEqual([["Cube", 1000], ["Cube (2)", 820], ["Cube (3)", 820], ["Cube (4)", 820], ["Cube (5)", 820]]);
+    expectReopens(ops);
+  });
+});
