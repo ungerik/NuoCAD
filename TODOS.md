@@ -1631,11 +1631,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     60 mm wide with a 1.5 mm wall round a half circle of 15 mm between 40 mm legs, 325,894 mm³ without the wall). A
     prototype that joins the legs to the bend's own solid built a valid one at 12 sizes, with upstream's volume at the three
     compared. On a spline upstream refuses it too (#38478).
-  - **`solid.sweep` round a corner** whose mitre takes more of a leg than it has still lands with a wrong volume (a disc of
-    radius 12 on XY along (0, 0), (0, 10), (22, 4), (3, 40) of XZ: 18,096 mm³); `solid.pipe` refuses it (`foldingCorner`,
-    `src/kernel/twist.ts`, exact for a round section about the path). A pipe or sweep whose path has a corner at an arc or a spline carries its section round without a mitre,
-    so its volume is off (a third of section times length at worst, in a few tries). A sweep refused for its path is
-    still built first; a pipe is not, since reading the volume of a folded one may not end (stopped after 40 s).
+  - **A pipe or sweep round a very sharp corner** (155° and 159° in the two found) is refused now and then where upstream builds it: OCCT
+    leaves the joined parts in two pieces, or invalid (2 of 240 random routes, e.g. a 16.3 mm pipe on a leg of 5.7 mm, an
+    arc at 159° to it and a line).
+  - **`solid.sweep` toward a direction** leans the section where the path runs partly along the direction, on smooth paths
+    too (a 6 mm square along an arc of XZ from (0, 0) through (8.787, 21.213) to (25, 29.5), toward X: 1,062 mm³, upstream
+    1,514.64, which is what perpendicular gives), and its corners are still OCCT's own: too short a leg has a wrong volume,
+    and a direction slanted to a flat path with corners is refused. Mending it changes saved shapes, so it needs a marker.
+  - **A sweep refused for its path** is still built first; a pipe is not, since reading the volume of a folded one may not
+    end (stopped after 40 s).
   - **Sketch:** Fillet and Chamfer on a corner of a rounded outline's offset (#34725) and at the end of an offset line
     (#36142); saying which lines a fillet used up (#36174, #36464; both run again on replay, so they need a marker); a
     whole circle moved off the plane (#35526); the T-junction half of #35217 (#28556); `canvas.edit` `height` with
@@ -1652,8 +1656,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     a little off the file's (upstream does the same). Common in SVGs; keeping the handle as a point of its own mends it.
   - **Solids:** an emboss that reaches the end or side of a cylinder wall (#34408, #34921, #37716); a round that opens a
     closed cavity (#34856); more than 1,000 picked edges (#35430, #35919: measure OCCT first); the apex of a profile that
-    a taper closes (#37645); a tapered circle within about 5% of its tip is refused, as OCCT cannot build it; a sweep or
-    pipe that runs into itself round a path with corners is not found.
+    a taper closes (#37645); a tapered circle within about 5% of its tip is refused, as OCCT cannot build it.
   - **Surfaces:** Fillet and Chamfer where one surface ends inside the other, or the seam crosses several faces (#36238,
     #36170); Match on a closed target chain; Trim that keeps the nearest piece for a point on none; Patch about a centre
     for upright walls on round rims. Extending a free curve's surface in natural mode goes farther than the distance (10 mm

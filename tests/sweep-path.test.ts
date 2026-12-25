@@ -1,5 +1,6 @@
 // The kernel's sweep along a path in space (GeometryKernel.sweepPath), against upstream's oracles in
-// crates/kernel-solidcore/src/sweep_path.rs and smlib_sweeps_tests.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e.
+// crates/kernel-solidcore/src/sweep_path.rs and smlib_sweeps_tests.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e; round
+// sharp corners, against the volumes upstream's app gives at 0b976da3bc2406ccde5b057f049805e1a13a8ab6.
 
 import { describe, expect, it } from "vitest";
 import type { Frame, ProfileLoop, SpacePiece, SweepSection, Vec3 } from "../src/kernel/types.js";
@@ -63,28 +64,20 @@ describe("sweepPath", () => {
     expect(kernel.measure(made.body).bbox.min[2]).toBeCloseTo(0, 6);
   });
 
-  // Upstream's oracle runs 20 pieces; OCCT's RightCorner mitres a slanted section over three exactly and breaks down past
-  // that (measured: an invalid solid from five pieces on), so the longer path is refused in its own words (TODOS.md).
-  it("meets a slanted section at every mitre (SP:427 a_slanted_profile_meets_itself_at_every_mitre, three pieces)", () => {
-    const pts: Vec3[] = Array.from({ length: 4 }, (_, i) => [10 * Math.sin(0.2 * i), 0, i]);
-    const pieces = pts.slice(1).map((p, i) => line(pts[i]!, p, `s${i}`));
-    const long: Vec3[] = Array.from({ length: 21 }, (_, i) => [10 * Math.sin(0.2 * i), 0, i]);
-    expect(() => kernel.sweepPath(on(XY, square(2)), { pieces: long.slice(1).map((p, i) => line(long[i]!, p)) }, "perpendicular")).toThrow(/could not mitre the corners of this path for a section drawn slanted to it/);
-    const length = pieces.reduce((s, p) => s + Math.hypot(...(p.kind === "line" ? [p.to[0] - p.from[0], p.to[1] - p.from[1], p.to[2] - p.from[2]] : [0])), 0);
-    const t0 = pieces[0]!.kind === "line" ? pieces[0]!.to : [0, 0, 1];
-    const slant = t0[2] / Math.hypot(...t0);
-    const made = kernel.sweepPath(on(XY, square(2)), { pieces }, "perpendicular");
+  it("meets a slanted section at every mitre (SP:427 a_slanted_profile_meets_itself_at_every_mitre)", () => {
+    const points: Vec3[] = Array.from({ length: 21 }, (_, i) => [10 * Math.sin(0.2 * i), 0, i]);
+    const pieces = points.slice(1).map((p, i) => line(points[i]!, p, `s${i}`));
+    const lengths = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i]![0], p[2] - points[i]![2])), length = lengths.reduce((a, b) => a + b);
+    // The section lies on XY, at a slant to the first piece.
+    const slant = 1 / lengths[0]!, made = kernel.sweepPath(on(XY, square(2)), { pieces }, "perpendicular");
     expect(rel(volume(made), 16 * slant * length)).toBeLessThan(1e-6);
     const roles = made.topology.faces.map((f) => f.role);
     expect(roles.filter((r) => r === "start")).toHaveLength(1);
     expect(roles.filter((r) => r === "end")).toHaveLength(1);
     expect(roles.every((r) => r === "start" || r === "end" || r.startsWith("side:q"))).toBe(true);
-    // Square to the path, the same 20 pieces mitre exactly: the section's area times the path's length.
-    const sl = long.slice(1).map((p, i) => line(long[i]!, p));
-    const len = sl.reduce((s, p) => s + (p.kind === "line" ? Math.hypot(p.to[0] - p.from[0], p.to[1] - p.from[1], p.to[2] - p.from[2]) : 0), 0);
-    const t: Vec3 = [long[1]![0], 0, 1], tl = Math.hypot(...t);
-    const across: Frame = { origin: [0, 0, 0], xDir: [t[2] / tl, 0, -t[0] / tl], yDir: [0, 1, 0], normal: [t[0] / tl, 0, t[2] / tl] };
-    expect(rel(volume(kernel.sweepPath(on(across, square(2)), { pieces: sl }, "perpendicular")), 16 * len)).toBeLessThan(1e-5);
+    // Square to the path: the section's area times the path's length.
+    const t = points[1]!, across: Frame = { origin: [0, 0, 0], xDir: [t[2] * slant, 0, -t[0] * slant], yDir: [0, 1, 0], normal: [t[0] * slant, 0, t[2] * slant] };
+    expect(rel(volume(kernel.sweepPath(on(across, square(2)), { pieces }, "perpendicular")), 16 * length)).toBeLessThan(1e-5);
   });
 
   it("keeps a parallel section square to its normal (orientation parallel, sweep_options_tests.rs:131)", () => {
@@ -132,6 +125,80 @@ describe("sweepPath", () => {
     const made = kernel.sweepPath(pipe, { pieces: [line([0, 0, 0], [0, 0, 50])] }, "perpendicular");
     expect(rel(volume(made), Math.PI * 16 * 50)).toBeLessThan(1e-9);
     expect(made.topology.faces.map((f) => f.role).sort()).toEqual(["end", "inner", "side", "start"]);
+  });
+});
+
+describe("sweepPath round sharp corners", () => {
+  type P2 = [number, number];
+  /** Lines and arcs on XZ, from the first point on: a point is the end of a line, two are what an arc runs through. */
+  const route = (from: P2, ...to: (P2 | [P2, P2])[]): SpacePiece[] => {
+    let at = from;
+    return to.map((next, i) => {
+      const a = at, curveId = `p${i + 1}`;
+      if (typeof next[0] === "number") return { kind: "line", from: [a[0], 0, a[1]], to: [(at = next as P2)[0], 0, at[1]], curveId };
+      const [m, b] = next as [P2, P2], [bx, bz, cx, cz] = [m[0] - a[0], m[1] - a[1], b[0] - a[0], b[1] - a[1]], d = 2 * (bx * cz - bz * cx);
+      // The centre, from the arc's start.
+      const u = (cz * (bx * bx + bz * bz) - bz * (cx * cx + cz * cz)) / d, w = (bx * (cx * cx + cz * cz) - cx * (bx * bx + bz * bz)) / d, radius = Math.hypot(u, w);
+      const x: Vec3 = [-u / radius, 0, -w / radius], s = Math.sign(d), y: Vec3 = [-s * x[2], 0, s * x[0]];
+      const end = Math.atan2((cx - u) * y[0] + (cz - w) * y[2], (cx - u) * x[0] + (cz - w) * x[2]);
+      at = b;
+      return { kind: "arc", center: [a[0] + u, 0, a[1] + w], x, y, radius, start: 0, end: ((end + 2 * Math.PI) % (2 * Math.PI)) * (180 / Math.PI), curveId };
+    });
+  };
+  const spline = (...points: Vec3[]): SpacePiece => ({ kind: "bezier", points, curveId: "s" });
+  const rectangle = (x0: number, y0: number, x1: number, y1: number): ProfileLoop => {
+    const c: P2[] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    return { segments: c.map((p, i) => ({ kind: "line" as const, from: p, to: c[(i + 1) % 4]!, curveId: `q${i + 1}` })) };
+  };
+  const zigzag = route([0, 0], [0, 10], [22, 4], [3, 40]), crossing = route([0, 0], [0, 40], [30, 40], [30, 20], [-20, 20]);
+
+  // Where a leg is shorter than its mitres take, where legs meet beside a corner, and at a corner into an arc or a spline,
+  // the kernel's own mitres fail or make a solid it calls valid of another volume.
+  it.each<[string, SweepSection, SpacePiece[], number]>([
+    ["a disc round a short leg", on(XY, circle(12)), zigzag, 33385.54],
+    ["a tube round it", on(XY, circle(12), [circle(10, "h")]), zigzag, 10265.68],
+    ["a square round a U narrower than itself", on(XY, square(10)), route([0, 0], [0, 40], [10, 40], [10, 0]), 30000],
+    ["a square on a first leg of half its width", on(XY, square(10)), route([0, 0], [0, 5], [40, 5]), 18250],
+    ["a disc on a last leg shorter than its radius", on(XY, circle(10)), route([0, 0], [0, 40], [6, 40]), 14524.28],
+    ["a tube round an S", on(XY, circle(10), [circle(8, "h")]), route([0, 0], [0, 40], [8, 40], [8, 80]), 9952.57],
+    ["a rectangle beside the path", on(XY, rectangle(2, -5, 14, 5)), route([0, 0], [0, 40], [12, 40], [12, 80]), 11040],
+    ["a slanted square", on(XY, square(5)), route([0, 0], [10, 30], [40, 30], [50, 60]), 8846.05],
+    ["a disc along a path that crosses itself", on(XY, circle(3)), crossing, 3814.41],
+    ["a disc round a closed square of 15 mm", on(XY, circle(10)), route([0, 0], [0, 15], [15, 15], [15, 0], [0, 0]), 19032.98],
+    ["a disc into an arc", on(XY, circle(4)), route([0, 0], [20, 20], [[40, 40], [60, 20]]), 3236.04],
+    ["a square into an arc and out of it", on(XY, square(4)), route([0, 0], [0, 30], [[25, 40], [50, 30]], [50, 70]), 8030.66],
+    ["a disc into an arc from a leg of half its radius", on(XY, circle(6)), route([0, 0], [0, 3], [[25, 13], [50, 3]]), 6578.59],
+    ["a tube into an arc", on(XY, circle(6), [circle(5, "h")]), route([0, 0], [0, 30], [[25, 40], [50, 30]]), 2943.03],
+    ["a square along a path that curls back behind its corners", on(XY, square(0.75)), route([0, 0], [0, 9], [12, 9], [12, 18], [[2, 28], [-8, 18]]), 138.19],
+    ["a tube into a spline", on(XY, circle(3), [circle(2, "h")]), [...route([0, 0], [0, 30]), spline([0, 0, 30], [20, 0, 30], [40, 0, 50], [60, 0, 50])], 1474.19],
+    ["a disc into a spline in space", on(XY, circle(6)), [...route([0, 0], [0, 4]), spline([0, 0, 4], [20, 0, 10], [40, 0, 40], [60, 10, 40])], 8632.42],
+  ])("%s has upstream's volume", (_, section, pieces, want) => {
+    // Upstream's are read to 0.01 mm³.
+    expect(Math.abs(volume(kernel.sweepPath(section, { pieces }, "perpendicular")) - want)).toBeLessThan(0.006 + 1e-6 * want);
+  });
+
+  it("names a part of a mitre's plane no other stretch covers, and the walls by the pieces of the path", () => {
+    const roles = (section: SweepSection, pieces: SpacePiece[]) => kernel.sweepPath(section, { pieces }, "perpendicular").topology.faces.map((f) => f.role).sort();
+    expect(roles(on(XY, circle(12)), zigzag)).toEqual(["end", "mitre", "side:c", "side:c#2", "side:c#3", "start"]);
+    expect(roles(on(XY, circle(3)), zigzag)).toEqual(["end", "side:c", "side:c#2", "side:c#3", "start"]);
+  });
+
+  it("is the same body for a section drawn part-way along the path, and for a closed path from any place on it", () => {
+    const mid: Frame = { ...XY, origin: [0, 0, 5] };
+    expect(rel(volume(kernel.sweepPath(on(mid, circle(12)), { pieces: zigzag }, "perpendicular")), 33385.54)).toBeLessThan(1e-6);
+    // From inside a leg, where no mitre parts the first stretch from the last: 34 + 30 + 34 + 30 long.
+    const ring = kernel.sweepPath(on(XY, circle(6)), { pieces: route([0, 0], [0, 4], [30, 4], [30, -30], [0, -30], [0, 0]) }, "perpendicular");
+    expect(rel(volume(ring), 36 * Math.PI * 128)).toBeLessThan(1e-6);
+    expect(ring.topology.faces.map((f) => f.role).sort()).toEqual(["side:c", "side:c#2", "side:c#3", "side:c#4"]);
+  });
+
+  it("turns with a flat path when it is held toward a direction square to it", () => {
+    expect(rel(volume(kernel.sweepPath(on(XY, circle(12)), { pieces: zigzag }, { direction: [0, 1, 0] })), 33385.54)).toBeLessThan(1e-6);
+  });
+
+  it("refuses a path that turns back on itself and a section no leg has room for", () => {
+    expect(() => kernel.sweepPath(on(XY, circle(3)), { pieces: route([0, 0], [0, 40], [0.01, 0]) }, "perpendicular")).toThrow(/the path turns back on itself at a corner, at \(0, 0, 40\)/);
+    expect(() => kernel.sweepPath(on(XY, rectangle(12, -5, 14, 5)), { pieces: route([0, 0], [0, 40], [10, 40], [10, 0]) }, "perpendicular")).toThrow(/the corners of the path leave nothing of the sweep along its line at \(0, 0, 40\)/);
   });
 });
 

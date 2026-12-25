@@ -42,6 +42,7 @@ import { applyPoint, determinant, IDENTITY_MAT, MAX_PLACEMENT_DEPTH } from "../g
 import { homogeneous, homogeneousAt } from "./bezier.js";
 import { screwCheck, screwFrame, screwPoint, screwWalls, sectionCurves, sectionPolygon, toScrew, type SectionCurve } from "./helix.js";
 import { booleanDoubts, heldVolume, type Doubt, type Triangles } from "./booleanCheck.js";
+import { mitreCut, mitredPath, mitresHold, type MitredPath } from "./mitre.js";
 import { atPathStart, MAX_TWIST_DEG, sectionReach, turnsOntoItself, twistCrosses, twistedLoop, twistMotion, type TwistMotion } from "./twist.js";
 import { pieceEnd, pieceLength, pieceNumbers, pieceStart, pieceTangent } from "./spacePath.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
@@ -2773,7 +2774,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist = 0): { body: Body; topology: Topology } {
+  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist = 0, asSaved = false): { body: Body; topology: Topology } {
     refuseIfTrapped("sweep");
     const pieces = path.pieces, frame = section.frame;
     const loops = [section.outer, ...section.holes];
@@ -2805,14 +2806,30 @@ export class ReplicadKernel implements GeometryKernel {
     const world = (p: Vec2): [number, number, number] => add(add(frame.origin, frame.xDir, p[0]), frame.yDir, p[1]) as [number, number, number];
     const wallRole = section.wallRole ?? ((id: string) => `side:${id}`);
     const turn = this.twistOf(section, pieces, orientation, twist, summary);
+    // Round corners: OCCT's own mitres where they are right, so that a sweep keeps the faces it had, else upstream's way.
+    const round = turn || asSaved ? null : mitredPath(pieces, orientation, frame, loops);
+    if (typeof round === "string") throw new KernelFailure("sweep", round, summary);
     const swept: RoledBody[] = [];
     try {
-      // Mitred, and where OCCT's mitre crosses itself (a corner into an arc, as a drag that broke a tangency leaves)
-      // carried round the corner as transformed, as surface.sweep is (mitredOrTransformed).
       // In a twisted sweep a circle about the path is swept without the twist, but square to the path as the twisted loops
       // are: OCCT's sweep toward a direction leans the section where the path runs partly along it, and narrows it.
       const plain = turn && typeof orientation === "object" ? "perpendicular" : orientation;
-      for (const loop of loops) swept.push(turn && turn !== "round" && !turnsOntoItself(pieces, turn.frame, loop) ? this.twistLoop(loop, turn, summary) : mitredOrTransformed((transition) => this.sweepLoop(loop, world, n, pieces, closed, plain, frame, wallRole, summary, transition)));
+      const plainLoop = (loop: ProfileLoop): RoledBody => {
+        const byKernel = (transition: SweepTransition) => this.sweepLoop(loop, world, n, pieces, closed, plain, frame, wallRole, summary, transition);
+        // At a corner into an arc OCCT's mitre crosses itself; without one a section that does not turn with the path is
+        // carried round as it is, and so is a saved sweep's.
+        return round ? byKernel("BRepBuilderAPI_RightCorner") : mitredOrTransformed(byKernel);
+      };
+      if (!round || mitresHold(round, section.outer)) {
+        try {
+          for (const loop of loops) swept.push(turn && turn !== "round" && !turnsOntoItself(pieces, turn.frame, loop) ? this.twistLoop(loop, turn, summary) : plainLoop(loop));
+        } catch (e) {
+          if (!round || !(e instanceof KernelFailure) || trapped) throw e;
+          free(...swept.map((s) => (s.body as ReplicadBody).shape));
+          swept.length = 0;
+        }
+      }
+      if (round && !swept.length) swept.push(this.mitredSolid(loops, round, wallRole, summary));
       let made: RoledBody = swept[0]!;
       if (swept.length > 1) {
         const cut = this.boolean("cut", swept[0]!, swept.slice(1));
@@ -2952,8 +2969,66 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  /** One loop of a section swept along the path into a solid (sweepPath), its faces' roles in face order. */
-  private sweepLoop(loop: ProfileLoop, world: (p: Vec2) => [number, number, number], normal: Vec3, pieces: readonly SpacePiece[], closed: boolean, orientation: SweepOrientation, frame: Frame, wallRole: (curveId: string) => string, summary: string, transition: SweepTransition = "BRepBuilderAPI_RightCorner"): RoledBody {
+  /** A section, its outline first in `loops`, swept round the corners of a path as upstream does (smlib_sweeps.rs
+   *  cornered): each run on its own, its holes cut, on past its corners and cut back to the planes that halve them, and the
+   *  runs joined; where hollow runs pass through each other, their walls stay. A part of a mitre's plane that no other run
+   *  covers is the face `mitre`. */
+  private mitredSolid(loops: readonly ProfileLoop[], path: MitredPath, wallRole: (curveId: string) => string, summary: string): RoledBody {
+    const made: RoledBody[] = [];
+    const drop = (b: RoledBody) => void (made.splice(made.indexOf(b), 1), free((b.body as ReplicadBody).shape));
+    /** A boolean of the parts, which it takes, its faces by the roles they had: numbered only once the sweep is whole. */
+    const combined = (kind: "fuse" | "cut", target: RoledBody, tools: readonly RoledBody[]): RoledBody => {
+      const given = (b: RoledBody) => ({ shape: (b.body as ReplicadBody).shape, roles: b.faceRoles });
+      const { shape, roles } = runBoolean(kind, [given(target)], tools.map(given));
+      made.push({ body: { __brand: "Body", shape } as ReplicadBody, faceRoles: roles.map((r, i) => r ?? `face:${i}`) });
+      const result = made.at(-1)!;
+      for (const b of [target, ...tools]) drop(b);
+      return result;
+    };
+    const keep = (b: RoledBody): RoledBody => (made.push(b), b);
+    const unjoined = (): KernelFailure => new KernelFailure("sweep", "the kernel could not join the sweep's parts at the corners of its path; make the profile narrower or the path's lines longer, or change either a little", summary);
+    try {
+      const runs = path.runs.map((run, i) => {
+        const cuts = [path.mitres[i]!, path.mitres[i + 1]!].map((m, k) => m && mitreCut(run, m, k ? "end" : "start", loops[0]!));
+        const first = run.pieces[0]!, last = run.pieces.at(-1)!, [before, after] = cuts.map((c) => c?.lead ?? 0) as [number, number];
+        const from = pieceStart(first), to = pieceEnd(last), start = add(from, pieceTangent(first, 0), -before), end = add(to, pieceTangent(last, 1), after);
+        const id = first.curveId;
+        // A line runs on as one; past a curve the lead is a line of its own.
+        const pieces: SpacePiece[] = run.pieces.every((p) => p.kind === "line") ? [{ kind: "line", from: start, to: end, curveId: id }]
+          : [...(before ? [{ kind: "line" as const, from: start, to: from, curveId: id }] : []), ...run.pieces, ...(after ? [{ kind: "line" as const, from: to, to: end, curveId: id }] : [])];
+        const pose = run.poses[0]!, at: Frame = { ...pose, origin: add(pose.origin, pieceTangent(first, 0), -before) };
+        const world = (p: Vec2): [number, number, number] => add(add(at.origin, at.xDir, p[0]), at.yDir, p[1]) as [number, number, number];
+        // A tube's seam runs along the inside of the turn, where the mitres leave least of it: elsewhere OCCT fails to join
+        // tubes that pass through each other, or not, as the path happens to lie in space.
+        const inside = path.mitres[i] ? cross(path.mitres[i]!.axis, pieceTangent(first, 0)) : cross(path.mitres[i + 1]!.axis, pieceTangent(last, 1)), there = path.mitres[i] ? pose : run.poses.at(-1)!;
+        const seam = unit(add(scale3(pose.xDir, dot(inside, there.xDir)), pose.yDir, dot(inside, there.yDir)));
+        // Only an open path's two ends are caps; every other end of a run lies in what its mitre cuts away.
+        const caps = { start: i === 0 && !path.closed, end: i === path.runs.length - 1 && !path.closed };
+        const swept = loops.map((loop) => {
+          const solid = this.sweepLoop(loop, world, unit(at.normal), pieces, false, "perpendicular", at, wallRole, summary, undefined, seam);
+          return keep({ ...solid, faceRoles: solid.faceRoles.map((r) => ((r === "start" || r === "end") && !caps[r] ? "mitre" : r)) });
+        });
+        let part = swept.length > 1 ? combined("cut", swept[0]!, swept.slice(1)) : swept[0]!;
+        for (const cut of cuts) {
+          if (!cut) continue;
+          const box = this.primitive({ kind: "box", size: [...cut.size] }, cut.frame);
+          part = combined("cut", part, [keep({ body: box.body, faceRoles: box.topology.faces.map(() => "mitre") })]);
+          if (!solidCount((part.body as ReplicadBody).shape.wrapped)) throw new KernelFailure("sweep", `the corners of the path leave nothing of the sweep along its line at (${from.map((x) => Number(x.toFixed(3))).join(", ")}): the profile lies too far inside the turn; draw it nearer to the path, or that part of the path longer`, summary);
+        }
+        return part;
+      });
+      const whole = runs.length > 1 ? combined("fuse", runs[0]!, runs.slice(1)) : runs[0]!, shape = (whole.body as ReplicadBody).shape;
+      if (solidCount(shape.wrapped) !== 1 || !validShape(shape)) throw unjoined();
+      return whole;
+    } catch (e) {
+      freeAfterFailure(...made.map((b) => (b.body as ReplicadBody).shape));
+      throw e instanceof KernelFailure && e.operation === "boolean" && !trapped ? unjoined() : e;
+    }
+  }
+
+  /** One loop of a section swept along the path into a solid (sweepPath), its faces' roles in face order. `seam`: the unit
+   *  direction from a circle's middle to where it starts. */
+  private sweepLoop(loop: ProfileLoop, world: (p: Vec2) => [number, number, number], normal: Vec3, pieces: readonly SpacePiece[], closed: boolean, orientation: SweepOrientation, frame: Frame, wallRole: (curveId: string) => string, summary: string, transition: SweepTransition = "BRepBuilderAPI_RightCorner", seam: Vec3 | null = null): RoledBody {
     const o = getOC() as unknown as OcSweep;
     // Made inside the try, so a spine or section that will not build frees what was made before it.
     let spine: ReturnType<typeof assembleWire> | undefined, profile: ReturnType<typeof loopWire> | undefined, builder: InstanceType<OcSweep["BRepOffsetAPI_MakePipeShell"]> | undefined;
@@ -2967,7 +3042,8 @@ export class ReplicadKernel implements GeometryKernel {
         free(...edges);
         throw e;
       }
-      profile = loopWire(loop, world, normal);
+      const round = loop.segments[0]!;
+      profile = seam && round.kind === "circle" ? assembleWire([spaceEdge({ kind: "arc", center: world(round.center), x: seam, y: cross(normal, seam), radius: round.r, start: 0, end: 360, curveId: round.curveId })]) : loopWire(loop, world, normal);
       builder = new o.BRepOffsetAPI_MakePipeShell(spine.wrapped);
       if (orientation === "perpendicular") builder.SetMode(false);
       else if (orientation === "parallel") {
@@ -2991,10 +3067,10 @@ export class ReplicadKernel implements GeometryKernel {
       const shape = cast(builder.Shape() as never) as unknown as Shape3D;
       if (solidCount(shape.wrapped) !== 1 || !validShape(shape)) {
         free(shape);
-        // OCCT's mitres (RightCorner) break down for a section slanted to the path along a path of several corners,
-        // which upstream's own mitre assembly (smlib_sweeps.rs cornered) builds: said apart from a real crossing.
+        // OCCT's mitres (RightCorner) break down for a section slanted to the path along a path of several corners: said
+        // apart from a real crossing. Only a sweep toward a direction ends here, the others go to mitredSolid.
         const slanted = orientation !== "parallel" && pieces.length > 2 && Math.abs(dot(pieceTangent(pieces[0]!, 0), normal)) < 1 - 1e-9;
-        throw new KernelFailure("sweep", slanted ? "the kernel could not mitre the corners of this path for a section drawn slanted to it (not ported yet: upstream's own mitre assembly); draw the section square to the path where it starts, or the path with fewer corners" : "the sweep crosses itself: the path bends tighter than the section is wide, or runs across itself", summary);
+        throw new KernelFailure("sweep", slanted ? "the kernel could not mitre the corners of this path for a section drawn slanted to it; draw the section square to the path where it starts, or let it turn with the path (orientation perpendicular)" : "the sweep crosses itself: the path bends tighter than the section is wide, or runs across itself", summary);
       }
       const props = measureShapeVolumeProperties(shape);
       const volume = props.volume;

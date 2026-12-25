@@ -1,5 +1,5 @@
 {
-  "description": "Pipes that do not fit round their path: on a 15 mm bend a 60 mm and a 32 mm tube with a 1.5 mm wall and a solid 60 mm rod are refused (the first crashed the geometry kernel), a 30 mm one lands, an edit back to 60 mm and a 60 mm cut are refused; the bend tightened under a tube, which fails with the reason, and undone; two sharp corners 20 mm apart refuse a 24 mm tube and take a 16 mm one.",
+  "description": "Pipes that do not fit round their path: on a 15 mm bend a 60 mm and a 32 mm tube with a 1.5 mm wall and a solid 60 mm rod are refused (the first crashed the geometry kernel), a 30 mm one lands, an edit back to 60 mm and a 60 mm cut are refused; the bend tightened under a tube, which fails with the reason, and undone; two sharp corners 20 mm apart, round which a 24 mm tube, a 16 mm one and a swept 30 mm bar get the shape their legs leave between the corners; a bar beside the path, for which they leave nothing, is refused.",
   "calls": [
     {"intent": "the route's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Route"}}},
     {"intent": "along and up", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 0], [60, 0], [60, 60]]}}},
@@ -17,8 +17,16 @@
     {"intent": "a route with sharp corners", "call": {"op": "sketch.create", "params": {"plane": "XZ", "name": "Steps"}}},
     {"intent": "two corners 20 mm apart", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[100, 0], [100, 40], [120, 40], [120, 0]]}}},
     {"intent": "finish the steps", "call": {"op": "sketch.finish", "params": {}}},
-    {"intent": "a 24 mm tube, whose corners take more than those 20 mm", "refused": "BadParams", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "Steps", "path": ["$14.created.curves.0", "$14.created.curves.1", "$14.created.curves.2"], "diameter": 24, "wall": 2}}},
-    {"intent": "16 mm fits", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "Steps", "path": ["$14.created.curves.0", "$14.created.curves.1", "$14.created.curves.2"], "diameter": 16, "wall": 2, "name": "Staple"}}},
-    {"read": "inspect.measure", "params": {"body": "Staple"}, "intent": "what it holds"}
+    {"intent": "a 24 mm tube, whose corners take more than those 20 mm", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "Steps", "path": ["$14.created.curves.0", "$14.created.curves.1", "$14.created.curves.2"], "diameter": 24, "wall": 2, "name": "Wide staple"}}},
+    {"intent": "a 16 mm one, which has room", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "Steps", "path": ["$14.created.curves.0", "$14.created.curves.1", "$14.created.curves.2"], "diameter": 16, "wall": 2, "name": "Staple"}}},
+    {"read": "inspect.measure", "params": {"body": "Staple"}, "intent": "what it holds"},
+    {"intent": "a section across the route's start", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Bar"}}},
+    {"intent": "30 by 10, about the route", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [85, -5], "p1": [115, 5]}}},
+    {"intent": "finish the bar", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the bar swept round the corners", "call": {"op": "execute", "id": "solid.sweep", "params": {"sketch": "Bar", "path_sketch": "Steps", "path": ["$14.created.curves.0", "$14.created.curves.1", "$14.created.curves.2"], "name": "Flat staple"}}},
+    {"intent": "a section inside the turn", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Inside"}}},
+    {"intent": "past the middle between the legs", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [114, -5], "p1": [118, 5]}}},
+    {"intent": "finish it", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "nothing of it is left between the corners", "refused": "BadParams", "call": {"op": "execute", "id": "solid.sweep", "params": {"sketch": "Inside", "path_sketch": "Steps", "path": ["$14.created.curves.0", "$14.created.curves.1", "$14.created.curves.2"]}}}
   ]
 }

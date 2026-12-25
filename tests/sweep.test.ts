@@ -329,3 +329,65 @@ describe("solid.sweep along 3D wires", () => {
     expectClose(m.center_of_mass!, [17, 32, 50], 1e-6);
   });
 });
+
+// What the kernel makes of a corner is tests/sweep-path.test.ts's; here, what a step does with it.
+describe("solid.sweep round sharp corners", () => {
+  // A 20 mm square up 40, over 10 and down 40: three legs that share all but 10 mm of their width.
+  const NARROW: [number, number][] = [[0, 0], [0, 40], [10, 40], [10, 0]];
+  /** A disc of radius 12 or a square of side 20, about the origin of XY, swept along lines on XZ. */
+  const swept = (section: "disc" | "square", points: [number, number][], extra: Record<string, unknown> = {}, before?: (ops: PilotCadOps) => unknown) => {
+    const ops = new PilotCadOps(kernel, solver);
+    before?.(ops);
+    must(ops.sketch.create({ plane: "XY", name: "Section" }, meta(ops, "the section")));
+    must(section === "disc" ? ops.sketch.circleCenter({ center: [0, 0], radius: 12 }, meta(ops, "a disc")) : ops.sketch.rectangleTwoPoint({ p0: [-10, -10], p1: [10, 10] }, meta(ops, "a square")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: XZ_UP, name: "Route" }, meta(ops, "the route")));
+    const path = must(ops.sketch.line({ points }, meta(ops, "the legs"))).created!.curves!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    return { ops, path, r: ops.solid.sweep({ sketch: "Section", path_sketch: "Route", path, ...extra } as never, meta(ops, "the sweep")) };
+  };
+
+  it("has upstream's volume as a new body, and joins and cuts with that shape", () => {
+    const { ops, r } = swept("square", NARROW);
+    must(r);
+    expect(rel(measured(ops, "Body1").volume_mm3!, 30000)).toBeLessThan(1e-9);
+    // A block over the lower 20 mm of all of it: 30 x 20 x 20 of the sweep's 30 x 20 x 50 lie in it.
+    const block = (o: PilotCadOps) => box(o, { p0: [-15, -15], p1: [25, 15], distance: 20, name: "Block" });
+    const inside = 30 * 20 * 20, plain = 40 * 30 * 20;
+    const joined = swept("square", NARROW, { operation: "join" }, block), cut = swept("square", NARROW, { operation: "cut" }, block);
+    must(joined.r), must(cut.r);
+    expect(rel(measured(joined.ops, "Block").volume_mm3!, plain + 30000 - inside)).toBeLessThan(1e-9);
+    expect(rel(measured(cut.ops, "Block").volume_mm3!, plain - inside)).toBeLessThan(1e-9);
+  });
+
+  it("keeps the shape a design was saved with until the sweep is edited", () => {
+    // Upstream makes 33385.54 mm³ of it, the kernel's own mitres 18095.57.
+    const { ops, path, r } = swept("disc", [[0, 0], [0, 10], [22, 4], [3, 40]], { name: "Bar" });
+    const step = must(r).feature!, of = (o: PilotCadOps) => o.getState().steps.find((s) => s.stepId === step)!;
+    expect(ops.entries().at(-1)!.entry).toMatchObject({ decided: { mitred: true } });
+    expect(of(ops).warning).toBeUndefined();
+    expect(rel(measured(ops, "Bar").volume_mm3!, 33385.54)).toBeLessThan(1e-6);
+    const saved = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry).map((e) => {
+      if (e.kind !== "op" || e.stepId !== step) return e;
+      const { mitred: _, ...decided } = e.decided as Record<string, unknown>;
+      return { ...e, decided };
+    }) as never);
+    expect(of(saved)).toMatchObject({ status: "ok" });
+    expect(of(saved).warning).toContain("at the sharp corners of its path it has not the shape a new sweep gets");
+    must(saved.amend(step, { name: "Rail" }, meta(saved, "its name")));
+    expect(of(saved).warning).toContain("edit the sweep to build it again");
+    must(saved.amend(step, { path: path.slice(0, 2) }, meta(saved, "two legs")));
+    must(saved.amend(step, { path }, meta(saved, "all three")));
+    expect(of(saved).warning).toBeUndefined();
+    expect(rel(measured(saved, "Rail").volume_mm3!, 33385.54)).toBeLessThan(1e-6);
+  });
+
+  it("records nothing along one curve, and refuses a section the corners leave nothing of", () => {
+    const { ops, r } = swept("disc", [[0, 0], [0, 40]]);
+    must(r);
+    expect(JSON.stringify(ops.entries().at(-1)!.entry)).not.toContain("mitred");
+    // Beside the path, 11 to 31 mm towards the inside of two turns 20 mm apart, or towards the outside.
+    no(swept("square", [[21, 0], [21, 40], [1, 40], [1, 0]]).r, "leave nothing of the sweep");
+    must(swept("square", [[21, 0], [21, 40], [41, 40], [41, 0]]).r);
+  });
+});

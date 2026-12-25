@@ -785,17 +785,20 @@ export interface GeometryKernel {
   sweep(section: ProfileLoop, path: PlanarPath, binormal: Vec3): { body: Body; topology: Topology };
   /** A region swept along a path in space into a solid (upstream sweep_with, here OCCT BRepOffsetAPI_MakePipeShell): the
    *  section is used where it lies, so the body passes through it and covers the whole path (a section part-way along
-   *  is carried back to the start); it turns by `orientation`, and every corner of the path is a mitre (the walls run
-   *  on and meet in the plane that halves the corner). Each loop is swept on its own and the holes cut from the outer
-   *  one. Faces: the section's `wallRole` per wall (`#2`, `#3`… along a path of several pieces), `start` and `end` for
-   *  the caps of an open path; a closed path has none. A sweep that crosses itself, or sweeps no volume, is a
+   *  is carried back to the start); it turns by `orientation`, and every corner of the path is a mitre: the walls run on
+   *  and meet in the plane that halves the corner, and stretches of the path that pass through each other are joined.
+   *  Faces: the section's `wallRole` per wall (`#2`, `#3`… along a path of several pieces), `start` and `end` for
+   *  the caps of an open path (a closed path has none), and `mitre` for a part of a corner's plane that no other stretch
+   *  covers. A sweep that crosses itself, or sweeps no volume, is a
    *  KernelFailure, never an invalid body. `twist` (degrees, within 1440 either way): the section turns that much about
    *  the path over its length, evenly along it, right-handed about the way the path leaves the section; the walls are then
    *  the exact surfaces of the motion to 1e-6 mm, with the roles they have without the twist (one for each piece of the
    *  path, also where the plain sweep has one flat wall over several). Refused along a path with corners (but for
    *  orientation parallel), and where the twisted sweep would cross itself or, round a closed path, not
-   *  come back to its first section. */
-  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number): { body: Body; topology: Topology };
+   *  come back to its first section. `asSaved`: as sweeps were built before upstream's corners were ported, for the steps
+   *  recorded then: OCCT's own mitres, which it calls valid with a wrong volume where a stretch is shorter than they take
+   *  or stretches cross, and none where a corner lies at a curve. */
+  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number, asSaved?: boolean): { body: Body; topology: Topology };
   /** A closed section on `frame` carried by a screw motion into a solid (upstream sweep_helix): it turns `turns` times
    *  counter-clockwise about `axis`'s direction while it moves `pitch` mm along it a turn (a negative pitch moves the other
    *  way, a left-handed helix). The walls are the exact screw surfaces of the section's curves to 2e-8 of their radius. The

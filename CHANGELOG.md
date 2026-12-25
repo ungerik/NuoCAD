@@ -4,21 +4,29 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: a pipe too wide for its path is refused (2026-12-25)
+## Unreleased: pipes and sweeps round tight corners and bends (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.
 
 - **`solid.pipe` refuses a bend tighter than its radius**, on arcs, splines and paths in space, with a wall and without, as
   a new body, a join, a cut or an intersection, in the words of `solid.sweep`: where the bend is, its radius and how far the
   pipe reaches. Such a pipe passes through itself: a hollow one crashed the geometry kernel, so that every later step
-  failed until a restart, and a solid one, or one a little too wide, landed with a wrong volume. A path that comes back into the pipe is
-  refused too, and so is a sharp corner that takes more of a leg than the leg has, naming the corner and both lengths.
-  Upstream builds the true shape on an arc; that is not ported (TODOS.md).
+  failed until a restart, and a solid one, or one a little too wide, landed with a wrong volume. A path without corners that
+  comes back into the pipe is refused too. Upstream builds the true shape on an arc; that is not ported (TODOS.md).
+- **`solid.pipe` and `solid.sweep` have the right shape round every sharp corner**, built as upstream builds it: each
+  stretch between two corners is swept on its own, cut to the planes that halve them, and joined to the next. A leg shorter
+  than its corners take, legs that pass through each other, a section drawn slanted to a path of many corners, and a corner
+  at an arc or a spline all work; the first two landed with a wrong volume and no word of it (18,096 mm³ for 33,386 in one
+  case), the third was refused, the last had no mitre. Along 240 random routes 237 pipes have upstream's volume; one lands
+  where upstream fails, two are refused. A path that turns back on itself, and a section its corners leave nothing of, are
+  refused. Where part of a corner's plane stays open, that face is called `mitre`. A sweep held toward a direction gets
+  these corners only where that direction is square to the plane of its path (TODOS.md).
 - **No boolean can crash the kernel this way any more:** the result of every join, cut and intersection is checked before
   its faces are merged, also inside extrude, revolve, loft, emboss and thicken. One the kernel could not resolve is an
   ordinary refusal.
-- **Saved designs** with such a pipe still open and keep its body, with the reason as a warning. Where building it crashed,
-  the step fails with the reason and the rest of the design builds. Such a pipe can still be edited.
+- **Saved designs** open to the shapes they had. A pipe that folds in a bend, and a pipe or sweep whose corners were built
+  wrong, keeps its body with a warning; an edit of anything but its name builds the corners right (the step records
+  `mitred`). Where building a folded pipe crashed, the step fails with the reason and the rest of the design builds.
 
 ## Unreleased: the tests over seven jobs in CI (2026-12-25)
 

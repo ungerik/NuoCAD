@@ -367,30 +367,6 @@ describe("solid.pipe refuses what crosses itself", () => {
     must(piped(loop(6), { diameter: 10, wall: 1.5 }).r);
   });
 
-  // A mitre takes radius × tan(half the turn) of each leg on the inside of the turn. Where a leg is shorter, the wall runs
-  // backwards there: such pipes landed with a wrong volume, a negative one now and then.
-  it("round a corner that takes more of a leg than it has", () => {
-    // A right angle takes the radius of either leg.
-    expect(why(lines([0, 0, 0], [0, 0, 40], [40, 0, 40]), { diameter: 90, wall: 1.5 })).toContain("the pipe is too wide for a corner of its path: the corner at (0, 0, 40) takes 45 mm of a line that is 40 mm long: make the pipe thinner, or the line longer");
-    // Two turns the same way take from the same side of the line between them, two opposite ones from either side.
-    const u = lines([0, 0, 0], [0, 0, 40], [20, 0, 40], [20, 0, 0]), z = lines([0, 0, 0], [0, 0, 40], [20, 0, 40], [20, 0, 80]);
-    expect(why(u, { diameter: 24, wall: 2 })).toContain("the pipe is too wide for two corners of its path: the corners at (0, 0, 40) and (20, 0, 40) take 24 mm of a line that is 20 mm long");
-    for (const [route, diameter, long] of [[u, 19.9, 100], [z, 38, 100], [lines([0, 0, 0], [0, 0, 40], [40, 0, 40]), 79, 80]] as const) {
-      const { ops, r } = piped(route, { diameter, wall: 1.5 });
-      must(r);
-      expect(rel(measured(ops, "Body1").volume_mm3!, section(diameter, 1.5) * long)).toBeLessThan(1e-6);
-    }
-    // Two turns square to each other: 14.14 of the 20 at 20 mm wide, though they add up to 20.
-    const { ops, r } = piped(lines([0, 0, 0], [0, 0, 40], [20, 0, 40], [20, 40, 40]), { diameter: 27, wall: 1.5 });
-    must(r);
-    expect(rel(measured(ops, "Body1").volume_mm3!, section(27, 1.5) * 100)).toBeLessThan(1e-6);
-    expect(why(lines([0, 0, 0], [0, 0, 40], [20, 0, 40], [20, 40, 40]), { diameter: 29, wall: 1.5 })).toContain("too wide for two corners");
-    // The corner where a closed path starts counts too.
-    const ring = lines([0, 0, 0], [20, 0, 0], [20, 60, 0], [0, 60, 0], [0, 0, 0]);
-    expect(why(ring, { diameter: 24, wall: 2 })).toContain("the corners at (0, 0, 0) and (20, 0, 0) take 24 mm");
-    must(piped(ring, { diameter: 19, wall: 2 }).r);
-  });
-
   it("when it is edited so, and keeps the pipe as it was", () => {
     const { ops, r } = piped(arch, { diameter: 20, wall: 1.5 });
     const step = must(r).feature!, entries = ops.entries().length;
@@ -423,5 +399,100 @@ describe("solid.pipe refuses what crosses itself", () => {
     const { pipe } = saved(60, 1.5);
     expect(pipe.status).toBe("failed");
     expect(pipe.error).toContain(bend(30));
+  });
+});
+
+// Upstream sweeps each stretch between two corners on its own, on past the corner, cuts it back to the plane that halves the
+// corner and joins the stretches (smlib_sweeps.rs cornered). The volumes are those of upstream's own solid.pipe at
+// 0b976da3bc2406ccde5b057f049805e1a13a8ab6 for the same routes, read to 0.01 mm³.
+describe("solid.pipe round sharp corners", () => {
+  type P3 = [number, number, number];
+  const zigzag: P3[] = [[0, 0, 0], [0, 0, 10], [22, 0, 4], [3, 0, 40]], crossing: P3[] = [[0, 0, 0], [0, 0, 40], [30, 0, 40], [30, 0, 20], [-20, 0, 20]];
+  const piped = (points: P3[], params: Record<string, unknown>, before?: (ops: PilotCadOps) => unknown) => {
+    const ops = new PilotCadOps(kernel, solver);
+    before?.(ops);
+    sketch3d(ops, () => must(ops.sketch.line3d({ points }, meta(ops, "the legs"))));
+    return { ops, r: ops.solid.pipe({ path_sketch: "Route", path: points.slice(1).map((_, i) => `w${i + 1}`), ...params } as never, meta(ops, "the pipe")) };
+  };
+  /** The step of a design as a version before these corners saved it: without `mitred`. */
+  const asSaved = (ops: PilotCadOps) => PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry).map((e) => {
+    if (e.kind !== "op" || e.command !== "solid.pipe") return e;
+    const { mitred: _, ...decided } = e.decided as Record<string, unknown>;
+    return { ...e, decided };
+  }) as never);
+
+  // The kernel's own mitres let a wall with less than nothing left run backwards: such pipes landed as solids it calls valid
+  // with a volume that is off, a negative one now and then.
+  it.each<[string, P3[], Record<string, unknown>, number]>([
+    ["a leg shorter than its two corners take", zigzag, { diameter: 24 }, 33385.54],
+    ["the same with a wall", zigzag, { diameter: 24, wall: 2 }, 10265.68],
+    ["legs shorter than the pipe is wide", [[0, 0, 0], [0, 0, 40], [40, 0, 40]], { diameter: 90, wall: 1.5 }, 33696.58],
+    ["two turns the same way", [[0, 0, 0], [0, 0, 40], [20, 0, 40], [20, 0, 0]], { diameter: 24, wall: 2 }, 13512.39],
+    // The kernel joins tubes that pass through each other or fails, as their seams lie: the same pipe on other planes.
+    ["the same along y", [[0, 0, 0], [0, 40, 0], [20, 40, 0], [20, 0, 0]], { diameter: 24, wall: 2 }, 13512.39],
+    ["the same along x", [[0, 0, 0], [40, 0, 0], [40, 20, 0], [0, 20, 0]], { diameter: 24, wall: 2 }, 13512.39],
+    ["the same downwards", [[100, 0, 0], [100, 0, -40], [120, 0, -40], [120, 0, 0]], { diameter: 24, wall: 2 }, 13512.39],
+    ["a ring narrower than two tubes", [[0, 0, 0], [20, 0, 0], [20, 60, 0], [0, 60, 0], [0, 0, 0]], { diameter: 24, wall: 2 }, 21724.68],
+    ["two turns square to each other", [[0, 0, 0], [0, 0, 40], [20, 0, 40], [20, 40, 40]], { diameter: 29, wall: 1.5 }, 12958.77],
+    ["a route that crosses itself", crossing, { diameter: 6 }, 3814.41],
+    // Tubes that pass through each other keep their walls inside.
+    ["the same with a wall", crossing, { diameter: 6, wall: 1 }, 2154.32],
+  ])("%s has upstream's volume", (_, points, params, volume) => {
+    const { ops, r } = piped(points, params);
+    must(r);
+    expect(Math.abs(measured(ops, "Body1").volume_mm3! - volume)).toBeLessThan(0.006 + 1e-6 * volume);
+  });
+
+  it("wide pipes round corners that fit keep the kernel's own mitres: section times length", () => {
+    const tube = (d: number) => Math.PI * ((d / 2) ** 2 - (d / 2 - 1.5) ** 2);
+    for (const [points, diameter, long] of [[[[0, 0, 0], [0, 0, 40], [20, 0, 40], [20, 0, 0]], 19.9, 100], [[[0, 0, 0], [0, 0, 40], [20, 0, 40], [20, 0, 80]], 38, 100], [[[0, 0, 0], [0, 0, 40], [40, 0, 40]], 79, 80]] as [P3[], number, number][]) {
+      const { ops, r } = piped(points, { diameter, wall: 1.5 });
+      expect(must(r).faces!.map((f) => f.role.replace(/#\d+$/, "")).filter((x) => x === "mitre")).toEqual([]);
+      expect(rel(measured(ops, "Body1").volume_mm3!, tube(diameter) * long)).toBeLessThan(1e-6);
+    }
+  });
+
+  it("joins and cuts with the shape a new body has", () => {
+    const plate = (ops: PilotCadOps) => box(ops, { p1: [60, 60], distance: 20, name: "Plate" });
+    const parts = new PilotCadOps(kernel, solver);
+    plate(parts);
+    sketch3d(parts, () => must(parts.sketch.line3d({ points: zigzag }, meta(parts, "the legs"))));
+    must(parts.solid.pipe({ path_sketch: "Route", path: ["w1", "w2", "w3"], diameter: 24, name: "Tube" }, meta(parts, "the pipe")));
+    const both = (operation: "join" | "cut") => {
+      const { ops, r } = piped(zigzag, { diameter: 24, operation }, plate);
+      must(r);
+      return measured(ops, "Plate").volume_mm3!;
+    };
+    const plain = 60 * 60 * 20, joined = both("join"), cut = both("cut");
+    // What the pipe adds and what it takes make up the pipe.
+    expect(rel(joined - cut, measured(parts, "Tube").volume_mm3!)).toBeLessThan(1e-6);
+    expect(cut).toBeLessThan(plain);
+  });
+
+  it("refuses a path that turns back on itself, and lands nothing", () => {
+    const { ops, r } = piped([[0, 0, 0], [0, 0, 40], [0.01, 0, 0]], { diameter: 6 });
+    expect(refused(r, "BadParams").what).toContain("the path turns back on itself at a corner, at (0, 0, 40)");
+    expect(ops.getState().steps.some((s) => s.command === "solid.pipe")).toBe(false);
+  });
+
+  it("a design saved before keeps its body with a warning, until the pipe is edited", () => {
+    const { ops, r } = piped(zigzag, { diameter: 24 });
+    const step = must(r).feature!, of = (o: PilotCadOps) => o.getState().steps.find((s) => s.stepId === step)!;
+    expect(of(ops).warning).toBeUndefined();
+    const saved = asSaved(ops), words = "this body is kept as it was saved: at the sharp corners of its path it has not the shape a new pipe gets, and its volume is off; edit the pipe to build it again";
+    expect(of(saved)).toMatchObject({ status: "ok", warning: words });
+    const mitres = (o: PilotCadOps) => of(o).topology!.faces.filter((f) => f.role === "mitre").length;
+    expect([mitres(ops), mitres(saved)]).toEqual([1, 0]);
+    // A new name is no reason to change the shape.
+    must(saved.amend(step, { name: "Old" }, meta(saved, "its name")));
+    expect(of(saved).warning).toBe(words);
+    must(saved.amend(step, { diameter: 23.9 }, meta(saved, "a new size")));
+    must(saved.amend(step, { diameter: 24 }, meta(saved, "and back")));
+    expect(of(saved).warning).toBeUndefined();
+    expect(rel(measured(saved, "Old").volume_mm3!, 33385.54)).toBeLessThan(2e-6);
+    // One whose corners were right has nothing to say.
+    const right = piped([[0, 0, 0], [0, 0, 40], [40, 0, 40]], { diameter: 20 });
+    must(right.r);
+    expect(asSaved(right.ops).getState().steps.at(-1)!.warning).toBeUndefined();
   });
 });

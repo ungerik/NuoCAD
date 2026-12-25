@@ -1951,7 +1951,7 @@ export class PilotCadOps implements CadOps {
         if (params.wall !== undefined) p["wall"] = params.wall;
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
-        return this.commitSolidTool(id, p, meta, composeDecided(undefined, this.targetsDecision(p)));
+        return this.commitSolidTool(id, p, meta, withMitres(composeDecided(undefined, this.targetsDecision(p)), p));
       }),
     /**
      * Upstream solid.coil: a round, square or triangular section wound about an axis (`base`, `axis`), its middle on a
@@ -2072,7 +2072,7 @@ export class PilotCadOps implements CadOps {
         if (params.twist !== undefined) p["twist"] = params.twist;
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
-        return this.commitSolidTool(id, p, meta, composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p)));
+        return this.commitSolidTool(id, p, meta, withMitres(composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p)), p));
       })),
   };
 
@@ -8045,6 +8045,8 @@ export class PilotCadOps implements CadOps {
     const changed = (key: string) => key in params && (canonical(meaning(params[key], key)) !== canonical(meaning(step.params[key], key)) || (key === "targets" && afresh));
     // The makers the step recorded for the targets it names.
     const kept = keptMakers(step.params["targets"], recordedTargets(step));
+    /** The corners of a pipe or a sweep: an edit of more than its name builds them as a new one's (withMitres). */
+    const mitres = (decided: Decided | undefined) => (step.decided?.["mitred"] === true || Object.keys(params).some((k) => k !== "name" && changed(k)) ? withMitres(decided, merged) : decided);
     switch (step.command) {
       case "construct.plane.offset":
       case "construct.plane.at_angle":
@@ -8103,7 +8105,7 @@ export class PilotCadOps implements CadOps {
       }
       case "solid.pipe": {
         const decided = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
-        return withSplitsSeen(decided, this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
+        return withSplitsSeen(mitres(decided), this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
       }
       case "solid.coil": {
         const profiles = merged["sketch"] === undefined ? undefined : changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
@@ -8125,7 +8127,7 @@ export class PilotCadOps implements CadOps {
       case "solid.sweep": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         const decided = composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
-        return withSplitsSeen(decided, this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
+        return withSplitsSeen(mitres(decided), this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
       }
       case "mesh.convert": {
         const held = changed("body") ? this.state.bodies.get(String(merged["body"])) : undefined;
@@ -10447,6 +10449,12 @@ function numberedRole(id: string, path: string, role: string, kind: string, step
 function withSplitsSeen(decided: Decided | undefined, seen: readonly CurveSplit[] | undefined): Decided | undefined {
   if (seen === undefined) return decided;
   return { ...(decided ?? {}), splits_seen: seen };
+}
+
+/** What a pipe or a sweep along several curves records: that the corners of its path are upstream's mitres, `mitred`
+ *  (smlib_sweeps.rs cornered). A step without it keeps the shape it was saved with (GeometryKernel.sweepPath `asSaved`). */
+function withMitres(decided: Decided | undefined, params: Record<string, unknown>): Decided | undefined {
+  return Array.isArray(params["path"]) && params["path"].length > 1 ? { ...(decided ?? {}), mitred: true } : decided;
 }
 
 /** An extrude's decision from its two parts (the regions it builds, the bodies it targets), or undefined when it has none. */
