@@ -107,7 +107,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   plane (`sketch.move` `spatial` and `z`, the 3D Manipulator in the Move/Copy dialog).
 - **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade WASM via `replicad` with extrude (including
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
-  (`solid.combine` and the extrude's join, cut and intersect), basic solids in one step (`solid.box`, `solid.cylinder`,
+  (`solid.combine` and the extrude's join, cut and intersect), body lists that follow a step (`target_features`,
+  `tool_features`, `body_features`: every body a step makes, also after an edit adds one), basic solids in one step (`solid.box`, `solid.cylinder`,
   `solid.sphere`, `solid.torus`, with their dialogs), fillet (a radius on edges, or a full round of an end), chamfer (equal, two distances, or a distance and an angle), shell (`solid.shell`: walls inward, outward or to both sides, with the picked faces open), split body (`solid.split_body`: by planes, a face, whole bodies or sketch curves, or trimmed to one piece), revolve and loft (`solid.revolve`, `solid.loft`),
   holes (`solid.hole`: simple,
   drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, tapped with a

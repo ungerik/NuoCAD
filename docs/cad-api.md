@@ -252,6 +252,10 @@ A step records the bodies it names by the steps that made them, so a rename leav
 recorded name again keeps that body, also after another body took the name; its `warnings` say so then. With
 `current_names: true` an amend reads the body names in its params as the bodies are called now (2026-12-23): the app's
 dialogs, which list a step's bodies under their present names, always send it.
+Where a command takes whole steps (`target_features`, `tool_features`, `body_features`, 2026-12-25), it lists them by step
+id, and the bodies they stand for are worked out at each rebuild, not recorded: a listed step that is gone, failed or has
+no bodies left is a warning, not a conflict, and with nothing left the step fails (`src/ops/featureBodies.ts`,
+`docs/plans/2026-12-25-step-bodies.md`).
 An imported body (`file.import_body`, the step `file.insert_step` makes per body of a STEP file, 2026-12-20) names its
 faces `f1`, `f2`… in the file's order and its edges and corners by their faces (`f1|f3`); the file is a design asset
 fixed by its hash, so the numbering moves only when the import is amended to another file.
