@@ -1,0 +1,18 @@
+{
+  "description": "Horizontal/Vertical on four points in one step (upstream #34264): four hole centres levelled, then the middles of two lines and a point put one above the other; and if_redundant: refuse, which turns away what the sketch determines already (upstream #33530).",
+  "calls": [
+    { "intent": "a strip's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the strip", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [100, 30] } } },
+    { "intent": "first hole", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [14, 15], "radius": 3 } } },
+    { "intent": "second hole", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [38, 17], "radius": 3 } } },
+    { "intent": "third hole", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [63, 12], "radius": 3 } } },
+    { "intent": "fourth hole", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [86, 18], "radius": 3 } } },
+    { "intent": "the four centres level", "call": { "op": "sketch.edit", "command": "sketch.constraint.horizontal_vertical", "params": { "points": ["c1.center", "c2.center", "c3.center", "c4.center"], "if_redundant": "refuse" } } },
+    { "intent": "two of them level again, refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.horizontal_vertical", "params": { "points": ["c1.center", "c3.center"], "mode": "horizontal", "if_redundant": "refuse" } } },
+    { "intent": "a mark near the middle of the strip", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [47, 24], "connect": false } } },
+    { "intent": "the point between the middles of the long sides", "call": { "op": "sketch.edit", "command": "sketch.constraint.horizontal_vertical", "params": { "points": [{ "midpoint": "l1" }, "$8.created.points.0", { "midpoint": "l3" }], "mode": "vertical" } } },
+    { "intent": "the holes alike", "call": { "op": "sketch.edit", "command": "sketch.constraint.equal", "params": { "a": "c1", "b": "c2", "if_redundant": "refuse" } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the strip, 4 thick", "call": { "op": "solid.extrude", "params": { "distance": 4 } } }
+  ]
+}

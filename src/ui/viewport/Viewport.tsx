@@ -11,7 +11,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { BodyView } from "../../runtime/protocol";
-import { breakLinks, cancelSketch, createSketchOn, defaultRegions, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
+import { alignmentMenuItems, breakLinks, cancelSketch, createSketchOn, defaultRegions, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
 import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { dialogComponent, pickFrames } from "../dialogs/frames";
@@ -1053,6 +1053,7 @@ export function Viewport() {
       const linkedIds = chosen.flatMap((q) => (q.kind === "skcurve" && sk?.curves.find((c) => c.id === q.id)?.link !== undefined) || (q.kind === "skpoint" && sk?.points.find((x) => x.id === q.id)?.link !== undefined) ? [(q as { id: string }).id] : []);
       const dim = chosen.length === 1 && chosen[0]!.kind === "skcons" && sk?.constraints.find((c) => c.id === (chosen[0] as { id: string }).id && "value" in c.kind) ? (chosen[0] as { id: string }).id : null;
       items = [
+        ...alignmentMenuItems(useStore.getState().selection),
         ...(ids.length
           ? ([
               ...(dim ? [{ label: "Edit Dimension", icon: "dimension", run: () => startDimensionEdit(dim) }] : []),

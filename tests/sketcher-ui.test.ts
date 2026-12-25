@@ -3,7 +3,7 @@
 
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { cancelSketch, start } from "../src/ui/actions.js";
+import { alignmentMenuItems, cancelSketch, start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, glyphLabelAt, sketchSelAt, startDimensionEdit, switchDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
@@ -118,6 +118,10 @@ describe("a line's midpoint with no tool out", () => {
     expect(paramsOf(preselectionCall("sketch.constraint.horizontal_vertical", sel))).toEqual({ points: [{ midpoint: "l1" }, { midpoint: "l2" }] });
     expect(paramsOf(preselectionCall("sketch.constraint.horizontal_vertical", [sel[0]!, { kind: "skpoint", id: "l2.start" }]))).toEqual({ points: [{ midpoint: "l1" }, "l2.start"] });
     expect(preselectionCall("sketch.constraint.horizontal_vertical", [sel[0]!, sel[0]!])).toBeNull();
+    // Three or more, points and midpoints mixed, line up with the first (upstream #34264); a curve among them does not.
+    const three = [...sel, { kind: "skpoint" as const, id: "l1.end" }];
+    expect(paramsOf(preselectionCall("sketch.constraint.horizontal_vertical", three))).toEqual({ points: [{ midpoint: "l1" }, { midpoint: "l2" }, "l1.end"] });
+    expect(preselectionCall("sketch.constraint.horizontal_vertical", [...sel, { kind: "skcurve", id: "l1" }])).toBeNull();
     useStore.setState({ selection: sel });
     await start("sketch.constraint.horizontal_vertical");
     await useStore.getState().settled();
@@ -1841,5 +1845,34 @@ describe("fixes from the second package 7 /ship review", () => {
     await useStore.getState().settled();
     expect(activeSketch()).not.toBeNull();
     expect(drawingLineType()).toBe(0);
+  });
+});
+
+describe("the sketch context menu's Horizontal and Vertical rows", () => {
+  // Upstream context_menu_aligns_multiple_ordinary_and_mixed_points (#34264): the rows show for two or more points and
+  // midpoints, a constraint glyph among them changes nothing, each run is one step and the selection stays for the other
+  // axis.
+  it("line up the selected points in one step each", async () => {
+    const rt = await sketchOnXY();
+    for (const at of [[10, 10], [35, 25], [70, 50]] as const) await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [...at], connect: false } }, "a point");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[20, 40], [60, 60]], infer: false, connect: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.constraint.fix", params: { entity: "p1" } }, "the first held");
+    const points = ["p1", "p2", "p3"].map((id) => ({ kind: "skpoint" as const, id }));
+    const sel = [...points, { kind: "skmid" as const, id: "l1" }, { kind: "skcons" as const, id: activeSketch()!.constraints[0]!.id }];
+    expect(labels(alignmentMenuItems(sel))).toEqual(["Horizontal Constraint", "Vertical Constraint", "-"]);
+    expect(alignmentMenuItems(points.slice(0, 1))).toEqual([]);
+    expect(alignmentMenuItems([...points, { kind: "skcurve", id: "l1" }])).toEqual([]);
+    useStore.setState({ selection: sel });
+    for (const [i, axis] of [[0, 1], [1, 0]] as const) {
+      const steps = rt.ops.foldedSteps().length;
+      const row = alignmentMenuItems(useStore.getState().selection)[i] as { run: () => void };
+      row.run();
+      await useStore.getState().settled();
+      expect(rt.ops.foldedSteps()).toHaveLength(steps + 1);
+      expect(useStore.getState().selection).toEqual(sel);
+      const at = (id: string) => activeSketch()!.points.find((p) => p.id === id)!.pos[axis];
+      for (const id of ["p2", "p3"]) expect(at(id)).toBeCloseTo(at("p1"), 6);
+      expect((at("l1.start") + at("l1.end")) / 2).toBeCloseTo(at("p1"), 6);
+    }
   });
 });

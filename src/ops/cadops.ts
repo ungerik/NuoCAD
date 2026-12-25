@@ -111,7 +111,7 @@ import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, fil
 import { AssetStore, type Asset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { amendDimension, dimensionChanges, valueEdited, withSignedAngle, type Tried } from "./dimensionAmend.js";
-import { DIMENSIONED_ROLES, frozenToggle, isSketchEdit, lowerDimensionWords, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, primaryOf, SKETCH_EDIT_KEYS, sketchDecision, unknownDimensionWord, type DimensionStart, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
+import { DIMENSIONED_ROLES, frozenToggle, isSketchEdit, lowerDimensionWords, MAX_ALIGN_POINTS, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, primaryOf, SKETCH_EDIT_KEYS, sketchDecision, unknownDimensionWord, type DimensionStart, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
 import { componentInstances, componentNameOf as componentNameIn, componentWorld, instanceAt, pathWorld, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, rebasePaths, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, determinant, IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, MAX_PLACEMENT_DEPTH, mulMat, orthogonalityError, orthonormalised, placeFrame, readMat, rigidPlacement, ROTATION_TOLERANCE, rotationMat, tidyMat, translationMat, type Mat34 } from "../geom/placement.js";
@@ -161,6 +161,9 @@ export interface OpResult extends ParameterReply {
   /** sketch.constraint.coincident on two points curves are built on (upstream CoincidentMade::Merged): the point the two
    *  became, the older one; the Coincident goes with the merge, so `created` names no constraint. */
   readonly merged?: string;
+  /** sketch.constraint.horizontal_vertical on three or more points (upstream AxisAlignResult): the constraint of each
+   *  point with the first, in the order the points were given. */
+  readonly constraints?: readonly string[];
   /** sketch.move `spatial` (upstream MoveResult): the planar curves and points that became 3D curves (a copy's new ids),
    *  the planar constraints the move let go, as `{id, kind}` in id order, and how many. */
   readonly promoted?: readonly string[];
@@ -508,27 +511,29 @@ export interface SketchEditParams {
   "sketch.spline3d.control_point": { points: [number, number, number][]; sketch?: string };
   /** Upstream sketch.options: `sketch_3d` lets drawing leave the plane; `grid` shows the sketch's grid while it is open. */
   "sketch.options": { sketch_3d?: boolean; grid?: boolean; sketch?: string };
-  "sketch.constraint.horizontal_vertical": { line?: string; points?: [AlignPoint, AlignPoint]; mode?: "horizontal" | "vertical"; sketch?: string };
+  /** A line, or 2 to 200 points each lined up with the first. On every constraint with `if_redundant`: "refuse" turns away
+   *  one the sketch already determines, which is otherwise kept and named redundant. */
+  "sketch.constraint.horizontal_vertical": { line?: string; points?: AlignPoint[]; mode?: "horizontal" | "vertical"; if_redundant?: "refuse"; sketch?: string };
   /** `a`, `b`: points, curves, or a line's middle as {midpoint: <line>} (a point tied there stands for it). */
-  "sketch.constraint.coincident": { a: AlignPoint | ModelOperandRef | { midpoint: { edge: EntityRef } }; b: AlignPoint | ModelOperandRef | { midpoint: { edge: EntityRef } }; sketch?: string };
-  "sketch.constraint.tangent": { a: Operand; b: Operand; sketch?: string };
-  "sketch.constraint.equal": { a: Operand; b: Operand; sketch?: string } | { curves: string[]; sketch?: string };
+  "sketch.constraint.coincident": { a: AlignPoint | ModelOperandRef | { midpoint: { edge: EntityRef } }; b: AlignPoint | ModelOperandRef | { midpoint: { edge: EntityRef } }; if_redundant?: "refuse"; sketch?: string };
+  "sketch.constraint.tangent": { a: Operand; b: Operand; if_redundant?: "refuse"; sketch?: string };
+  "sketch.constraint.equal": { a: Operand; b: Operand; if_redundant?: "refuse"; sketch?: string } | { curves: string[]; if_redundant?: "refuse"; sketch?: string };
   /** The lines of a closed chain made a regular polygon: equal sides, every corner on one new construction circle. */
   "sketch.constraint.polygon": { lines: string[]; sketch?: string };
   /** Infer the constraints the drawing nearly has, then dimension it until nothing is left free (upstream run_auto):
    *  `tolerance` mm (default 0.01), `angle_tolerance` degrees (default 1), `dimensions` (default true), `datum` the
    *  point positions are measured from (default the origin). */
   "sketch.auto_constrain": { tolerance?: number; angle_tolerance?: number; dimensions?: boolean; datum?: string; sketch?: string };
-  "sketch.constraint.parallel": { a: Operand; b: Operand; sketch?: string };
-  "sketch.constraint.perpendicular": { a: Operand; b: Operand; sketch?: string };
-  "sketch.constraint.concentric": { a: Operand; b: Operand; sketch?: string };
-  "sketch.constraint.collinear": { a: Operand; b: Operand; sketch?: string };
-  "sketch.constraint.curvature": { a: string; b: string; sketch?: string };
-  "sketch.constraint.midpoint": { point: Operand; line: Operand; sketch?: string } | { a: Operand; b: Operand; sketch?: string };
+  "sketch.constraint.parallel": { a: Operand; b: Operand; if_redundant?: "refuse"; sketch?: string };
+  "sketch.constraint.perpendicular": { a: Operand; b: Operand; if_redundant?: "refuse"; sketch?: string };
+  "sketch.constraint.concentric": { a: Operand; b: Operand; if_redundant?: "refuse"; sketch?: string };
+  "sketch.constraint.collinear": { a: Operand; b: Operand; if_redundant?: "refuse"; sketch?: string };
+  "sketch.constraint.curvature": { a: string; b: string; if_redundant?: "refuse"; sketch?: string };
+  "sketch.constraint.midpoint": { point: Operand; line: Operand; if_redundant?: "refuse"; sketch?: string } | { a: Operand; b: Operand; if_redundant?: "refuse"; sketch?: string };
   "sketch.constraint.fix": { entity?: string; entities?: string[]; fixed?: boolean; sketch?: string };
   /** `a`, `b`: two points or two curves; `line`: the symmetry line, or `point` (also a point id as `line`). */
   "sketch.constraint.symmetry": { a: Operand; b: Operand; line?: Operand; point?: Operand; sketch?: string };
-  "sketch.dimension": { entities: Operand[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "distance_x" | "distance_y" | "offset" | "aligned" | "length" | "radius" | "diameter" | "angle" | "arc_length"; orientation?: "horizontal" | "vertical" | "aligned"; value?: Expr; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; scale_about_origin?: boolean; reading?: "direct" | "supplement"; if_redundant?: "driven"; far?: Operand[]; sketch?: string };
+  "sketch.dimension": { entities: Operand[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "distance_x" | "distance_y" | "offset" | "aligned" | "length" | "radius" | "diameter" | "angle" | "arc_length"; orientation?: "horizontal" | "vertical" | "aligned"; value?: Expr; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; scale_about_origin?: boolean; reading?: "direct" | "supplement"; if_redundant?: "driven" | "refuse"; far?: Operand[]; sketch?: string };
   "sketch.draw.dimensioned": { command: "sketch.line" | "sketch.line.midpoint" | "sketch.rectangle.two_point" | "sketch.rectangle.center" | "sketch.rectangle.three_point" | "sketch.circle.center" | "sketch.circle.two_point" | "sketch.circle.three_point" | "sketch.arc.center_point" | "sketch.slot.center_to_center" | "sketch.slot.overall" | "sketch.slot.center_point" | "sketch.polygon.inscribed" | "sketch.polygon.circumscribed" | "sketch.polygon.edge" | "sketch.ellipse"; params: Record<string, unknown>; dimensions: Record<string, number>; sketch?: string };
   "sketch.construction": { curves: string[]; value?: boolean; sketch?: string };
   /** `constraint`: a dimension's id; `driven`: true makes it a reference, false drives the sketch at the value it
@@ -10141,6 +10146,7 @@ export class PilotCadOps implements CadOps {
       ...(step?.sketch?.dragged ? { dragged: structuredClone(step.sketch.dragged) } : {}),
       ...(step?.sketch?.moved ? { moved: step.sketch.moved } : {}),
       ...(step?.sketch?.merged ? { merged: step.sketch.merged } : {}),
+      ...(op?.command === "sketch.constraint.horizontal_vertical" && step?.status === "ok" && Array.isArray(op.params["points"]) && op.params["points"].length > 2 ? { constraints: alignments(sketchDecision(op)) } : {}),
       // A world move (sketch.move `spatial`): what it promoted to 3D curves and the planar constraints it let go.
       ...(step?.sketch?.spatial ? { promoted: [...step.sketch.spatial.promoted], released: structuredClone([...step.sketch.spatial.released]), removed_constraints: step.sketch.spatial.released.length } : {}),
       ...(step?.sketch?.linked?.present.length ? { already_projected: [...step.sketch.linked.present] } : {}),
@@ -11303,6 +11309,9 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     if (p["points"] !== undefined && !(Array.isArray(p["points"]) && p["points"].length > 0)) return badParams(id, "/points", "a non-empty list of corners: point ids, {point} or {a, b}", p["points"]);
     return p["point"] !== undefined ? ref("point") : p["a"] !== undefined ? ref("a") ?? ref("b") : null;
   };
+  // The unknown-key check has let it through only for the constraints that take it.
+  const refusing = id.startsWith("sketch.constraint.") ? oneOf(id, p, "if_redundant", ["refuse"]) : null;
+  if (refusing) return refusing;
   switch (id) {
     case "sketch.rectangle.two_point": return flags("construction", "connect");
     case "sketch.line": {
@@ -11375,8 +11384,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       return (inRangeVec(v, 2) || snap ? null : badParams(id, "/point", "[x, y] in mm, or a snap: \"mid:<line>\", \"on:<curve>:x,y\" or \"x:<a>+<b>:x,y\" (snaps to the model are not ported yet)", v)) ?? flags("connect");
     }
     case "sketch.constraint.horizontal_vertical":
-      if ((p["line"] === undefined) === (p["points"] === undefined)) return badParams(id, "/line", "a line id, or points: [a, b] instead", p["line"]);
-      if (p["points"] !== undefined && !(Array.isArray(p["points"]) && p["points"].length === 2 && p["points"].every(isAlignPoint))) return badParams(id, "/points", "two point ids [a, b], either of them {midpoint: <line id>}", p["points"]);
+      if ((p["line"] === undefined) === (p["points"] === undefined)) return badParams(id, "/line", "a line id, or points: [ids] instead", p["line"]);
+      if (p["points"] !== undefined && !(Array.isArray(p["points"]) && p["points"].length >= 2 && p["points"].length <= MAX_ALIGN_POINTS && p["points"].every(isAlignPoint))) return badParams(id, "/points", `2 to ${MAX_ALIGN_POINTS} distinct point ids, any of them {midpoint: <line id>}`, brief(p["points"]));
       return (p["line"] !== undefined ? ref("line") : null) ?? oneOf(id, p, "mode", ["horizontal", "vertical"]);
     case "sketch.constraint.equal":
       if (p["curves"] === undefined) return operand("a") ?? operand("b");
@@ -11421,7 +11430,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       // Upstream #26202: the circles or arcs among `entities` measured to their far edge.
       const far = p["far"];
       if (far !== undefined && far !== null && !(Array.isArray(far) && far.length <= 2 && far.every((x) => (typeof x === "string" && x.length >= 1 && x.length <= 200) || isModelOperand(x)))) return badParams(id, "/far", "the ids of circles or arcs among `entities`, or a model edge as `entities` names it", far);
-      return optionalString(id, p, "type") ?? optionalString(id, p, "orientation") ?? oneOf(id, p, "reading", ["direct", "supplement"]) ?? oneOf(id, p, "if_redundant", ["driven"]) ?? flags("driven", "scale_sketch", "scale_about_origin");
+      return optionalString(id, p, "type") ?? optionalString(id, p, "orientation") ?? oneOf(id, p, "reading", ["direct", "supplement"]) ?? oneOf(id, p, "if_redundant", ["driven", "refuse"]) ?? flags("driven", "scale_sketch", "scale_about_origin");
     }
     case "sketch.draw.dimensioned": {
       const create = p["command"];
@@ -11532,6 +11541,11 @@ function nestedEditError(id: string, path: string, command: SketchEditCommand, p
   if (extra) return badParams(id, `${path}/${brief(extra)}`, `absent: ${command} takes ${allowed.filter((k) => k !== "sketch").join(", ")}`, params[extra]);
   const nested = editParamsError(command, params);
   return nested ? { ...nested, context: { ...nested.context, within: id } } : null;
+}
+
+/** The constraints a Horizontal/Vertical of several points recorded, one for each point after the first. */
+function alignments(d: SketchDecision | undefined): string[] {
+  return (d?.constraints ?? []).flatMap((c) => (c.kind.kind === "horizontal_points" || c.kind.kind === "vertical_points" ? [c.id] : []));
 }
 
 function isAlignPoint(v: unknown): boolean {

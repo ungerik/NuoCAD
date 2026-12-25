@@ -21298,6 +21298,12 @@
             ],
             "description": "a point reference, a curve id, x / y (a sketch axis, for a point in a), or {midpoint: <line>}; two points meet, a point lands on a curve, two lines become collinear, two circles/arcs coincide"
           },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
+          },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
@@ -21441,6 +21447,12 @@
               }
             ],
             "description": "second curve; it is the one that moves to meet the first"
+          },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
           },
           "sketch": {
             "type": "string",
@@ -21586,6 +21598,12 @@
             ],
             "description": "second curve; it is the one that moves to meet the first"
           },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
+          },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
@@ -21716,6 +21734,12 @@
             "minLength": 1,
             "maxLength": 200
           },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
+          },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
@@ -21813,6 +21837,12 @@
             "maxItems": 200,
             "uniqueItems": true,
             "description": "2 to 200 lines or circles/arcs, each made equal to the first (instead of a and b)"
+          },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it (with curves: any of them); without it a redundant constraint is kept"
           },
           "sketch": {
             "type": "string",
@@ -22003,7 +22033,7 @@
       "toolName": "sketch_constraint_horizontal_vertical",
       "method": "ops.sketch.constraintHorizontalVertical",
       "namespace": "sketch",
-      "summary": "Makes a line, or the line between two points, horizontal or vertical.",
+      "summary": "Makes a line horizontal or vertical, or lines points up level or one above the other.",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
@@ -22052,7 +22082,7 @@
           "points": {
             "type": "array",
             "minItems": 2,
-            "maxItems": 2,
+            "maxItems": 200,
             "items": {
               "anyOf": [
                 {
@@ -22075,14 +22105,20 @@
                 }
               ]
             },
-            "description": "two distinct points to align, each a point reference or {midpoint: <line>} (instead of line)"
+            "description": "2 to 200 distinct points, each lined up with the first: a point reference or {midpoint: <line>} (instead of line)"
           },
           "mode": {
             "enum": [
               "horizontal",
               "vertical"
             ],
-            "description": "default: the axis the line or the two points are closer to"
+            "description": "default: the axis the line, or the first two points, are closer to; every other point takes the same"
+          },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the alignment when the sketch already determines any of it; without it a redundant constraint is kept"
           },
           "sketch": {
             "type": "string",
@@ -22211,6 +22247,12 @@
               }
             ],
             "description": "second pick: a line for a point, or a point for a line, or a second line sharing a midpoint with a"
+          },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
           },
           "sketch": {
             "type": "string",
@@ -22370,6 +22412,12 @@
             ],
             "description": "second curve; it is the one that moves to meet the first"
           },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
+          },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
@@ -22515,6 +22563,12 @@
               }
             ],
             "description": "second curve; it is the one that moves to meet the first"
+          },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
           },
           "sketch": {
             "type": "string",
@@ -22897,6 +22951,12 @@
               }
             ],
             "description": "second curve; it is the one that moves to meet the first"
+          },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
           },
           "sketch": {
             "type": "string",
@@ -23654,9 +23714,10 @@
           },
           "if_redundant": {
             "enum": [
-              "driven"
+              "driven",
+              "refuse"
             ],
-            "description": "place a dimension the sketch already determines as driven instead of refusing it"
+            "description": "a dimension the sketch already determines: refuse it (the default), or place it driven"
           },
           "far": {
             "type": "array",
@@ -23919,6 +23980,12 @@
                               "description": "a point reference or curve id; two points meet, a point lands on a curve, two lines join their nearest ends, two circles/arcs coincide",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -23954,6 +24021,12 @@
                               "description": "second curve; it is the one that moves to meet the first",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -23989,6 +24062,12 @@
                               "description": "second curve; it is the one that moves to meet the first",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -24066,6 +24145,12 @@
                               "maxItems": 200,
                               "uniqueItems": true,
                               "description": "2 to 200 lines or circles/arcs, each made equal to the first (instead of a and b)"
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -24175,7 +24260,7 @@
                             "points": {
                               "type": "array",
                               "minItems": 2,
-                              "maxItems": 2,
+                              "maxItems": 200,
                               "items": {
                                 "anyOf": [
                                   {
@@ -24198,14 +24283,20 @@
                                   }
                                 ]
                               },
-                              "description": "two distinct points to align, each a point reference or {midpoint: <line>} (instead of line)"
+                              "description": "2 to 200 distinct points, each lined up with the first: a point reference or {midpoint: <line>} (instead of line)"
                             },
                             "mode": {
                               "enum": [
                                 "horizontal",
                                 "vertical"
                               ],
-                              "description": "default: the axis the line or the two points are closer to"
+                              "description": "default: the axis the line, or the first two points, are closer to; every other point takes the same"
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -24291,6 +24382,12 @@
                               "description": "second pick: a line for a point, or a point for a line, or a second line sharing a midpoint with a",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -24326,6 +24423,12 @@
                               "description": "second curve; it is the one that moves to meet the first",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -24361,6 +24464,12 @@
                               "description": "second curve; it is the one that moves to meet the first",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -24455,6 +24564,12 @@
                               "description": "second curve; it is the one that moves to meet the first",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }

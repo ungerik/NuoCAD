@@ -3628,11 +3628,16 @@ export class Replayer {
     }
     if (trimmed && !recorded) ctx.decided.set(step.stepId, { trimmed: stable(trimmed) });
     if (path) ctx.removed.set(step.stepId, path.removed);
+    const free = target.report.status === "ok" ? target.report.dof - report.dof : undefined;
     target.report = report;
     markUnstable({ ...base, status: "ok", sketch: { curves: [], created: edit.created }, memoHit: false }, decided ?? made);
     // Refused as it lands only: a design saved before 2026-12-25 may hold an arc a dimension closed up (#35313).
-    const landRefusal = edit.strict && report.status === "ok" && closedUp(before, target.model) ? COLLAPSES : undefined;
-    return settle({ ...base, status: "ok", ...(landRefusal ? { landRefusal, warning: "the dimension holds only by shrinking a curve to nothing" } : {}), sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}), ...(edit.pattern ? { pattern: edit.pattern } : {}), ...(merged ? { merged } : {}), ...(edit.spatial ? { spatial: edit.spatial } : {}), ...(edit.linked ? { linked: edit.linked } : {}) }, memoHit: false }, trim);
+    const closed = edit.strict && report.status === "ok" && closedUp(before, target.model);
+    // `if_redundant: "refuse"` on a constraint asks about the sketch it lands on: one an earlier change determines later is
+    // kept, as any redundant constraint is.
+    const determined = !decided && p["if_redundant"] === "refuse" && command.startsWith("sketch.constraint.") && report.status === "ok" && free !== undefined && free < (edit.removes ?? 1);
+    const landRefusal = closed ? COLLAPSES : determined ? "that would over-constrain the sketch (it is already determined by other constraints)" : undefined;
+    return settle({ ...base, status: "ok", ...(landRefusal ? { landRefusal } : {}), ...(closed ? { warning: "the dimension holds only by shrinking a curve to nothing" } : {}), sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}), ...(edit.pattern ? { pattern: edit.pattern } : {}), ...(merged ? { merged } : {}), ...(edit.spatial ? { spatial: edit.spatial } : {}), ...(edit.linked ? { linked: edit.linked } : {}) }, memoHit: false }, trim);
   }
 
   /**

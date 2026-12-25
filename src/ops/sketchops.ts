@@ -110,6 +110,9 @@ export interface SketchEdit {
   readonly strict: boolean;
   /** The just-added constraint, when the command adds one, for the redundancy check. */
   readonly constraint?: string;
+  /** The degrees of freedom the edit takes away when none of the constraints it asks for is determined already (default
+   *  1): fewer, and `if_redundant: "refuse"` refuses it as it lands. */
+  readonly removes?: number;
   /** Upstream apply_in_order: the points held while the other entity moves, the first pick's as a rule (a MidPoint's
    *  line when its point was picked first, #5011); `holdSecond` is the way round tried next. */
   readonly holdFirst?: Hold;
@@ -189,16 +192,16 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.spline3d": ["points", "sketch"],
   "sketch.spline3d.control_point": ["points", "sketch"],
   "sketch.options": ["sketch_3d", "grid", "sketch"],
-  "sketch.constraint.horizontal_vertical": ["line", "points", "mode", "sketch"],
-  "sketch.constraint.coincident": ["a", "b", "sketch"],
-  "sketch.constraint.tangent": ["a", "b", "sketch"],
-  "sketch.constraint.equal": ["a", "b", "curves", "sketch"],
-  "sketch.constraint.parallel": ["a", "b", "sketch"],
-  "sketch.constraint.perpendicular": ["a", "b", "sketch"],
-  "sketch.constraint.concentric": ["a", "b", "sketch"],
-  "sketch.constraint.collinear": ["a", "b", "sketch"],
-  "sketch.constraint.curvature": ["a", "b", "sketch"],
-  "sketch.constraint.midpoint": ["point", "line", "a", "b", "sketch"],
+  "sketch.constraint.horizontal_vertical": ["line", "points", "mode", "if_redundant", "sketch"],
+  "sketch.constraint.coincident": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.tangent": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.equal": ["a", "b", "curves", "if_redundant", "sketch"],
+  "sketch.constraint.parallel": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.perpendicular": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.concentric": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.collinear": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.curvature": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.midpoint": ["point", "line", "a", "b", "if_redundant", "sketch"],
   "sketch.constraint.fix": ["entity", "entities", "fixed", "sketch"],
   "sketch.constraint.symmetry": ["a", "b", "line", "point", "sketch"],
   "sketch.constraint.polygon": ["lines", "sketch"],
@@ -1190,15 +1193,22 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       if (mode !== undefined && mode !== "horizontal" && mode !== "vertical") throw new RangeError("mode must be horizontal or vertical");
       if (p["points"] !== undefined) {
         const pts = p["points"];
-        if (!Array.isArray(pts) || pts.length !== 2) throw new RangeError("points must be [a, b]");
-        // Both picks are checked before either midpoint is placed.
-        const ta = alignTarget(m, pts[0], "points[0]"), tb = alignTarget(m, pts[1], "points[1]");
-        if (("midpoint" in ta && "midpoint" in tb && ta.midpoint === tb.midpoint) || ("point" in ta && "point" in tb && ta.point === tb.point)) throw new RangeError("alignment needs two distinct point references");
-        const a = materialize(m, ta), b = materialize(m, tb);
-        if (a === b) throw new RangeError("alignment needs two distinct points");
+        if (!Array.isArray(pts) || pts.length < 2 || pts.length > MAX_ALIGN_POINTS) throw new RangeError(`points needs 2 to ${MAX_ALIGN_POINTS} distinct point references`);
+        // Every pick is checked before any midpoint is placed; a midpoint a point already holds is that point.
+        const targets = pts.map((v, i): AlignTarget => {
+          const t = alignTarget(m, v, `points[${i}]`);
+          const held = "midpoint" in t ? heldMidpoint(m, t.midpoint) : null;
+          return held !== null ? { point: held } : t;
+        });
+        if (new Set(targets.map((t) => ("point" in t ? `p:${t.point}` : `m:${t.midpoint}`))).size !== targets.length) throw new RangeError("alignment needs distinct points");
+        const [a, b, ...more] = targets.map((t) => materialize(m, t)) as [string, string, ...string[]];
+        // Each point lines up with the first, which stays, along the axis of the first pair (upstream #34264).
         const d = sub(pointById(m, b).pos, pointById(m, a).pos);
-        const horizontal = mode ? mode === "horizontal" : Math.abs(d[0]) >= Math.abs(d[1]);
-        return constrain(m, created, horizontal ? { kind: "horizontal_points", a, b } : { kind: "vertical_points", a, b }, [{ point: a }], { point: b });
+        const kind = (mode ? mode === "horizontal" : Math.abs(d[0]) >= Math.abs(d[1])) ? ("horizontal_points" as const) : ("vertical_points" as const);
+        if (!more.length) return constrain(m, created, { kind, a, b }, [{ point: a }], { point: b });
+        const rest = [b, ...more], ids = rest.map((q) => addConstraint(m, { kind, a, b: q }).id);
+        const others = rest.map((point): Ent => ({ point }));
+        return { created: created(), strict: true, constraint: ids[0]!, removes: ids.length, holdFirst: holdWhile(m, [{ point: a }], others), holdSecond: holdWhile(m, others, [{ point: a }]) };
       }
       const l = curveRef(m, p["line"], "line");
       const [a, b] = lineEnds(m, curveById(m, l));
@@ -1887,6 +1897,8 @@ const MAX_LIST_CORNERS = 1000;
 
 /** The most curves one Equal over a list takes (upstream equal_curves). */
 export const MAX_EQUAL_CURVES = 200;
+/** The most points one sketch.constraint.horizontal_vertical lines up (upstream align_axes). */
+export const MAX_ALIGN_POINTS = 200;
 
 /** Upstream equal_curves (#4985): `curves` lists 2 to 200 lines or circles/arcs, each made equal to the first in one step.
  *  A pair already equal is not constrained twice; the solve moves as little as it can, so a dimensioned curve keeps its
@@ -1907,7 +1919,7 @@ function equalCurves(m: SketchModel, p: Record<string, unknown>, created: () => 
     const already = m.constraints.some((k) => k.kind.kind === "equal" && ((k.kind.a === first && k.kind.b === c) || (k.kind.a === c && k.kind.b === first)));
     if (!already) added.push(addConstraint(m, { kind: "equal", a: first, b: c }).id);
   }
-  return { created: created(), strict: true, ...(added.length ? { constraint: added[0]! } : {}) };
+  return { created: created(), strict: true, removes: rest.length, ...(added.length ? { constraint: added[0]! } : {}) };
 }
 
 /** The point a Tangent operand names when it names no curve (upstream tangent_end, #12092). */

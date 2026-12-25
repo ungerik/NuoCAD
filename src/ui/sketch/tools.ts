@@ -1243,8 +1243,9 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
     const picks = picksOfSelection(cmd, sel);
     return picks && pickCall(cmd, picks);
   }
-  // Two points, line midpoints among them, line up (selection.rs alignment_points, upstream #5159).
-  const aligned = cmd === "sketch.constraint.horizontal_vertical" && sel.some((s) => s.kind === "skmid") ? alignmentPoints(sel) : null;
+  // Points, line midpoints among them, line up (sketch_selection.rs alignment_points, upstream #5159), more than two with
+  // the first of them (#34264).
+  const aligned = cmd === "sketch.constraint.horizontal_vertical" ? alignmentPoints(sel) : null;
   if (aligned) return { op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { points: aligned } };
   const sk = activeSketch();
   // Mirror with exactly one straight construction line among the selection: it is the mirror line and the rest is
@@ -1282,7 +1283,6 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
   switch (cmd) {
     case "sketch.constraint.horizontal_vertical":
       if (ids.length === 1 && curve(0)) return { op: "sketch.edit", command: cmd, params: { line: a! } };
-      if (ids.length === 2 && !curve(0) && !curve(1)) return { op: "sketch.edit", command: cmd, params: { points: [a!, b!] } };
       return null;
     case "sketch.constraint.coincident": return ids.length === 2 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
     // A circle or arc and a point, either way round (upstream #10487, tools.rs constraint_preselection).
