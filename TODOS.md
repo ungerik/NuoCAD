@@ -166,6 +166,26 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
 
+## P3 — Input follow-ups for the embedded design viewer
+
+- **Orbit modifier.** A host that sets `free_orbit_key` to Alt or Ctrl gets the style switch in Orbit mode,
+  but not on the default left drag. Have `ViewerSurface` use the viewer's orbit binding for both the drag and
+  the modifier check. Cover both keys with a drag test.
+- **Pinch zoom.** The library guide should specify a trackpad pinch. The viewer handles wheel gestures and
+  does not measure the distance between two touchscreen contacts.
+- **Editor shortcuts.** When Space is bound to voice notes in an adjacent editor, its key release can be
+  swallowed before a focused viewer control activates. Ignore idle releases in the viewer while preserving
+  the release that ends an active hold.
+- **Windows.** Check whether middle-button pan starts browser autoscroll on a scrollable host page. If it does,
+  cancel the browser's default action for that press.
+
+## P2 — Address an embedded read-only viewer from MCP
+
+- **What** — For E8 (embedding viewport components), allow a host to opt a `DesignViewer` instance into the existing
+  view tools for camera, display settings and captures. See “Reusable components for embedding apps” in the extensions plan.
+- **Why** — The host supplies an independent snapshot and can mount several viewers. The app's MCP session has no
+  way to identify which one it may control. The host needs to provide that association and remove it on unmount.
+
 ## P2 — References across components into a placed component: what the frame mapping leaves
 
 - **What:** step A2's frame mapping, occurrence path and recorded frames are built (2026-12-20, "Frames, as upstream at

@@ -20,22 +20,26 @@ const SWIPE_IDLE_MS = 100;
 /** A vertical wheel event at least this many pixels long, alone, is a mouse wheel's notch (WHEEL_STEP_MIN). */
 const WHEEL_STEP_MIN = 40;
 
-let lastSwipe: number | null = null;
-
 export type WheelAction = "pan" | "orbit" | "zoom";
 
 /** What a wheel event does, from its delta mode (0 pixels, 1 lines), deltas, modifiers, time (ms) and the Scroll wheel
  *  preference. */
-export function wheelAction(e: { deltaMode: number; deltaX: number; deltaY: number; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean; altKey: boolean }, now: number, mode: BrowserScrollWheel = "automatic"): WheelAction {
-  if (lastSwipe !== null && !(now >= lastSwipe && now - lastSwipe < SWIPE_IDLE_MS)) lastSwipe = null;
-  const pixels = e.deltaMode === 0;
-  const moved = Number.isFinite(e.deltaX) && Number.isFinite(e.deltaY) && (e.deltaX !== 0 || e.deltaY !== 0);
-  const alwaysZoom = mode === "always_zoom" && !e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey;
-  const notch = e.deltaX === 0 && (Math.abs(e.deltaY) >= WHEEL_STEP_MIN || alwaysZoom);
-  if (pixels && moved && !e.ctrlKey && (lastSwipe !== null || !notch)) {
-    lastSwipe = now;
-    return e.shiftKey && !e.metaKey && !e.altKey ? "orbit" : "pan";
-  }
-  lastSwipe = null;
-  return "zoom";
+export function createWheelAction() {
+  let lastSwipe: number | null = null;
+  return function wheelAction(e: { deltaMode: number; deltaX: number; deltaY: number; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean; altKey: boolean }, now: number, mode: BrowserScrollWheel = "automatic"): WheelAction {
+    if (lastSwipe !== null && !(now >= lastSwipe && now - lastSwipe < SWIPE_IDLE_MS)) lastSwipe = null;
+    const pixels = e.deltaMode === 0;
+    const moved = Number.isFinite(e.deltaX) && Number.isFinite(e.deltaY) && (e.deltaX !== 0 || e.deltaY !== 0);
+    const alwaysZoom = mode === "always_zoom" && !e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey;
+    const notch = e.deltaX === 0 && (Math.abs(e.deltaY) >= WHEEL_STEP_MIN || alwaysZoom);
+    if (pixels && moved && !e.ctrlKey && (lastSwipe !== null || !notch)) {
+      lastSwipe = now;
+      return e.shiftKey && !e.metaKey && !e.altKey ? "orbit" : "pan";
+    }
+    lastSwipe = null;
+    return "zoom";
+  };
 }
+
+/** The main viewport's gesture history. Each embedded viewer keeps its own. */
+export const wheelAction = createWheelAction();

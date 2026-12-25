@@ -3,8 +3,8 @@
 // Wireframe adds the triangle edges whose two triangles face opposite sides of the camera. Display only: these lines
 // never take part in picking or modelling.
 
-import type { DisplayTessellation } from "../../kernel/types";
-import { cross, type V3 } from "./camera";
+import type { DisplayTessellation } from "../kernel/types.js";
+import { cross, type V3 } from "./orbit.js";
 
 /** A memory ceiling on the candidates kept per mesh (silhouette.rs MAX_EDGES). */
 const MAX_EDGES = 250_000;

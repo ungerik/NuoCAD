@@ -29,7 +29,8 @@ import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
 import { featureCurves } from "../../sketch/link";
 import { ORIGIN } from "../../sketch/model";
-import { curvePolyline, pickSketch, profileAt } from "../../sketch/geom";
+import { lookAtSketch } from "./lookAtSketch.js";
+import { pickSketch, profileAt } from "../../sketch/geom";
 import { isWireId, wireBounds } from "../sketch/wires";
 import { consumedSketches, pathCurveAt, pathDialogSketches, sweepRegionAt, coilRegionPatch, sweepRegionPatch, togglePath } from "../dialogs/pathPicks";
 import { gridShownIn } from "../sketch/grid";
@@ -72,7 +73,7 @@ import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, projector, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { onDesignLeft, picksEdge, sameSel, useStore, type AppState, type Dialog, type EdgePick, type PathPick, type Sel } from "../store";
-import { back, camera, fit, HOME, lookFrom, ontoSketch, originSize, pan, zoomAt, type V3 } from "./camera";
+import { back, camera, fit, HOME, originSize, pan, zoomAt, type V3 } from "./camera";
 import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import { Compass } from "./Compass";
 import { emptySpaceItems } from "./menus";
@@ -87,7 +88,7 @@ import { clearAgentMarks } from "../agent/marks";
 import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { hoverLit } from "./hover";
 import { flatFaceNormal, pickAt, type Pick, type PickInput } from "./pick";
-import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, toWorld, type SketchLit } from "./scene";
+import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, type SketchLit } from "./scene";
 import { previewLooks, type BodyLook } from "./previewLook";
 import { minZoomDistance, onPlane, rayAt, syncCamera, toScreen, view } from "./view";
 import { drawnCamera, useViewSettings } from "./viewSettings";
@@ -576,18 +577,7 @@ export function Viewport() {
   useEffect(() => {
     const sk = snap?.sketches.find((k) => k.stepId === snap.state.activeSketch);
     if (!lookReq || !activeFrame || !sk) return;
-    const cur = camera.get();
-    const n = activeFrame.normal;
-    const o = lookFrom(n, cur.yaw);
-    if (Math.abs(n[2]) > 0.999) o.yaw = Math.atan2(-activeFrame.xDir[1], activeFrame.xDir[0]);
-    // The bounds in one pass: a sketch of many circles has more polyline points than a spread call may take.
-    const lo: [number, number] = [Infinity, Infinity], hi: [number, number] = [-Infinity, -Infinity];
-    for (const c of sk.curves) for (const p of curvePolyline(sk, c)) {
-      lo[0] = Math.min(lo[0], p[0]), lo[1] = Math.min(lo[1], p[1]), hi[0] = Math.max(hi[0], p[0]), hi[1] = Math.max(hi[1], p[1]);
-    }
-    // No point traced (no curves, or none that resolves): the view turns onto the plane without fitting.
-    const corners = lo[0] <= hi[0] ? ([lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]] as const).map((p) => toWorld(activeFrame, p).toArray() as V3) : [];
-    camera.animateTo(ontoSketch({ ...cur, ...o, target: activeFrame.origin }, corners, view.width / Math.max(1, view.height)));
+    camera.animateTo(lookAtSketch(camera.get(), sk, view.width / Math.max(1, view.height)));
     facedSketch(sk.stepId, camera.goal()); // the view the sketch opened with, for "When a sketch ends" (viewTurns.ts)
   }, [lookReq]);
 

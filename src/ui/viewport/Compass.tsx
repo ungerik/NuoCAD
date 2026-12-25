@@ -4,35 +4,35 @@
 // (again: from the opposite side); the home button sits at (cx−44, cy−44).
 
 import { useEffect, useState } from "react";
-import { Icon } from "../icons/Icon";
-import { FIXED } from "../theme";
-import { axes, camera, dot, HOME, turnedTo, type V3 } from "./camera";
+import { House } from "lucide-react";
+import { PALETTE } from "../../view/palette.js";
+import { axes, camera as defaultCamera, dot, HOME, turnedTo, type CameraController, type V3 } from "./camera";
 
 const TIPS: { label: string; d: V3; color: string }[] = [
-  { label: "X", d: [1, 0, 0], color: FIXED.axis_x },
-  { label: "-X", d: [-1, 0, 0], color: FIXED.axis_x },
-  { label: "Y", d: [0, 1, 0], color: FIXED.axis_y },
-  { label: "-Y", d: [0, -1, 0], color: FIXED.axis_y },
-  { label: "Z", d: [0, 0, 1], color: FIXED.axis_z },
-  { label: "-Z", d: [0, 0, -1], color: FIXED.axis_z },
+  { label: "X", d: [1, 0, 0], color: PALETTE.axis_x },
+  { label: "-X", d: [-1, 0, 0], color: PALETTE.axis_x },
+  { label: "Y", d: [0, 1, 0], color: PALETTE.axis_y },
+  { label: "-Y", d: [0, -1, 0], color: PALETTE.axis_y },
+  { label: "Z", d: [0, 0, 1], color: PALETTE.axis_z },
+  { label: "-Z", d: [0, 0, -1], color: PALETTE.axis_z },
 ];
 
-export function Compass() {
+export function Compass({ controller = defaultCamera }: { readonly controller?: CameraController } = {}) {
   const [, setTick] = useState(0);
   const [hover, setHover] = useState<string | null>(null);
   const [over, setOver] = useState(false);
-  useEffect(() => camera.subscribe(() => setTick((t) => t + 1)), []);
-  const c = camera.get();
+  useEffect(() => controller.subscribe(() => setTick((t) => t + 1)), [controller]);
+  const c = controller.get();
   const { right, up, back } = axes(c);
   const cx = 58, cy = 58;
   const tips = TIPS.map((t) => ({ ...t, x: cx + dot(t.d, right) * 38, y: cy - dot(t.d, up) * 38, depth: dot(t.d, back) })).sort((a, b) => a.depth - b.depth);
   const look = (d: V3) => {
-    const cur = camera.get();
+    const cur = controller.get();
     const already = dot(axes(cur).back, d) > 0.999;
     const target = already ? ([-d[0], -d[1], -d[2]] as V3) : d;
     // The shortest turn, squared to the axes (view_navigation.rs direction, camera.rs turned_to): an upright view stays
     // upright, a rolled one keeps how its screen is turned.
-    camera.animateTo(turnedTo(cur, target, true));
+    controller.animateTo(turnedTo(cur, target, true));
   };
   return (
     <div className="compass" onPointerEnter={() => setOver(true)} onPointerLeave={() => (setOver(false), setHover(null))} onPointerDown={(e) => e.stopPropagation()}>
@@ -54,11 +54,12 @@ export function Compass() {
         })}
       </svg>
       <button
+        type="button"
         title="Home"
-        onClick={() => camera.animateTo({ ...camera.get(), ...HOME })}
+        onClick={() => controller.animateTo({ ...controller.get(), ...HOME })}
         style={{ position: "absolute", left: cx - 44 - 9, top: cy - 44 - 9, width: 18, height: 18, padding: 0, border: "none", borderRadius: 3, background: "var(--overlay)", display: "flex" }}
       >
-        <Icon id="home" size={18} />
+        <House size={16} aria-hidden />
       </button>
     </div>
   );

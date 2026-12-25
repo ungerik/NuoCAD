@@ -13,7 +13,15 @@ Tests only: nothing in the app changes, and this is no port iteration, so it nam
   `scripts/test.sh --bench`; on a busy machine they need `--limit 300`.
 - **File size:** a twisted drill's two STEP files may take up to 500 kB together, as a part with a screw thread may.
 
-## The agent plugin installs v0.10.0 (2026-12-24)
+## v0.11.0 (2026-12-24) — A read-only React viewer
+
+- Embed a design snapshot with [`DesignViewer` from `nuocad/viewer`](docs/library.md#read-only-react-viewer).
+  Each viewer has its own camera, compass, display settings and PNG capture. Several can share a page without
+  mounting the editor or giving anyone tools to change the design.
+- Software-rendered pictures now show 3D sketch wires and keep the visible part of a face when you zoom past
+  a corner in perspective.
+
+### The agent plugin installs v0.10.0 (2026-12-24)
 
 This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity still
 installed `v0.1.0`; it now installs `v0.10.0`.
@@ -38,7 +46,7 @@ installed `v0.1.0`; it now installs `v0.10.0`.
   `v0.10.0` that the plugin installs does not have this yet: the plugin gets it when it moves to the next release, and
   `PRIVACY.md` says so until then.
 
-## A live 3D view of the design in the chat (2026-12-23)
+### A live 3D view of the design in the chat (2026-12-23)
 
 An agent can show the design as a 3D view inside the conversation, in clients that show MCP Apps (Claude, VS Code, T3 Code
 and others). This is no port iteration, so it names no solidcraft commit.

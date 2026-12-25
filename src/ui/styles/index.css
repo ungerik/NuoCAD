@@ -13,6 +13,7 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./shell.css";
 @import "./viewport.css";
+@import "./viewer.css";
 @import "./dialogs.css";
 
 /* NuoCAD's own root carries `dark` (App.tsx), never the page's <html>: an embedding host's dark mode stays its own. */
