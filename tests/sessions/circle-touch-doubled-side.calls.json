@@ -1,0 +1,33 @@
+{
+  "description": "A circle that touches a rectangle's side which a second line runs along from a hair past the touch (upstream #38069): the disc is a region, so an extrude of every region is the whole plate, and the disc alone, picked by a point, is a second body.",
+  "calls": [
+    {
+      "intent": "the plate's sketch",
+      "call": { "op": "sketch.create", "params": { "plane": "XY" } }
+    },
+    {
+      "intent": "the plate, 40 by 20",
+      "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 20] } }
+    },
+    {
+      "intent": "a second line on its top side",
+      "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[10.0015, 20], [40, 20]], "connect": false } }
+    },
+    {
+      "intent": "a disc that touches the side",
+      "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [10, 16], "radius": 4, "connect": false } }
+    },
+    {
+      "intent": "done drawing",
+      "call": { "op": "sketch.finish", "params": {} }
+    },
+    {
+      "intent": "every region 1 mm thick",
+      "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 1, "name": "Plate" } }
+    },
+    {
+      "intent": "the disc alone, below",
+      "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 2, "direction": "negative", "name": "Disc", "profiles": [{ "point": [10, 13] }] } }
+    }
+  ]
+}

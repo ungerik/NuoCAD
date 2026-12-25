@@ -89,6 +89,9 @@ export interface ProfileResult {
   readonly profiles: readonly Profile[];
   /** Why there are none: the sketch is too large to trace, or the tracer failed. */
   readonly error?: string;
+  /** A line and an arc that touch along a stretch were taken as one there (settledOverlaps), so there may be regions that
+   *  were not found before that (`apart`). */
+  readonly touches?: true;
 }
 
 /** The most curve pairs the crossing search compares: past it a sketch reports that it is too large to trace, rather
@@ -169,7 +172,9 @@ export function curveEnds(curves: readonly SketchCurve[], vertex: (pid: string) 
   return ends;
 }
 
-export function findProfiles(m: SketchModel, opts: { readonly work?: number } = {}): ProfileResult {
+/** `apart`: a line's and an arc's pieces that touch along a stretch stay two (settledOverlaps), as every profile was found
+ *  before they could be one: a step recorded then keeps the regions it was made of. */
+export function findProfiles(m: SketchModel, opts: { readonly work?: number; readonly apart?: boolean } = {}): ProfileResult {
   const curves = m.curves.filter((c) => !c.construction);
   // Points at the same place are one vertex, as the coincident constraints that tie them would make them; so are the
   // cuts where curves cross.
@@ -310,7 +315,9 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
     for (let n = 0; n + 1 < stops.length; n++) if (stops[n]!.v !== stops[n + 1]!.v) edges.push(piece(k, stops[n]!, stops[n + 1]!, at));
   }
 
-  let live = withoutOverlaps(withoutHairlines(edges, at));
+  const whole = withoutHairlines(edges, at);
+  const settled = opts.apart ? { live: withoutOverlaps(whole, () => false).live, touches: false } : settledOverlaps(whole);
+  let live = settled.live;
   let faces: { halves: HalfEdge[]; poly: Vec2[]; area: number }[];
   for (;;) {
     live = withoutDanglers(live);
@@ -396,7 +403,7 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
     .map((r) => ({ outer: r.loop, holes: r.holes.map((h) => h.loop), area: r.area - r.holes.reduce((s, h) => s + h.area, 0), at: centroid(r.poly) }))
     .sort((a, b) => b.area - a.area || firstId(a).localeCompare(firstId(b)) || a.at[0] - b.at[0] || a.at[1] - b.at[1])
     .map(({ outer, holes, area }) => ({ outer, holes, area }));
-  return { profiles };
+  return { profiles, ...(settled.touches ? { touches: true as const } : {}) };
 }
 
 /** The piece of curve `k` from one stop on it to another: from the curve's end, or from the foot of a cut on it. It
@@ -619,26 +626,141 @@ function traceFaces(live: readonly Edge[]): { halves: HalfEdge[]; poly: Vec2[]; 
 /**
  * Of edges lying on top of each other between the same two vertices, the first in sketch order (upstream's
  * `without_overlaps`): two lines between the same vertices run along one path, and so do two arcs on one circle
- * through the same middle (not the two halves of a circle). A line and an arc never do. Kept both, they would bound
- * a sliver of no area and the regions on both sides would merge.
+ * through the same middle (not the two halves of a circle). Kept both, they would bound a sliver of no area and the
+ * regions on both sides would merge. A line and an arc are one path only where they touch (touchesAlong) and `joins` allows
+ * it for the arc's piece (settledOverlaps). `twins`: each piece left out, with the one that stands for it.
  */
-function withoutOverlaps(edges: readonly Edge[]): Edge[] {
+function withoutOverlaps(edges: readonly Edge[], joins: (arc: Edge) => boolean): { live: Edge[]; twins: ReadonlyMap<Edge, Edge> } {
   const tol = 1e-6;
   const samePath = (a: Edge, b: Edge): boolean => {
     if (a.free || b.free) return !!a.free && !!b.free && Math.hypot(a.free.mid[0] - b.free.mid[0], a.free.mid[1] - b.free.mid[1]) <= 2 * tol;
-    if (!a.round || !b.round) return !a.round && !b.round;
+    if (!a.round && !b.round) return true;
+    if (!a.round || !b.round) return a.round ? joins(a) && touchesAlong(b, a) : joins(b) && touchesAlong(a, b);
     const d = (x: Vec2, y: Vec2) => Math.hypot(x[0] - y[0], x[1] - y[1]);
     return d(a.round.center, b.round.center) + Math.abs(a.round.r - b.round.r) <= tol && d(a.round.mid, b.round.mid) <= 2 * tol;
   };
-  const between = new Map<string, Edge[]>();
-  return edges.filter((e) => {
+  const between = new Map<string, Edge[]>(), twins = new Map<Edge, Edge>();
+  const live = edges.filter((e) => {
     const key = e.u < e.v ? `${e.u}|${e.v}` : `${e.v}|${e.u}`;
     const list = between.get(key) ?? [];
-    if (list.some((f) => samePath(f, e))) return false;
+    const twin = list.find((f) => samePath(f, e));
+    if (twin) {
+      twins.set(e, twin);
+      return false;
+    }
     list.push(e);
     between.set(key, list);
     return true;
   });
+  return { live, twins };
+}
+
+/**
+ * Whether a line's piece and an arc's between the same two vertices are one path (upstream touches_along, #38069): they
+ * stay within twice ON of each other, and the turns at their two ends disagree on which side of the line the arc runs.
+ *
+ * A line that starts on a side a hair from where a circle touches it lies on both and cuts both there. At the touch the
+ * circle runs along the side, and where the line starts it has left it, so the turns at the two vertices disagree and the
+ * walk round the circle's region finds no way through. Where both ends agree the arc bounds a region with the line,
+ * however thin.
+ */
+function touchesAlong(line: Edge, arc: Edge): boolean {
+  if (line.u === line.v || !line.carrier.line || !arc.round) return false;
+  const a = line.poly[0]!, b = line.poly.at(-1)!, chord = dist(a, b);
+  if (!(chord > 0)) return false;
+  const off = Math.abs((arc.round.mid[0] - a[0]) * (b[1] - a[1]) - (arc.round.mid[1] - a[1]) * (b[0] - a[0])) / chord;
+  if (off > 2 * ON) return false;
+  // How far the arc turns off the line at either end, towards the side it bows to.
+  const same = line.u === arc.u;
+  const start = leaving(arc, same), end = leaving(arc, !same), along = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const bows = (turn: number) => {
+    const angle = wrapPi(turn) * -Math.sign(start.bend);
+    return angle > 0 && !sameWay(angle, start.bend, chord);
+  };
+  return bows(start.angle - along) !== bows(along - (end.angle + Math.PI));
+}
+
+/** How wide (mm) a region is that a joined touch may take away: a sliver beside the line's piece where the arc's gave way
+ *  to it (upstream's LOBE_WIDTH). */
+const LOBE_WIDTH = 2e-5;
+/** How many groups of touches settledOverlaps tries to join (upstream MAX_JOIN_TRIES): with one bad touch among many, about
+ *  two for each halving. The touches left when it is reached stay apart. */
+const MAX_JOIN_TRIES = 100;
+
+/**
+ * withoutOverlaps, where joining a line and an arc that touch along a piece takes no region away (upstream
+ * settled_overlaps, #38069): each region found with the two pieces apart is still there, whole or in parts.
+ *
+ * The piece that stays stands for both, and that can lead the walk astray at its ends, where a second line starts a hair
+ * before the touch or the rest of the circle leaves over the side by less than the join tolerance. So the touches are
+ * joined together where that loses nothing; where it does, they are halved until those that lose a region are found, and
+ * only these stay apart. `touches`: some were joined.
+ */
+function settledOverlaps(edges: readonly Edge[]): { live: Edge[]; touches: boolean } {
+  let joined = withoutOverlaps(edges, () => true);
+  const touchesOf = (twins: ReadonlyMap<Edge, Edge>) => [...twins].filter(([e, k]) => !e.free && !k.free && !e.round !== !k.round);
+  // An arc that runs along the line from end to end, cut where it touches it, closes a flat region with it: it touches
+  // nothing in passing, so it stays apart.
+  const along = new Map<Carrier, number>();
+  for (const [e, k] of touchesOf(joined.twins)) for (const x of [e, k]) if (x.round) along.set(x.carrier, (along.get(x.carrier) ?? 0) + 1);
+  const flat = new Set([...along].filter(([k, n]) => edges.filter((e) => e.carrier === k).length === n).map(([k]) => k));
+  const passes = (arc: Edge) => !flat.has(arc.carrier);
+  if (flat.size) joined = withoutOverlaps(edges, passes);
+  const touching = touchesOf(joined.twins).map(([e]) => e);
+  if (!touching.length) return { live: joined.live, touches: false };
+  // Pieces that meet at a vertex belong to one touch.
+  const parent = new Map<string, string>();
+  const find = (v: string): string => {
+    let r = v;
+    while (parent.has(r)) r = parent.get(r)!;
+    return r;
+  };
+  for (const e of touching) {
+    const a = find(e.u), b = find(e.v);
+    if (a !== b) parent.set(a, b);
+  }
+  // The regions, each with its pieces run its way round, its area and its perimeter.
+  const regions = (live: readonly Edge[]) =>
+    traceFaces(withoutDanglers(live)).flatMap(({ halves, area }) => {
+      const perimeter = halves.reduce((s, h) => s + (h.edge.round ? h.edge.round.r * Math.abs(h.edge.t1 - h.edge.t0) : dist(h.edge.poly[0]!, h.edge.poly.at(-1)!)), 0);
+      return area > 1e-9 || (area > 0 && (2 * area) / Math.max(perimeter, 1e-12) > MERGE) ? [{ halves, area, perimeter }] : [];
+    });
+  let settled = withoutOverlaps(edges, () => false);
+  const apart = regions(settled.live);
+  // Whether a region is lost: it is there where the regions on the same side of its pieces make up its area, no less and
+  // (stricter than upstream, whose walk leaves a region out where this one runs it into its neighbour) no more. One
+  // thinner than LOBE_WIDTH is the sliver between the two pieces, not part of the drawing.
+  const loses = ({ live, twins }: ReturnType<typeof withoutOverlaps>): boolean => {
+    const found = regions(live);
+    const at = new Map<Edge, { f?: number; b?: number }>();
+    found.forEach((r, i) => r.halves.forEach((h) => at.set(h.edge, { ...at.get(h.edge), [h.forward ? "f" : "b"]: i })));
+    return apart.some(({ halves, area, perimeter }) => {
+      if (2 * area < LOBE_WIDTH * perimeter) return false;
+      const beside = new Set<number>();
+      for (const h of halves) {
+        // The piece that stands for this one, run the same way.
+        const k = twins.get(h.edge) ?? h.edge;
+        const i = at.get(k)?.[h.forward === (k.u === h.edge.u) ? "f" : "b"];
+        if (i !== undefined) beside.add(i);
+      }
+      const there = [...beside].reduce((s, i) => s + found[i]!.area, 0);
+      return 2 * Math.abs(area - there) >= LOBE_WIDTH * perimeter;
+    });
+  };
+  const done = new Set<string>();
+  const groups = [[...new Set(touching.map((e) => find(e.u)))]];
+  for (let tries = 0; groups.length && tries < MAX_JOIN_TRIES; tries++) {
+    const group = groups.pop()!;
+    const all = withoutOverlaps(edges, (arc) => passes(arc) && (done.has(find(arc.u)) || group.includes(find(arc.u))));
+    if (!loses(all)) {
+      group.forEach((g) => done.add(g));
+      settled = all;
+    } else if (group.length > 1) {
+      const half = Math.floor(group.length / 2);
+      groups.push(group.slice(half), group.slice(0, half));
+    }
+  }
+  return { live: settled.live, touches: done.size > 0 };
 }
 
 /**
@@ -670,11 +792,11 @@ function sameLoop(a: { loop: ProfileLoop; area: number }, b: { loop: ProfileLoop
  * are left out, an Intersect's section curves count as drawn. `found` (the sketch's own profiles) when the sketch has no
  * such reference curve.
  */
-export function drawnProfiles(m: SketchModel, found: ProfileResult): readonly Profile[] {
+export function drawnProfiles(m: SketchModel, found: ProfileResult, apart = false): readonly Profile[] {
   const sections = new Set((m.links ?? []).filter((l) => l.kind === "intersect").map((l) => l.id));
   const reference = (c: SketchCurve) => c.link !== undefined && !sections.has(c.link);
   if (!m.curves.some((c) => !c.construction && reference(c))) return found.profiles;
-  return findProfiles({ ...m, curves: m.curves.map((c) => (reference(c) ? { ...c, construction: true } : c)) }).profiles;
+  return findProfiles({ ...m, curves: m.curves.map((c) => (reference(c) ? { ...c, construction: true } : c)) }, { apart }).profiles;
 }
 
 /**
@@ -682,8 +804,8 @@ export function drawnProfiles(m: SketchModel, found: ProfileResult): readonly Pr
  * projected reference geometry (a face's outline) counts only when the drawn curves alone make no profile. `found`'s own
  * list when nothing is left out.
  */
-export function takenProfiles(m: SketchModel, found: ProfileResult): readonly Profile[] {
-  const drawn = drawnProfiles(m, found);
+export function takenProfiles(m: SketchModel, found: ProfileResult, apart = false): readonly Profile[] {
+  const drawn = drawnProfiles(m, found, apart);
   return drawn.length ? drawn : found.profiles;
 }
 

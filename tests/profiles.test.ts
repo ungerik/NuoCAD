@@ -485,3 +485,81 @@ describe("profiles where curves cross", () => {
     expect(namingPicks(pp).every((p) => "curves" in p)).toBe(true);
   });
 });
+
+// Upstream #38069. A second line on a side that starts a hair from where a circle touches it cuts the side and the circle
+// both there, and at the touch: the two pieces between are one, or the walk round the disc finds no way through.
+describe("a circle touching a side that has a second line on it", () => {
+  type Drawn = readonly ["line", Vec2, Vec2] | readonly ["circle", Vec2, number];
+  const rectangleWith = (lo: Vec2, hi: Vec2, drawn: readonly Drawn[]): SketchModel => {
+    const m = emptySketch();
+    polygon(m, [lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]]);
+    for (const d of drawn) d[0] === "line" ? line(m, d[1], d[2]) : addCircle(m, at(d[1]), d[2]);
+    return m;
+  };
+  /** The regions at these points have these areas. */
+  const areasAt = (m: SketchModel, want: readonly (readonly [Vec2, number])[], what: string) => {
+    const found = findProfiles(m).profiles;
+    const shapes = found.map((p) => ({ outer: loopPolyline(p.outer), holes: p.holes.map(loopPolyline), area: p.area }));
+    for (const [p, area] of want) expect(Math.abs((found[profileAtPoint(shapes, p)]?.area ?? NaN) - area), `${what}, at ${p.join(", ")}`).toBeLessThan(1e-4);
+  };
+
+  // The cap over the line is under 3e-8 mm², and pieces that join up to 3e-6 mm apart change an area by up to 7e-5 mm².
+  it("keeps the disc wherever the second line starts (a_line_ending_where_a_circle_touches_a_side_keeps_the_disc)", () => {
+    const disc = Math.PI * 16;
+    for (const rise of [3e-6, 1e-6, 0, -3e-6]) {
+      for (const start of [10, 10.0015, 9.998, 10.004]) {
+        const circle: Drawn = ["circle", [10, 16 + rise], 4], second: Drawn = ["line", [start, 20], [40, 20]];
+        for (const drawn of [[circle, second], [second, circle]]) {
+          areasAt(rectangleWith([0, 0], [40, 20], drawn), [[[10, 13], disc], [[30, 5], 800 - disc]], `rise ${rise}, start ${start}, ${drawn[0]![0]} first`);
+        }
+      }
+    }
+  });
+
+  // By hand, with half the disc h = pi r² / 2. Upstream misses the left half disc in both, NuoCAD finds it.
+  it("keeps the regions beside a line down from the touch (a_second_line_starting_before_a_touch_keeps_the_region_beside_the_circle)", () => {
+    const cases = [
+      { lo: [0, 0], hi: [6.711, 2.2], touch: 5.900222482760112, r: 0.3422, y: 1.8578, start: 5.89954953470425, left: 12.79654789, right: 1.59976897 },
+      { lo: [-222.44740646058426, -178.90402351922955], hi: [-216.94740646058426, -173.30402351922956], touch: -220.6371239522649, r: 0.9302, y: -174.23422351922954, start: -220.63806191371893, left: 8.7784159, right: 19.30325181 },
+    ] as const;
+    for (const c of cases) {
+      const down: Drawn = ["line", [c.touch, c.hi[1]], [c.touch, c.lo[1]]], second: Drawn = ["line", [c.start, c.hi[1]], c.hi], circle: Drawn = ["circle", [c.touch, c.y], c.r];
+      const half = (Math.PI * c.r * c.r) / 2;
+      for (const drawn of [[down, second, circle], [second, circle, down], [second, down, circle]]) {
+        const m = rectangleWith(c.lo, c.hi, drawn);
+        areasAt(m, [[[c.lo[0] + 0.1, c.lo[1] + 0.1], c.left], [[c.hi[0] - 0.1, c.lo[1] + 0.1], c.right], [[c.touch + c.r / 2, c.y], half], [[c.touch - c.r / 2, c.y], half]], `r ${c.r}`);
+      }
+    }
+  });
+
+  // Joining the pieces here would run the plate into the disc, so they stay apart: the plate less the disc is
+  // 6.6 x 3.1 - pi x 0.7121². The disc is not found, upstream neither.
+  it("keeps the plate where joining would lose it (two_lines_starting_beside_a_touch_keep_the_plate_around_the_disc)", () => {
+    const circle: Drawn = ["circle", [2.3612530231031177, 2.3878999381447366], 0.7121];
+    const first: Drawn = ["line", [2.3606011143124768, 3.099999928051718], [6.6, 3.099999954742438]], second: Drawn = ["line", [2.3595725346672554, 3.1], [2.3683740355847154, 3.1]];
+    for (const drawn of [[circle, first, second], [first, second, circle]]) areasAt(rectangleWith([0, 0], [6.6, 3.1], drawn), [[[5, 1], 6.6 * 3.1 - Math.PI * 0.7121 ** 2]], drawn[0]![0]);
+  });
+
+  it("settles each touch on its own (a_touch_that_would_lose_a_region_leaves_the_other_touch_its_disc)", () => {
+    const left: Drawn[] = [["line", [10, 20], [15, 20]], ["circle", [10, 16.000003], 4]];
+    const right: Drawn[] = [["line", [30, 20], [30, 0]], ["line", [29.9993, 20], [35, 20]], ["circle", [30, 16], 4]];
+    for (const drawn of [[...left, ...right], [...right, ...left]]) {
+      areasAt(rectangleWith([0, 0], [40, 20], drawn), [[[10, 13], 16 * Math.PI], [[20, 5], 600 - 24 * Math.PI], [[38, 5], 200 - 8 * Math.PI]], drawn[0]![0]);
+    }
+  });
+
+  // It leaves the line at one end and comes back at the other. (Its area is short: the line and the arc are cut at the
+  // foot of the arc's top, which lies within the cutting tolerance of both.)
+  it("keeps a flat arc over its chord as a region (a_flat_arc_over_its_chord_stays_a_region)", () => {
+    const rise = 8e-6;
+    for (const half of [0.5, 2]) {
+      const m = emptySketch(), r = (half * half + rise * rise) / (2 * rise);
+      const a = addPoint(m, [-half, 0]), b = addPoint(m, [half, 0]);
+      addLine(m, a.id, b.id);
+      addArc(m, at([0, rise - r]), { pos: b.pos, ref: b.id }, { pos: a.pos, ref: a.id });
+      const found = findProfiles(m);
+      expect(found.profiles, `half ${half}`).toHaveLength(1);
+      expect(found.touches).toBeUndefined();
+    }
+  });
+});

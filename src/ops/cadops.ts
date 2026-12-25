@@ -46,7 +46,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, surfaceToolMakers, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, foundApart, onPathOf, parameterValues, parseVec3Param, profileDecision, profileSketches, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, surfaceToolMakers, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
 import { isPrimitive, movedPrimitive, primitiveAmend, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
 import { MAX_TWIST_DEG } from "../kernel/twist.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, movedCoil, type CoilParams } from "./coil.js";
@@ -7258,6 +7258,25 @@ export class PilotCadOps implements CadOps {
     void _was;
     return bare;
   }
+  /** A step that builds from a sketch's profiles, marked `touches` in its `decided` when it lands, or chooses its profiles
+   *  anew, on a sketch where a line and an arc that touch are one along a stretch: it takes the regions found with them
+   *  one, where a step recorded without the mark keeps those it was made of (replay.ts foundApart). */
+  private withTouches(entry: Entry): Entry {
+    if (entry.kind !== "op" && entry.kind !== "amend") return entry;
+    const held = entry.kind === "amend" ? this.folded.steps.find((s) => s.stepId === entry.stepId) : undefined;
+    const command = entry.kind === "op" ? entry.command : held?.command;
+    if (command === undefined || entry.decided?.["touches"] === true) return entry;
+    const params = { ...held?.params, ...entry.params };
+    const sketches = profileSketches(command, params);
+    if (!sketches.length) return entry;
+    const chosen = !held || ["sketch", "profiles", "sections", "curves"].some((k) => k in entry.params && canonical(entry.params[k] ?? null) !== canonical(held.params[k] ?? null));
+    const touches = (held && !foundApart(held)) || (chosen && sketches.some((id) => {
+      const sk = this.state.sketches.get(id);
+      return sk !== undefined && this.replayer.profiles(sk).touches === true;
+    }));
+    return touches ? { ...entry, decided: { ...entry.decided, touches: true } } : entry;
+  }
+
 
   /** The log folded, with which face each requirement picked (PickedFace) where it was saved without that, by 0.9.0 or
    *  before: read from the design as it stood when the face was sent, since any edit after it can have numbered the faces
@@ -10006,7 +10025,7 @@ export class PilotCadOps implements CadOps {
       entry = expressed;
     }
     entry = this.withPicked(this.withSources(entry));
-    entry = this.withFrames(entry);
+    entry = this.withTouches(this.withFrames(entry));
     if (this.unit !== null) entry = { ...entry, unit: this.unit };
     if (this.owning !== null && entry.kind === "op") entry = { ...entry, ...this.owning };
     const unreadable = this.unreadable(entry);

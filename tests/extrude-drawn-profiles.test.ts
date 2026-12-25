@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, PROJECTED_RIM_ADVICE } from "../src/ops/cadops.js";
-import { kernel, meta, must, solver } from "./support.js";
+import { kernel, meta, must, reopened, solver } from "./support.js";
 
 const volumeOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.volume_mm3 ?? NaN;
 const close = (got: number, want: number) => expect(Math.abs(got - want)).toBeLessThanOrEqual(1e-6 * Math.max(1, Math.abs(want)));
@@ -117,5 +117,60 @@ describe("an extrude's default profiles are the drawn ones", () => {
     must(ops.solid.extrude({ sketch, distance: 2, name: "Block" } as never, meta(ops, "the projection")));
     close(volumeOf(ops, "Block"), 400);
     expect(ops.sketches().at(-1)!.profiles.every((p) => p.material)).toBe(true);
+  });
+});
+
+// Upstream #38069 finds the disc of a circle that touches a side a second line runs along. A design saved before it was
+// found holds steps made without it: they keep the regions they were made of, and say that the sketch has another now.
+describe("a region that an earlier version did not find", () => {
+  /** A 40 x 20 rectangle, a second line on its top side from (10.0015, 20), and a circle of radius 4 touching it at x 10. */
+  function plate() {
+    const ops = new PilotCadOps(kernel, solver);
+    const sketch = must(ops.sketch.create({ plane: "XY", name: "Plate" }, meta(ops, "the plate's sketch"))).feature;
+    must(ops.execute("sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 20] }, meta(ops, "the plate")));
+    must(ops.execute("sketch.line", { points: [[10.0015, 20], [40, 20]], connect: false }, meta(ops, "a second line on its top side")));
+    must(ops.execute("sketch.circle.center", { center: [10, 16], radius: 4, connect: false }, meta(ops, "a disc under the side")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    return { ops, sketch };
+  }
+  /** The design as an older version saved it: its steps record nothing of the touch. */
+  const older = (ops: PilotCadOps) => reopened(ops, { edit: (text) => text.replaceAll(',"touches":true', "").replaceAll('"touches":true,', "").replaceAll('"decided":{"touches":true},', "") });
+  const stepOf = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+  const disc = 16 * Math.PI, near = (got: number, want: number) => expect(Math.abs(got - want)).toBeLessThan(1e-3);
+
+  it("is taken by a new extrude, and not by one saved before", () => {
+    const { ops, sketch } = plate();
+    const made = must(ops.solid.extrude({ sketch, distance: 1, name: "Plate" }, meta(ops, "every region 1 mm thick"))).feature;
+    near(volumeOf(ops, "Plate"), 800);
+    const again = reopened(ops);
+    near(volumeOf(again, "Plate"), 800);
+    expect(stepOf(again, made).warning).toBeUndefined();
+
+    const old = older(ops);
+    near(volumeOf(old, "Plate"), 800 - disc);
+    expect(stepOf(old, made).warning).toContain("which this step was made without and leaves out");
+    // Another thickness, and a save, change nothing about it.
+    must(old.amend(made, { distance: 2 }, meta(old, "2 mm thick")));
+    near(volumeOf(old, "Plate"), 2 * (800 - disc));
+    near(volumeOf(reopened(old), "Plate"), 2 * (800 - disc));
+    // Its regions chosen again are those of the sketch as it is found now.
+    must(old.amend(made, { profiles: "all" }, meta(old, "every region")));
+    near(volumeOf(old, "Plate"), 1600);
+    expect(stepOf(old, made).warning).toBeUndefined();
+    must(old.amend(made, { distance: 1 }, meta(old, "1 mm again")));
+    near(volumeOf(old, "Plate"), 800);
+  });
+
+  it("does not renumber the picks of a step saved before, nor bother one it does not reach", () => {
+    const { ops, sketch } = plate();
+    const picked = must(ops.solid.extrude({ sketch, distance: 1, name: "Disc", profiles: [{ point: [10, 13] }] }, meta(ops, "the disc"))).feature;
+    near(volumeOf(ops, "Disc"), disc);
+    const round = must(ops.solid.extrude({ sketch, distance: 1, name: "Rest", profiles: [{ point: [30, 5] }] }, meta(ops, "the plate round it"))).feature;
+    near(volumeOf(ops, "Rest"), 800 - disc);
+    const old = older(ops);
+    near(volumeOf(old, "Rest"), 800 - disc);
+    expect(stepOf(old, round).warning).toBeUndefined();
+    // The disc was no region then, so no older version made this step.
+    expect(stepOf(old, picked).status).toBe("failed");
   });
 });
