@@ -53,6 +53,7 @@ import { meshStepText } from "../mesh/step.js";
 import { firstFaces } from "./chamferSides.js";
 import { combinedReport, FairError, fairNet, fairOptionsError, type FairOptions, type FairReport } from "./fair.js";
 import { heightFill, loopRise, rimCorners, type RimPoint } from "./heightFill.js";
+import { matchSide, SIDE_SAMPLES, type MatchSideFailure } from "./matchSide.js";
 import {
   KernelFailure,
   MAX_TAPER_DEG,
@@ -1906,9 +1907,9 @@ export class ReplicadKernel implements GeometryKernel {
     return blendSurface(from, to);
   }
 
-  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity): { body: Body; topology: Topology } {
+  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, asSaved = false): { body: Body; topology: Topology } {
     refuseIfTrapped("match");
-    return matchSurfaceShapes(source, face, target, edges, order);
+    return matchSurfaceShapes(source, face, target, edges, order, asSaved);
   }
 
   boundaryLoop(frame: Frame, sides: readonly { readonly chain: SegmentChain; readonly label: string; readonly continuity: PatchContinuity }[], crown: number): { body: Body; topology: Topology } {
@@ -5910,10 +5911,19 @@ const MATCH_SIDE_SAMPLES = 17;
 /** Two faces of the target part company at the chain when their normals differ by more than this (upstream SUPPLY_DEG). */
 const MATCH_SUPPLY_DEG = 0.05;
 
-/** GeometryKernel.matchSurface: upstream match_surface with OCCT's filling for the bridge core. The face's side nearest
- *  the chain moves onto it; the side opposite keeps its own edges and meets the face it was at g1; the crown pair whose
- *  surface strays least from the original surface (the RMS distance of a 7 × 7 grid of the made face) is kept. */
-function matchSurfaceShapes(source: NamedBody, faceIndex: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity): { body: Body; topology: Topology } {
+/** What a match answers when no side of the face can be told to move. */
+const MATCH_SIDE_REFUSALS: Readonly<Record<MatchSideFailure, string>> = {
+  "no-length": "the picked chain has no length",
+  "not-aligned": "no side of the face runs along the picked target edges: pick target edges aligned with the side to move",
+  tie: "the picked target edges sit equally close to more than one side of the face: pick edges nearer the side to move",
+};
+
+/** GeometryKernel.matchSurface: upstream match_surface with OCCT's filling for the bridge core. The face's side that
+ *  runs along the chain moves onto it (matchSide; `asSaved`: the side nearest it); the side opposite keeps its own edges
+ *  and meets the face it was at g1; the crown pair whose surface strays least from the original surface (the RMS
+ *  distance of a 7 × 7 grid of the made face) is kept, and the face's holes and the cuts into its other two sides are
+ *  cut in it again (cutAgain; `asSaved`: they are lost). */
+function matchSurfaceShapes(source: NamedBody, faceIndex: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, asSaved: boolean): { body: Body; topology: Topology } {
   const summary = `face ${faceIndex}, ${edges.length} target edge(s), ${order}`;
   const o = occ();
   const temps: Occ[] = [];
@@ -5966,7 +5976,23 @@ function matchSurfaceShapes(source: NamedBody, faceIndex: number, target: NamedB
     };
     const sides: MatchSide[] = ["u0", "u1", "v0", "v1"];
     const mean = (side: MatchSide) => Array.from({ length: MATCH_SIDE_SAMPLES }, (_, k) => chainDistance(sideAt(side, k / (MATCH_SIDE_SAMPLES - 1)))).reduce((m, d) => m + d, 0) / MATCH_SIDE_SAMPLES;
-    const near = sides.reduce((a, b) => (mean(b) < mean(a) ? b : a));
+    const running = (): MatchSide => {
+      const ends = edgeChain(chain.map((c) => c.ends), Math.max(1e-5, size * 1e-6));
+      if (!ends) throw new KernelFailure("match", "the picked target edges do not make one chain: pick edges that meet end to end", summary);
+      const line = ends.order.flatMap(({ k, forward }) => (forward ? chain[k]!.samples : [...chain[k]!.samples].reverse()));
+      const steps = Array.from({ length: SIDE_SAMPLES }, (_, k) => k / (SIDE_SAMPLES - 1));
+      const h = 1e-4;
+      const found = matchSide(
+        sides.map((side) => ({
+          points: steps.map((t) => sideAt(side, t)),
+          tangents: steps.map((t) => scale3(sub(sideAt(side, Math.min(1, t + h)), sideAt(side, Math.max(0, t - h))), 1 / (Math.min(1, t + h) - Math.max(0, t - h)))),
+        })),
+        line,
+      );
+      if (typeof found === "string") throw new KernelFailure("match", MATCH_SIDE_REFUSALS[found], summary);
+      return sides[found]!;
+    };
+    const near = asSaved ? sides.reduce((a, b) => (mean(b) < mean(a) ? b : a)) : running();
     const far: MatchSide = ({ u0: "u1", u1: "u0", v0: "v1", v1: "v0" } as const)[near];
     // The far side's own edges: each face edge whose middle lies on the surface at that side's parameter.
     const isU = far === "u0" || far === "u1";
@@ -6061,8 +6087,32 @@ function matchSurfaceShapes(source: NamedBody, faceIndex: number, target: NamedB
         } else free((made.body as ReplicadBody).shape);
       }
     if (!best) throw lastFailure instanceof KernelFailure ? lastFailure : new KernelFailure("match", "no crown built a surface", summary);
-    // The rebuilt face takes the target's own sense at the seam.
     let out = (best.made.body as ReplicadBody).shape;
+    const edgesKept: { mid: Vec3; role: string }[] = [];
+    if (!asSaved) {
+      const uvOf = (p: Vec3): [number, number] | null => surfaceFoot(surface, p, temps)?.uv ?? null;
+      const cuts = faceCuts(asFace, farMids, (p, reach) => {
+        const at = uvOf(p);
+        if (!at) return [];
+        // A closed direction's parameter counted from where the face starts.
+        const from = (x: number, lo: number, periodic: boolean, period: () => number) => (periodic ? lo + ((((x - lo) % period()) + period()) % period()) : x);
+        const u = from(at[0], uv.UMin - 1e-9, Boolean(surface.IsUPeriodic()), () => Number(surface.UPeriod()));
+        const v = from(at[1], uv.VMin - 1e-9, Boolean(surface.IsVPeriodic()), () => Number(surface.VPeriod()));
+        const q = pointAt(u, v);
+        return sides.filter((s) => dist(q, s === "u0" ? pointAt(uv.UMin, v) : s === "u1" ? pointAt(uv.UMax, v) : s === "v0" ? pointAt(u, uv.VMin) : pointAt(u, uv.VMax)) <= reach);
+      }, [near, far], size * 1e-6 + 1e-9, temps);
+      if (cuts.holes.length || cuts.sides.length) {
+        const whole = out.faces[0]!;
+        wrappers.push(whole);
+        const cut = cutAgain(whole.wrapped as unknown as Occ, cuts, farMids, chain.map((c) => c.mid), source, size, temps, summary);
+        edgesKept.push(...cut.edges);
+        const was = out;
+        best = { ...best, made: { ...best.made, body: { __brand: "Body", shape: shellOf([cut.face]) } as ReplicadBody } };
+        out = (best.made.body as ReplicadBody).shape;
+        free(was);
+      }
+    }
+    // The rebuilt face takes the target's own sense at the seam.
     const madeFace = out.faces[0]!;
     wrappers.push(madeFace);
     const seam = chain[0]!;
@@ -6083,7 +6133,7 @@ function matchSurfaceShapes(source: NamedBody, faceIndex: number, target: NamedB
     const only = out.faces[0]!;
     wrappers.push(only);
     const traces = tracesOf(source);
-    const topology = carriedTopology(out, [{ ...facePoints(only.wrapped as unknown as Occ), role: faceRole }], traces.edges, 1e-3);
+    const topology = carriedTopology(out, [{ ...facePoints(only.wrapped as unknown as Occ), role: faceRole }], [...edgesKept, ...traces.edges], 1e-3);
     return { body: { __brand: "Body", shape: out } as ReplicadBody, topology };
   } catch (e) {
     if (best) freeAfterFailure((best.made.body as ReplicadBody).shape);
@@ -6093,6 +6143,179 @@ function matchSurfaceShapes(source: NamedBody, faceIndex: number, target: NamedB
     free(...wrappers);
     for (const t of temps.reverse()) t.delete();
   }
+}
+
+/** The point of `surface` square below `p` with its parameters, or null when `p` has none. */
+function surfaceFoot(surface: Occ, p: Vec3, temps: Occ[]): { uv: [number, number]; at: Vec3 } | null {
+  const o = occ();
+  const pnt = new o.gp_Pnt(p[0], p[1], p[2]);
+  const proj = new o.GeomAPI_ProjectPointOnSurf(pnt, surface);
+  temps.push(pnt, proj);
+  if (!(Number(proj.NbPoints()) > 0)) return null;
+  const uv = proj.LowerDistanceParameters(0, 0) as unknown as { U: number; V: number };
+  const near = proj.NearestPoint();
+  temps.push(near);
+  return { uv: [Number(uv.U), Number(uv.V)], at: [Number(near.X()), Number(near.Y()), Number(near.Z())] };
+}
+
+/** An edge of a face's loop, its ends in the order the loop runs. */
+interface LoopEdge {
+  readonly edge: Occ;
+  readonly mid: Vec3;
+  readonly start: Vec3;
+  readonly end: Vec3;
+}
+
+/** What is cut out of a face: its holes, and the cuts into its sides between two corners (a notch), each as its edges. */
+interface FaceCuts {
+  readonly holes: LoopEdge[][];
+  readonly sides: LoopEdge[][];
+}
+
+/** The holes of `face` and the cuts a match carries over (upstream side_trims): of the loop that holds the edges at
+ *  `kept`, each run of edges whose middles lie on no side of the face's parameter rectangle and whose two ends lie on one
+ *  side, clear of `ends` (the side that moves and the side opposite). Any other run belongs to the boundary the match
+ *  replaces. `sidesAt` answers the sides a point drops onto within a reach. */
+function faceCuts<S>(face: Occ, kept: readonly Vec3[], sidesAt: (p: Vec3, reach: number) => S[], ends: readonly S[], tol: number, temps: Occ[]): FaceCuts {
+  const wires = explore(face, "TopAbs_WIRE");
+  temps.push(...wires);
+  const holes: LoopEdge[][] = [], sides: LoopEdge[][] = [];
+  for (const wire of wires) {
+    const found = explore(wire, "TopAbs_EDGE").map((edge) => {
+      temps.push(edge);
+      const e = cast(edge as never) as unknown as ReplicadEdge;
+      try {
+        return { edge, mid: tuple(e.pointAt(0.5)), ends: [tuple(e.startPoint), tuple(e.endPoint)] as [Vec3, Vec3] };
+      } finally {
+        free(e);
+      }
+    });
+    const chain = edgeChain(found.map((f) => f.ends), Math.max(1e-5, tol));
+    const loop: LoopEdge[] = (chain?.order ?? found.map((_, k) => ({ k, forward: true }))).map(({ k, forward }) => {
+      const f = found[k]!;
+      return { edge: f.edge, mid: f.mid, start: f.ends[forward ? 0 : 1], end: f.ends[forward ? 1 : 0] };
+    });
+    if (!loop.some((e) => kept.some((m) => dist(m, e.mid) < 1e-9))) {
+      holes.push(loop);
+      continue;
+    }
+    // A loop that cannot be followed (a seam run twice) has no cut to tell.
+    if (!chain) continue;
+    const isSide = loop.map((e) => sidesAt(e.mid, 2 * tol).length > 0);
+    const first = isSide.indexOf(true);
+    let run: LoopEdge[] = [];
+    for (let k = 1; first >= 0 && k <= loop.length; k++) {
+      const i = (first + k) % loop.length;
+      if (!isSide[i]) {
+        run.push(loop[i]!);
+        continue;
+      }
+      if (run.length) {
+        const [a, z] = [sidesAt(run[0]!.start, 2 * tol), sidesAt(run.at(-1)!.end, 2 * tol)];
+        if (!ends.some((s) => a.includes(s) || z.includes(s)) && a.some((s) => z.includes(s))) sides.push(run);
+      }
+      run = [];
+    }
+  }
+  return { holes, sides };
+}
+
+/** How far a side cut is run past the side it starts at. */
+const SIDE_CUT_PAST_MM = 0.01;
+
+/** `face`, which a match rebuilt between the edges at `kept` and those at `seam`, cut again along `cuts` of the face it
+ *  was: every edge dropped square onto it, and the part along `kept` left. A hole that comes out no hole, or a side cut
+ *  whose side no longer runs through its ends, is refused with the reason (upstream keep_holes and keep_side_trims).
+ *  `edges` are the cut edges' middles with the roles the source's edges had. */
+function cutAgain(face: Occ, cuts: FaceCuts, kept: readonly Vec3[], seam: readonly Vec3[], source: NamedBody, size: number, temps: Occ[], summary: string): { face: Occ; edges: { mid: Vec3; role: string }[] } {
+  const o = occ();
+  const refuse = (what: string, why: string) =>
+    new KernelFailure("match", `${what} does not fit on the matched surface: ${why}. Remove it with Untrim before the match, or cut it again after it`, summary);
+  const HOLE = "a hole of the face", SIDE = "a trim along a side of the face";
+  const tol = Math.max(1e-5, size * 1e-6);
+  const asFace = o.TopoDS.Face(face);
+  temps.push(asFace);
+  const surface = o.BRep_Tool.Surface(asFace);
+  temps.push(surface);
+  // The rebuilt sides: its edges on neither the kept chain nor the target's.
+  const lateral = uniqueEdges(face, temps).filter((e) => ![...kept, ...seam].some((m) => pointDistance(e, m) <= tol));
+  for (const run of cuts.sides) {
+    const on = (p: Vec3) => lateral.filter((e) => pointDistance(e, p) <= tol);
+    const [a, z] = [on(run[0]!.start), on(run.at(-1)!.end)];
+    if (!a.some((e) => z.includes(e))) throw refuse(SIDE, "the rebuilt side no longer runs through its ends");
+  }
+  const roles = tracesOf(source).edges;
+  const edges: { mid: Vec3; role: string }[] = [];
+  // `past`: the ends of a side cut, run a little beyond the side they start or stop at, which the rebuilt surface holds
+  // only to its own accuracy (the surface itself goes on beyond its sides).
+  const dropped = (e: LoopEdge, what: string, past: readonly Vec3[]): Occ => {
+    const w = cast(e.edge as never) as unknown as ReplicadEdge;
+    let points: Vec3[];
+    try {
+      points = Array.from({ length: 65 }, (_, k) => tuple(w.pointAt(k / 64)));
+    } finally {
+      free(w);
+    }
+    const feet = points.map((p) => surfaceFoot(surface, p, temps));
+    const role = roles.reduce<{ d: number; role: string | null }>((m, r) => (dist(r.mid, e.mid) < m.d ? { d: dist(r.mid, e.mid), role: r.role } : m), { d: 1e-6, role: null }).role;
+    const middle = feet[32];
+    if (role && middle) edges.push({ mid: middle.at, role });
+    // An edge that lies on the rebuilt surface already is cut as it is.
+    if (feet.every((f, k) => f && dist(f.at, points[k]!) <= 1e-7)) return e.edge;
+    const uvs = feet.map((f) => {
+      if (!f) throw refuse(what, "it lands beyond the surface");
+      return f.uv;
+    });
+    const step = (i: number, j: number): [number, number] => {
+      const k = SIDE_CUT_PAST_MM / Math.max(SIDE_CUT_PAST_MM, dist(feet[i]!.at, feet[j]!.at));
+      return [uvs[i]![0] + (uvs[i]![0] - uvs[j]![0]) * k, uvs[i]![1] + (uvs[i]![1] - uvs[j]![1]) * k];
+    };
+    const starts = past.some((p) => dist(p, points[0]!) < 1e-9), stops = past.some((p) => dist(p, points[64]!) < 1e-9);
+    const drawn = [...(starts ? [step(0, 1)] : []), ...uvs, ...(stops ? [step(64, 63)] : [])];
+    const line = new o.NCollection_Array1_gp_Pnt2d(1, drawn.length);
+    temps.push(line);
+    drawn.forEach((uv, k) => {
+      const p = new o.gp_Pnt2d(uv[0], uv[1]);
+      line.SetValue(k + 1, p);
+      p.delete();
+    });
+    // Init, for the constructor of five arguments is another one's.
+    const fit = new o.Geom2dAPI_PointsToBSpline();
+    temps.push(fit);
+    fit.Init(line, 3, 8, o.GeomAbs_Shape.GeomAbs_C2, 1e-7);
+    const mk = new o.BRepBuilderAPI_MakeEdge(fit.Curve(), surface);
+    temps.push(mk);
+    if (!mk.IsDone()) throw refuse(what, "it could not be dropped onto it");
+    const made = mk.Edge();
+    temps.push(made);
+    o.BRepLib.BuildCurves3d(made);
+    return made;
+  };
+  const cutBy = (from: Occ, loops: readonly LoopEdge[][], what: string, why: string): Occ => {
+    const wiresOf = (f: Occ): number => {
+      const wires = explore(f, "TopAbs_WIRE");
+      freeAll(wires);
+      return wires.length;
+    };
+    const want = wiresOf(from) + (what === HOLE ? loops.length : 0);
+    const cut = splitBy(from, compoundOf(loops.map((l) => {
+      const wire = new o.BRepBuilderAPI_MakeWire();
+      temps.push(wire);
+      for (const e of l) wire.Add(o.TopoDS.Edge(dropped(e, what, what === SIDE ? [l[0]!.start, l.at(-1)!.end] : [])));
+      if (!wire.IsDone()) throw refuse(what, "dropped onto it, its edges do not meet");
+      const w = wire.Wire();
+      temps.push(w);
+      return w;
+    }), temps), temps, "match", summary, tol);
+    const left = cut.faces.filter((f) => kept.every((m) => pointDistance(f, m) <= tol));
+    // Every loop cuts a piece off, so there is one piece more than there are loops.
+    if (left.length !== 1 || cut.faces.length <= loops.length || wiresOf(left[0]!) !== want) throw refuse(what, why);
+    return left[0]!;
+  };
+  let out = face;
+  if (cuts.holes.length) out = cutBy(out, cuts.holes, HOLE, "dropped onto it, it crosses the surface's boundary or another hole");
+  if (cuts.sides.length) out = cutBy(out, cuts.sides, SIDE, "dropped onto it, it runs into a hole of the face or another trim");
+  return { face: out, edges };
 }
 
 // ---- Boundary surfaces (surfaces plan slice T4; upstream crates/engine/src/cmd/surface_boundary.rs) ----
@@ -9352,7 +9575,7 @@ type OccMember =
   | "STEPCAFControl_Writer" | "SetNameMode" | "SetColorMode" | "SetLayerMode" | "writeFile" | "readFile" | "unlink" | "ColorTool" | "SetColor"
   | "Quantity_ColorRGBA" | "XCAFDoc_ColorType" | "XCAFDoc_ColorSurf" | "gp_Pln" | "gp_Dir" | "Triangulation" | "NbNodes" | "NbTriangles" | "Node"
   | "Triangle" | "Transformation" | "Transformed" | "Orientation" | "TopAbs_REVERSED" | "Surface" | "isNull" | "IsIdentity" | "gp_Trsf" | "SetValues"
-  | "NewShape" | "AddComponent" | "UpdateAssemblies" | "TopoDS_Shell" | "MakeShell" | "BRepOffsetAPI_MakeFilling" | "GeomAbs_Shape" | "GeomAbs_C0"
+  | "NewShape" | "AddComponent" | "UpdateAssemblies" | "TopoDS_Shell" | "MakeShell" | "BRepOffsetAPI_MakeFilling" | "GeomAbs_Shape" | "GeomAbs_C0" | "GeomAbs_C2"
   | "GeomAbs_G1" | "GeomAbs_G2" | "G0Error" | "BRepBuilderAPI_MakeFace" | "Vertex" | "Pnt" | "BRepBuilderAPI_Transform" | "ModifiedShape"
   | "GeomAPI_ProjectPointOnSurf" | "Extrema_ExtAlgo" | "Extrema_ExtAlgo_Grad" | "NbPoints" | "NearestPoint" | "LowerDistanceParameters" | "Get" | "IsUPeriodic" | "IsVPeriodic"
   | "BRepBuilderAPI_MakeEdge" | "TopAbs_VERTEX" | "BRepBuilderAPI_MakeVertex" | "BRepExtrema_DistShapeShape" | "Bounds" | "UPeriod" | "VPeriod"
@@ -11642,7 +11865,7 @@ interface Cut {
   readonly sourceEdges: { edge: Occ; images: Occ[] }[];
 }
 
-function splitBy(shape: Occ, cutter: Occ, temps: Occ[], operation: string, summary: string): Cut {
+function splitBy(shape: Occ, cutter: Occ, temps: Occ[], operation: string, summary: string, fuzzy = 0): Cut {
   const o = occ();
   const sp = new o.BRepAlgoAPI_Splitter();
   temps.push(sp);
@@ -11650,6 +11873,7 @@ function splitBy(shape: Occ, cutter: Occ, temps: Occ[], operation: string, summa
   temps.push(args, tools);
   args.Append(shape), tools.Append(cutter);
   sp.SetArguments(args), sp.SetTools(tools);
+  if (fuzzy > 0) (sp as unknown as { SetFuzzyValue(mm: number): void }).SetFuzzyValue(fuzzy);
   const range = new o.Message_ProgressRange();
   sp.Build(range);
   range.delete();

@@ -36,6 +36,11 @@ export function patchDecision(params: Record<string, unknown>): { loop_fill: tru
   return Array.isArray(params["edges"]) ? { loop_fill: true } : undefined;
 }
 
+/** What a match records beside its bodies: that the side running along the target's edges moves and the face's holes and
+ *  side cuts stay, `keeps_cuts` (upstream #35139, #34649). A step without it moves the side of least mean distance and
+ *  loses them, as when it was recorded. */
+export const MATCH_KEEPS_CUTS = { keeps_cuts: true } as const;
+
 /** Upstream MAX_FILL_POINTS: the points a patch passes through. */
 export const MAX_PATCH_POINTS = 64;
 /** Upstream crown_param's range. */

@@ -40890,7 +40890,7 @@
       "toolName": "surface_match",
       "method": "ops.surface.match",
       "namespace": "surface",
-      "summary": "Rebuilds a face of a surface body so it meets edges of another body with their tangent plane.",
+      "summary": "Rebuilds a face of a surface body so it meets edges of another body with their tangent plane. The side of the face that runs along the edges moves, the side opposite stays, and its holes and the cuts into its other two sides are cut again where they were.",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
@@ -40905,6 +40905,8 @@
         "faces or edges as points [x, y, z] (named by reference)",
         "a solid body (match rebuilds a surface body)",
         "a target whose own faces meet at an angle along the chain (they hold only g0 there)",
+        "a target no side of the face runs along, or as close to two sides (which one moves cannot be told)",
+        "a hole or a cut into a side that has no place on the rebuilt face (it crosses its boundary, or the side has moved)",
         "a body matched to itself",
         "name (the body keeps its own)"
       ],

@@ -2874,9 +2874,10 @@ export class Replayer {
         }
         if ("result" in chain) return chain;
         if (chain.body.maker !== target.maker) return fail(`edges must be edges of the target ${target.name}`);
-        const key = hash([step.stepId, faces, chain.at, order, [body, target].map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
+        const asSaved = step.decided?.["keeps_cuts"] !== true;
+        const key = hash([step.stepId, faces, chain.at, order, asSaved, [body, target].map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
         return this.buildBodies(step, ctx, key, [body.name], () => {
-          const made = this.kernel.matchSurface(named(body), faces[0]!, named(target), chain.at, order);
+          const made = this.kernel.matchSurface(named(body), faces[0]!, named(target), chain.at, order, asSaved);
           const lost = named(body).topology.faces.length - 1;
           return {
             changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }],

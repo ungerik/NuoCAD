@@ -64,7 +64,7 @@ import { POSITIONAL_ROLE, roleParts } from "./roles.js";
 import { extentOf, isPlaneCommand, parsePlaneAxis, parsePlanePoint, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchPointAt, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
-import { namesFaces, patchDecision, recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimTool } from "./surfacetools.js";
+import { MATCH_KEEPS_CUTS, namesFaces, patchDecision, recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimTool } from "./surfacetools.js";
 import { cornerSide, networkEntries, surfaceShapeParamsError } from "./surfaceshape.js";
 import { chamferSize, type SolidChamferParams } from "./chamfer.js";
 import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
@@ -8125,13 +8125,13 @@ export class PilotCadOps implements CadOps {
         return this.surfaceBodiesDecision(step.command, merged, held);
       }
       case "surface.match": {
-        if (!changed("body") && !changed("target")) return step.decided;
+        if (!["body", "target", "faces", "edges"].some(changed)) return step.decided;
         const held = new Map<string, string>();
         for (const k of ["body", "target"] as const) {
           const maker = step.decided?.[k];
           if (step.params[k] === merged[k] && typeof maker === "string") held.set(String(merged[k]), maker);
         }
-        return this.surfaceBodiesDecision(step.command, merged, held);
+        return { ...this.surfaceBodiesDecision(step.command, merged, held), ...MATCH_KEEPS_CUTS };
       }
       case "surface.fillet":
       case "surface.chamfer": {
@@ -8542,7 +8542,7 @@ export class PilotCadOps implements CadOps {
     // Upstream's default is g2, which this OCCT build cannot hold against a face (kernel faceFillOrder): the g1 a match
     // takes instead is written into the step, so a later g2 would not change what an old log builds.
     p["order"] = params["order"] ?? "g1";
-    return this.landTried(id, p, meta, this.surfaceBodiesDecision(id, p));
+    return this.landTried(id, p, meta, { ...this.surfaceBodiesDecision(id, p), ...MATCH_KEEPS_CUTS });
   }
 
   /** A match's bodies, checked against the document: both on the path in `comp`, `body` a surface. */

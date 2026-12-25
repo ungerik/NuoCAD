@@ -712,12 +712,14 @@ export interface GeometryKernel {
    *  `blend(<a's face>|<b's face>)`, a bevel `chamfer(…)`. Not both solids; a seam where the ball or bevel does not fit
    *  is refused, named by a point on it. */
   surfaceCorner(a: CornerSide, b: CornerSide, shape: CornerShape, trim: CornerTrim): { body: Body; topology: Topology };
-  /** Face `face` of surface body `source` rebuilt (upstream match_surface) so its side nearest the chain of `target`'s
-   *  edges (`edges`, their middles) lies on that chain and meets the target's face there at `order` (g1 or g2), while
+  /** Face `face` of surface body `source` rebuilt (upstream match_surface) so its side running along the chain of
+   *  `target`'s edges (`edges`, their middles) lies on that chain and meets the target's face there at `order` (g1 or g2), while
    *  the side opposite keeps its edges and meets the face it was at g1. Of the bridges between the two (each end's crown
    *  tried), the one that strays least from the original surface is kept. The body becomes that one face, named as the
-   *  face was, turned to face the way the target does at the seam. */
-  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity): { body: Body; topology: Topology };
+   *  face was, turned to face the way the target does at the seam, its holes and the cuts into its other two sides where
+   *  they were. `asSaved` is the match before upstream #34649 and #35139, for the steps recorded with it: the side of
+   *  least mean distance moves, and the holes and cuts are lost. */
+  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, asSaved?: boolean): { body: Body; topology: Topology };
   /** The B-spline faces `faces` (indices in face order, or every face) faired in place (upstream fair_faces): each face's
    *  interior control points move to lower its thin-plate energy while its boundary rows (and with keepEdges the rows
    *  next to them) stay bit for bit, no control point further than the tolerance. The body keeps every face, edge and
