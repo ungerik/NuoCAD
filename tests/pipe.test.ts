@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
+import { pieceLength } from "../src/kernel/spacePath.js";
 import { pathCurves } from "../src/ops/spacePath.js";
 import { placeWire, type SketchWire } from "../src/sketch/wire.js";
 import type { SketchModel } from "../src/sketch/model.js";
@@ -375,6 +376,25 @@ describe("solid.pipe refuses what crosses itself", () => {
     expect(rel(measured(ops, "Body1").volume_mm3!, section(20, 1.5) * length)).toBeLessThan(1e-6);
   });
 
+  // A bend that is tightened under a pipe folds it without an edit of the pipe, which then keeps its body with a warning,
+  // also after an edit that asked for the same pipe was refused: the design is the one it opens as.
+  it("not where a later change of the path folds it: the body stays with a warning, in the open design and the saved one", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Route" }, meta(ops, "the route")));
+    const [a, b] = must(ops.sketch.line({ points: [[0, 0], [100, 0], [100, 100]] }, meta(ops, "two legs"))).created!.curves! as [string, string];
+    const bent = must(ops.sketch.fillet({ a, b, radius: 15 }, meta(ops, "a 15 mm bend")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const step = must(ops.solid.pipe({ path_sketch: "Route", path: [a, bent.created!.curves![0]!, b], diameter: 20 }, meta(ops, "a rod"))).feature!;
+    refused(ops.amend(step, { diameter: 40 }, meta(ops, "wider than the bend")), "BadParams");
+    must(ops.amend(bent.feature!, { radius: 30 }, meta(ops, "a wider bend")));
+    must(ops.amend(step, { diameter: 40 }, meta(ops, "now it fits")));
+    must(ops.amend(bent.feature!, { radius: 15 }, meta(ops, "the bend as it was")));
+    const of = (o: PilotCadOps) => o.getState().steps.find((s) => s.stepId === step)!;
+    expect(of(ops)).toMatchObject({ status: "ok", warning: expect.stringContaining("the profile reaches too far into a bend in the path") });
+    const opened = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(of(opened)).toMatchObject({ status: "ok", warning: of(ops).warning });
+  });
+
   it("but opens a design saved with one: its body stays with a warning, or the step fails and the kernel lives on", () => {
     const { ops, r } = piped(arch, { diameter: 20, wall: 1.5 });
     const step = must(r).feature!;
@@ -467,6 +487,30 @@ describe("solid.pipe round sharp corners", () => {
     // What the pipe adds and what it takes make up the pipe.
     expect(rel(joined - cut, measured(parts, "Tube").volume_mm3!)).toBeLessThan(1e-6);
     expect(cut).toBeLessThan(plain);
+  });
+
+  it("mitres the corners inside one curve: a drawing's spline of straight pieces, a spline that ends where it starts", () => {
+    const along = (draw: (ops: PilotCadOps) => { created?: { curves?: readonly string[] } }, diameter: number, wall: number) => {
+      const ops = new PilotCadOps(kernel, solver);
+      must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path")));
+      const path = draw(ops).created!.curves!;
+      expect(path).toHaveLength(1);
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      must(ops.solid.pipe({ path_sketch: "Path", path: [...path], diameter, wall }, meta(ops, "the pipe")));
+      const step = ops.getState().steps.at(-1)!;
+      expect(step.warning).toBeUndefined();
+      // An edit of its size keeps the corners.
+      must(ops.amend(step.stepId, { wall: wall / 2 }, meta(ops, "a thinner wall")));
+      must(ops.amend(step.stepId, { wall }, meta(ops, "and back")));
+      expect(ops.getState().steps.find((s) => s.stepId === step.stepId)!.warning).toBeUndefined();
+      return measured(ops, "Body1").volume_mm3!;
+    };
+    // A DXF SPLINE of degree 1 through (0, 0), (0, 40), (20, 40) and (20, 0), its knots left out.
+    const text = ["0", "SECTION", "2", "ENTITIES", "0", "SPLINE", "71", "1", ...[[0, 0], [0, 40], [20, 40], [20, 0]].flatMap(([x, y]) => ["10", `${x}`, "20", `${y}`]), "0", "ENDSEC", "0", "EOF", ""].join("\n");
+    expect(rel(along((ops) => must(ops.execute("sketch.insert_dxf", { text }, meta(ops, "a drawing"))), 6, 1), 5 * Math.PI * 100)).toBeLessThan(1e-6);
+    const points = [[0, 0], [30, 30], [0, 70], [-30, 30], [0, 0]] as [number, number][];
+    const length = controlBeziers(points.map(([x, y]): Vec3 => [x, y, 0]), 3).reduce((sum, p) => sum + pieceLength({ kind: "bezier", points: p, curveId: "s" }), 0);
+    expect(rel(along((ops) => must(ops.sketch.splineControlPoint({ points }, meta(ops, "a drop"))), 3, 0.5), 1.25 * Math.PI * length)).toBeLessThan(2e-3);
   });
 
   it("refuses a path that turns back on itself, and lands nothing", () => {

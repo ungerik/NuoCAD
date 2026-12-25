@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Frame, ProfileLoop, SpacePiece, SweepSection, Vec3 } from "../src/kernel/types.js";
 import { KernelFailure } from "../src/kernel/types.js";
-import { pieceEnd, pieceStart } from "../src/kernel/spacePath.js";
+import { pieceEnd, pieceLength, pieceStart } from "../src/kernel/spacePath.js";
 import { chainPath, type PathCurve } from "../src/ops/spacePath.js";
 import { kernel } from "./support.js";
 
@@ -190,6 +190,33 @@ describe("sweepPath round sharp corners", () => {
     const ring = kernel.sweepPath(on(XY, circle(6)), { pieces: route([0, 0], [0, 4], [30, 4], [30, -30], [0, -30], [0, 0]) }, "perpendicular");
     expect(rel(volume(ring), 36 * Math.PI * 128)).toBeLessThan(1e-6);
     expect(ring.topology.faces.map((f) => f.role).sort()).toEqual(["side:c", "side:c#2", "side:c#3", "side:c#4"]);
+  });
+
+  // A turn of less than 0.001 rad is no corner: 40 of them in a row bow the path 4 mm off the line between its ends.
+  it("follows lines that bend by less than a corner's turn, before corners the kernel's own mitres get wrong", () => {
+    const bow: Vec3[] = [[0, 0, 0]];
+    for (let i = 0; i < 40; i++) bow.push([bow[i]![0] + 25 * Math.sin(9e-4 * i), 0, bow[i]![2] + 25 * Math.cos(9e-4 * i)]);
+    const [x, , z] = bow[40]!, points: Vec3[] = [...bow, [x + 10, 0, z], [x + 4, 0, z + 22], [x + 40, 0, z + 3]];
+    const { faces } = kernel.sweepPath(on(XY, circle(12)), { pieces: points.slice(1).map((p, i) => line(points[i]!, p)) }, "perpendicular").topology;
+    const middle = bow[20]!.map((v, k) => (v + bow[21]![k]!) / 2);
+    expect(Math.min(...faces.map((f) => Math.hypot(...f.center.map((v, k) => v - middle[k]!))))).toBeLessThan(0.05);
+  });
+
+  it("a tube round a bend of 25 straight steps: section times length", () => {
+    const step = Math.PI / 50, points: Vec3[] = [[0, 0, -30], ...Array.from({ length: 26 }, (_, i): Vec3 => [20 * (1 - Math.cos(step * i)), 0, 20 * Math.sin(step * i)])];
+    const made = kernel.sweepPath(on({ ...XY, origin: points[0]! }, circle(10), [circle(9, "h")]), { pieces: points.slice(1).map((p, i) => line(points[i]!, p)) }, "perpendicular");
+    expect(rel(volume(made), 19 * Math.PI * (30 + 25 * 40 * Math.sin(step / 2)))).toBeLessThan(1e-6);
+  });
+
+  it("mitres the corner where one spline comes back to its start", () => {
+    const back = spline([0, 0, 0], [20, 0, 40], [-20, 0, 40], [0, 0, 0]), l = Math.hypot(1, 2);
+    const across: Frame = { origin: [0, 0, 0], xDir: [2 / l, 0, -1 / l], yDir: [0, 1, 0], normal: [1 / l, 0, 2 / l] };
+    for (const [holes, area] of [[[], 2.25 * Math.PI], [[circle(1, "h")], 1.25 * Math.PI]] as const) {
+      const made = kernel.sweepPath(on(across, circle(1.5), [...holes]), { pieces: [back] }, "perpendicular");
+      // The path's length by 64 chords, a little short.
+      expect(rel(volume(made), area * pieceLength(back))).toBeLessThan(2e-3);
+      expect(made.topology.faces.some((f) => f.role === "start" || f.role === "end")).toBe(false);
+    }
   });
 
   it("turns with a flat path when it is held toward a direction square to it", () => {

@@ -4923,16 +4923,19 @@ export class Replayer {
     const ring = (radius: number, curveId: string) => ({ segments: [{ kind: "circle" as const, center: [0, 0] as Vec2, r: radius, curveId }] });
     const section = { frame: { origin: start, xDir, yDir, normal: tangent }, outer: ring(r, "side"), holes: wall !== null ? [ring(r - wall, "inner")] : [], wallRole: (c: string) => c };
     const asSaved = step.decided?.["mitred"] !== true;
+    // The whole tube, bore and all: its walls cross where two tubes do, however thin they are.
+    const outline = [{ outer: section.outer, holes: [] }], flaw = () => sweepFlaw(pieces, "perpendicular", section.frame, outline);
     const tool = (): SweptTool => {
-      // The whole tube, bore and all: its walls cross where two tubes do, however thin they are.
-      const outline = [{ outer: section.outer, holes: [] }], refused = sweepFlaw(pieces, "perpendicular", section.frame, outline);
-      if (refused && ctx.trialStart?.landing && ctx.trialStart.stepId === step.stepId) throw new RangeError(refused);
+      const refused = flaw();
       const warning = asSaved ? cornersOff(pieces, "perpendicular", section.frame, outline, "pipe") : null;
       return { ...saying(refused, () => this.kernel.sweepPath(section, { pieces }, "perpendicular", 0, asSaved)), ...(refused ? { refused } : {}), ...(warning ? { warning } : {}) };
     };
     const shape = [step.stepId, diameter, wall, ids, ctx.stepHash.get(target.stepId) ?? "", target.frame, place, ...framesKey(pathRel, worldBack), ...(asSaved ? [] : ["mitred"])];
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
     if (scope && "result" in scope) return shown(scope);
+    // Before the memo: a change of the path that folds the pipe later builds it with a warning, as opening the design does.
+    const refused = ctx.trialStart?.landing && ctx.trialStart.stepId === step.stepId ? flaw() : null;
+    if (refused) return failed(refused);
     if (!scope || (operation === "join" && !scope.targets.length)) {
       const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
       const holder = ctx.bodies.get(name);

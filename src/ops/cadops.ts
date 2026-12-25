@@ -48,13 +48,14 @@ import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstrain
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, meshReadingOf, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, foundApart, onPathOf, parameterValues, parseVec3Param, profileDecision, profileSketches, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, surfaceToolMakers, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
 import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
+import { hasCorner } from "../kernel/mitre.js";
 import { MAX_TWIST_DEG } from "../kernel/twist.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, coilSaidTwice, movedCoil, type CoilParams } from "./coil.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 import { SHELL_KEYS, SHELL_REFUSED_KEYS, shellOptions, type SolidShellParams } from "./shell.js";
 import { THREAD_KEYS, THREAD_REFUSED_KEYS, threadParamsError, threadPoint, type ThreadParams } from "./threadcut.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
-import { MAX_PATH_CURVES, sweepOrientationParam } from "./spacePath.js";
+import { MAX_PATH_CURVES, pathCurves, sweepOrientationParam } from "./spacePath.js";
 import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
@@ -1951,7 +1952,7 @@ export class PilotCadOps implements CadOps {
         if (params.wall !== undefined) p["wall"] = params.wall;
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
-        return this.commitSolidTool(id, p, meta, withMitres(composeDecided(undefined, this.targetsDecision(p)), p));
+        return this.commitSolidTool(id, p, meta, this.withMitres(composeDecided(undefined, this.targetsDecision(p)), p));
       }),
     /**
      * Upstream solid.coil: a round, square or triangular section wound about an axis (`base`, `axis`), its middle on a
@@ -2072,7 +2073,7 @@ export class PilotCadOps implements CadOps {
         if (params.twist !== undefined) p["twist"] = params.twist;
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
-        return this.commitSolidTool(id, p, meta, withMitres(composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p)), p));
+        return this.commitSolidTool(id, p, meta, this.withMitres(composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p)), p));
       })),
   };
 
@@ -7900,6 +7901,23 @@ export class PilotCadOps implements CadOps {
     return { name };
   }
 
+  /** What a pipe or a sweep records along several curves, or along one with a corner in it: that the corners of its path are
+   *  upstream's mitres, `mitred` (smlib_sweeps.rs cornered). A step without it keeps the shape it was saved with
+   *  (GeometryKernel.sweepPath `asSaved`). */
+  private withMitres(decided: Decided | undefined, params: Record<string, unknown>): Decided | undefined {
+    const path: unknown = params["path"];
+    if (!Array.isArray(path) || (path.length < 2 && !this.cornerIn(params["path_sketch"], path[0]))) return decided;
+    return { ...(decided ?? {}), mitred: true };
+  }
+
+  /** Whether one curve of a path (a curve id of `home`, or {sketch, curve}) turns a corner: a spline that comes back to its
+   *  start there, or a drawing's spline of straight pieces. */
+  private cornerIn(home: unknown, entry: unknown): boolean {
+    const { sketch, curve } = typeof entry === "object" && entry !== null ? (entry as { sketch?: unknown; curve?: unknown }) : { sketch: home, curve: entry };
+    const sk = this.state.sketches.get(String(sketch)), read = sk && pathCurves(sk.model, sk.frame, null, [String(curve)]);
+    return Array.isArray(read) && read.some((c) => c.pieces.length > 0 && hasCorner(c.pieces));
+  }
+
   /** Trial-then-append helper shared by `solid.pipe`, `solid.sweep`, `solid.coil` and the basic solids. */
   private commitSolidTool(id: "solid.pipe" | "solid.sweep" | "solid.coil" | PrimitiveCommand, p: Record<string, unknown>, meta: Meta, decided: Decided | undefined): Result<OpResult> {
     const stepId = this.mintStep();
@@ -8046,7 +8064,7 @@ export class PilotCadOps implements CadOps {
     // The makers the step recorded for the targets it names.
     const kept = keptMakers(step.params["targets"], recordedTargets(step));
     /** The corners of a pipe or a sweep: an edit of more than its name builds them as a new one's (withMitres). */
-    const mitres = (decided: Decided | undefined) => (step.decided?.["mitred"] === true || Object.keys(params).some((k) => k !== "name" && changed(k)) ? withMitres(decided, merged) : decided);
+    const mitres = (decided: Decided | undefined) => (step.decided?.["mitred"] === true || Object.keys(params).some((k) => k !== "name" && changed(k)) ? this.withMitres(decided, merged) : decided);
     switch (step.command) {
       case "construct.plane.offset":
       case "construct.plane.at_angle":
@@ -10449,12 +10467,6 @@ function numberedRole(id: string, path: string, role: string, kind: string, step
 function withSplitsSeen(decided: Decided | undefined, seen: readonly CurveSplit[] | undefined): Decided | undefined {
   if (seen === undefined) return decided;
   return { ...(decided ?? {}), splits_seen: seen };
-}
-
-/** What a pipe or a sweep along several curves records: that the corners of its path are upstream's mitres, `mitred`
- *  (smlib_sweeps.rs cornered). A step without it keeps the shape it was saved with (GeometryKernel.sweepPath `asSaved`). */
-function withMitres(decided: Decided | undefined, params: Record<string, unknown>): Decided | undefined {
-  return Array.isArray(params["path"]) && params["path"].length > 1 ? { ...(decided ?? {}), mitred: true } : decided;
 }
 
 /** An extrude's decision from its two parts (the regions it builds, the bodies it targets), or undefined when it has none. */

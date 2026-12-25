@@ -1,5 +1,5 @@
 {
-  "description": "Pipes that do not fit round their path: on a 15 mm bend a 60 mm and a 32 mm tube with a 1.5 mm wall and a solid 60 mm rod are refused (the first crashed the geometry kernel), a 30 mm one lands, an edit back to 60 mm and a 60 mm cut are refused; the bend tightened under a tube, which fails with the reason, and undone; two sharp corners 20 mm apart, round which a 24 mm tube, a 16 mm one and a swept 30 mm bar get the shape their legs leave between the corners; a bar beside the path, for which they leave nothing, is refused.",
+  "description": "Pipes that do not fit round their path: on a 15 mm bend a 60 mm and a 32 mm tube with a 1.5 mm wall and a solid 60 mm rod are refused (the first crashed the geometry kernel), a 30 mm one lands, an edit back to 60 mm and a 60 mm cut are refused; the bend tightened under a tube, which fails with the reason, and undone; two sharp corners 20 mm apart, round which a 24 mm tube, a 16 mm one and a swept 30 mm bar get the shape their legs leave between the corners; a bar beside the path, for which they leave nothing, is refused; a tube round one spline that ends where it starts, mitred at the corner there.",
   "calls": [
     {"intent": "the route's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Route"}}},
     {"intent": "along and up", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 0], [60, 0], [60, 60]]}}},
@@ -27,6 +27,10 @@
     {"intent": "a section inside the turn", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Inside"}}},
     {"intent": "past the middle between the legs", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [114, -5], "p1": [118, 5]}}},
     {"intent": "finish it", "call": {"op": "sketch.finish", "params": {}}},
-    {"intent": "nothing of it is left between the corners", "refused": "BadParams", "call": {"op": "execute", "id": "solid.sweep", "params": {"sketch": "Inside", "path_sketch": "Steps", "path": ["$14.created.curves.0", "$14.created.curves.1", "$14.created.curves.2"]}}}
+    {"intent": "nothing of it is left between the corners", "refused": "BadParams", "call": {"op": "execute", "id": "solid.sweep", "params": {"sketch": "Inside", "path_sketch": "Steps", "path": ["$14.created.curves.0", "$14.created.curves.1", "$14.created.curves.2"]}}},
+    {"intent": "a drop's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Drop"}}},
+    {"intent": "one spline that ends where it starts, at a corner", "call": {"op": "sketch.edit", "command": "sketch.spline.control_point", "params": {"points": [[0, 100], [30, 130], [0, 170], [-30, 130], [0, 100]]}}},
+    {"intent": "finish the drop", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a tube round it, mitred at its corner", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "Drop", "path": ["$28.created.curves.0"], "diameter": 6, "wall": 1, "name": "Drop"}}}
   ]
 }

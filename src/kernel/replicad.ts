@@ -715,14 +715,16 @@ const EVEN = [0.8191725133961645, 0.6710436067037893, 0.5497004779019703] as con
  *  volume that can't be, three that left the target whole and one that left it open. So the volume is held against the
  *  bodies' own, and where it says that they don't meet, or that one lies in the other, the smaller one is asked at places
  *  spread over where their boxes overlap. The volume takes OCCT seconds for free-form faces: a body with one is left out, and a
- *  fault smaller than LEAST_WRONG is not looked for. */
-function wrongPlainBoolean(kind: "fuse" | "cut" | "common", target: Shape3D, tools: readonly Shape3D[], made: Shape3D): boolean {
+ *  fault smaller than LEAST_WRONG is not looked for. `apart`: the caller knows that no two of them overlap, so a volume that
+ *  says so is believed. */
+function wrongPlainBoolean(kind: "fuse" | "cut" | "common", target: Shape3D, tools: readonly Shape3D[], made: Shape3D, apart: boolean): boolean {
   if (![target, ...tools].every((s) => readAndFree(s.faces, (faces) => faces.every((f) => ANALYTIC_SURFACES.includes(f.geomType))))) return false;
   // Now and then a face is missing, and the kernel calls the open rest a valid solid.
   if (openEdgeCount(made) > 0) return true;
   const all = mostLeft(kind, target, tools), said = saidByVolume(kind, [target], tools, made, IMPOSSIBLE, all);
   // An inside out body has no volume to compare.
   if (said === null || said === "overlap" || !(all > 0)) return said === null;
+  if (apart && said === "apart") return false;
   // Nothing left says that the tools cover the target, or that no two bodies meet, whatever their sizes: one place shows
   // that wrong.
   const nothing = solidCount(made.wrapped) === 0;
@@ -2820,7 +2822,8 @@ export class ReplicadKernel implements GeometryKernel {
         // carried round as it is, and so is a saved sweep's.
         return round ? byKernel("BRepBuilderAPI_RightCorner") : mitredOrTransformed(byKernel);
       };
-      if (!round || mitresHold(round, section.outer)) {
+      const holds = round !== null && mitresHold(round, section.outer);
+      if (!round || holds) {
         try {
           for (const loop of loops) swept.push(turn && turn !== "round" && !turnsOntoItself(pieces, turn.frame, loop) ? this.twistLoop(loop, turn, summary) : plainLoop(loop));
         } catch (e) {
@@ -2829,7 +2832,7 @@ export class ReplicadKernel implements GeometryKernel {
           swept.length = 0;
         }
       }
-      if (round && !swept.length) swept.push(this.mitredSolid(loops, round, wallRole, summary));
+      if (round && !swept.length) swept.push(this.mitredSolid(loops, round, holds, wallRole, summary));
       let made: RoledBody = swept[0]!;
       if (swept.length > 1) {
         const cut = this.boolean("cut", swept[0]!, swept.slice(1));
@@ -2972,14 +2975,14 @@ export class ReplicadKernel implements GeometryKernel {
   /** A section, its outline first in `loops`, swept round the corners of a path as upstream does (smlib_sweeps.rs
    *  cornered): each run on its own, its holes cut, on past its corners and cut back to the planes that halve them, and the
    *  runs joined; where hollow runs pass through each other, their walls stay. A part of a mitre's plane that no other run
-   *  covers is the face `mitre`. */
-  private mitredSolid(loops: readonly ProfileLoop[], path: MitredPath, wallRole: (curveId: string) => string, summary: string): RoledBody {
+   *  covers is the face `mitre`. `apart`: the runs meet nowhere but at their corners (mitresHold). */
+  private mitredSolid(loops: readonly ProfileLoop[], path: MitredPath, apart: boolean, wallRole: (curveId: string) => string, summary: string): RoledBody {
     const made: RoledBody[] = [];
     const drop = (b: RoledBody) => void (made.splice(made.indexOf(b), 1), free((b.body as ReplicadBody).shape));
     /** A boolean of the parts, which it takes, its faces by the roles they had: numbered only once the sweep is whole. */
     const combined = (kind: "fuse" | "cut", target: RoledBody, tools: readonly RoledBody[]): RoledBody => {
       const given = (b: RoledBody) => ({ shape: (b.body as ReplicadBody).shape, roles: b.faceRoles });
-      const { shape, roles } = runBoolean(kind, [given(target)], tools.map(given));
+      const { shape, roles } = runBoolean(kind, [given(target)], tools.map(given), true, apart && kind === "fuse");
       made.push({ body: { __brand: "Body", shape } as ReplicadBody, faceRoles: roles.map((r, i) => r ?? `face:${i}`) });
       const result = made.at(-1)!;
       for (const b of [target, ...tools]) drop(b);
@@ -2993,8 +2996,10 @@ export class ReplicadKernel implements GeometryKernel {
         const first = run.pieces[0]!, last = run.pieces.at(-1)!, [before, after] = cuts.map((c) => c?.lead ?? 0) as [number, number];
         const from = pieceStart(first), to = pieceEnd(last), start = add(from, pieceTangent(first, 0), -before), end = add(to, pieceTangent(last, 1), after);
         const id = first.curveId;
-        // A line runs on as one; past a curve the lead is a line of its own.
-        const pieces: SpacePiece[] = run.pieces.every((p) => p.kind === "line") ? [{ kind: "line", from: start, to: end, curveId: id }]
+        // Lines on one line run on as one; past anything else, also lines that bend too little for a corner, the lead is a
+        // line of its own.
+        const along = unit(sub(to, from)), straight = run.pieces.every((p) => p.kind === "line" && Math.hypot(...cross(sub(pieceEnd(p), from), along)) < EPS);
+        const pieces: SpacePiece[] = straight ? [{ kind: "line", from: start, to: end, curveId: id }]
           : [...(before ? [{ kind: "line" as const, from: start, to: from, curveId: id }] : []), ...run.pieces, ...(after ? [{ kind: "line" as const, from: to, to: end, curveId: id }] : [])];
         const pose = run.poses[0]!, at: Frame = { ...pose, origin: add(pose.origin, pieceTangent(first, 0), -before) };
         const world = (p: Vec2): [number, number, number] => add(add(at.origin, at.xDir, p[0]), at.yDir, p[1]) as [number, number, number];
@@ -3005,7 +3010,15 @@ export class ReplicadKernel implements GeometryKernel {
         // Only an open path's two ends are caps; every other end of a run lies in what its mitre cuts away.
         const caps = { start: i === 0 && !path.closed, end: i === path.runs.length - 1 && !path.closed };
         const swept = loops.map((loop) => {
-          const solid = this.sweepLoop(loop, world, unit(at.normal), pieces, false, "perpendicular", at, wallRole, summary, undefined, seam);
+          const bySweep = (transition: SweepTransition) => this.sweepLoop(loop, world, unit(at.normal), pieces, false, "perpendicular", at, wallRole, summary, transition, seam);
+          let solid: RoledBody;
+          try {
+            solid = bySweep("BRepBuilderAPI_RightCorner");
+          } catch (e) {
+            // Lines that bend by less than a corner's turn: OCCT's mitres of them cross, and the section goes on as it is.
+            if (!(e instanceof KernelFailure) || trapped || pieces.length < 2) throw e;
+            solid = bySweep("BRepBuilderAPI_Transformed");
+          }
           return keep({ ...solid, faceRoles: solid.faceRoles.map((r) => ((r === "start" || r === "end") && !caps[r] ? "mitre" : r)) });
         });
         let part = swept.length > 1 ? combined("cut", swept[0]!, swept.slice(1)) : swept[0]!;
@@ -5460,8 +5473,8 @@ function mergedBoolean(kind: "fuse" | "cut" | "common", a: Shape3D, b: Shape3D, 
 
 /** One OCCT boolean of `args` with `tools`: the result and, for each of its faces, the role of the first operand face
  *  (arguments before tools, in order) it came from, and those of the others merged into it (FaceInfo.also). `merge`: whether
- *  faces side by side on one surface become one. */
-function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Shape3D; roles: readonly string[] }[], tools: readonly { shape: Shape3D; roles: readonly string[] }[], merge = true): { shape: Shape3D; roles: (string | null)[]; also: string[][] } {
+ *  faces side by side on one surface become one. `apart`: whether no two bodies are known to overlap (wrongPlainBoolean). */
+function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Shape3D; roles: readonly string[] }[], tools: readonly { shape: Shape3D; roles: readonly string[] }[], merge = true, apart = false): { shape: Shape3D; roles: (string | null)[]; also: string[][] } {
   const o = getOC() as unknown as OcBoolean;
   const builder = kind === "fuse" ? new o.BRepAlgoAPI_Fuse() : kind === "cut" ? new o.BRepAlgoAPI_Cut() : new o.BRepAlgoAPI_Common();
   const a = new o.NCollection_List_TopoDS_Shape(), t = new o.NCollection_List_TopoDS_Shape();
@@ -5497,7 +5510,7 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
       const faces = explore(answer, "TopAbs_FACE");
       if (readAndFree(faces, () => faces.some(edgeless)) && !(whole = withSeams(answer))) {
         temps.push(answer);
-        return runBoolean(kind, args, tools, false);
+        return runBoolean(kind, args, tools, false, apart);
       }
       if (whole) temps.push(whole as unknown as Occ);
     }
@@ -5510,7 +5523,7 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
       const [a, b] = [args, tools].map((side) => side.map((x) => x.shape)) as [Shape3D[], Shape3D[]];
       // The volume is not enough: see booleanCheck.ts.
       if (saidByVolume(kind, a, b, shape, VOLUME_EXACT) === null || lostMaterial(kind, a, b, shape)) throw new KernelFailure("boolean", LOST_AT_HELIX, `a ${kind} with a helical body`);
-    } else if (args.length === 1 && wrongPlainBoolean(kind, args[0]!.shape, tools.map((x) => x.shape), whole ?? shape)) {
+    } else if (args.length === 1 && wrongPlainBoolean(kind, args[0]!.shape, tools.map((x) => x.shape), whole ?? shape, apart)) {
       throw new KernelFailure("boolean", WRONG_SOLID, `a ${kind}`);
     }
     const resultFaces = shape.faces;
@@ -11658,7 +11671,7 @@ function facetedSolid(mesh: TriMesh, tolerance: number, summary: string): Shape3
     if (!(parts[0]!.facing > 0)) throw new KernelFailure("meshToSolid", "the largest shell of the mesh faces inward: there is no outer skin to make a solid of", summary);
     let solid = parts[0]!.solid;
     for (const p of parts.slice(1)) {
-      solid = (p.facing > 0 ? solid.fuse(p.solid) : solid.cut(p.solid)) as Shape3D;
+      solid = mergedBoolean(p.facing > 0 ? "fuse" : "cut", solid, p.solid, ["meshToSolid", "the shells of the mesh do not join into a valid solid", summary]);
       made.push(solid);
     }
     // Each shell of the mesh is a shell of the solid: an outer skin, or the inner skin round a void. One that went (a

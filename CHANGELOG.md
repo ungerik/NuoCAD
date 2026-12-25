@@ -19,11 +19,12 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   at an arc or a spline all work; the first two landed with a wrong volume and no word of it (18,096 mm³ for 33,386 in one
   case), the third was refused, the last had no mitre. Along 240 random routes 237 pipes have upstream's volume; one lands
   where upstream fails, two are refused. A path that turns back on itself, and a section its corners leave nothing of, are
-  refused. Where part of a corner's plane stays open, that face is called `mitre`. A sweep held toward a direction gets
-  these corners only where that direction is square to the plane of its path (TODOS.md).
+  refused. A corner inside one curve is mitred too: a spline that ends where it starts, or a drawing's spline of straight
+  pieces, along which a pipe was refused. Where part of a corner's plane stays open, that face is called `mitre`. A sweep
+  held toward a direction gets these corners only where that direction is square to the plane of its path (TODOS.md).
 - **No boolean can crash the kernel this way any more:** the result of every join, cut and intersection is checked before
-  its faces are merged, also inside extrude, revolve, loft, emboss and thicken. One the kernel could not resolve is an
-  ordinary refusal.
+  its faces are merged, also inside extrude, revolve, loft, emboss, thicken and Convert Mesh. One the kernel could not
+  resolve is an ordinary refusal.
 - **Saved designs** open to the shapes they had. A pipe that folds in a bend, and a pipe or sweep whose corners were built
   wrong, keeps its body with a warning; an edit of anything but its name builds the corners right (the step records
   `mitred`). Where building a folded pipe crashed, the step fails with the reason and the rest of the design builds.

@@ -8,6 +8,7 @@
 // halve them, where the next run, cut the same way, meets it face to face. So a stretch shorter than its mitres take keeps
 // what lies between their planes and no more, and runs that pass through each other are joined into one solid.
 
+import { splitRationalBezier } from "../geom/bezier.js";
 import { add, cross, dot, len3, scale, sub, unit } from "../geom/vec3.js";
 import type { Vec2, Vec3 } from "../geom/types.js";
 import { pieceEnd, pieceLength, pieceStart } from "./spacePath.js";
@@ -65,14 +66,25 @@ function turnsWithPath(pieces: readonly SpacePiece[], orientation: SweepOrientat
   return pieces.every((p) => Array.from({ length: p.kind === "line" ? 1 : 33 }, (_, i) => tangentOf(p, i / 32)).every((t) => Math.abs(dot(t, d)) < 1e-6));
 }
 
+/** Where each piece of a path ends, with the way it runs there and the way the next one leaves (the first one's after the
+ *  last), and the turn between them in radians: 0 at the end of an open path. */
+function jointsOf(pieces: readonly SpacePiece[]): { joints: { into: Vec3; out: Vec3; at: Vec3; turn: number }[]; closed: boolean } {
+  const closed = len3(sub(pieceEnd(pieces.at(-1)!), pieceStart(pieces[0]!))) < CLOSED_MM;
+  return { closed, joints: pieces.map((p, i) => {
+    const into = tangentOf(p, 1), out = tangentOf(pieces[(i + 1) % pieces.length]!, 0);
+    return { into, out, at: pieceEnd(p), turn: i < pieces.length - 1 || closed ? turnBetween(into, out) : 0 };
+  }) };
+}
+
+/** Whether a path turns a corner, also where a closed one starts. */
+export const hasCorner = (pieces: readonly SpacePiece[]): boolean => jointsOf(pieces).joints.some((j) => j.turn > CORNER_TURN);
+
 /**
  * The runs of a path with corners and the section on `frame` (its outline first in `loops`) at each of their pieces. Null
  * for a path without corners and for a section that does not turn with the path; a string says why there is no sweep.
  */
 export function mitredPath(pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, loops: readonly ProfileLoop[]): MitredPath | string | null {
-  const joints = pieces.map((p, i) => ({ into: tangentOf(p, 1), out: tangentOf(pieces[(i + 1) % pieces.length]!, 0), at: pieceEnd(p) }));
-  const closed = pieces.length > 1 && len3(sub(joints.at(-1)!.at, pieceStart(pieces[0]!))) < CLOSED_MM;
-  const turns = joints.map((j, i) => (i < joints.length - 1 || closed ? turnBetween(j.into, j.out) : 0));
+  const { joints, closed } = jointsOf(pieces), turns = joints.map((j) => j.turn);
   if (turns.every((t) => t <= CORNER_TURN) || !turnsWithPath(pieces, orientation)) return null;
   const back = turns.findIndex((t) => t > TURNS_BACK);
   if (back >= 0) return `the path turns back on itself at a corner, at (${joints[back]!.at.map((x) => Number(x.toFixed(3))).join(", ")})`;
@@ -100,10 +112,19 @@ export function mitredPath(pieces: readonly SpacePiece[], orientation: SweepOrie
   }
   if (runs.length === 1) {
     // One run round to its own corner: in two, so that no solid has to meet itself.
-    const [only] = runs, k = Math.ceil(pieces.length / 2);
-    return { runs: [{ pieces: only!.pieces.slice(0, k), poses: only!.poses.slice(0, k + 1) }, { pieces: only!.pieces.slice(k), poses: only!.poses.slice(k) }], mitres: [mitres[0]!, null, mitres[1]!], closed };
+    const only = halved(runs[0]!), k = Math.ceil(only.pieces.length / 2);
+    return { runs: [{ pieces: only.pieces.slice(0, k), poses: only.poses.slice(0, k + 1) }, { pieces: only.pieces.slice(k), poses: only.poses.slice(k) }], mitres: [mitres[0]!, null, mitres[1]!], closed };
   }
   return { runs, mitres, closed };
+}
+
+/** A run of one Bézier piece as two that meet at its middle; any other as it is (of one piece only a Bézier can come back to
+ *  its start at a corner). */
+function halved(run: PathRun): PathRun {
+  const [piece] = run.pieces, [start, end] = run.poses;
+  if (run.pieces.length > 1 || piece!.kind !== "bezier") return run;
+  const { left, right } = splitRationalBezier(piece!.points, piece!.weights, 0.5);
+  return { pieces: [left, right].map((half) => ({ ...piece!, ...half })), poses: [start!, carriedFrame(piece!, start!, 0, 0.5), end!] };
 }
 
 /** The least value over a loop of one that is linear in its plane: exact for lines and for a circle. */
