@@ -5954,7 +5954,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: Agent views V3: upstream's fields per pixel or ray. Differs: hits the display meshes, not exact geometry (indices are the display mesh's); adds the edge or corner passed through and a ref (step id and role) that survives renames; before any picture it is refused Disabled. NuoCAD adds view.highlight and face, edge and sketch labels (60 a picture) beside it.; 0b976da3bc24: port: an edge or corner behind a thin flat face is hidden (#38023, `src/view/pick.ts:103`)"
+      "notes": "b01cd9515700: Agent views V3: upstream's fields per pixel or ray. Differs: hits the display meshes, not exact geometry (indices are the display mesh's); adds the edge or corner passed through and a ref (step id and role) that survives renames; before any picture it is refused Disabled. NuoCAD adds view.highlight and face, edge and sketch labels (60 a picture) beside it.; 0b976da3bc24: port: an edge or corner behind a thin flat face is hidden (#38023, `src/view/pick.ts:103`); 0b976da3bc24: ported (#38023): src/view/cover.ts"
     },
     {
       "id": "view.plane_size",
