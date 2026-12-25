@@ -82,7 +82,8 @@ export class DesignStates {
       const folded = log.fold();
       let state: ReplayState;
       try {
-        state = fork.replay(folded);
+        // No requirement is measured: a comparison reads none.
+        state = fork.replay(folded, []);
       } catch (e) {
         if (!(e instanceof KernelFailure)) throw e;
         return fail(kernelFailed(ctx.id, `version ${label} cannot be built: ${e.detail}`, "open that design to see what fails"));

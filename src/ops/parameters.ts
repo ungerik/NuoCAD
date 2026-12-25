@@ -336,7 +336,7 @@ export function evaluateTable(t: ParamTable, driven?: Lookup): Evaluated {
 }
 
 /** The names a parameter's definition reads. */
-function readsOf(p: Param): string[] {
+export function readsOf(p: Param): string[] {
   return isText(p) ? (p.built ? wordsReferences(p.expression) : []) : references(p.expression);
 }
 

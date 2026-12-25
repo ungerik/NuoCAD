@@ -43,16 +43,18 @@ export function choiceLabel(c: DesignChoice): string {
 /** Asks for a design file and puts it in for the comparison: the choice it makes, or null when none was picked. The
  *  dialog lets the asset go again (dropChoice). */
 export async function pickDesign(): Promise<DesignChoice | null> {
-  const s = useStore.getState(), design = s.designs;
+  const s = useStore.getState(), design = s.designs, gen = s.dialogGen;
+  // The dialog may be closed, or another one opened, while the picker is open: that one gets no message of this file.
+  const say = (error: string) => void (useStore.getState().dialogGen === gen && s.setDialogError(error));
   try {
     const picked = await pickFile(DESIGN_FILES);
     if (!picked) return null;
     const r = await s.addAsset(picked.bytes, design);
     if (r.ok && r.value.format === "nuocad") return { from: "file", name: picked.name, asset: r.value.asset };
     if (r.ok) await s.dropAsset(r.value.asset);
-    s.setDialogError(r.ok ? `${picked.name} is not a NuoCAD design` : `${picked.name}: ${r.error.what.replace(/^asset\.add: /, "")}`);
+    say(r.ok ? `${picked.name} is not a NuoCAD design` : `${picked.name}: ${r.error.what.replace(/^asset\.add: /, "")}`);
   } catch (e) {
-    s.setDialogError(`the file could not be read: ${errorText(e)}`);
+    say(`the file could not be read: ${errorText(e)}`);
   }
   return null;
 }

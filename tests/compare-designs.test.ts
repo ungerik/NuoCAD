@@ -17,6 +17,7 @@ import { newProject, writeProject } from "../src/project/container.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { inspectCompareDesigns, TIME_LIMIT, type CompareDesignsResult } from "../src/ops/commands/inspect.compare_designs.js";
 import { validate } from "../src/ops/schema.js";
+import { PLATE, registerFixture } from "./extension-fixture.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 type P3 = [number, number, number];
@@ -237,6 +238,54 @@ describe("two states of one design", () => {
     expect(of("B")).toEqual([b.rect.feature]);
   });
 
+  it("follows a parameter changed in a batch, imported, renamed or read by another, and not a word that is a body's name", () => {
+    const ops = design();
+    run(ops, "parameters.add", { name: "thick", expression: "5 mm" });
+    run(ops, "parameters.add", { name: "twice", expression: "thick * 2" });
+    run(ops, "parameters.add", { name: "Lid", expression: "5 mm" });
+    run(ops, "solid.box", { corner: [0, 0, 0], length: "twice", width: 10, height: 10, name: "Lid" });
+    const since = (id: string, params: Record<string, unknown>) => {
+      const before = ops.getState().revision;
+      run(ops, id, params);
+      run(ops, "parameters.change", { name: "Lid", expression: `${before} mm` });
+      const r = read(ops, { a: { revision: before } });
+      expect(r.steps!.added.map((s) => s.command)).toEqual([id, "parameters.change"]);
+      return { row: r.bodies[0]!, step: r.steps!.added[0]!.step };
+    };
+    for (const [id, params] of [
+      ["parameters.change", { changes: { thick: "7 mm" } }],
+      ["parameters.import", { text: "name,expression\nthick,8 mm\n" }],
+      ["parameters.change", { name: "thick", new_name: "wall", expression: "9 mm" }],
+    ] as const) {
+      const { row, step } = since(id, params);
+      expect(row).toMatchObject({ body: "Lid", change: "changed" });
+      expect(row.steps).toContain(step);
+      expect(row.steps.filter((s) => ops.getState().steps.find((x) => x.stepId === s)!.command.startsWith("parameters."))).toEqual([step]);
+    }
+  });
+
+  it("names the extension step that generated what a body is built from", () => {
+    registerFixture();
+    const ops = design();
+    const plate = run(ops, PLATE, { width: 40, depth: 30, thickness: 5 }).feature!;
+    const before = ops.getState().revision;
+    must(ops.amend(plate, { thickness: 8 }, meta(ops, "thicker")));
+    const [row] = read(ops, { a: { revision: before } }).bodies;
+    expect(row).toMatchObject({ body: "Plate", change: "changed" });
+    expect(row!.steps).toContain(plate);
+  });
+
+  it("follows a body through one join after another", () => {
+    const ops = boxes(["Base", [0, 0, 0], [40, 40, 5]], ["Plate", [0, 0, 5], [20, 20, 5]], ["Boss", [0, 0, 10], [10, 10, 10]]);
+    const before = ops.getState().revision;
+    const join = (target: string, tool: string) => run(ops, "solid.combine", { target, tools: [tool], operation: "join" }).feature!;
+    const [first, second] = [join("Plate", "Boss"), join("Base", "Plate")];
+    const forth = read(ops, { a: { revision: before } });
+    expect(changes(forth)).toEqual([["Boss", "removed"], ["Plate", "removed"], ["Base", "changed"]]);
+    expect(forth.bodies).toMatchObject([{ removed_by: { step: first }, into: ["Base"] }, { removed_by: { step: second }, into: ["Base"] }, {}]);
+    expect(read(ops, { a: {}, b: { revision: before } }).bodies).toMatchObject([{ body: "Boss", from: ["Base"] }, { body: "Plate", from: ["Base"] }, {}]);
+  });
+
   it("says where a joined body went, and what a copy was made from", () => {
     const ops = boxes(["Plate", [0, 0, 0], [40, 40, 5]], ["Boss", [10, 10, 5], [10, 10, 10]]);
     const before = ops.getState().revision;
@@ -351,8 +400,9 @@ describe("two states of one design", () => {
     block(ops, "Block", [0, 0, 0], [10, 10, 10]);
     const before = ops.getState().revision;
     run(ops, "occurrence.move", { occurrence: "Part:1", translate: [0, 0, 7], move_grounded: true });
-    const [moved] = read(ops, { a: { revision: before } }).bodies;
-    expect(moved).toMatchObject({ body: "Block", change: "changed", moved: true, matched_by: "step" });
+    const r = read(ops, { a: { revision: before } }), [moved] = r.bodies;
+    // A move changes the step that placed the component: that is why the body changed.
+    expect(moved).toMatchObject({ body: "Block", change: "changed", moved: true, matched_by: "step", steps: [r.steps!.changed[0]!.step] });
     expectClose(moved!.deviation_mm, 7, 1e-4);
   });
 
@@ -399,6 +449,9 @@ describe("two states of one design", () => {
     const r = read(ops, { a: { revision: before } });
     expect(changes(r)).toEqual([["Plate", "removed"]]);
     expect(r.warnings).toEqual([expect.stringMatching(/^version B: features that don't rebuild here, so their bodies are left out: /)]);
+    // A new body like the one that does not build is not taken for it.
+    block(ops, "Other", [0, 0, 0], [40, 30, 20]);
+    expect(changes(read(ops, { a: { revision: before } }))).toEqual([["Other", "added"], ["Plate", "removed"]]);
     for (const revision of [-1, 999]) expect(refused(ops.read("inspect.compare_designs", { a: { revision } }), "BadParams").context["pointer"]).toBe("/a/revision");
   });
 });

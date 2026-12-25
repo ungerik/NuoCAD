@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { newProject, writeProject } from "../src/project/container.js";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { BY_ID, COMMAND_HELP, panelCommands } from "../src/ui/commands.js";
-import { compareDesignsParams, designGroups, designsOverlay, historyOptions, newCompareDesignsDialog, runCompareDesigns } from "../src/ui/compareDesigns.js";
+import { compareDesignsParams, designGroups, designsOverlay, historyOptions, newCompareDesignsDialog, pickDesign, runCompareDesigns } from "../src/ui/compareDesigns.js";
 import { CompareDesignsDialog } from "../src/ui/dialogs/CompareDesignsDialog.js";
 import { setFileIO, type FileIO } from "../src/ui/file.js";
 import { useStore, type CompareDesignsState } from "../src/ui/store.js";
@@ -166,6 +166,16 @@ describe("Compare Designs dialog", () => {
       await until(() => useStore.getState().dialogError !== null);
       expect(useStore.getState().dialogError).toContain("sent.nuocad");
       expect(dialog().a).toMatchObject({ from: "file", asset });
+      // A dialog opened while the picker was open gets no message of the file.
+      let answer!: () => void;
+      const opened = new Promise<void>((r) => (answer = r));
+      setFileIO({ pick: async () => (await opened, { name: "sent.nuocad", bytes: given, handle: null }) } as unknown as FileIO);
+      act(() => useStore.getState().setDialogError(null));
+      const picking = pickDesign(), d = dialog();
+      act(() => useStore.getState().openDialog({ ...d }));
+      answer();
+      await act(async () => void (await picking));
+      expect(useStore.getState().dialogError).toBeNull();
       // An edit takes the result back.
       await act(async () => void (await box("C", 10, 100)));
       expect(host.querySelector('[role="status"]')).toBeNull();

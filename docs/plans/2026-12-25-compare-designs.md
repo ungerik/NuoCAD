@@ -30,8 +30,9 @@ what it also answers.
   body, whatever its name or shape. What is left is paired as upstream does, by equal name, then by similarity. A
   component's body is paired place by place.
 - **Joined and split bodies.** A body the other design's history used up in a later step is `removed`, with that step
-  (`removed_by`) and the bodies the step made or changed (`into`); it is not paired by name or shape with something else. A
-  body made from another one (a copy, a piece) is `added` with `from`.
+  (`removed_by`) and the bodies the step made or changed (`into`), followed on where a later step used those up too; it
+  is not paired by name or shape with something else, and neither is one whose step is there but does not build. A body
+  made from another one (a copy, a piece) is `added` with `from`.
   A piece of `solid.split_body` is a body of its own step: `added` with `from` the body it was split off; the other way
   round, where the split is not there, `removed` with `into` the body it is part of. Its `steps` name what built that body
   up to the split, and not what was done to it, or to another piece, afterwards.
@@ -40,7 +41,8 @@ what it also answers.
   recorded steps is the same kernel body and is not measured. A pair that cannot be compared is `not_compared`, never
   `unchanged`.
 - **Steps.** When the designs share history, `steps` lists the steps only one of them has and those whose parameters
-  differ (with both values), and each changed body names the ones it is built from. For two unrelated files it is null.
+  differ (with both values), and each changed body names the ones it is built from, and a moved one those that place its
+  component. For two unrelated files it is null.
 - **`evidence: true`** adds upstream's coloured pieces, for a view: added and removed bodies whole, and of a changed body
   the part of its surface that differs, on each side.
 - **Time limit** 300 s as upstream's CLI: past it there is an error, never a partial answer. It is checked between bodies, not while the designs are rebuilt (`TODOS.md`).

@@ -14,7 +14,9 @@ import { KernelFailure, type Body, type Measures } from "../kernel/types.js";
 import type { Folded, FoldedStep } from "../log/document.js";
 import { changedSurface } from "../mesh/changedSurface.js";
 import type { DesignState } from "./designState.js";
-import { isParameterCommand } from "./parameters.js";
+import { applyParameterCall, EMPTY_TABLE, isParameterCommand, readsOf } from "./parameters.js";
+import { extensionSchema } from "./paramops.js";
+import { stepReads } from "./exprFields.js";
 import type { EvidenceMesh, Replayer, ReplayState } from "./replay.js";
 import { commandOf as requirementCommand } from "./requirements.js";
 import { worldBodies, type WorldBody } from "./worldBodies.js";
@@ -98,8 +100,8 @@ const MAX_PAIRS = 1_000_000;
 const SIMILAR = 0.5;
 /** How closely a body is sampled, as inspect.compare does unless told otherwise. */
 const SAMPLING = { spacing: 0.5, maxPoints: 400_000, maxRegions: 1, measure: false, evidence: false } as const;
-/** The advice of a comparison's warning that names a param of inspect.compare, which this command does not take. */
-const MORE_POINTS = " (give more `max_points`)";
+/** The advice of a comparison that names a param of inspect.compare, which this command does not take. */
+const OTHER_PARAMS = / \(give [^)]*`(?:max_points|spacing)`[^)]*\)/g;
 /** Steps listed of each kind, steps named for one body, and characters of a param's value. */
 const MAX_STEPS = 200;
 const MAX_BODY_STEPS = 50;
@@ -140,17 +142,29 @@ function similarity(a: Measures, b: Measures): number {
   return Number.isFinite(s) ? s : 0;
 }
 
-/** The step that used up the body `maker` made, and the bodies left that it made or changed; null while the body is there
- *  or was never built. */
+/** The step that used up the body `maker` made, and the bodies left that it made or changed, or that came of those where
+ *  later steps used them up too; null while the body is there or was never built. */
 function usedUp({ design: { state } }: Side, maker: string): { by: StepSaid; into: string[] } | null {
-  const bodies = [...state.bodies];
-  if (bodies.some(([, b]) => b.maker === maker)) return null;
-  const last = state.history.get(maker)?.at(-1);
-  if (!last || last.body !== null) return null;
-  const command = state.steps.find((s) => s.stepId === last.by)?.command ?? "";
-  return { by: { step: last.by, command }, into: bodies.filter(([, b]) => changedBy(state, b.maker, last.by)).map(([name]) => name) };
+  const bodies = [...state.bodies], there = new Set(bodies.map(([, b]) => b.maker));
+  const goneBy = (m: string): string | null => {
+    const last = there.has(m) ? undefined : state.history.get(m)?.at(-1);
+    return last && last.body === null ? last.by : null;
+  };
+  const by = goneBy(maker);
+  if (by === null) return null;
+  const reached = new Set([maker]), steps = new Set([by]);
+  // Steps join the set while it is gone through: those that used up a body an earlier one made or changed.
+  for (const step of steps) {
+    for (const [m, events] of state.history) {
+      if (reached.has(m) || !events.some((e) => e.by === step && e.body !== null)) continue;
+      reached.add(m);
+      const next = goneBy(m);
+      if (next !== null) steps.add(next);
+    }
+  }
+  const command = state.steps.find((s) => s.stepId === by)?.command ?? "";
+  return { by: { step: by, command }, into: bodies.filter(([, b]) => reached.has(b.maker)).map(([name]) => name) };
 }
-const changedBy = (state: ReplayState, maker: string, step: string) => state.history.get(maker)?.some((e) => e.by === step && e.body !== null) ?? false;
 
 /** The bodies the body `maker` made was made from: the one it is a copy of, and those its step changed or used up. */
 function madeFrom(state: ReplayState, maker: string): string[] {
@@ -190,8 +204,9 @@ function pairUp(a: Side, b: Side, measured: (body: Body) => Measures | null): { 
   // The same place of it, then its first place: one put into a component, or its first placement deleted.
   byKey((w) => (shared(w.maker) ? JSON.stringify([w.maker, ...w.path]) : null), "step");
   byKey((w) => (shared(w.maker) && w.name === w.source ? w.maker : null), "step");
-  // What the other history says became of a body is not guessed at again.
-  const known = (w: WorldBody, other: Side) => shared(w.maker) && (usedUp(other, w.maker) !== null || other.bodies.some((o) => o.maker === w.maker));
+  // What the other history says became of a body is not guessed at again: used up, or its step is there and the body
+  // stands elsewhere or did not build.
+  const known = (w: WorldBody, other: Side) => shared(w.maker) && (other.steps.has(w.maker) || usedUp(other, w.maker) !== null);
   const goneA = new Set([...leftA].filter((w) => known(w, b))), goneB = new Set([...leftB].filter((w) => known(w, a)));
   byKey((w) => (goneA.has(w) || goneB.has(w) ? null : w.name), "name");
   const restA = [...leftA].filter((w) => !goneA.has(w)), restB = [...leftB].filter((w) => !goneB.has(w));
@@ -239,21 +254,51 @@ function compareSteps(a: Side, b: Side): { said: StepsCompared; ids: ReadonlySet
   };
 }
 
-/** For each step of a design, the ones it is built from: the steps its params and decisions name, a sketch's edits, the
- *  steps that define the parameters its expressions read, and all that built the bodies it used up or is a piece of. The
- *  other bodies it changed (a cut across two) are not behind it. */
+/** The steps that define a parameter: those that gave it, or one its definition reads, the value it has at the end. */
+function definersOf(side: Side): (name: string) => ReadonlySet<string> {
+  let table = EMPTY_TABLE, by = new Map<string, readonly string[]>();
+  for (const s of side.steps.values()) {
+    if (!isParameterCommand(s.command)) continue;
+    const r = applyParameterCall(s.command, s.params, table, "replay");
+    if ("error" in r) continue;
+    const oldName = new Map(r.renames.map(([from, to]) => [to, from])), was = new Map(table.params.map((p) => [p.name, p]));
+    const next = new Map<string, readonly string[]>();
+    for (const p of r.table.params) {
+      const name = oldName.get(p.name) ?? p.name, before = was.get(name), steps = by.get(name) ?? [];
+      next.set(p.name, before === p || (before && before.name === p.name && before.expression === p.expression && before.unit === p.unit && before.built === p.built) ? steps : [...steps, s.stepId]);
+    }
+    // A named driven dimension has the value its sketch gives it.
+    for (const d of r.table.driven) next.set(d.name, by.get(oldName.get(d.name) ?? d.name) ?? [s.stepId, d.sketch]);
+    by = next;
+    table = r.table;
+  }
+  const params = new Map(table.params.map((p) => [p.name, p]));
+  return (name) => {
+    const names = new Set([name]), out = new Set<string>();
+    // Names join the set while it is gone through.
+    for (const n of names) {
+      for (const step of by.get(n) ?? []) out.add(step);
+      const p = params.get(n);
+      if (p) for (const read of readsOf(p)) names.add(read);
+    }
+    return out;
+  };
+}
+
+/** For each step of a design, the ones it is built from: the steps its params and decisions name, the extension step that
+ *  generated it, a sketch's edits, the steps that define the parameters its expressions read, and all that built the
+ *  bodies it used up or is a piece of. The other bodies it changed (a cut across two) are not behind it. */
 function sourcesOf(side: Side): (step: string) => ReadonlySet<string> {
-  const edits = new Map<string, string[]>(), defining = new Map<string, string[]>();
+  const edits = new Map<string, string[]>(), definers = definersOf(side);
   const add = (map: Map<string, string[]>, key: string, step: string) => map.set(key, [...(map.get(key) ?? []), step]);
-  const texts = (v: unknown, into: string[], key = ""): string[] => {
+  const texts = (v: unknown, into: string[]): string[] => {
     if (typeof v === "string") into.push(v);
-    else if (Array.isArray(v)) for (const x of v) texts(x, into, key);
-    else if (v !== null && typeof v === "object") for (const [k, x] of Object.entries(v)) texts(x, into, k);
+    else if (Array.isArray(v)) for (const x of v) texts(x, into);
+    else if (v !== null && typeof v === "object") for (const x of Object.values(v)) texts(x, into);
     return into;
   };
   for (const s of side.steps.values()) {
     if (s.command.startsWith("sketch.") && typeof s.params["sketch"] === "string") add(edits, s.params["sketch"], s.stepId);
-    if (isParameterCommand(s.command)) for (const name of texts([s.params["name"], s.params["new_name"], s.params["changes"]], [])) add(defining, name, s.stepId);
   }
   const others = new Map<string, string[]>(), used = new Map<string, string[]>();
   for (const [maker, events] of side.design.state.history) for (const e of events) if (e.by !== maker) add(e.body === null ? used : others, e.by, maker);
@@ -266,8 +311,9 @@ function sourcesOf(side: Side): (step: string) => ReadonlySet<string> {
     for (const text of s ? texts([s.params, s.decided], []) : []) {
       // A split records its further pieces, which are made from it and not it from them.
       if (side.steps.has(text) && !(s!.command === "solid.split_body" && side.steps.get(text)!.command === "solid.split_piece")) out.add(text);
-      if (defining.size) for (const word of text.match(/[\p{L}_][\p{L}\p{N}_.]*/gu) ?? []) for (const d of defining.get(word) ?? []) out.add(d);
     }
+    if (s?.owner !== undefined) out.add(s.owner);
+    if (s) for (const name of stepReads(s.command, s.params, extensionSchema)) for (const d of definers(name)) out.add(d);
     for (const maker of others.get(step) ?? []) out.delete(maker);
     for (const maker of used.get(step) ?? []) for (const e of side.design.state.history.get(maker)!) out.add(e.by);
     // A piece of a split: what built the body until it was split.
@@ -280,10 +326,11 @@ function sourcesOf(side: Side): (step: string) => ReadonlySet<string> {
   };
 }
 
-/** The steps among `ids` a body is built from, in the order of its design's steps. */
-function stepsBehind(side: Side, sources: (step: string) => ReadonlySet<string>, maker: string, ids: ReadonlySet<string>): Set<string> {
+/** The steps among `ids` a body is built from, in the order of its design's steps; with `placed`, also those that place it
+ *  (a component's create or placement step holds where it stands). */
+function stepsBehind(side: Side, sources: (step: string) => ReadonlySet<string>, { maker, path }: WorldBody, ids: ReadonlySet<string>, placed: boolean): Set<string> {
   const found = new Set<string>();
-  const todo = [maker, ...(side.design.state.history.get(maker) ?? []).map((e) => e.by)];
+  const todo = [maker, ...(side.design.state.history.get(maker) ?? []).map((e) => e.by), ...(placed ? path : [])];
   while (todo.length) {
     const step = todo.pop()!;
     if (found.has(step)) continue;
@@ -323,8 +370,8 @@ export function compareDesigns(designA: DesignState, designB: DesignState, repla
   if (tooMany) (limited = true), warnings.push(`${leftA.length} bodies of version A and ${leftB.length} of version B are unmatched, too many to pair by shape`);
   const steps = compareSteps(a, b);
   const [sourcesA, sourcesB] = [sourcesOf(a), sourcesOf(b)];
-  const behind = (x: WorldBody | null, y: WorldBody | null): string[] =>
-    steps ? [...new Set([...(x ? stepsBehind(a, sourcesA, x.maker, steps.ids) : []), ...(y ? stepsBehind(b, sourcesB, y.maker, steps.ids) : [])])].slice(0, MAX_BODY_STEPS) : [];
+  const behind = (x: WorldBody | null, y: WorldBody | null, moved = false): string[] =>
+    steps ? [...new Set([...(x ? stepsBehind(a, sourcesA, x, steps.ids, moved) : []), ...(y ? stepsBehind(b, sourcesB, y, steps.ids, moved) : [])])].slice(0, MAX_BODY_STEPS) : [];
   const volume = (w: WorldBody) => measured(w.body)?.volume_mm3 ?? null;
   const pieces: Piece[] = [];
   const rows: BodyRow[] = [];
@@ -365,13 +412,13 @@ export function compareDesigns(designA: DesignState, designB: DesignState, repla
       // the samples was missed.
       const volumes = mx?.volume_mm3 != null && my?.volume_mm3 != null && Math.abs(mx.volume_mm3 - my.volume_mm3) > c.tolerance * Math.max(mx.area_mm2, my.area_mm2);
       const differs = c.regions.length > 0 || c.unlisted.only_in_a + c.unlisted.only_in_b > 0 || volumes || (mx && my && mx.closed !== my.closed);
-      warnings.push(...c.warnings.map((w) => `body "${name}": ${w.replace(/\{a\}/g, "version A").replace(/\{b\}/g, "version B").replace(MORE_POINTS, "")}`));
-      rows.push({ ...row, change: differs ? "changed" : "unchanged", deviation_mm: deviation, moved: Boolean(differs) && moved, steps: differs ? behind(x, y) : [] });
+      warnings.push(...c.warnings.map((w) => `body "${name}": ${w.replace(/\{a\}/g, "version A").replace(/\{b\}/g, "version B").replace(OTHER_PARAMS, "")}`));
+      rows.push({ ...row, change: differs ? "changed" : "unchanged", deviation_mm: deviation, moved: Boolean(differs) && moved, steps: differs ? behind(x, y, moved) : [] });
       if (differs && o.evidence) differing(x, y, name, c.tolerance);
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
-      rows.push({ ...row, change: "not_compared", steps: behind(x, y) });
-      warnings.push(`body "${name}" can't be compared: ${e.detail}`);
+      rows.push({ ...row, change: "not_compared", steps: behind(x, y, moved) });
+      warnings.push(`body "${name}" can't be compared: ${e.detail.replace(OTHER_PARAMS, "")}`);
     }
   }
   const whole = (side: "a" | "b", w: WorldBody, change: "added" | "removed") => {
@@ -406,7 +453,8 @@ export function compareDesigns(designA: DesignState, designB: DesignState, repla
   for (const y of leftB) {
     o.tick();
     // Version A had used it up in a later step, so it came out of what that step made; or a step of B made it of others.
-    const from = (sameStep(y.maker) && usedUp(a, y.maker)?.into) || madeFrom(b.design.state, y.maker).flatMap((m) => nameIn(a, m) ?? nameIn(b, m) ?? []);
+    const into = sameStep(y.maker) ? (usedUp(a, y.maker)?.into ?? []) : [];
+    const from = into.length ? into : madeFrom(b.design.state, y.maker).flatMap((m) => nameIn(a, m) ?? nameIn(b, m) ?? []);
     rows.push({ ...blank, body: y.name, change: "added", name_b: y.name, volume_b: volume(y), from: [...new Set(from)], steps: behind(null, y) });
     whole("b", y, "added");
   }
