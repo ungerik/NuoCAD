@@ -17,6 +17,7 @@ import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
 import { keptAxisName } from "./dialogs/bodyMotion";
+import { fieldBodies, type StepPick } from "./dialogs/stepPicks";
 import { axisNow, axisText, placeLabel, placeTexts, PRIMITIVE_FIELDS, sizeFields } from "./dialogs/primitiveCalls";
 import { isPrimitive } from "../ops/primitives";
 import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
@@ -77,8 +78,8 @@ export function captionFor(events: readonly TrackEvent[], rev: number): string |
 }
 
 /** The rows of a dialog that joins, cuts or intersects, with the bodies it does that to; none for a new body. */
-const operationFields = (d: { readonly operation?: string | undefined; readonly targets?: readonly string[] | undefined }): [string, string][] =>
-  d.operation && d.operation !== "new" ? [["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")] as [string, string]] : [])] : [];
+const operationFields = (d: { readonly operation?: string | undefined; readonly targets?: readonly string[] | undefined; readonly features?: readonly StepPick[] | undefined }): [string, string][] =>
+  d.operation && d.operation !== "new" ? [["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(fieldBodies(d.targets ?? [], d.features) ? [["Targets", fieldBodies(d.targets ?? [], d.features)] as [string, string]] : [])] : [];
 
 /** A recorded dialog as label and value pairs, for the card a replay shows: what the step was made with. */
 export function dialogFields(d: Dialog): [string, string][] {
@@ -102,18 +103,18 @@ export function dialogFields(d: Dialog): [string, string][] {
         ...(d.operation && d.operation !== "new"
           ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"]] as [string, string][])
           : []),
-        ...(d.operation && d.operation !== "new" && d.targets?.length ? ([["Targets", d.targets.join(", ")]] as [string, string][]) : []),
+        ...(d.operation && d.operation !== "new" && fieldBodies(d.targets ?? [], d.features) ? ([["Targets", fieldBodies(d.targets ?? [], d.features)]] as [string, string][]) : []),
       ];
     case "combine":
       return [
         ["Target", d.target ?? "none"],
-        ["Tools", d.tools.join(", ") || "none"],
+        ["Tools", fieldBodies(d.tools, d.features) || "none"],
         ["Operation", d.operation === "cut" ? "Cut" : d.operation === "intersect" ? "Intersect" : "Join"],
         ...(d.keepTools ? ([["Keep Tools", "yes"]] as [string, string][]) : []),
       ];
     case "moveBodies":
       return [
-        ["Bodies", d.bodies.join(", ") || "none"],
+        ["Bodies", fieldBodies(d.bodies, d.features) || "none"],
         ...([["X Distance", d.x], ["Y Distance", d.y], ["Z Distance", d.z], ["Angle", d.angle]] as [string, string][]),
         ["Axis", d.axis === "kept" ? keptAxisName(d.keptAxis) : d.axis],
         ...(d.about ? ([["Axis Line", d.about.label]] as [string, string][]) : []),
@@ -383,6 +384,8 @@ const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
 const texts3 = (v: unknown): boolean => list(v) && (v as unknown[]).length === 3 && (v as unknown[]).every((t) => str(t) && (t as string).length <= 200);
 /** The bodies picked into Move/Copy or Mirror, by name. */
 const bodyNamesOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((t) => str(t) && t.length <= 200);
+/** The whole steps in a body field: each with its id and its name. */
+const stepsOk = (v: unknown): boolean => v === undefined || (list(v) && (v as unknown[]).every((f) => obj(f) && str(f["step"]) && f["step"].length <= 200 && str(f["label"]) && f["label"].length <= 200));
 /** The Pipe's and the Sweep's path picks: {sketch, curve} ids. */
 const pathPicksOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((p) => obj(p) && str(p["sketch"]) && (p["sketch"] as string).length <= 200 && str(p["curve"]) && (p["curve"] as string).length <= 200);
 /** A pick of the plane dialogs: none, or what the command takes with its label. */
@@ -391,6 +394,7 @@ const planePickOk = (v: unknown): boolean => v === null || (obj(v) && (str(v["re
 const operationOk = (d: Record<string, unknown>): boolean =>
   (d["operation"] === undefined || d["operation"] === "new" || d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
   && (d["targets"] === undefined || (list(d["targets"]) && (d["targets"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)))
+  && stepsOk(d["features"])
   && (d["pickTargets"] === undefined || typeof d["pickTargets"] === "boolean");
 /** The farthest a recorded camera may stand (mm): the model range and then some. */
 const MAX_CAMERA_DISTANCE = 1e7;
@@ -454,6 +458,7 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["distance"]) && str(d["direction"]) && typeof d["reverse"] === "boolean" && list(d["profiles"])
         && (d["operation"] === undefined || d["operation"] === "new" || d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
         && (d["targets"] === undefined || (list(d["targets"]) && (d["targets"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)))
+        && stepsOk(d["features"])
         && (d["pickTargets"] === undefined || typeof d["pickTargets"] === "boolean")
         && (d["extent"] === undefined || d["extent"] === "distance" || d["extent"] === "to" || d["extent"] === "all")
         && (d["extent2"] === undefined || d["extent2"] === "distance" || d["extent2"] === "all")
@@ -463,13 +468,13 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["to"] === undefined || d["to"] === null || (obj(d["to"]) && str(d["to"]["label"]) && obj(d["to"]["ref"])));
     case "combine":
       return (d["target"] === null || (str(d["target"]) && (d["target"] as string).length <= 200))
-        && list(d["tools"]) && (d["tools"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)
+        && stepsOk(d["features"]) && list(d["tools"]) && (d["tools"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)
         && (d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
         && typeof d["keepTools"] === "boolean"
         && (d["active"] === "target" || d["active"] === "tools")
         && (d["editing"] === undefined || str(d["editing"]));
     case "moveBodies":
-      return bodyNamesOk(d["bodies"]) && ["x", "y", "z", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
+      return bodyNamesOk(d["bodies"]) && stepsOk(d["features"]) && ["x", "y", "z", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
         && (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || d["axis"] === "kept") && (d["keptAxis"] === undefined || v3(d["keptAxis"]))
         && (d["about"] === null || (obj(d["about"]) && str(d["about"]["label"]) && obj(d["about"]["ref"])))
         && typeof d["copy"] === "boolean" && (d["active"] === "bodies" || d["active"] === "about") && (d["editing"] === undefined || str(d["editing"]));

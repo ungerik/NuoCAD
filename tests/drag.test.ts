@@ -939,4 +939,15 @@ describe("sketch.drag of a circle or arc whose radius is held", () => {
       expect(must(design.inspect.measure({})).bodies.map((b) => Math.round(b.measures.center_of_mass![0] * 1e6) / 1e6)).toEqual([x, x]);
     }
   });
+
+  it("keeps the ids of its snap's constraints when it is amended", () => {
+    const ops = sketch();
+    must(ops.sketch.line({ points: [[-50, 0], [50, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.circleCenter({ center: [0, 20], radius: 5 }, meta(ops, "a circle over it")));
+    const drag = must(ops.sketch.drag({ entity: "c1", from: [0, 15], to: [0, 0.01], constraint: { command: "sketch.constraint.tangent", params: { a: "c1", b: "l1" } } }, meta(ops, "onto the line")));
+    must(ops.sketch.dimension({ entities: ["c1"], value: 40 }, meta(ops, "40 across")));
+    const again = must(ops.amend(drag.feature!, { to: [0.5, 0.02] }, meta(ops, "a little further")));
+    expect(drag.dragged!.snap!.constraints).toHaveLength(1);
+    expect(again.dragged!.snap!.constraints).toEqual(drag.dragged!.snap!.constraints);
+  });
 });

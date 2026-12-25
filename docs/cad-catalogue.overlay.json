@@ -33860,6 +33860,7 @@
         "two of revolutions, height and pitch, or all three when revolutions times pitch is the height (the step keeps the two); height_measure: center_line|overall",
         "end_cut: axial (ends in a plane through the axis) | square (across the wire)",
         "operation: new|join|cut|intersect, targets, name: as solid.pipe",
+        "target_features (step ids, beside or in place of targets): every body each step made or changed that stands where this step runs, worked out at each rebuild, never recorded; a listed body or step with nothing to give is left out with a warning, and with none left the step fails rather than take every body. The reply's `taken` lists the bodies taken from each step",
         "diameter, section_size, revolutions, height, pitch, start_angle: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
@@ -33871,7 +33872,7 @@
         "axis as a reference to an edge, a face or a sketch line (give base and axis)",
         "keep_removed, new_component, component_name, turns, body_name, body_names, participants",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
-        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
+        "target_features by a feature's name or number: give step ids, which no rename changes"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -34243,6 +34244,18 @@
             },
             "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each). Omitted: every body before the step in the log"
           },
+          "target_features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: step ids; the bodies it applies to are every body each of these steps made or changed, worked out at each rebuild, so an edit that gives a step more or fewer bodies is followed (an import's or extension step's id stands for all its bodies). With targets: those first"
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -34253,8 +34266,17 @@
         "allOf": [
           {
             "if": {
-              "required": [
-                "targets"
+              "anyOf": [
+                {
+                  "required": [
+                    "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
+                  ]
+                }
               ]
             },
             "then": {
@@ -34278,6 +34300,11 @@
                 {
                   "required": [
                     "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
                   ]
                 },
                 {
@@ -34391,6 +34418,7 @@
       "supportedVariants": [
         "target (a body's name)",
         "tools (body names, at least one, not the target)",
+        "tool_features (step ids, beside or in place of tools): every body each step made or changed that stands where this step runs, worked out at each rebuild, never recorded; a listed body or step with nothing to give is left out with a warning, and with none left the step fails rather than take every body. The reply's `taken` lists the bodies taken from each step",
         "operation: join|cut|intersect (default join)",
         "keep_tools (default false: the tools are removed; as upstream, a tool of another component that is placed more than once, or held by one that is, is refused unless kept, since removing it would remove every placement)"
       ],
@@ -34401,7 +34429,7 @@
         "name (a feature name: NuoCAD steps carry none)",
         "operation: new",
         "a cut that splits the target into pieces: upstream makes each piece a body; NuoCAD keeps them in one body and warns",
-        "tool_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
+        "tool_features by a feature's name or number: give step ids, which no rename changes"
       ],
       "dependencies": [
         "solid.extrude"
@@ -34410,8 +34438,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "target",
-          "tools"
+          "target"
         ],
         "properties": {
           "target": {
@@ -34432,6 +34459,18 @@
             },
             "description": "the bodies combined with the target, by name; never the target itself"
           },
+          "tool_features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "step ids; the tools are every body each of these steps made or changed, worked out at each rebuild, so an edit that gives a step more or fewer bodies is followed (an import's or extension step's id stands for all its bodies). With tools: those first"
+          },
           "operation": {
             "enum": [
               "join",
@@ -34446,7 +34485,19 @@
             "default": false,
             "description": "keep the tool bodies; by default the combine removes them"
           }
-        }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "tools"
+            ]
+          },
+          {
+            "required": [
+              "tool_features"
+            ]
+          }
+        ]
       },
       "resultSchema": {
         "type": "object",
@@ -34896,6 +34947,7 @@
         "depth (number, mm)",
         "mode: emboss|deboss (default emboss: raised and joined; deboss: sunk and cut)",
         "targets (body names, recorded by the step that made each; default every body before the step; with face, only the face's body)",
+        "target_features (step ids, beside or in place of targets): every body each step made or changed that stands where this step runs, worked out at each rebuild, never recorded; a listed body or step with nothing to give is left out with a warning, and with none left the step fails rather than take every body. The reply's `taken` lists the bodies taken from each step",
         "face: {step, role} or {step, index} naming a flat face of a step's body (upstream's world point on the face is a pick): the profiles are laid on that face along the sketch's normal, and a profile off the face refuses the emboss with upstream's words",
         "face on a cylinder wall (a whole cylinder or sleeve, a bore, or a partial wall such as a half tube): a sketch tangent to the wall wraps the profiles round it, keeping their length round the wall (emboss_cylinder_at); any other sketch lays each profile on the wall at its centroid (emboss_project_pieces' cylinder branch); upstream's refusals and words (a profile past an end, round past a turn, off a partial wall's edge, a depth through the axis or the wall, a raised profile running into the body or a sunk one breaking out of it, a depth not below the radius)",
         "no face: the profiles raised (or sunk) from the sketch's plane and joined to (cut from) the bodies they meet; a flat top with rounded edges or a pocket floor with rounded inside corners is raised flat (#21195)",
@@ -34915,7 +34967,8 @@
         "touching, name (a feature name: NuoCAD steps carry none)",
         "components (an emboss across a moved part's placement)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it)",
-        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
+        "target_features with face (an emboss on a face changes the face's body only)",
+        "target_features by a feature's name or number: give step ids, which no rename changes"
       ],
       "dependencies": [
         "sketch.finish",
@@ -35017,6 +35070,18 @@
             },
             "description": "the bodies it changes, by name (recorded by the step that made each, so a rename keeps them). Omitted: every body before the step; with face, the face's body, which is then the only target allowed"
           },
+          "target_features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "not with face: step ids; the bodies it applies to are every body each of these steps made or changed, worked out at each rebuild, so an edit that gives a step more or fewer bodies is followed (an import's or extension step's id stands for all its bodies). With targets: those first"
+          },
           "face": {
             "type": "object",
             "additionalProperties": false,
@@ -35071,6 +35136,12 @@
             "maximum": 3600,
             "description": "degrees: a turn of the profiles, counter-clockwise in the sketch, about the middle of their bounds; the offsets are not turned with them"
           }
+        },
+        "not": {
+          "required": [
+            "face",
+            "target_features"
+          ]
         }
       },
       "resultSchema": {
@@ -35106,6 +35177,7 @@
         "name",
         "operation: new|join|cut|intersect (upstream extrude_from)",
         "targets (body names; default: the face's body for a join from a face sketch, else every body before the step)",
+        "target_features (step ids, beside or in place of targets): every body each step made or changed that stands where this step runs, worked out at each rebuild, never recorded; a listed body or step with nothing to give is left out with a warning, and with none left the step fails rather than take every body. The reply's `taken` lists the bodies taken from each step",
         "touching: one_body",
         "all_bodies_touched (with no targets: every body the tool touches, no face default)",
         "distance, distance2, to_offset, taper, taper2: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
@@ -35134,7 +35206,7 @@
         "distance with through_all or to (upstream keeps a distance whose sign picks the side; NuoCAD refuses it)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
         "a taper that closes the profile before the far end, whole or a narrow part of it (upstream builds the tip of one that closes whole, #37645); the refusal names where it closes and what builds",
-        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
+        "target_features by a feature's name or number: give step ids, which no rename changes"
       ],
       "dependencies": [
         "sketch.finish"
@@ -35403,6 +35475,18 @@
             },
             "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each, so a rename keeps them). Omitted: a join from a sketch on a body's face joins that body; otherwise every body before the step in the log"
           },
+          "target_features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: step ids; the bodies it applies to are every body each of these steps made or changed, worked out at each rebuild, so an edit that gives a step more or fewer bodies is followed (an import's or extension step's id stands for all its bodies). With targets: those first"
+          },
           "touching": {
             "const": "one_body",
             "description": "what a join makes of pieces that share no face: one body (NuoCAD's only reading; upstream's default, separate, is not ported)"
@@ -35434,8 +35518,17 @@
           },
           {
             "if": {
-              "required": [
-                "targets"
+              "anyOf": [
+                {
+                  "required": [
+                    "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
+                  ]
+                }
               ]
             },
             "then": {
@@ -35459,6 +35552,11 @@
                 {
                   "required": [
                     "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
                   ]
                 },
                 {
@@ -36857,6 +36955,7 @@
         "sections: {sketch, profiles?} or, first or last, {sketch, point, tip: pointed}",
         "ruled between two sections, smooth through three or more; holes lofted through and cut",
         "operation: new|join|cut|intersect with targets and touching: one_body, as solid.extrude's",
+        "target_features (step ids, beside or in place of targets): every body each step made or changed that stands where this step runs, worked out at each rebuild, never recorded; a listed body or step with nothing to give is left out with a warning, and with none left the step fails rather than take every body. The reply's `taken` lists the bodies taken from each step",
         "name (the body)"
       ],
       "rejectedModes": [
@@ -36876,7 +36975,7 @@
         "profiles_3d (a section from a loop of a 3D sketch; upstream #33026 at 0b976da3bc24)",
         "align_circle_seams (upstream #34818 at 0b976da3bc24)",
         "all_bodies_touched (a join without `targets` reads every body it meets already)",
-        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
+        "target_features by a feature's name or number: give step ids, which no rename changes"
       ],
       "dependencies": [
         "sketch.finish"
@@ -37018,6 +37117,18 @@
             },
             "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each, so a rename keeps them). Omitted: every body before the step in the log"
           },
+          "target_features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: step ids; the bodies it applies to are every body each of these steps made or changed, worked out at each rebuild, so an edit that gives a step more or fewer bodies is followed (an import's or extension step's id stands for all its bodies). With targets: those first"
+          },
           "touching": {
             "const": "one_body",
             "description": "what a join makes of pieces that share no face: one body (NuoCAD's only reading; upstream's default, separate, is not ported)"
@@ -37032,8 +37143,17 @@
         "allOf": [
           {
             "if": {
-              "required": [
-                "targets"
+              "anyOf": [
+                {
+                  "required": [
+                    "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
+                  ]
+                }
               ]
             },
             "then": {
@@ -37057,6 +37177,11 @@
                 {
                   "required": [
                     "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
                   ]
                 },
                 {
@@ -37362,6 +37487,7 @@
       "batchable": true,
       "supportedVariants": [
         "bodies (body names, at least one, each once, of any component; the step records the step that made each, so a rename keeps it): moved in place, one step for all of them, each keeping its name and its faces' names",
+        "body_features (step ids, beside or in place of bodies): every body each step made or changed that stands where this step runs, worked out at each rebuild, never recorded; a listed body or step with nothing to give is left out with a warning, and with none left the step fails rather than take every body. The reply's `taken` lists the bodies taken from each step",
         "translate ([x, y, z] in mm along the world's axes, each a number or an expression), after the turn",
         "angle (degrees, or an expression) about axis (a direction in the world, default +Z) through origin (a world point, default the origin of the body's own component)",
         "about ({edge: {step, role}}, a straight or circular edge, or {face: {step, role}}, a cylindrical face) in place of origin: the turn runs about its axis; axis says which way round and is required",
@@ -37378,8 +37504,9 @@
         "a matrix that scales, shears or mirrors (solid.mirror mirrors)",
         "bodies as one bare name (upstream also takes a string): give a list",
         "an amend that changes copy: make a new step",
-        "body_features (every body of a feature; upstream #23780 at 0b976da3bc24)",
-        "follow_bodies (a turn about a body's centre follows the body; upstream #37543 at 0b976da3bc24)"
+        "follow_bodies (a turn about a body's centre follows the body; upstream #37543 at 0b976da3bc24)",
+        "body_features with copy: true (upstream copies every body of the feature; here each copy is a step of its own, so their number can't follow a step: list the bodies)",
+        "body_features by a feature's name or number: give step ids, which no rename changes"
       ],
       "dependencies": [
         "solid.extrude"
@@ -37387,9 +37514,6 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "bodies"
-        ],
         "properties": {
           "bodies": {
             "type": "array",
@@ -37402,6 +37526,18 @@
               "maxLength": 200
             },
             "description": "the bodies to move or copy, by name (each recorded by the step that made it, so a rename keeps it)"
+          },
+          "body_features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "not with copy: step ids; the bodies are every body each of these steps made or changed, worked out at each rebuild, so an edit that gives a step more or fewer bodies is followed (an import's or extension step's id stands for all its bodies). With bodies: those first"
           },
           "translate": {
             "type": "array",
@@ -37639,6 +37775,33 @@
                 }
               }
             }
+          },
+          {
+            "anyOf": [
+              {
+                "required": [
+                  "bodies"
+                ]
+              },
+              {
+                "required": [
+                  "body_features"
+                ]
+              }
+            ]
+          },
+          {
+            "not": {
+              "required": [
+                "copy",
+                "body_features"
+              ],
+              "properties": {
+                "copy": {
+                  "const": true
+                }
+              }
+            }
           }
         ],
         "anyOf": [
@@ -37791,6 +37954,7 @@
         "wall (hollow pipe wall thickness, mm; absent: solid)",
         "operation: new|join|cut|intersect (new makes a body of its own; the others apply the pipe to the targets as an extrude's tool)",
         "targets (body names; default: every body before the step)",
+        "target_features (step ids, beside or in place of targets): every body each step made or changed that stands where this step runs, worked out at each rebuild, never recorded; a listed body or step with nothing to give is left out with a warning, and with none left the step fails rather than take every body. The reply's `taken` lists the bodies taken from each step",
         "name (the new body's name; default the next free BodyN; a new body or a join with nothing to join only)",
         "a Break or Trim of a path curve after the pipe: the pipe follows every piece"
       ],
@@ -37804,7 +37968,7 @@
         "operation: new_component, component_name, new_component",
         "all_bodies_touched, body_name, body_names, participants",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
-        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
+        "target_features by a feature's name or number: give step ids, which no rename changes"
       ],
       "dependencies": [
         "sketch.line3d",
@@ -37871,6 +38035,18 @@
             },
             "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each). Omitted: every body before the step in the log"
           },
+          "target_features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: step ids; the bodies it applies to are every body each of these steps made or changed, worked out at each rebuild, so an edit that gives a step more or fewer bodies is followed (an import's or extension step's id stands for all its bodies). With targets: those first"
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -37881,8 +38057,17 @@
         "allOf": [
           {
             "if": {
-              "required": [
-                "targets"
+              "anyOf": [
+                {
+                  "required": [
+                    "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
+                  ]
+                }
               ]
             },
             "then": {
@@ -37906,6 +38091,11 @@
                 {
                   "required": [
                     "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
                   ]
                 },
                 {
@@ -38006,13 +38196,14 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "bodies (body names, at least one, each once, of any component: they leave the design from this step on in the history; the step records the step that made each, so a rename keeps it)"
+        "bodies (body names, at least one, each once, of any component: they leave the design from this step on in the history; the step records the step that made each, so a rename keeps it)",
+        "body_features (step ids, beside or in place of bodies): every body each step made or changed that stands where this step runs, worked out at each rebuild, never recorded; a listed body or step with nothing to give is left out with a warning, and with none left the step fails rather than take every body. The reply's `taken` lists the bodies taken from each step"
       ],
       "rejectedModes": [
         "bodies as one bare name (upstream also takes a string): give a list",
         "the same body twice (upstream ignores the repeat)",
         "name (a feature name: NuoCAD steps carry none)",
-        "body_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
+        "body_features by a feature's name or number: give step ids, which no rename changes"
       ],
       "dependencies": [
         "solid.extrude"
@@ -38020,9 +38211,6 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "bodies"
-        ],
         "properties": {
           "bodies": {
             "type": "array",
@@ -38035,8 +38223,32 @@
               "maxLength": 200
             },
             "description": "the bodies to remove, by name (each recorded by the step that made it, so a rename keeps it); removed from here on in the timeline"
+          },
+          "body_features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "step ids; the bodies are every body each of these steps made or changed, worked out at each rebuild, so an edit that gives a step more or fewer bodies is followed (an import's or extension step's id stands for all its bodies). With bodies: those first"
           }
-        }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "bodies"
+            ]
+          },
+          {
+            "required": [
+              "body_features"
+            ]
+          }
+        ]
       },
       "resultSchema": {
         "type": "object",
@@ -38076,6 +38288,7 @@
         "to: a point, a plane through the axis, or a flat face through the axis (To Object)",
         "profiles: as solid.extrude's (default the extrude's rule)",
         "operation: new|join|cut|intersect with targets and touching: one_body, as solid.extrude's",
+        "target_features (step ids, beside or in place of targets): every body each step made or changed that stands where this step runs, worked out at each rebuild, never recorded; a listed body or step with nothing to give is left out with a warning, and with none left the step fails rather than take every body. The reply's `taken` lists the bodies taken from each step",
         "name (the body)"
       ],
       "rejectedModes": [
@@ -38091,7 +38304,7 @@
         "body_name (name is the body's)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
         "all_bodies_touched (a join without `targets` reads every body it meets already)",
-        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
+        "target_features by a feature's name or number: give step ids, which no rename changes"
       ],
       "dependencies": [
         "sketch.finish"
@@ -38491,6 +38704,18 @@
             },
             "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each, so a rename keeps them). Omitted: a join from a sketch on a body's face joins that body; otherwise every body before the step in the log"
           },
+          "target_features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: step ids; the bodies it applies to are every body each of these steps made or changed, worked out at each rebuild, so an edit that gives a step more or fewer bodies is followed (an import's or extension step's id stands for all its bodies). With targets: those first"
+          },
           "touching": {
             "const": "one_body",
             "description": "what a join makes of pieces that share no face: one body (NuoCAD's only reading; upstream's default, separate, is not ported)"
@@ -38505,8 +38730,17 @@
         "allOf": [
           {
             "if": {
-              "required": [
-                "targets"
+              "anyOf": [
+                {
+                  "required": [
+                    "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
+                  ]
+                }
               ]
             },
             "then": {
@@ -38530,6 +38764,11 @@
                 {
                   "required": [
                     "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
                   ]
                 },
                 {
@@ -39772,6 +40011,7 @@
         "orientation: perpendicular (default) | parallel (any case) | a direction [x, y, z], {x, y, z} or {direction: [x, y, z]}",
         "twist: degrees within four turns (1440) either way, or an expression over the design's parameters (`turn * 2`): the profile turns about the path evenly over its length, right-handed about the way the path leaves the profile, before the orientation's own turn; the faces keep the names they have without it, except that a flat side which runs over several path curves as one face becomes one face for each (side:l1, side:l1#2); an amend with null takes it off",
         "operation: new|join|cut|intersect, targets, name (as solid.extrude)",
+        "target_features (step ids, beside or in place of targets): every body each step made or changed that stands where this step runs, worked out at each rebuild, never recorded; a listed body or step with nothing to give is left out with a warning, and with none left the step fails rather than take every body. The reply's `taken` lists the bodies taken from each step",
         "a Break or Trim of a path curve after the sweep: the sweep follows every piece"
       ],
       "rejectedModes": [
@@ -39788,7 +40028,7 @@
         "all_bodies_touched, body_name, body_names, participants",
         "held toward a direction that is not square to the plane of its path: a section drawn slanted to a path of more than two pieces with corners (OCCT cannot mitre it; upstream assembles its own mitres)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
-        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
+        "target_features by a feature's name or number: give step ids, which no rename changes"
       ],
       "dependencies": [
         "solid.pipe",
@@ -40014,6 +40254,18 @@
             },
             "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each). Omitted: every body before the step in the log"
           },
+          "target_features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: step ids; the bodies it applies to are every body each of these steps made or changed, worked out at each rebuild, so an edit that gives a step more or fewer bodies is followed (an import's or extension step's id stands for all its bodies). With targets: those first"
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -40024,8 +40276,17 @@
         "allOf": [
           {
             "if": {
-              "required": [
-                "targets"
+              "anyOf": [
+                {
+                  "required": [
+                    "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
+                  ]
+                }
               ]
             },
             "then": {
@@ -40049,6 +40310,11 @@
                 {
                   "required": [
                     "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
                   ]
                 },
                 {
@@ -44132,6 +44398,7 @@
       "batchable": true,
       "supportedVariants": [
         "bodies: [two or more surface body names] (sewn into the first, which keeps its name; the others are gone into it; recorded by the steps that made them, so a rename keeps the stitch); one alone where its faces close (kept a surface by stays_surface), which makes the solid",
+        "body_features (step ids, beside or in place of bodies): every body each step made or changed that stands where this step runs, worked out at each rebuild, never recorded; a listed body or step with nothing to give is left out with a warning, and with none left the step fails rather than take every body. The reply's `taken` lists the bodies taken from each step",
         "tolerance (mm; 0, the default, is tight: a millionth of the bodies' size)",
         "allow_open (no warning for a result left open)",
         "name (the result a body of its own; every body it sewed is gone)",
@@ -44141,7 +44408,7 @@
         "tolerance as an expression string (numbers only)",
         "body_name (name does it)",
         "form_seam (Forms are not ported)",
-        "body_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
+        "body_features by a feature's name or number: give step ids, which no rename changes"
       ],
       "dependencies": [
         "surface.extrude"
@@ -44149,9 +44416,6 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "bodies"
-        ],
         "properties": {
           "bodies": {
             "type": "array",
@@ -44164,6 +44428,18 @@
               "maxLength": 200
             },
             "description": "the surface bodies to sew, the first the one they are sewn into; one alone only where its faces close, to make a solid of it"
+          },
+          "body_features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "step ids; the bodies are every body each of these steps made or changed, worked out at each rebuild, so an edit that gives a step more or fewer bodies is followed (an import's or extension step's id stands for all its bodies). With bodies: those first"
           },
           "tolerance": {
             "type": "number",
@@ -44188,7 +44464,19 @@
             "maxLength": 200,
             "description": "the result a new body of this name (every body sewn is gone); default: the first body, under its name"
           }
-        }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "bodies"
+            ]
+          },
+          {
+            "required": [
+              "body_features"
+            ]
+          }
+        ]
       },
       "resultSchema": {
         "type": "object",
@@ -44475,6 +44763,7 @@
         "symmetric (half the thickness each way)",
         "operation: new|join|cut|intersect (the surface stays; new makes the solid a body of its own, the others apply it to the targets as an extrude does, upstream apply_traced)",
         "targets (body names; default: every body before the step; a join leaves the surface bodies out, a cut too when it has a solid to cut (else it fails on any other surface its tool meets), an intersect only the thickened one and refuses any other)",
+        "target_features (step ids, beside or in place of targets): every body each step made or changed that stands where this step runs, worked out at each rebuild, never recorded; a listed body or step with nothing to give is left out with a warning, and with none left the step fails rather than take every body. The reply's `taken` lists the bodies taken from each step",
         "name (the new solid body's name; default the next free BodyN; a new body or a join with nothing to join only)",
         "thickness: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
@@ -44485,7 +44774,8 @@
         "operation: new_component, component_name, new_component (make the component first: component.create)",
         "keep_removed (a cut that also keeps the material it removes as bodies, upstream #29393)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
-        "body_features, target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
+        "body_features (every surface a step has, #35016: a thicken grows one surface for now)",
+        "target_features by a feature's name or number: give step ids, which no rename changes"
       ],
       "dependencies": [
         "surface.extrude"
@@ -44558,6 +44848,18 @@
             },
             "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each, so a rename keeps them). Omitted: every body before the step in the log; a join leaves the surface bodies out, a cut too when it has a solid to cut (else it fails on any other surface body its tool meets), an intersect only the thickened surface, and it fails on any other surface body (name the solids instead)"
           },
+          "target_features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: step ids; the bodies it applies to are every body each of these steps made or changed, worked out at each rebuild, so an edit that gives a step more or fewer bodies is followed (an import's or extension step's id stands for all its bodies). With targets: those first"
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -44568,8 +44870,17 @@
         "allOf": [
           {
             "if": {
-              "required": [
-                "targets"
+              "anyOf": [
+                {
+                  "required": [
+                    "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
+                  ]
+                }
               ]
             },
             "then": {
@@ -44593,6 +44904,11 @@
                 {
                   "required": [
                     "targets"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_features"
                   ]
                 },
                 {

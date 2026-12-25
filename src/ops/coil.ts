@@ -36,13 +36,14 @@ export interface CoilParams {
   end_cut?: "axial" | "square";
   operation?: "new" | "join" | "cut" | "intersect";
   targets?: string[];
+  target_features?: string[];
   name?: string;
 }
 
 /** The keys solid.coil takes. */
 export const COIL_KEYS = [
   "base", "axis", "reversed", "sketch", "profiles", "diameter", "section_size", "section", "section_position", "revolutions", "height", "pitch",
-  "height_measure", "start_angle", "clockwise", "end_cut", "operation", "targets", "name",
+  "height_measure", "start_angle", "clockwise", "end_cut", "operation", "targets", "target_features", "name",
 ] as const;
 
 /** What describes a section by numbers: a sketch's profile lies where it is drawn, so none of these goes with `sketch`. */

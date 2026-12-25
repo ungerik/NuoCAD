@@ -10,6 +10,7 @@ import { conflictKey, ROOT_COMPONENT, type EntityRef, type Folded, type FoldedSt
 import type { Body, Topology, Vec3 } from "../kernel/types.js";
 import { IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, mulMat, tidyMat, type Mat34 } from "../geom/placement.js";
 import { isPlaneCommand, PLANE_ROLE, planeRefOf } from "./constructplane.js";
+import { featureIds } from "./featureBodies.js";
 import { commonAncestor, pickedPlacement, placedPick, transformIn } from "./frames.js";
 import type { OccurrenceState } from "./occurrences.js";
 import type { ReplayState, StepPart } from "./replay.js";
@@ -166,7 +167,10 @@ export function retainedOf(steps: readonly FoldedStep[], fresh: ReadonlyMap<stri
       else if (v !== null && typeof v === "object") Object.values(v).forEach(rest);
     };
     rest(s.params);
-    rest(s.decided);
+    // Where components stood when a move landed, and the order of what a step takes, are no use of them.
+    const { feature_frames: _frames, feature_order: _order, ...decided } = s.decided ?? {};
+    void _frames, void _order;
+    rest(decided);
   }
   return out;
 }
@@ -486,6 +490,8 @@ export function foldPlan(steps: readonly FoldedStep[], index: ReadonlyMap<string
   const nodes = new Map<string, Node>();
   const nodeOf = (s: FoldedStep): string => (s.owner !== undefined && ids.has(s.owner) ? s.owner : sketchLevel(s) && ids.has(s.params["sketch"] as string) ? (s.params["sketch"] as string) : s.stepId);
   const byId = new Map(steps.map((s) => [s.stepId, s]));
+  // The bodies a step took of the steps it lists (featureBodies.ts), as those it names.
+  const taken = new Map(state.steps.map((r) => [r.stepId, (r.taken ?? []).flatMap((t) => t.bodies.map((b) => b.maker))]));
   for (const s of steps) {
     const key = nodeOf(s);
     let n = nodes.get(key);
@@ -497,6 +503,7 @@ export function foldPlan(steps: readonly FoldedStep[], index: ReadonlyMap<string
       const recorded = s.decided?.[key];
       for (const m of Array.isArray(recorded) ? recorded : [recorded]) if (typeof m === "string") n.touched.add(m);
     }
+    for (const m of taken.get(s.stepId) ?? []) n.touched.add(m);
     if (s.command === "component.move_bodies") n.move = true;
     else if (s.command.startsWith("component.")) n.fixed = true;
     // What it names by id: a face, edge or corner (rebound, so only read), else a step it uses (a sketch).
@@ -795,7 +802,9 @@ export function bringPlan(i: BringInputs): Map<string, Brought> {
     // Upstream's `entered` and `departed`: a body made in the tree, moved in or moved out.
     if (evs.some((e) => e.before === undefined || !inside.has(e.before) || (e.after !== undefined && e.after !== e.before))) continue;
     const mode = bringModeOf(s);
-    if (!mode) continue;
+    // One that takes bodies by their steps is frozen: which bodies those are is replay's to say (decision 7 of
+    // docs/plans/2026-12-25-step-bodies.md).
+    if (!mode || featureIds(s.command, s.params)) continue;
     const makers = [...new Set(evs.map((e) => e.maker))];
     const names = makers.map((m) => evs.find((e) => e.maker === m)!.name);
     const comps = new Set(evs.map((e) => e.before!));

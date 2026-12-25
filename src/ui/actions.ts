@@ -27,6 +27,7 @@ import { newShellDialog, shellPreselection } from "./dialogs/shellCalls";
 import { splitPreselection } from "./dialogs/splitCalls";
 import { flatFace } from "./viewport/splitPick";
 import { newMirrorBodies, newMoveBodies } from "./dialogs/bodyMotion";
+import { selectedSteps } from "./dialogs/stepPicks";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
 import { planePreselection } from "./dialogs/planePicks";
 import { prefs } from "./prefs";
@@ -573,7 +574,8 @@ export async function start(id: string): Promise<void> {
       // The bodies selected fill the inputs (dialogs.rs preselection): the first is the target, the rest are tools.
       const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
       const [target = null, ...tools] = picked;
-      s.openDialog({ kind: "combine", target, tools, operation: "join", keepTools: false, active: target ? "tools" : "target" }, true);
+      const features = selectedSteps(s.selection, s.snapshot);
+      s.openDialog({ kind: "combine", target, tools, ...(features.length ? { features } : {}), operation: "join", keepTools: false, active: target ? "tools" : "target" }, true);
       return;
     }
     case "sketch.pattern.rectangular":
@@ -748,8 +750,10 @@ export async function start(id: string): Promise<void> {
       // The bodies selected fill the input (dialogs.rs preselection), a lone body of the design by itself.
       const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
       const own = useStore.getState().snapshot!.bodies.filter((b) => b.placement === undefined);
-      const bodies = picked.length ? picked : own.length === 1 ? [own[0]!.name] : [];
-      s.openDialog(id === "solid.move" ? newMoveBodies(bodies) : newMirrorBodies(bodies), true);
+      // Whole steps selected in the timeline go in too (Move/Copy only: Mirror takes bodies).
+      const features = id === "solid.move" ? selectedSteps(s.selection, s.snapshot) : [];
+      const bodies = picked.length ? picked : own.length === 1 && !features.length ? [own[0]!.name] : [];
+      s.openDialog(id === "solid.move" ? { ...newMoveBodies(bodies), ...(features.length ? { features } : {}) } : newMirrorBodies(bodies), true);
       return;
     }
     case "component.delete": {

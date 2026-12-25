@@ -223,7 +223,7 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
       return { ok: false, what: `call ${i} ("${c.intent}"): ${errorText(e)}` };
     }
     const rev = rt.ops.getState().revision;
-    if (demo) steps.push({ call, say: c.say ?? "", rev, sketch: drawnOn(call, shown), picks: shown ? picksOf(call, shown, meshes) : [] });
+    if (demo) steps.push({ call, say: c.say ?? "", rev, sketch: drawnOn(call, shown), picks: shown ? picksOf(call, shown, meshes) : [], before: shown });
     const r = rt.handle({ kind: "mutate", mutation: { call, intent: c.intent, expectedRevision: rev } });
     if (r.kind !== "mutated") return { ok: false, what: `call ${i} ("${c.intent}"): the runtime answered ${r.kind}${r.kind === "failed" ? `: ${r.error.what}` : ""}` };
     if (c.refused) {

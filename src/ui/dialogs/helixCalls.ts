@@ -15,6 +15,7 @@ import type { ProfilePick } from "../../sketch/profiles";
 import type { Dialog } from "../store";
 import { fieldText, operationParams, OR_EXPR, profilePicks, sameRegions } from "./calls";
 import { dialogComponent, intoBody, pickFrames } from "./frames";
+import { stepPicks } from "./stepPicks";
 
 export type CoilDialogState = Extract<Dialog, { kind: "coil" }>;
 export type ThreadDialogState = Extract<Dialog, { kind: "thread" }>;
@@ -118,7 +119,7 @@ export function coilCall(d: CoilDialogState): OpCall | string {
 
 /** Edit Coil's dialog (`step` null: the same fields for a call not made yet). `targets`: the target bodies by the names
  *  they hold now; `picks`: the regions of its sketch the step winds, and those the command would take by default. */
-export function coilDialogFromParams(step: string | null, p: Readonly<Record<string, unknown>>, targets?: readonly string[], picks?: { readonly profiles: readonly ProfilePick[]; readonly defaults: readonly ProfilePick[] | undefined }): CoilDialogState {
+export function coilDialogFromParams(step: string | null, p: Readonly<Record<string, unknown>>, targets?: readonly string[], picks?: { readonly profiles: readonly ProfilePick[]; readonly defaults: readonly ProfilePick[] | undefined }, snap?: Snapshot | null): CoilDialogState {
   const blank = newCoilDialog(), base = vec3(p["base"]) ?? [0, 0, 0];
   const axis = typeof p["axis"] === "string" && /^[XYZ]$/i.test(p["axis"]) ? (p["axis"].toUpperCase() as "X" | "Y" | "Z") : (coilAxis(p["axis"]) ?? "Z");
   const op = p["operation"];
@@ -142,6 +143,7 @@ export function coilDialogFromParams(step: string | null, p: Readonly<Record<str
     clockwise: p["clockwise"] === true,
     ...(op === "join" || op === "cut" || op === "intersect" ? { operation: op } : {}),
     ...(targets ? { targets } : {}),
+    ...stepPicks(p, "target_features", snap),
     ...(step !== null ? { editing: step } : {}),
   };
 }

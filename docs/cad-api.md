@@ -125,7 +125,9 @@ nothing; `execute` refuses a read with `BadParams` at `/`.
 `edges[]` with `index` and `role`), the step's `evaluation` (`status`, and for a committed failure
 the `EvaluationFailed` error; for an orphaned binding the `conflict`), link-command results
 (`link_update` with `{report, failed, warnings?}` from `component.apply_link_update` /
-`PilotCadOps.component.applyLinkUpdate`, and `break_link` from `component.break_link`), and `warnings[]` (open
+`PilotCadOps.component.applyLinkUpdate`, and `break_link` from `component.break_link`), `taken[]` (for a step that
+lists other steps in `target_features`, `tool_features` or `body_features`: each of them as `feature`, with the names of
+the `bodies` taken from it), and `warnings[]` (open
 conflicts and unbuildable steps elsewhere on the path, and every requirement that fails, conflicts or is unknown
 (2026-12-18), at most 20 plus a line counting the rest;
 `get_state` lists them all). An error repeats an input it refuses only clipped to 200 characters.
