@@ -29702,7 +29702,7 @@
           },
           "count": {
             "type": "integer",
-            "minimum": 2,
+            "minimum": 1,
             "maximum": 500,
             "description": "instances around the centre, the original included, 1 to 500 (1 keeps the original alone, with no copy); required for a new pattern"
           },
