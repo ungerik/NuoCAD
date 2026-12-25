@@ -73,11 +73,8 @@ export function boundsOf(geom: readonly DrawingGeom[]): readonly [Vec2, Vec2] | 
       }
       // By the curve the sketch draws, which lies inside its control points' hull but seldom reaches it (#34125).
       case "spline": for (const p of splineExtremes(g)) add(p); break;
-      // Points along the curve, not its apex, which can lie well outside it.
-      case "conic":
-        if (g.rho > 0 && g.rho < 1) for (let i = 0; i <= 64; i++) add(conicPoint(g.a, g.apex, g.b, g.rho / (1 - g.rho), i / 64));
-        else add(g.a), add(g.apex), add(g.b);
-        break;
+      // By the cubic it comes in as, not its apex, which can lie well outside it.
+      case "conic": for (const p of bezierExtremes(conicCubic(g.a, g.apex, g.b, g.rho))) add(p); break;
       case "text": add(g.at); break;
     }
   }
@@ -86,18 +83,15 @@ export function boundsOf(geom: readonly DrawingGeom[]): readonly [Vec2, Vec2] | 
   return [l, hi].every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])) ? [l, hi] : null;
 }
 
-/** Points that bound an imported spline as the sketch draws it. One with more control points than a curve takes is thinned
+/** Points that bound an imported spline as the sketch draws it: a control point on the one before it (a Bézier's handle
+ *  on its own end) is dropped as the curve lands (planDrawing), which changes the curve a little. One with more control points than a curve takes is thinned
  *  or cut as it lands, so it is measured by its control points, as is one whose curve cannot be worked out. */
 function splineExtremes(g: Extract<DrawingGeom, { kind: "spline" }>): readonly Vec2[] {
   if (g.pts.length > MAX_SPLINE_POINTS) return g.pts;
-  const pts = (g.control ? bsplineBeziers(g.pts, g.degree) : fitBeziers(g.pts)).flatMap(bezierExtremes);
+  const own = g.pts.filter((p, i) => i === 0 || p[0] !== g.pts[i - 1]![0] || p[1] !== g.pts[i - 1]![1]);
+  if (own.length < 2) return g.pts;
+  const pts = (g.control ? bsplineBeziers(own, g.degree) : fitBeziers(own)).flatMap(bezierExtremes);
   return pts.length && pts.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])) ? pts : g.pts;
-}
-
-/** The rational quadratic Bézier from `a` to `b` with middle weight `w`, at `t`. */
-function conicPoint(a: Vec2, apex: Vec2, b: Vec2, w: number, t: number): Vec2 {
-  const u = 1 - t, k0 = u * u, k1 = 2 * t * u * w, k2 = t * t, d = k0 + k1 + k2;
-  return [(k0 * a[0] + k1 * apex[0] + k2 * b[0]) / d, (k0 * a[1] + k1 * apex[1] + k2 * b[1]) / d];
 }
 
 /** The points of `points` that keep their outline within `tol`: Douglas–Peucker on a stack, with a work budget. Its ends
