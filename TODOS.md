@@ -1185,7 +1185,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Loft handles | `solid.loft.handles`, `surface.loft.handles` | 2 | — | — |
 | Repair a body | `body.repair`, `Repair` (feature) | 2 | — | — |
 | Body commands | `body.rename`, `body.remove_history`, `body.edge_lines`, `body.triangle_edges`, `body.print_face`, `body.print_faces` | 6 | — | — |
-| Solid Sweep: carry a body along a path, slide, turn or screw | `solid.solid_sweep`, `SolidSweep` (feature) | 2 | — | — |
+| Solid Sweep: carry a body along a path, slide, turn or screw | `solid.solid_sweep`, `SolidSweep` (feature) | 2 | — | P3 |
 | Convert a fillet to a chamfer and back | `solid.convert_blend` | 1 | — | — |
 | Leave a body out of the mass | `body.mass` | 1 | — | — |
 | **Surfaces and meshes** | | | | |
@@ -1662,6 +1662,24 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** S to M per bullet, the new functionality M to L each. **Priority:** P2 unless a bullet says otherwise.
   **Depends on:** the owner decisions for the bullets they name.
+
+## P3 — Helix, Solid Sweep and 3D sketch constraints: looked at, waiting (owner, 2026-12-25)
+
+- **What:** Three features of upstream at `0b976da3` that the owner saw in pictures and put off; Rib and Web went first,
+  in threads of their own.
+  - **Helix** (`sketch.helix`, #33821, `crates/engine/src/cmd/sketch_helix.rs`): a 3D curve in the active sketch, wound
+    on a cylindrical or conical face by turns, by pitch or by both, with a start and an end given as an angle or a
+    point. It follows the face when that changes. A path for `solid.pipe` and `solid.sweep`; plain springs and threads
+    have `solid.coil` and `solid.thread` already. Effort L; the 3D wire it lands as exists.
+  - **Solid Sweep** (`solid.solid_sweep`, `SolidSweep`, #33511, `crates/engine/src/cmd/solid_sweep.rs`): carries a whole
+    body along a path, a slide, a turn or a screw motion and adds or cuts the space it passes through, such as the
+    groove a ball cutter leaves. Upstream's kernel refuses by name what it cannot build; find out first what OCCT can
+    build. Effort L.
+  - **3D sketch constraints** (#30619 a midpoint in 3D, #33351 curves of another sketch as operands, #30541 a held 3D
+    line moves as far as it can): part of steps W4 (the 3D solver and its constraints) and W5 (constraints between 3D
+    curves and the model) of `docs/plans/2026-12-18-3d-sketches.md`, and built with them.
+- **See them:** `scripts/solidcraft-capture.py` and the `solidcraft-capture` skill show each in upstream's app.
+- **Priority:** P3 for Helix and Solid Sweep; the constraints follow their plan. **Depends on:** nothing for the first two.
 
 ## P2 — Upstream changes found at b01cd951, not ported yet
 
