@@ -3284,7 +3284,8 @@
       "rejectedModes": [
         "a canvas or sketch by number (NuoCAD's ids are step ids; names work too)",
         "an angle or opacity of 1e9 or more (refused, where upstream ignores it)",
-        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)",
+        "height (a picture stretched to its own height; upstream #10190 and #27375 at 0b976da3bc24)"
       ],
       "dependencies": [],
       "paramsSchema": {
