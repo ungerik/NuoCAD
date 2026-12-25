@@ -413,9 +413,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     (pick the face on the trim step instead). Binding a face to the piece a trim left would need face history.
 - **Done (2026-12-20), slice T3:** `solid.revolve`, `surface.revolve`, `surface.sweep`, `solid.loft`, `surface.loft`;
   `solid.sweep` is the 3D sketches plan's (#82), kept over T3's own port on the rebase. **Left:**
-  - On main's `solid.sweep`, what T3's port had: `scale` (an end scale, a linear law; refused by name), `touching`, and
-    the refusal of a path that bends tighter than the profile reaches from it (`tooTight`): main's lands such a sweep,
-    a solid that crosses itself (a disc of radius 1 round a bend of radius 0.5 measures closed, at π²/4).
+  - On main's `solid.sweep`, what T3's port had: `scale` (an end scale, a linear law; refused by name) and `touching`.
+    (A path that bends tighter than the profile reaches is refused since 2026-12-25, #39597.)
   - No dialogs yet for revolve, loft and the surface sweep and loft (main's Sweep dialog is `solid.sweep`'s).
   - Not ported, refused by name (`solid.sweep` has its twist since 2026-12-23): twist, rails and `rail_fit` (MakePipeShell's auxiliary-spine modes), a body's edges as
     a sweep path, path curves of several sketches, a body face as a profile or section, `tip: tangent`, centerline,
@@ -568,8 +567,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     added up over the pieces of a path).
   - Round a closed path the profile has to come back side for side, as upstream's `closing_offset` has it: a square with one
     side drawn in two pieces is refused at a quarter turn.
-  - A sweep without a twist whose path runs into itself makes a solid that counts the crossing twice. With a twist it is
-    refused (`twistCrosses`), which would do for every sweep if it could carry a section round a mitre.
+  - A sweep without a twist whose path has corners and runs into itself makes a solid that counts the crossing twice; a
+    smooth path is refused since 2026-12-25 (`runsIntoItself`, #34650). It needs a section carried round a mitre.
   - A path that starts in the profile's plane and comes back through it at the profile: the twisted sweep takes the
     profile for the section at the start, beside the path, as upstream's `at_path_start` does; the untwisted one takes it
     where the path meets it.
@@ -1612,6 +1611,52 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** human S / CC S per small bullet, human M / CC S-M per M bullet.
   **Priority:** P2. **Depends on:** the owner decisions for the bullets they name.
+
+## P2 — Upstream changes found at 0b976da3, not ported yet
+
+- **What:** The `0b976da3` pin move (CHANGELOG "pin moved to 0b976da3") recorded a decision for every change to a ported
+  unit; each row's `notes` names the upstream pull request. The port round that followed (CHANGELOG "ports from
+  0b976da3") took the fixes to what NuoCAD has. What is left:
+  - **Owner decides:**
+    - The corner where three equal chamfers meet: NuoCAD cuts it flat; upstream runs it to a point by default
+      (`corner: mitre`), with `chamfer` for the flat one (#35110, #34854).
+    - A parameter change that a sketch cannot take: upstream refuses the change and keeps the values, a batch too
+      (#28499, #33947). NuoCAD lands it with a warning; a length that turns negative is drawn at its absolute value.
+    - What a two-distance chamfer's first distance is measured from in a tilted component (#38474).
+  - **`solid.pipe` on a bend tighter than its radius (P1):** a hollow one crashes the geometry kernel, and one with a thin
+    wall or none lands with a wrong volume (found 2026-12-23, checked again on this branch). `sweepFlaw`
+    (`src/ops/replay.ts`) refuses such a bend for `solid.sweep`; `solid.pipe` does not call it yet. Checking each cut
+    before `SimplifyResult` ends the crash for any command. Upstream refuses it on a spline (#38478) and builds the true
+    shape on an arc.
+  - **Sketch:** Fillet and Chamfer on a corner of a rounded outline's offset (#34725) and at the end of an offset line
+    (#36142); saying which lines a fillet used up (#36174, #36464; both run again on replay, so they need a marker); a
+    whole circle moved off the plane (#35526); the T-junction half of #35217 (#28556); `canvas.edit` `height` with
+    handles (#10190, #27375); `free_ends` on an offset (#33260); `redundant` and `determined_by` in a constraint's reply.
+  - **An imported Bézier whose handle lies on its own end** lands without that handle, one degree lower, so the curve is
+    a little off the file's (upstream does the same). Common in SVGs; keeping the handle as a point of its own mends it.
+  - **Solids:** an emboss that reaches the end or side of a cylinder wall (#34408, #34921, #37716); a round that opens a
+    closed cavity (#34856); more than 1,000 picked edges (#35430, #35919: measure OCCT first); the apex of a profile that
+    a taper closes (#37645); a tapered circle within about 5% of its tip is refused, as OCCT cannot build it; a sweep
+    that runs into itself round a path with corners is not found.
+  - **Surfaces:** Fillet and Chamfer where one surface ends inside the other, or the seam crosses several faces (#36238,
+    #36170); Match on a closed target chain; Trim that keeps the nearest piece for a point on none; Patch about a centre
+    for upright walls on round rims. Extending a free curve's surface in natural mode goes farther than the distance (10 mm
+    asked, about 36 mm built; old, and mending it changes saved shapes). Thickening a cap with a curved, closed rim takes
+    10 to 13 s.
+  - **Files:** 3MF that writes a part once and places it (#36143); a truncated STL's own words never show in Insert Mesh,
+    which refuses it earlier as no mesh file. A STEP file whose length unit is a `CONVERSION_BASED_UNIT` pointing at a
+    missing entity crashes the OCCT module (NuoCAD's own, found 2026-12-25).
+  - **App:** the other rows of the UI backlog plan's "Triaged at 0b976da3". Undoing a join into a hidden body does not
+    hide that body again, as visibility is not part of undo.
+  - **Agent views (the agent-views plan):** `isolate`, `hide` and `opacity` for one screenshot (#34022), `transparent`
+    (#33939), and the agent cursor that fades after 60 s without use (#34425).
+  - **New functionality worth a plan of its own:** patterns of picked faces (#32536), a full-round fillet (#36400), Split
+    Body (#38585, #30697), Solid Sweep (#33511), body lists that follow a step (#23780), Rib and Web with a draft angle
+    (#36499), comparing two saved designs (#35710), `inspect.distance_to_body` (#33131), `inspect.parameter_variants`,
+    STEP files stored as triangles (#36700), Helix (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
+- **Why:** Behaviour inside ported commands is easy to lose between pin moves.
+- **Effort:** S to M per bullet, the new functionality M to L each. **Priority:** P2 unless a bullet says otherwise.
+  **Depends on:** the owner decisions for the bullets they name.
 
 ## P2 — Upstream changes found at b01cd951, not ported yet
 
