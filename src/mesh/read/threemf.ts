@@ -5,7 +5,7 @@
 // object, else Mesh<k>. The model's `unit` is the unit the file states.
 //
 // Where NuoCAD differs: the unit is not applied here but reported, and the import scales by it unless the call names
-// another (decision 45); colours and the slicer's object names (Metadata/Slic3r_PE_model.config) are not read.
+// another (decision 45); slice stacks (the slice extension) are left out and said (upstream #35823); colours and the slicer's object names (Metadata/Slic3r_PE_model.config) are not read.
 
 import { unzipSync } from "fflate";
 import { MAX_FILE_PLACEMENTS, MAX_FILE_POINTS, MAX_FILE_TRIANGLES, MeshReadError, type FileMesh, type MeshUnit } from "./types.js";
@@ -31,6 +31,8 @@ interface Model {
   readonly unit: MeshUnit | undefined;
   readonly objects: Map<string, ObjectDef>;
   readonly build: { part: string | null; id: string; transform: Transform }[];
+  /** How many slice stacks the part holds, which are not read: their vertices are 2D points of a layer. */
+  readonly sliceStacks: number;
 }
 
 export function isZip(bytes: Uint8Array): boolean {
@@ -132,7 +134,12 @@ export function read3mf(bytes: Uint8Array): { meshes: FileMesh[]; unit: MeshUnit
     const name = model(item.part ? key(item.part) : root).objects.get(item.id)?.name.trim() || `Mesh${k + 1}`;
     meshes.push({ name, positions: Float64Array.from(positions), triangles: Uint32Array.from(triangles) });
   });
-  if (!meshes.length) throw new MeshReadError(warnings[0] ?? "no meshes to build");
+  // Of the model parts that were read: one that no build item reaches is not.
+  let stacks = 0;
+  for (const m of models.values()) stacks += m.sliceStacks;
+  const note = `${stacks} slice stack(s) of the 3MF slice extension are not read: a body comes from the meshes of the objects`;
+  if (!meshes.length) throw new MeshReadError(warnings[0] ? `${warnings[0]}${stacks ? ` (${note})` : ""}` : stacks ? note : "no meshes to build");
+  if (stacks) warnings.unshift(note);
   return { meshes, unit: rootModel.unit, warnings };
 }
 
@@ -157,8 +164,14 @@ function parseModel(xml: string): Model {
   const build: Model["build"] = [];
   let current: ObjectDef | null = null;
   let currentId = "";
-  let inBuild = false;
+  let inBuild = false, sliceStacks = 0, inStack = false;
   for (const tag of tags(xml)) {
+    if (tag.name === "slicestack") {
+      if (!tag.close) sliceStacks++;
+      inStack = !tag.close && !tag.selfClosing;
+      continue;
+    }
+    if (inStack) continue;
     switch (tag.name) {
       case "model":
         if (!tag.close) {
@@ -205,7 +218,7 @@ function parseModel(xml: string): Model {
         break;
     }
   }
-  return { unit, objects, build };
+  return { unit, objects, build, sliceStacks };
 }
 
 function transform(text: string | undefined): Transform {

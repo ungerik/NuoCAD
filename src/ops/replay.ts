@@ -82,7 +82,7 @@ import { applyContactStep, evaluateRequirements, type IntendedContact, type Requ
 import { directionalGap, type DirectionalGap } from "./clearance.js";
 import { compareBodies, type BodyComparison, type CompareBodiesOptions } from "./compareBodies.js";
 import { isMeshBody, meshBody } from "../kernel/meshbody.js";
-import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, meshWarning, readMeshFile, type MeshImport, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
+import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, meshWarning, readMeshFile, type MeshImport, type MeshImportOptions, type MeshReading, type MeshUnit } from "../mesh/import.js";
 import type { TriMesh } from "../mesh/trimesh.js";
 import { meshAssetFormat } from "./assets.js";
 import { sectionCurves } from "../kernel/helix.js";
@@ -113,6 +113,12 @@ const DISPLAY_CACHE_LIMIT = 50;
 export const OWNER_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.insert_mesh"]);
 /** The steps an import generates, one body each: a STEP file's (file.import_body) and a mesh file's (file.import_mesh). */
 export const IMPORT_COMMANDS: ReadonlySet<string> = new Set(["file.import_body", "file.import_mesh"]);
+
+/** The way a file.import_mesh step reads its OBJ's or PLY's faces: what it recorded when it landed (`decided.reading`),
+ *  1 for a step made before there was a second way. */
+export function meshReadingOf(decided: Decided | undefined): MeshReading {
+  return decided?.["reading"] === 2 ? 2 : 1;
+}
 /** STEP files whose bodies the replayer keeps read (stepFile), and mesh files kept imported (meshFile). */
 const STEP_READS_LIMIT = 8;
 /** STEP files whose top product the replayer keeps (stepRoot): a few strings each. */
@@ -566,10 +572,10 @@ export class Replayer {
   }
 
   /** The meshes of the mesh asset `name` as imported with `options` (src/mesh/import.ts: scaled to mm, stood up, welded,
-   *  oriented and checked), done once per file and options (decision 42: the welded mesh is not stored, the file is); why
-   *  not, when the design holds no such asset or the file cannot be read or imported so. */
-  meshFile(name: string, options: MeshImportOptions): MeshImport | { readonly error: string } {
-    const key = `${name}\u0000${options.units ?? ""}\u0000${options.gap}\u0000${options.up ?? ""}`;
+   *  oriented and checked), done once per file, options and `reading` (decision 42: the welded mesh is not stored, the
+   *  file is; an OBJ's or PLY's faces are read the way the import's step records, meshReadingOf); why not, when the design holds no such asset or the file cannot be read or imported so. */
+  meshFile(name: string, options: MeshImportOptions, reading: MeshReading): MeshImport | { readonly error: string } {
+    const key = `${name}\u0000${options.units ?? ""}\u0000${options.gap}\u0000${options.up ?? ""}\u0000${reading}`;
     const known = this.meshReads.get(key);
     if (known) {
       this.meshReads.delete(key);
@@ -581,7 +587,7 @@ export class Replayer {
     if (!format || !bytes) return { error: `the design holds no mesh file ${name}: put its bytes in first (the runtime's asset.add request)` };
     let read: MeshImport | { readonly error: string };
     try {
-      read = importMeshFile(readMeshFile(bytes, format, ""), options);
+      read = importMeshFile(readMeshFile(bytes, format, "", reading), options);
     } catch (e) {
       if (!(e instanceof MeshReadError)) throw e;
       read = { error: e.message };
@@ -2213,8 +2219,9 @@ export class Replayer {
         const holder = ctx.bodies.get(name);
         if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
         const options: MeshImportOptions = { gap, ...(units !== undefined ? { units: units as MeshUnit } : {}), ...(up !== undefined ? { up: up as "y" | "z" } : {}) };
-        return this.buildBodies(step, ctx, hash([step.stepId, path, k, gap, units ?? null, up ?? null, this.assetBytes(path) !== undefined]), [name], () => {
-          const read = this.meshFile(path, options);
+        const reading = meshReadingOf(step.decided);
+        return this.buildBodies(step, ctx, hash([step.stepId, path, k, gap, units ?? null, up ?? null, this.assetBytes(path) !== undefined, ...(reading > 1 ? [reading] : [])]), [name], () => {
+          const read = this.meshFile(path, options, reading);
           if ("error" in read) throw new Error(read.error);
           const m = read.meshes.find((x) => x.index === k - 1);
           if (!m) throw new Error(`mesh ${k} of the file has no triangles left after welding within ${gap} mm, or the file holds fewer meshes`);

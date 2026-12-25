@@ -1,10 +1,12 @@
 // PLY with faces (upstream crates/io/src/ply.rs read_ply_mesh, at b01cd9515700, MIT OR Apache-2.0, taken under MIT;
 // see NOTICE and ATTRIBUTION.md): ASCII or binary in either byte order; the `vertex` element's x, y and z, and the
-// `face` element's index list (`vertex_indices` or `vertex_index`), each face split into a triangle fan. Colours,
+// `face` element's index list (`vertex_indices` or `vertex_index`), each face split into a triangle fan, or a
+// concave one into triangles inside its outline (polygon.ts, upstream #37681). Colours,
 // normals and every other element are read past and left out. A PLY without faces is a point cloud, which
 // file.insert_mesh refuses.
 
-import { MAX_FILE_POINTS, MAX_FILE_TRIANGLES, MeshReadError, type FileMesh } from "./types.js";
+import { beyondAFan } from "./polygon.js";
+import { MAX_FILE_POINTS, MAX_FILE_TRIANGLES, MESH_READING, MeshReadError, type FileMesh } from "./types.js";
 
 type Scalar = "int8" | "uint8" | "int16" | "uint16" | "int32" | "uint32" | "float32" | "float64";
 
@@ -32,7 +34,7 @@ export function isPly(bytes: Uint8Array): boolean {
   return bytes.length >= 4 && bytes[0] === 0x70 && bytes[1] === 0x6c && bytes[2] === 0x79 && (bytes[3] === 0x0a || bytes[3] === 0x0d);
 }
 
-export function readPly(bytes: Uint8Array, name: string): FileMesh {
+export function readPly(bytes: Uint8Array, name: string, reading = MESH_READING): FileMesh {
   // The header is ASCII and ends at the line "end_header".
   const headText = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.length, 64 * 1024)));
   const end = /end_header(?:\r\n|\r|\n)/.exec(headText);
@@ -76,8 +78,12 @@ export function readPly(bytes: Uint8Array, name: string): FileMesh {
 
   const positions = new Float64Array(3 * vertexEl.size);
   const triangles: number[] = [];
+  // Each face of more than three corners: where its fan starts, and its corners. The faces may come before the vertices,
+  // so concave ones are split once both are read.
+  const fans: { at: number; corners: number[] }[] = [];
   const addFace = (corners: number[]) => {
     if (corners.length < 3 || corners.some((c) => !Number.isInteger(c) || c < 0 || c >= vertexEl.size)) throw new MeshReadError("a PLY face names a vertex the file does not have");
+    if (reading >= 2 && corners.length > 3) fans.push({ at: triangles.length, corners });
     for (let k = 1; k + 1 < corners.length; k++) triangles.push(corners[0]!, corners[k]!, corners[k + 1]!);
     if (triangles.length / 3 > MAX_FILE_TRIANGLES) throw new MeshReadError(`PLY with more than ${MAX_FILE_TRIANGLES} triangles`);
   };
@@ -160,5 +166,9 @@ export function readPly(bytes: Uint8Array, name: string): FileMesh {
     }
   }
   if (!positions.every((x) => Number.isFinite(x))) throw new MeshReadError("a PLY vertex has a coordinate that is not a finite number");
+  for (const { at, corners } of fans) {
+    const split = beyondAFan(corners.map((v) => [positions[3 * v]!, positions[3 * v + 1]!, positions[3 * v + 2]!]));
+    split?.flat().forEach((k, i) => (triangles[at + i] = corners[k]!));
+  }
   return { name, positions, triangles: Uint32Array.from(triangles) };
 }

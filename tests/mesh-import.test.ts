@@ -79,6 +79,48 @@ describe("file.insert_mesh", () => {
     expect(bodies(ops).map(([n, v]) => [n, Math.round((v as number) / 25.4 ** 3)])).toEqual([["Import", 1000]]);
   });
 
+  // Value: protects=an OBJ's concave faces keep their notch in a new import (upstream #37681), its step records the way
+  // the file was read, and a design saved before that keeps the shape it has, through a reload, an amend of the import's
+  // values and a new import of the same file beside it, until the import is given another file; fails_when=an old design
+  // opens to other triangles, or an amend changes how its faces are filled; why_new=there is a second way to read a file
+  // now; seam=file.import_mesh's `decided.reading`, cadops meshReading, the replayer's meshFile cache; no_claim=PLY (the
+  // same path, tests/mesh.test.ts reads one).
+  it("keeps the notch of a concave face, and the old shape of a design saved before", () => {
+    // An L-shaped plate of 3 × 1 × 1, its top and bottom one six-sided face each, from a corner that sees not all others.
+    const ell = [[2, 0], [2, 1], [1, 1], [1, 2], [0, 2], [0, 0]];
+    const plate = (h: number) => new TextEncoder().encode([
+      ...[0, h].flatMap((z) => ell.map(([x, y]) => `v ${x} ${y} ${z}`)),
+      "f 6 5 4 3 2 1", "f 7 8 9 10 11 12", ...ell.map((_, k) => `f ${k + 1} ${((k + 1) % 6) + 1} ${((k + 1) % 6) + 7} ${k + 7}`),
+    ].join("\n"));
+    const areas = (o: PilotCadOps) => o.getState().bodies.map((b) => Math.round(b.measures.area_mm2 * 1e6) / 1e6);
+    const { ops, asset } = withAsset(plate(1));
+    must(ops.execute("file.insert_mesh", { path: asset, name: "Plate", units: "mm", gap: 0 }, meta(ops, "the plate")));
+    expect(areas(ops)).toEqual([14]);
+    expect(ops.entries().flatMap(({ entry }) => (entry.kind === "op" && entry.command === "file.import_mesh" ? [entry.decided] : []))).toEqual([{ reading: 2 }]);
+    // The same design as it was saved before: its import step records no way of reading.
+    const saved = ops.entries().map(({ entry }) => {
+      if (entry.kind !== "op" || entry.command !== "file.import_mesh") return entry;
+      const { decided: _, ...rest } = entry;
+      return rest;
+    });
+    const old = PilotCadOps.fromEntries(kernel, solver, saved, { assets: ops.assets });
+    const [folded] = areas(old);
+    expect(folded).toBe(15);
+    const insert = old.foldedSteps().find((s) => s.command === "file.insert_mesh")!.stepId;
+    must(old.amend(insert, { units: "cm" }, meta(old, "it was centimetres")));
+    expect(areas(old)[0]).toBeCloseTo(100 * folded!, 6);
+    must(old.amend(insert, { units: "mm" }, meta(old, "no, millimetres")));
+    must(old.execute("file.insert_mesh", { path: asset, name: "Again", units: "mm", gap: 0 }, meta(old, "the plate again")));
+    expect(areas(old)).toEqual([folded, 14]);
+    expect(areas(PilotCadOps.fromEntries(kernel, solver, old.entries().map((e) => e.entry), { assets: old.assets }))).toEqual([folded, 14]);
+    // An amend of the new import keeps the new way, and another file is read the new way.
+    must(ops.amend(ops.foldedSteps().find((s) => s.command === "file.insert_mesh")!.stepId, { units: "cm" }, meta(ops, "centimetres")));
+    expect(areas(ops)).toEqual([1400]);
+    const taller = must(old.addAsset(plate(2))).asset;
+    must(old.amend(insert, { path: taller }, meta(old, "a taller plate")));
+    expect(areas(old)).toEqual([2 * 3 + 8 * 2, 14]);
+  });
+
   // Value: protects=a 3MF's objects each come in as a body named after its object, in the unit the file states, and
   // `units` overrides that unit (decision 45; upstream refuses it), recorded on the generated steps; fails_when=the
   // objects fuse, the names are lost, the stated unit is ignored, or `units` is refused or not applied; why_new=decisions

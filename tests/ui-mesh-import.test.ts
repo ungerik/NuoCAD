@@ -137,7 +137,7 @@ describe("Insert Mesh in the app", () => {
     }
     expect(insertMeshPreview(d)).toMatchObject({ meshes: [{ kind: "body", triangles: 12 }] });
     // An STL names no mesh, so the message says "the mesh".
-    expect(insertMeshPreview({ ...d, units: "ft" })).toMatchObject({ format: "stl", error: "the mesh is out of range at this unit" });
+    expect(insertMeshPreview({ ...d, units: "ft" })).toMatchObject({ format: "stl", error: expect.stringMatching(/^the mesh reaches 100000000 from the origin, .*; units that fit: mm, cm$/u) });
   });
 
   // Value: protects=OK on fields the import refuses keeps the dialog open with the refusal and lets go of the file's
@@ -161,7 +161,7 @@ describe("Insert Mesh in the app", () => {
       await landInsertMesh({ ...d, units: "ft", gap: "0" });
       const s = useStore.getState();
       expect(s.dialog).toMatchObject({ kind: "insertMesh", file: "Huge.stl" });
-      expect(s.dialogError).toMatch(/^\/path must be a mesh file that imports: the mesh is out of range at this unit, got "assets\/[0-9a-f]{64}\.stl"$/u);
+      expect(s.dialogError).toMatch(/^\/path must be a mesh file that imports: the mesh reaches 100000000 from the origin, which at ft is 30480000000 mm, past the limit of 1000000000 mm; units that fit: mm, cm, got "assets\/[0-9a-f]{64}\.stl"$/u);
       expect(s.dialogError).not.toMatch(/^file\.insert_mesh: /);
     } finally {
       useStore.setState({ dropAsset: real });

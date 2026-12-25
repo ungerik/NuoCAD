@@ -46,7 +46,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, foundApart, onPathOf, parameterValues, parseVec3Param, profileDecision, profileSketches, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, surfaceToolMakers, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, meshReadingOf, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, foundApart, onPathOf, parameterValues, parseVec3Param, profileDecision, profileSketches, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, surfaceToolMakers, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
 import { isPrimitive, movedPrimitive, primitiveAmend, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
 import { MAX_TWIST_DEG } from "../kernel/twist.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, movedCoil, type CoilParams } from "./coil.js";
@@ -94,7 +94,7 @@ import { LinkMatcher, mapReference, planLinkUpdate, type BodySite, type LinkPlan
 import type { FaceMatch } from "./linkMatch.js";
 import type { InsertStepParams, LinkRecord } from "./commands/file.insert_step.js";
 import { meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
-import { MAX_MESH_GAP, MESH_UNITS, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
+import { MAX_MESH_GAP, MESH_READING, MESH_UNITS, type MeshImportOptions, type MeshReading, type MeshUnit } from "../mesh/import.js";
 import { validate, type ObjectSchema } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand } from "./metadata.js";
@@ -2623,7 +2623,8 @@ export class PilotCadOps implements CadOps {
         if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
         const path = params["path"] as string;
         const options: MeshImportOptions = { gap: params["gap"] as number, ...(params["units"] !== undefined ? { units: params["units"] as MeshUnit } : {}), ...(params["up"] !== undefined ? { up: params["up"] as "y" | "z" } : {}) };
-        const read = this.replayer.meshFile(path, options);
+        const reading = this.meshReading(path, this.owning?.owner);
+        const read = this.replayer.meshFile(path, options, reading);
         if ("error" in read) return fail(badParams(id, "/path", `a mesh file that imports: ${read.error}`, path));
         const mesh = params["mesh"] as number;
         if (!read.meshes.some((m) => m.index === mesh - 1)) return fail(badParams(id, "/mesh", `a mesh of the file the weld leaves: ${read.meshes.map((m) => m.index + 1).join(", ")}`, mesh));
@@ -2633,7 +2634,7 @@ export class PilotCadOps implements CadOps {
         const p: Record<string, unknown> = { path, mesh, name, gap: options.gap };
         if (params["units"] !== undefined) p["units"] = params["units"];
         if (params["up"] !== undefined) p["up"] = params["up"];
-        return this.appendOp(id, p, meta, this.mintStep());
+        return this.appendOp(id, p, meta, this.mintStep(), meshReadingDecision(path, reading));
       }),
   };
 
@@ -6542,12 +6543,19 @@ export class PilotCadOps implements CadOps {
     return taken;
   }
 
+  /** The way the import step `owner` (none: a new one) reads the mesh asset `path`: the one its file.import_mesh steps of
+   *  that file recorded, so an amend of its values keeps each face's shape, else today's. */
+  private meshReading(path: string, owner: string | undefined): MeshReading {
+    const mine = owner === undefined ? undefined : this.folded.steps.find((s) => s.owner === owner && s.command === "file.import_mesh" && s.params["path"] === path);
+    return mine ? meshReadingOf(mine.decided) : MESH_READING;
+  }
+
   /** What a mesh asset holds as imported with `options`, for file.insert_mesh's builder (BuildContext.meshFile): its
    *  meshes, the unit and up axis taken, and the body names in use outside the steps `owner` generated. */
   private meshFileInfo(asset: string, options: MeshImportOptions, owner: string): ReturnType<NonNullable<BuildContext["meshFile"]>> {
     const format = meshAssetFormat(asset);
     if (!format) return { error: badParams("file.insert_mesh", "/path", "a mesh asset of this design, assets/<sha256>.stl, .obj, .ply, .3mf, .gltf or .glb: put the file's bytes in first (the runtime's asset.add request; the MCP server does it for a file path)", asset) };
-    const read = this.replayer.meshFile(asset, options);
+    const read = this.replayer.meshFile(asset, options, this.meshReading(asset, owner));
     if ("error" in read) return { error: badParams("file.insert_mesh", "/path", `a mesh file that imports: ${read.error}`, asset) };
     return {
       format,
@@ -8095,6 +8103,9 @@ export class PilotCadOps implements CadOps {
         }
         return this.surfaceBodiesDecision(step.command, merged, held);
       }
+      case "file.import_mesh":
+        // The same file keeps the way its faces were read; another one is read today's way.
+        return changed("path") ? meshReadingDecision(String(merged["path"]), MESH_READING) : step.decided;
       case "surface.patch":
         return changed("profiles") || changed("sketch") || changed("edges") ? this.sheetDecision(merged) : step.decided;
       case "sketch.dimension": {
@@ -10319,6 +10330,13 @@ function ownPlacementOf(def: AnyCommandDef, values: Record<string, unknown>): Ma
 function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): string {
   const raw = typeof values["name"] === "string" ? values["name"].trim() : "";
   return raw || (def.componentName ?? def.id.split("/").at(-1) ?? def.id);
+}
+
+/** What a file.import_mesh step records of the way it reads its file: an OBJ's or PLY's faces, where there are two ways
+ *  (MeshReading); nothing for the first way or another format. */
+function meshReadingDecision(path: string, reading: MeshReading): Decided | undefined {
+  const format = meshAssetFormat(path);
+  return reading > 1 && (format === "obj" || format === "ply") ? { reading } : undefined;
 }
 
 // A surface step's faces and edges are named as an extrude's are (side:<curve>, top, bottom, a patch's `patch`, and the

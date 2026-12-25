@@ -12,6 +12,7 @@ import { importMeshFile, MeshReadError, previewMeshImport, readMeshFile, sniffMe
 import { defectPlaces, measureMesh, meshDefects, meshKind, orientMesh, weldMesh, type TriMesh } from "../src/mesh/trimesh.js";
 import { stlAscii, stlBinary } from "../src/ops/stl.js";
 import { write3mf } from "../src/ops/threemf.js";
+import { beyondAFan } from "../src/mesh/read/polygon.js";
 
 /** A cube of side `s` with its corner at `o`, as 12 triangles facing out, every triangle with its own three points
  *  (an STL's layout). */
@@ -349,6 +350,23 @@ describe("glTF and 3MF reader paths", () => {
     expect(mirrored.positions[3]).toBeCloseTo(-plain.positions[3]!, 12);
   });
 
+  // Value: protects=a glTF's triangles that repeat a corner and its indices after the last whole triangle are counted as
+  // left out, the joins of a strip not (upstream #34883), and a mesh of such triangles alone keeps its place in the file,
+  // which saved imports name by number; fails_when=they go without a word, a stitched strip warns, or the meshes after an
+  // empty one are renumbered; why_new=only points and lines were said; seam=readGltf.
+  it("counts broken triangles and stray indices, and not a strip's joins", () => {
+    expect(readMeshFile(gltf(square, [0, 1, 2, 0, 0, 1, 2, 3]), "gltf", "x")).toMatchObject({
+      meshes: [{ triangles: Uint32Array.of(0, 1, 2) }],
+      warnings: ["1 triangle(s) with a repeated corner were left out", "2 index(es) after the last whole triangle were left out"],
+    });
+    const strip = readMeshFile(gltf(square, [0, 1, 3, 3, 1, 2], { mode: 5 }), "gltf", "x");
+    expect([strip.meshes[0]!.triangles.length / 3, strip.warnings]).toEqual([2, []]);
+    const flat = { attributes: { POSITION: 0 }, indices: 1 };
+    const two = readMeshFile(gltf(square, [0, 0, 1], { json: { nodes: [{ mesh: 0 }, { mesh: 1 }], scenes: [{ nodes: [0, 1] }], meshes: [{ name: "Flat", primitives: [flat] }, { name: "Square", primitives: [{ attributes: { POSITION: 0 }, mode: 6 }] }] } }), "gltf", "x");
+    expect(two.meshes.map((x) => x.name)).toEqual(["Flat", "Square"]);
+    expect(importMeshFile(two, { gap: 0 }).meshes.map((x) => [x.index, x.name])).toEqual([[1, "Square"]]);
+  });
+
   it("leaves points and lines out with a warning", () => {
     const f = readMeshFile(gltf(square, [0, 1, 2], { primitives: [{ attributes: { POSITION: 0 }, mode: 0 }, { attributes: { POSITION: 0 }, indices: 1 }] }), "gltf", "x");
     expect(f.meshes[0]!.triangles.length).toBe(3);
@@ -443,8 +461,9 @@ describe("reader fixes from review", () => {
     expect(() => readMeshFile(enc(json(5126)), "gltf", "x")).toThrow(/index accessor 1 is not a list of whole numbers/);
     const late = enc(json(5125, " ".repeat(100_000)));
     expect(sniffMeshFormat(late)).toBe("gltf");
-    // Float bits of 0 are the index 0: the list reads as a triangle of three equal corners, which still parses.
-    expect(readMeshFile(late, "gltf", "x").meshes[0]!.triangles.length).toBe(3);
+    // Float bits of 0 are the index 0: the list reads as a triangle of three equal corners, which is left out; the mesh
+    // keeps its place in the file.
+    expect(readMeshFile(late, "gltf", "x")).toMatchObject({ meshes: [{ name: "x" }], warnings: ["1 triangle(s) with a repeated corner were left out"] });
   });
 });
 
@@ -546,7 +565,21 @@ describe("import", () => {
 
   it("refuses coordinates out of range at the unit", () => {
     const big = stlBinary([{ positions: Float64Array.from(cube().positions, (x) => x * 1e7), indices: cube().indices }], "Big").bytes;
-    expect(() => importMeshFile(readMeshFile(big, "stl", "Big"), { units: "m", gap: 0 })).toThrow(/out of range/);
+    expect(() => importMeshFile(readMeshFile(big, "stl", "Big"), { units: "m", gap: 0 })).toThrow("mesh `Big` reaches 100000000 from the origin, which at m is 100000000000 mm, past the limit of 1000000000 mm; units that fit: mm, cm");
+  });
+
+  // Value: protects=a mesh past the coordinate limit at its unit is refused with the limit, how far the file reaches and
+  // the units that fit (upstream #34258, mesh_out_of_range_at_a_unit_names_the_limit_the_reach_and_the_units_that_fit);
+  // fails_when=the message leaves out what to change, or a reach a hair past the limit prints as the limit;
+  // why_new=the refusal said "out of range at this unit" alone; seam=importMeshFile; no_claim=the readers' own limits.
+  it("names the reach of a mesh out of range and the units that fit", () => {
+    const at = (text: string, units: "mm" | "cm" | "m" | "in") => importMeshFile(readMeshFile(new TextEncoder().encode(text), "obj", "x"), { units, gap: 0 });
+    const part = "o part\nv 4000000 0 0\nv 4000010 0 0\nv 4000000 10 0\nv 4000000 0 10\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n";
+    expect(() => at(part, "m")).toThrow("mesh `part` reaches 4000010 from the origin, which at m is 4000010000 mm, past the limit of 1000000000 mm; units that fit: mm, cm, in");
+    expect(() => at("o big\nv 2e9 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\n", "cm")).toThrow(/; no unit brings it within the limit; move it nearer the origin in the file$/u);
+    expect(at(part, "mm").meshes).toHaveLength(1);
+    expect(at(part, "in").meshes).toHaveLength(1);
+    expect(() => at("o hair\nv 1000000.0001 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\n", "m")).toThrow("mesh `hair` reaches 1000000.0001 from the origin, which at m is 1000000000.1 mm, past the limit of 1000000000 mm; units that fit: mm, cm, in, ft");
   });
 
   it("stands a Y-up file up", () => {
@@ -577,5 +610,166 @@ describe("the import dialog's preview", () => {
     if ("error" in p) throw new Error(p.error);
     expect(p.statedUnit).toBe("in");
     expect(p.unit).toBe("in");
+  });
+});
+
+describe("what a mesh file's reader leaves out", () => {
+  const enc = (text: string) => new TextEncoder().encode(text);
+  const cubeBytes = () => stlBinary([cube()], "Cube").bytes.slice();
+  const facet = (last: string) => `facet normal 0 0 1\n outer loop\n  vertex 0 0 0\n  vertex 1 0 0\n  vertex ${last}\n endloop\nendfacet\n`;
+  const read = (bytes: Uint8Array) => {
+    const f = readMeshFile(bytes, "stl", "x");
+    return { triangles: f.meshes[0]!.triangles.length / 3, warnings: f.warnings };
+  };
+
+  // Value: protects=an STL's import says which triangles it left out, binary or text, and nothing about a clean file or a
+  // header count of 0 (upstream #34817, stl_import_says_which_triangles_it_left_out and the three tests beside it);
+  // fails_when=a facet with a bad vertex, or one that is never ended, goes without a word, or a kept triangle changes;
+  // why_new=an STL's warnings were always empty; seam=readStl; no_claim=a truncated binary STL by its name (its bytes
+  // are not taken for a mesh file).
+  it("counts an STL's unusable triangles", () => {
+    expect(read(cubeBytes())).toEqual({ triangles: 12, warnings: [] });
+    const zero = cubeBytes();
+    new DataView(zero.buffer).setUint32(80, 0, true);
+    expect(read(zero)).toEqual({ triangles: 12, warnings: [] });
+    // Triangle 0 has a NaN x, triangle 1 a coordinate of 1e10.
+    const bad = cubeBytes();
+    new DataView(bad.buffer).setFloat32(96, NaN, true);
+    new DataView(bad.buffer).setFloat32(146, 1e10, true);
+    const said = (n: number) => `${n} STL triangle(s) were left out: a coordinate is missing, not a number or out of range, or the facet is not three vertices or is never ended`;
+    expect(read(bad)).toEqual({ triangles: 10, warnings: [said(2)] });
+    expect(read(cubeBytes().slice(0, 84 + 10 * 50))).toEqual({ triangles: 10, warnings: ["the STL ends early: its header counts 2 more triangle(s) than the file holds, and they are missing"] });
+    // A vertex that is not a number, and a facet the file ends inside.
+    expect(read(enc(`solid t\n${facet("0 1 0")}${facet("1 1 0")}${facet("0 1 x")}facet normal 0 0 1\n outer loop\n  vertex 0 0 0\n`))).toEqual({ triangles: 2, warnings: [said(2)] });
+    // A facet that starts before the one before it ended runs into it: both are left out.
+    expect(read(enc(`solid t\n${facet("0 1 0")}facet normal 0 0 1\n outer loop\n  vertex 0 0 0\n  vertex 1 0 0\n${facet("0 1 0")}`))).toEqual({ triangles: 1, warnings: [said(2)] });
+    // One without a readable vertex counts too, at the end of the file or before the next facet.
+    expect(read(enc(`solid t\n${facet("0 1 0")}facet normal 0 0 1\n outer loop\n`))).toEqual({ triangles: 1, warnings: [said(1)] });
+    expect(read(enc(`solid t\nfacet normal 0 0 1\n outer loop\n  vertex a b c\n${facet("0 1 0")}`))).toEqual({ triangles: 1, warnings: [said(1)] });
+  });
+
+  // Value: protects=an ASCII STL is read whatever case its keywords are in and saved as UTF-8 or UTF-16, a binary one
+  // whose header looks like either stays binary, and a file too short says so (upstream #35808,
+  // ascii_stl_in_capitals_or_utf16_is_read); fails_when=such a file is no mesh file to Insert Mesh, or a binary STL is
+  // read as text; why_new=the reader wanted lower case UTF-8; seam=sniffMeshFormat, readStl.
+  it("reads an ASCII STL in capitals or UTF-16", () => {
+    const lower = `solid t\n${facet("0 1 0")}${facet("1 1 0")}endsolid t\n`;
+    const want = readMeshFile(enc(lower), "stl", "x").meshes[0]!.positions;
+    expect(want).toHaveLength(18);
+    const utf16 = (text: string, little: boolean) => {
+      const out = new DataView(new ArrayBuffer(2 * text.length + 2));
+      [0xfeff, ...Array.from(text, (c) => c.charCodeAt(0))].forEach((u, i) => out.setUint16(2 * i, u, little));
+      return new Uint8Array(out.buffer);
+    };
+    for (const bytes of [enc(lower.toUpperCase()), enc(lower.replaceAll("vertex", "Vertex").replaceAll("solid", "Solid")), enc(`\ufeff${lower}`), utf16(lower, true), utf16(lower, false)]) {
+      expect(sniffMeshFormat(bytes)).toBe("stl");
+      expect(readMeshFile(bytes, "stl", "x").meshes[0]!.positions).toEqual(want);
+    }
+    // Only a line that starts with `facet` makes a file text.
+    for (const header of [enc("SOLID exported by something"), Uint8Array.from([0xff, 0xfe, ...enc("binary header")]), utf16("solid", true), enc("SOLID facet normals"), enc("solid facet normals")]) {
+      for (const count of [12, 0]) {
+        const bytes = cubeBytes();
+        bytes.fill(0, 0, 80);
+        bytes.set(header);
+        new DataView(bytes.buffer).setUint32(80, count, true);
+        expect(sniffMeshFormat(bytes)).toBe("stl");
+        expect(read(bytes)).toEqual({ triangles: 12, warnings: [] });
+      }
+    }
+    for (const text of ["", "solid", "solid x\nendsolid x\n"]) expect(() => readMeshFile(enc(text), "stl", "x")).toThrow(`the file is ${text.length} byte(s), too short for an STL`);
+  });
+
+  // Value: protects=an OBJ's lines, points and free-form elements are counted as left out, a data line that ends in a
+  // backslash goes on in the next, and a file whose faces are all unreadable says so (upstream #34876, #35807);
+  // fails_when=a long face written over two lines is dropped, a name that ends in a backslash swallows the next line, or
+  // the refusal says the file has no faces; why_new=none of it was read or said; seam=readObj.
+  it("says what an OBJ holds beside faces, and joins a line that goes on", () => {
+    const obj = (text: string) => readMeshFile(enc(text), "obj", "x");
+    const three = "v 0 0 0\nv 1 0 0\nv 0 1 0\n";
+    expect(obj(`${three}f 1 2 3\nl 1 2\nl 2 3\np 1\ncurv 0 1 1 2 3\nsurf 0 1 0 1 1 2 3\n`).warnings).toEqual([
+      "2 line (l) element(s) are not faces and were left out",
+      "1 point (p) element(s) are not faces and were left out",
+      "2 free-form curve or surface (curv, curv2, surf) element(s) are not faces and were left out",
+    ]);
+    const quad = obj("v 0 0 0\nv 1 0 \\\n0\nv 0 1 0\nv 1 1 0\nf 1 2 \\\n  4 \\\n3\n");
+    expect([quad.warnings, quad.meshes[0]!.positions.length / 3, quad.meshes[0]!.triangles.length / 3, Array.from(quad.meshes[0]!.positions.subarray(3, 6))]).toEqual([[], 4, 2, [1, 0, 0]]);
+    expect(obj(`o C:\\parts\\\n${three}f 1 2 3\n`)).toMatchObject({ warnings: [], meshes: [{ name: "C:\\parts\\" }] });
+    for (const text of [`${three}f 1 2 3 \\`, `${three.trimEnd()} # note \\\nf 1 2 3\n`, `${three}f 1 2 \\\n3 # done\n`]) expect(obj(text).meshes[0]!.triangles.length / 3, text).toBe(1);
+    // The first way of reading, a design made before, reads the two halves as two lines.
+    expect(readMeshFile(enc(`${three}f 1 2 3\nf 1 2 \\\n3\n`), "obj", "x", 1)).toMatchObject({ warnings: ["1 vertex or face line(s) could not be read and were left out"] });
+    for (const text of ["v nan 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", `${three}f 1 2 4\n`, `${three}f 0 1 2\n`, "v 0 0 0\nv 1 0 0\nf 1 2\n"]) expect(() => obj(text), text).toThrow(/^OBJ has no usable faces: \d+ vertex or face line\(s\) could not be read/u);
+    for (const text of ["", "v 0 0 0\nl 1 1\n", "v nan 0 0\n"]) expect(() => obj(text), text).toThrow(/^OBJ has no faces$/u);
+  });
+
+  // Value: protects=a concave OBJ or PLY face is split inside its outline, from whichever corner it starts, and a face
+  // nothing fills better keeps its fan (upstream #37681, a_concave_face_keeps_its_notch and polygon.rs's tests);
+  // fails_when=the notch of an L is covered, a triangle turns over, a corner written twice brings the fan back, or a
+  // face that crosses itself loses triangles; why_new=every face was a fan; seam=beyondAFan, readObj, readPly.
+  it("keeps the notch of a concave face", () => {
+    type P = [number, number, number];
+    const areas = (at: (i: number) => ArrayLike<number>, t: ArrayLike<number>) => Array.from({ length: t.length / 3 }, (_, k) => {
+      const [a, b, c] = [at(t[3 * k]!), at(t[3 * k + 1]!), at(t[3 * k + 2]!)];
+      const [u, v] = [[0, 1, 2].map((i) => b[i]! - a[i]!), [0, 1, 2].map((i) => c[i]! - a[i]!)] as [number[], number[]];
+      return [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!].map((x) => x / 2);
+    });
+    const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+    const ell: [number, number][] = [[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]];
+    for (let start = 0; start < 6; start++) {
+      const round = (k: number) => (start + k) % 6;
+      const faces = [[5, 4, 3, 2, 1, 0].map(round), [0, 1, 2, 3, 4, 5].map((k) => round(k) + 6), ...ell.map((_, k) => [k, (k + 1) % 6, ((k + 1) % 6) + 6, k + 6])];
+      const text = [...[0, 1].flatMap((z) => ell.map(([x, y]) => `v ${x} ${y} ${z}`)), ...faces.map((f) => `f ${f.map((i) => i + 1).join(" ")}`)].join("\n");
+      const plate = readMeshFile(enc(text), "obj", "plate").meshes[0]!;
+      const at = (i: number) => plate.positions.subarray(3 * i, 3 * i + 3);
+      expect(plate.triangles.length / 3).toBe(2 * 4 + 6 * 2);
+      expect(sum(areas(at, plate.triangles).map((n) => Math.hypot(...n))), `corner ${start}`).toBeCloseTo(2 * 3 + 8, 12);
+      expect(measureMesh(weldMesh(plate.positions, plate.triangles, 0)).volume_mm3).toBeCloseTo(3, 12);
+    }
+    // A quad with one corner pushed in is cut along its other diagonal, its faces before its vertices too.
+    const [vertex, face] = ["element vertex 4\nproperty float x\nproperty float y\nproperty float z\n", "element face 1\nproperty list uchar uint vertex_index\n"];
+    for (const [elements, rows] of [[vertex + face, "4 0 0\n1 1 0\n0 4 0\n0 0 0\n4 0 1 2 3\n"], [face + vertex, "4 0 1 2 3\n4 0 0\n1 1 0\n0 4 0\n0 0 0\n"]]) {
+      const bytes = enc(`ply\nformat ascii 1.0\n${elements}end_header\n${rows}`);
+      const corners = (reading?: 1) => { const t = readMeshFile(bytes, "ply", "Dart", reading).meshes[0]!.triangles; return [0, 3].map((k) => Array.from(t.subarray(k, k + 3)).sort()).sort(); };
+      expect(corners()).toEqual([[0, 1, 3], [1, 2, 3]]);
+      expect(corners(1)).toEqual([[0, 1, 2], [0, 2, 3]]);
+    }
+    // A comb of `teeth` teeth: its base 1 high, and half as much again in the teeth.
+    const comb = (teeth: number): P[] => [[2 * teeth, 0, 1], [2 * teeth, 3, 1], ...Array.from({ length: teeth }, (_, i) => teeth - 1 - i).flatMap((k): P[] => [[2 * k + 1, 1, 1], [2 * k, 3, 1]]), [0, 0, 1]];
+    const flat: P[] = ell.map(([x, y]) => [x, y, 0]);
+    const from2: P[] = [...flat.slice(1), flat[0]!];
+    const line: P[] = [[2, 0, 0], [2, 1, 0], [1, 1, 0], [1, 2, 0], [0, 2, 0], [0, 1, 0], [0, 0, 0], [1, 0, 0]];
+    for (const [corners, area, whole] of [[comb(40), 160, 81], [from2, 3, 4], [[...from2, from2[0]!, from2[0]!], 3, 4], [from2.flatMap((p) => [p, p]), 3, 4], [line, 3, 6]] as [P[], number, number][]) {
+      const split = beyondAFan(corners)!;
+      const z = areas((i) => corners[i]!, split.flat()).map((n) => n[2]!);
+      expect(split).toHaveLength(corners.length - 2);
+      expect(z.every((a) => a >= 0)).toBe(true);
+      expect(z.filter((a) => a > 1e-12)).toHaveLength(whole);
+      expect(sum(z)).toBeCloseTo(area, 9);
+      // Every corner is used, one in line with its neighbours too, so the face beside it still meets it.
+      expect(new Set(split.flat()).size).toBe(corners.length);
+    }
+    // Nothing better than the fan: a convex face, one that crosses itself or runs back along its side, one too long.
+    expect(beyondAFan([[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0]])).toBeNull();
+    expect(beyondAFan([[0, 0, 0], [3, 3, 0], [3, 0, 0], [0, 2, 0]])).toBeNull();
+    expect(beyondAFan([[0, 0, 0], [2, 0, 0], [2, 1, 0], [3, 0, 0]])).toBeNull();
+    expect(beyondAFan(comb(100))).not.toBeNull();
+    expect(beyondAFan(comb(5000))).toBeNull();
+    const started = performance.now();
+    expect(beyondAFan(comb(4990))).toHaveLength(9981);
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+  // Value: protects=a 3MF's slice stacks are left out and said, their 2D vertices no mesh's (upstream #35823,
+  // a_slice_stack_is_left_out_and_said); fails_when=a stack goes without a word, or a file of stacks alone is refused
+  // without naming them; why_new=the reader passed them over silently; seam=read3mf.
+  it("says that a 3MF's slice stacks are not read", () => {
+    const stack = '<s:slicestack id="7" zbottom="0"><s:slice ztop="0.5"><s:vertices><s:vertex x="0" y="0"/><s:vertex x="1" y="0"/></s:vertices><s:polygon startv="0"><s:segment v2="1"/></s:polygon></s:slice></s:slicestack>';
+    const tri = '<object id="1" name="Tri"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>';
+    const file = (resources: string, item = "1") => zipSync({ "3D/3dmodel.model": enc(`<model unit="millimeter" xmlns:s="http://schemas.microsoft.com/3dmanufacturing/slice/2015/07"><resources>${resources}</resources><build><item objectid="${item}"/></build></model>`) });
+    const note = (n: number) => `${n} slice stack(s) of the 3MF slice extension are not read: a body comes from the meshes of the objects`;
+    expect(readMeshFile(file(tri), "3mf", "x").warnings).toEqual([]);
+    expect(readMeshFile(file(stack + tri), "3mf", "x")).toMatchObject({ meshes: [{ name: "Tri" }], warnings: [note(1)] });
+    expect(readMeshFile(file(`${tri}${stack}<s:slicestack id="8"/>`), "3mf", "x").warnings).toEqual([note(2)]);
+    expect(() => readMeshFile(file(`${stack}<object id="1" slicestackid="7"/>`), "3mf", "x")).toThrow(note(1));
+    expect(() => readMeshFile(file('<s:slicestack id="8"/>', "9"), "3mf", "x")).toThrow(`build item 1: no object 9 (${note(1)})`);
   });
 });
