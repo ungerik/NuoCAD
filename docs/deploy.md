@@ -121,8 +121,9 @@ none; whoever hosts such a build links legal pages of their own.
 The privacy policy says what the site and the app do: the host keeps no access log and the site sets no cookies;
 designs stay on the visitor's computer, preferences are in the browser's localStorage, voice notes are saved in the
 design, nuocad-bridge on `127.0.0.1` is reached only when the visitor turns it on, and a Vectorize service gets the
-picture only when the visitor chooses one. Its section on the desktop app says the same for the app, where the main
-process keeps the preferences and the service's token, and This computer runs nuocad-bridge's programs. A change to
+picture only when the visitor chooses one. Its section on the desktop app says the same for the app, where preferences
+live in the app's own data folder, the main process keeps the service's token, This computer runs nuocad-bridge's
+programs, and automatic updates check GitHub Releases without sending an install id. A change to
 any of that (a feature that sends data off the computer, a
 third-party resource, an access log, an account) changes `site/privacy/index.html` in the same change.
 

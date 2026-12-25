@@ -11,6 +11,7 @@ import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./action
 import { COMMANDS, IMPLEMENTED } from "./commands";
 import { SHOW_UNPORTED } from "./unported";
 import { openPreferences } from "./dialogs/prefsPages";
+import { inViewer } from "./inViewer";
 import { anyModalOpen } from "./modals";
 import { useExporting } from "./exporting";
 import { prefs } from "./prefs";
@@ -96,7 +97,7 @@ export function installKeys(): () => void {
   // runs in the capture phase, first. preventDefault keeps the browser from saving the page (S) or opening a file (O);
   // Chrome keeps Ctrl+N for a new window, so New Design is in the File menu.
   const fileKey = (e: KeyboardEvent) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (inViewer(e) || !(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase();
     // Ctrl+, opens Preferences (prefs.rs, the File menu's key), also from a field.
     const run = k === "s" ? () => saveDesign(e.shiftKey) : e.shiftKey ? null : k === "o" ? openDesign : k === "n" ? newDesign : k === "," ? () => openPreferences() : null;
@@ -108,6 +109,7 @@ export function installKeys(): () => void {
   };
   const WINDOW_KEYS = new Set(["Escape", "Enter", "Delete", "Backspace", " "]);
   const key = (e: KeyboardEvent) => {
+    if (inViewer(e)) return;
     const s = useStore.getState();
     const t = e.target as HTMLElement;
     if (

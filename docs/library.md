@@ -29,8 +29,8 @@ A host that needs a version between releases installs a tarball packed from a ch
 OCCT, planegcs, React and three are **peer dependencies**: the host installs them, and NuoCAD uses the host's copy, so
 the 23 MB OCCT WebAssembly loads once. The two `.wasm` files come with those peers, and the host's bundler emits them.
 Keep each shared package at the same range in both `package.json` files. A host that only runs the core (a server, a
-script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`; React, react-dom,
-`@react-three/fiber` and three are optional peers that only `nuocad/ui` needs.
+script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`; React and react-dom are optional peers for `nuocad/viewer` and `nuocad/ui`.
+Only the full editor needs `@react-three/fiber` and three. For TypeScript install the matching React types.
 
 ## Entries
 
@@ -43,6 +43,7 @@ script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`
 | `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers`, `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeLinkFiles`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
 | `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp design.nuocad`, or `npx nuocad-mcp` alone, which works in the NuoCAD tab linked to `nuocad-bridge` when there is one ("An MCP server of your own") | no |
 | `nuocad-bridge` (bin) | The local bridge on 127.0.0.1: `npx --no-install nuocad-bridge` where the tarball is installed (a bare `npx` would fetch a public package of that name), paired from Preferences › Compute & MCP; runs Unlimited-SVG on a local vLLM and configured programs, and relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access (needs the optional peer `@modelcontextprotocol/sdk`; `docs/compute-bridge.md`) | no |
+| `nuocad/viewer` | `DesignViewer`, an independent read-only React viewport for a snapshot, with camera and display settings and PNG capture | on mount |
 | `nuocad/ui` | `mountNuoCAD`: the app in an element of the host's page, with the options `runtime`, `theme` (`"dark"`, the default, `"light"`, or any built-in/host theme id; the user's choice in Preferences wins), `themes` (host-provided `ThemeDefinition[]`), `preferences` (where the user's settings are kept, below), and `mcpTutorial` (optional `McpTutorialOptions` overriding Web/Electron edition detection, app name, MCP URL, or tutorial opener for Help › MCP Tutorial and Preferences › Compute & MCP); also exports theme helpers (`parseThemeFile`, `parseVsCodeThemeFile`, `importThemeJson`, `serializeThemeFile`, `createVividThemeColors`, `BUILT_IN_THEMES`; [docs/themes.md](themes.md)) | yes |
 | `nuocad/ui/style.css` | The app's compiled Tailwind v4 + component stylesheet, scoped under `.nuocad-root` so it does not reset host elements outside the mount container | — |
 
@@ -65,6 +66,52 @@ const measured = runtime.handle({ kind: "measure" });
 `handle` answers every request with a value and never throws. `runtime.ops` is the open document's `PilotCadOps`, for
 calling operations as the tests and an agent do (each mutation takes `Meta`: intent, expected revision, operation id).
 OCCT and planegcs load once per process; several runtimes share them and keep their documents apart.
+
+## Read-only React viewer
+
+Import the component and the scoped stylesheet. Each viewer takes a full `Snapshot` from the runtime or a worker.
+For example, request `{ kind: "snapshot" }` from a `RuntimeClient` and pass the reply's `snapshot` after checking
+`reply.kind === "snapshot"`. Omit `refresh` so the result includes **every** body mesh. A saved project or log
+must first be opened by a runtime. The viewer itself needs no runtime, editor mount, WebGL or worker.
+
+```tsx
+import { useRef } from "react";
+import type { Snapshot } from "nuocad/sdk";
+import { DesignViewer, type DesignViewerHandle } from "nuocad/viewer";
+import "nuocad/ui/style.css";
+
+export function PartPreview({ snapshot }: { snapshot: Snapshot }) {
+  const view = useRef<DesignViewerHandle>(null);
+  return (
+    <DesignViewer
+      ref={view}
+      snapshot={snapshot}
+      width={640}
+      height={400}
+      initialSettings={{ showGrid: false, visualStyle: 0 }}
+    />
+  );
+}
+```
+
+The viewer fills its container's width. The optional pixel dimensions set the aspect ratio and drawing resolution
+(default 640 × 400). It fits the first design unless given an `initialCamera` (an `OrbitCamera` in mm and radians).
+Pass a new snapshot or `hiddenBodies` set of body names to update the scene while keeping the camera. Use a React
+`key` per project to start over. Multiple viewers can share a page and a snapshot. Each owns its navigation and
+display settings. There are no editing tools, design commands or global keyboard listeners.
+
+- Drag to orbit, middle-drag to pan, or zoom with the mouse wheel or a pinch. By default a trackpad swipe pans
+  and Shift+swipe orbits. You can also use the compass and toolbar. Focus the viewer for arrow
+  keys, Ctrl+arrows to pan, Ctrl+1 through Ctrl+7 for standard views, F6 to fit and Home for the isometric direction.
+  The optional `navigation` prop overrides individual `DEFAULT_NAVIGATION` preferences, for example
+  `navigation={{ free_orbit: true, browser_scroll_wheel: "always_zoom" }}`.
+- Display settings include grid, origin, orthographic or perspective projection, automatic orthographic face views,
+  vertical field of view (15–90°, `perspectiveFov` in radians), and the four `VISUAL_STYLES` in order from 0 to 3
+  (shaded with edges, shaded, wireframe, shaded with hidden edges).
+- A ref exposes `getCamera()`, `getSettings()`, `fitView()` and `await capturePng(width?, height?)` for the
+  current picture without controls. The software renderer draws body meshes, appearances and visible sketch
+  curves on a dark background. Editor overlays, reference images and decals are omitted. Large assemblies can
+  take longer to redraw than in the WebGL editor.
 
 ## In a browser host
 
@@ -116,8 +163,8 @@ cleared on unmount; only they may carry CSS (`css`, applied with remote fetches 
 is ignored, not stored or applied. They persist under `nuocad.themes` in the configured `preferences.storage` (or in
 memory when `storage: null`), which is their source of truth: an import, delete or Cancel re-reads it and is refused,
 with the reason in the gallery, when it cannot be read or written. They sync across tabs. [docs/themes.md](themes.md) has the theme file
-format with its `cad` section, the theme preferences, and how to build a host theme with the helpers. NuoCAD's viewport and tools as
-components in a host's own shell are step E8 of the extensions plan.
+format with its `cad` section, the theme preferences, and how to build a host theme with the helpers. The read-only viewport ships separately as `nuocad/viewer`.
+The rest of step E8 (embedding editing tools in a host's shell) remains open in the extensions plan.
 
 ```ts
 mountNuoCAD(el, {
@@ -127,13 +174,14 @@ mountNuoCAD(el, {
 });
 ```
 
-The user's settings (Preferences, custom themes, and the voice note keys) are kept in the page's `localStorage` under
-keys that start with `nuocad.` (`nuocad.prefs`, `nuocad.themes`, `nuocad.voice`), so they sit beside the host's own
+The user's settings (Preferences, custom themes, voice note keys, and browser compute/MCP settings) are kept in the
+page's `localStorage` under keys that start with `nuocad.` (`nuocad.prefs`, `nuocad.themes`, `nuocad.voice`,
+`nuocad.compute`), so they sit beside the host's own
 keys. A host may keep them elsewhere through the `preferences` option (`PrefsOptions`; `nuocad/ui` exports it with
 `PrefsStorage` and `Prefs`): `storage`, an object with the Web Storage shape (`getItem`, `setItem`, and an optional
 `subscribe(key, listener)` through which it reports another tab's writes), or `null` to keep them only for the page's
-life; `key`, the key in place of `nuocad.prefs` (custom themes and voice note keys stay under `nuocad.themes` and
-`nuocad.voice` in that storage); and `defaults`, a partial `Prefs` for the settings the user has not chosen. A change is
+life; `key`, the key in place of `nuocad.prefs` (custom themes, voice note keys and compute/MCP settings stay under
+`nuocad.themes`, `nuocad.voice` and `nuocad.compute` in that storage); and `defaults`, a partial `Prefs` for the settings the user has not chosen. A change is
 written at once, and only the settings the user chose are written, so defaults you change in a later release still reach
 every setting a user left alone. NuoCAD's own storage hears other tabs through the browser's `storage` event;
 `unmount()` stops listening, to that and to your storage's `subscribe`.
@@ -199,10 +247,11 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   analyse}})`. A handler gets the params the runtime checked against the command's schema and the context, and answers
   `{structured, text?, revision?}` (the revision of the design it read or wrote) or `{error}`. The `file` and `external`
   tools are listed only with handlers, and a file-io or external command without one is hidden from `list_commands`
-  and `describe_command` and refused as `Unavailable`. `nodeFileHandlers({root, file, project, onFile})` from
+  and `describe_command` and refused as `Unavailable`. `nodeFileHandlers({root, file, project, onFile, onUnsavedRecord})` from
   `nuocad/mcp/server` are the file handlers over Node's file system, confined to `root` (`onFile(file, revision)` reports each
   `doc.open` and `file.save`: the path, so `nodeStepReader` and `nodeLinkFiles` can take a dynamic `projectDir` getter, and
-  the revision the file holds, for `unsaved` below; `FILE_INSTRUCTIONS` tell an agent to save). Pass
+  the revision the file holds, for `unsaved` below; `onUnsavedRecord()` reports each export evidence record added
+  before a `.nuocad` save, and also fires after saving a bare `.jsonl` log when evidence remains unsaved; `FILE_INSTRUCTIONS` tell an agent to save). Pass
   `linkFiles: nodeLinkFiles({root, projectDir})` and merge `linkHandlers(linkFiles, stepFiles)` into `files` on
   `nuocadTools` to serve `component.links`' host fields, `component.update_links`, and `component.relink`. A handler in `files` for a
   read-only export (`nodeFileHandlers` has `file.save_mesh`, `sketch.export_dxf` and `file.export_step`) lets the `file` tool write that
@@ -390,8 +439,9 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   `tests/sessions/plate.nuocad` there and checks its volume, builds a box through `nuocad/mcp`, checks that
   `nuocad-mcp --version` and `nuocad-bridge --version` say the `VERSION` file's version, measures the plate,
   takes a labelled screenshot of it (drawn in software) and reads the live 3D view's page through `nuocad-mcp` with an
-  MCP client, type-checks a host against the declarations under
-  `moduleResolution` bundler and nodenext, and bundles a host page with Vite, checking both `.wasm` files are emitted.
+  MCP client, and type-checks the host and viewer examples under `moduleResolution` bundler and nodenext.
+  It renders `DesignViewer` to static HTML without three, React Three Fiber, the CAD kernel or the sketch solver,
+  then bundles a host page with the viewer and editor in Vite, checking both `.wasm` files are emitted.
   The release workflow runs it on every tag, and a manual run of that workflow (`workflow_dispatch`) checks the
   package of a branch without publishing; `scripts/test.sh` does not run it, since it needs the network.
   `tests/library.test.ts` type-checks the script's host offline in the normal check lane and lists the packages the

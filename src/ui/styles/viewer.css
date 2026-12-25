@@ -1,0 +1,120 @@
+@layer components {
+  .design-viewer {
+    --viewport_top: #2e3440;
+    --viewport_bottom: #2e3440;
+    --overlay: rgba(34, 38, 46, 0.94);
+    --accent_soft: #2a466e;
+    --accent: #3a88ee;
+    color-scheme: dark;
+    min-width: 0;
+  }
+
+  .viewer-display {
+    position: absolute;
+    bottom: 52px;
+    right: 8px;
+    max-height: calc(100% - 60px);
+    max-width: calc(100% - 16px);
+    overflow: auto;
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    color: var(--color-foreground);
+    background: var(--color-popover);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    box-shadow: 0 4px 16px #0004;
+  }
+
+  .viewer-display label {
+    min-width: 0;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .viewer-display select, .viewer-display input[type="range"] {
+    flex: 1;
+    min-width: 0;
+    width: 170px;
+    margin-left: auto;
+  }
+
+  .viewer-display select {
+    background: var(--color-background);
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+    padding: 3px;
+  }
+
+  .viewer-viewport {
+    touch-action: none;
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: linear-gradient(var(--viewport_top), var(--viewport_bottom));
+    outline: none;
+  }
+
+  .viewer-viewport:focus-visible {
+    border-color: var(--color-ring);
+  }
+
+  .viewer-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .viewer-viewport .compass {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    transform: scale(0.75);
+    transform-origin: top right;
+  }
+
+  .viewer-navbar {
+    max-width: 100%;
+    overflow-x: auto;
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 4px;
+    padding: 4px 6px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: color-mix(in oklch, var(--color-popover) 90%, transparent);
+    backdrop-filter: blur(14px);
+  }
+
+  .viewer-navbar button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 5px;
+    border: 1px solid transparent;
+    border-radius: var(--control-radius);
+    background: transparent;
+    color: var(--color-foreground);
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .viewer-navbar button:hover {
+    background: var(--color-accent);
+    color: var(--color-accent-foreground);
+  }
+
+  .viewer-navbar button.active {
+    border-color: var(--color-ring);
+    color: var(--color-primary);
+  }
+}

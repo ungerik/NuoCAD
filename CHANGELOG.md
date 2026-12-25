@@ -4,6 +4,80 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: ports from 0b976da3 (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin. Fixes and small additions to what
+NuoCAD already has; upstream's pull request numbers are in brackets. Designs saved before open to the shapes they had:
+a new refusal applies to new steps and edits, and a step that is built in a new way records it.
+
+- **Numbers:** a value typed with a thousands separator (`2 500 mm`, `1,000.5`) is refused with what to type instead; it
+  was read as another number without a word (#35009, #38676, #38784). Importing parameters reads tables with semicolons
+  and decimal commas (#34247) and the favourite mark (#34572). A refused change of several parameters names the wrong one
+  (#37615), a parameter change says which steps gained or lost a warning (`step_warnings`, #34103), and a comparison typed
+  as `a > b` is answered with the functions that compare (#36391). `acos` of a ratio that is 1 up to rounding works
+  (#34237), and no text shows `-0` (#34212).
+- **Sketch:** Horizontal/Vertical lines up 2 to 200 points in one step, from the context menu too (#34264). A circle or
+  arc whose radius is held moves when it is dragged by its edge (#37854). A circle stays a region where it touches a side
+  that has a second line drawn on it (#38069). Fillet and Chamfer take a corner whose ends stand a hair apart (#35217).
+  Project leaves out a plane parallel to the sketch and says which reference shows an outline already (#34453, #34661). A
+  circular pattern takes a count of 1 (#35283). An arc length of 0 is refused (#35313). `if_redundant: "refuse"` is taken
+  as the default it is (#33530). Offset in Construction mode makes construction curves (`construction`, #37265, #29333).
+- **Refused sketch steps say why:** the fixed curves in a constraint's way (#36218), what keeps two lines from being
+  collinear (#36223), the lines that meet at a corner (#37297, #35437), and the sketch that has a curve the edited one
+  lacks (#33532, #36329).
+- **Drawings:** an SVG with only a width or a height comes in at its size (#35883), its hidden shapes stay out (#34141),
+  and a drawing is measured by its curves (#34125). Long DXF SPLINEs keep their curve (#32880), files with CR line ends
+  are read (#36767), and an import says what it left out (#34142, #37657, #35517, #34852). A DXF SPLINE given by fit points
+  was drawn as its control polygon; that was NuoCAD's own fault. Export DXF with joined loops keeps what runs past an
+  outline (#34007, #34116). Tracing a canvas finds a white drawing on a transparent picture (#37722).
+- **Solids that were built wrong are refused**, in new steps and edits: a loft whose walls cross between its sections
+  (#34280, #37433, #37707, #38139); a sweep whose profile reaches too far into a bend, or that runs into itself on a smooth
+  path, with the place and the sizes (#39597, #34650); a raised emboss that stands apart from its body, or profiles that
+  would all land at one height on a cylinder (#34369, #37373, #34035); a circle tapered past its tip, which made a double
+  cone (NuoCAD's own fault).
+- **Steps that change nothing say so:** a join that adds nothing (#34754), a cut that takes the whole body (#34736), an
+  extrude of a profile with next to no area (#34705), a cut that leaves a mesh body alone (#36141).
+- **Threads** start on the wall they are cut into, so the groove turns with the part (`start_on_face`, #29831).
+- **Construction planes:** Offset Plane and Plane at Angle take `reverse`, with a tick in both dialogs (#32606), and a plane
+  leaning about a sketch line keeps its tilt when the line turns (#38500).
+- **Holes** whose recess is as wide as the hole or as deep as the part are drilled as plain holes, and refused holes give
+  their numbers (#33664, #38537, #34992). Revolve takes `direction: positive`, `surface.revolve` too (#35044), and says how
+  far its profile crosses the axis (#36303). Sizes given twice are taken when they agree (#34380, #34478, #34507). A taper
+  that closes the profile says which distance and which taper build (#37645). Convert Mesh says what a body is that is no
+  mesh (#34170).
+- **Surfaces:** Patch fills a round hole in a curved wall between its rim, and a crown is one smooth rise (#32372, #38361,
+  #37997). A boundary network ends at the crossings of its curves (#40008). Match keeps the face's holes and notches,
+  moves the side that runs along the target (#34649, #35139) and says which faces it drops (#35179). A trim by a solid
+  keeps everything inside or outside of it (#36279). An extension that would run back through its own face is refused
+  (#34728, #35483, #35135), and an angle of 90° stands it square (#31971). Stitch takes `stays_surface` (#35179) and joins
+  walls of unequal width in a mutual trim (#33299). Refused surface steps say which input is at fault (#36838, #36306,
+  #34115, #35787, #33983, #34653), and an extrude of a sketch with no closed profile and no `curves` is refused instead of
+  landing as a failed step.
+- **Components:** moving a placement into another component keeps the sketches and planes on it; a move that would break
+  a step is refused (#34963). A component with many round parts can be copied (#33003). A matrix written column by column
+  is refused as such (#33360).
+- **STEP:** a face coloured differently on its two sides shows its outside colour (#38496); an import says what it guessed
+  and left out (#34933, #37899, #37884, #35951); a part number equal to the product's name survives (#30509), and a part
+  without a number is written with an empty product id, as upstream writes it; `file.insert_step` takes `translate`
+  (#35446).
+- **Mesh files:** concave faces of OBJ and PLY files keep their notches (#37681), more files are read and an import says
+  what it left out (#35807, #34876, #34817, #34883, #35823, #35808), and a mesh out of range names the units that fit
+  (#34258).
+- **Checks:** `inspect.interference` and `inspect.clearance` say when no pair was left to check, so `count: 0` is not taken
+  for "no clash" (#34511); `inspect.interference` takes `limit` and answers the total (#34634).
+- **Saving** never replaces a file that is read-only on disk (#35473).
+- **In the app:** a new body no longer starts hidden because a deleted one had its name (#32615, #34155, #36135); nothing
+  is picked through a thin flat panel (#38023), for agents too; a quick click with a sketch tool lands where the button
+  went down (#35907); a shown sketch is drawn through the model and selected sketch curves get a rim (#34800, #32067); the
+  timeline marks the feature open for editing (#33061); arrow keys stay in a focused window and Enter runs only a menu
+  row the keys chose (#33315, #35471); Extrude's Join names the hidden bodies it takes in (#28521); Mirror's OK applies only
+  the operation shown (#34434); a new Emboss leaves mesh bodies out (#36141); the File menu has "Visible bodies only" for
+  exports (#34582); diameters show ⌀ and Hole spells out its captions (#36516); shortcuts read as a Mac names them (#36430),
+  and every preference has a tooltip (#32503).
+- **Agents** give a camera by the point it looks from: `eye`, `target` and optional `up` in `screenshot`, `view.apply` and
+  `view.render` (#33683).
+- **SolidCraft's repository** moved to `tangency-labs/solidcraft`; the links follow.
+
 ## Unreleased: pin moved to 0b976da3 (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6` (2026-12-25, Cargo version 0.72.0), the new
@@ -29,7 +103,35 @@ ported unit was compared and its decision is in its ledger row. The ports that f
 - **Regenerated at the pin:** the command snapshot and catalogue, the command icons, the theme tokens, and the pin facts
   in the porting guide, `docs/cad-api.md` and `ATTRIBUTION.md`.
 
-## The agent plugin installs v0.10.0 (2026-12-24)
+## Documentation audit and updates (2026-12-25)
+
+This is no port iteration, so it names no solidcraft commit.
+
+- **Core docs & API (`README.md`, `AGENTS.md`, `docs/cad-api.md`, `docs/library.md`, `docs/compute-bridge.md`,
+  `docs/themes.md`, `docs/deploy.md`):** aligned the command-registry count, error contexts/side effects, generic MCP
+  tool examples and annotations, `GeometryKernel`/`SketchSolver` seams, storage keys (`nuocad.compute`),
+  `nodeFileHandlers` (`onUnsavedRecord`), compute error classes and Electron preload signatures, theme fallback rules,
+  desktop privacy/preferences wording, and the `--bench` / desktop release test lanes with the live codebase.
+- **Desktop & MCP tutorial (`docs/desktop/*`, `docs/mcp-tutorial.md`, `src/ui/generated/mcp-tutorial.ts`):** updated
+  `/v1/health` examples to `0.11.0`, fixed Preferences navigation, Agent chip display, `This computer` connection output,
+  and local-build update behavior, and expanded the MCP tutorial tool table (`get_operation`, `ui.*`,
+  `pending`/`cancel`/`running`).
+- **Porting guide, plans, sessions, demos & skills (`docs/solidcraft-porting-guide.md`, `docs/plans/README.md`,
+  `TODOS.md`, `demos/README.md`, `tests/sessions/README.md`, `plugins/nuocad/skills/*`,
+  `.claude/skills/solidcraft-capture/SKILL.md`):** recorded landed milestones and the 2026-12-20 `uc4c` lift, added
+  missing session rows (`coil-of-a-sketch`, `compare-bodies`, `sweep-twist`), marked completed `TODOS.md` items done,
+  and fixed skill guidance on `describe_command` version thresholds (`0.7.1`) and `proceed: true` (unmet requirements
+  only).
+
+## v0.11.0 (2026-12-24) — A read-only React viewer
+
+- Embed a design snapshot with [`DesignViewer` from `nuocad/viewer`](docs/library.md#read-only-react-viewer).
+  Each viewer has its own camera, compass, display settings and PNG capture. Several can share a page without
+  mounting the editor or giving anyone tools to change the design.
+- Software-rendered pictures now show 3D sketch wires and keep the visible part of a face when you zoom past
+  a corner in perspective.
+
+### The agent plugin installs v0.10.0 (2026-12-24)
 
 This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity still
 installed `v0.1.0`; it now installs `v0.10.0`.
@@ -54,7 +156,7 @@ installed `v0.1.0`; it now installs `v0.10.0`.
   `v0.10.0` that the plugin installs does not have this yet: the plugin gets it when it moves to the next release, and
   `PRIVACY.md` says so until then.
 
-## A live 3D view of the design in the chat (2026-12-23)
+### A live 3D view of the design in the chat (2026-12-23)
 
 An agent can show the design as a 3D view inside the conversation, in clients that show MCP Apps (Claude, VS Code, T3 Code
 and others). This is no port iteration, so it names no solidcraft commit.

@@ -4,7 +4,7 @@ Deliverable D3 of `docs/plans/2026-10-18-solidcraft-port-plan.md`. Status: **dra
 implementation step may amend it with a dated note). The types are `spec/cad-api.ts`; the
 catalogue data is `spec/cad-catalogue.generated.ts` and `docs/cad-catalogue.overlay.json`, both
 produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
-`generated/cad-tools.md`. The pilot in `src/` implements the example path against these shapes
+`docs/generated/cad-tools.md`. The pilot in `src/` implements the example path against these shapes
 (`tests/pilot.test.ts`).
 
 ## 1. Catalogue-first
@@ -14,16 +14,18 @@ One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the gene
 filtered by the ledger's `scope` block (582 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
-- the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-seven (`sketch`,
+- the `CadOps` namespaces: twenty-seven in-scope namespaces in the catalogue (`sketch`,
   `solid`, `surface`, `face`, `body`, `model`, `construct`, `parameters`, `expr`, `timeline`, `edit`, `select`,
   `selection`, `browser`, `view`, `inspect`, `file`, `doc`, `document`, `engine`, `component`,
   `occurrence`, `material`, `mesh`, `canvas`, `assembly`, `appearance`; since 2026-12-04 the scope is one rule per namespace, porting
   guide §1, since 2026-12-18 `assembly` adds its three `assembly.intended_contact.*` ids alone, and since 2026-12-20
-  `assembly.bom` too, with the bill of materials; `appearance` since 2026-12-20, extensions plan AP1), method name = upstream id
+  `assembly.bom` too, with the bill of materials; `appearance` since 2026-12-20, extensions plan AP1; draft
+  `spec/cad-api.ts` still lists the earlier 25 namespaces without `assembly` and `appearance`), method name = upstream id
   camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
-- the MCP tool list: `toolName` per entry (`sketch_rectangle_two_point`), looked up in the overlay
-  and never parsed back into an id;
+- the legacy per-command `toolName` per entry (`sketch_rectangle_two_point`) kept in the overlay for token-floor
+  accounting (§6); the live MCP server exposes generic tools (`read`, `execute`, `batch`, …) rather than one tool per
+  catalogue entry;
 - the generic `execute(id, params, meta)` for every id without a typed method. The overlay's `paramsSchema`
   describes its params (`null` until its port unit authors it; upstream's prose `params` doc is documentation,
   never the contract). A registry command's params are checked against its schema, those of one implemented by hand
@@ -45,10 +47,11 @@ saying what it means: a length, a sketch, a body), variants and the function tha
 takes absent params (`undefined` or `null`) as `{}` for every read, and validates a definition's params against that
 schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resolves its references (a sketch by step id or name, the open sketch when absent; an unknown one is
 `UnresolvedReference` listing the sketches on the path) before it runs, unless the definition keeps the checks it had
-(`ownChecks`). Stage 1 holds the four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
-`sketch.export_dxf`), and all four keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
-are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The mutating commands move there in
-stage 2.
+(`ownChecks`). Stage 1 seeded the registry with four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
+`sketch.export_dxf`), which keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
+are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The registry (`src/ops/commands/index.ts`)
+now holds 46 definitions (38 `read-only`, 4 `file-io`, and 4 `mutating`, backing 41 `"registry": true` overlay entries);
+the remaining mutating commands move there in stage 2.
 
 **Commands implemented by hand** (every mutating command the registry does not hold yet) have their `summary`,
 `paramsSchema`, `resultSchema`, `supportedVariants` and `rejectedModes` in the overlay. `gen-catalogue.ts` writes them to
@@ -67,7 +70,7 @@ that matches and applies new copies of linked STEP files in one undo step, 2026-
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.gap`, `requirement.list`,
 `sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
-`sketch.sweep` and `sketch.picture`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
+`sketch.sweep`, `sketch.picture` and `component.apply_link_update`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
 drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
 solution and refining near failures (for planar linkages such as four-bars and over-centre retracts); it checks the
 sketch's constraints only and does not detect bodies colliding or 3D motion.
@@ -98,8 +101,9 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   (a UUID or ULID, never a counter that restarts with a session). A retry with the same id and the same
   request (command, params, `intent` and `expected_revision`, compared in canonical JSON, key order
   ignored) returns the committed result and appends nothing; the same id with anything else is
-  `BadParams`. `get_operation(id)` answers `pending | committed(revision) | rejected(error) | unknown`,
-  which is how an unknown transport outcome is reconciled before a resend. The pilot keeps the results
+  `BadParams`. `get_operation(operationId)` answers `committed(revision, result?) | unknown` (draft `spec/cad-api.ts`
+  also modelled `pending` and `rejected`),
+  which is how an unknown transport outcome is reconciled before a resend. The runtime keeps the results
   of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
   any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
@@ -163,12 +167,12 @@ never thrown across the interface or the MCP boundary:
 |---|---|---|---|
 | `UnknownCommand` | id not in the catalogue | none | `id`, `nearest` (pointer to `list_commands`) |
 | `Disabled` | a precondition is false | none | `precondition`, `satisfiedBy` (the command that satisfies it); an export stopped by a requirement not met has `reason: "requirements_not_met"`, the `requirements` and `satisfiedBy: "proceed: true"` (2026-12-18) |
-| `BadParams` | params fail the schema or a rule | none | `pointer` (JSON pointer), `expected`, `got`, `schema`; a refused sketch edit has `reason` instead, and an over-constraining one `conflicting`: a row per constraint it conflicts with, as `sketch.inspect` shows them |
-| `Conflict` | stale `expected_revision` | none | `expectedRevision`, `currentRevision`, `changelog`, `omitted` |
+| `BadParams` | params fail the schema or a rule | none | `id`, `pointer` (JSON pointer), `expected`, `got`; a refused sketch edit has `reason` instead, and an over-constraining one `conflicting`: a row per constraint it conflicts with, as `sketch.inspect` shows them |
+| `Conflict` | stale `expected_revision` | none | `expectedRevision`, `currentRevision`, `changelog`, optional `omitted` (when > 0) |
 | `UnresolvedReference` | a reference names no entity of that step, no sketch, no body or no step that built one at call time | none | `ref`, `step`, `candidates` (the roles, sketches, bodies or steps that exist; `fix` lists them only up to five; a body's name where a step belongs names the step that last built it) |
-| `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read), or a change would make an earlier join or Combine use up a body whose component was placed again since, or join it to a target placed less often (2026-12-23) | none | `operation`, `inputSummary`, `detail`, `traceId`; for such a change `id` alone |
-| `EvaluationFailed` | the entry landed and the step is unbuildable on replay | committed | `stepId`, `command`, `detail`; recovery `amend | retract` |
-| `Internal` | anything else | unknown | `correlationId`; reconcile by `operationId` |
+| `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read), or a change would make an earlier join or Combine use up a body whose component was placed again since, or join it to a target placed less often (2026-12-23) | none | `id`, optional `cause` (`src/ops/errors.ts`; draft `spec/cad-api.ts` planned `operation`, `inputSummary`, `detail`, `traceId`) |
+| `EvaluationFailed` | the step is unbuildable on replay (committed for a single op; rolled back inside a `batch`) | committed (none in a rolled-back `batch`) | `stepId`, `command`, `detail`; recovery `amend | retract` |
+| `Internal` | anything else | unknown (or `none` for read/pre-commit MCP failures) | usually `detail` plus top-level `traceId` (`src/ops/errors.ts`; some MCP-layer failures omit them); reconcile by `operationId` |
 | `Busy` | not now, because of something under way that ends soon: the user is moving the view while an agent's `view.apply`, `view.fit` or `view.home` targets it, or the session's own earlier call answered `Running` and has not landed (a design change is not sent behind it) (2026-12-20) | none | recovery: call again in a moment; `pending` for the call still running |
 | `Running` | the call outlasted its wait (60 s, an hour for `batch`) in `nuocad-bridge`'s relay and still runs in the tab: not a failure (2026-12-20); also `cancel`'s answer for a call that cannot be cancelled | none for a read, else unknown | `pending` (the call's id), `tool`; `cancellable: false` from `cancel` |
 | `Unavailable` | a command is registered but this server runs nothing for it (an external or file-io command its host passed no handler for; NuoCAD's own, not upstream's) | none | `id`, `effects` |
@@ -264,7 +268,8 @@ The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
 
-`batch({ steps, operationId, expected_revision })`:
+`batch({ steps, intent, expected_revision, operationId? })` (MCP `batch` requires top-level `intent` and names each
+step's command with `id`; `spec/examples/plate.batch.json` uses the earlier draft `command` + `$ref` shape):
 
 - Only `batchable` commands (mutating; no `file-io`, no `external`, no reads, no undo/redo, rollback,
   camera or `file.new`).
@@ -284,31 +289,27 @@ its own `intent`.
 `spec/examples/plate.batch.json` is the example in this form; `scripts/lib/validate-batch.ts`
 checks it against the overlay and the `$ref` rule (`scripts/test.sh` runs it).
 
-## 6. MCP exposure (gate decision d1a)
+## 6. MCP exposure
 
-**2026-11-21, owner decision, replacing d1a:** the server will expose a few generic tools (one per
-effect class, `batch`, and the tools about the document), not a tool per catalogue entry; a
-command's schema is read with `describe_command`. The design is stage 4 of
-`docs/plans/2026-11-21-agent-interface.md`. The rest of this section, the tool names in §1 and the
-tool calls in §8 describe the earlier decision and are rewritten when that stage is built. A registry command's schemas
-(§1, `src/ops/commands/`) are generated into the overlay from its definition, so the tool schema an MCP server sends
-for it and the check the runtime applies are one rule.
+**Generic tools over the command registry** (owner decision 2026-11-21, replacing gate decision d1a; built 2026-11-23
+in `nuocad/mcp`, `nuocad/mcp/server` and `nuocad-mcp`; `docs/plans/2026-11-21-agent-interface.md` stage 4,
+`docs/plans/2026-11-22-mcp-library.md`, `docs/library.md` "Agent tools"): the server exposes a compact set of generic
+tools rather than one tool per catalogue entry:
 
-**Built 2026-11-23** (`docs/plans/2026-11-22-mcp-library.md`, "Built so far"; `docs/library.md`, "Agent tools"): the
-generic tools of that decision (`read`, `execute`, `batch`, `list_commands`, `describe_command`, `get_state`,
-`get_history`, `get_operation`, `amend`, `retract`, `resolve`, `file`, `external`) in `nuocad/mcp`, served by
-`nuocad/mcp/server` and the `nuocad-mcp` command. The rewrite of the paragraphs below, §1's tool names and §8's tool
-calls is still to do.
-
-Every catalogue entry in the basic set is a tool named `<namespace>_<rest>` with its JSON Schema
-from the overlay (`inspect.measure` → `inspect_measure`; there are no alias tools), plus the
-non-catalogue tools `execute`, `batch`, `list_commands`, `get_state`, `get_history`,
-`get_operation`. Tool annotations follow upstream's rule that auto-approving clients must not be
-told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for `file-io`,
-`openWorldHint` for `external`.
-
-Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
-maps a profile name to tool ids and is selected per client. The server is not built in this plan.
+- **Core design tools:** `read` (read-only commands), `execute` (mutating commands), `batch` (atomic sequence of
+  batchable mutations), `list_commands`, `describe_command` (reads a command's exact JSON Schema and modes on demand),
+  `get_state`, `get_history`, `get_operation`, `amend`, `retract`, `resolve`, plus host-supplied `file` and `external`
+  tools.
+- **Annotations** follow upstream's rule that auto-approving clients must not be told less than the truth:
+  `readOnlyHint: true` for `read`, `list_commands`, `describe_command`, `get_state`, `get_history`, `get_operation`,
+  `screenshot`, `show_design` and `design_scene`; `destructiveHint: false` for reversible in-document mutations
+  (`execute`, `batch`, `amend`, `retract`, `resolve`); `destructiveHint: true` for `file` (host file I/O);
+  `openWorldHint: true` for `external`.
+- **Registry schemas:** a registry command's schemas (§1, `src/ops/commands/`) are generated into the overlay from its
+  definition, and hand-implemented commands carry authored schemas compiled into `src/runtime/generated/command-docs.json`,
+  so the schema `describe_command` returns and the check the runtime applies are kept in sync.
+- *(Legacy note: the overlay still keeps a unique `toolName` such as `sketch_rectangle_two_point` per entry from the
+  earlier d1a design, used by `scripts/count-tool-tokens.ts` below to measure the counterfactual per-command token floor.)*
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-25 with `--dry-run`
 at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
@@ -354,7 +355,7 @@ reads' schemas were generated from their definitions; 211,669 on 2026-11-21, bef
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of
-JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
+JSON (the Nov 2026 size; proportionally higher at the current 782 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
 **MCP-only tools, not catalogue rows** (`docs/plans/2026-12-18-agent-views.md`, "Ledger and upstream"; each follows
@@ -426,9 +427,10 @@ upstream at `b01cd951`):
 
 ## 7. Seams
 
-- `GeometryKernel`: extrude, revolve, loft, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, fillet, chamfer, shell,
-  draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
-  geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19), and meets (whether two bodies touch
+- `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, fillet, chamfer, shell,
+  offsetFaces, transform, section, measure, tessellate, topology, lumps, and the reads reference
+  geometry, emboss and face tracking need (edgeCurve, faceInside, faceGeometry, faceSurfaces, facesShare, faceStays,
+  facesAmong, facesAt, faceNormal, faceSlab, wrap, silhouette), and meets (whether two bodies touch
   or overlap; 2026-12-13), distance (the shortest distance between two bodies, or chosen faces of each, with a closest
   point on each, optionally with the first body shifted; 2026-12-18), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20), screwSweep (a closed section carried by a screw motion, which `solid.coil` and modelled threads build on; 2026-12-22) and revolve
 (a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface
@@ -442,11 +444,11 @@ and meshToSolid (a closed mesh body as a solid of flat faces; 2026-12-20), and f
 (2026-12-20) the surface tools stitch, unstitch, reverseFaces, offsetFaces (a surface body's faces), patchRegions,
 patchEdges, trim, untrim, extend, ruled, blend, boundaryLoop, boundaryNetwork, surfaceCorner (surface fillet and
 chamfer), matchSurface and fairFaces, and revolveProfiles, revolveSheet, sweepSheet, loftProfiles and
-loftSheet. Degrees and mm on
-  both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
-  pilot subset).
-- `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,
-  solver }`. Implementation: `PlanegcsSolver` first (gate uc2b), the ported LM solver later.
+loftSheet (`loft`, `draft` and `split` remain in draft `spec/cad-api.ts` only). Lengths are in mm; the command API
+  takes angles in degrees, while internal `GeometryKernel` methods take radians or degrees as typed in `src/kernel/types.ts`
+  and adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`).
+- `SketchSolver` (`src/sketch/solver.ts`): `solve`, optional `determined` and `freedoms`, with `SolveReport { status, dof, redundant, conflicting,
+  solver, reason? }` (`solveAfterValueEdit` remains in draft `spec/cad-api.ts` only). Implementation: `PlanegcsSolver` first (gate uc2b), the ported LM solver later.
 - `ExpressionEvaluator`: `evaluate(expr, parameters)` in mm and degrees, `references(expr)` for the
   memo's input set. Implementation: `expressionEvaluator` (`src/ops/exprFields.ts`) over the ported expression language
   (`src/ops/expr.ts`, step P1 2026-12-20); the design evaluates through its parameter table, and replay's memo keys on
@@ -456,46 +458,49 @@ loftSheet. Degrees and mm on
 
 The same six steps: sketch → rectangle → finish → extrude → fillet → measure, then a parameter edit.
 
-**TypeScript** (`spec/examples/plate.ts`, type-checked, future runtime): `buildPlate(ops)`. Each
+**TypeScript** (`spec/examples/plate.ts`, type-checked against `spec/cad-api.ts`; live runtime in `src/ops/cadops.ts`
+`PilotCadOps`): `buildPlate(ops)`. Each
 call passes `meta`; `rect.created.curves` gives `l1…l4`; `plate.edges` gives the twelve edge roles,
 of which the four `side:lN|side:lM` are bound into the fillet; `amend` widens the plate and the
 bindings survive; a retry with the same `operationId` appends nothing; a stale revision is a
 `Conflict`.
 
-**Batch JSON** (`spec/examples/plate.batch.json`, validated): five batchable steps with `$ref`s to
-step 0 (the sketch) and step 3 (the extrude); `inspect.measure` is read-only and is called after
-the batch.
+**Batch JSON** (`spec/examples/plate.batch.json`, validated): five batchable steps in the draft `command` + `$ref`
+format to step 0 (the sketch) and step 3 (the extrude); `inspect.measure` is read-only and is called after the batch.
+(At run time, MCP `batch` requires top-level `intent`, uses `id` instead of `command`, and uses `"$0"` / `"$3"`
+symbolic references per §5.)
 
-**MCP tool calls** (future runtime; the tool names are the overlay's):
+**MCP tool calls** (`nuocad/mcp`, generic tools):
 
 ```jsonc
-// tools/call sketch_create        {"plane":"XY","name":"PlateSketch","intent":"sketch the plate outline","expected_revision":0,"operationId":"op-1"}
+// tools/call execute  {"id":"sketch.create","params":{"plane":"XY","name":"PlateSketch"},"intent":"sketch the plate outline","expected_revision":0,"operationId":"op-1"}
 //   → {"feature":"01M5…","revision":1,"head":0,"created_bodies":[],"evaluation":{"status":"ok"}}
-// tools/call sketch_rectangle_two_point {"p0":[0,0],"p1":[40,30],"intent":"a 40 by 30 plate","expected_revision":1,"operationId":"op-2"}
-//   → {"feature":"01M6…","revision":2,"created":{"points":["p1","p2","p3","p4"],"curves":["l1","l2","l3","l4"],"constraints":["c1","c2","c3","c4"],"dimensions":[]}}
-// tools/call sketch_finish          {"intent":"done with the outline","expected_revision":2,"operationId":"op-3"}
-//   → {"feature":"01M7…","revision":3,"evaluation":{"status":"ok","sketch":{"status":"ok","dof":4,"solver":"planegcs"}}}
-// tools/call solid_extrude          {"distance":20,"name":"Plate","intent":"give the plate its thickness","expected_revision":3,"operationId":"op-4"}
+// tools/call execute  {"id":"sketch.rectangle.two_point","params":{"p0":[0,0],"p1":[40,30]},"intent":"a 40 by 30 plate","expected_revision":1,"operationId":"op-2"}
+//   → {"feature":"01M6…","revision":2,"created":{"points":["p1","p2","p3","p4"],"curves":["l1","l2","l3","l4"],"constraints":["k1","k2","k3","k4","k5"],"dimensions":[]}}
+// tools/call execute  {"id":"sketch.finish","params":{},"intent":"done with the outline","expected_revision":2,"operationId":"op-3"}
+//   → {"feature":"01M7…","revision":3,"evaluation":{"status":"ok","sketch":{"status":"ok","dof":2,"solver":"planegcs"}}}
+// tools/call execute  {"id":"solid.extrude","params":{"distance":20,"name":"Plate"},"intent":"give the plate its thickness","expected_revision":3,"operationId":"op-4"}
 //   → {"feature":"01M8…","revision":4,"name":"Plate","created_bodies":["Plate"],
 //      "faces":[{"index":0,"role":"side:l1"},…,{"index":3,"role":"side:l4"},{"index":4,"role":"bottom"},{"index":5,"role":"top"}],
 //      "edges":[{"index":0,"role":"bottom|side:l1"},…,{"index":4,"role":"side:l1|side:l2"},…]}
-// tools/call solid_fillet           {"edges":[{"step":"01M8…","role":"side:l1|side:l2"},…],"radius":5,"intent":"round the vertical corners","expected_revision":4,"operationId":"op-5"}
+// tools/call execute  {"id":"solid.fillet","params":{"edges":[{"step":"01M8…","role":"side:l1|side:l2"},…],"radius":5},"intent":"round the vertical corners","expected_revision":4,"operationId":"op-5"}
 //   → {"feature":"01M9…","revision":5,"changed_bodies":["Plate"],"evaluation":{"status":"ok"}}
-// tools/call inspect_measure        {"body":"Plate"}
-//   → {"bodies":[{"name":"Plate","measures":{"closed":true,"volume_mm3":23570.8,"area_mm2":…,"faces":10,…}}]}
-// tools/call parameters_change      {"name":"w","expression":"50","unit":"mm","intent":"make the plate 50 wide","expected_revision":5,"operationId":"op-6"}
-//   → (future: the rectangle's p1 bound to w; `recomputed` counts the steps whose values came to other numbers) {"revision":6,"recomputed":1}
+// tools/call read     {"id":"inspect.measure","params":{"body":"Plate"}}
+//   → {"revision":5,"value":{"bodies":[{"name":"Plate","measures":{"closed":true,"volume_mm3":23570.8,"area_mm2":…,"faces":10,…}}]}}
+// tools/call amend    {"step_id":"01M6…","params":{"p1":[50,30]},"intent":"make the plate 50 wide","expected_revision":5,"operationId":"op-6"}
+//   → {"revision":6,"head":5,…}  // widens the rectangle in place; the extrude and fillet rebuild automatically
 ```
 
-Note `revision` advancing by one per mutation and `head` following the last entry; `inspect_measure`
-changes neither.
+Note `revision` advancing by one per mutation and `head` following the last entry; `read` (`inspect.measure`)
+changes neither. (The five mutating build steps can also be sent in one `batch` call with top-level `intent`, `id`
+per step, and `"$0"` / `"$3"` references; driving a size by a named parameter instead uses `parameters.add` /
+`parameters.change` together with a `sketch.dimension` or expression field that references that parameter.)
 
 ## 9. What the pilot settled and what is still draft
 
 Settled by `tests/pilot.test.ts`, `tests/cadops-edges.test.ts`, `tests/replay.test.ts` and
-`tests/replicad.test.ts`: the `Meta` triad, results as values, six of the eight error codes with their
-`sideEffects` (`Internal` has no pilot path, and `KernelFailed` only the refused change in §3's table:
-a kernel exception in a committed step is `EvaluationFailed`), strict params on the typed methods and on `amend` (an unknown key, an unknown
+`tests/replicad.test.ts`: the `Meta` triad, results as values, the error codes with their
+`sideEffects` (originally six of eight in the pilot, now all 11 codes in §3's table including `Unavailable`, `Busy` and `Running`, with `KernelFailed` used across reads/exports and refused joins and `Internal` returned for unexpected defects; a kernel exception in a committed step is `EvaluationFailed`), strict params on the typed methods and on `amend` (an unknown key, an unknown
 enum value, a non-number, a coordinate outside ±1,000,000 mm, a length or radius outside
 0.000001–1,000,000 mm, or a rectangle side under 0.000001 mm is `BadParams`; a command implemented by hand keeps its own
 checks, which the overlay's `paramsSchema` describes, §1), `amend` checked against the merged params (a

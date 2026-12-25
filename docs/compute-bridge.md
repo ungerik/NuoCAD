@@ -34,7 +34,8 @@ Preferences › Compute & MCP › Compute provider chooses one:
 
 Hugging Face has no serverless route for this model (checked 2026-12-13): `router.huggingface.co` does not serve it.
 
-Errors have one class each, with a message that says what to do: `auth` (the token was refused), `quota` (rate
+Errors have one class each, with a message that says what to do: `not_configured` (no provider or required setting),
+`auth` (the token was refused), `quota` (rate
 limit, ZeroGPU quota, payment), `cold` (an endpoint scaled to zero is starting: try again in a few minutes),
 `timeout` (no answer within the limit, 30 minutes in all and 3 minutes of silence), `malformed` (no SVG in the
 answer, or one cut off at the token limit), `network` (the request did not get out: offline, CORS, or Chrome's Local
@@ -69,8 +70,8 @@ ZeroGPU A10G) offers one endpoint, `/generate`. As NuoCAD calls it (`src/compute
 
 One call gets about 120 seconds of GPU. A drawing that needs more ends a call with `done` before `</svg>`; the next
 call sends the text so far as `partial_svg`, and the Space continues it, as its own page does. The model sometimes
-starts again with `<svg` instead of continuing; NuoCAD then follows the new drawing. It stops after 16 calls, or
-after a stream drops three times. The token, when set, goes on every request.
+starts again with `<svg` instead of continuing; NuoCAD then follows the new drawing (up to 5 restarts). It stops after
+16 calls, or after a stream drops twice with nothing new. The token, when set, goes on every request.
 
 The Space pads the picture itself too; NuoCAD sends it padded already, which pads to the same square.
 
@@ -474,8 +475,8 @@ For full desktop setup, packaging, signing, and IPC details, see the
 The desktop edition (`docs/plans/2026-12-20-electron-edition.md`, step EL3; `src/electron/compute.ts`) runs the same
 `ComputeHost` in its main process: `src/compute/` uses no DOM and no Bun globals, and takes `fetch` as a parameter
 (`createComputeHost(config, {fetch})`, here Electron's `net.fetch`). The renderer calls it over the narrow preload
-IPC design.md describes (`window.nuocadDesktop.compute`: `run(job, task, onProgress)`, `cancel(job)`, `check()` and
-`configure(fields)`; the IPC sender, the app's main frame, and every payload are checked in the main process). The
+IPC design.md describes (`window.nuocadDesktop.compute`: `run(job, task, onProgress, provider?)`, `cancel(job)`, `check()`,
+`configure(fields)`, `setToken(token)` and `tokenState()`; the IPC sender, the app's main frame, and every payload are checked in the main process). The
 main process holds the tokens, which the renderer then never sees:
 
 - **The HF token** is typed once in Preferences › Compute & MCP › Compute provider and handed to the main process, which keeps it encrypted by

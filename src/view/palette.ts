@@ -4,6 +4,7 @@
 
 export const PALETTE = {
   viewport_top: "#2e3440",
+  text: "#dee2e8",
   body: "#aaaeb5",
   body_edge: "#101012",
   /** The open sketch's curves. */

@@ -99,8 +99,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   the extensions plan (the point-list loft is left; `solid.mirror` landed 2026-12-22; `solid.loft` and `solid.revolve` landed 2026-12-20 with
   slice T3 of the surfaces plan; extrude, fillet and the booleans exist: `solid.combine` and
   the extrude's join, cut and intersect landed 2026-12-13, seam `GeometryKernel.boolean`); K4 (`solid.hole`, landed
-  2026-12-18 with both face-point and sketch-point placement); the extrude extents above; M2 (`MeshBody`,
-  `MeshSurface`), which also touches `src/runtime/protocol.ts`. M4 (mesh export, `file.save_mesh`) is done for STL
+  2026-12-18 with both face-point and sketch-point placement); the extrude extents above; ~~M2 (`MeshBody`,
+  `MeshSurface`)~~ **Done** 2026-12-20 (see "Mesh bodies: what the 2026-12-20 port left"). M4 (mesh export, `file.save_mesh`) is done for STL
   and 3MF (2026-12-16). Left from its review: the Save As Mesh dialog meshes every body again when only the format,
   units or Files change (keep the print meshes per body and chord while it is open, and stop a per-body run the dialog
   moved past), and a design whose file name is over 200 characters is refused as a multi-body export's `name` (clip it).
@@ -115,8 +115,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
   **Extensions (`src/ops/registry.ts`, `src/log/**`, `src/lib/sdk.ts`):** ~~C1 first (components, decision 24)~~ **Done**
   2026-12-18 (`CHANGELOG.md`; unblocks A1–A3, E3's rest, E4–E5, L1–L6); next: what E2 and E3 left (`requires`,
-  `release`, opening without the extension, the builder worker; "Extensions, mesh bodies and assemblies"), and A1
-  (occurrences and placements).
+  `release`, opening without the extension, the builder worker; "Extensions, mesh bodies and assemblies"), and ~~A1
+  (occurrences and placements)~~ **Done** 2026-12-20 (`CHANGELOG.md`).
 
   **Agents:** "Exposure-policy eval" and "Live count_tokens run for D12" can run against the MCP server #41 built;
   they change no source.
@@ -133,8 +133,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - ~~Whether `solid.hole` takes sketch points as positions from its first step~~: done in K4 (2026-12-18), `solid.hole`
     takes both face points (`position`) and sketch points (`sketch` + optional `points`, `flip`, `single`).
   - Where the weekly sync runs, laptop or CI ("Sandbox the upstream build in the weekly sync").
-  - Two from the `54dafd85` pin move ("Upstream changes found at 54dafd85"): finishing an open sketch implicitly
-    (#19654), and whether to port Pierce (#24515). Point merging (#20489) was decided 2026-12-13, follow upstream,
+  - One from the `54dafd85` pin move ("Upstream changes found at 54dafd85"): finishing an open sketch implicitly
+    (#19654). Whether to port Pierce (#24515) was decided 2026-12-20 (`docs/plans/2026-12-18-3d-sketches.md` Q3: port
+    as step P). Point merging (#20489) was decided 2026-12-13, follow upstream,
     and is ported (CHANGELOG "ports at 0d753a90"). The fillet corner default (#20464) settled itself at `0d753a90`:
     upstream's `turn: auto` now mitres first, as NuoCAD does.
 - **Why:** Each sketch package ran in its own workspace and the merges still left combinations nobody owned; naming
@@ -148,7 +149,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P1 — Continue the UI port (milestone 1, guide §16)
 
 - **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16; the rest 2026-11-18), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; the 1e-4 mm end-to-end joins and tangent joins held by point-on-curve constraints (#14256) landed 2026-11-18, and the loose-end markers the same day), the construction drawing mode and line types (Normal and Construction landed 2026-11-18; Centerline and Infinite wait for those line types), and sketch axes as constraint targets (landed 2026-11-22 in the core, with model edges as operands; the UI half is in "Sketch: what the 2026-11-22 round left" below; the overlay's `paramsSchema` for the sketch vocabulary landed 2026-11-18); (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`; ported 2026-11-22 in #34 for One Side, Reverse and Symmetric: what waits for To Object, All, Two Sides and the taper, and the face stops (#2398), wheel stepping and the boxes' Preferences switch, is in its CHANGELOG entry; the arrow's base for several picked regions still differs from upstream's until `merge_regions` is ported onto the outlines: collinear sides are not rejoined at a shared edge's ends and a picked island is not cancelled against its hole); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`; landed 2026-11-22 from 578451de in #37, the settings in memory behind `viewSettings.ts`'s load/store seam; storing them with the Preferences of `src/ui/prefs.ts` under upstream's top-level keys (`perspective`, `auto_ortho_faces`, `visual_style`, `grid`, `perspective_fov`) is next, as they reset on every reload until then; ground shadow, ambient occlusion, the graphics preset, origin axes across the view, view angles, the tool at the cursor and the agent cursor wait, listed disabled in the View menu); (5) saving and opening a document (the log; landed 2026-11-18 as File › New, Open, Save and Save As with the `.nuocad` project file), and Preferences that persist (landed 2026-11-22 in #35: `src/ui/prefs.ts`, a host's storage through `mountNuoCAD`); (6) styled tooltips and the Ubuntu font upstream renders with.
-- **(6) landed 2026-11-22** (#36): the UI renders in Ubuntu Light, egui's default face that upstream renders with (`src/ui/assets/fonts/SOURCE.md`), and every tooltip shows in egui's popup frame with its timing and placement (`src/ui/tooltip.ts`).
+- **(6) landed 2026-11-22** (#36): the UI rendered in Ubuntu Light, egui's default face that upstream renders with (later replaced by IBM Plex on 2026-12-07 and T3 Code's Inter stack on 2026-12-21), and every tooltip shows in egui's popup frame with its timing and placement (`src/ui/tooltip.ts`).
 - **Why:** The owner's order is a human-usable app before any AI workflow (uc4c); the user could not sketch by hand until (1) landed. The eight sketch packages merged 2026-11-21 and milestone 1's checks pass (guide §16); what the merges left was fixed on 2026-11-22 (#31) and what that round left on 2026-11-23 (#40), except the UI half in "Sketch: what the 2026-11-22 round left".
 - **Pros:** Each step is a slice a person can test in the browser.
 - **Cons:** (1) is core work as well as UI work; the porting guide's §8 governs it.
@@ -165,6 +166,26 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Cons:** Schema 2 of the log, a public SDK and a UI interface, while the UI still follows upstream.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
+
+## P3 — Input follow-ups for the embedded design viewer
+
+- **Orbit modifier.** A host that sets `free_orbit_key` to Alt or Ctrl gets the style switch in Orbit mode,
+  but not on the default left drag. Have `ViewerSurface` use the viewer's orbit binding for both the drag and
+  the modifier check. Cover both keys with a drag test.
+- **Pinch zoom.** The library guide should specify a trackpad pinch. The viewer handles wheel gestures and
+  does not measure the distance between two touchscreen contacts.
+- **Editor shortcuts.** When Space is bound to voice notes in an adjacent editor, its key release can be
+  swallowed before a focused viewer control activates. Ignore idle releases in the viewer while preserving
+  the release that ends an active hold.
+- **Windows.** Check whether middle-button pan starts browser autoscroll on a scrollable host page. If it does,
+  cancel the browser's default action for that press.
+
+## P2 — Address an embedded read-only viewer from MCP
+
+- **What** — For E8 (embedding viewport components), allow a host to opt a `DesignViewer` instance into the existing
+  view tools for camera, display settings and captures. See “Reusable components for embedding apps” in the extensions plan.
+- **Why** — The host supplies an independent snapshot and can mount several viewers. The app's MCP session has no
+  way to identify which one it may control. The host needs to provide that association and remove it on unmount.
 
 ## P2 — References across components into a placed component: what the frame mapping leaves
 
@@ -199,11 +220,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `CHANGELOG.md`), and with A1 STEP assemblies both ways and `structure: products` on export. Left: materials both
   ways (colours landed with AP3); `names: solid|product|instance`; opening a STEP file as a new design (`doc.open`); IGES (the
   OCCT build reads STEP only); the provenance stamp (waits for `file.verify_export`); a demo. The product data (part
-  number, project, description, revision) and the header's time stamp came 2026-12-20; one product per component waits
-  for A1.
+  number, project, description, revision), the header's time stamp, and one product per component (step A1) came 2026-12-20.
 - **Why:** Parts from suppliers and other CAD come as STEP assemblies with colours; a flat import loses which solids
   are one part.
-- **Depends on:** A1 for occurrences.
+- **Depends on:** nothing.
 
 ## P2 — Mesh bodies: what the 2026-12-20 port left
 
@@ -341,17 +361,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P2 — Design properties: what the 2026-12-17 port left
 
 - **What:** upstream's design properties landed (`document.metadata*`, File › Design Properties…, 3MF Title, Designer,
-  Description and LicenseTerms; `CHANGELOG.md`). Left, each refused today with its reason: a component's part
-  properties (`bom_type`, `bom_quantity`, `virtual`, upstream's `component.metadata` and `component.metadata.set`), which
-  wait for components (step C1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`); `part_number_expression` (a
-  part number that follows the parameters), which waits for parameters (P1); `cache_level` (how hard a save
-  compresses). The STEP header (author, organization, description) came with the STEP export (2026-12-20, as
-  upstream's); the product data (part number, project, revision) upstream does not write, a candidate in the plan's
-  "Design properties in exports". `also_export` (Also save as) is done (2026-12-20) for STL, 3MF and
-  STEP.
-- **Decision open (owner):** which metadata beyond upstream's to add. The plan's section "Design properties in exports"
-  weighs each candidate (the two dates, SPDX licence suggestions, `partnumber`, a revision trace, and what
-  not to add) with its cost.
+  Description and LicenseTerms; `CHANGELOG.md`). Component part properties (`component.metadata*`, L5), parameters (P1),
+  STEP header export, STEP product data (part number, description and revision both ways), 3MF dates and `partnumber`,
+  and `also_export` (STL, 3MF, STEP) all landed on 2026-12-20 (STEP header import remains unported). Still left, each
+  refused today with its reason: `part_number_expression` and parameter-driven
+  `bom_quantity` (tracked under "Parameters: what the 2026-12-20 port (step P1) left"), and `cache_level` (how hard a
+  save compresses).
 
 ## P1 — Surfaces and thicken (the plan)
 
@@ -636,8 +651,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `get_history`, `get_operation`, the external tool, and the parts of E2 and E3 the plan names (registration,
   extension steps, reads and external commands, `defineCommand` in `nuocad/sdk`). Left: from E2 and E3, `requires`,
   `release`, opening without the extension and the builder worker; the "What an embedding app needs" section's three
-  open points. Known gap: the app does not notice when another client opens a different file (it adopts the new design but keeps the old
-  file name).
+  open points. ~~Known gap: the app does not notice when another client opens a different file~~ (fixed in `src/ui/store.ts`
+  `leaveDocument`, 2026-12-24; only `nodeFileHandlers`'s `file.save` in a shared runtime remains, see "Basic solids: what is left").
 - **What:** `docs/plans/2026-11-22-mcp-library.md`: stage 4 (the MCP adapter) of `docs/plans/2026-11-21-agent-interface.md` built as parts a host picks from, changes and extends: `nuocad/mcp` (the tools as values, the context they run in, the renderer, wrappers; no MCP SDK), `nuocad/mcp/server` (an MCP server and transports over a tool list) and the `nuocad-mcp` command as their default assembly.
 - **Why:** The owner wants the MCP functionality usable as a library (2026-11-22): Wingwright Studio and other hosts serve NuoCAD's tools beside their own, limit them to some commands, and agent harnesses without MCP call the same tools.
 - **Pros:** One tool list for NuoCAD's server, a host's server and harnesses without MCP; commands registered by extensions reach agents without new tools.
@@ -997,15 +1012,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `shellWays`, and `checkedShell` judges it like the others.
 - **Depends on:** nothing.
 
-## P2 — A linked STEP file with a cone on it cannot be updated
+## DONE (2026-12-24, v0.10.0) — A linked STEP file with a cone on it cannot be updated
 
-- **What:** `faceDescriptors` (`src/kernel/replicad.ts`, `descriptorOf`) reads a cone's axis with `adaptor.Cone()`, but this
-  OCCT build has no `gp_Cone`: it throws "Cannot call GeomAdaptor_TransformedSurface.Cone due to unbound types". The matcher
-  that carries references over to a file's new revision (`src/ops/linkUpdate.ts`) calls it for every face.
-- **To see it:** `kernel.faceDescriptors` of any body with a cone, as a revolved (0, 0) (12, 0) (18, 15) (0, 15).
-- **Context:** Found while fixing the shell (2026-12-24); it is older than that and has nothing to do with it.
-- **Where to start:** the axis from three normals round the cone at one height, as `pinchedCone` in the same file reads it.
-- **Depends on:** nothing.
+- **What:** `faceDescriptors` (`src/kernel/replicad.ts`, `descriptorOf`) now handles cones and toruses by sampling
+  circles on the surface without calling `adaptor.Cone()` (`CHANGELOG.md` under `v0.10.0`).
 
 ## P3 — Compare Bodies: what the port left out (2026-12-22)
 
@@ -1018,25 +1028,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Exact volumes for very detailed bodies:** above 300 faces together, or with very detailed free-form faces, the
     volumes come from the meshes (within about 1 %) and the reply says so, because OCCT's cut can take minutes there and
     cannot be stopped.
-  - **A name for one of two faces that share centre and direction** (a ring and the island in its middle): the reply
-    gives its index only, because the lookup below takes its name for the other face.
+  - ~~**A name for one of two faces that share centre and direction**~~ **Done (2026-12-24, v0.10.0):** both faces are
+    now named (`src/ops/replay.ts` `facesNamed`, `tests/compare.test.ts`).
 - **Effort:** human S / CC S each. **Priority:** P3. **Depends on:** nothing.
 
-## P2 — A named face can be taken for another after a later step (2026-12-23)
+## DONE (2026-12-24, v0.10.0) — A named face can be taken for another after a later step (2026-12-23)
 
-- **What:** `inspect.gap` and clearance requirements find a face named by step and role with `Replayer.faceIndexOn`: the
-  one face with the old centre and normal, else the one face at the old centre. Three cases go wrong, and a clearance
-  requirement that is violated can then pass:
-  - A ring and the island in its middle share both, so the ring's name gives the island.
-  - A pocket is cut in the middle of a named top and a post joined in it, flush with the top: the name gives the post
-    (block 40 × 30 × 10, pocket 24 × 20 × 5 at [5, 5, 5], post 8 × 8 × 5 at [16, 11, 5], probe 2 mm over the top's
-    corner: `inspect.gap` gives 18.138 mm).
-  - A face cut in two gives the part that holds the old centre, or is lost when the cut ran through it.
-- **Tried in the Compare Bodies pull request and taken out again:** the face that covers most of the old one's surface,
-  by points spread over it. Material joined later can cover more than what is left of the old face, thin rims fall between
-  the points, and the lookup then needs meshes, which can fail. What should hold is to follow the face through every
-  shape its body had (`ReplayState.history`) and to say that it is lost when that is not sure.
-- **Effort:** human M / CC M. **Priority:** P2. **Depends on:** nothing.
+- **What:** Fixed in `src/ops/replay.ts` (`faceIndexOn` / `survivingPieces` / `piecesOf` using `kernel.facesShare` and
+  `kernel.faceStays` across intermediate material changes; `tests/clearance.test.ts`, `tests/requirements.test.ts`,
+  `CHANGELOG.md` under `v0.10.0`).
 
 ## P3 — Basic solids: what is left (2026-12-23)
 
@@ -1416,7 +1416,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **Decided (owner, 2026-12-07): follow it, now,** at the current pin, before the UI's other open work. The plan is `docs/plans/2026-12-07-shell-redesign.md`.
 - **Stage 1 landed 2026-12-07 (assets and tokens):** `scripts/gen-ui-assets.ts` reads `crates/look/icons/design` and `crates/color/inputs/palette.toml` at `54dafd85`; `scripts/gen-theme-tokens.ts` generates the 271 tokens' light and dark values (269 taken) for `theme.ts`; IBM Plex replaces Ubuntu Light; the command list holds the 493-id scope, with Project, Intersect and Include 3D Geometry kept in SKETCH › CREATE until stage 2. **Icons and upstream's brand licence:** since 2026-11-10 most masters are under `LICENSE-BRAND`, whose §3a needs the maintainers' written permission to use them in another program, so the script vendors only masters published under MIT OR Apache-2.0 (60 from the pin, 375 as they were before the licence) and leaves out 125 (`src/ui/assets/icons/SOURCE.md` lists them). **Owner decision (2026-12-07): draw NuoCAD's own** for the 13 masters in-scope commands use (`src/ui/assets/icons-nuocad`), so every command works now; the drawings still need a visual review (below). A master that comes into scope later and is not vendored needs a NuoCAD drawing too (`tests/ui.test.ts` fails until it has one).
-- **Review NuoCAD's own icons (P2, owner):** the 21 drawings in `src/ui/assets/icons-nuocad` (five added at the `0d753a90` pin: Group, Overhang, Midsurface, Wedge, Review; two at `b01cd951`: Offset Curve in a Face, Living Hinge) (README there lists the commands) were drawn quickly, so that no in-scope command shows the placeholder. They are not final. Look at them in the toolbar in light and dark and at 26 px and 16 px, then redraw what reads badly: the Dome and Dogbone figures and the Pierce plane are the weakest. A redrawn one replaces the file of the same name. Nothing else changes.
+- **Review NuoCAD's own icons (P2, owner):** the 22 drawings in `src/ui/assets/icons-nuocad` (five added at the `0d753a90` pin: Group, Overhang, Midsurface, Wedge, Review; two at `b01cd951`: Offset Curve in a Face, Living Hinge; plus Favorite Look on 2026-12-20) (README there lists the commands) were drawn quickly, so that no in-scope command shows the placeholder. They are not final. Look at them in the toolbar in light and dark and at 26 px and 16 px, then redraw what reads badly: the Dome and Dogbone figures and the Pierce plane are the weakest. A redrawn one replaces the file of the same name. Nothing else changes.
 - **What:** Between `e9b1a077` and `e9490093` upstream replaced the shell NuoCAD ported (17 commits: a0c1a672, c2e3bdfe, 845edeba, 837dbe66, 1122cd44, 7026248e, dad56187, a5e0fe3e, f2eaead5, 57aad71b, a3e2fe25, d45fcce7, 41f5957d, 6c9ddc25, 6f521991, 6decbf40, c78095cc). What it changed:
   - **Tabs:** MODEL, SURFACE, ASSEMBLE, INSERT, INSPECT, MANAGE, VIEW, plus SKETCH and SHEET METAL. The SKETCH panels become CREATE, MODIFY, PATTERN, CONSTRAIN (a 3-column gallery), REFERENCE, CONFIGURE and FINISH SKETCH. The layout comes from `workspace.rs SECTIONS`, not the registry.
   - **Layout:** floating cards (gap 7, radius 8) and 26 px browser rows. The command line is removed, and the S box becomes a command search anchored to the ribbon.
@@ -1425,7 +1425,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Icons:** new masters and colours, including a near-black dark ink (#1f2021) and new sketch, constraint, construction, surface and mesh accents.
   - **Since `e9490093` (the `f79cbc21` pin):** a restyled vertical history sidebar (63f210b4, #2028), a compact workspace layout with `view.layout` and `view.history_layout` (4b23bb3a, #2029), the home page redesigned as the File view (f79cbc21, #2027) and 14 more official themes (e23a5bf2).
 - **Why:** The UI port follows upstream's layout; the redesign also moves where each command lives. Since 2026-12-21 the styling, typography and theming parts follow `docs/plans/2026-12-21-t3-ui-stack-and-themes.md` (decision 1) instead; the layout, ribbon and icons still follow upstream. Until stage 2 NuoCAD keeps the SOLID and SKETCH ribbon of `e9b1a077`, with the buttons each panel promotes taken from upstream's `SECTIONS` (Cancel Sketch beside Finish Sketch).
-- **Context:** The UI triages of the pin moves (CHANGELOG "pin moved to e9490093" and "UI changes ported from f79cbc21") list the values. On a pin move re-run `bun scripts/gen-ui-assets.ts --repo ~/Projects/solidcraft` and `bun scripts/gen-theme-tokens.ts --repo ~/Projects/solidcraft`. UI changes that wait for unported features: clicking a dimension inserts its name (expressions, 76b17f26), editing a sketch rolls the marker forward (`timeline.roll_to`, 83790139), and the fillet's tangent chain (e37a8fa6).
+- **Context:** The UI triages of the pin moves (CHANGELOG "pin moved to e9490093" and "UI changes ported from f79cbc21") list the values. On a pin move re-run `bun scripts/gen-ui-assets.ts --repo ~/Projects/solidcraft` and `bun scripts/gen-theme-tokens.ts --repo ~/Projects/solidcraft`. UI changes still waiting or newly unblocked: clicking a dimension inserts its name (expressions, 76b17f26; expressions landed in P1, 2026-12-20), editing a sketch rolls the marker forward (`timeline.roll_to`, 83790139), and the fillet's tangent chain (e37a8fa6).
 - **Effort:** human L / CC M (2026-11 estimate, before the 5,148 UI commits to `54dafd85`). **Priority:** P1. **Depends on:** nothing; decided 2026-12-07.
 
 ## P2 — Reference geometry: what the 2026-11-19 port left
@@ -1456,8 +1456,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     and a person has Break Link.
   - **Older upstream change that waited for this port:** projected curves pickable for Measure (0b91ff8a, #4337, with
     Measure between items). Picked regions expanding across projected references (16286249, #5302) landed 2026-11-19.
-  - **Waiting for other units:** a sketch on a plane turned about a model edge follows the edge (e12fc1af4, #17811:
-    construction planes). Coincident to a model edge's midpoint (3bab870ae, #17976) landed 2026-12-22.
+  - ~~**Waiting for other units:** a sketch on a plane turned about a model edge follows the edge (e12fc1af4, #17811)~~:
+    landed 2026-12-22 with `construct.plane.at_angle` (`src/ops/constructplane.ts`, `tests/construct-plane.test.ts`).
+    Coincident to a model edge's midpoint (3bab870ae, #17976) also landed 2026-12-22.
 - **Why:** Reference geometry is how a sketch builds on a body; each gap shows where a design breaks or refuses.
 - **Effort:** human M / CC M in all. **Priority:** P2. **Depends on:** as named per item.
 
@@ -1467,7 +1468,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Upstream behaviour NuoCAD's sketch tools lack (found by the 2026-10-25 review, older than this pin):** none left open. Landed 2026-11-18: the loose-end markers on the open sketch (package 6); (package 7) the Dimension tool's live dimension, the cursor ring and coordinates for every sketch tool and with no tool, one Dimension value widget.
   - **Small UI ports of what NuoCAD has:** none left open. All five landed 2026-11-21 with the sketcher UI package (#28; CHANGELOG "Views and dialogs"): Ctrl/Cmd+1…7 turn the view to Front … Isometric (8cbde001, #5058; Chrome keeps Cmd+1…8 for its tabs, so on a Mac Ctrl+1…7 is the one that reaches the app), a trackpad swipe pans and Shift+swipe orbits while wheel notches and pinch zoom (be873036 #4834, 04dc68d9 #3446), a "select…"/"pick…" refusal shown as a hint (eef9a688, #6101), tooltip help for Combine, Loft, Mirror, both patterns and Sweep (f11ad0ce, #4592) and the palette's Finish Sketch across its footer inset (2c9d0a28, #5387); this entry was found stale on 2026-11-22 and each checked in the running app and `tests/sketcher-ui.test.ts`. Landed 2026-11-18 (package 7): the Dimension tool's click on a dimension's text, a line's midpoint selected without a tool (its context-menu half waits for constraint entries in the sketch menu), Create Sketch first in the empty-space menu, Esc ending a nav-bar mode.
   - **With the sketcher's next units ("Continue the UI port" (1)):** a live drag frame that stops once its solves have done their share (43f21e8f, #6330): NuoCAD previews every frame from the committed sketch with the same `sketch.drag` call it commits, so a preview-only budget needs a `live` flag on `sketch.drag` that the release leaves out (measured: 225 ms a frame on a 52-curve sketch whose dragged point its constraints hold); grabbing a side link of a linkage held by redundant parallelograms (60efbe39, #4585: its free corner and its bottom side move since 2026-11-18, a side link's two-target solve still fails in planegcs); tool variants: the Create menu's family icons (98699977, #5244) with the shell redesign, a pinned tool leaving the main tool alone (d366b892, #4023) with tool families that remember their variant (9a7a75788, #4308), a tool's shortcut pressed again cycling its creation modes (5ca7c2fb, #2459) with Preferences (upstream made it a preference, off by default); Symmetry centring a line between two fixed lines and sliding a dimensioned shape onto its axis (52e496d0 #1796, a5f9ff45 #4030; done 2026-11-18, package 5: the solver retries a stalled DogLeg as FreeCAD does, and the tool takes the only construction line as the symmetry line); Offset of free-form curves keeping its source lines free (37b7b0bd, 3acb8196) moved to "Offset: what is not ported yet" below. Done: sketch fillet and chamfer at an offset's corners (46f80b76, #2874) landed with Offset on 2026-11-18, releasing the copy as upstream's later #8903 does. Landed 2026-11-18 (package 7): the tangent line's far end kept still in a drag (a2ae3ffb), the linkage's corner and bottom side (60efbe39), the Line tool's diameter snap with its tangent, parallel, perpendicular and extension snaps (43fa2545); the 2-point circle's typed diameter (d18cc0df) was already in.
-  - **With features not ported yet:** the extrude dialog's automatic operation decided where the extrude starts (2e3f27f0, #467), manually picked target planes (28fe5fdb, #4974), a face, vertex or parallel plane off the profile switching to To Object (1ed394f8, #2855), a face under a picked profile extruded too (ae7176cc, #3926) and press-and-pull extrude (cf1b0d67, #4767), all with join/cut and To/From Object; picked regions expanding across projected references (16286249, #5302) landed 2026-11-19 with `sketch.project`; Measure between items: faces and edges by point (2fd7b6f0, #4099), obtuse corner angles (eec6da06, #4625), projected and intersection curves pickable (0b91ff8a, #4337) and a copy button by the distance (2cab9dc1, #4442); fillet picks on several bodies (bba19536, #6378); `sketch.create`'s `frame` (ab03aa5b, #6000) with components; Look At's tooltip naming Ctrl+8 (26c9d1c4, #2476) with `view.normal_to`; orbit about the cursor over empty space (ee3d4121, #2616) with its preference; the running tool's icon beside the pointer and reference geometry seen through bodies (b671265f #4869, b79c03d2 #2697) with the View settings; `#name = value` and a leading `=` in expressions (f7b08ab8 #2371, a9c3c8bb #4681) with parameters.
+  - **With features not ported yet:** the extrude dialog's automatic operation decided where the extrude starts (2e3f27f0, #467), manually picked target planes (28fe5fdb, #4974), a face, vertex or parallel plane off the profile switching to To Object (1ed394f8, #2855), a face under a picked profile extruded too (ae7176cc, #3926) and press-and-pull extrude (cf1b0d67, #4767), all with join/cut and To/From Object; picked regions expanding across projected references (16286249, #5302) landed 2026-11-19 with `sketch.project`; Measure between items: faces and edges by point (2fd7b6f0, #4099), obtuse corner angles (eec6da06, #4625), projected and intersection curves pickable (0b91ff8a, #4337) and a copy button by the distance (2cab9dc1, #4442); fillet picks on several bodies (bba19536, #6378); `sketch.create`'s `frame` (ab03aa5b, #6000) with components; Look At's tooltip naming Ctrl+8 (26c9d1c4, #2476) with `view.normal_to`; orbit about the cursor over empty space (ee3d4121, #2616) with its preference; the running tool's icon beside the pointer and reference geometry seen through bodies (b671265f #4869, b79c03d2 #2697) with the View settings; ~~`#name = value` and a leading `=` in expressions (f7b08ab8 #2371, a9c3c8bb #4681)~~ (ported 2026-12-20 in `src/ops/expr.ts`).
 - **Why:** The ledger tracks commands only; UI commits, and changes that wait for a feature, are easy to lose between pin moves.
 - **Context:** The sync at the next pin lists what moved since `2741cd9a`; upstream changes to `not_started` units are read when those units are ported, so they are not listed here.
 - **Effort:** rides on the units named. **Priority:** P2. **Depends on:** the units named.
@@ -1514,7 +1515,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Done 2026-11-18 (package 5), wider inputs to ported sketch commands:** Concentric with a circle and a point (24b91bd45, #10487); Tangent from a line's or arc's end point (bfee9bcc1, #13356); Coincident with `{midpoint: line}` (b99d4ddde, #10311; the tool takes a Shift-clicked middle; a midpoint selected without a tool, which package 7 ported, it does not take yet: "Sketch packages: what the parallel merges left"); a point at the crossing of two curves, `"x:<a>+<b>:x,y"` (53941c82e #15387, #4967; the intersection snap that sends it is not ported: "Sketch packages: what the parallel merges left"); Dimension between a point, a line or a circle and a circle (#4064, #1803) and an arc's length from an end point (#754); a clockwise centre-point arc (`clockwise`, #6645). See CHANGELOG "constraints, dimensions and what the solver reports".
   - **Fillet picks:** a tangent join beside the pick is not a second edge (20c15af4e, #12215), and one 2° angle decides a tangent chain (e988252c1, #15445). OCCT decides chains with its own tolerance; compare when the fillet dialog takes chains.
   - **Done 2026-11-18 (package 5), first-dimension scaling:** dimension text positions scale about the pivot too.
-  - **The UI triage for this pin is not done:** 1,184 commits touched `crates/ui-egui/src` (and 307 icon files changed) since `2741cd9a`; the "Upstream's shell redesign" decision above still holds the vendored assets at `e9b1a077`. Triage them in a separate pass, as for the previous pins ("UI changes ported from …" in the CHANGELOG).
+  - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`; `ui.baseline` is now `b01cd951`).
   - **New in-scope ids:** `construct.axis`, `construct.plane`, `construct.plane.axis_point`, `construct.point` (the `construct.` prefix; `not_started`).
   - **Done 2026-11-16 (#8): the sync tool's report was noisy.** Ported units are now grouped per source file (one entry for the 22 sketch commands), and params keys follow the `key?:` / clause-start `key:` grammar (143 type-level changes at 0.42 became 118 real ones). Filtering a file's commits by the command's spec or `fn` lines was not done.
 - **Why:** The ledger tracks command contracts; behaviour inside them, UI commits and new test data are easy to lose between pin moves.
@@ -1525,7 +1526,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** The `122f1135` triage (CHANGELOG "pin moved to 122f1135") recorded a decision for every change to a ported unit. These remain:
   - **Done 2026-11-18 (package 5), negative distance dimensions (f35909ecb, #17503):** the flip is recorded in the step's decision (`flip`) and holds on replay; an amend of the value sets or clears it.
-  - **The UI triage for this pin is not done:** 82 commits touched `crates/ui-egui/src` since `22aa00d0`; triage them with the `22aa00d0` window's.
+  - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`; `ui.baseline` is now `b01cd951`).
 - **Why:** Behaviour inside ported commands and UI commits are easy to lose between pin moves.
 - **Effort:** human S / CC S per bullet, except the UI triage. **Priority:** P2. **Depends on:** nothing.
 
@@ -1557,12 +1558,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     ported 2026-11-18 (#28); what remains is in "Sketch-tool UI commits triaged at 578451de" above.
 - **Not ported, outside the sketch work:** type-level params changes on in-scope units nobody has ported yet, read
   when each is ported: `solid.rib` and `solid.web` (`extend?`), `solid.split_body`
-  (`tool_plane?`), `doc.open` (`reader?`), `file.insert_step` (`flatten?`, `reader?`, `rigid_members?`),
+  (`tool_plane?`), `doc.open` (`reader?`), `file.insert_step` (`reader?`, `rigid_members?`; `flatten` landed 2026-12-20),
   `inspect.section` (`add?`, `folder`, `planes`, `remove`, `replace?`), `view.save` (`up?`); reworded docs of
   `model.faces`.
-- **The UI triage for this pin is not done:** 1,465 commits touched `crates/ui-egui/src` since `ui.baseline`
-  `2741cd9a`, so `ui.baseline` stays there; triage them with the `22aa00d0` and `122f1135` windows', after the shell
-  redesign decision ("Upstream's shell redesign" above). The sketch-tool commits go to package 7.
+- ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`;
+  `ui.baseline` is now `b01cd951`). The sketch-tool commits went to package 7.
 - **Sketch names:** a duplicate name is refused at `sketch.create` from this pin on (ASCII case ignored, as upstream),
   but `sketch.edit` still finds a sketch by its name matching case exactly, and `solid.extrude` takes a step id only;
   upstream ignores ASCII case and extrudes by name too.
@@ -1574,7 +1574,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** The `54dafd85` triage (CHANGELOG "pin moved to 54dafd85") recorded a decision for every change to a
   ported unit; each row's `notes` names the upstream commit and PR. These are the *adapt* decisions, grouped by where
-  the work lands. None is started.
+  the work lands (a few items marked below have since been decided or ported).
   - **Owner decisions first** (they shape several bullets below):
     - ~~Point merging (e0c7fe50d0, #20489)~~: decided 2026-12-13, follow upstream; ported at `0d753a90` (CHANGELOG
       "ports at 0d753a90", `docs/cad-api.md` §9). The commands that came with it are in "Upstream changes found at
@@ -1583,7 +1583,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
       sweeps a corner only where the mitre does not build (e195282641, #27140), which is what NuoCAD on OCCT does.
     - Finish an open sketch implicitly (c07793a42d, #19654) when another edit begins, or keep refusing with
       `disabled`.
-    - Port `sketch.constraint.pierce` (#24515) or exclude it, as the 3D-only constraints were.
+    - ~~Port `sketch.constraint.pierce` (#24515) or exclude it~~: decided 2026-12-20 (`docs/plans/2026-12-18-3d-sketches.md` Q3), port as step P (still `not_started`).
   - **Small, independent (S each):** `sketch.constraint.horizontal` / `.vertical` (#22453); `sketch.cancel` after
     Undo reopened a finished sketch (#23059); Equal refuses mixed kinds and holds both half-axes of two ellipses
     (#24229); Fix on projected geometry says why (#2523); Break with `points` on a shared corner (#21905); `pin`
@@ -1649,7 +1649,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     of Perpendicular and Tangent, `sketch.insert_dxf` `three_d`/`layers`/`by_layer`/`flatten`, `file.save_mesh`
     `curved_faces`.
   - **New in-scope ids (not_started rows):** `engine.script_types`, `file.export_face_dxf`, `model.select`,
-    `parameters.group.*` (4), `select.dimensions_on_click`, `solid.living_hinge`, `surface.rebuild`.
+    `select.dimensions_on_click`, `solid.living_hinge`, `surface.rebuild` (`parameters.group.*` (4) landed 2026-12-20 in step P1).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** S each. **Priority:** P2. **Depends on:** the owner questions named above.
 
@@ -1731,14 +1731,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** /ship scoped fix-check notes, 2026-11-18 (construction replay branch).
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
 
-## P3 — A recording with a conflict resolution
+## DONE (2026-12-24) — A recording with a conflict resolution
 
-- **What:** No recording under `tests/sessions/` contains a `resolution` entry (`UNCOVERED` in `tests/sessions.test.ts`). Record one: a fillet that names an edge by role, an amend of its extrude that removes that edge, and `resolve` rebinding or retracting it.
-- **Why:** The coverage gate lists it as the one entry kind no recording replays, so the golden and invariant checks do not guard resolutions.
-- **Pros:** A calls file and `bun scripts/project.ts record` are enough.
-- **Cons:** Building the conflict needs a sketch whose edges change role under an amend; finding one takes some trying.
-- **Context:** Left from the construction replay work, 2026-11-18 (the plan's steps 1 to 4 are built).
-- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+- **What:** `tests/sessions.test.ts` (`UNCOVERED`) is now empty and gates `resolution` entries; five recorded sessions under `tests/sessions/` (`construction-planes-rebound`, `step-import-changed-file`, `step-link-siblings`, `step-link-update`, and `benchcad-topup_pcb_standoff_plate_axial_hole_rev_compute`) contain and replay `resolution` entries.
 
 ## DONE (2026-11-18, the container) — The project file: a zip of the log and its assets
 
@@ -1756,7 +1751,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Moved (2026-12-13):** the owner took `canvas.*` into scope and asked for the port; `docs/plans/2026-12-13-plan-scans.md` P3 (core), P4 (placing it in the UI) and P5 (`canvas.to_sketch`). The item below is kept for its context and the agent note.
 - **P3 landed (2026-12-13):** the six placement commands in the core (`src/ops/canvas.ts`, `canvasops.ts`, `cadops.ts` `canvas.*`), the image as a project asset (`src/ops/assets.ts`; `asset.add` in the runtime, the MCP server's file read; saved in and reopened from the `.nuocad` file), canvases in the snapshot and `get_state` (`State.canvases`: plane, centre, size, angle, opacity, flip, visible, locked, anchor and world corners), anchors that follow their sketch after every solve, the browser SVG rasteriser (`src/ui/canvasSvg.ts`), and the `canvases` recorded session. Left for P4: drawing the image in the viewport, the Insert Canvas dialog (rasterising an SVG with `rasterizeSvg`), a Browser row to hide, lock and delete, Edit and Calibrate interactions, and a missing asset shown as such; the app's asset reads (`asset` requests) for a canvas being drawn. Left for P5: `canvas.to_sketch`.
 - **P4 landed (2026-12-13):** the canvases in the app. The image is drawn in the viewport (textures cached per asset and freed, a placeholder for a missing asset). The Insert Canvas dialog covers PNG, JPEG and SVG, the SVG rasterised. Edit, Calibrate and Straighten are dialogs, with point picks that snap to sketch points. A selected canvas drags on its plane. The browser has a Canvases folder with upstream's context menu, and the Delete, F2 and V keys work on canvases. Left for P5: the tracer. The disabled "Canvas to Sketch" and "Trace Region..." items in `canvasMenuItems` (`src/ui/canvasActions.ts`) are where it hooks in. `canvasAssets.bytes(asset)` gives the image's bytes. `canvasHit` (`src/ui/canvases.ts`) and `canvasAt` (`src/ui/viewport/canvasPick.ts`) turn a click into the image's uv and a point on its plane, for picking a colour region.
-- **P5 landed (2026-12-13):** `canvas.to_sketch`, the tracer (`src/ops/canvasTrace.ts`), with NuoCAD's own PNG and JPEG decoders (`src/image`) that give upstream's pixels, the traced curves recorded in the step so replay never traces, and Canvas to Sketch and Trace Region (with a live preview) in the browser's canvas menu. Left: a JPEG cut off mid-scan can decode its last blocks differently from upstream's zune-jpeg; the agent-facing read of a sketch plane with its image (the note below; built 2026-12-20 as `sketch.picture`, its sketch form of the compare left) and `canvas.decal` (waits for appearances).
+- **P5 landed (2026-12-13):** `canvas.to_sketch`, the tracer (`src/ops/canvasTrace.ts`), with NuoCAD's own PNG and JPEG decoders (`src/image`) that give upstream's pixels, the traced curves recorded in the step so replay never traces, and Canvas to Sketch and Trace Region (with a live preview) in the browser's canvas menu. (`canvas.decal` landed 2026-12-14 as step P11.) Left: a JPEG cut off mid-scan can decode its last blocks differently from upstream's zune-jpeg, and the sketch form of `compare_picture` (`sketch.picture` landed 2026-12-20).
 
 
 - **What:** Place a scanned or downloaded 2D image on a plane as a see-through background and sketch over it. Upstream has this as the `canvas.*` namespace (`crates/engine/src/cmd/sketch_canvas.rs`, seen at `122f1135`): `canvas.insert` (PNG or JPEG; plane, centre, width in mm, angle, opacity, flip, name), `canvas.edit` (the same keys plus visible and locked), `canvas.calibrate` (two points on the image and their true distance: scales it about the first), `canvas.straighten` (two points along a line of the image: turns it level or upright) and `canvas.delete`. First slice: those five, the image drawn in the viewport under the sketch overlay, and a Browser row to hide, lock and delete it. Not in the first slice: `canvas.decal` (an image on a body's face) and `canvas.to_sketch` (tracing the image into curves).
@@ -1797,8 +1792,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** Upstream evaluates a feature window's Join ahead, off the window thread, so OK takes it
   (`crates/ui-egui/src/op_auto.rs` at `0d753a90`: `OpCheck`, `join_ahead`, `hold_ok`, T-4536). NuoCAD's live preview
   already builds the boolean in the worker, and since 2026-12-13 OK of the same call at the same revision lands under the
-  preview's step id, so the replay memo hands it that build (`src/ops/cadops.ts` `AHEAD_COMMANDS`, `mintStep`: Extrude
-  and Emboss); OK pressed while the preview of the current fields is out waits for it (`useApply`, as `hold_ok`). Left:
+  preview's step id, so the replay memo hands it that build (`src/ops/cadops.ts` `AHEAD_COMMANDS`, `mintStep`: Extrude,
+  Emboss and Hole); OK pressed while the preview of the current fields is out waits for it (`useApply`, as `hold_ok`). Left:
   (1) a build for inputs since changed cannot be asked to stop: the worker runs one request at a time and OCCT's
   booleans take no progress or cancel hook, so a stale preview runs to its end (the store's coalescing drops the queued
   ones, upstream's `DETACHED` keeps up to two running); this needs an interruptible kernel call or a second worker.
@@ -1864,7 +1859,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   arrowheads or ticks at both ends, P1's "arrowheads and ticks" class), read units from the title block or the
   numbers' size (mm vs m), then a least-squares scale. Without the model, an OCR pass over the canvas image would do
   the reading.
-- **Context:** Owner idea, 2026-12-13, from the Unlimited-SVG discussion. Waits for P1, P3 and P6.
+- **Context:** Owner idea, 2026-12-13, from the Unlimited-SVG discussion (P1, P3 and P6 have since landed).
 
 ## P3 — File the solidcraft inconsistencies as upstream issues
 
@@ -1881,8 +1876,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** Keeps the MIT notice obligation mechanical once code is ported.
 - **Pros:** Small; prevents silent licence drift.
 - **Cons:** None left to wait for: the first adapted file, `src/sketch/curves.ts` (2026-11-18), carries the marker and its `ATTRIBUTION.md` row, checked by hand.
-- **Context:** Deferred by the 2026-10-18 CEO review (P5: no abstraction before the problem exists). Add it with the pilot slice.
-- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** the pilot slice.
+- **Context:** Deferred by the 2026-10-18 CEO review (P5: no abstraction before the problem exists).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
 
 ## P2 — Exposure-policy eval: typed tools vs execute+catalogue
 
@@ -1891,7 +1886,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Pros:** Turns a taste decision into a measured one; the first skills are written against the winning policy.
 - **Cons:** Needs the pilot slice and an MCP server; costs model tokens.
 - **Context:** Plan §7 and §10 (hybrid recommended provisionally); D12 records the token floor. Clients to compare: Claude Code and Codex.
-- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** pilot slice, MCP server.
+- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** nothing (pilot slice and MCP server are built).
 
 ## DONE (2026-10-20) — Move the pin past 3b4db52c
 
@@ -1916,7 +1911,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Seen since:** `solid.shell` on plates with holes and bosses packed closer than two walls (2026-12-23; "Shell: what the 2026-12-23 port left"
   has a plate that traps). The failed shell lands nothing, but every open document needs a restart. The owner accepted
   that for the shell on 2026-12-24.
-- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
+- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** nothing (runtime and MCP server are built).
 
 ## P2 — Incremental replay
 
@@ -1925,7 +1920,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Pros:** Removes the main CPU growth path the adversarial review found.
 - **Cons:** Needs a dependency index over steps; more state to keep right across undo/redo.
 - **Context:** /ship adversarial review 2026-10-19 (Codex finding 3). The memo bound (`MEMO_LIMIT` in `src/ops/replay.ts`) bounds memory, not the walk.
-- **Effort:** human L / CC M. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
+- **Effort:** human L / CC M. **Priority:** P2. **Depends on:** nothing (runtime and MCP server are built).
 
 ## DONE (2026-11-18) — A log loader that checks what it loads
 
@@ -1938,7 +1933,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Pros:** Smaller tool results.
 - **Cons:** Changes `get_state`'s shape and the spec.
 - **Context:** /ship review pass 2, decision D10 (deferred to the unit that owns each: runtime/MCP).
-- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing (runtime and MCP server are built).
 
 ## DONE (2026-10-21) — Freeze replay-derived decisions when a step lands
 
@@ -1951,7 +1946,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Pros:** Faster replays once bodies get larger than a box.
 - **Cons:** None of them matters at pilot sizes.
 - **Context:** /ship review pass 1 (D6) and pass 2 (D10).
-- **Effort:** human S / CC S each. **Priority:** P3. **Depends on:** fillet roles (lazy topology), the sketch-constraint unit (component split).
+- **Effort:** human S / CC S each. **Priority:** P3. **Depends on:** nothing (fillet roles landed 2026-12-13; component split is done).
 
 ## P2 — Live count_tokens run for D12
 
