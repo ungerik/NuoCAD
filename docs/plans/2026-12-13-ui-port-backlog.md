@@ -199,7 +199,7 @@ One line per commit: `<sha10> | NuoCAD file | measurable change`, in upstream or
 - a8acc8f362 | src/ui/dialogs/Dialogs.tsx (SketchPalette) | follow-up of c7ffca3d: the "Dimension" orientation row sits after the Line Type row and the display check boxes, not first
 - 84bab84d39 | src/ui/dialogs/Dialogs.tsx (RedefineDialog, redefineCall) + src/ops/cadops.ts (sketch.redefine params) | Redefine Sketch Plane gets an Offset field (length along the new plane's normal; empty puts the sketch on the plane itself) sent as sketch.redefine `offset`; NuoCAD's sketch.redefine takes only sketch, plane, flip
 - 1a023db917 | src/ui/dialogs/PatternDialog.tsx, src/ui/dialogs/pattern.ts | sketch Circular Pattern's Total angle field gets step arrows: each arrow steps 10 deg (named "10 deg"), an empty field steps from 0 deg, a plain number keeps its unit, an expression is left as typed, and the up arrow does nothing when the result would pass 360 deg (upstream angle_step with the 927ece22 limit fix)
-- ff0fabc675 | src/ui/dialogs/calls.ts (offsetCall) + src/ops/sketchops.ts (sketch.offset params) | in Construction line-type mode Offset makes construction curves: offsetCall sends ...lineTypeParams() (construction: true) and sketch.offset takes `construction`; curves stay construction when the offset is rebuilt for a new distance
+- ff0fabc675 | src/ui/dialogs/calls.ts (offsetCall) + src/ops/sketchops.ts (sketch.offset params) | in Construction line-type mode Offset makes construction curves: offsetCall sends ...lineTypeParams() (construction: true) and sketch.offset takes `construction`; curves stay construction when the offset is rebuilt for a new distance **Ported 2026-12-25** (abc8b3cd), but for `sketch.blend_curve`, a command NuoCAD does not have.
 - bd3d1cb40d | src/ui/dialogs/Dialogs.tsx (RedefineDialog, with 84bab84d) | the Offset field opens empty with placeholder "0 mm"; empty sends no offset
 - bcd35d0433 | src/ui/dialogs/Dialogs.tsx (RedefineDialog, planeDescription) + Viewport.tsx | a sketch on a body face gets the "Now on" row as "A face of Body1, offset by 10 mm" (NuoCAD: "face <role> of step <id>"), the Offset field says it is measured from the new plane, and the view lights the current face or plane until a new plane is picked
 
@@ -1143,9 +1143,11 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **#34800 (ebd4b0c1fd)** | S-M | viewport/scene.tsx:539 (`depthTest: !active`)
   - Upstream: Sketch: a shown sketch is drawn through the model, as the open sketch is
   - Curves of a shown, finished sketch are drawn through the bodies in front of them (no depth test); the profile fills stay behind the bodies. A face in front still wins the click. NuoCAD draws only the open sketch without the depth test.
+  - **Ported 2026-12-25** (c08ca74c).
 - **#32067 (0ad4bd86ac)** | S | viewport/scene.tsx:532 (style `selected`, 3.5 px, no rim)
   - Upstream: Sketch: selected curves stand out from unconstrained lines
   - A selected curve of the open sketch gets a contrasting rim: core 3.5 px, rim 3 px wider, every rim drawn before every core. NuoCAD gives a rim only to selected edges (:462).
+  - **Ported 2026-12-25** (c08ca74c).
 - **#30814 (ac93d3ff7c) + #35970 (70bcd40cd1)** | M | sketch/ToolOverlay.tsx:125 + sketch/tools.ts:674 (picks held in `useTool.picks`)
   - Upstream: Sketch constraints: number the picks in order while a constraint waits (#28169)
   - Upstream: Sketch constraints: number the picks of the remaining constraint tools (#28169)
@@ -1159,6 +1161,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **#35907 (0ea6d897c9)** | S | viewport/Viewport.tsx:847 (`toolClick(x, y, d.moved, ...)`) + sketch/tools.ts:674
   - Upstream: Sketch: a quick click lands where the button went down, taking the point it aimed at (#35751)
   - A drawing tool's click that drifted less than the drag threshold puts its point where the button went down. NuoCAD takes the release position.
+  - **Ported 2026-12-25** (bb8430f0); a long drag that draws a whole two-point shape (upstream #1630) is not in NuoCAD and was not added.
 - **#34264 (7aa93ed5f1)** | M | viewport/Viewport.tsx:1026 (`openContextMenu`, sketch menu) + sketch/tools.ts:1228 (`preselectionCall`) + ops/sketchops.ts:1189 (`points` must be exactly 2)
   - Upstream: Sketch: align three or more selected points horizontally or vertically
   - With three or more sketch points selected, the context menu shows Horizontal and Vertical, which align all of them in one step; selected constraint glyphs are ignored. NuoCAD has no such rows, its tool takes one line or two points, and its command takes exactly two, so the command needs the engine half too.
@@ -1171,12 +1174,14 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **#36516 (3a049990e0)** | S | sketch/annotate.ts:310; dialogs/HoleDialog.tsx:321,330
   - Upstream: Dimensions: show the diameter sign ⌀ in sketches, measurements and drawings
   - The diameter sign is U+2300 in dimension labels, not the letter U+00D8; Hole's captions read "Counterbore" and "Countersink" with that sign, where NuoCAD has "CBore Dia" and "CSink Dia".
+  - **Ported 2026-12-25** (1410c76e).
 - **#33260 (786bf17117)** | S-M | dialogs/Dialogs.tsx:758 (`OffsetDialog`) + dialogs/calls.ts:631 (`offsetCall`) + ops/sketchops.ts (`sketch.offset`)
   - Upstream: Sketch: let offset endpoints meet other curves while keeping the offset distance
   - Offset gets a tick "Free endpoints" ("Let both ends of an open chain of lines and arcs slide without changing the offset distance."), sent as `free_ends: true`. Needs the command's new parameter first; nothing in NuoCAD reads it today.
 - **#37265 (298dadf066)** | S | dialogs/calls.ts:631 (`offsetCall`)
   - Upstream: Sketch Offset dialog: in Construction mode, OK makes construction curves
-  - Together with backlog item ff0fabc675 (Offset in Construction mode makes construction curves), still open: OK, not only the preview, sends the construction line type.
+  - Together with backlog item ff0fabc675 (Offset in Construction mode makes construction curves): OK, not only the preview, sends the construction line type.
+  - **Ported 2026-12-25** (abc8b3cd), with ff0fabc675.
 
 #### Paths, dialogs and picking
 
@@ -1192,18 +1197,22 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **#36141 (75e8c5c127)** | S | dialogs/calls.ts:137-146 (`shownScope`, `embossCall`)
   - Upstream: Cut: a cut or hole that names no bodies cuts the solid and leaves a mesh body alone
   - The bodies a new Emboss or Deboss with no Target Face names leave mesh bodies out, which it cannot change. NuoCAD names every shown body of the component.
+  - **Ported 2026-12-25** (5225d11a); the dialog leaves meshes out for Emboss as well as Deboss, since the command refuses both.
 - **#28521 (b274aa915a)** | S | dialogs/Dialogs.tsx:215-337 (`ExtrudeDialog`, Target Bodies)
   - Upstream: Extrude: a Join at Target Bodies "All" no longer shows and changes a hidden body unnoticed (#28150)
   - A Join with no Target Bodies picked that would also join hidden bodies says so in a warning row, "Also joins hidden bodies: {names}". NuoCAD has only the general tooltip.
+  - **Ported 2026-12-25** (ca3912e8); only for a new Join, as upstream; an undo does not hide the joined body again.
 - **#34434 (e5efa26614)** | S | dialogs/BodyMotionDialogs.tsx:77-88 (`MirrorBodiesDialog`)
   - Upstream: Mirror: OK applies only the operation its Operation row shows (#34433)
   - OK never applies an Operation the row did not show: when the answer changes New Body to Join (or back), the window stays open with a note and the next OK applies. NuoCAD applies the changed operation at once if OK came before the preview's answer.
+  - **Ported 2026-12-25** (12d2e1d8).
 - **#33675 (a0c2500a58)** | M | dialogs/BodyMotionDialogs.tsx:39 + dialogs/bodyMotion.ts:35,83 (`origin`)
   - Upstream: Move: Rotate takes a pivot point, picked or typed
   - The turn in Move/Copy gets an optional Pivot, a picked point or typed X, Y, Z: the axis keeps its direction and runs through that point; clearing it returns to the picked axis. NuoCAD keeps an `origin` it finds on an edited step but offers no field for it.
 - **#38023 (75df608421)** | M | viewport/pick.ts:93,106,136,149
   - Upstream: 3D view: a part hidden behind a thin flat panel is no longer highlighted or picked through it
   - An edge or corner behind a flat front face is hidden exactly by that face's plane, so a part behind a thin panel is no longer hovered or picked through it. NuoCAD lets anything within 0.02 x the scene radius behind the front face through. Curved and mesh faces keep the slack.
+  - **Ported 2026-12-25** (241659da).
 - **#36237 (11483dbadd)** | M | dialogs/Dialogs.tsx:45 (`okState`) + dialogs/prefsPages.ts
   - Upstream: Preferences: keep a feature whose build fails, so the design saves with it for a report
   - Preference "Allow acceptance of failed features" (off by default): with it on, OK stays enabled when the preview fails and keeps the feature in its failed state with its error, so the design can be saved and reported. Only for OK: scripts and agents are still refused. NuoCAD disables OK on a failed preview.
@@ -1236,6 +1245,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **#33061 (44443426dc)** | S | shell/Timeline.tsx:88-94 (classes `selected` and `error` only)
   - Upstream: History: the feature open for editing is marked in a stronger colour
   - The timeline marks the feature open for editing (strongly) and the last one edited (weakly).
+  - **Ported 2026-12-25** (0c04f740).
 - **#35337 (192f3ea701)** | S | shell/Browser.tsx:395-403 (Named Views), icons/allowlist.ts
   - Upstream: Icons for the standard views (#35323)
   - Each standard view has its own icon. NuoCAD gives Top, Front and Right the same `perspective` icon.
@@ -1245,19 +1255,23 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **#33315 (e07c7bef5a)** | S | keys.ts:68 (`keysElsewhere`)
   - Upstream: Windows and dialogs: the arrow keys stay in an open window, not turning the 3D view behind it (#33290)
   - Arrow keys stay in an open window until the next click in the view. NuoCAD blocks them only for text fields, lists, the S box and menus, so with a button of a window focused they still turn the view.
+  - **Ported 2026-12-25** (5a16b136).
 - **#35471 (24b44d9a48)** | S | shell/Menu.tsx:113,143,158
   - Upstream: Menus: Enter runs only a keyboard-selected row and ignores unhighlighted menus
   - Enter runs a row only when the arrow keys chose it; a row merely under the pointer is not run, and Enter with no row chosen is swallowed. NuoCAD uses one `lit` row for pointer and keys, so Enter runs the hovered row.
+  - **Ported 2026-12-25** (5a16b136).
 - **#36430 (ae2b9d9981) + #36946 (4935bc1e7c)** | S | viewport/menus.ts:27-28, viewport/Viewport.tsx:1077-1078, shell/AppBar.tsx:123-126,140,195,205,246
   - Upstream: Mac: tooltips and help name Cmd and Option where those are the keys
   - Upstream: Mac: Next Tab and other keys macOS takes with Cmd are shown with Control
   - On a Mac, menus and tooltips name Cmd and Option (Control only where macOS keeps Cmd for itself). NuoCAD writes "Ctrl+..." as fixed text there, though `comboLabel` in prefs.ts:487 already gives the Mac names.
+  - **Ported 2026-12-25** (6e037244); of the two only #36430 changed anything: none of NuoCAD's keys is one that macOS keeps for itself.
 - **#31614 (4827acea87)** | M | viewport/Viewport.tsx:496 (`orbitDragStep`), prefs.ts, dialogs/prefsPages.ts:203-220
   - Upstream: Free orbit: hold a key to keep the view level while you drag (#29141)
   - Preference "Keep level while holding" (no key by default): held during a free orbit, the key keeps the horizon level; it refuses a key that a mouse mapping, another setting or a shortcut already uses, and says which. NuoCAD has only "Free orbit while holding", read at the press.
 - **#32503 (e259f8ff6a)** | S | dialogs/prefsPages.ts:92,109,110,139,188,189,206
   - Upstream: Preferences: every setting has a tooltip, and a test keeps it so (#32429)
   - Every preference has a help tooltip. In NuoCAD these rows have no `help`: Theme, Length decimals, Angle decimals, Mirror's preselected line, the two Extrude view rows and Arcball sensitivity.
+  - **Ported 2026-12-25** (6e037244).
 - **#29156 (12397ae10f)** | M | viewport/Compass.tsx:20, prefs.ts
   - Upstream: View navigator: choose which corner of the 3D view displays the navigator
   - The view navigator can sit in any of the four corners (right-click menu "Position" and a preference; default top right), and readouts in that corner move out of its way. NuoCAD fixes it top right.
@@ -1270,12 +1284,14 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **#34582 (0711cd35e3)** | S | stepFile.ts:29 (`stepExportBodies`), shell/AppBar.tsx (File menu), meshExport.ts
   - Upstream: File › Export: a Visible bodies only tick that leaves hidden bodies out (#26619)
   - File menu tick "Visible bodies only", remembered: exports then leave hidden bodies out, and Save As Mesh starts with the visible ones. NuoCAD's Save As Mesh already offers Visible, but Export STEP writes the selected bodies or else all, hidden ones included.
+  - **Ported 2026-12-25** (cd425d8f).
 
 #### Agent view tools
 
 - **#33683 (ddca7a3de2)** | S | mcp/view.ts:271-279,327-331
   - Upstream: MCP: screenshot and view.apply take a camera by the point it looks from
   - The screenshot and view tools take the camera as `eye` + `target` (and optional `up`). NuoCAD takes only target, yaw, pitch and distance.
+  - **Ported 2026-12-25** (85cc0e9e).
 - **#34022 (effe97c56d)** | M | mcp/view.ts (render request)
   - Upstream: Screenshots: hide, isolate or fade bodies for one picture without changing the design
   - A screenshot can show some bodies alone (`isolate`), leave some out (`hide`) or see-through (`opacity`) for that one picture, without changing the user's view. NuoCAD has none of the three.
