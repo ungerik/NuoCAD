@@ -139,7 +139,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   design's user and text parameters (`parameters.*` and `expr.evaluate`: add, change, rename, delete, groups,
   favourites, import and export as text), each change a log step that replay applies before any other step, so a
   change re-evaluates every step that reads it; expressions with units and functions, or a definition such as
-  `w = 80`, in the extrude's, fillet's, chamfer's, shell's, hole's, coil's, thread's, basic solid's, move's, solid pattern's, thicken's, construction
+  `w = 80`, in the extrude's, fillet's, chamfer's, shell's, hole's, coil's, rib's, thread's, basic solid's, move's, solid pattern's, thicken's, construction
   plane's and sketch dimension's values, in extension steps and in the registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
   Change Parameters, File › Change Parameters…). `inspect.parameter_variants` tries named sets of
   values in a copy of the design and says what volume and how many bodies each gives and what breaks;
@@ -232,7 +232,7 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: twenty-one scripted demos that together show most construction commands (still without a demo: the
+- **Feature demos**: twenty-two scripted demos that together show most construction commands (still without a demo: the
   plan-scan ones — SVG and DXF import, canvases, emboss, engrave — parameters, requirements and intended contacts, STEP
   and mesh imports, `solid.remove` and `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`),
   watched in the app and then

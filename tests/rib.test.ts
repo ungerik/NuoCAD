@@ -742,12 +742,12 @@ describe("the names of a rib's ends", () => {
       line(ops, [30, 40], [40, 50]);
       line(ops, [10, 40], [0, 50]);
     });
-    const r = rounded(ops, { curves: ["l1"], thickness: 2, depth: 6 }, "side:l1 far edge");
-    const [before] = r.at("side:l1 far edge");
+    const r = rounded(ops, { curves: ["l1"], thickness: 2, depth: 6 }, "side:l1 right edge");
+    const [before] = r.at("side:l1 right edge");
     expect(before![2]).toBeCloseTo(34, 6);
     for (const curves of [["l1", "l2"], ["l3", "l1"], ["l3", "l1", "l2"]]) {
       r.amend({ curves });
-      const found = r.at("side:l1 far edge");
+      const found = r.at("side:l1 right edge");
       expect(found.length).toBeLessThan(2);
       // Lengthwise l1's own stretch: the wall grows square to the line from the chain's one end to the other.
       for (const c of found) expect(Math.abs(c[2] - 34)).toBeLessThan(1);
@@ -813,8 +813,7 @@ describe("the names of a rib's ends", () => {
     expect(ends.some((c) => Math.abs(c[0] - before![0]) < 0.1)).toBe(true);
   });
 
-  /** The step of a rib of its own, and a round on the upright edge of its body nearest `near`: where the rounds of the part
-   *  meet it may only stay or be reported lost. */
+  /** A rib of its own with a round on its edge at `near`, which after a change of the rib may only stay or be reported lost. */
   function cutEnds(ops: PilotCadOps, params: RibParams, near: P3) {
     const { feature } = must(rib(ops, { ...params, operation: "new", name: "Fin" }));
     const topology = () => ops.getState().steps.find((x) => x.stepId === feature)!.topology!;
@@ -824,12 +823,12 @@ describe("the names of a rib's ends", () => {
     const before = place()[0]!;
     expect(far(before)).toBeLessThan(1e-6);
     const round = must(ops.solid.fillet({ edges: [{ step: feature, role }], radius: 0.3 }, meta(ops, "a round"))).feature;
-    /** After a change: whether the round is there; when it is, at the edge it was made on. */
-    const after = (change: Partial<RibParams>) => {
+    /** After a change: whether the round is there; when it is, at the edge it was made on, or within `by` of it. */
+    const after = (change: Partial<RibParams>, by = 1e-6) => {
       must(ops.amend(feature, change, meta(ops, "another rib")));
       const held = ops.getState().steps.find((x) => x.stepId === round)!.status === "ok";
       expect(held).toBe(place().length === 1);
-      if (held) expectClose(place()[0]!, before);
+      if (held) expectClose(place()[0]!, before, by);
       return held;
     };
     return { role, after, names: () => topology().faces.map((f) => f.role) };
@@ -881,14 +880,74 @@ describe("the names of a rib's ends", () => {
 
     const floor = design();
     block(floor, 60, 40, 5);
-    // An arch 4 mm high over its curves' lower side, in the sketch's plane; both legs end in the floor.
-    sketch(floor, xz(20), () => {
-      line(floor, [10, 4], [20, 30]);
-      line(floor, [20, 30], [40, 30]);
-      line(floor, [40, 30], [50, 4]);
-    });
-    const arch = must(rib(floor, { curves: ["l1", "l2", "l3"], thickness: 2, direction: "in_plane", depth: 4, operation: "new", name: "Arch" }));
+    archLines(floor);
+    const arch = must(rib(floor, { curves: ["l1", "l2", "l3"], thickness: 2, depth: 4, operation: "new", name: "Arch" }));
     expect(arch.faces!.map((f) => f.role).filter((r) => r.includes(":+z")).map((r) => r.split("@")[1])).toEqual(["l1", "l3"]);
+  });
+
+  /** An arch in the sketch's plane, its first leg ending in the floor and its last a little above the floor's middle. */
+  const archLines = (ops: PilotCadOps) => sketch(ops, xz(20), () => {
+    line(ops, [10, 4], [20, 30]);
+    line(ops, [20, 30], [40, 30]);
+    line(ops, [40, 30], [50, 6.5]);
+  });
+
+  it("the foot of a leg is that leg's, also where it is the only one", () => {
+    const arch = () => {
+      const ops = design();
+      block(ops, 60, 40, 5);
+      archLines(ops);
+      return ops;
+    };
+    const foot = (ops: PilotCadOps, params: Partial<RibParams>) => {
+      const all = { curves: ["l1", "l2", "l3"], thickness: 2, ...params } as RibParams, probe = must(rib(ops, { ...all, operation: "new", name: "Probe" }));
+      const at = ops.getState().steps.find((x) => x.stepId === probe.feature)!.topology!.edges.find((e) => e.role.includes(":+z@l1") && e.role.includes("top"))!.midpoint as P3;
+      must(ops.undo(meta(ops, "only looked")));
+      return cutEnds(ops, all, at);
+    };
+    // One leg for the other.
+    expect(foot(arch(), { curves: ["l1", "l2"], depth: 4 }).after({ curves: ["l2", "l3"] })).toBe(false);
+    // Deep enough for the second leg to reach the floor too: the first foot only grows.
+    expect(foot(arch(), { depth: 1.4 }).after({ depth: 4 }, 2)).toBe(true);
+  });
+
+  it("each piece of a wall that a post parts keeps its foot's and its top's name", () => {
+    const ops = design();
+    block(ops, 80, 40, 5);
+    must(ops.solid.box({ length: 4, width: 20, height: 20, corner: [38, 10, 5], operation: "join" }, meta(ops, "a post")));
+    must(ops.solid.box({ length: 5, width: 40, height: 20, corner: [75, 0, 5], operation: "join" }, meta(ops, "a wall")));
+    // Out past the wall at x = 80: that piece of the rib goes, and the two on this side stay.
+    sketch(ops, xy(15), () => {
+      line(ops, [10, 20], [40, 20]);
+      line(ops, [40, 20], [60, 20]);
+      line(ops, [60, 20], [90, 20]);
+    });
+    const made = must(rib(ops, { curves: ["l1", "l2", "l3"], thickness: 2, direction: "normal", operation: "new", name: "Fin" }));
+    const at = () => Object.fromEntries(ops.getState().steps.find((x) => x.stepId === made.feature)!.topology!.faces.filter((f) => /(\+z|top)(@|#|$)/.test(f.role)).map((f) => [f.role.split(":").at(-1)!, f.center[0]]));
+    const both = { "+z@l1": expect.closeTo(24, 6), "+z@l2": expect.closeTo(58.5, 6), "top@l1": expect.closeTo(24, 6), "top@l2": expect.closeTo(58.5, 6) };
+    expect(at()).toEqual(both);
+    must(ops.amend(made.feature, { curves: ["l3", "l2"] }, meta(ops, "without the first")));
+    for (const [name, x] of Object.entries(at())) if (name in both) expect(x).toEqual(both[name as keyof typeof both]);
+    expect(at()["+z@l2"]).toBeDefined();
+  });
+
+  it("the far side is the curve's own left or right, whichever way the wall turns to its body", () => {
+    const ops = design();
+    block(ops, 60, 40, 5);
+    must(ops.solid.box({ length: 5, width: 40, height: 60, corner: [0, 0, 0], operation: "join" }, meta(ops, "a wall")));
+    must(ops.solid.box({ length: 60, width: 40, height: 5, corner: [0, 0, 55], operation: "join" }, meta(ops, "a ceiling")));
+    sketch(ops, xz(20), () => {
+      line(ops, [15, 25], [35, 25]);
+      line(ops, [35, 25], [55, 45]);
+    });
+    const params = { curves: ["l1"], thickness: 2, depth: 6 } as const;
+    const lower = cutEnds(ops, { ...params, curves: ["l1"] }, [25, 19, 19]);
+    expect(lower.role).toContain("side:l1 right edge");
+    // With l2 the ceiling is nearer and the wall grows up; the same with flip.
+    expect(lower.after({ curves: ["l1", "l2"] })).toBe(false);
+    expect(lower.after({ curves: ["l1"], flip: true })).toBe(false);
+    expect(lower.after({ flip: false })).toBe(true);
+    expect(lower.after({ symmetric: true })).toBe(true);
   });
 });
 

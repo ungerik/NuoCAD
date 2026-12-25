@@ -243,15 +243,17 @@ the groove leaves keeps its role. A cosmetic thread changes no geometry: `get_st
 on the body that has its wall now: when a body is joined to another, its threads are listed on that one (2026-12-25).
 
 A rib (`solid.rib`, 2026-12-25) in its sketch's plane names the wall's flat faces `top` and `bottom` and the edge along
-the curves `side:<curve id>`; with a depth, the far edge is `side:<curve id> far edge`, and a symmetric wall has
-`side:<curve id> left edge` and `side:<curve id> right edge` instead. Along the sketch's normal the wall's two sides are
-`side:<curve id>:left` and `side:<curve id>:right`, and the face at the sketch `top`. An end of the wall is
+the curves `side:<curve id>`; with a depth, the far side is `side:<curve id> left edge` or `side:<curve id> right edge`, and
+a symmetric wall has both. Along the sketch's normal the wall's two sides are
+`side:<curve id>:left` and `side:<curve id>:right`, and the face at the sketch is `top` where the wall
+grows against the normal, `bottom` where it grows along it. An end of the wall is
 `side:<curve id> start edge` or `side:<curve id> end edge`, by the curve it lies on. With `extend`, what an arc or a
-spline is run on by is `side:<curve id> start run-on` or `end run-on`, and the point of a mitre beside one is
+spline is run on by is `side:<curve id> start run-on` or `end run-on`. Along the normal, the point of a mitre beside an arc or a spline is
 `side:<curve id>:left start mitre` and so on. Left, right, start and end are the curve's own, by the way it was drawn, so a
 face keeps its name when the wall is flipped or a curve is added, or is reported lost. Where the part cuts a rib that is a
-body of its own, the face has the name of the part's face: with `@<curve id> start` or `@<curve id> end` after it at an end
-of a wall along the normal, and with `@<curve id>` where the wall stands on one face more than once. Joined to a part they are `<makerStep>:<ribStep>:<role>`. Its curves may be listed in any order.
+body of its own, the face has the name of the part's face with a curve after it: `@<curve id> start` or `@<curve id> end` at
+an end of a wall along the normal, else `@<curve id>`, such as the foot's `<step>:+z@l1` (of several curves over it, the one
+drawn first). A wall in several pieces names their flat faces the same way, `top@l1`. Joined to a part they are `<makerStep>:<ribStep>:<role>`. Its curves may be listed in any order.
 
 A move (`solid.move`, 2026-12-22) keeps the names of what it moves: `{step: <the extrude>, role: "top"}` still finds the
 face where it now is, and so does `{step: <the move>, role: "top"}`; a move of several bodies names each one's faces by its
@@ -344,10 +346,10 @@ tools rather than one tool per catalogue entry:
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-25 with `--dry-run`
 at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
-+ 6 non-catalogue), 209 params schemas (authored, code or registry), 373 of 582 fell
-back to a draft from the params doc (656 params were opaque and carry only a description; every draft
-validates as JSON Schema), 849,999 bytes of serialised tool definitions (843,127 earlier that day with 207 params
-schemas, before `solid.pattern.rectangular` and `solid.pattern.circular`; 837,027 before that, before `target_features`,
++ 6 non-catalogue), 210 params schemas (authored, code or registry), 372 of 582 fell
+back to a draft from the params doc (648 params were opaque and carry only a description; every draft
+validates as JSON Schema), 851,702 bytes of serialised tool definitions (849,999 earlier that day with 209 params
+schemas, before `solid.rib`; 843,127 before `solid.pattern.rectangular` and `solid.pattern.circular`; 837,027 before that, before `target_features`,
 `tool_features` and `body_features`; 828,167 before that with 203 params
 schemas, before Split Body, the full round, `inspect.distance_to_body`, `inspect.parameter_variants` and `inspect.parameter_sweep`; 820,625 before that, when the pin
 moved, before the ports from it changed params and descriptions; 781,834 on 2026-12-24 at `b01cd951`, before

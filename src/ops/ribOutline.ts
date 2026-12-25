@@ -461,13 +461,13 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
     return kept.slice(1).map((p, i) => line(kept[i]!, p, name(owner((from.get(kept[i]!)! + from.get(p)!) / 2))));
   };
   const backward = (segments: readonly ProfileSegment[]) => [...segments].reverse().map(reversedSegment);
+  // Which side the wall grows to turns with the curves and `flip`: a side is the left or the right of its curve as that was
+  // drawn.
+  const beside = (d: Vec2) => (curve: string) => {
+    const own = chain.pieces.filter((s) => s.curveId === curve), way = minus(endOf(own.at(-1)!), startOf(own[0]!)), left = way[0] * d[1] - way[1] * d[0] >= 0;
+    return `${curve} ${left !== chain.turned[chain.pieces.indexOf(own[0]!)]! ? "left" : "right"} edge`;
+  };
   if (toward && back) {
-    // Which side the wall looks for its body on first turns with the curves and `flip`: a side is the left or the right of
-    // its curve as that was drawn.
-    const beside = (d: Vec2) => (curve: string) => {
-      const own = chain.pieces.filter((s) => s.curveId === curve), way = minus(endOf(own.at(-1)!), startOf(own[0]!)), left = way[0] * d[1] - way[1] * d[0] >= 0;
-      return `${curve} ${left !== chain.turned[chain.pieces.indexOf(own[0]!)]! ? "left" : "right"} edge`;
-    };
     const near = reached(toward, n, beside(n)), far = backward(reached(back, scale2(n, -1), beside(scale2(n, -1))));
     return shape([...near, line(endOf(near.at(-1)!), startOf(far[0]!), ends.end), ...far, line(endOf(far.at(-1)!), startOf(near[0]!), ends.start)]);
   }
@@ -491,7 +491,7 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
   const [w0, w1] = [wall[0]!, wall.at(-1)!];
   const fill0 = fill(w0.q, w0.h, unit2(minus(along[0]!, along[1]!)) ?? scale2(chord, -1)), fill1 = fill(w1.q, w1.h, unit2(minus(along.at(-1)!, along.at(-2)!)) ?? chord);
   const edge1 = straightened([w1.q, ...fill1, plus(w1.q, side, w1.h)], tol), edge0 = straightened([plus(w0.q, side, w0.h), ...[...fill0].reverse(), w0.q], tol);
-  const farEdge = (curve: string) => `${curve} far edge`;
+  const farEdge = beside(side);
   if (o.wholeCurves) {
     const near = [...chain.pieces];
     runOn(near, chain.turned, first, last, tol);

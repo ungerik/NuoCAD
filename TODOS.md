@@ -1786,6 +1786,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - `extend` on a line that meets the part's wall at a slant leaves an open wedge beside that wall (656 of 681 mm² in one
     case), as upstream does.
   - A wall that reaches an arc's centre leaves out a small half-disc there (19.24 of about 19.63 mm²).
+  - A wall along the normal that crosses itself has a curve's side in two pieces, `side:a1:right` and `#2`, numbered by
+    where they lie: they can swap when another curve changes. To see it: l1 (5, 10) to (16, 34), a1 (5, 10) to (5, 28)
+    through (9, 19), a2 (5, 28) to (16, 15) through (8, 19), thickness 2, curves l1 and a1, then a1 and a2.
+  - Where the part's surface breaks one curve's side of a wall into several pieces (a far side that runs over a step, a
+    foot cut by a groove), those pieces are numbered `#2`, `#3` by where they lie, as everywhere in NuoCAD, so a round on
+    one can pass to its neighbour under the same curve. Pieces of different curves never share a name.
   - Not tested: `extend` from a spline's end, the face names of wall pieces kept behind a thin plate, and a closed ring
     along the normal with `whole_curves: false`.
 - **Why:** Ribs along open chains, the ordinary ones, are not affected.

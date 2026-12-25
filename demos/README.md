@@ -46,7 +46,7 @@ gallery's picture of the finished part, drawn from the home view (`src/runtime/t
 generated from the calls (`sessions/demo.jsonl`, `src/runtime/demo-track.ts`): each step's caption, the tool, the dialog
 card (Create Sketch, Extrude, Fillet, Chamfer, Shell, Split Body, Combine, Move/Copy, Mirror, Rectangular and Circular Pattern of solids, Pipe, Sweep, Rib, Coil, Thread, Box, Cylinder, Sphere, Torus, Offset Plane, Plane at Angle, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), a
 click at every point a sketch command places and one at every face, edge or body a step picks in the model (a pipe's
-or a sweep's path curves at their middles), so the replay shows
+or a sweep's path curves and a rib's curves at their middles), so the replay shows
 the pointer as it does for a recording made by hand. Recording again keeps voice notes added with
 `bun scripts/project.ts audio` while the log comes out the same, and refuses (`E_AUDIO`) when it changed.
 

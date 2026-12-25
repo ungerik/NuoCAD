@@ -43,9 +43,10 @@ export interface RibSupport extends RoledBody {
 
 type Tool = { readonly body: Body; readonly topology: Topology };
 
+/** A wall for the next boolean, which numbers the names that repeat itself. */
 const roled = (t: Tool): RoledBody => {
   const faceRoles: string[] = [];
-  for (const f of t.topology.faces) faceRoles[f.index] = f.role;
+  for (const f of t.topology.faces) faceRoles[f.index] = f.of ?? f.role;
   return { body: t.body, faceRoles };
 };
 
@@ -66,9 +67,8 @@ export function buildWalls(kernel: GeometryKernel, spec: RibSpec, model: SketchM
     const normal = spec.direction === "normal";
     const shape = normal ? wallAlongNormal(chain, frame, material, options) : wallInPlane(chain, frame, material, { ...options, extend: spec.extend });
     const wall = drafted(kernel, spec, shape, frame, normal);
-    if (!spec.fitted) return shape.probes.length ? keptPieces(kernel, wall, solids, shape.probes) : [wall];
-    const fits = shape.probes.length ? keptPieces(kernel, wall, solids, shape.probes) : [wall];
-    return fits.map((w) => endedOnPart(fitted(kernel, w, solids, ids), chain, frame, normal));
+    const pieces = shape.probes.length ? keptPieces(kernel, wall, solids, shape.probes) : [wall];
+    return pieces.map((w) => byCurves(spec.fitted ? fitted(kernel, w, solids, ids) : w, chain, model, frame, normal, pieces.length > 1));
   });
   return united(kernel, walls);
 }
@@ -93,27 +93,36 @@ function fitted(kernel: GeometryKernel, wall: Tool, solids: readonly RibSupport[
   return out;
 }
 
-/** A fitted wall with the faces it has from the part told apart by its curves. One that cuts across a wall along the
- *  sketch's normal is an end of it, `<step>:-y@<curve> start` or `end`, by the way that curve was drawn. Of the others, such
- *  as the foot, those that share a name have the nearest curve after it, `<step>:+z@<curve>`. Numbered by where they lie, one
- *  would have another's name after a curve is added or taken out. */
-function endedOnPart(wall: Tool, chain: RibChain, frame: Frame, normal: boolean): Tool {
+/** A piece of a wall with its faces told apart by its curves. A face from the part that cuts across a wall along the
+ *  sketch's normal is an end of it, `<step>:-y@<curve> start` or `end`, by the way that curve was drawn; any other, such as
+ *  the foot, has the curve it runs along after it, `<step>:+z@<curve>`: of several the one drawn first, so that it stays when
+ *  another is added. So have the flat faces of a wall in several pieces. Numbered by where they lie, one would have
+ *  another's name after a curve is added or taken out. */
+function byCurves(wall: Tool, chain: RibChain, model: SketchModel, frame: Frame, normal: boolean, several: boolean): Tool {
   const { faces, edges, vertices } = wall.topology;
-  const from = faces.filter((f) => !/^(side:|(top|bottom)(#|$))/.test(f.role)).map((f) => {
-    const on = (v: Vec3): Vec2 => [dot(v, frame.xDir), dot(v, frame.yDir)], name = f.of ?? f.role, near = chainAt(chain, on(sub(f.center, frame.origin)));
-    const out = on(f.normal), across = normal && Math.hypot(...out) > 0.5;
-    return { f, name, curve: near.curve, end: across ? near.facing(out) : null };
-  });
-  if (!from.length) return wall;
-  const feet = from.filter((x) => !x.end).map((x) => x.name), role = new Map<string, string>(), used = new Set<string>();
+  const on = (v: Vec3): Vec2 => [dot(v, frame.xDir), dot(v, frame.yDir)];
+  const drawn = model.curves.map((c) => c.id).filter((id) => chain.pieces.some((s) => s.curveId === id));
+  /** The first drawn of the curves whose side meets the face: the side along the curves before the one across from them. */
+  const along = (role: string): string | undefined => {
+    const beside = edges.flatMap((e) => {
+      const parts = roleParts(e.of ?? e.role);
+      return parts.includes(role) ? parts : [];
+    });
+    const meets = (sides: readonly string[]) => drawn.find((id) => sides.some((side) => beside.some((r) => r.replace(/#\d+$/, "") === `side:${id}${side}`)));
+    return meets(normal ? [":left", ":right"] : [""]) ?? meets([" left edge", " right edge"]);
+  };
+  const role = new Map<string, { readonly role: string; readonly of?: string }>(), used = new Map<string, number>();
   // Those that still share a name keep the order of their numbers.
-  for (const { f, name, curve, end } of [...from].sort((a, b) => Number(a.f.of !== undefined) - Number(b.f.of !== undefined) || a.f.role.length - b.f.role.length || (a.f.role < b.f.role ? -1 : 1))) {
-    const base = end ? `${name}@${curve} ${end}` : feet.filter((n) => n === name).length > 1 ? `${name}@${curve}` : name;
-    let own = base;
-    for (let n = 2; used.has(own); n++) own = `${base}#${n}`;
-    used.add(own), role.set(f.role, own);
+  for (const f of [...faces].sort((a, b) => a.role.length - b.role.length || (a.role < b.role ? -1 : 1))) {
+    const name = f.of ?? f.role, flat = name === "top" || name === "bottom";
+    if (name.startsWith("side:") || (flat && !several)) continue;
+    const near = chainAt(chain, on(sub(f.center, frame.origin))), out = on(f.normal);
+    const own = `${name}@${normal && !flat && Math.hypot(...out) > 0.5 ? `${near.curve} ${near.facing(out)}` : (along(f.role) ?? near.curve)}`, n = (used.get(own) ?? 0) + 1;
+    used.set(own, n);
+    role.set(f.role, n > 1 ? { role: `${own}#${n}`, of: own } : { role: own });
   }
-  const names = (r: string) => roleParts(r).map((x) => role.get(x) ?? x).sort().join("|");
+  if (!role.size) return wall;
+  const names = (r: string) => roleParts(r).map((x) => role.get(x)?.role ?? x).sort().join("|");
   // An edge or a corner that is numbered itself keeps its number, whatever its faces are called.
   const through = <T extends { readonly role: string; readonly of?: string }>(x: T): T => (x.of !== undefined && x.role.startsWith(x.of) ? { ...x, role: names(x.of) + x.role.slice(x.of.length), of: names(x.of) } : { ...x, role: names(x.role) });
   return {
@@ -121,7 +130,7 @@ function endedOnPart(wall: Tool, chain: RibChain, frame: Frame, normal: boolean)
     topology: {
       faces: faces.map((f) => {
         const own = role.get(f.role), { of: _, ...rest } = f;
-        return own === undefined ? f : { ...rest, role: own, ...(/#\d+$/.test(own) && used.has(own.replace(/#\d+$/, "")) ? { of: own.replace(/#\d+$/, "") } : {}) };
+        return own ? { ...rest, ...own } : f;
       }),
       edges: edges.map(through),
       ...(vertices ? { vertices: vertices.map(through) } : {}),
@@ -150,10 +159,13 @@ function keptPieces(kernel: GeometryKernel, wall: Tool, solids: readonly RibSupp
 
 /** A piece's topology with the names its faces had on the body it was part of. */
 function named(piece: Topology, whole: Topology): Topology {
-  const role = new Map(piece.faces.map((f) => [f.role, whole.faces.find((w) => dist3(w.center, f.center) < 1e-6 && dot(w.normal, f.normal) > 0)?.role ?? f.role]));
-  const names = (r: string) => r.split("|").map((x) => role.get(x) ?? x).sort().join("|");
+  const was = new Map(piece.faces.map((f) => [f.role, whole.faces.find((w) => dist3(w.center, f.center) < 1e-6 && dot(w.normal, f.normal) > 0) ?? f]));
+  const names = (r: string) => r.split("|").map((x) => was.get(x)?.role ?? x).sort().join("|");
   return {
-    faces: piece.faces.map((f) => ({ ...f, role: role.get(f.role)! })),
+    faces: piece.faces.map((f) => {
+      const { role, of } = was.get(f.role)!;
+      return { ...f, role, ...(of !== undefined ? { of } : {}) };
+    }),
     edges: piece.edges.map((e) => ({ ...e, role: names(e.role) })),
     ...(piece.vertices ? { vertices: piece.vertices.map((v) => ({ ...v, role: names(v.role) })) } : {}),
   };
