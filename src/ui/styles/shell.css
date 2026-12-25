@@ -1014,6 +1014,17 @@
     border-color: var(--color-primary);
   }
 
+  /* The feature last open for editing, and the one open now (crates/ui-kit history.rs HistoryChip: a 1.5 px and a
+     2.5 px edge in the accent, the open one on 40% of it). A failed feature keeps its own colours. */
+  .tlitem.recent {
+    border: 1.5px solid var(--color-primary);
+  }
+
+  .tlitem.editing {
+    background: color-mix(in srgb, var(--color-primary) 40%, transparent);
+    border: 2.5px solid var(--color-primary);
+  }
+
   .tlitem.error {
     background: var(--color-error-surface);
     border-color: var(--color-error);

@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
-import { onDesignLeft, useStore } from "../store";
+import { editingStep, onDesignLeft, useStore } from "../store";
 import { editFeature } from "./Browser";
 import { featureList, type FeatureItem } from "./features";
 import { exportSketchDxf } from "../dxfExport";
@@ -50,6 +50,8 @@ function tip(f: FeatureItem): string {
 export function Timeline() {
   const snap = useStore((s) => s.snapshot);
   const selection = useStore((s) => s.selection);
+  const editing = useStore(editingStep);
+  const lastEdited = useStore((s) => s.lastEdited);
   const [menu, setMenu] = useState<{ x: number; y: number; f: FeatureItem } | null>(null);
   useEffect(() => onDesignLeft(() => setMenu(null)), []);
   const features = snap ? featureList(snap) : [];
@@ -85,11 +87,14 @@ export function Timeline() {
         {features.map((f) => {
           const broken = f.status === "failed" || f.status === "conflict" || f.status === "skipped";
           const selected = selection.some((x) => x.kind === "feature" && x.step === f.step);
+          // The one open for editing is marked strongly, and once it closes the last one edited finely (upstream #33061).
+          const edited = editing === f.step ? "editing" : editing === null && lastEdited === f.step ? "recent" : "";
           return (
             <Button key={f.step}
               variant="unstyled"
               size="unstyled"
-              className={`tlitem ${selected ? "selected" : ""} ${broken ? "error" : ""}`}
+              className={`tlitem ${selected ? "selected" : ""} ${edited} ${broken ? "error" : ""}`}
+              aria-current={edited === "editing" ? "step" : undefined}
               title={tip(f)}
               onClick={(e) => s.select({ kind: "feature", step: f.step }, e.ctrlKey || e.metaKey ? "toggle" : "replace")}
               onDoubleClick={() => void editFeature(f.step)}

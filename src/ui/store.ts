@@ -612,6 +612,9 @@ export interface AppState {
    *  picker or a worker looks at it before it writes to `doc`. */
   readonly designs: number;
   readonly replay: Replay | null;
+  /** The step last open for editing, in its dialog or as the open sketch, kept after it closes so the timeline still
+   *  shows where the work was (ui-egui timeline.rs last_edited, upstream #33061). A replay leaves it. */
+  readonly lastEdited: string | null;
 
   connect(transport: Transport): Promise<void>;
   /** Sends a change to the design. `design` (AppState.designs) is the one it is meant for when something was awaited since
@@ -913,6 +916,7 @@ export const useStore = create<AppState>()((set, get) => {
     fitRequest: 0,
     doc: UNTITLED,
     designs: 0,
+    lastEdited: null,
     replay: null,
 
     async connect(transport) {
@@ -1368,6 +1372,23 @@ export const useStore = create<AppState>()((set, get) => {
       });
     },
   };
+});
+
+/** The step open for editing: the one its dialog was opened for, else the open sketch (timeline.rs editing_feature). */
+export function editingStep(s: Pick<AppState, "dialog" | "snapshot">): string | null {
+  const step = (s.dialog as { readonly editing?: unknown } | null)?.editing;
+  return typeof step === "string" ? step : (s.snapshot?.state.activeSketch ?? null);
+}
+
+// Step ids start again in every design, so another design forgets the mark. Only a step that opens is taken: the design
+// that is left still shows its open sketch until the next one's snapshot arrives.
+useStore.subscribe((s, prev) => {
+  if (s.designs !== prev.designs) {
+    if (s.lastEdited !== null) useStore.setState({ lastEdited: null });
+    return;
+  }
+  const step = editingStep(s);
+  if (step !== null && step !== s.lastEdited && step !== editingStep(prev) && !s.replay && !prev.replay) useStore.setState({ lastEdited: step });
 });
 
 // The store holds the runtime connection, made once at start: a dev server hot update that runs this module again would
