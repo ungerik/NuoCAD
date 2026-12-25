@@ -17779,7 +17779,8 @@
         "new_name (references in expressions and step values follow)",
         "an expression `new = value` renames to `new` and sets value, or sets `new` when the parameter's expression is just `new` (reply changed_through)",
         "delete: name (as parameters.delete)",
-        "changes: {name: expression, …} (existing parameters, checked together, all or nothing; reply changed_values)"
+        "changes: {name: expression, …} (existing parameters, checked together, all or nothing; reply changed_values)",
+        "refused, with every value kept, when a sketch cannot take the value its dimension reads (constraints that would conflict, a negative length, a curve shrunk to a point); a solid step the change breaks lands failed, in the reply's errors"
       ],
       "rejectedModes": [
         "unit without expression or value (upstream lands the comment, favorite or new_name beside it and skips the unit)",

@@ -584,9 +584,12 @@ describe("pre-landing review findings", () => {
     expect(reason(ops.execute("sketch.toggle_driven", { constraint: ref.created!.dimensions![0], driven: false, value: "turn" }, meta(ops, "drive it at an angle")))).toContain("expected a length, got an angle");
     must(ops.sketch.finish({}, meta(ops, "done")));
     expect(ops.getState().steps.filter((s) => s.status === "failed")).toEqual([]);
-    // A change that makes `w` an angle fails the side's step on replay instead of setting 30 mm.
-    must(call(ops, "parameters.change", { name: "w", expression: "30 deg", unit: "deg" }));
-    expect(ops.getState().steps.find((s) => s.stepId === side.feature)).toMatchObject({ status: "failed", error: "value: `w`: expected a length, got an angle" });
+    // A change that makes `w` an angle is refused (tests/parameters-refused.test.ts); a log that holds one fails the side's
+    // step on replay instead of setting 30 mm.
+    expect(reason(call(ops, "parameters.change", { name: "w", expression: "30 deg", unit: "deg" }))).toContain("value: `w`: expected a length, got an angle; the values were not changed");
+    const angled = ops.entries().map((e) => (e.entry.kind === "op" && e.entry.command === "parameters.add" && e.entry.params["name"] === "w" ? ({ ...e, entry: { ...e.entry, params: { name: "w", expression: "30 deg", unit: "deg" } } } as typeof e) : e));
+    const saved = reopened(ops, { entries: angled });
+    expect(saved.getState().steps.find((s) => s.stepId === side.feature)).toMatchObject({ status: "failed", error: "value: `w`: expected a length, got an angle" });
   });
 
   // Value: protects=an amend that makes a length dimension an angle one, or back, is judged by the kind it measures now;

@@ -111,7 +111,8 @@ import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, fil
 import { AssetStore, type Asset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { amendDimension, dimensionChanges, valueEdited, withSignedAngle, type Tried } from "./dimensionAmend.js";
-import { DIMENSIONED_ROLES, frozenToggle, isSketchEdit, lowerDimensionWords, MAX_ALIGN_POINTS, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, primaryOf, SKETCH_EDIT_KEYS, sketchDecision, unknownDimensionWord, type DimensionStart, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
+import { sketchRefuses, type MovedValue } from "./sketchTakes.js";
+import { DIMENSIONED_ROLES, editsSketch, frozenToggle, isSketchEdit, lowerDimensionWords, MAX_ALIGN_POINTS, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, primaryOf, SKETCH_EDIT_KEYS, sketchDecision, unknownDimensionWord, type DimensionStart, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
 import { componentInstances, componentNameOf as componentNameIn, componentWorld, instanceAt, pathWorld, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, rebasePaths, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, determinant, IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, MAX_PLACEMENT_DEPTH, mulMat, orthogonalityError, orthonormalised, placeFrame, readMat, rigidPlacement, ROTATION_TOLERANCE, rotationMat, tidyMat, translationMat, type Mat34 } from "../geom/placement.js";
@@ -3171,10 +3172,12 @@ export class PilotCadOps implements CadOps {
           }
         }
       }
-      // The extension steps whose values now come to other numbers are rebuilt (their builders read numbers).
-      const regenerated: string[] = [];
       const lookupAfter = this.paramLookup();
       const rawNow = this.rawFolded ?? this.folded;
+      const refused = sketchRefuses(now, this.draft?.state ?? this.state, rawNow.steps, movedValues(stepsBefore, rawNow, lookupBefore, lookupAfter), (sketch) => this.sketchLabel(sketch), (m) => this.replayer.solveSketch(m));
+      if (refused) return fail(parameterRefused(id, refused));
+      // The extension steps whose values now come to other numbers are rebuilt (their builders read numbers).
+      const regenerated: string[] = [];
       for (const s of rawNow.steps) {
         const def = REGISTRY.get(s.command);
         // An extension step whose extension is not installed keeps what it was built with, and the report says so.
@@ -10697,6 +10700,19 @@ function withTexts(entry: Entry, x: { readonly command: string; readonly stepId:
   if (!put.length) return entry;
   const decided = "decided" in entry && x.command === "sketch.dimension" && put.some((t) => t.pointer === "/value") ? withSignedAngle(entry.decided) : undefined;
   return { ...entry, params: replaceAt(params, put), ...(decided ? { decided: json(decided) } : {}) } as Entry;
+}
+
+/** The sketch steps whose value came to another number between two states (sketchRefuses). */
+function movedValues(before: ReadonlyMap<string, FoldedStep["params"]>, after: Folded, lookupBefore: Lookup, lookupAfter: Lookup): MovedValue[] {
+  const out: MovedValue[] = [];
+  for (const step of after.steps) {
+    if (!editsSketch(step.command) || after.retracted.has(step.stepId) || !exprFields(step.command, step.params).length) continue;
+    const old = before.get(step.stepId);
+    const a = old && evaluateStep(step.command, old, lookupBefore), b = evaluateStep(step.command, step.params, lookupAfter);
+    const was = a?.ok ? a.params["value"] : null, is = b.ok ? b.params["value"] : null;
+    if (was !== is) out.push({ step, was, is });
+  }
+  return out;
 }
 
 /** How many steps' values came to other numbers between two states, the steps that built before and fail now, and those

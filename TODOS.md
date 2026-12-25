@@ -1625,8 +1625,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   unit; each row's `notes` names the upstream pull request. The port round that followed (CHANGELOG "ports from
   0b976da3") took the fixes to what NuoCAD has. What is left:
   - **Owner decides:**
-    - A parameter change that a sketch cannot take: upstream refuses the change and keeps the values, a batch too
-      (#28499, #33947). NuoCAD lands it with a warning; a length that turns negative is drawn at its absolute value.
     - What a two-distance chamfer's first distance is measured from in a tilted component (#38474).
   - **`solid.pipe` on a bend tighter than its radius (P1):** a hollow one crashes the geometry kernel, and one with a thin
     wall or none lands with a wrong volume (found 2026-12-23, checked again on this branch). `sweepFlaw`
@@ -1637,6 +1635,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     (#36142); saying which lines a fillet used up (#36174, #36464; both run again on replay, so they need a marker); a
     whole circle moved off the plane (#35526); the T-junction half of #35217 (#28556); `canvas.edit` `height` with
     handles (#10190, #27375); `free_ends` on an offset (#33260); `redundant` and `determined_by` in a constraint's reply.
+  - **Parameters:** a change that a sketch cannot take is refused after the design was rebuilt with it, so the refusal
+    takes as long as the change would; upstream looks at the sketches that stand alone first (#33947). A line fixed after
+    the dimension it would block still moves with the change, by NuoCAD's rule that a Fix pins its points where they are then
+    (`docs/cad-api.md`); upstream refuses. A fillet radius that reaches a full round is not a parameter's yet (#29573).
   - **An imported Bézier whose handle lies on its own end** lands without that handle, one degree lower, so the curve is
     a little off the file's (upstream does the same). Common in SVGs; keeping the handle as a point of its own mends it.
   - **Solids:** an emboss that reaches the end or side of a cylinder wall (#34408, #34921, #37716); a round that opens a

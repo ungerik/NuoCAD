@@ -12,7 +12,8 @@
 // Product data, NuoCAD's (owner, 2026-12-20; upstream writes a product's name alone): PRODUCT.id is the part number,
 // PRODUCT.name the name, PRODUCT.description the description and PRODUCT_DEFINITION_FORMATION.id the revision, written
 // into OCCT's text (withProductData: replicad-opencascadejs binds no StepBasic product classes) and read from a file's
-// text (readStepText's `root`, stepPartProperties).
+// text (readStepText's `root`, stepPartProperties). A part without a number has an empty id, as upstream writes it
+// (owner, 2026-12-25).
 //
 // The names an import gives its bodies follow upstream's `names: auto` (crates/engine/src/cmd/file.rs insert_step at the
 // same commit): a solid's own name where it is meaningful, else its product's, a placeholder (empty, a bare number, an

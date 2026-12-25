@@ -16,6 +16,10 @@ a new refusal applies to new steps and edits, and a step that is built in a new 
   (#37615), a parameter change says which steps gained or lost a warning (`step_warnings`, #34103), and a comparison typed
   as `a > b` is answered with the functions that compare (#36391). `acos` of a ratio that is 1 up to rounding works
   (#34237), and no text shows `-0` (#34212).
+- **A parameter change that a sketch cannot take is refused** and every value stays, in a batch and an import too, as
+  upstream does (#28499, #33947): constraints that would conflict, which the message names, a length that turns negative, a
+  line or circle that would shrink to a point. NuoCAD landed such a change with a warning, left the dimension out, and drew
+  a negative length at its magnitude. A design saved with such a sketch opens as it was and its values can still be changed.
 - **Sketch:** Horizontal/Vertical lines up 2 to 200 points in one step, from the context menu too (#34264). A circle or
   arc whose radius is held moves when it is dragged by its edge (#37854). A circle stays a region where it touches a side
   that has a second line drawn on it (#38069). Fillet and Chamfer take a corner whose ends stand a hair apart (#35217).
