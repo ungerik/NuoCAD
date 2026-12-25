@@ -2179,9 +2179,9 @@ export class Replayer {
             ...(shape.valid ? [] : [`OCCT's checker finds body ${k} of the STEP file unsound; it came in as the file has it`]),
             ...(read.leftOut > 0 ? [`the STEP file also holds ${read.leftOut} loose faces and edges in no solid or shell; they were left out`] : []),
             ...(read.missing > 0 ? [`the STEP file names ${read.missing} more solids than OCCT could read; they were left out`] : []),
+            ...read.notes.map((n) => `the STEP file: ${n}`),
             ...(frame === "file" && !flatOnPurpose && read.plan && "error" in read.plan ? [`the STEP file's assembly tree could not be followed (${read.plan.error}): it came in flat, a body per placement`] : []),
           ];
-            ...read.notes.map((n) => `the STEP file: ${n}`),
           const warning = warnings.length ? warnings.join("; ") : undefined;
           // The file's colours for the body and its faces (extensions plan AP3), each face by the role this step gives it.
           const painted = read.paints[k - 1] ?? null;
@@ -4177,7 +4177,6 @@ export class Replayer {
     return found;
   }
 
-  /** What the constraints of a sketch determine (for display), cached by content. It solves the sketch once per
   /** The warning on a step that builds from the profiles as they were found before touching pieces were one (foundApart)
    *  while its sketch has others now: null for one the difference does not reach. */
   private touchNote(step: FoldedStep, ctx: Ctx): string | null {
@@ -4203,6 +4202,7 @@ export class Replayer {
     return null;
   }
 
+  /** What the constraints of a sketch determine (for display), cached by content. It solves the sketch once per
    *  point and each circle's or ellipse's radius, so a sketch past `budget` (DETERMINED_PROBES; or one the solver throws on) shows none. */
   determined(model: SketchModel, budget = DETERMINED_PROBES): Determination | null {
     const solver = this.solver;
@@ -4241,8 +4241,8 @@ export class Replayer {
    *  (StepPart). The memo entry is keyed on the bodies' makers, not their names (`names`, as the step meets them, which its
    *  outcome carries): a rename of a body renames the outcome a hit reuses and rebuilds nothing. */
   private buildBodies(step: FoldedStep, ctx: Ctx, key: string, names: readonly string[], build: () => Outcome): { result: StepResult } {
-    const stepComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
     if (!foundApart(step)) key = hash([key, "touches"]);
+    const stepComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
     const settle = (outcome: Outcome): { topology?: Topology; bodies?: StepResult["bodies"] } => {
       for (const c of outcome.changes) {
         const prev = ctx.bodies.get(c.name);
@@ -7819,13 +7819,6 @@ export function pointPick(x: unknown): Vec2 | null {
   return Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === "number" && Number.isFinite(v)) ? [p[0] as number, p[1] as number] : null;
 }
 
-/** What an extrude that names no profiles records: the default rule, which replay runs again on the sketch as it then
- *  stands, so a loop Edit Sketch draws inside a region becomes its hole and an outline it rounds keeps its body. */
-export const NESTED = "nested";
-
-/**
- * The regions an extrude's index and point picks name now, as `{curves}` picks, for the step to record (upstream stores
- * them by their curves when that finds the same profile): profiles are numbered by area, so a replay after an earlier
 /** The commands that build from a sketch's profiles, by default or picked. */
 export const PROFILE_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.revolve", "solid.sweep", "solid.loft", "solid.coil", "solid.emboss", "surface.extrude", "surface.revolve", "surface.sweep", "surface.loft", "surface.patch"]);
 
@@ -7842,6 +7835,13 @@ export function profileSketches(command: string, params: Readonly<Record<string,
  *  step saved without it (touchNote says so). */
 export const foundApart = (step: Pick<FoldedStep, "decided">): boolean => step.decided?.["touches"] !== true;
 
+/** What an extrude that names no profiles records: the default rule, which replay runs again on the sketch as it then
+ *  stands, so a loop Edit Sketch draws inside a region becomes its hole and an outline it rounds keeps its body. */
+export const NESTED = "nested";
+
+/**
+ * The regions an extrude's index and point picks name now, as `{curves}` picks, for the step to record (upstream stores
+ * them by their curves when that finds the same profile): profiles are numbered by area, so a replay after an earlier
  * amend could hand an index another region. Undefined when nothing is picked by index or point, or when the picks or
  * their curves do not name one region each (both halves of a disc cut by a line): the step then decides on every replay.
  */
