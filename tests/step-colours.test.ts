@@ -183,6 +183,27 @@ describe("reading a file's colours", () => {
     expect(colourName("x".repeat(300))?.length).toBe(128);
   });
 
+  // Value: protects=upstream a_face_styled_apart_on_its_two_sides_takes_its_outside (#38496): the outside's colour and
+  // see-through part are the face's, whichever is listed first, the inside's only where nothing styles the outside;
+  // fails_when=the walk takes the style it meets first, or the inside's transparency lands on the outside's colour;
+  // why_new=#38496; seam=step.ts stepColours.
+  it("takes a face's outside colour where the file styles its two sides apart", () => {
+    const usage = (id: number, side: string, red: string, clear?: string) =>
+      `#${id}=SURFACE_STYLE_USAGE(.${side}.,#${id + 1});\n#${id + 1}=SURFACE_SIDE_STYLE('',(#${id + 2}${clear ? `,#${id + 6}` : ""}));\n#${id + 2}=SURFACE_STYLE_FILL_AREA(#${id + 3});\n#${id + 3}=FILL_AREA_STYLE('',(#${id + 4}));\n#${id + 4}=FILL_AREA_STYLE_COLOUR('',#${id + 5});\n#${id + 5}=COLOUR_RGB('',${red},0.,0.);\n${clear ? `#${id + 6}=SURFACE_STYLE_TRANSPARENT(${clear});\n` : ""}`;
+    const read = (usages: string, order: string) => {
+      const faces = paint(`#70=STYLED_ITEM('',(#71),#104);\n#71=PRESENTATION_STYLE_ASSIGNMENT((${order}));\n${usages}`)!.faces;
+      expect(faces.map(([k]) => k)).toEqual([1]);
+      return [faces[0]![1].color, faces[0]![1].opacity];
+    };
+    const [outside, inside] = [usage(80, "POSITIVE", "0.6"), usage(90, "NEGATIVE", "1.", "0.5")];
+    for (const order of ["#80,#90", "#90,#80"]) expect(read(outside + inside, order), order).toEqual(["#990000", 1]);
+    expect(read(usage(80, "BOTH", "0.6", "0.25") + inside, "#80,#90")).toEqual(["#990000", 0.75]);
+    expect(read(inside, "#90")).toEqual(["#ff0000", 0.5]);
+    // The inside styled by an item of its own, after the outside's.
+    const apart = "#75=STYLED_ITEM('',(#76),#104);\n#76=PRESENTATION_STYLE_ASSIGNMENT((#90));\n";
+    expect(read(apart + outside + inside, "#80")).toEqual(["#990000", 1]);
+  });
+
   // Value: protects=faces found by their place in a solid with a void (outer shell first, then the void's), through an
   // ORIENTED_FACE, in a surface model's shells, and a file whose oriented shell leads back to itself read without
   // recursing forever; fails_when=a void's faces are skipped or come first, an ORIENTED_FACE is taken for the face, or a

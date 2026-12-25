@@ -397,8 +397,8 @@ export function readStepText(bytes: Uint8Array): StepText {
 }
 
 /** A parameter of an instance as stepPaint reads it: a reference `#n`, a string (its text between the quotes, unread), a
- *  number, a list, a typed value `NAME(…)`; an enumeration, `$` and `*` are null. */
-type StepParam = { readonly ref: number } | { readonly str: string } | number | null | readonly StepParam[] | { readonly typed: string; readonly args: readonly StepParam[] };
+ *  number, a list, a typed value `NAME(…)`, an enumeration `.NAME.`; `$` and `*` are null. */
+type StepParam = { readonly ref: number } | { readonly str: string } | { readonly enumeration: string } | number | null | readonly StepParam[] | { readonly typed: string; readonly args: readonly StepParam[] };
 
 /** How deep stepParams reads lists in lists: a colour's parameters are two deep, and a file is untrusted (a list nested
  *  hundreds of thousands deep would overflow the stack). */
@@ -484,6 +484,7 @@ function stepParams(text: string): readonly StepParam[] {
     const m = /^(?:[A-Za-z_][A-Za-z0-9_]*\s*\(|\.[A-Za-z0-9_]*\.|[-+0-9.Ee]+|.)/u.exec(text.slice(i, i + 64))!;
     i += m[0].length;
     if (m[0].endsWith("(")) return { typed: m[0].slice(0, -1).trim().toUpperCase(), args: list() };
+    if (/^\.[A-Za-z_]\w*\.$/u.test(m[0])) return { enumeration: m[0].slice(1, -1).toUpperCase() };
     const x = Number(m[0]);
     return /^[-+0-9.]/u.test(m[0]) && Number.isFinite(x) ? x : null;
   };
@@ -493,6 +494,7 @@ function stepParams(text: string): readonly StepParam[] {
 const refOf = (p: StepParam | undefined): number | null => (p !== null && typeof p === "object" && "ref" in p ? p.ref : null);
 const listOf = (p: StepParam | undefined): readonly StepParam[] => (Array.isArray(p) ? p : []);
 const numberOf = (p: StepParam | undefined): number | null => (typeof p === "number" ? p : null);
+const enumOf = (p: StepParam | undefined): string | null => (p !== null && typeof p === "object" && "enumeration" in p ? p.enumeration : null);
 const stringOf = (p: StepParam | undefined): string | null => (p !== null && typeof p === "object" && "str" in p ? p.str : null);
 
 /** The most characters a colour name read from a file keeps (upstream COLOUR_NAME_MAX), as a look's name may have. */
@@ -534,14 +536,20 @@ function paramsOf(t: StepText, id: number): { readonly type: string; readonly pa
   return { type: e.type, params };
 }
 
+/** The side of a surface a style is looked for on: a file can style a face's outside and its inside apart
+ *  (`SURFACE_STYLE_USAGE`'s `.POSITIVE.` and `.NEGATIVE.`, `.BOTH.` for the two); `any` reads the inside's too, for an
+ *  item that has no other. */
+type StyleSide = "outside" | "any";
+
 /** The colours a file's styled items give the items they style (upstream step_in Reader: STYLED_ITEM and
- *  OVER_RIDING_STYLED_ITEM, the first that gives an item a colour giving it its colour, its name and its opacity). */
+ *  OVER_RIDING_STYLED_ITEM, the first that gives an item a colour giving it its colour, its name and its opacity): the
+ *  outside's, and the inside's only where nothing styles the outside (#38496). */
 function stepColours(t: StepText): ReadonlyMap<number, StepColour> {
   const known = coloursRead.get(t);
   if (known) return known;
   // A bounded walk from a style list through the entities it refers to (upstream: at most 64 entities, a typed value's
   // references four lists deep), the last found first.
-  const walk = (styles: StepParam | undefined, found: (type: string, params: readonly StepParam[]) => "stop" | "skip" | "go"): boolean => {
+  const walk = (styles: StepParam | undefined, side: StyleSide, found: (type: string, params: readonly StepParam[]) => "stop" | "skip" | "go"): boolean => {
     const queue: number[] = [];
     const push = (p: StepParam, depth: number): void => {
       const r = refOf(p);
@@ -557,6 +565,7 @@ function stepColours(t: StepText): ReadonlyMap<number, StepColour> {
       seen.add(id);
       const e = paramsOf(t, id);
       if (!e) continue;
+      if (side === "outside" && e.type === "SURFACE_STYLE_USAGE" && enumOf(e.params[0]) === "NEGATIVE") continue;
       const go = found(e.type, e.params);
       if (go === "stop") return true;
       if (go === "skip") continue;
@@ -568,13 +577,14 @@ function stepColours(t: StepText): ReadonlyMap<number, StepColour> {
   const hex = (rgb: readonly number[]) => `#${rgb.map((x) => Math.round(clamp(x) * 255).toString(16).padStart(2, "0")).join("")}`;
   const colours = new Map<number, { color: string; name: string | null }>();
   const opacities = new Map<number, number>();
+  const outsideColoured = new Set<number>();
   for (const [id, e] of t.styling ?? []) {
     if (e.type !== "STYLED_ITEM" && e.type !== "OVER_RIDING_STYLED_ITEM") continue;
     const p = paramsOf(t, id)!.params;
     const item = refOf(p[2]);
     if (item === null) continue;
     let colour: { color: string; name: string | null } | null = null;
-    walk(p[1], (type, q) => {
+    const findColour = (on: StyleSide) => walk(p[1], on, (type, q) => {
       if (NOT_SURFACE.has(type)) return "skip";
       if (type === "COLOUR_RGB") {
         const rgb = [numberOf(q[1]), numberOf(q[2]), numberOf(q[3])];
@@ -591,11 +601,17 @@ function stepColours(t: StepText): ReadonlyMap<number, StepColour> {
       }
       return "go";
     });
+    const side: StyleSide = findColour("outside") ? "outside" : "any";
+    if (side === "any") findColour("any");
     if (!colour) continue;
-    if (!colours.has(item)) colours.set(item, colour);
-    if (!opacities.has(item)) {
+    if (!colours.has(item)) {
+      colours.set(item, colour);
+      if (side === "outside") outsideColoured.add(item);
+    }
+    // An outside colour is not made see-through by another style's inside.
+    if (!opacities.has(item) && (side === "outside" || !outsideColoured.has(item))) {
       let transparency: number | null = null;
-      walk(p[1], (type, q) => {
+      walk(p[1], side, (type, q) => {
         if (type === "SURFACE_STYLE_TRANSPARENT") {
           const x = numberOf(q[0]);
           if (x !== null && Number.isFinite(x)) transparency = clamp(x);
