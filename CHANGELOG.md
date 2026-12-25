@@ -4,6 +4,22 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: webs (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`solid.web`).
+
+- **`solid.web`** builds a grid of thin walls in one step, one along each of several sketch curves: a tray's dividers, the
+  stiffening walls of a pocket. The curves may cross, meet or lie apart. It takes what `solid.rib` takes. Each wall joins
+  the bodies it touches, itself or through a wall it crosses, so walls on two parts leave them two bodies; `operation` new
+  keeps all the walls as one body of their own.
+- **The Web dialog** (SOLID › CREATE, and Edit Feature) is the Rib dialog with several curves, as upstream's.
+- **Names hold.** Every face is named by its wall's curve, so a wall added or taken away leaves the fillets and other steps
+  on the walls it doesn't touch alone.
+- **Patterns repeat a web**, also one whose walls stand on two parts, which stay apart.
+- **A demo, "Webs"**: a drawer tray with dividers.
+- **Bodies with many faces build faster:** naming a body's edges and corners takes time by their number instead of its
+  square. A tray with 28 crossing walls took about half the processor time.
+
 ## Unreleased: ribs (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`solid.rib`).

@@ -5081,11 +5081,11 @@
       "id": "solid.web",
       "kind": "command",
       "source": "crates/engine/src/cmd/features_more.rs:57",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.web",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: a grid of solid.rib's walls, one along each curve, each joined to the bodies it touches, itself or through a wall it crosses, or all kept as one new body. Otherwise than upstream: walls that find no part make one body, not one each; a join whose walls all lie inside the part says that it adds nothing. Refused by name: body_name (name is the body's), touching, copies_keep_side (a pattern of features repeats the walls as built)."
     },
     {
       "id": "solid.wedge",

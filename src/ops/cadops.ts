@@ -1019,6 +1019,7 @@ const KEYS = {
   "solid.sweep": ["sketch", "profiles", "path_sketch", "path", "orientation", "twist", "operation", "targets", "target_features", "name"],
   "solid.coil": COIL_KEYS,
   "solid.rib": RIB_KEYS,
+  "solid.web": RIB_KEYS,
   ...PRIMITIVE_KEYS,
   "solid.thread": THREAD_KEYS,
   "solid.shell": SHELL_KEYS,
@@ -2070,6 +2071,12 @@ export class PilotCadOps implements CadOps {
      * first: a wall that would not build is refused, and nothing lands.
      */
     rib: (params: RibParams, meta: Meta): Result<OpResult> => this.wall("solid.rib", params, meta),
+    /**
+     * Upstream solid.web: a grid of such walls, one along each of `curves`, crossing where the curves cross: dividers in a
+     * tray, the stiffening ribs of a pocket. It takes a rib's options. Each wall joins the bodies it lands on; with
+     * operation new all of them are one body.
+     */
+    web: (params: RibParams, meta: Meta): Result<OpResult> => this.wall("solid.web", params, meta),
     /**
      * Upstream solid.box, solid.cylinder, solid.sphere and solid.torus: a basic solid in one step, by its sizes and its
      * place in the active component (src/ops/primitives.ts). With operation new a body of its own (`name`); join, cut and
@@ -5696,6 +5703,7 @@ export class PilotCadOps implements CadOps {
       case "solid.pipe": return this.solid.pipe(params as unknown as PipeParams, meta);
       case "solid.coil": return this.solid.coil(params as unknown as CoilParams, meta);
       case "solid.rib": return this.solid.rib(params as unknown as RibParams, meta);
+      case "solid.web": return this.solid.web(params as unknown as RibParams, meta);
       case "solid.box": return this.solid.box(params as unknown as BoxParams, meta);
       case "solid.cylinder": return this.solid.cylinder(params as unknown as CylinderParams, meta);
       case "solid.sphere": return this.solid.sphere(params as unknown as SphereParams, meta);
@@ -11304,6 +11312,7 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
   },
   "solid.coil": COIL_REFUSED_KEYS,
   "solid.rib": RIB_REFUSED_KEYS,
+  "solid.web": RIB_REFUSED_KEYS,
   ...PRIMITIVE_REFUSED_KEYS,
   "solid.thread": THREAD_REFUSED_KEYS,
   "solid.shell": SHELL_REFUSED_KEYS,
@@ -11965,8 +11974,9 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       const wrong = coilParamsError(p);
       return boundedValues(id, p, false) ?? optionalString(id, p, "sketch") ?? profilesError(id, p) ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : solidOpParamsError(id, p));
     }
-    case "solid.rib": {
-      const wrong = ribParamsError(p);
+    case "solid.rib":
+    case "solid.web": {
+      const wrong = ribParamsError(id, p);
       return boundedValues(id, p, false) ?? optionalString(id, p, "sketch") ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : optionalString(id, p, "name"));
     }
     case "solid.box":

@@ -841,7 +841,7 @@ export async function editFeature(step: string): Promise<void> {
     });
     return;
   }
-  if (params.command === "solid.rib") {
+  if (params.command === "solid.rib" || params.command === "solid.web") {
     const curves = new Set(s.snapshot?.sketches.find((k) => k.stepId === params.params["sketch"])?.curves.map((c) => c.id));
     s.openDialog(ribDialogFromParams(params.command, step, params.params, (x) => curves.has(x.curve)));
     return;

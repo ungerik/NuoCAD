@@ -253,7 +253,7 @@ describe("execute as the generic entry", () => {
       "solid.hole",
       "solid.pipe",
       "solid.sweep",
-      "solid.coil", "solid.rib",
+      "solid.coil", "solid.rib", "solid.web",
       "solid.box",
       "solid.cylinder",
       "solid.sphere",

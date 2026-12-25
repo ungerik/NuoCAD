@@ -41868,14 +41868,229 @@
       "toolName": "solid_web",
       "method": "ops.solid.web",
       "namespace": "solid",
+      "summary": "Builds a grid of thin walls, one along each of several sketch curves, crossing where the curves cross and filled out to the faces of the part: dividers in a tray, stiffening walls in a pocket.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "sketch (step id or name) + curves (ids, a wall along each; they may cross, meet or lie apart) + thickness",
+        "direction: in_plane (the walls lie in the sketch's plane, between the curves and the part) | normal (they grow along the sketch's normal: a grid seen from above)",
+        "depth: how far the walls grow; left out, each to the next face of the part",
+        "flip (the other side), symmetric (both sides), extend (open ends run on to the part, in_plane)",
+        "draft (degrees) + pull (X, Y, Z or a direction): walls that lean for a mould",
+        "operation: join (default; each wall joins the bodies it touches, itself or through a wall it crosses) | new (all the fitted walls as one body, with name)",
+        "thickness, depth, draft: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
+      ],
+      "rejectedModes": [
+        "with direction in_plane, a closed curve",
+        "a curve that faces no body, without a depth: one such curve refuses the whole web",
+        "with operation new, a wall that lies entirely inside the part",
+        "operation cut or intersect (upstream has join and new only)",
+        "body_name (name is the body's), touching, copies_keep_side"
+      ],
+      "dependencies": [
+        "sketch.finish"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "curves",
+          "thickness"
+        ],
+        "dependentRequired": {
+          "pull": [
+            "draft"
+          ]
+        },
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the finished sketch the curves are in, by its step id or its name (recorded by step id); by default the last one finished"
+          },
+          "curves": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the ids of the sketch curves, a wall along each: lines, arcs, circles, ellipses or splines, which may cross. A curve listed twice gives one wall. Construction curves work too"
+          },
+          "thickness": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the walls' thickness in mm, half to each side of the curves: across the sketch's plane, or in it with direction normal"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              },
+              {
+                "enum": [
+                  "",
+                  null
+                ],
+                "description": "no depth: to the next face, as when it is left out"
+              }
+            ],
+            "description": "how far the walls grow from the curves, in mm; left out, each runs to the next face of the part"
+          },
+          "direction": {
+            "enum": [
+              "in_plane",
+              "normal"
+            ],
+            "default": "in_plane",
+            "description": "in_plane: the walls lie in the sketch's plane and fill the space between the curves and the part; normal: they stand on the sketch and grow along the sketch's normal, a grid seen from above"
+          },
+          "flip": {
+            "type": "boolean",
+            "default": false,
+            "description": "true: the walls grow to the other side of the curves (of the sketch with direction normal). Without it, each grows to the side where it meets the part"
+          },
+          "symmetric": {
+            "type": "boolean",
+            "default": false,
+            "description": "true: the walls grow to both sides"
+          },
+          "extend": {
+            "type": "boolean",
+            "default": false,
+            "description": "true: the curves' open ends run on until they meet the part (direction in_plane)"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -90,
+                "exclusiveMaximum": 90
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "degrees each face of a wall leans: positive makes the walls thinner along the pull direction and thicker against it; the thickness is measured at the curves. Default 0"
+          },
+          "pull": {
+            "description": "with draft: the direction the part leaves its mould, X, Y, Z or [x, y, z]; by default against the way the walls grow",
+            "anyOf": [
+              {
+                "enum": [
+                  "X",
+                  "Y",
+                  "Z"
+                ]
+              },
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              }
+            ]
+          },
+          "operation": {
+            "enum": [
+              "join",
+              "new"
+            ],
+            "default": "join",
+            "description": "join: each wall becomes part of the bodies it touches, itself or through a wall it crosses; new: all the walls together are one body of their own, cut to fit against the part"
+          },
+          "whole_curves": {
+            "type": "boolean",
+            "default": true,
+            "description": "true: the walls follow the curves exactly, with one face per spline or ellipse; false: they follow samples of them, in many flat faces"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body's name; default the next free BodyN. Only for a new body, or a join while the design has no solid"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "Ported from solidcraft 0b976da3 (tests/web.test.ts, 111 grids measured with upstream's CLI). The walls are solid.rib's (src/ops/ribWalls.ts), one per curve, and their faces are named as a rib's, always with the wall's curve: also top@<curve> and bottom@<curve>. Where walls cross, their flat faces are one, named after the first of them in curves; a face cut into several is numbered #2, #3."
     },
     "solid.wedge": {
       "canonicalId": "solid.wedge",

@@ -50,7 +50,7 @@ describe("the kernel boolean", () => {
     const { edges, vertices } = r.topology;
     expect(edges).toHaveLength(m.edges);
     expect(edges.filter((e) => /^(edge|open):/.test(e.role))).toEqual([]);
-    expect(new Set([...edges.map((e) => e.role), ...vertices.map((v) => v.role)]).size).toBe(edges.length + vertices.length);
+    expect(new Set([...edges, ...vertices!].map((x) => x.role)).size).toBe(edges.length + vertices!.length);
   });
 
   // Value: protects=a join measures as upstream's oracle case 13-combine-join (box 40x40x20 + cylinder r12 h40 at (40,20):

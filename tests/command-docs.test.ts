@@ -502,6 +502,7 @@ describe("a command's description and what it takes", () => {
       "solid.pipe": [{ path_sketch: "Rail", path: ["l1"], diameter: 2 }],
       "solid.split_body": [{ body: "Box", sketch: "Ground", line: "l1" }],
       "solid.rib": [{ sketch: "Plan", curves: ["l1"], thickness: 1, depth: 2 }],
+      "solid.web": [{ sketch: "Plan", curves: ["l1", "l2"], thickness: 1, depth: 2 }],
       "solid.sweep": [{ sketch: "Plan", path_sketch: "Rail", path: ["l4"] }, { sketch: "Plan", path_sketch: "Rail", path: [{ sketch: "Rail", curve: "l4" }] }],
     };
     const drawn = (id: string) => {

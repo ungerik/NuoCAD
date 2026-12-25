@@ -1,0 +1,22 @@
+{
+  "title": "Webs",
+  "group": "Solid modeling",
+  "order": 5.86,
+  "description": "A drawer tray with dividers. A shelled box gets three sketched lines at the height of the dividers, and one Web turns them into a grid of thin walls that run down to the floor and into the tray's walls. Then the dividers get a draft angle, the tray a thicker floor, and the sketch a lower plane; the Web follows each time.",
+  "calls": [
+    {"intent": "a sketch on the XY plane for the tray's outline", "say": "Create Sketch on the XY plane for the outline of a drawer tray.", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Outline"}}},
+    {"intent": "the outline, 100 x 64", "say": "2-Point Rectangle, 100 by 64 mm.", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [100, 64]}}},
+    {"intent": "done with the outline", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the tray's block, 26 high", "say": "Extrude it 26 mm high.", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 26, "name": "Tray"}}},
+    {"intent": "hollow, the top open", "say": "Shell with the top face picked hollows it: walls and floor of 2.5 mm.", "call": {"op": "execute", "id": "solid.shell", "params": {"faces": [{"step": "$3", "role": "top"}], "thickness": 2.5}}},
+    {"intent": "a sketch 20 mm up for the dividers", "say": "Create Sketch on a plane 20 mm up: the height of the dividers, 6 mm below the rim.", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 20], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Dividers"}}},
+    {"intent": "the long divider", "say": "Line from side wall to side wall. The lines may cross; each becomes a wall of its own.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[2.5, 26], [97.5, 26]]}}},
+    {"intent": "one across", "say": "A second line across the first.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[34, 2.5], [34, 61.5]]}}},
+    {"intent": "one across the back half", "say": "A third one only from the long divider to the back.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[68, 26], [68, 61.5]]}}},
+    {"intent": "done with the dividers' lines", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the dividers, down to the floor", "say": "Web with the three lines picked and Direction on Normal: a wall 2 mm thick stands along each line and grows down to the floor. Where the walls cross they become one.", "call": {"op": "execute", "id": "solid.web", "params": {"sketch": "$5", "curves": ["$6.created.curves.0", "$7.created.curves.0", "$8.created.curves.0"], "thickness": 2, "direction": "normal"}}},
+    {"intent": "walls that lean for the mould", "say": "Edit Feature opens the Web again. A Draft angle of 1 degree makes every divider wider at the foot, so the tray leaves its mould, and 1.6 mm makes them thinner at the top.", "call": {"op": "amend", "stepId": "$10", "params": {"draft": 1, "thickness": 1.6}}},
+    {"intent": "a thicker floor and walls", "say": "Editing the Shell makes the walls and the floor 3 mm. The dividers run to the next faces, so they end on the new floor.", "call": {"op": "amend", "stepId": "$4", "params": {"thickness": 3}}},
+    {"intent": "lower dividers", "say": "Moving the sketch's plane down to 16 mm lowers all the dividers at once.", "call": {"op": "amend", "stepId": "$5", "params": {"plane": {"origin": [0, 0, 16], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}}}}
+  ]
+}

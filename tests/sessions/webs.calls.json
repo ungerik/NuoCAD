@@ -1,0 +1,33 @@
+{
+  "description": "Grids of thin walls (solid.web): dividers in a tray, edited; walls that each join the part under them; a grid as a body of its own; crossing braces in a corner.",
+  "calls": [
+    {"intent": "the tray's block", "call": {"op": "execute", "id": "solid.box", "params": {"length": 60, "width": 40, "height": 20, "corner": [0, 0, 0], "name": "Tray"}}},
+    {"intent": "hollow, walls and floor of 3", "call": {"op": "execute", "id": "solid.box", "params": {"length": 54, "width": 34, "height": 20, "corner": [3, 3, 3], "operation": "cut", "targets": ["Tray"]}}},
+    {"intent": "the lines of the dividers, 4 below the rim", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 16], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Dividers"}}},
+    {"intent": "one along", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[3, 20], [57, 20]]}}},
+    {"intent": "one across", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[21, 3], [21, 37]]}}},
+    {"intent": "one across", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[39, 3], [39, 37]]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the dividers, down to the floor", "call": {"op": "execute", "id": "solid.web", "params": {"sketch": "$2", "curves": ["l1", "l2", "l3"], "thickness": 2, "direction": "normal"}}},
+    {"intent": "a wall along no curve", "call": {"op": "execute", "id": "solid.web", "params": {"sketch": "$2", "curves": ["l9"], "thickness": 2, "direction": "normal"}}, "refused": "BadParams"},
+    {"intent": "a pull with no draft", "call": {"op": "execute", "id": "solid.web", "params": {"sketch": "$2", "curves": ["l1", "l2"], "thickness": 2, "direction": "normal", "pull": "Z"}}, "refused": "BadParams"},
+    {"intent": "thinner dividers that lean for the mould", "call": {"op": "amend", "stepId": "$7", "params": {"thickness": 1.5, "draft": 1}}},
+    {"intent": "two of them only", "call": {"op": "amend", "stepId": "$7", "params": {"curves": ["l1", "l3"]}}},
+    {"intent": "a second part beside the tray", "call": {"op": "execute", "id": "solid.box", "params": {"length": 30, "width": 40, "height": 3, "corner": [80, 0, 0], "name": "Plate"}}},
+    {"intent": "lines over both parts", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 30], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Ribs"}}},
+    {"intent": "over the plate", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[85, 20], [105, 20]]}}},
+    {"intent": "across it", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[95, 5], [95, 35]]}}},
+    {"intent": "over the tray's floor", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[12, 6], [12, 14]]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "each wall on the part under it", "call": {"op": "execute", "id": "solid.web", "params": {"sketch": "$13", "curves": ["l1", "l2", "l3"], "thickness": 2, "direction": "normal"}}},
+    {"intent": "the same walls as a body of their own", "call": {"op": "undo"}},
+    {"intent": "a grid that lifts out", "call": {"op": "execute", "id": "solid.web", "params": {"sketch": "$13", "curves": ["l1", "l2"], "thickness": 2, "direction": "normal", "operation": "new", "name": "Grid"}}},
+    {"intent": "a corner bracket's foot", "call": {"op": "execute", "id": "solid.box", "params": {"length": 40, "width": 30, "height": 5, "corner": [0, 60, 0], "name": "Bracket"}}},
+    {"intent": "its upright", "call": {"op": "execute", "id": "solid.box", "params": {"length": 5, "width": 30, "height": 40, "corner": [0, 60, 0], "operation": "join", "targets": ["Bracket"]}}},
+    {"intent": "a plane halfway along the corner", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 75, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Braces"}}},
+    {"intent": "a brace", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[5, 35], [35, 5]]}}},
+    {"intent": "a second brace that crosses it", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[5, 15], [39, 5]]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "both braces, filled out to the corner", "call": {"op": "execute", "id": "solid.web", "params": {"sketch": "$23", "curves": ["l1", "l2"], "thickness": 4}}}
+  ]
+}

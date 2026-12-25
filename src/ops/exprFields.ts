@@ -39,6 +39,7 @@ export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandFi
   "solid.torus": { major: "length", minor: "length", center: "length" },
   "solid.shell": { thickness: "length" },
   "solid.rib": { thickness: "length", depth: "length", draft: "angle" },
+  "solid.web": { thickness: "length", depth: "length", draft: "angle" },
   "surface.thicken": { thickness: "length" },
   "surface.extrude": { distance: "length" },
   "construct.plane.offset": { offset: "length" },
