@@ -49,6 +49,9 @@ export interface MirrorBodiesState {
   /** The bodies and plane (mirrorPicks) the operation was last set for, by the preview's answer or by hand: it stays
    *  until they change (upstream preview.rs mirror_decided). */
   readonly decidedFor?: string;
+  /** The bodies and plane (mirrorPicks) for which an OK set the operation to one the row did not show: the window stays
+   *  open and says why, and the next OK applies it (upstream preview.rs mirror_ok_set, #34434). */
+  readonly setByOk?: string | null;
   readonly active: "bodies" | "plane";
   readonly editing?: string;
 }
@@ -111,6 +114,15 @@ export function operationOpen(d: MirrorBodiesState): boolean {
 export function withOperation(d: MirrorBodiesState, combine: boolean): MirrorBodiesState {
   const picks = mirrorPicks(d);
   return { ...d, combine, ...(picks === null ? {} : { decidedFor: picks }) };
+}
+
+/** What the Mirror window says under its Operation after an OK set it to what the row now shows, until the bodies, the
+ *  plane or the operation change (upstream mirror_ok_note). */
+export function mirrorOkNote(d: MirrorBodiesState): string | null {
+  if (d.setByOk == null || d.setByOk !== mirrorPicks(d)) return null;
+  return d.combine
+    ? "The copy touches its body, so the operation is now Join. Press OK again to apply it, or pick New Body."
+    : "The copy is apart from its body, so the operation is now New Body. Press OK again to apply it.";
 }
 
 /** The solid.mirror call the fields make (an amend of the edited step), or why they make none yet. */

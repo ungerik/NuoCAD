@@ -1,16 +1,16 @@
 // The Move/Copy and Mirror dialogs (bodyMotion.ts has their fields and calls): bodies picked in the view or the browser, a
 // live preview, and OK.
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { OpCall } from "../../runtime/protocol";
 import { Input } from "../components/ui/index.js";
 import { designNow, previewKey, useStore } from "../store";
-import { keptAxisName, mirrorBodiesCall, moveBodiesCall, operationOpen, withOperation, type MirrorBodiesState, type MoveBodiesState } from "./bodyMotion";
+import { keptAxisName, mirrorBodiesCall, mirrorOkNote, moveBodiesCall, operationOpen, withOperation, type MirrorBodiesState, type MoveBodiesState } from "./bodyMotion";
 import { Chip, Frame, useApply } from "./Dialogs";
 
 /** The preview, the line that says what is missing (once bodies are picked), and what OK runs: the call previewed, or
- *  `decided` of it. */
-function useMotionCall(call: OpCall | string, picked: boolean, intent: string, decided: (previewed: OpCall) => OpCall = (c) => c): ReturnType<typeof useApply> {
+ *  `decided` of it (null: this OK applies nothing). */
+function useMotionCall(call: OpCall | string, picked: boolean, intent: string, decided: (previewed: OpCall) => OpCall | null = (c) => c): ReturnType<typeof useApply> {
   const s = useStore.getState();
   const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
@@ -19,8 +19,10 @@ function useMotionCall(call: OpCall | string, picked: boolean, intent: string, d
   }, [JSON.stringify(call), design]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
+    const run = decided(call);
+    if (!run) return;
     const gen = useStore.getState().dialogGen;
-    const r = await s.mutate(decided(call), intent);
+    const r = await s.mutate(run, intent);
     if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
   };
   return useApply(call, () => void apply());
@@ -77,17 +79,27 @@ export function MoveBodiesDialog({ d }: { d: MoveBodiesState }) {
 export function MirrorBodiesDialog({ d }: { d: MirrorBodiesState }) {
   const s = useStore.getState();
   // The operation starts from where the image lands, once for each pick of bodies and plane. An OK pressed before the
-  // preview has said it is set by the same answer.
+  // preview has said it is set by the same answer: when that is not what the Operation row shows, the window stays open
+  // showing it, and the next OK applies it (upstream #34434).
   const open = operationOpen(d);
   const call = mirrorBodiesCall(open ? { ...d, combine: false } : d);
   const meets = useStore((x) => (typeof call !== "string" && x.previewFor === previewKey(call, designNow(x.snapshot?.state)) ? x.preview?.snapshot.mirrorMeets : undefined));
   const ok = useMotionCall(call, d.bodies.length > 0, `${d.editing ? "edit the mirror of" : "mirror"} ${d.bodies.join(", ")}`, (c) => {
-    const set = open && meets !== undefined ? mirrorBodiesCall(withOperation(d, meets)) : c;
-    return typeof set === "string" ? c : set;
+    if (!open || meets === undefined) return c;
+    const set = withOperation(d, meets), run = mirrorBodiesCall(set);
+    if (typeof run === "string") return c;
+    if (meets === d.combine) return run;
+    s.patchDialog({ combine: meets, decidedFor: set.decidedFor!, setByOk: set.decidedFor! });
+    return null;
   });
   useEffect(() => {
-    if (open && meets !== undefined) s.patchDialog(withOperation(d, meets));
+    if (open && meets !== undefined) s.patchDialog({ combine: meets, decidedFor: withOperation(d, meets).decidedFor! });
   }, [open, meets]);
+  const note = mirrorOkNote(d);
+  const noteRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (note) noteRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [note]);
   const origin = typeof d.plane?.value === "string" ? d.plane.value : d.plane ? "picked" : "";
   return (
     <Frame title={d.editing ? "EDIT MIRROR" : "MIRROR"} ok={ok}>
@@ -110,10 +122,11 @@ export function MirrorBodiesDialog({ d }: { d: MirrorBodiesState }) {
         <option value="YZ">YZ</option>
       </select>
       <span className="lbl">Operation</span>
-      <select value={d.combine ? "join" : "new"} disabled={d.editing !== undefined} title={d.editing ? "a mirror keeps its operation: make a new one instead" : "Join: each image becomes part of its own body. New Body: each is a body of its own. Set to Join when an image touches its body, until you choose"} onChange={(e) => s.patchDialog(withOperation(d, e.target.value === "join"))}>
+      <select value={d.combine ? "join" : "new"} disabled={d.editing !== undefined} title={d.editing ? "a mirror keeps its operation: make a new one instead" : "Join: each image becomes part of its own body. New Body: each is a body of its own. Set to Join when an image touches its body, until you choose"} onChange={(e) => s.patchDialog({ ...withOperation(d, e.target.value === "join"), setByOk: null })}>
         <option value="new">New Body</option>
         <option value="join">Join</option>
       </select>
+      {note && <span ref={noteRef} className="hint full" role="status">{note}</span>}
     </Frame>
   );
 }
