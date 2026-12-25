@@ -4951,11 +4951,11 @@
       "id": "solid.rib",
       "kind": "command",
       "source": "crates/engine/src/cmd/features_more.rs:51",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.rib",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: one wall along an open chain of sketch curves, in the sketch's plane or along its normal, fitted to the part and joined to it or kept as a new body; thickness, depth, flip, symmetric, extend, draft and pull, whole_curves. Refused by name: body_name (name is the body's), touching, copies_keep_side (no copy of a rib's step yet)."
     },
     {
       "id": "solid.scale",
@@ -6611,11 +6611,11 @@
       "id": "Rib",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1543",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.rib",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: the fitted walls (src/ops/ribOutline.ts, src/ops/ribWalls.ts: rays against the bodies' triangles, an outline that runs a little into the part, an extrusion that a boolean trims), a list of walls so that solid.web can use it; the step holds solid.rib's params."
     },
     {
       "id": "Scale",

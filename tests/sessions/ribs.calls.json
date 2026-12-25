@@ -1,0 +1,27 @@
+{
+  "description": "solid.rib (upstream at 0b976da3): an L bracket with a line from its wall to its plate, drawn on a plane halfway across; a rib fills the corner under the line and joins the bracket; made 6 mm thick, undone and redone; its line moved up in its sketch, the rib with it; the sketch and the bracket renamed; refused: a rib to the side where there is no body, a cut, and a curve the sketch does not have; a tray's divider that stands on a line above its floor and grows down to it, a body of its own, amended to join the tray and to lean 1 degree",
+  "calls": [
+    {"intent": "the bracket's plate", "call": {"op": "execute", "id": "solid.box", "params": {"length": 40, "width": 20, "height": 5, "corner": [0, 0, 0], "name": "Bracket"}}},
+    {"intent": "its wall", "call": {"op": "execute", "id": "solid.box", "params": {"length": 5, "width": 20, "height": 40, "corner": [0, 0, 0], "operation": "join", "targets": ["Bracket"]}}},
+    {"intent": "a plane halfway across", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 10, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Brace"}}},
+    {"intent": "from the wall to the plate", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[5, 25], [25, 5]]}}},
+    {"intent": "finish the rib's sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "refuse a rib away from the bracket", "refused": "BadParams", "call": {"op": "execute", "id": "solid.rib", "params": {"sketch": "Brace", "curves": ["l1"], "thickness": 4, "flip": true}}},
+    {"intent": "refuse a rib that cuts", "refused": "BadParams", "call": {"op": "execute", "id": "solid.rib", "params": {"sketch": "Brace", "curves": ["l1"], "thickness": 4, "operation": "cut"}}},
+    {"intent": "refuse a curve the sketch does not have", "refused": "BadParams", "call": {"op": "execute", "id": "solid.rib", "params": {"sketch": "Brace", "curves": ["l9"], "thickness": 4}}},
+    {"intent": "a rib in the corner", "call": {"op": "execute", "id": "solid.rib", "params": {"sketch": "Brace", "curves": ["l1"], "thickness": 4}}},
+    {"intent": "6 mm thick", "call": {"op": "amend", "stepId": "$8", "params": {"thickness": 6}}},
+    {"intent": "undo the thickness", "call": {"op": "undo"}},
+    {"intent": "redo the thickness", "call": {"op": "redo"}},
+    {"intent": "a taller rib", "call": {"op": "amend", "stepId": "$3", "params": {"points": [[5, 35], [25, 5]]}}},
+    {"intent": "rename the rib's sketch", "call": {"op": "amend", "stepId": "$2", "params": {"name": "Diagonal"}}},
+    {"intent": "rename the bracket", "call": {"op": "amend", "stepId": "$0", "params": {"name": "Angle"}}},
+    {"intent": "a tray beside it", "call": {"op": "execute", "id": "solid.box", "params": {"length": 40, "width": 30, "height": 3, "corner": [60, 0, 0], "name": "Tray"}}},
+    {"intent": "a plane above the tray", "call": {"op": "sketch.create", "params": {"plane": {"origin": [60, 0, 15], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}}}},
+    {"intent": "where the divider stands", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[5, 15], [35, 15]]}}},
+    {"intent": "finish the divider's sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a divider of its own", "call": {"op": "execute", "id": "solid.rib", "params": {"curves": ["l1"], "thickness": 2, "direction": "normal", "operation": "new", "name": "Divider"}}},
+    {"intent": "part of the tray instead", "call": {"op": "amend", "stepId": "$19", "params": {"operation": "join", "name": null}}},
+    {"intent": "a divider that leans for the mould", "call": {"op": "amend", "stepId": "$19", "params": {"draft": 1}}}
+  ]
+}

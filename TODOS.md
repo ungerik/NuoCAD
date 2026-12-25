@@ -1240,7 +1240,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Split a face | `solid.split_face`, `SplitFace` (feature) | 2 | — (`solid.split_body` landed 2026-12-25) | — |
 | Direct face edits | `solid.offset_face`, `OffsetFace` (feature), `solid.replace_face`, `ReplaceFace` (feature), `solid.transform_face`, `TransformFace` (feature), `solid.press_pull`, `face.delete`, `DeleteFace` (feature) | 9 | — | — |
 | Scale | `solid.scale`, `Scale` (feature) | 2 | — | — |
-| Rib and web | `solid.rib`, `Rib` (feature), `solid.web` | 3 | — | — |
+| Web | `solid.web` (the walls it needs came with `solid.rib` on 2026-12-25) | 1 | — | — |
 | Dome | `solid.dome`, `Dome` (feature) | 2 | — | — |
 | Boundary fill | `solid.boundary_fill`, `BoundaryFill` (feature) | 2 | — | — |
 | Bounding solid | `solid.bounding_solid`, `BoundingSolid` (feature) | 2 | — | — |

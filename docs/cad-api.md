@@ -242,6 +242,11 @@ one for each of its Bézier pieces a turn, so with two or more pieces its `#2` i
 the groove leaves keeps its role. A cosmetic thread changes no geometry: `get_state`'s `threads` lists it,
 on the body that has its wall now: when a body is joined to another, its threads are listed on that one (2026-12-25).
 
+A rib (`solid.rib`, 2026-12-25) in its sketch's plane names the wall's flat faces `top` and `bottom` and the edge along
+the curves `side:<curve id>`; with a depth, the far edge is `side:<curve id> far edge`. Along the sketch's normal the wall's
+two sides are `side:<curve id>:left` and `side:<curve id>:right`, its ends `side:start edge` and `side:end edge`, and the
+face at the sketch `top`. Joined to a part they are `<makerStep>:<ribStep>:<role>`. Its curves may be listed in any order.
+
 A move (`solid.move`, 2026-12-22) keeps the names of what it moves: `{step: <the extrude>, role: "top"}` still finds the
 face where it now is, and so does `{step: <the move>, role: "top"}`; a move of several bodies names each one's faces by its
 maker, `{step: <the move>, role: "<makerStep>:top"}`. A body keeps the form it had when the move landed, also when an
@@ -465,7 +470,7 @@ upstream at `b01cd951`):
   point on each, optionally with the first body shifted; 2026-12-18), signedDistances (how far points lie from a closed
   solid's skin, negative inside its material, with the closest point and its face; 2026-12-25), the optional memoryBytes
   (what the kernel's memory takes now, of OCCT's 4 GB: past 3 GB, `inspect.parameter_variants` and
-  `inspect.parameter_sweep` stop with `KernelFailed` if it grew during the call; 2026-12-25), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20), screwSweep (a closed section carried by a screw motion, which `solid.coil` and modelled threads build on; 2026-12-22) and revolve
+  `inspect.parameter_sweep` stop with `KernelFailed` if it grew during the call; 2026-12-25), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20), screwSweep (a closed section carried by a screw motion, which `solid.coil` and modelled threads build on; 2026-12-22), triangles (a body's own triangles in double precision), where (whether a point is in, on or outside a body) and draftFaces (chosen faces leaned about a plane; all three for `solid.rib`, 2026-12-25) and revolve
 (a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface
 bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
 for a surface body), and readStep and writeStep (a STEP file's solids and surface bodies read, bodies written as named

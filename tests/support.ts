@@ -150,6 +150,9 @@ export function kernelReads(k: typeof kernel): Pick<
   | "shell"
   | "fairFaces"
   | "matchSurface"
+  | "triangles"
+  | "where"
+  | "draftFaces"
 > {
   return {
     edgeCurve: k.edgeCurve.bind(k),
@@ -162,6 +165,9 @@ export function kernelReads(k: typeof kernel): Pick<
     lumps: k.lumps.bind(k),
     faceSetTool: k.faceSetTool.bind(k),
     meets: k.meets.bind(k),
+    triangles: k.triangles.bind(k),
+    where: k.where.bind(k),
+    draftFaces: k.draftFaces.bind(k),
     distance: k.distance.bind(k),
     faceSurfaces: k.faceSurfaces.bind(k),
     faceDescriptors: k.faceDescriptors.bind(k),

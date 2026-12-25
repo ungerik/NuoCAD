@@ -665,6 +665,16 @@ export interface GeometryKernel {
   /** The separate solids of a body, each a body of its own (what a cut left in several pieces, upstream Body::lumps); a
    *  mesh body is one. Empty for a surface body. */
   lumps(body: Body): Body[];
+  /** The body's triangles within `tolerance` mm of its surface, their corners as exact as the kernel's own (tessellate's
+   *  are rounded for the graphics card): what a rib's rays are cast at. */
+  triangles(body: Body, tolerance: number): { readonly positions: Float64Array; readonly indices: Uint32Array };
+  /** Where a point lies against a solid's exact faces: in its material, on its skin (within the kernel's tolerance), or
+   *  outside. A mesh body and a surface body are refused. */
+  where(body: Body, p: Vec3): "in" | "on" | "out";
+  /** The body with some of its flat, cylindrical and conical faces tilted `degrees` about where each meets the `neutral`
+   *  plane, leaning in along `pull` and out against it (positive): a face's own `pull` is the direction in it that stays
+   *  square to the line it turns about. Every face keeps its role. A KernelFailure when a face cannot be tilted so. */
+  draftFaces(body: Body, topology: Topology, faces: readonly { readonly index: number; readonly pull: Vec3 }[], neutral: { readonly origin: Vec3; readonly normal: Vec3 }, degrees: number): { body: Body; topology: Topology };
   /** Whether two bodies touch or overlap (their distance is within the kernel's tolerance, or one lies inside the
    *  other). */
   meets(a: Body, b: Body): boolean;

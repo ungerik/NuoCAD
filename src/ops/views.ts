@@ -13,9 +13,10 @@ import { frameDir, framePoint } from "../geom/frame.js";
 import type { WireExact } from "../sketch/wireGeom.js";
 import type { Vec3 } from "../geom/types.js";
 import { componentFrame } from "./components.js";
+import { WALL_COMMANDS } from "./rib.js";
 
 /** The feature commands whose sketch is consumed (hidden from the view and not offered as a default profile). */
-export const CONSUMING_SKETCH_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.emboss", "solid.engrave", "solid.sweep", "solid.coil"]);
+export const CONSUMING_SKETCH_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.emboss", "solid.engrave", "solid.sweep", "solid.coil", ...WALL_COMMANDS]);
 
 /** The sketch step ids consumed by any active feature step. */
 export function consumedSketches(steps: readonly { readonly command: string; readonly retracted?: boolean; readonly params: Readonly<Record<string, unknown>> }[]): Set<string> {

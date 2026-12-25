@@ -54,6 +54,7 @@ import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, meshRea
 import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
 import { hasCorner } from "../kernel/mitre.js";
 import { MAX_TWIST_DEG } from "../kernel/twist.js";
+import { RIB_KEYS, RIB_REFUSED_KEYS, ribParamsError, WALL_COMMANDS, type RibParams, type WallCommand as WallCommandId } from "./rib.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, coilSaidTwice, movedCoil, type CoilParams } from "./coil.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 import { SHELL_KEYS, SHELL_REFUSED_KEYS, shellOptions, type SolidShellParams } from "./shell.js";
@@ -984,7 +985,7 @@ export interface AmendOptions {
 /** The keys a step names bodies under, whose makers `decided` records under the same key. */
 const BODY_KEYS = ["targets", "tools", "bodies", "target", "body", "with", "tool", "tool_bodies", "up_to", "a", "b"] as const;
 /** The commands with an operation that make a body of their own when it is absent, as with "new". */
-const NEW_BY_DEFAULT: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", "solid.revolve", "solid.loft", "surface.thicken", ...PRIMITIVES]);
+const NEW_BY_DEFAULT: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", ...WALL_COMMANDS, "solid.revolve", "solid.loft", "surface.thicken", ...PRIMITIVES]);
 
 /** The commands this pilot implements, with the keys each accepts (anything else is BadParams: a dropped key
  *  would change the design silently). */
@@ -1017,6 +1018,7 @@ const KEYS = {
   "solid.pipe": ["path_sketch", "path", "diameter", "wall", "operation", "targets", "target_features", "name"],
   "solid.sweep": ["sketch", "profiles", "path_sketch", "path", "orientation", "twist", "operation", "targets", "target_features", "name"],
   "solid.coil": COIL_KEYS,
+  "solid.rib": RIB_KEYS,
   ...PRIMITIVE_KEYS,
   "solid.thread": THREAD_KEYS,
   "solid.shell": SHELL_KEYS,
@@ -1073,6 +1075,8 @@ const KEYS = {
   "component.mirror.body": MIRROR_BODY_KEYS,
 } as const;
 type KeyedCommand = keyof typeof KEYS;
+/** The commands of WALL_COMMANDS there is a call for. */
+type WallCommand = Extract<KeyedCommand, WallCommandId>;
 
 /** The registry's mutating commands that build nothing: cadops runs them (execute), amending imports (step A3a). */
 const LINK_STEPS: ReadonlySet<string> = new Set(["component.apply_link_update", "component.break_link"]);
@@ -2059,6 +2063,13 @@ export class PilotCadOps implements CadOps {
         for (const k of coilSaidTwice(p)) delete p[k];
         return this.commitSolidTool(id, p, meta, composeDecided(sketch !== undefined ? this.extrudeDecision(p)?.["profiles"] : undefined, this.targetsDecision(p)));
       })),
+    /**
+     * Upstream solid.rib: a thin supporting wall along the open chain `curves` of a sketch make, `thickness` thick, filled
+     * out to the faces of the part it meets (or `depth` far): across the sketch's plane, or along its normal (`direction`).
+     * It joins the solids of its component; with operation new it is a body of its own that ends on their faces. Tried
+     * first: a wall that would not build is refused, and nothing lands.
+     */
+    rib: (params: RibParams, meta: Meta): Result<OpResult> => this.wall("solid.rib", params, meta),
     /**
      * Upstream solid.box, solid.cylinder, solid.sphere and solid.torus: a basic solid in one step, by its sizes and its
      * place in the active component (src/ops/primitives.ts). With operation new a body of its own (`name`); join, cut and
@@ -5684,6 +5695,7 @@ export class PilotCadOps implements CadOps {
       case "surface.extrude": return this.surface.extrude(params as { distance: number }, meta);
       case "solid.pipe": return this.solid.pipe(params as unknown as PipeParams, meta);
       case "solid.coil": return this.solid.coil(params as unknown as CoilParams, meta);
+      case "solid.rib": return this.solid.rib(params as unknown as RibParams, meta);
       case "solid.box": return this.solid.box(params as unknown as BoxParams, meta);
       case "solid.cylinder": return this.solid.cylinder(params as unknown as CylinderParams, meta);
       case "solid.sphere": return this.solid.sphere(params as unknown as SphereParams, meta);
@@ -5938,6 +5950,8 @@ export class PilotCadOps implements CadOps {
           const named = (params as Record<string, unknown>)["sketch"] as string;
           params = { ...params, sketch: this.sketchByKey(named) ?? named };
         }
+        // A rib's or a web's sketch too, and its operation is join when none is given.
+        if (WALL_COMMANDS.has(target.value.command)) params = this.wallAmend(params);
         // A basic solid's radius takes the place of its diameter, a box's centre that of its corner, and back.
         if (isPrimitive(target.value.command) && params !== null && typeof params === "object" && !Array.isArray(params)) params = primitiveAmend(target.value.command, base, params);
         if (NEW_BY_DEFAULT.has(target.value.command)) params = this.extrudeAmendName(stepId, params);
@@ -6096,7 +6110,7 @@ export class PilotCadOps implements CadOps {
           return "error" in tried ? fail(tried.error) : this.appendEntry(e, meta, stepId);
         }
         // Tried first too: features that not every profile, path or body can take.
-        if (step.command === "solid.emboss" || step.command === "solid.hole" || step.command === "solid.coil" || PRIMITIVES.has(step.command) || step.command === "solid.thread" || step.command === "solid.shell" || step.command === "solid.sweep" || step.command === "solid.pipe" || isFullRound(step.command, { ...step.params, ...params })) {
+        if (step.command === "solid.emboss" || step.command === "solid.hole" || step.command === "solid.coil" || WALL_COMMANDS.has(step.command) || PRIMITIVES.has(step.command) || step.command === "solid.thread" || step.command === "solid.shell" || step.command === "solid.sweep" || step.command === "solid.pipe" || isFullRound(step.command, { ...step.params, ...params })) {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
@@ -8159,7 +8173,7 @@ export class PilotCadOps implements CadOps {
   }
 
   /** An extrude (an emboss, an engrave, a hole, a surface extrude, a pipe, a sweep, a coil: `command`) may build from a sketch.create that built and whose last finish solved, in any component (step A2). The commands main's surface tools added (#86: a revolve, a loft, a surface revolve, sweep, loft, patch, trim or boundary) pass `comp` and still keep to it until A2 reaches them. */
-  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "solid.sweep" | "solid.coil" | "surface.extrude" | "solid.revolve" | "solid.loft" | "surface.revolve" | "surface.sweep" | "surface.loft" | "surface.patch" | "surface.trim" | "surface.boundary" | "solid.split_body" = "solid.extrude", comp?: string): ErrorBase | null {
+  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "solid.sweep" | "solid.coil" | WallCommand | "surface.extrude" | "solid.revolve" | "solid.loft" | "surface.revolve" | "surface.sweep" | "surface.loft" | "surface.patch" | "surface.trim" | "surface.boundary" | "solid.split_body" = "solid.extrude", comp?: string): ErrorBase | null {
     const create = this.state.steps.find((s) => s.stepId === sketch && s.command === "sketch.create");
     const sk = this.state.sketches.get(sketch);
     if (!create || create.status !== "ok" || this.state.deletedSteps.has(sketch) || !sk) {
@@ -8189,9 +8203,51 @@ export class PilotCadOps implements CadOps {
     }));
   }
 
+  /** One step of thin walls along curves (`solid.rib`, `solid.web`). */
+  private wall(id: WallCommand, params: RibParams, meta: Meta): Result<OpResult> {
+    // A blank depth is one left out, as upstream's dialog and command take it.
+    const sent = params !== null && typeof params === "object" && !Array.isArray(params) && ((params.depth as unknown) === null || (typeof params.depth === "string" && !params.depth.trim())) ? (({ depth: _, ...rest }) => rest)(params) : params;
+    return this.mutate(id, sent, meta, () => this.expressed(id, sent, meta, (params, meta) => {
+      const bad = paramsError(id, params);
+      if (bad) return fail(bad);
+      if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+      // A sketch named by its name is recorded by its step id, so it may be renamed.
+      const sketch = params.sketch === undefined ? this.lastSketch() : (this.sketchByKey(params.sketch) ?? params.sketch);
+      if (!sketch) return fail(disabled(id, "no finished sketch on the path", "sketch.create, sketch.line, sketch.finish"));
+      const unusable = this.sketchError(sketch, id) ?? this.wallCurvesError(id, sketch, params.curves);
+      if (unusable) return fail(unusable);
+      const operation = params.operation ?? "join";
+      const body = this.solidToolTarget(id, operation, undefined, params.name);
+      if ("error" in body) return fail(body.error);
+      const p: Record<string, unknown> = { ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)), sketch, operation, ...(body.name !== undefined ? { name: body.name } : {}) };
+      return this.commitSolidTool(id, p, meta, undefined);
+    }));
+  }
+
+  /** An amend of a rib or a web as its call would record it: the sketch by its step id, no depth for a blank one, and an
+   *  operation taken back as a join. */
+  private wallAmend(params: Record<string, unknown>): Record<string, unknown> {
+    if (params === null || typeof params !== "object" || Array.isArray(params)) return params;
+    const out = { ...params };
+    if (typeof out["sketch"] === "string") out["sketch"] = this.sketchByKey(out["sketch"]) ?? out["sketch"];
+    if (typeof out["depth"] === "string" && !out["depth"].trim()) out["depth"] = null;
+    if (out["operation"] === null) out["operation"] = "join";
+    return out;
+  }
+
+  /** Curves of a rib or a web the sketch does not have (a construction curve carries a wall too, as upstream's). */
+  private wallCurvesError(id: string, sketch: string, curves: unknown): ErrorBase | null {
+    const sk = this.state.sketches.get(sketch);
+    if (!sk || !Array.isArray(curves)) return null;
+    const i = curves.findIndex((c) => !sk.model.curves.some((x) => x.id === c));
+    if (i < 0) return null;
+    const have = sk.model.curves.map((x) => x.id);
+    return badParams(id, `/curves/${i}`, `no curve \`${String(curves[i])}\` in the sketch: a curve of sketch ${sketch} (${have.slice(0, 20).join(", ") || "none"}${have.length > 20 ? ", …" : ""})`, curves[i]);
+  }
+
   /** Shared target/body/name validation for solid tool builders (`solid.pipe`, `solid.sweep`, `solid.coil`, the basic
    *  solids). */
-  private solidToolTarget(id: "solid.pipe" | "solid.sweep" | "solid.coil" | PrimitiveCommand, op: "new" | "join" | "cut" | "intersect" | undefined, targets: readonly string[] | undefined, givenName: string | undefined, features?: readonly string[]): { readonly name: string | undefined } | { readonly error: ErrorBase } {
+  private solidToolTarget(id: "solid.pipe" | "solid.sweep" | "solid.coil" | WallCommand | PrimitiveCommand, op: "new" | "join" | "cut" | "intersect" | undefined, targets: readonly string[] | undefined, givenName: string | undefined, features?: readonly string[]): { readonly name: string | undefined } | { readonly error: ErrorBase } {
     const operation = op ?? "new";
     const targetErr = this.targetsError(id, "/targets", targets) ?? this.featuresError(id, { target_features: features });
     if (targetErr) return { error: targetErr };
@@ -8224,7 +8280,7 @@ export class PilotCadOps implements CadOps {
   }
 
   /** Trial-then-append helper shared by `solid.pipe`, `solid.sweep`, `solid.coil` and the basic solids. */
-  private commitSolidTool(id: "solid.pipe" | "solid.sweep" | "solid.coil" | PrimitiveCommand, p: Record<string, unknown>, meta: Meta, decided: Decided | undefined): Result<OpResult> {
+  private commitSolidTool(id: "solid.pipe" | "solid.sweep" | "solid.coil" | WallCommand | PrimitiveCommand, p: Record<string, unknown>, meta: Meta, decided: Decided | undefined): Result<OpResult> {
     const stepId = this.mintStep();
     const tried = this.trial(id, () => this.appendOp(id, p, meta, stepId, decided), stepId);
     if ("error" in tried) return fail(tried.error);
@@ -8449,6 +8505,9 @@ export class PilotCadOps implements CadOps {
         const profiles = merged["sketch"] === undefined ? undefined : changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         return composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
       }
+      case "solid.rib":
+      case "solid.web":
+        return withSplitsSeen(undefined, this.splitsSeen(step, merged, params, changed("sketch")));
       case "solid.thread":
         // A groove cut before threads turned with the part keeps its start on the world axes; one first cut by this edit
         // starts as a new one does.
@@ -8612,7 +8671,7 @@ export class PilotCadOps implements CadOps {
    *  (Edit Engrave's OK after a depth edit; a Break taken back leaves the list as the step had it). */
   private withoutShownCurves(step: FoldedStep, params: Record<string, unknown>): Record<string, unknown> {
     const pathed = step.command === "solid.pipe" || step.command === "solid.sweep";
-    if (step.command !== "surface.extrude" && step.command !== "surface.revolve" && step.command !== "surface.sweep" && step.command !== "solid.engrave" && !pathed) return params;
+    if (step.command !== "surface.extrude" && step.command !== "surface.revolve" && step.command !== "surface.sweep" && step.command !== "solid.engrave" && !WALL_COMMANDS.has(step.command) && !pathed) return params;
     // A pipe's or a sweep's `path` is the list a cut rewrites; its sketch is `path_sketch`.
     const key = pathed ? "path" : "curves", owner = pathed ? "path_sketch" : "sketch";
     const sent = params[key];
@@ -9650,6 +9709,10 @@ export class PilotCadOps implements CadOps {
       const unusable = this.sketchError(merged["sketch"], command) ?? this.profilePicksError("amend", merged["sketch"], merged["profiles"]);
       if (unusable) return unusable;
     }
+    if (WALL_COMMANDS.has(command) && ("sketch" in params || "curves" in params)) {
+      const unusable = this.sketchError(String(merged["sketch"]), command as WallCommand) ?? this.wallCurvesError("amend", String(merged["sketch"]), merged["curves"]);
+      if (unusable) return unusable;
+    }
     if (command === "solid.sweep") {
       for (const k of ["sketch", "path_sketch"]) {
         if (!(k in params)) continue;
@@ -9674,7 +9737,7 @@ export class PilotCadOps implements CadOps {
     }
     // A pipe's, a sweep's or a coil's Target Bodies and name are checked as an extrude's are: a target no body holds, or one made
     // after the step, and a name another body holds would land and then fail the step on replay, its body gone.
-    if (command === "solid.pipe" || command === "solid.sweep" || command === "solid.coil" || PRIMITIVES.has(command)) {
+    if (command === "solid.pipe" || command === "solid.sweep" || command === "solid.coil" || WALL_COMMANDS.has(command) || PRIMITIVES.has(command)) {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       if (params["name"] === null && (merged["operation"] ?? "new") === "new") return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
       const targets = this.amendTargetsError(stepId, params, merged);
@@ -11138,7 +11201,7 @@ function meshReadingDecision(path: string, reading: MeshReading): Decided | unde
 // A surface step's faces and edges are named as an extrude's are (side:<curve>, top, bottom, a patch's `patch`, and the
 // roles a stitch, an unstitch, a reverse or an offset carries from the faces it was given), so they are referenceable
 // too: an imported shell's faces must be (docs/plans/2026-12-07-surfaces.md, slice T1).
-const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", ...SOLID_PATTERNS, "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.split_body", "solid.split_piece", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
+const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", ...SOLID_PATTERNS, "solid.pipe", "solid.sweep", "solid.coil", ...WALL_COMMANDS, ...PRIMITIVES, "solid.thread", "solid.shell", "solid.split_body", "solid.split_piece", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
 
 /** The steps whose `path` names a design asset beside canvas.insert: the imports and the steps they generate. */
 const ASSET_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.import_body", "file.insert_mesh", "file.import_mesh"]);
@@ -11240,6 +11303,7 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
     participants: "absent: use targets to limit which bodies a join, cut or intersect applies to",
   },
   "solid.coil": COIL_REFUSED_KEYS,
+  "solid.rib": RIB_REFUSED_KEYS,
   ...PRIMITIVE_REFUSED_KEYS,
   "solid.thread": THREAD_REFUSED_KEYS,
   "solid.shell": SHELL_REFUSED_KEYS,
@@ -11900,6 +11964,10 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "solid.coil": {
       const wrong = coilParamsError(p);
       return boundedValues(id, p, false) ?? optionalString(id, p, "sketch") ?? profilesError(id, p) ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : solidOpParamsError(id, p));
+    }
+    case "solid.rib": {
+      const wrong = ribParamsError(p);
+      return boundedValues(id, p, false) ?? optionalString(id, p, "sketch") ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : optionalString(id, p, "name"));
     }
     case "solid.box":
     case "solid.cylinder":

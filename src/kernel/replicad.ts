@@ -1394,6 +1394,34 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  triangles(body: Body, tolerance: number): { readonly positions: Float64Array; readonly indices: Uint32Array } {
+    refuseIfTrapped("tessellate");
+    if (isMeshBody(body)) return { positions: Float64Array.from(body.mesh.positions), indices: Uint32Array.from(body.mesh.indices) };
+    try {
+      const m = (body as ReplicadBody).shape.mesh({ tolerance, angularTolerance: 0.3 });
+      return { positions: Float64Array.from(m.vertices), indices: Uint32Array.from(m.triangles) };
+    } catch (e) {
+      throw explain("tessellate", e, `triangles, tolerance ${tolerance}`);
+    }
+  }
+
+  where(body: Body, p: Vec3): "in" | "on" | "out" {
+    refuseIfTrapped("where");
+    const shape = brep(body, "where").wrapped as unknown as Occ;
+    return withTemps((temps) => {
+      const solids = explore(shape, "TopAbs_SOLID"), shells = explore(shape, "TopAbs_SHELL");
+      temps.push(...solids, ...shells);
+      if (!solids.length) throw new KernelFailure("where", "a surface body has no inside", "1 body");
+      if (shells.some((x) => pointDistance(x, p) <= EPS)) return "on";
+      return solids.some((x) => pointDistance(x, p) <= EPS) ? "in" : "out";
+    });
+  }
+
+  draftFaces(body: Body, topology: Topology, faces: readonly { readonly index: number; readonly pull: Vec3 }[], neutral: { readonly origin: Vec3; readonly normal: Vec3 }, degrees: number): { body: Body; topology: Topology } {
+    refuseIfTrapped("draft");
+    return draftedFaces(brep(body, "draft"), topology, faces, neutral, degrees);
+  }
+
   transform(body: Body, m: readonly number[]): Body {
     refuseIfTrapped("transform");
     if (m.length !== 12 || !m.every(Number.isFinite)) throw new KernelFailure("transform", "the matrix must be 12 finite numbers", JSON.stringify(m));
@@ -4662,6 +4690,38 @@ function drafted(prism: Shape3D, origin: Vec3, normal: Vec3, reach: number, deg:
     pln.delete?.();
     pnt.delete?.();
     dir.delete?.();
+  }
+}
+
+/** GeometryKernel.draftFaces (OCCT BRepOffsetAPI_DraftAngle, as `drafted`): positive leans each face in along its pull,
+ *  OCCT's own sense. */
+function draftedFaces(shape: Shape3D, topology: Topology, tilted: readonly { readonly index: number; readonly pull: Vec3 }[], neutral: { readonly origin: Vec3; readonly normal: Vec3 }, degrees: number): { body: Body; topology: Topology } {
+  const CLOSES = "the draft is too steep for the wall: its sides would meet, or run past an edge between them; use a smaller angle or a thicker wall";
+  const o = getOC() as unknown as OcDraft, summary = `${tilted.length} faces by ${degrees}°`;
+  try {
+    return withTemps((temps) => {
+      const keep = <T>(x: T): T => (temps.push(x as Occ), x);
+      const pln = keep(new o.gp_Pln(keep(new o.gp_Pnt(...neutral.origin)), keep(new o.gp_Dir(...neutral.normal))));
+      const builder = keep(new o.BRepOffsetAPI_DraftAngle(shape.wrapped));
+      const faces = shape.faces;
+      temps.push(...(faces as unknown as Occ[]));
+      for (const { index, pull } of tilted) {
+        builder.Add(faces[index]!.wrapped, keep(new o.gp_Dir(...pull)), (degrees * Math.PI) / 180, pln, true);
+        if (!builder.AddDone()) throw new KernelFailure("draft", CLOSES, summary);
+      }
+      builder.Build(keep(new o.Message_ProgressRange()));
+      if (!builder.IsDone()) throw new KernelFailure("draft", CLOSES, summary);
+      const out = cast(builder.ModifiedShape(shape.wrapped) as never) as unknown as Shape3D;
+      if (solidCount(out.wrapped) !== solidCount(shape.wrapped) || !validShape(out)) throw new KernelFailure("draft", CLOSES, summary);
+      // Each face took the place of one before it: it is found through the builder, whatever order OCCT lists them in.
+      const roleOf = new Map(faces.map((f, k) => [(cast(builder.ModifiedShape(f.wrapped) as never) as unknown as { hashCode: number }).hashCode, topology.faces.find((x) => x.index === k)?.role]));
+      const raw = out.faces.map((f, index): RawFace => ({ index, role: roleOf.get(f.hashCode) ?? `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()) }));
+      return { body: { __brand: "Body", shape: out } as ReplicadBody, topology: namedTopology(out, raw) };
+    });
+  } catch (e) {
+    if (e instanceof KernelFailure) throw e;
+    // OCCT's draft fails without a word of why when a face leans past its neighbour (Standard_NoSuchObject).
+    throw new KernelFailure("draft", `${CLOSES} (${explain("draft", e, summary).detail})`, summary);
   }
 }
 

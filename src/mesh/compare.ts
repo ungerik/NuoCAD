@@ -462,6 +462,51 @@ export class TriangleTree {
     return n;
   }
 
+  /** Where a ray from `p` along the unit `d` meets the triangles in front of it, as distances in no order. One through an
+   *  edge or a corner may be given for each triangle there, and one that grazes an edge from just outside too, so what lies
+   *  between two of them is to be asked of `inside`. */
+  along(p: Vec3, d: Vec3): number[] {
+    const { stack, a, b, leaf, box, pad, xyz: t } = this, out: number[] = [];
+    let top = 0, visited = 0;
+    if (this.count) stack[top++] = 0;
+    while (top) {
+      visited++;
+      const node = stack[--top]!, o = 6 * node;
+      let from = 0, to = Infinity;
+      for (let k = 0; k < 3; k++) {
+        const lo = box[o + k]! - pad - p[k]!, hi = box[o + 3 + k]! + pad - p[k]!;
+        if (d[k] === 0) {
+          if (lo > 0 || hi < 0) to = -1;
+        } else {
+          const s = lo / d[k]!, e = hi / d[k]!;
+          (from = Math.max(from, Math.min(s, e))), (to = Math.min(to, Math.max(s, e)));
+        }
+      }
+      if (from > to) continue;
+      if (!leaf[node]) {
+        (stack[top++] = a[node]!), (stack[top++] = b[node]!);
+        continue;
+      }
+      for (let i = 9 * a[node]!; i < 9 * b[node]!; i += 9) {
+        const v = [0, 3, 6].map((c): Vec3 => [t[i + c]! - p[0], t[i + c + 1]! - p[1], t[i + c + 2]! - p[2]]) as [Vec3, Vec3, Vec3];
+        const u: Vec3 = [v[1][0] - v[0][0], v[1][1] - v[0][1], v[1][2] - v[0][2]], w: Vec3 = [v[2][0] - v[0][0], v[2][1] - v[0][1], v[2][2] - v[0][2]];
+        const n: Vec3 = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+        const lean = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
+        // A ray in the triangle's own plane does not cross it.
+        if (Math.abs(lean) <= 1e-12 * Math.hypot(...n)) continue;
+        const sides = [0, 1, 2].map((c) => {
+          const q = v[c]!, r = v[(c + 1) % 3]!, size = Math.hypot(r[0] - q[0], r[1] - q[1], r[2] - q[2]) || 1;
+          return ((d[0] * (q[1] * r[2] - q[2] * r[1]) + d[1] * (q[2] * r[0] - q[0] * r[2]) + d[2] * (q[0] * r[1] - q[1] * r[0])) / size) * Math.sign(lean);
+        });
+        if (Math.min(...sides) < -pad) continue;
+        const s = (v[0][0] * n[0] + v[0][1] * n[1] + v[0][2] * n[2]) / lean;
+        if (s > 0) out.push(s);
+      }
+    }
+    spend(this.search, visited);
+    return out;
+  }
+
   /** Whether the ray from (x, y, z) crosses triangle `o` in front of it. Watertight: each side's signed volume is
    *  antisymmetric in its two corners, so a ray through an edge two triangles share crosses exactly one of them, and a ray
    *  exactly on the edge's line is put on one side by the corners' order, the same for both. */
