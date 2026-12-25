@@ -35176,7 +35176,7 @@
                 "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
               }
             ],
-            "description": "counterbore depth in mm (shallower than hole depth)"
+            "description": "counterbore depth in mm (less than the hole's depth; through all, one as deep as the part leaves a hole of cb_diameter)"
           },
           "cs_diameter": {
             "anyOf": [
@@ -35193,7 +35193,7 @@
                 "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
               }
             ],
-            "description": "countersink top diameter in mm (wider than diameter)"
+            "description": "countersink top diameter in mm (at least the diameter; one as wide as the hole cuts nothing beside it)"
           },
           "cs_angle": {
             "anyOf": [

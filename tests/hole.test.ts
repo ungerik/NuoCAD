@@ -398,7 +398,7 @@ describe("solid.hole: sketch placement, face roles and downstream features", () 
 });
 
 describe("solid.hole: refusals, amend, undo/redo and cold replay", () => {
-  // Value: protects=typed refusals for unknown keys, unported keys, bad geometry, through-all counterbore deeper than part (#9088);
+  // Value: protects=typed refusals for unknown keys, unported keys, bad geometry;
   // fails_when=invalid params land in the log or produce wrong error code; why_new=typed contract;
   // seam=PilotCadOps.solid.hole + paramsError + Replayer.hole; no_claim=none.
   it("refuses unknown keys, unported keys, off-face points and invalid dimensions with zero side effects", () => {
@@ -424,12 +424,42 @@ describe("solid.hole: refusals, amend, undo/redo and cold replay", () => {
     const narrowCb = ops.solid.hole({ position: [20, 20, 10], diameter: 10, type: "counterbore", cb_diameter: 8, cb_depth: 3 }, meta(ops, "narrow cb"));
     expect(narrowCb.ok).toBe(false);
 
-    // Through-all counterbore deeper than plate thickness (10 mm plate, cb_depth 12 mm; upstream #9088)
-    const deepCb = ops.solid.hole({ position: [20, 20, 10], diameter: 6, type: "counterbore", cb_diameter: 12, cb_depth: 12 }, meta(ops, "too deep cb"));
-    expect(deepCb.ok).toBe(false);
+    // Each limit is told apart, with the values (upstream a_refused_hole_names_the_value_at_fault, #34992).
+    const what = (params: Record<string, unknown>) => refused(ops.execute("solid.hole", { position: [20, 20, 10], diameter: 6, ...params }, meta(ops, "refused")), "BadParams").what;
+    expect(what({ type: "counterbore", cb_diameter: 4, cb_depth: 3, depth: 5 })).toContain("the counterbore must be wider than the hole: its 4 mm diameter is not wider than the hole's 6 mm");
+    expect(what({ type: "counterbore", cb_diameter: 11, cb_depth: 7, depth: 5 })).toContain("the counterbore must be shallower than the hole's 5 mm depth: its 7 mm depth reaches the end of it");
+    expect(what({ type: "counterbore", cb_diameter: 11, cb_depth: 7, to: [20, 20, 5] })).toContain("the counterbore must be shallower than the hole's 5 mm depth: its 7 mm depth reaches the end of it");
+    expect(what({ type: "countersink", cs_diameter: 3 })).toContain("the countersink must be at least as wide as the hole: its 3 mm diameter is narrower than the hole's 6 mm");
 
     // Nothing polluted the log!
     expect(ops.revision).toBe(rev);
+  });
+
+  // Upstream through_all_counterbore_and_countersink_head_clearance_past_exit_build_the_wide_hole and #32267 (#33664): a
+  // recess as deep as the plate leaves a hole of its own width, a countersink as wide as the hole the plain hole. A floor
+  // left under a counterbore, however thin, stays (#38537).
+  it("builds plain holes where the recess is as deep as the part or as wide as the hole", () => {
+    const left = (size: number, params: Record<string, unknown>) => {
+      const ops = new PilotCadOps(kernel, solver);
+      plate(ops, 4 * size, 4 * size, size, "Plate");
+      const r = must(ops.execute("solid.hole", { position: [2 * size, 2 * size, size], diameter: 0.6 * size, ...params }, meta(ops, "a hole")));
+      expect(r.evaluation.status).toBe("ok");
+      return { cut: (16 * size ** 3 - measureBody(ops, "Plate").volume_mm3!) / size ** 3, roles: r.faces!.map((f) => f.role.split(":").slice(2).join(":")).filter((x) => /^(bore|floor|cbore|csink)/.test(x)) };
+    };
+    for (const size of [0.5, 10, 400]) {
+      const wide = Math.PI * 0.36, narrow = Math.PI * 0.09;
+      const cb = (cb_depth: number) => left(size, { type: "counterbore", cb_diameter: 1.2 * size, cb_depth });
+      for (const at of [cb(size), cb(1.2 * size)]) {
+        expect(at.cut).toBeCloseTo(wide, 6);
+        expect(at.roles).toEqual(["cbore"]);
+      }
+      const thin = 0.001;
+      const floor = cb(size - thin);
+      expect(Math.abs(floor.cut - (wide - ((wide - narrow) * thin) / size))).toBeLessThan(1e-8);
+      expect(floor.roles).toContain("cbore:floor");
+      expect(left(size, { type: "countersink", cs_diameter: 1.2 * size, head_clearance: size }).cut).toBeCloseTo(wide, 6);
+      expect(left(size, { type: "countersink", cs_diameter: 0.6 * size, head_clearance: 0.1 * size }).cut).toBeCloseTo(narrow, 6);
+    }
   });
 
   // Value: protects=strict typed contract across every sizing key on a valid plate (upstream schema/hole.rs 057d00a805):
@@ -823,7 +853,7 @@ describe("solid.hole: refusals, amend, undo/redo and cold replay", () => {
     }
 
     // 3. single:true on a face sketch targets only the host face body; offset sketch snaps to entry face; laterally
-    //    separated tall body does not defeat #9088 counterbore depth check.
+    //    separated tall body stays out of a counterbore as deep as the plate.
     {
       const ops = new PilotCadOps(kernel, solver);
       box(ops, { plane: "XY", p0: [0, 0], p1: [40, 40], distance: 10, name: "Lower" });
@@ -845,11 +875,13 @@ describe("solid.hole: refusals, amend, undo/redo and cold replay", () => {
       must(off.solid.hole({ sketch: osk.feature, diameter: 6, depth: 7 }, meta(off, "offset 7mm")));
       expect(measureBody(off, "Plate").volume_mm3).toBeCloseTo(40 * 40 * 10 - Math.PI * 9 * 7, 3);
 
-      // Tall laterally separated body cannot defeat #9088 through-all counterbore check on 10 mm plate.
+      // A counterbore through the 10 mm plate beside a tall separated body leaves a hole of its own width.
       const tall = new PilotCadOps(kernel, solver);
       plate(tall, 40, 40, 10, "Plate");
       box(tall, { plane: "XY", p0: [100, 0], p1: [120, 40], distance: 50, name: "Tower" });
-      expect(tall.solid.hole({ position: [20, 20, 10], diameter: 6, type: "counterbore", cb_diameter: 12, cb_depth: 12 }, meta(tall, "too deep cb")).ok).toBe(false);
+      must(tall.solid.hole({ position: [20, 20, 10], diameter: 6, type: "counterbore", cb_diameter: 12, cb_depth: 12 }, meta(tall, "a cb through")));
+      expect(measureBody(tall, "Plate").volume_mm3).toBeCloseTo(40 * 40 * 10 - Math.PI * 36 * 10, 3);
+      expect(measureBody(tall, "Tower").volume_mm3).toBeCloseTo(20 * 40 * 50, 3);
     }
 
     // 4. Thread bounds clamp to plate thickness, omit air-only thread_depth, and prune stale threads when overwritten;
@@ -919,7 +951,7 @@ describe("solid.hole: refusals, amend, undo/redo and cold replay", () => {
     }
 
     // 2. Oblique exit across a 0.3 mm gap leaves the lower plate untouched; tiny 0.00015 mm gap suppresses drill tip;
-    //    diagonally separated tower (5, 5 -> dist 7.07 > r=6) cannot defeat #9088 counterbore check.
+    //    a counterbore through the plate leaves the diagonally separated tower (5, 5 -> dist 7.07 > r=6) alone.
     {
       const ops = new PilotCadOps(kernel, solver);
       box(ops, { plane: "XY", p0: [0, 0], p1: [60, 60], distance: 10, name: "Top" });
@@ -939,7 +971,8 @@ describe("solid.hole: refusals, amend, undo/redo and cold replay", () => {
       const diag = new PilotCadOps(kernel, solver);
       plate(diag, 40, 40, 10, "Plate");
       box(diag, { plane: "XY", p0: [45, 45], p1: [65, 65], distance: 50, name: "DiagTower" });
-      expect(diag.solid.hole({ position: [40 - 0.001, 40 - 0.001, 10], diameter: 6, type: "counterbore", cb_diameter: 12, cb_depth: 12 }, meta(diag, "diag tower #9088")).ok).toBe(false);
+      expect(diag.solid.hole({ position: [40 - 0.001, 40 - 0.001, 10], diameter: 6, type: "counterbore", cb_diameter: 12, cb_depth: 12 }, meta(diag, "diag tower")).ok).toBe(true);
+      expect(measureBody(diag, "DiagTower").volume_mm3).toBeCloseTo(20 * 20 * 50, 3);
     }
 
     // 3. Large 1500 mm plate: offset sketch 0.1 mm above plate snaps to exact 5 mm depth; raw `to` 0.1 mm above bottom

@@ -89,7 +89,7 @@ import { twistWallsError } from "../kernel/twist.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
 import { isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnError, turnOf } from "./primitives.js";
 import { planThread, sizedWall, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
-import { holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
+import { counterboreTooDeep, holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 
 /** Who a step result is for. */
 type StepOf = Pick<StepResult, "stepId" | "command">;
@@ -5507,6 +5507,7 @@ export class Replayer {
       for (const spot of spots) {
         let spotDepth: number;
         let isBlind: boolean;
+        let spotForm = form;
         if (toTarget) {
           if (toTarget.kind === "point") {
             spotDepth = dot(sub(toTarget.point, spot.at), dir);
@@ -5517,7 +5518,7 @@ export class Replayer {
           }
           if (!(spotDepth > MIN_LENGTH_MM)) throw new RangeError("hole depth to object must be positive");
           if (form.kind === "counterbore" && !(form.cbDepth < spotDepth)) {
-            throw new RangeError("the counterbore must be wider than the hole and shallower than it");
+            throw new RangeError(counterboreTooDeep(form.cbDepth, spotDepth));
           }
           if (form.kind === "countersink" && form.headClearance > 0 && !(form.headClearance < spotDepth)) {
             throw new RangeError("the countersink head clearance must be shallower than the hole");
@@ -5534,14 +5535,15 @@ export class Replayer {
             const span = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, dir, maxRadius);
             if (span && span[1] > maxAhead) maxAhead = span[1];
           }
-          // Upstream #9088: through-all counterbore or countersink head clearance must stop before the far exit face.
-          if (maxAhead > 0) {
-            if (form.kind === "counterbore" && !(form.cbDepth < maxAhead - 1e-6)) {
-              throw new RangeError("the counterbore must be wider than the hole and shallower than it");
-            }
-            if (form.kind === "countersink" && form.headClearance > 0 && !(form.headClearance < maxAhead - 1e-6)) {
-              throw new RangeError("the countersink head clearance must be shallower than the hole");
-            }
+          // Upstream recess_past_exit (#33664): a counterbore or head clearance whose floor lies on the face the hole
+          // comes out of runs past it, so the hole is as wide as the recess all the way; one that stops short of the
+          // face by however little keeps its floor (#38537).
+          const wide = form.kind === "counterbore" ? form.cbDepth : form.kind === "countersink" ? form.headClearance : 0;
+          const past = wide > 0 ? this.holeExit(viewed, spot.at, dir, wide, maxRadius, maxRadius, Math.max(1e-7, maxDiag * 1e-9), true) : null;
+          if (past !== null) {
+            const deep = wide + holeRunOn(past, maxDiag);
+            if (form.kind === "counterbore") spotForm = { ...form, cbDepth: deep };
+            else if (form.kind === "countersink") spotForm = { ...form, headClearance: deep };
           }
           spotDepth = Math.max(Math.max(maxAhead, 0) + Math.max(maxDiag * 0.2, 2.0), recess + 1.0);
           isBlind = false;
@@ -5554,36 +5556,11 @@ export class Replayer {
         const nominalDepth = spotDepth;
         const finiteDepth = isBlind;
         if (isBlind && !fromPosition) {
-          const endPt: Vec3 = [spot.at[0] + dir[0] * spotDepth, spot.at[1] + dir[1] * spotDepth, spot.at[2] + dir[2] * spotDepth];
-          let exitsFace = false;
-          let entersNext = false;
-          let nextGap = Infinity;
-          for (const t of viewed) {
-            if (this.isSurface(t.body)) continue;
-            const span = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, dir, maxRadius);
-            if (span && span[0] > spotDepth + 1e-4 && span[0] - spotDepth < nextGap) {
-              nextGap = span[0] - spotDepth;
-            }
-            const surfaces = this.reads.faceSurfaces(t.body);
-            const hits = this.reads.facesAt(t.body, endPt);
-            for (const idx of hits) {
-              const surf = surfaces[idx];
-              if (!surf) continue;
-              const info = surfaceNormalAndDist(surf, endPt);
-              if (!info || info.dist > 1e-4) continue;
-              const align = dot(info.normal, dir);
-              if (align > 0.5) exitsFace = true;
-              else if (align < -0.5) entersNext = true;
-            }
-            const faceGap = this.nearestFaceGapAlong(t.body, surfaces, endPt, dir, diameter / 2, 1.0);
-            if (faceGap < nextGap) nextGap = faceGap;
-          }
-          if (exitsFace && !entersNext) {
+          const gap = this.holeExit(viewed, spot.at, dir, spotDepth, diameter / 2, maxRadius, 1e-4, false);
+          if (gap !== null) {
             // Suppress drill tip independently of how much extension fits in the gap so a tiny gap never restores a tip.
             isBlind = false;
-            const wantExt = Math.min(0.5, Math.max(maxDiag * 0.01, 0.1));
-            const safeExt = Number.isFinite(nextGap) ? Math.min(wantExt, nextGap * 0.5) : wantExt;
-            if (safeExt >= 1e-4) spotDepth += safeExt;
+            spotDepth += holeRunOn(gap, maxDiag);
           }
         }
 
@@ -5640,7 +5617,7 @@ export class Replayer {
         }
 
         const frame = holeRevolveFrame(spot.at, dir);
-        const section = holeToolSection(diameter, spotDepth, top, form, isBlind);
+        const section = holeToolSection(diameter, spotDepth, top, spotForm, isBlind);
         const made = this.kernel.revolve(section, frame, { origin: [0, 0], direction: [0, 1] }, 360);
         const prefix = spot.point !== null ? `${holePointRole(spot.point)}:` : "";
         const faceRoles: string[] = [];
@@ -5773,6 +5750,32 @@ export class Replayer {
       return { result: { ...res.result, warning: [res.result.warning, note].filter(Boolean).join("; ") } };
     }
     return res;
+  }
+
+  /** Whether a hole drilled `depth` along `dir` from `at` ends on a face it comes out of, within `tolerance`, with no
+   *  other body right behind it: the free gap ahead (Infinity when nothing follows), else null. The gap is measured
+   *  against the bodies' boxes and their faces (concave single bodies like C-brackets, oblique gaps). `flat`: only on a
+   *  flat face square to the hole. */
+  private holeExit(viewed: readonly ResolvedBody[], at: Vec3, dir: Vec3, depth: number, radius: number, maxRadius: number, tolerance: number, flat: boolean): number | null {
+    const end = add(at, dir, depth);
+    let exits = false, enters = false, gap = Infinity;
+    for (const t of viewed) {
+      if (this.isSurface(t.body)) continue;
+      const span = rayHitsBboxSpan(this.measure(t.body).bbox, at, dir, maxRadius);
+      if (span && span[0] > depth + 1e-4 && span[0] - depth < gap) gap = span[0] - depth;
+      const surfaces = this.reads.faceSurfaces(t.body);
+      for (const idx of this.reads.facesAt(t.body, end)) {
+        const surf = surfaces[idx];
+        const info = surf && surfaceNormalAndDist(surf, end);
+        if (!info || info.dist > tolerance) continue;
+        const align = dot(info.normal, dir);
+        if (flat ? align > 1 - 1e-9 && !info.isCurved : align > 0.5) exits = true;
+        else if (align < -0.5) enters = true;
+      }
+      const faceGap = this.nearestFaceGapAlong(t.body, surfaces, end, dir, radius, 1.0);
+      if (faceGap < gap) gap = faceGap;
+    }
+    return exits && !enters ? gap : null;
   }
 
   /** Infer the drilling axis at a 3D point on a body face (used by `holeTo` when `direction` is omitted). */
@@ -8366,6 +8369,13 @@ function leftKey(ctx: Ctx, scope: BoolScope): unknown[] {
 /** The bodies a boolean's warnings may name, for the names its memo keeps (renamedOutcome). */
 function scopeNames(scope: BoolScope): string[] {
   return [...scope.targets, ...(scope.left ?? [])].map((b) => b.name);
+}
+
+/** How far a hole's tool runs on past the face it comes out of into the free `gap` ahead, so the cut leaves no film. */
+function holeRunOn(gap: number, size: number): number {
+  const want = Math.min(0.5, Math.max(size * 0.01, 0.1));
+  const run = Number.isFinite(gap) ? Math.min(want, gap * 0.5) : want;
+  return run >= 1e-4 ? run : 0;
 }
 
 /** What a step's memo key adds for the bodies it works on in other components than `from` (the frame its tool is built

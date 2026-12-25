@@ -492,11 +492,10 @@ export function resolveHoleSizing(
       if (cbDiameter === undefined) return err("/cb_diameter", "counterbore needs `cb_diameter` (or `head` with `clearance`)", p["cb_diameter"]);
       if (cbDepth === undefined) return err("/cb_depth", "counterbore needs `cb_depth` (or `head` with `clearance`)", p["cb_depth"]);
       if (!(cbDiameter > diameter)) {
-        return err("/cb_diameter", "the counterbore must be wider than the hole and shallower than it", cbDiameter);
+        return err("/cb_diameter", `the counterbore must be wider than the hole: its ${round6(cbDiameter)} mm diameter is not wider than the hole's ${round6(diameter)} mm`, cbDiameter);
       }
-      if (depth !== undefined && !(cbDepth < depth)) {
-        return err("/cb_depth", "the counterbore must be wider than the hole and shallower than it", cbDepth);
-      }
+      // A through hole's counterbore as deep as the part leaves a hole of its own width (upstream #33664).
+      if (depth !== undefined && !(cbDepth < depth)) return err("/cb_depth", counterboreTooDeep(cbDepth, depth), cbDepth);
       form = { kind: "counterbore", cbDiameter, cbDepth, ...(tipAngle !== undefined ? { tipAngle } : {}) };
       break;
     }
@@ -507,14 +506,17 @@ export function resolveHoleSizing(
       if (!(csAngle > MIN_HOLE_ANGLE_DEG && csAngle < 180)) {
         return err("/cs_angle", `the countersink angle must be more than ${MIN_HOLE_ANGLE_DEG}° and less than 180°, not ${round6(csAngle)}°`, csAngle);
       }
-      if (!(csDiameter > diameter)) {
-        return err("/cs_diameter", "the countersink must be wider than the hole", csDiameter);
+      // Upstream countersink_cuts (#33664): one as wide as the hole, to rounding, cuts nothing beside it.
+      if (!(csDiameter >= diameter * (1 - HOLE_ROUNDING))) {
+        return err("/cs_diameter", `the countersink must be at least as wide as the hole: its ${round6(csDiameter)} mm diameter is narrower than the hole's ${round6(diameter)} mm`, csDiameter);
       }
       const headClearance = typeof p["head_clearance"] === "number" ? p["head_clearance"] : 0;
       if (headClearance > 0 && depth !== undefined && !(headClearance < depth)) {
         return err("/head_clearance", "the countersink head clearance must be shallower than the hole", headClearance);
       }
-      form = { kind: "countersink", csDiameter, csAngle, headClearance, ...(tipAngle !== undefined ? { tipAngle } : {}) };
+      form = csDiameter > diameter * (1 + HOLE_ROUNDING)
+        ? { kind: "countersink", csDiameter, csAngle, headClearance, ...(tipAngle !== undefined ? { tipAngle } : {}) }
+        : tipAngle !== undefined && hasDepth ? { kind: "drilled", tipAngle } : { kind: "simple" };
       break;
     }
   }
@@ -539,6 +541,14 @@ export function resolveHoleSizing(
         : {}),
     },
   };
+}
+
+/** How far two lengths of a hole may differ, relative to their size, and still be the same length (upstream). */
+const HOLE_ROUNDING = 1e-9;
+
+/** The refusal of a counterbore that reaches the end of a hole `depth` mm deep (upstream #34992). */
+export function counterboreTooDeep(cbDepth: number, depth: number): string {
+  return `the counterbore must be shallower than the hole's ${round6(depth)} mm depth: its ${round6(cbDepth)} mm depth reaches the end of it`;
 }
 
 /**
