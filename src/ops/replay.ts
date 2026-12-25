@@ -2460,7 +2460,7 @@ export class Replayer {
       case "surface.stitch": {
         const names = Array.isArray(p["bodies"]) ? p["bodies"] : [];
         const makers = Array.isArray(step.decided?.["bodies"]) ? step.decided["bodies"] : [];
-        if (names.length < 2) return fail("bodies must name two or more surface bodies");
+        if (!names.length) return fail("bodies must name the surface bodies to stitch");
         const parts: ResolvedBody[] = [];
         for (const [i, n] of names.entries()) {
           const b = bodyOf(makers[i], n, `body ${i + 1}`);
@@ -2468,18 +2468,20 @@ export class Replayer {
           if (parts.some((x) => x.maker === b.maker)) return fail(`body \`${b.name}\` was listed more than once`);
           parts.push(b);
         }
+        if (parts.length === 1 && !this.closedShell(parts[0]!.body)) return fail(`one body to stitch is a surface body whose faces close, to make a solid of: \`${parts[0]!.name}\` has nothing to be sewn to`);
         const tolerance = p["tolerance"] ?? 0;
         if (!(typeof tolerance === "number" && Number.isFinite(tolerance) && tolerance >= 0)) return fail("tolerance must be a finite length of 0 or more (0: tight)");
         const allowOpen = p["allow_open"] === true;
+        const staysSurface = p["stays_surface"] === true;
         // Sewn into the first body, which keeps its name and maker; a name makes the result a body of the step's own.
         const name = typeof p["name"] === "string" ? p["name"] : undefined;
         if (name !== undefined && ctx.bodies.has(name)) return fail(`body name ${name} is already used by step ${ctx.bodies.get(name)!.step}`);
         const first = parts[0]!;
-        const key = hash([step.stepId, tolerance, allowOpen, name ?? null, parts.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
+        const key = hash([step.stepId, tolerance, allowOpen, staysSurface, name ?? null, parts.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
         return this.buildBodies(step, ctx, key, parts.map((b) => b.name), () => {
           // Each body's faces keep their roles qualified by its maker, as a boolean's operands' (roled): two surfaces of
           // one sketch both have a `side:l1`.
-          const made = this.kernel.stitch(parts.map((b) => { const n = named(b); return { body: n.body, topology: qualifiedTopology(ctx, b.maker, n.topology) }; }), tolerance);
+          const made = this.kernel.stitch(parts.map((b) => { const n = named(b); return { body: n.body, topology: qualifiedTopology(ctx, b.maker, n.topology) }; }), tolerance, { staysSurface });
           const resultName = name ?? first.name;
           return {
             changes: [{ name: resultName, maker: name !== undefined ? step.stepId : first.maker, body: made.body, topology: made.topology }, ...parts.filter((b) => name !== undefined || b !== first).map((b) => ({ name: b.name, maker: b.maker, body: null }))],
@@ -2642,9 +2644,9 @@ export class Replayer {
             // would otherwise both hold side:l1 and trim:side:l1, and a pick of the second would edit the first.
             if (!stitch) return { changes: [{ name: body.name, maker: body.maker, body: a.body, topology: qualifiedTopology(ctx, body.maker, a.topology) }, { name: other.name, maker: other.maker, body: b.body, topology: qualifiedTopology(ctx, other.maker, b.topology) }], primary: body.name };
             // Sewn into the body, `with` gone into it (upstream: refused where the pieces share no edge).
-            const sewn = this.kernel.stitch([{ body: a.body, topology: qualifiedTopology(ctx, body.maker, a.topology) }, { body: b.body, topology: qualifiedTopology(ctx, other.maker, b.topology) }], 0);
-            const before = this.kernel.openEdges(a.body) + this.kernel.openEdges(b.body);
-            if (sewn.open >= before) throw new KernelFailure("trim", `the kept pieces of ${body.name} and ${other.name} share no edge to stitch along`, "mutual trim");
+            const pieces = [{ body: a.body, topology: qualifiedTopology(ctx, body.maker, a.topology) }, { body: b.body, topology: qualifiedTopology(ctx, other.maker, b.topology) }];
+            const sewn = this.kernel.stitch(pieces, 0, { countSeams: true });
+            if (!sewn.seams) throw new KernelFailure("trim", `the kept pieces of ${body.name} and ${other.name} don't meet along an edge: they can't be stitched`, "mutual trim");
             return { changes: [{ name: body.name, maker: body.maker, body: sewn.body, topology: sewn.topology }, { name: other.name, maker: other.maker, body: null }], primary: body.name };
           });
         }
@@ -2852,7 +2854,15 @@ export class Replayer {
         if ("result" in chain) return chain;
         if (chain.body.maker !== target.maker) return fail(`edges must be edges of the target ${target.name}`);
         const key = hash([step.stepId, faces, chain.at, order, [body, target].map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
-        return this.buildBody(step, ctx, key, body.name, body.maker, () => this.kernel.matchSurface(named(body), faces[0]!, named(target), chain.at, order));
+        return this.buildBodies(step, ctx, key, [body.name], () => {
+          const made = this.kernel.matchSurface(named(body), faces[0]!, named(target), chain.at, order);
+          const lost = named(body).topology.faces.length - 1;
+          return {
+            changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }],
+            primary: body.name,
+            ...(lost > 0 ? { warning: `Match keeps only the face it rebuilds: \`${body.name}\` loses its other faces (${lost}).` } : {}),
+          };
+        });
       }
       case "surface.blend": {
         const sides: { body: ResolvedBody; at: Vec3[] }[] = [];
@@ -4303,6 +4313,11 @@ export class Replayer {
       else return surfaceRefusal(b, operation);
     }
     return targets;
+  }
+
+  /** Whether a body is a surface body whose faces close (a stitch's or a revolve's `stays_surface`): no solid, no open edge. */
+  closedShell(body: Body): boolean {
+    return !isMeshBody(body) && !this.measure(body).closed && this.kernel.openEdges(body) === 0;
   }
 
   /** Whether a body is no solid to join, cut or intersect: a surface body (open edges), or a mesh body, closed or not. */

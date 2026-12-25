@@ -100,6 +100,7 @@ import {
   type ExtendLimit,
   type ExtendMode,
   type ExtendOptions,
+  type StitchOptions,
   type TrimKeep,
   type TrimTool,
   type Profile,
@@ -1514,7 +1515,7 @@ export class ReplicadKernel implements GeometryKernel {
     let out: Shape3D;
     const made: (FacePoints & { role: string })[] = [];
     try {
-      if (openEdgeCount(shape) === 0) throw new KernelFailure("thicken", "the body is closed: Thicken makes a solid of a surface body (one with open edges)", summary);
+      if (openEdgeCount(shape) === 0 && solidCount(shape.wrapped) > 0) throw new KernelFailure("thicken", "the body is a solid: Thicken makes a solid of a surface body", summary);
       const collapse = collapseError(shape, thickness, symmetric, roles);
       if (collapse) throw new KernelFailure("thicken", collapse, summary);
       // Each shell on its own (a profile's outer loop and its hole are two): each closes into a solid of its own.
@@ -1562,7 +1563,7 @@ export class ReplicadKernel implements GeometryKernel {
     return { body: result, topology };
   }
 
-  stitch(parts: readonly NamedBody[], tolerance: number): { body: Body; topology: Topology; open: number } {
+  stitch(parts: readonly NamedBody[], tolerance: number, options: StitchOptions = {}): { body: Body; topology: Topology; open: number; seams: number | null } {
     refuseIfTrapped("stitch");
     const summary = `${parts.length} bodies, tolerance ${tolerance}`;
     if (!parts.length) throw new KernelFailure("stitch", "nothing to stitch", summary);
@@ -1590,13 +1591,25 @@ export class ReplicadKernel implements GeometryKernel {
       } finally {
         sewn.delete();
       }
+      if (options.staysSurface && solidCount(out.wrapped) > 0) {
+        // The solid's shells without the solid, facing out as the solid's do (upstream surfaces.rs emptied).
+        const solid = out;
+        const temps: Occ[] = [];
+        try {
+          out = sheetOf(solid.wrapped as unknown as Occ, temps);
+        } finally {
+          for (const t of temps.reverse()) t.delete();
+          free(solid);
+        }
+      }
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
       throw explain("stitch", e, summary);
     }
     try {
       const topology = carriedTopology(out, traces.flatMap((t) => t.faces), traces.flatMap((t) => t.edges), Math.max(tol * 2, 1e-5));
-      return { body: { __brand: "Body", shape: out } as ReplicadBody, topology, open: openEdgeCount(out) };
+      const seams = options.countSeams ? sewnSeams(out, traces.map((t) => t.faces)) : null;
+      return { body: { __brand: "Body", shape: out } as ReplicadBody, topology, open: openEdgeCount(out), seams };
     } catch (e) {
       freeAfterFailure(out);
       throw e instanceof KernelFailure ? e : explain("stitch", e, `topology of the ${summary} result`);
@@ -2051,7 +2064,7 @@ export class ReplicadKernel implements GeometryKernel {
       if (!(limit.distance > 0)) throw new KernelFailure("extend", "the extension distance must be positive", summary);
       if (!(limit.distance <= MAX_EXTENSION_MM)) throw new KernelFailure("extend", `the extension distance must be at most ${MAX_EXTENSION_MM} mm`, summary);
     }
-    if (mode === "law" && !(Math.abs(options.angle) < Math.PI / 2)) throw new KernelFailure("extend", "a law strip's angle must lie strictly between -90 and 90 deg", summary);
+    if (mode === "law" && !(Math.abs(options.angle) <= Math.PI / 2)) throw new KernelFailure("extend", "a law strip's angle must lie between -90 and 90 deg", summary);
     if (solidCount(shape.wrapped) > 0) throw new KernelFailure("extend", "a solid has no open edge to extend: Extend grows a surface body", summary);
     const temps: Occ[] = [];
     let out: Shape3D | null = null;
@@ -10394,6 +10407,7 @@ function thickShell(shell: Occ, thickness: number, symmetric: boolean, roles: To
     sew.Add(base);
     const offsetSkin = mk.Shape();
     temps.push(offsetSkin);
+    if (!baseEdges.length) return hollowSolid(base, offsetSkin, thickness);
     sew.Add(offsetSkin);
     for (const { edge, role } of baseEdges) {
       const img = offsetImage(mk, edge, temps);
@@ -10753,6 +10767,65 @@ function copied(shape: Shape3D): Shape3D {
     raw?.delete();
     mk.delete();
     trsf.delete();
+  }
+}
+
+/** How many edges of a stitch's result a face of one part shares with a face of another (upstream sewn_seams); `parts`:
+ *  the faces of each part before the stitch. */
+function sewnSeams(sewn: Shape3D, parts: readonly (readonly (FacePoints & { role: string })[])[]): number {
+  const made = parts.flatMap((faces, k) => faces.map((f) => ({ ...f, role: String(k) })));
+  const faces = explore(sewn.wrapped as unknown as Occ, "TopAbs_FACE");
+  const seen: { edge: Occ; parts: Set<string | null> }[] = [];
+  try {
+    for (const face of faces) {
+      const part = madeRole(made, facePoints(face));
+      for (const edge of explore(face, "TopAbs_EDGE")) {
+        const known = seen.find((s) => s.edge.IsSame(edge));
+        if (known) known.parts.add(part), edge.delete();
+        else seen.push({ edge, parts: new Set([part]) });
+      }
+    }
+    return seen.filter((s) => s.parts.size > 1).length;
+  } finally {
+    freeAll(seen.map((s) => s.edge));
+    freeAll(faces);
+  }
+}
+
+/** The solid between two closed skins, one inside the other: the larger one's shell, and the smaller one's turned in. */
+function hollowSolid(a: Occ, b: Occ, thickness: number): Shape3D {
+  const o = occ();
+  const temps: Occ[] = [];
+  try {
+    const skins = [a, b].map((skin) => {
+      const shells = explore(skin, "TopAbs_SHELL");
+      temps.push(...shells);
+      if (shells.length !== 1) throw new KernelFailure("thicken", "the offset skin did not come out as one closed shell (its faces meet or cross?)", `thickness ${thickness}`);
+      const solid = solidOfShell(shells[0]!);
+      temps.push(solid);
+      const outward = explore(solid, "TopAbs_SHELL");
+      temps.push(...outward);
+      const wrapped = cast(solid as never) as unknown as Shape3D;
+      try {
+        return { shell: outward[0]!, volume: volumeProperties(wrapped).volume };
+      } finally {
+        free(wrapped);
+      }
+    }).sort((x, y) => y.volume - x.volume);
+    const mk = new o.BRepBuilderAPI_MakeSolid();
+    temps.push(mk);
+    const inner = skins[1]!.shell.Reversed();
+    temps.push(inner);
+    for (const shell of [skins[0]!.shell, inner]) {
+      const s = o.TopoDS.Shell(shell);
+      temps.push(s);
+      mk.Add(s);
+    }
+    const solid = mk.Solid();
+    temps.push(solid);
+    return cast(solid as never) as unknown as Shape3D;
+  } finally {
+    for (const t of temps.reverse()) t.delete();
   }
 }
 
@@ -11643,9 +11716,9 @@ function normalOf(face: Occ, p: Vec3): Vec3 {
   }
 }
 
-/** `strip` turned, where need be, to face the way `face` faces at `p` (a point of both). */
-function facingWith(strip: Occ, face: Occ, p: Vec3, temps: Occ[]): Occ {
-  if (dot(normalOf(strip, p), normalOf(face, p)) >= 0) return strip;
+/** `strip` turned, where need be, to face the way `face` faces at `p` (a point of both), or along `way`. */
+function facingWith(strip: Occ, face: Occ, p: Vec3, temps: Occ[], way: Vec3 = normalOf(face, p)): Occ {
+  if (dot(normalOf(strip, p), way) >= 0) return strip;
   const turned = strip.Reversed();
   temps.push(turned);
   return turned;
@@ -11743,7 +11816,8 @@ function taylorStrip(face: Occ, surface: Occ, pk: Pick, side: Side, order: numbe
 }
 
 /** A ruled strip off an edge (upstream law extension): each point of the edge carried straight on, square to the edge,
- *  at `angle` to the face's tangent plane (positive toward the side its normal points to), `reach` far. */
+ *  at `angle` to the face's tangent plane (positive toward the side its normal points to; ±90°: square to the face),
+ *  `reach` far. */
 function lawStrip(face: Occ, edge: Occ, ctx: ExtendContext): Occ {
   const e = cast(edge as never) as unknown as ReplicadEdge;
   const count = 17;
@@ -11768,7 +11842,10 @@ function lawStrip(face: Occ, edge: Occ, ctx: ExtendContext): Occ {
   // Off a straight edge of a plane the strip is a plane too: built flat it measures exactly.
   const straight = surfaceKind(face) === "plane" && tangents.every((t) => dot(t, tangents[0]!) > 1 - 1e-12) && points.every((p) => Math.hypot(...cross(sub(p, points[0]!), tangents[0]!)) <= ctx.tol * 1e-3);
   const rows = [0, 1 / 3, 2 / 3, 1].map((t) => points.map((p, i) => add(p, dirs[i]!, t * ctx.reach)));
-  const strip = facingWith(straight ? quadFace(points[0]!, points[count - 1]!, dirs[0]!, ctx) : gridFace(rows, ctx), face, points[m]!, ctx.temps);
+  // The face's normal turned with the strip: at ±90° the strip stands square to it, and only the turned one says which
+  // way the strip faces.
+  const way = add(scale3(normals[m]!, ca), side, -out * sa);
+  const strip = facingWith(straight ? quadFace(points[0]!, points[count - 1]!, dirs[0]!, ctx) : gridFace(rows, ctx), face, points[m]!, ctx.temps, way);
   if (!ctx.cutter) return strip;
   return keptPieceWith(strip, ctx, add(points[m]!, dirs[m]!, ctx.reach * 1e-3), [{ edge, face: -1, role: "" }]);
 }

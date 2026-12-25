@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { EntityRef } from "../src/log/document.js";
-import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
 type P3 = [number, number, number];
 type P2 = [number, number];
@@ -88,6 +88,29 @@ describe("surface.trim", () => {
     expect(ops.displayBodies().map((b) => b.name)).toEqual(["Floor"]);
     expect(joined.faces!.length).toBe(3);
     expectClose(area(ops, "Floor"), 100 + bent, 1e-9);
+  });
+
+  // Upstream mutual_trim_stitches_a_wall_narrower_or_wider_than_the_floor (#33299): the stitch splits the longer cut edge
+  // where the shorter one ends, so the sewn body has more open edges than the two pieces had.
+  it("stitches a wall narrower or wider than the floor, and refuses one beside it", () => {
+    const across = (y0: number, y1: number) => {
+      const ops = new PilotCadOps(kernel, solver);
+      sheet(ops, "Floor", [-10, 0], [10, 10]);
+      wall(ops, "Wall", [[0, y0], [0, y1]]);
+      return ops;
+    };
+    for (const [y0, y1, wallArea] of [[2, 8, 60], [-5, 15, 200]] as const) {
+      const ops = across(y0, y1);
+      must(ops.surface.trim({ body: "Floor", with: "Wall", keep: [5, 5, 0], keep_with: [0, 5, 5], stitch: true }, meta(ops, "an L")));
+      expect(ops.displayBodies().map((b) => b.name)).toEqual(["Floor"]);
+      const m = measures(ops, "Floor");
+      // One sheet, the longer cut edge in three pieces.
+      expect([m.faces, m.edges]).toEqual([2, 9]);
+      expectClose(m.area_mm2, 100 + wallArea, 1e-9);
+      expectClose(area(reopened(ops), "Floor"), 100 + wallArea, 1e-9);
+    }
+    const ops = across(12, 18);
+    expect(refused(ops.surface.trim({ body: "Floor", with: "Wall", keep: [5, 5, 0], keep_with: [0, 15, 5], stitch: true }, meta(ops, "apart")), "BadParams").what).toMatch(/don't meet along an edge: they can't be stitched/);
   });
 
   // Value: protects=two sheets of the same shape trimmed by each other, not stitched, name their faces and edges apart
@@ -260,6 +283,33 @@ describe("surface.extend", () => {
     }
   });
 
+  // Upstream extend_perpendicular_stands_square_to_the_surface (#31971): 90 stands the strip up on the side the face's
+  // normal points to, -90 on the other.
+  it("stands a law strip square to the surface at 90 and -90 degrees", () => {
+    const { ops, edge } = square();
+    for (const [angle, low, high] of [[90, 0, 5], [-90, -5, 0]] as const) {
+      const made = must(ops.surface.extend({ edges: [edge], distance: 5, mode: "law", angle }, meta(ops, `${angle} degrees`)));
+      const m = measures(ops, "Sq");
+      expectClose(m.area_mm2, 150, 1e-9);
+      expectClose([m.bbox.max[0], m.bbox.min[2], m.bbox.max[2]], [10, low, high], 1e-6);
+      // The strip faces the way a strip leaning almost as far does: back over the square on one side, away on the other.
+      const strip = topology(ops, made.feature).faces.find((f) => f.role.startsWith("extend:"))!;
+      expectClose(strip.normal, [angle > 0 ? -1 : 1, 0, 0], 1e-9);
+      must(ops.undo(meta(ops, "back")));
+    }
+    // Off the quarter cylinder's straight side at (0, 10): out to y = 15, or in to y = 5, inside the sheet's own reach.
+    const round = new PilotCadOps(kernel, solver);
+    const c = arcSheet(round, "Quarter", [0, 10], [q, q]);
+    const tops = ([90, -90] as const).map((angle) => {
+      must(round.surface.extend({ edges: [edgeAt(round, c, [0, 10, 10])], distance: 5, mode: "law", angle }, meta(round, `${angle} degrees`)));
+      expectClose(area(round, "Quarter"), 100 * Math.PI + 100, 1e-6);
+      const top = measures(round, "Quarter").bbox.max[1];
+      must(round.undo(meta(round, "back")));
+      return top;
+    });
+    expectClose(tops.sort((a, b) => a - b), [10, 15], 1e-6);
+  });
+
   // Value: protects=a whole body as the limit: a stair stops the edge at both its faces, a half wall's face, extended,
   // stops all of it, a wall beside it or across the square is refused, and a box stops a law strip; fails_when=the half
   // wall is refused, the crossing wall cuts the square, or the box's far face is used; why_new=T2 (upstream #31077);
@@ -323,7 +373,7 @@ describe("surface.extend", () => {
     expect(no({ distance: 5, up_to: { origin: [13, 0, 0], normal: [1, 0, 0] } })).toMatch(/absent with `up_to`/);
     expect(no({ up_to: "bounds", mode: "law" })).toMatch(/only a natural extension goes back/);
     expect(no({})).toMatch(/`distance` is required/);
-    expect(no({ distance: 5, mode: "law", angle: 90 })).toMatch(/strictly between -90 and 90/);
+    expect(no({ distance: 5, mode: "law", angle: 91 })).toMatch(/degrees from -90 to 90/);
     expect(ops.entries().length).toBe(head);
   });
 });

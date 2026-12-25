@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { EntityRef } from "../src/log/document.js";
-import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
 /** A 10 mm square on XY swept 10 mm up into four walls: an open shell, its top and bottom open. */
 function tube(): { ops: PilotCadOps; tube: string } {
@@ -116,6 +116,71 @@ describe("surface.patch and surface.stitch", () => {
     expect(ring.faces!.map((f) => f.role)).toEqual(["patch"]);
     expectClose(measures(ops, "Ring").area_mm2, 100 - Math.PI * 9, 1e-6);
     expectClose(step(ops, ring.feature).topology!.faces[0]!.normal, [0, 0, 1], 1e-9);
+  });
+});
+
+describe("surface.stitch with stays_surface", () => {
+  /** The tube, its two ends patched and all three stitched, the result kept a surface or not. */
+  const cube = (stays_surface?: boolean) => {
+    const { ops, tube: t } = tube();
+    must(ops.surface.patch({ edges: edgesOf(ops, t, "bottom"), name: "Lid" }, meta(ops, "the bottom")));
+    must(ops.surface.patch({ edges: edgesOf(ops, t, "top"), name: "Cap" }, meta(ops, "the top")));
+    const stitched = must(ops.surface.stitch({ bodies: ["Tube", "Lid", "Cap"], ...(stays_surface === undefined ? {} : { stays_surface }) }, meta(ops, "closed")));
+    return { ops, stitched };
+  };
+  const isSurface = (ops: PilotCadOps) => {
+    const m = measures(ops, "Tube");
+    expect([m.closed, m.volume_mm3, m.faces, m.edges]).toEqual([false, null, 6, 12]);
+    expectClose(m.area_mm2, 600, 1e-6);
+  };
+  const isSolid = (ops: PilotCadOps) => {
+    const m = measures(ops, "Tube");
+    expect(m.closed).toBe(true);
+    expectClose(m.volume_mm3!, 1000, 1e-6);
+  };
+
+  // Upstream stitch_keeps_a_closed_result_a_surface_body_when_asked (#35179), on a 10 mm cube.
+  it("keeps a closed result a surface body when asked, through a replay, until it is made a solid", () => {
+    const { ops, stitched } = cube(true);
+    expect(stitched.warnings).toEqual([]);
+    isSurface(ops);
+    // Its faces are turned outward, as the solid's are.
+    const top = step(ops, stitched.feature).topology!.faces.find((f) => f.center[2] > 9.99)!;
+    expectClose(top.normal, [0, 0, 1], 1e-9);
+    isSurface(reopened(ops));
+    must(ops.amend(stitched.feature, { tolerance: 0.001 }, meta(ops, "an edit that leaves the option out")));
+    isSurface(ops);
+    // A later stitch of the closed surface body alone makes the solid, and so does the option taken back.
+    must(ops.surface.stitch({ bodies: ["Tube"] }, meta(ops, "a solid of it")));
+    isSolid(ops);
+    must(ops.undo(meta(ops, "back")));
+    must(ops.amend(stitched.feature, { stays_surface: false }, meta(ops, "a solid after all")));
+    isSolid(ops);
+    isSolid(cube().ops);
+    const wrong = cube().ops;
+    expect(refused(wrong.surface.stitch({ bodies: ["Tube"], stays_surface: "yes" as never }, meta(wrong, "no")), "BadParams").what).toMatch(/true or false/);
+  });
+
+  // Upstream a_stitch_kept_a_surface_is_trimmed_and_thickened_as_one (#35179): cut at z = 4 the bottom and four walls 4
+  // high are left, 100 + 4 · 10 · 4 = 260; thickened half a millimetre each way it is the hollow box 11³ − 9³ = 602.
+  it("trims and thickens the closed surface as a surface", () => {
+    let { ops } = cube(true);
+    must(ops.surface.trim({ body: "Tube", plane: { origin: [0, 0, 4], normal: [0, 0, 1] }, keep: [5, 5, 0] }, meta(ops, "the lower part")));
+    expectClose(measures(ops, "Tube").area_mm2, 260, 1e-6);
+    const solid = cube().ops;
+    expect(refused(solid.surface.trim({ body: "Tube", plane: { origin: [0, 0, 4], normal: [0, 0, 1] }, keep: [5, 5, 0] }, meta(solid, "a solid")), "BadParams").what).toMatch(/closed already/);
+
+    ({ ops } = cube(true));
+    for (const [thickness, symmetric, volume] of [[1, true, 11 ** 3 - 9 ** 3], [1, false, 12 ** 3 - 1000], [-1, false, 1000 - 8 ** 3]] as const) {
+      const thick = must(ops.surface.thicken({ bodies: ["Tube"], thickness, symmetric, name: "Wall" }, meta(ops, "a hollow box")));
+      const m = measures(ops, "Wall");
+      expect([m.closed, m.faces]).toEqual([true, 12]);
+      expectClose(m.volume_mm3!, volume, 1e-4);
+      const roles = step(ops, thick.feature).topology!.faces.map((f) => f.role);
+      expect(roles.filter((r) => r.startsWith("opposite:"))).toHaveLength(6);
+      expect(new Set(roles).size).toBe(12);
+      must(ops.undo(meta(ops, "back")));
+    }
   });
 });
 

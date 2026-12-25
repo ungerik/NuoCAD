@@ -996,7 +996,7 @@ const KEYS = {
   // NuoCAD's own: one mesh of a mesh file, the step file.insert_mesh generates per mesh (its schema in own-commands.ts).
   "file.import_mesh": ["path", "mesh", "name", "units", "gap", "up"],
   "mesh.convert": ["body", "tolerance", "method", "repair"],
-  "surface.stitch": ["bodies", "tolerance", "allow_open", "name"],
+  "surface.stitch": ["bodies", "tolerance", "allow_open", "stays_surface", "name"],
   "surface.unstitch": ["body", "faces", "name"],
   "surface.reverse_normal": ["body", "faces"],
   "surface.offset": ["faces", "distance", "chain", "tolerance", "stays_surface", "name"],
@@ -2203,21 +2203,23 @@ export class PilotCadOps implements CadOps {
      * Upstream surface.stitch: surface bodies sewn into one along the edges where they meet within `tolerance` (0, the
      * default: tight, a millionth of the bodies' size); a solid where they close. The first body keeps its name, and the
      * others are gone into it; `name` makes the result a body of its own instead. A result left open is reported in the
-     * step's warning unless `allow_open` says it is meant.
+     * step's warning unless `allow_open` says it is meant. With `stays_surface` a result that closes stays a surface body
+     * (no volume), to be trimmed or thickened further, until a stitch without it (of that body alone too) makes the solid.
      */
-    stitch: (params: { bodies: string[]; tolerance?: number; allow_open?: boolean; name?: string }, meta: Meta): Result<OpResult> =>
+    stitch: (params: { bodies: string[]; tolerance?: number; allow_open?: boolean; stays_surface?: boolean; name?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("surface.stitch", params, meta, () => {
         const id = "surface.stitch";
         const bad = paramsError(id, params);
         if (bad) return fail(bad);
         if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
-        const bodies = this.targetsError(id, "/bodies", params.bodies);
+        const bodies = this.targetsError(id, "/bodies", params.bodies) ?? this.stitchAloneError(id, params.bodies);
         if (bodies) return fail(bodies);
         const taken = this.namesHeld();
         if (params.name !== undefined && taken.has(params.name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, params.name));
         const p: Record<string, unknown> = { bodies: [...params.bodies] };
         if (params.tolerance !== undefined) p["tolerance"] = params.tolerance;
         if (params.allow_open !== undefined) p["allow_open"] = params.allow_open;
+        if (params.stays_surface !== undefined) p["stays_surface"] = params.stays_surface;
         if (params.name !== undefined) p["name"] = params.name;
         return this.landTried(id, p, meta, this.surfaceBodiesDecision(id, p));
       }),
@@ -7785,7 +7787,17 @@ export class PilotCadOps implements CadOps {
     return badParams(id, `/curves/${i}`, `a curve of sketch ${sketch} that is not construction geometry (${have.slice(0, 20).join(", ") || "none"}${have.length > 20 ? ", …" : ""})`, curves[i]);
   }
 
-  /** A body thicken may grow: one on the path (in any component) that is a surface body (open edges). */
+  /** One body to stitch on its own: a surface body whose shells close (a stitch's `stays_surface`), which a stitch makes a
+   *  solid. Any other has nothing to be sewn to. */
+  private stitchAloneError(id: string, names: unknown): ErrorBase | null {
+    if (!Array.isArray(names) || names.length !== 1) return null;
+    const b = this.state.bodies.get(String(names[0]));
+    if (b && !isMeshBody(b.body) && this.replayer.closedShell(b.body)) return null;
+    return badParams(id, "/bodies", `a list of 2 to ${MAX_BODY_REFS} surface body names (one alone only where its faces close: a stitch makes a solid of it)`, names);
+  }
+
+  /** A body thicken may grow: one on the path (in any component) that is a surface body (open edges, or a closed shell
+   *  kept a surface). */
   private surfaceBodyError(id: string, pointer: string, name: string): ErrorBase | null {
     const b = this.state.bodies.get(name);
     if (!b) return badParams(id, pointer, `a body on the path (${[...this.state.bodies.keys()].join(", ") || "no bodies"})`, name);

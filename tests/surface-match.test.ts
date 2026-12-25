@@ -11,7 +11,7 @@ import { replayLog } from "../src/ops/player.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import type { Result } from "../src/ops/errors.js";
 import type { Vec3 } from "../src/geom/types.js";
-import { expectClose, kernel, meta, must, solver } from "./support.js";
+import { expectClose, kernel, meta, must, reopened, solver } from "./support.js";
 
 const R_TARGET = 10, R_SHEET = 11, HEIGHT = 30, SPAN = 0.6;
 
@@ -116,6 +116,21 @@ describe("surface.match", () => {
     expectClose(measures(ops, "Skirt").area_mm2, after.area_mm2, 1e-9);
     const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
     expectClose(must(fresh.inspect.measure({ body: "Skirt" })).bodies[0]!.measures.area_mm2, after.area_mm2, 1e-9);
+  });
+
+  // Upstream a_stitch_kept_a_surface_is_matched_as_one (#35179), on a tent of two faces.
+  it("says how many other faces of the body go", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { seam } = wallAndSheet(ops);
+    must(ops.sketch.create({ plane: "XY", name: "Fence" }, meta(ops, "a fence")));
+    const line = must(ops.sketch.line({ points: [[11, 0], [11, 8], [30, 8]] }, meta(ops, "two walls")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const fence = must(ops.surface.extrude({ curves: [...line.created!.curves!], distance: HEIGHT, name: "Fence" }, meta(ops, "two faces"))).feature;
+    const face = topology(ops, fence).faces.find((f) => Math.abs(f.center[0] - 11) < 1e-6)!;
+    const made = must(ops.surface.match({ body: "Fence", faces: [{ step: fence, role: face.role }], target: "Wall", edges: [seam], order: "g1" }, meta(ops, "onto the wall")));
+    expect(made.warnings).toContain("Match keeps only the face it rebuilds: `Fence` loses its other faces (1).");
+    expect(measures(ops, "Fence").faces).toBe(1);
+    expect(measures(reopened(ops), "Fence").faces).toBe(1);
   });
 
   // Value: protects=upstream's a_target_that_jumps_in_curvature_supplies_only_g1 turned to what NuoCAD holds: a seam

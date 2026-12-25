@@ -39468,7 +39468,7 @@
       "supportedVariants": [
         "edges: open edges {step, role} of one surface body",
         "distance (mm) or up_to: a plane, {body} (a whole body: the face it meets first, extended, where it is smaller than the edge), a face {step, role} (its surface extended), or \"bounds\" (natural: back to the surface's own bounds)",
-        "mode: natural (the surface continued), tangent, curvature, or law (a ruled strip off the edge at angle degrees)",
+        "mode: natural (the surface continued), tangent, curvature, or law (a ruled strip off the edge at angle degrees, -90 to 90; 90 and -90 stand it square to the surface)",
         "neighbours (default true: the edges beside a planar face's picked edges lengthened to meet the moved edge; false: square to it)",
         "stays_surface (default true; false makes a closed result a solid)"
       ],
@@ -39550,10 +39550,10 @@
           },
           "angle": {
             "type": "number",
-            "exclusiveMinimum": -90,
-            "exclusiveMaximum": 90,
+            "minimum": -90,
+            "maximum": 90,
             "default": 0,
-            "description": "law only: degrees the strip leans off the surface's tangent plane"
+            "description": "law only: degrees the strip leans off the surface's tangent plane; 90 stands it square to the surface on its normal's side, -90 on the other"
           },
           "up_to": {
             "oneOf": [
@@ -42173,11 +42173,11 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "bodies: [two or more surface body names] (sewn into the first, which keeps its name; the others are gone into it; recorded by the steps that made them, so a rename keeps the stitch)",
+        "bodies: [two or more surface body names] (sewn into the first, which keeps its name; the others are gone into it; recorded by the steps that made them, so a rename keeps the stitch); one alone where its faces close (kept a surface by stays_surface), which makes the solid",
         "tolerance (mm; 0, the default, is tight: a millionth of the bodies' size)",
         "allow_open (no warning for a result left open)",
         "name (the result a body of its own; every body it sewed is gone)",
-        "a result whose shells close is a solid"
+        "a result whose shells close is a solid, unless stays_surface keeps it a surface body to trim and thicken further"
       ],
       "rejectedModes": [
         "tolerance as an expression string (numbers only)",
@@ -42197,7 +42197,7 @@
         "properties": {
           "bodies": {
             "type": "array",
-            "minItems": 2,
+            "minItems": 1,
             "maxItems": 1000,
             "uniqueItems": true,
             "items": {
@@ -42205,7 +42205,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "description": "the surface bodies to sew, the first the one they are sewn into"
+            "description": "the surface bodies to sew, the first the one they are sewn into; one alone only where its faces close, to make a solid of it"
           },
           "tolerance": {
             "type": "number",
@@ -42261,6 +42261,11 @@
               "required": [
                 "index",
                 "role"
+          "stays_surface": {
+            "type": "boolean",
+            "default": false,
+            "description": "a result whose faces close stays a surface body (no volume) instead of a solid, until a stitch without this makes the solid"
+          },
               ],
               "properties": {
                 "index": {

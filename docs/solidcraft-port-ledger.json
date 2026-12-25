@@ -5144,7 +5144,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): open edges by {step, role}; distance (≤1e6) or up_to (a plane, {body}, a face {step, role}, bounds); modes natural (the face grown in its parameter box; a free-form surface past its bounds and tangent/curvature on a curved face by a Taylor strip of the surface's derivatives, sized by arc length), law (a ruled strip at angle; flat off a straight edge of a plane), neighbours, stays_surface. Up to a whole body: cut by the body, or (a body smaller than the edge) by the surface of the face it meets first that passes the surface by, extended (upstream #31077). Not ported: up_to each_other, extend_target, a trimmed edge of a curved face outside law mode, a target already meeting the face outside law mode (upstream cuts only the extension). Roles: a grown face keeps its role, a strip is extend:<edge role>.; 0b976da3bc24: Port: refuse running back through its own face (#34728, #35483, #35135); law angle 90 and -90 (#31971). Tangent is flat already. #33017, #36195 kernel.; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805)"
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): open edges by {step, role}; distance (≤1e6) or up_to (a plane, {body}, a face {step, role}, bounds); modes natural (the face grown in its parameter box; a free-form surface past its bounds and tangent/curvature on a curved face by a Taylor strip of the surface's derivatives, sized by arc length), law (a ruled strip at angle; flat off a straight edge of a plane), neighbours, stays_surface. Up to a whole body: cut by the body, or (a body smaller than the edge) by the surface of the face it meets first that passes the surface by, extended (upstream #31077). Not ported: up_to each_other, extend_target, a trimmed edge of a curved face outside law mode, a target already meeting the face outside law mode (upstream cuts only the extension). Roles: a grown face keeps its role, a strip is extend:<edge role>.; 0b976da3bc24: Port: refuse running back through its own face (#34728, #35483, #35135); law angle 90 and -90 (#31971). Tangent is flat already. #33017, #36195 kernel.; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: ported (#31971): law angles of 90 and -90"
     },
     {
       "id": "surface.extrude",
@@ -5224,7 +5224,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T5): body (a surface body), faces (one face by {step, role}, default the first), target (another body), edges (one chain of the target's edges by {step, role}), order g1 only (default g1, recorded in the step). Upstream's match (kernel-solidcore matchsurf.rs) over OCCT's filling: the face's side nearest the chain is replaced by the chain, the far side's edges stay (held g1 to the face itself), and of upstream's 25 crownings (-0.5, 0, 0.5, 1, 2 at each end) the fill whose root-mean-square stray from the original surface over a 7 x 7 grid is least is kept; the result faces the target's way at the seam. Supply check by the target faces' normals along the chain (faces whose tangent plane holds the leave direction must agree within 0.05 deg, else 'they hold only g0'). Differs: upstream's g2 default and g2/g3 orders are refused by name (this OCCT build's BRepFill_CurveConstraint reads GeomAbs_G2 as order 3 and throws; GeomAbs_C1 sneaks order 2 past it but leaves the seam 0.02 mm off the edge); the far side keeps its edge to OCCT's filling tolerance (a few micrometres) rather than round-off; the interior strays up to 0.64 mm rms on upstream's skirt (upstream < 0.6); the body becomes the rebuilt face alone. Not ported: picked points for faces and edges (named by reference).; 0b976da3bc24: Port: keep holes and notches (#34649), move the aligned side and refuse a tie (#35139), warn when other faces go (#35179)."
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T5): body (a surface body), faces (one face by {step, role}, default the first), target (another body), edges (one chain of the target's edges by {step, role}), order g1 only (default g1, recorded in the step). Upstream's match (kernel-solidcore matchsurf.rs) over OCCT's filling: the face's side nearest the chain is replaced by the chain, the far side's edges stay (held g1 to the face itself), and of upstream's 25 crownings (-0.5, 0, 0.5, 1, 2 at each end) the fill whose root-mean-square stray from the original surface over a 7 x 7 grid is least is kept; the result faces the target's way at the seam. Supply check by the target faces' normals along the chain (faces whose tangent plane holds the leave direction must agree within 0.05 deg, else 'they hold only g0'). Differs: upstream's g2 default and g2/g3 orders are refused by name (this OCCT build's BRepFill_CurveConstraint reads GeomAbs_G2 as order 3 and throws; GeomAbs_C1 sneaks order 2 past it but leaves the seam 0.02 mm off the edge); the far side keeps its edge to OCCT's filling tolerance (a few micrometres) rather than round-off; the interior strays up to 0.64 mm rms on upstream's skirt (upstream < 0.6); the body becomes the rebuilt face alone. Not ported: picked points for faces and edges (named by reference).; 0b976da3bc24: Port: keep holes and notches (#34649), move the aligned side and refuse a tie (#35139), warn when other faces go (#35179).; 0b976da3bc24: ported (#35179): the warning for the faces it drops"
     },
     {
       "id": "surface.midsurface",
@@ -5334,7 +5334,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): bodies (two or more, sewn into the first, which keeps its name and maker; recorded by maker, decided.bodies), tolerance (0 tight: size×1e-6+1e-6), allow_open (upstream's 'Stitch result `X` remains open (boundary edges: N).' warning otherwise), name (a body of its own, every body sewn gone; upstream body_name); closed shells become solids; each sewn body's face roles qualified by its maker as a boolean's operands'. Not ported: tolerance as an expression, form_seam (Forms).; 0b976da3bc24: Port: `stays_surface` keeps a closed result a surface (#35179). `body_features` (#23780) refused by name: bodies bind by maker step."
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): bodies (two or more, sewn into the first, which keeps its name and maker; recorded by maker, decided.bodies), tolerance (0 tight: size×1e-6+1e-6), allow_open (upstream's 'Stitch result `X` remains open (boundary edges: N).' warning otherwise), name (a body of its own, every body sewn gone; upstream body_name); closed shells become solids; each sewn body's face roles qualified by its maker as a boolean's operands'. Not ported: tolerance as an expression, form_seam (Forms).; 0b976da3bc24: Port: `stays_surface` keeps a closed result a surface (#35179). `body_features` (#23780) refused by name: bodies bind by maker step.; 0b976da3bc24: ported (#35179): stays_surface; one closed surface body stitched alone makes the solid; Thicken and Trim take a closed surface body"
     },
     {
       "id": "surface.sweep",
@@ -5364,7 +5364,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): body + keep (a point, or up to 10000 points on the regions to keep) cut by plane (XY/XZ/YZ or {origin, normal}), tool ({body} a whole cutting sheet or solid, or a face {step, role}, its surface extended), curves ({sketch, curves?, direction normal|[x,y,z]}, swept into a cutting sheet), or with (a mutual trim, keep_with, stitch); OCCT BRepAlgoAPI_Splitter stands in for upstream's trim_keep. Refused as upstream: a tool that does not cut, a keep point on the cut or off every piece, keeping every piece. Not ported: extend on a mutual trim, direction face_normal (OCCT normal projection is not in NuoCAD's build), construction planes. Roles: each piece keeps its face's role, a cut edge is trim:<face>.; 0b976da3bc24: Port: a solid tool's keep point means inside or outside (#36279); mutual stitch of unequal widths (#33299). `with` lists (#35036) refused by name.; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805)"
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): body + keep (a point, or up to 10000 points on the regions to keep) cut by plane (XY/XZ/YZ or {origin, normal}), tool ({body} a whole cutting sheet or solid, or a face {step, role}, its surface extended), curves ({sketch, curves?, direction normal|[x,y,z]}, swept into a cutting sheet), or with (a mutual trim, keep_with, stitch); OCCT BRepAlgoAPI_Splitter stands in for upstream's trim_keep. Refused as upstream: a tool that does not cut, a keep point on the cut or off every piece, keeping every piece. Not ported: extend on a mutual trim, direction face_normal (OCCT normal projection is not in NuoCAD's build), construction planes. Roles: each piece keeps its face's role, a cut edge is trim:<face>.; 0b976da3bc24: Port: a solid tool's keep point means inside or outside (#36279); mutual stitch of unequal widths (#33299). `with` lists (#35036) refused by name.; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: ported (#33299): a mutual trim's stitch asks for a seam between the two pieces"
     },
     {
       "id": "surface.unstitch",
@@ -6694,7 +6694,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): replayed by surface.stitch; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md; 0b976da3bc24: see the surface area: stays_surface keeps a closed result a surface body (#35179)"
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): replayed by surface.stitch; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md; 0b976da3bc24: see the surface area: stays_surface keeps a closed result a surface body (#35179); 0b976da3bc24: ported (#35179): stays_surface"
     },
     {
       "id": "SurfaceBlend",
@@ -6734,7 +6734,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): replayed by surface.extend; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md; 0b976da3bc24: Port: own-face refusal (#34728, #35483, #35135), angles of 90 (#31971). Edge following (#37555, #37548, #37010) moot: references."
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): replayed by surface.extend; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md; 0b976da3bc24: Port: own-face refusal (#34728, #35483, #35135), angles of 90 (#31971). Edge following (#37555, #37548, #37010) moot: references.; 0b976da3bc24: ported (#31971)"
     },
     {
       "id": "SurfaceExtrude",
@@ -6804,7 +6804,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T5): replayed by surface.match; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md; 0b976da3bc24: Port: holes and notches kept (#34649), aligned side and tie refusal (#35139), warning for lost faces (#35179)."
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T5): replayed by surface.match; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md; 0b976da3bc24: Port: holes and notches kept (#34649), aligned side and tie refusal (#35139), warning for lost faces (#35179).; 0b976da3bc24: ported (#35179)"
     },
     {
       "id": "SurfaceMidsurface",
@@ -6894,7 +6894,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): replayed by surface.trim; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md; 0b976da3bc24: Port: solid tool by side (#36279), unequal mutual stitch (#33299). Many sheets at once (#35036) to discuss."
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): replayed by surface.trim; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md; 0b976da3bc24: Port: solid tool by side (#36279), unequal mutual stitch (#33299). Many sheets at once (#35036) to discuss.; 0b976da3bc24: ported (#33299)"
     },
     {
       "id": "SurfaceUntrim",

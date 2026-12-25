@@ -358,6 +358,12 @@ export type TrimKeep = { readonly side: Vec3 } | { readonly regions: readonly Ve
  *  its tangent plane (G1), `curvature` keeping its curvature too (G2), `law` a ruled strip off the edges at an angle. */
 export type ExtendMode = "natural" | "tangent" | "curvature" | "law";
 
+/** What a stitch does beside sewing (GeometryKernel.stitch). */
+export interface StitchOptions {
+  readonly staysSurface?: boolean;
+  readonly countSeams?: boolean;
+}
+
 /** How far an extension goes (upstream ExtendLimit): a distance across the surface, up to a tool (a plane, a face's
  *  surface, a whole body), or back to the surface's own bounds. */
 export type ExtendLimit = { readonly distance: number } | { readonly upTo: TrimTool } | { readonly bounds: true };
@@ -623,8 +629,11 @@ export interface GeometryKernel {
   /** Surface bodies sewn along edges that coincide within `tolerance` mm (upstream stitch; 0: the bodies' size × 1e-6 +
    *  1e-6): one body, a solid when its shells close (OCCT BRepBuilderAPI_Sewing, then a solid made of each closed shell and
    *  turned outward). Faces keep their roles (`parts`' topologies, already told apart by the caller); an edge sewn between
-   *  two faces is named by them, an edge left open keeps its role. `open` counts the result's open edges. */
-  stitch(parts: readonly NamedBody[], tolerance: number): { body: Body; topology: Topology; open: number };
+   *  two faces is named by them, an edge left open keeps its role. `open` counts the result's open edges.
+   *  `staysSurface`: a result whose shells close stays a surface body, its faces turned outward. `countSeams`: `seams`
+   *  counts the edges a face of one part shares with a face of another (upstream sewn_seams), else it is null. Counting
+   *  open edges misses a seam where one edge is longer: the stitch splits the longer one where the shorter ends. */
+  stitch(parts: readonly NamedBody[], tolerance: number, options?: StitchOptions): { body: Body; topology: Topology; open: number; seams: number | null };
   /** A body's faces taken apart (upstream unstitch): the faces listed (by index; every face for "all") taken out into
    *  one surface body, each face a sheet of its own in it (owner, 2026-12-20: one body per step, where upstream makes one
    *  per face), and the faces left one surface body (null when none is left). A solid comes apart into surfaces. Faces

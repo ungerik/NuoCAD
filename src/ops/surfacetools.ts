@@ -214,10 +214,10 @@ export function surfaceToolParamsError(id: string, p: Record<string, unknown>, l
   switch (id) {
     case "surface.stitch": {
       const b = p["bodies"];
-      if (!(Array.isArray(b) && b.length >= 2 && b.length <= limits.maxBodies && b.every((x) => typeof x === "string" && x.length > 0 && x.length <= limits.maxId))) return ["/bodies", `a list of 2 to ${limits.maxBodies} surface body names`, b];
+      if (!(Array.isArray(b) && b.length >= 1 && b.length <= limits.maxBodies && b.every((x) => typeof x === "string" && x.length > 0 && x.length <= limits.maxId))) return ["/bodies", `a list of 2 to ${limits.maxBodies} surface body names (or one closed surface body, to make a solid of it)`, b];
       const twice = b.find((x, i) => b.indexOf(x) !== i);
       if (twice !== undefined) return ["/bodies", `each body once (body \`${String(twice)}\` was listed more than once)`, b];
-      return length("tolerance", 0, false) ?? bool("allow_open") ?? name("name");
+      return length("tolerance", 0, false) ?? bool("allow_open") ?? bool("stays_surface") ?? name("name");
     }
     case "surface.unstitch":
     case "surface.reverse_normal":
@@ -381,7 +381,7 @@ export function surfaceEditParamsError(id: string, p: Record<string, unknown>, l
       const angle = p["angle"];
       if (angle !== undefined) {
         if (mode !== "law") return ["/angle", "absent: `angle` belongs to a law extension (mode law)", angle];
-        if (!(typeof angle === "number" && Number.isFinite(angle) && Math.abs(angle) < 90)) return ["/angle", "degrees strictly between -90 and 90 (0: tangent to the surface)", angle];
+        if (!(typeof angle === "number" && Number.isFinite(angle) && Math.abs(angle) <= 90)) return ["/angle", "degrees from -90 to 90 (0: tangent to the surface; 90 and -90: square to it, on its normal's side or the other)", angle];
       }
       const upTo = p["up_to"];
       if (upTo === "each_other") return ["/up_to", "a plane, {body}, a face {step, role} or \"bounds\": not supported yet: \"each_other\" (two faces extended at each other at their corner)", upTo];

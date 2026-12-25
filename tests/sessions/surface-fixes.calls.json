@@ -1,0 +1,30 @@
+{
+  "description": "What solidcraft at 0b976da3 changed in the surface tools (docs/plans/2026-12-07-surfaces.md): a tube and its two ends stitched into a closed surface body that stays a surface, thickened into a hollow box, then made a solid by a stitch of its own; a floor and a narrower wall trimmed by each other and sewn, the longer cut split where the wall ends; a law strip standing square to the floor (90 degrees; 91 is refused).",
+  "calls": [
+    {"intent": "a sketch for Square", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Square"}}},
+    {"intent": "a 10 mm square", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [10, 10]}}},
+    {"intent": "done with the sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "four walls", "call": {"op": "execute", "id": "surface.extrude", "params": {"distance": 10, "name": "Tube"}}},
+    {"intent": "the bottom", "call": {"op": "execute", "id": "surface.patch", "params": {"edges": [{"step": "$3", "role": "bottom|side:l1"}, {"step": "$3", "role": "bottom|side:l2"}, {"step": "$3", "role": "bottom|side:l3"}, {"step": "$3", "role": "bottom|side:l4"}], "name": "Lid"}}},
+    {"intent": "the top", "call": {"op": "execute", "id": "surface.patch", "params": {"edges": [{"step": "$3", "role": "side:l1|top"}, {"step": "$3", "role": "side:l2|top"}, {"step": "$3", "role": "side:l3|top"}, {"step": "$3", "role": "side:l4|top"}], "name": "Cap"}}},
+    {"intent": "sewn into a box that stays a surface", "call": {"op": "execute", "id": "surface.stitch", "params": {"bodies": ["Tube", "Lid", "Cap"], "stays_surface": true}}},
+    {"intent": "six faces, no volume", "read": "inspect.measure", "params": {"body": "Tube"}, "expect": {"bodies": [{"name": "Tube", "measures": {"closed": false, "faces": 6, "volume_mm3": null}}]}},
+    {"intent": "a hollow box of it, half a millimetre each way", "call": {"op": "execute", "id": "surface.thicken", "params": {"bodies": ["Tube"], "thickness": 1, "symmetric": true, "name": "Shell"}}},
+    {"intent": "two skins of six faces", "read": "inspect.measure", "params": {"body": "Shell"}, "expect": {"bodies": [{"name": "Shell", "measures": {"closed": true, "faces": 12}}]}},
+    {"intent": "the surface made a solid by a stitch of its own", "call": {"op": "execute", "id": "surface.stitch", "params": {"bodies": ["Tube"]}}},
+    {"intent": "a solid cube", "read": "inspect.measure", "params": {"body": "Tube"}, "expect": {"bodies": [{"name": "Tube", "measures": {"closed": true, "faces": 6}}]}},
+    {"intent": "a sketch for Floor sketch", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Floor sketch"}}},
+    {"intent": "a 20 x 10 floor", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [30, 0], "p1": [50, 10]}}},
+    {"intent": "done with the sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the floor", "call": {"op": "execute", "id": "surface.patch", "params": {"name": "Floor"}}},
+    {"intent": "a sketch for Wall sketch", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Wall sketch"}}},
+    {"intent": "a line across the floor, 2 mm short of its edges", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[40, 2], [40, 8]]}}},
+    {"intent": "done with the sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the narrower wall", "call": {"op": "execute", "id": "surface.extrude", "params": {"curves": ["$17.created.curves.0"], "distance": 20, "extent": "symmetric", "name": "Fence"}}},
+    {"intent": "trimmed by each other and sewn, the floor's longer cut split", "call": {"op": "execute", "id": "surface.trim", "params": {"body": "Floor", "with": "Fence", "keep": [45, 5, 0], "keep_with": [40, 5, 5], "stitch": true}}},
+    {"intent": "one sheet of two faces", "read": "inspect.measure", "params": {"body": "Floor"}, "expect": {"bodies": [{"name": "Floor", "measures": {"faces": 2, "edges": 9}}]}},
+    {"intent": "a lip standing square to the floor", "call": {"op": "execute", "id": "surface.extend", "params": {"edges": [{"step": "$15", "role": "patch|side:l2"}], "distance": 3, "mode": "law", "angle": 90}}},
+    {"intent": "the lip a third face", "read": "inspect.measure", "params": {"body": "Floor"}, "expect": {"bodies": [{"name": "Floor", "measures": {"faces": 3}}]}},
+    {"intent": "past square is refused", "refused": "BadParams", "call": {"op": "execute", "id": "surface.extend", "params": {"edges": [{"step": "$15", "role": "patch|side:l2"}], "distance": 3, "mode": "law", "angle": 91}}}
+  ]
+}
