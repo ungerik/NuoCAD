@@ -6161,8 +6161,8 @@ export class Replayer {
    * of a sketch, run to the bodies they face (ribWalls.ts), as one tool joined to the solids of the step's component, or
    * ended on those bodies' faces as a body of its own. The walls are built in the sketch's component against every body, each
    * where the placements put it. Faces: `side:<curve>` along a curve in the sketch's plane, `side:<curve>:left` and
-   * `:right` beside it along the normal, `top` and `bottom` square to the normal, `side:end edge`, `side:start edge` and
-   * `side:far edge` round the rest of the outline.
+   * `:right` beside it along the normal, `top` and `bottom` square to the normal, `side:<curve> start edge` and
+   * `side:<curve> end edge` at the ends, by the way the curve there was drawn, and `side:far edge` along the far side.
    */
   private walls(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;

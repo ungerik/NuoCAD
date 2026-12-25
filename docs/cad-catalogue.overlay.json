@@ -39796,7 +39796,7 @@
         }
       },
       "authored": true,
-      "note": "Ported from solidcraft 0b976da3 (tests/rib.test.ts, upstream's oracle values). The fitting is that of solid.web: one list of walls, each a chain of curves (src/ops/ribWalls.ts). Faces: side:<curve> (the edge along the curves), top and bottom (the wall's two flat faces, direction in_plane); side:<curve>:left, side:<curve>:right, side:start edge, side:end edge and top (direction normal)."
+      "note": "Ported from solidcraft 0b976da3 (tests/rib.test.ts, upstream's oracle values). The fitting is that of solid.web: one list of walls, each a chain of curves (src/ops/ribWalls.ts). Faces: side:<curve> (the edge along the curves), top and bottom (the wall's two flat faces, direction in_plane); side:<curve>:left, side:<curve>:right, side:<curve> start edge and side:<curve> end edge (the ends, by the curve each lies on and the way it was drawn), and top (direction normal)."
     },
     "solid.scale": {
       "canonicalId": "solid.scale",

@@ -15,7 +15,7 @@ import { TriangleTree } from "../mesh/compare.js";
 import { loopPolyline, signedArea } from "../sketch/profiles.js";
 import { curveSegments, reversedSegment } from "../sketch/sheets.js";
 import type { SketchModel } from "../sketch/model.js";
-import { bandParts, chordParts, crossesItself, thinBand, type Band } from "../sketch/thinBand.js";
+import { bandParts, chordParts, crossesItself, endName, thinBand, type Band } from "../sketch/thinBand.js";
 
 /** Curve ends this close join in a chain (upstream chain_order's and sample_chain's 1e-5). */
 const JOINED_MM = 1e-5;
@@ -184,6 +184,9 @@ export function ribChain(model: SketchModel, ids: readonly string[]): RibChain {
   return { pieces, turned: pieces.map((s) => !asDrawn.has(s)), points, of, length };
 }
 
+/** The names of the faces at the chain's two ends (endName). */
+const endNames = ({ pieces, turned }: RibChain): { readonly start: string; readonly end: string } => ({ start: endName(pieces[0]!.curveId, turned[0]!, false), end: endName(pieces.at(-1)!.curveId, turned.at(-1)!, true) });
+
 type Curve = readonly ProfileSegment[];
 const turned = (c: Curve): Curve => [...c].reverse().map(reversedSegment);
 
@@ -336,7 +339,7 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
   const world = (q: Vec2, off = 0): Vec3 => add(add(add(frame.origin, frame.xDir, q[0]), frame.yDir, q[1]), frame.normal, off);
   const dirWorld = (d: Vec2): Vec3 => add(scale(frame.xDir, d[0]), frame.yDir, d[1]);
   const entry = (q: Vec2, d: Vec2, limit: number, off: number) => material.entry(world(q, off), dirWorld(d), limit);
-  const drawn = [chain.points[0]!, chain.points.at(-1)!] as const;
+  const drawn = [chain.points[0]!, chain.points.at(-1)!] as const, ends = endNames(chain);
   const pts = o.extend ? extended(chain.points, world, material, t) : [...chain.points];
   const [first, last] = [pts[0]!, pts.at(-1)!];
   const chord = apart(first, last) > JOINED_MM ? unit2(minus(last, first)) : null;
@@ -435,7 +438,7 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
   const reached = (run: Run, d: Vec2) => straightened(run.map(({ q, h }) => plus(q, d, h)), tol);
   if (toward && back) {
     const near = reached(toward, n), far = reached(back, scale2(n, -1)).reverse();
-    return shape([...chords(near, "far edge"), line(near.at(-1)!, far[0]!, "end edge"), ...chords(far, "back edge"), line(far.at(-1)!, near[0]!, "start edge")]);
+    return shape([...chords(near, "far edge"), line(near.at(-1)!, far[0]!, ends.end), ...chords(far, "back edge"), line(far.at(-1)!, near[0]!, ends.start)]);
   }
   // The wall's end is straight across the plane. Where the curves end on a wall of the part that is not square to them, that
   // leaves a wedge of air: the end's edge follows the part's wall down instead (upstream #31260).
@@ -463,7 +466,7 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
     const level = wall.every(({ h }) => Math.abs(h - w0.h) <= tol);
     // The far side: the curves moved across by the one distance, else the reached points.
     const far = level ? [...near].reverse().map((s) => reversedSegment(shifted(s, scale2(side, w0.h), `${s.curveId} far edge`))) : chords(reached(wall, side).reverse(), "far edge");
-    return shape([...near, ...chords(edge1, "end edge"), ...far, ...chords(edge0, "start edge")]);
+    return shape([...near, ...chords(edge1, ends.end), ...far, ...chords(edge0, ends.start)]);
   }
   const owner = ownersAlong(chain, pts);
   const near = wall.map(({ q }) => q).filter((q, i, all) => i === 0 || apart(q, all[i - 1]!) > tol);
@@ -473,7 +476,7 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
     run += l;
     return line(near[i]!, q, owner(run - l / 2));
   });
-  return shape([...top, ...chords(edge1, "end edge"), ...chords(reached(wall, side).reverse(), "far edge"), ...chords(edge0, "start edge")]);
+  return shape([...top, ...chords(edge1, ends.end), ...chords(reached(wall, side).reverse(), "far edge"), ...chords(edge0, ends.start)]);
 }
 
 const scale2 = (a: Vec2, s: number): Vec2 => [a[0] * s, a[1] * s];
@@ -619,6 +622,6 @@ function sampledBand(chain: RibChain, half: number): Profile {
     const [a, b] = [profileOf(wall(left, "left", "right")), profileOf(wall(right, "right", "left"))], [outer, hole] = a.area > b.area ? [a, b] : [b, a];
     return { outer: outer.outer, holes: insidePolygon(loopPolyline(hole.outer)[0]!, loopPolyline(outer.outer)) ? [{ segments: [...hole.outer.segments].reverse().map(reversedSegment) }] : [], area: outer.area - hole.area };
   }
-  const segments = [...wall(left, "left", "right"), line(left.at(-1)!, right.at(-1)!, "end edge"), ...wall(right, "right", "left").reverse().map(reversedSegment), line(right[0]!, left[0]!, "start edge")];
+  const ends = endNames(chain), segments = [...wall(left, "left", "right"), line(left.at(-1)!, right.at(-1)!, ends.end), ...wall(right, "right", "left").reverse().map(reversedSegment), line(right[0]!, left[0]!, ends.start)];
   return profileOf(segments);
 }

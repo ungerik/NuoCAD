@@ -449,7 +449,7 @@ describe("solid.rib along the sketch's normal", () => {
     // 16 long, 2 thick, 10 to the block.
     expect(volume(ops)).toBeCloseTo(4320, 6);
     expect(bodies(ops)).toHaveLength(1);
-    expect(faces(r).filter((f) => f.includes(r.feature)).map((f) => f.split(`${r.feature}:`)[1]).sort()).toEqual(["side:end edge", "side:l1:left", "side:l1:right", "side:start edge", "top"]);
+    expect(faces(r).filter((f) => f.includes(r.feature)).map((f) => f.split(`${r.feature}:`)[1]).sort()).toEqual(["side:l1 end edge", "side:l1 start edge", "side:l1:left", "side:l1:right", "top"]);
     const deep = facing();
     const apart = must(rib(deep, { thickness: 2, direction: "normal", depth: 4 }));
     expect(volume(deep)).toBeCloseTo(4128, 6);
@@ -527,6 +527,66 @@ describe("solid.rib across components", () => {
     expect(brace.measures.volume_mm3).toBeCloseTo(800, 6);
     expectClose(brace.measures.bbox.min, [105, 8, 5], 1e-4);
     expectClose(brace.measures.bbox.max, [125, 12, 25], 1e-4);
+  });
+});
+
+describe("the names of a rib's ends", () => {
+  /** Lines from (20, 10): l1 to (40, 10), and l2 square to it, 10 mm over a plate; or in the sketch's plane, on
+   *  the other way. A rib along l1 alone. */
+  function corner(direction: "normal" | "in_plane") {
+    const ops = design(), normal = direction === "normal";
+    block(ops, 60, 40, 5);
+    const s = sketch(ops, normal ? xy(15) : xz(20), () => {
+      line(ops, [20, 10], [40, 10]);
+      line(ops, [20, 10], normal ? [20, 30] : [10, 10]);
+    });
+    const made = must(rib(ops, { sketch: s, thickness: 2, direction }));
+    /** Where an end's face is: the middle of it, along the sketch's own axes. */
+    const end = (name: string) => {
+      const f = ops.getState().steps.find((x) => x.stepId === made.feature)!.topology!.faces.filter((x) => x.role.endsWith(`:side:${name} edge`));
+      expect(f.length).toBeLessThan(2);
+      return f[0] && [f[0].center[0], normal ? f[0].center[1] : 0].map((x) => Math.round(x * 1e6) / 1e6 + 0);
+    };
+    return { ops, feature: made.feature, end, y: normal ? 10 : 0, normal };
+  }
+
+  it.each(["normal", "in_plane"] as const)("follow the curve each lies on, whatever is added to the chain (%s)", (direction) => {
+    const { ops, feature, end, y, normal } = corner(direction);
+    expect([end("l1 start"), end("l1 end")]).toEqual([[20, y], [40, y]]);
+    // A round at the end that stays.
+    const role = ops.getState().steps.find((x) => x.stepId === feature)!.topology!.edges.map((e) => e.role).find((r) => r.includes(normal ? "side:l1:left" : "top") && r.includes("side:l1 end edge"))!;
+    const round = must(ops.solid.fillet({ edges: [{ step: feature, role }], radius: 0.5 }, meta(ops, "a round"))).feature;
+    for (const curves of [["l1", "l2"], ["l2", "l1"]]) {
+      must(ops.amend(feature, { curves }, meta(ops, "round the corner")));
+      expect([end("l1 start"), end("l1 end"), end("l2 start"), end("l2 end")]).toEqual([undefined, [40, y], undefined, normal ? [20, 30] : [10, 0]]);
+      expect(ops.getState().steps.find((x) => x.stepId === round)).toMatchObject({ status: "ok" });
+    }
+    must(ops.amend(feature, { curves: ["l2"] }, meta(ops, "the other alone")));
+    expect(end("l1 end")).toBeUndefined();
+    expect(ops.getState().steps.find((x) => x.stepId === round)!.status).not.toBe("ok");
+  });
+
+  it("follow an arc and a spline the same way, with a draft and along a wall of parts too", () => {
+    for (const more of [{}, { draft: 2 }, { whole_curves: false }]) {
+      const ops = design();
+      block(ops, 60, 40, 5);
+      sketch(ops, xy(15), () => {
+        run(ops, "sketch.arc.three_point", { start: [20, 10], end: [40, 10], through: [30, 14] });
+        run(ops, "sketch.spline.fit_point", { points: [[20, 10], [14, 20], [20, 30]] });
+      });
+      const [arc, spline] = ops.sketches()[0]!.curves.map((c) => c.id) as [string, string];
+      const made = must(rib(ops, { curves: [arc], thickness: 2, direction: "normal", ...more }));
+      const end = (name: string) => ops.getState().steps.find((x) => x.stepId === made.feature)!.topology!.faces.find((x) => x.role.endsWith(`:side:${name} edge`))?.center;
+      const before = end(`${arc} end`)!;
+      expect(end(`${arc} start`)).toBeDefined();
+      for (const curves of [[arc, spline], [spline, arc]]) {
+        must(ops.amend(made.feature, { curves }, meta(ops, "both")));
+        expectClose(end(`${arc} end`)!, before, 1e-3);
+        expect(end(`${arc} start`)).toBeUndefined();
+        expect(end(`${spline} start`)).toBeUndefined();
+        expectClose(end(`${spline} end`)!.slice(0, 2), [20, 30], 0.3);
+      }
+    }
   });
 });
 

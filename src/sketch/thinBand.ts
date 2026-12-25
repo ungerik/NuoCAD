@@ -482,6 +482,11 @@ export interface Band {
   readonly cutFree: boolean;
 }
 
+/** The name of a wall's end: of the curve it lies on, and which end of that it is as the curve was drawn, so a curve added
+ *  to the chain, which may turn it round, gives no other end this one's name. `last` for the end of a chain that ends with
+ *  the curve, else the start of one that starts with it; `back` when the chain runs the curve against its drawing. */
+export const endName = (curveId: string, back: boolean, last: boolean): string => `${curveId} ${last === back ? "start" : "end"} edge`;
+
 /** The wall `half` to each side of a chain of curves, for each of `halves`; `turned` says which curves the chain runs
  *  against the way they were drawn, so that left and right are the curve's own. Null when the chain's own two sides make
  *  no clean outline (a wall that crosses itself or is thicker than a curve bends). */
@@ -511,7 +516,7 @@ export function thinBand(chain: readonly ProfileSegment[], turned: readonly bool
       profiles.push({ outer: { segments: outer }, holes: [{ segments: [...hole].reverse().map(reversedSegment) }], area: areaOf(outer) - areaOf(hole) });
     } else {
       const end = (a: Vec2, b: Vec2, curveId: string): ProfileSegment => ({ kind: "line", from: a, to: b, curveId });
-      const loop = [...ls, end(endPoint(ls.at(-1)!), endPoint(rs.at(-1)!), "end edge"), ...[...rs].reverse().map(reversedSegment), end(startPoint(rs[0]!), startPoint(ls[0]!), "start edge")];
+      const loop = [...ls, end(endPoint(ls.at(-1)!), endPoint(rs.at(-1)!), endName(from.at(-1)!.id, from.at(-1)!.back, true)), ...[...rs].reverse().map(reversedSegment), end(startPoint(rs[0]!), startPoint(ls[0]!), endName(from[0]!.id, from[0]!.back, false))];
       const outer = counterClockwise(loop), area = areaOf(outer);
       if (!(area > 1e-10) || !clean(from, [l, r], half, [outer.flatMap(flat)])) return null;
       profiles.push({ outer: { segments: outer }, holes: [], area });
@@ -605,7 +610,7 @@ function sector(s: Source, halves: readonly number[]): Pick<Band, "profiles"> | 
     profiles: halves.map((half): Profile => {
       const R = r + half, on = (t: number): Vec2 => [c[0] + R * Math.cos(start + sweep * t), c[1] + R * Math.sin(start + sweep * t)];
       if (Math.abs(sweep) > TAU - 1e-12) return { outer: { segments: [{ kind: "circle", center: c, r: R, curveId: name }] }, holes: [], area: Math.PI * R * R };
-      const outer = counterClockwise([{ kind: "arc", from: on(0), to: on(1), center: c, mid: on(0.5), ccw: sweep > 0, curveId: name }, { kind: "line", from: on(1), to: c, curveId: "end edge" }, { kind: "line", from: c, to: on(0), curveId: "start edge" }]);
+      const outer = counterClockwise([{ kind: "arc", from: on(0), to: on(1), center: c, mid: on(0.5), ccw: sweep > 0, curveId: name }, { kind: "line", from: on(1), to: c, curveId: endName(s.id, s.back, true) }, { kind: "line", from: c, to: on(0), curveId: endName(s.id, s.back, false) }]);
       return { outer: { segments: outer }, holes: [], area: Math.abs(areaOf(outer)) };
     }),
   };
