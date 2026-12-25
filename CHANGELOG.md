@@ -14,9 +14,9 @@ the design.
   by their world names, and tells inside from outside right next to the skin too.
 - **`inspect.parameter_variants`**: up to 12 named sets of parameter values, each rebuilt in a copy of the design, side by
   side with the design as it is: volume and body counts, and the steps that no longer build, the sketch planes that turn
-  over and the requirements that are missed. **`inspect.parameter_sweep`** does the same for one parameter at up to 200
-  values. The design, its undo and its redo stay as they are. Mass and joints, which upstream reports too, wait for
-  materials and joints.
+  over and the requirements that are missed. **`inspect.parameter_sweep`** says what breaks, without volumes, for one
+  parameter at up to 200 values. The design, its undo and its redo stay as they are. Mass and joints, which upstream
+  reports too, wait for materials and joints.
 - **`screenshot` shows bodies differently for one picture**: `isolate`, `hide` and `opacity` (#34022) take body names and
   occurrence paths, and leave the design and what the user sees alone; labels and `view.pick` follow the picture.
   `transparent` (#33939) leaves the background out. Pictures drawn without the app now dim the edges behind a see-through

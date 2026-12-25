@@ -26,8 +26,9 @@ All through `read`; each answer names the revision it measured.
   with `measured_by: "sampled"` is approximate.
 - `inspect.parameter_variants`: up to 12 named sets of parameter values side by side, each rebuilt in a copy: the volume
   beside the design's own, and which steps would fail, which sketch planes turn over and which requirements would be
-  missed. `inspect.parameter_sweep` does the same for one parameter over a range. Use them before you change a parameter
-  or say that a design works at every size.
+  missed. `inspect.parameter_sweep` says what breaks, without volumes, for one parameter over a range. A value that a
+  parameter or a sketch cannot take comes back with an `error` instead of a list of failed steps. Use them before you
+  change a parameter or say that a design works at every size.
 - A `screenshot` with `labels: "bodies"` shows which bodies are where and which are hidden from that side.
   `isolate`, `hide` and `opacity` show some bodies alone, leave some out or fade them for that one picture, so you can
   check what lies inside or behind; the design and what the user sees stay as they are.

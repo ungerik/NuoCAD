@@ -50,7 +50,7 @@ schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resol
 (`ownChecks`). Stage 1 seeded the registry with four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
 `sketch.export_dxf`), which keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
 are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The registry (`src/ops/commands/index.ts`)
-now holds 46 definitions (38 `read-only`, 4 `file-io`, and 4 `mutating`, backing 41 `"registry": true` overlay entries);
+now holds 49 definitions (41 `read-only`, 4 `file-io`, and 4 `mutating`, backing 44 `"registry": true` overlay entries);
 the remaining mutating commands move there in stage 2.
 
 **Commands implemented by hand** (every mutating command the registry does not hold yet) have their `summary`,
@@ -314,9 +314,10 @@ tools rather than one tool per catalogue entry:
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-25 with `--dry-run`
 at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
-+ 6 non-catalogue), 203 params schemas (authored, code or registry), 379 of 582 fell
-back to a draft from the params doc (684 params were opaque and carry only a description; every draft
-validates as JSON Schema), 828,167 bytes of serialised tool definitions (820,625 earlier that day, when the pin
++ 6 non-catalogue), 206 params schemas (authored, code or registry), 376 of 582 fell
+back to a draft from the params doc (681 params were opaque and carry only a description; every draft
+validates as JSON Schema), 829,631 bytes of serialised tool definitions (828,167 earlier that day with 203 params
+schemas, before `inspect.distance_to_body`, `inspect.parameter_variants` and `inspect.parameter_sweep`; 820,625 before that, when the pin
 moved, before the ports from it changed params and descriptions; 781,834 on 2026-12-24 at `b01cd951`, before
 this pin's 17 new in-scope ids and its longer params docs; 767,853 earlier that day with 197 params
 schemas, before Compare Bodies, Shell and the basic solids; 739,579 on 2026-12-23 with 189 params
@@ -357,7 +358,7 @@ reads' schemas were generated from their definitions; 211,669 on 2026-11-21, bef
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of
-JSON (the Nov 2026 size; proportionally higher at the current 828 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
+JSON (the Nov 2026 size; proportionally higher at the current 830 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
 **MCP-only tools, not catalogue rows** (`docs/plans/2026-12-18-agent-views.md`, "Ledger and upstream"; each follows
@@ -440,7 +441,8 @@ upstream at `b01cd951`):
   geometry, emboss and face tracking need (edgeCurve, faceInside, faceGeometry, faceSurfaces, facesShare, faceStays,
   facesAmong, facesAt, faceNormal, faceSlab, wrap, silhouette), and meets (whether two bodies touch
   or overlap; 2026-12-13), distance (the shortest distance between two bodies, or chosen faces of each, with a closest
-  point on each, optionally with the first body shifted; 2026-12-18), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20), screwSweep (a closed section carried by a screw motion, which `solid.coil` and modelled threads build on; 2026-12-22) and revolve
+  point on each, optionally with the first body shifted; 2026-12-18), signedDistances (how far points lie from a closed
+  solid's skin, negative inside its material, with the closest point and its face; 2026-12-25), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20), screwSweep (a closed section carried by a screw motion, which `solid.coil` and modelled threads build on; 2026-12-22) and revolve
 (a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface
 bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
 for a surface body), and readStep and writeStep (a STEP file's solids and surface bodies read, bodies written as named
@@ -655,8 +657,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   may not remove `fixed` or `value`; geometry steps report the sketch's solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 379 of 582 commands in the overlay;
-203 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+Draft until their units are ported: every `paramsSchema: null` entry (currently 376 of 582 commands in the overlay;
+206 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,

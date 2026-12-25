@@ -734,12 +734,12 @@ filtered, and the names would change on the move.
   answers are the same in both (`tests/browser-parity.test.ts`, `tests/screenshot-shown.test.ts`). What shows through a
   faded body counts as seen and is labelled; a body the picture leaves out is not listed as `hidden`. `view.pick` in the
   last picture follows what that picture showed.
-- **`transparent: true`**: clear pixels where nothing is drawn, worked out from the picture over black and over white.
-  Refused together with `labels`.
+- **`transparent: true`**: clear pixels where nothing is drawn. The tab leaves the background unpainted; the software
+  renderer works them out from the picture over black and over white. Refused together with `labels`.
 
 Departures from upstream: a body's own name means every place its component stands in, as the user's Hide and the labels
 do (upstream: its first place); one place is named by its world name, `Block (Bracket:2)`, or by its path. `hide` takes
-no sketches, planes or origin: `grid: false` and `axes: false` leave those two out. A pick still meets a faded body
+no sketches, planes or origin; `axes: false` leaves the origin out, and `grid: false` the ground grid. A pick still meets a faded body
 first: hide it to pick what is behind. `source: "viewport"` refuses all four, since it is what the user sees. The debug
 window's Look offers none of them.
 
