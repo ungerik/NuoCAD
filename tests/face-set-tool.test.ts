@@ -168,7 +168,7 @@ describe("the tool of picked faces", () => {
     const base = solid(["box", [120, 120, 10], [-60, -60, 0]]);
     const bored = kernel.boolean("cut", roled(base), [roled(solid(["cylinder", 3, 10, [40, 0, 0]]))]);
     const rim = bored.topology.edges.find((e) => Math.abs(e.midpoint[2] - 10) < 1e-6 && Math.hypot(e.midpoint[0] - 40, e.midpoint[1]) < 3.01)!;
-    const { body } = kernel.chamfer(bored.body!, [rim.midpoint], { distance: 1, distance2: null, angle: null, flip: false });
+    const { body } = kernel.chamfer(bored.body!, [rim.midpoint], { distance: 1, distance2: null, angle: null, flip: false, corner: "chamfer" });
     const whole = taken(base.body, body), ring = whole - 90 * Math.PI;
     const wall = tool(body, [[43, 0, 5]]);
     expect(wall.added).toHaveLength(1);

@@ -2,7 +2,7 @@
   "title": "Patterns of solids",
   "group": "Solid modeling",
   "order": 5.75,
-  "description": "A mounting plate for a stepper motor: a slot and a screw hole repeated by picking their faces (Rectangular Pattern along a line, Circular Pattern about the bore), a post copied to the four corners as bodies of their own, and the first slot made longer, its copies with it. Shows Rectangular Pattern and Circular Pattern.",
+  "description": "A mounting plate for a stepper motor: a slot repeated along a line by picking its faces, a screw hole and its chamfer repeated about the bore as features, a post copied to the four corners as bodies of their own, and the first slot made longer, its copies with it. Shows Rectangular Pattern and Circular Pattern.",
   "calls": [
     {
       "intent": "the plate",
@@ -153,17 +153,32 @@
       }
     },
     {
+      "intent": "countersink it",
+      "say": "Chamfer on its upper rim, so a countersunk screw sits in it.",
+      "call": {
+        "op": "execute",
+        "id": "solid.chamfer",
+        "params": {
+          "edges": [
+            {
+              "step": "$5",
+              "role": "$0:+z|$0:$5:side"
+            }
+          ],
+          "distance": 1.4
+        }
+      }
+    },
+    {
       "intent": "the other three",
-      "say": "Circular Pattern turns the hole's wall about an axis: the bore's own wall, clicked in the view. Four over the whole circle; should the bore move, the holes move round it.",
+      "say": "Circular Pattern with Object Type Features: the hole and its chamfer, clicked in the history, are made again at every place. The axis is the bore's own wall, clicked in the view; should the bore move, the holes move round it.",
       "call": {
         "op": "execute",
         "id": "solid.pattern.circular",
         "params": {
-          "faces": [
-            {
-              "step": "$5",
-              "role": "$0:$5:side"
-            }
+          "features": [
+            "$5",
+            "$6"
           ],
           "axis": {
             "face": {

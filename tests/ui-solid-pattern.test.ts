@@ -1,4 +1,4 @@
-// The Rectangular Pattern and Circular Pattern dialogs of bodies (upstream ui-egui dialogs.rs Kind::PatternRect and
+// The Rectangular Pattern and Circular Pattern dialogs of bodies, features and faces (upstream ui-egui dialogs.rs Kind::PatternRect and
 // Kind::PatternCirc, dialogs_dense.rs pattern_direction_group, at solidcraft 0b976da3bc2406ccde5b057f049805e1a13a8ab6),
 // through the app's store over an in-process runtime.
 
@@ -9,6 +9,7 @@ import { COMMAND_HELP, IMPLEMENTED, SOLID_PANELS, panelCommands } from "../src/u
 import { pickBody, pickedBodies, takesBodies } from "../src/ui/dialogs/bodyPicks.js";
 import { asType, linePick, newSolidPattern, originAxisPick, picksLine, sketchLinePick, skipText, solidPatternCall, solidPatternFields, solidPatternFromParams, withObjects, withRow, type SolidPatternState } from "../src/ui/dialogs/solidPattern.js";
 import { litFaces, toggledFace } from "../src/ui/dialogs/facePicks.js";
+import { featureOfFace, litFeatures, pickFeature, takesFeatures } from "../src/ui/dialogs/featurePicks.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureList } from "../src/ui/shell/features.js";
 import { useStore, type Sel } from "../src/ui/store.js";
@@ -210,5 +211,86 @@ describe("the pattern dialogs of picked faces", () => {
     expect(volume()).toBeCloseTo(144000 - 6 * 800, 3);
     expect(solidPatternFields(dialog())).toEqual(expect.arrayContaining([["Object Type", "Faces"]]));
     expect(eventShapeOk({ rev: 1, t: 0, kind: "dialog", dialog: dialog() } as never)).toBe(true);
+  });
+});
+
+describe("the pattern dialogs of features", () => {
+  const snap = () => store().snapshot!;
+  const volume = (name = "Plate") => snap().state.bodies.find((b) => b.name === name)!.measures.volume_mm3!;
+  const land = async (id: string, params: Record<string, unknown>) => (await mutated({ op: "execute", id, params }, id)).feature;
+  /** The feature a click on the face at `x`, `y`, `z` stands for (the middle of its box, as the topology has it). */
+  const clicked = (x: number, y: number, z: number): string | null => {
+    const body = snap().bodies.find((b) => b.name === "Plate")!, step = snap().state.steps.find((s) => s.stepId === body.step)!;
+    const face = step.topology!.faces.find((f) => Math.hypot(f.center[0] - x, f.center[1] - y, f.center[2] - z) < 1e-6)!;
+    return featureOfFace(body, face.index, snap());
+  };
+  async function plate() {
+    await connected();
+    const base = await land("solid.box", { length: 120, width: 60, height: 10, corner: [-60, -30, 0], name: "Plate" });
+    const hole = await land("solid.cylinder", { radius: 3, height: 10, base: [-40, 0, 0], operation: "cut" });
+    const boss = await land("solid.box", { length: 6, width: 6, height: 5, corner: [-43, 12, 10], operation: "join" });
+    return { base, hole, boss };
+  }
+
+  it("turns to features where one is clicked in the history, and repeats them", async () => {
+    const { base, hole, boss } = await plate();
+    await start("solid.pattern.rectangular");
+    patch({ active: "objects" });
+    expect(dialog()).toMatchObject({ objects: "bodies", bodies: ["Plate"], features: [] });
+    expect(takesFeatures(dialog())).toBe(false);
+    expect(pickFeature(hole, false)).toBe(true);
+    // Clicked again in the list it stays; with Ctrl it goes.
+    pickFeature(hole, false);
+    pickFeature(boss, false);
+    expect(dialog()).toMatchObject({ objects: "features", features: [{ step: hole, label: "Cylinder1" }, { step: boss, label: "Box2" }] });
+    pickFeature(boss, true);
+    expect(dialog().features).toHaveLength(1);
+    pickFeature(boss, false);
+    expect(takesFeatures(dialog())).toBe(true);
+    expect(takesBodies(dialog())).toBe(false);
+    // A face stands for the feature that made it: the side of the plate for the plate.
+    expect([clicked(-40, 15, 15), clicked(-40, 0, 5), clicked(0, -30, 5)]).toEqual([boss, hole, base]);
+    expect(litFeatures(dialog(), snap(), snap().bodies)).toHaveLength(6);
+    patch({ ...originAxisPick({ ...dialog(), active: "dir1" }, "X"), ...withRow(dialog(), 0, { spacing: "30" }), skip: "2" });
+    expect(call()).toEqual({ op: "execute", id: "solid.pattern.rectangular", params: { features: [hole, boss], dir1: [1, 0, 0], count1: 3, spacing1: 30, skip: [[[0, 1, 0]]] } });
+    expect(solidPatternFields(dialog()).slice(1, 3)).toEqual([["Object Type", "Features"], ["Features", "Cylinder1, Box2"]]);
+    expect(eventShapeOk({ rev: 1, t: 0, kind: "dialog", dialog: dialog() } as never)).toBe(true);
+    const r = await mutated(call(), "a row");
+    expect(volume()).toBeCloseTo(72000 + 2 * (180 - 90 * Math.PI), 2);
+
+    // Edit Feature has them by name; the pattern itself and what comes after it are no features of it.
+    const later = await land("solid.cylinder", { radius: 1, height: 10, base: [50, -20, 0], operation: "cut" });
+    await editFeature(r.feature);
+    expect(dialog()).toMatchObject({ editing: r.feature, objects: "features", features: [{ step: hole, label: "Cylinder1" }, { step: boss, label: "Box2" }], skip: "2" });
+    expect(clicked(20, 15, 15)).toBe(r.feature);
+    for (const [step, why] of [[r.feature, "that is the pattern being edited"], [later, "`Cylinder2` comes after the pattern being edited"]] as const) {
+      expect(pickFeature(step, true)).toBe(true);
+      expect(store().status?.text).toContain(why);
+    }
+    pickFeature(boss, true);
+    patch({ skip: "" });
+    await mutated(solidPatternCall(dialog()) as OpCall, "holes only");
+    expect(volume()).toBeCloseTo(72000 + 180 - 3 * 90 * Math.PI - 10 * Math.PI, 2);
+  });
+
+  it("starts with the feature selected, and says why a sketch is none", async () => {
+    const { hole } = await plate();
+    const sketch = (await mutated({ op: "sketch.create", params: { plane: "XY" } }, "sketch")).feature;
+    await mutated({ op: "sketch.finish", params: { sketch } } as never, "finish");
+    store().select({ kind: "feature", step: hole });
+    await start("solid.pattern.circular");
+    expect(dialog()).toMatchObject({ objects: "features", features: [{ step: hole }], active: "axis" });
+    expect(pickFeature(sketch, false)).toBe(false); // the axis takes the click
+    patch({ active: "objects" });
+    expect(pickFeature(sketch, false)).toBe(true);
+    expect(store().status?.text).toContain("a sketch is neither");
+    expect(dialog().features).toHaveLength(1);
+    patch({ ...originAxisPick({ ...dialog(), active: "axis" }, "Z"), ...withRow(dialog(), 0, { count: "2" }) });
+    await mutated(call(), "a ring");
+    expect(volume()).toBeCloseTo(72000 + 180 - 2 * 90 * Math.PI, 2);
+    // Each type keeps its picks, and a pattern of bodies edited stays one of bodies.
+    expect(withObjects(dialog(), "bodies")).toMatchObject({ bodies: ["Plate"], features: [{ step: hole }], active: "objects" });
+    patch({ ...withObjects(dialog(), "bodies"), editing: "x" });
+    expect(pickFeature(hole, false)).toBe(false);
   });
 });

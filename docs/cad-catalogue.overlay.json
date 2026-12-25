@@ -36777,11 +36777,12 @@
       "toolName": "solid_pattern_circular",
       "method": "ops.solid.patternCircular",
       "namespace": "solid",
-      "summary": "Copies bodies about an axis, as bodies of their own or joined, or repeats the pocket, hole or boss of picked faces on its body.",
+      "summary": "Copies bodies about an axis, as bodies of their own or joined, or repeats features (holes, cuts, bosses, their roundings), or the pocket, hole or boss of picked faces.",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
         "bodies (body names, each once, of any component): one step makes every copy; without join each copy is a body of its own, in its original's component",
+        "features (step ids, or feature names, each once): the steps are done again at every place, in the order of the history: a hole is drilled from the face it finds there, a cut or a boss goes to every body it meets or to the ones the feature names, a fillet or chamfer goes on the copy of the edge its own feature made (pattern both), a feature that made a body gives copies of that body; a pattern of features can be repeated too. A copy's faces are named {step: \"<pattern step>\", role: \"<body>:<pattern step>~3:<feature step>:<the face's own name>\"}",
         "faces ({step, role}, all of one solid body, an imported one too): the pocket, hole or boss they belong to repeated on that body, as it stands at the step; a copy's faces are named {step: \"<pattern step>\", role: \"<body>:<pattern step>~3:<the face's own name>\"}",
         "axis: X, Y or Z of the world, {origin, dir}, {sketch, curve} (a line), {edge: {step, role}} (straight or circular) or {face: {step, role}} (a round face), each followed as the model changes",
         "angle: 360 (the default) spreads the copies over the whole circle; less spreads them from the first to the last over that angle",
@@ -36791,7 +36792,8 @@
         "lengths, angles, counts and spacing lists are numbers or expressions over the design's parameters"
       ],
       "rejectedModes": [
-        "faces with join, body_names or skip; faces of several bodies; faces that close no pocket, hole or boss; an amend from faces to bodies or back",
+        "faces with join, body_names or skip; faces of several bodies; faces that close no pocket, hole or boss; an amend from bodies, features or faces to another of them",
+        "features that are sketches, patterns of bodies or of faces, an intersect, solid.shell, solid.thread, solid.remove, a move or mirror that keeps the body; more than 100 features",
         "components, occurrences (patterns of components are not ported: place a component again with occurrence.copy)",
         "skip_members (leaving out one of several objects of a copy), body_name, body_name_template, body_name_start (give body_names)",
         "more than 1000 instances (upstream: 10,000)",
@@ -36820,6 +36822,18 @@
               "maxLength": 200
             },
             "description": "the bodies to copy, by name (each recorded by the step that made it, so a rename keeps it)"
+          },
+          "features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "instead of bodies: steps to repeat, by id or by the name the timeline shows (recorded by id): solid.hole, extrudes and basic solids that cut, join or make a body, emboss, engrave, combine, fillet and chamfer with the feature whose edges they changed"
           },
           "faces": {
             "type": "array",
@@ -36862,7 +36876,7 @@
                 }
               ]
             },
-            "description": "instead of bodies: faces of one pocket, hole or boss (or of several alike) of one solid body, of any component. What they close in is cut from that body, or joined to it, again at every place; faces it needs besides are taken along with a warning. Not with join, body_names or skip"
+            "description": "instead of bodies or features: faces of one pocket, hole or boss (or of several alike) of one solid body, of any component. What they close in is cut from that body, or joined to it, again at every place; faces it needs besides are taken along with a warning. Not with join, body_names or skip"
           },
           "axis": {
             "anyOf": [
@@ -37103,6 +37117,11 @@
           },
           {
             "required": [
+              "features"
+            ]
+          },
+          {
+            "required": [
               "faces"
             ]
           }
@@ -37138,11 +37157,12 @@
       "toolName": "solid_pattern_rectangular",
       "method": "ops.solid.patternRectangular",
       "namespace": "solid",
-      "summary": "Copies bodies in rows along one or two directions, as bodies of their own or joined, or repeats the pocket, hole or boss of picked faces on its body.",
+      "summary": "Copies bodies in rows along one or two directions, as bodies of their own or joined, or repeats features (holes, cuts, bosses, their roundings), or the pocket, hole or boss of picked faces.",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
         "bodies (body names, each once, of any component): one step makes every copy; without join each copy is a body of its own, in its original's component",
+        "features (step ids, or feature names, each once): the steps are done again at every place, in the order of the history: a hole is drilled from the face it finds there, a cut or a boss goes to every body it meets or to the ones the feature names, a fillet or chamfer goes on the copy of the edge its own feature made (pattern both), a feature that made a body gives copies of that body; a pattern of features can be repeated too. A copy's faces are named {step: \"<pattern step>\", role: \"<body>:<pattern step>~3:<feature step>:<the face's own name>\"}",
         "faces ({step, role}, all of one solid body, an imported one too): the pocket, hole or boss they belong to repeated on that body, as it stands at the step; a copy's faces are named {step: \"<pattern step>\", role: \"<body>:<pattern step>~3:<the face's own name>\"}",
         "dir1 with count1 and spacing1, or by distance1: extent1, spacing_list1, copy_at_end1; the same with 2 for a second direction",
         "a copy is named in references by its place: {step: \"<pattern step>\", role: \"<pattern step>~3:top\"} is the top of the third one along direction 1, `~3.2` the second along direction 2 beside it, `~3~2` the third one of the second body; it stays that copy when counts, spacings or skips change, and comes back when a lowered count is raised again",
@@ -37151,7 +37171,8 @@
         "lengths, angles, counts and spacing lists are numbers or expressions over the design's parameters"
       ],
       "rejectedModes": [
-        "faces with join, body_names or skip; faces of several bodies; faces that close no pocket, hole or boss; an amend from faces to bodies or back",
+        "faces with join, body_names or skip; faces of several bodies; faces that close no pocket, hole or boss; an amend from bodies, features or faces to another of them",
+        "features that are sketches, patterns of bodies or of faces, an intersect, solid.shell, solid.thread, solid.remove, a move or mirror that keeps the body; more than 100 features",
         "components, occurrences (patterns of components are not ported: place a component again with occurrence.copy)",
         "skip_members (leaving out one of several objects of a copy), body_name, body_name_template, body_name_start (give body_names)",
         "more than 1000 instances (upstream: 10,000)",
@@ -37179,6 +37200,18 @@
               "maxLength": 200
             },
             "description": "the bodies to copy, by name (each recorded by the step that made it, so a rename keeps it)"
+          },
+          "features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "instead of bodies: steps to repeat, by id or by the name the timeline shows (recorded by id): solid.hole, extrudes and basic solids that cut, join or make a body, emboss, engrave, combine, fillet and chamfer with the feature whose edges they changed"
           },
           "faces": {
             "type": "array",
@@ -37221,7 +37254,7 @@
                 }
               ]
             },
-            "description": "instead of bodies: faces of one pocket, hole or boss (or of several alike) of one solid body, of any component. What they close in is cut from that body, or joined to it, again at every place; faces it needs besides are taken along with a warning. Not with join, body_names or skip"
+            "description": "instead of bodies or features: faces of one pocket, hole or boss (or of several alike) of one solid body, of any component. What they close in is cut from that body, or joined to it, again at every place; faces it needs besides are taken along with a warning. Not with join, body_names or skip"
           },
           "dir1": {
             "type": "array",
@@ -37456,6 +37489,11 @@
           {
             "required": [
               "bodies"
+            ]
+          },
+          {
+            "required": [
+              "features"
             ]
           },
           {

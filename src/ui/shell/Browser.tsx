@@ -17,7 +17,7 @@ import { Menu, type MenuItem } from "./Menu";
 import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, showOccurrenceProperties, start } from "../actions";
 import { mirrorBodiesFromParams, moveBodiesFromParams, newMirrorBodies, newMoveBodies } from "../dialogs/bodyMotion";
 import { linePick, picksLine, solidPatternFromParams } from "../dialogs/solidPattern";
-import { isSolidPattern } from "../../ops/bodyPattern";
+import { isSolidPattern, patternFeatures } from "../../ops/bodyPattern";
 import { newMoveOccurrence } from "../dialogs/occurrenceMove";
 import { ROOT_COMPONENT } from "../../log/document";
 import { referenceBrowserPick } from "../sketch/reference";
@@ -31,6 +31,7 @@ import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/
 import type { Vec2 } from "../../kernel/types";
 import { parseFilletEdges } from "../../ops/edgeRefs";
 import { pickBody } from "../dialogs/bodyPicks";
+import { featurePicks, pickFeature } from "../dialogs/featurePicks";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
 import { isUnmet } from "../../ops/requirements";
 import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
@@ -180,7 +181,7 @@ export function Browser() {
   const isSel = (x: Sel) => selection.some((y) => JSON.stringify(y) === JSON.stringify(x));
   // A body row clicked while a dialog takes bodies (Combine, Extrude's Target Bodies) goes into it, as a click in the view.
   // So does a plane's, a sketch's or an origin axis's row while Offset Plane or Plane at Angle is open.
-  const click = (x: Sel) => (e: React.MouseEvent) => ((x.kind === "body" && pickBody(x.body)) || planeRowPick(x) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
+  const click = (x: Sel) => (e: React.MouseEvent) => ((x.kind === "body" && pickBody(x.body)) || (x.kind === "feature" && pickFeature(x.step, e.ctrlKey || e.metaKey)) || planeRowPick(x) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
 
   const activeComp = snap?.state.activeComponent ?? ROOT_COMPONENT;
   const allComponents = snap?.state.components ?? [];
@@ -932,7 +933,7 @@ export async function editFeature(step: string): Promise<void> {
   }
   if (isSolidPattern(params.command)) {
     const p = params.params;
-    return s.openDialog(solidPatternFromParams(params.command, step, p, params.bodyNames?.bodies ?? (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).map(String) : []), params));
+    return s.openDialog(solidPatternFromParams(params.command, step, p, params.bodyNames?.bodies ?? (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).map(String) : []), params, featurePicks(patternFeatures(p) ?? [], s.snapshot)));
   }
   // An imported body is its STEP file's as it is (file.insert_step owns its step): nothing to edit but what is built on it.
   if (params.command === "file.import_body" || params.command === "file.insert_step") return s.say("Edit Feature: an imported body is the STEP file's shape; build on its faces, or Insert STEP again for another file", true);

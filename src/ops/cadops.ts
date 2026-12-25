@@ -60,7 +60,7 @@ import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, suffixedName, uniqueBodyName } from "./bodyMotion.js";
-import { isSolidPattern, namesByPlace, patternFaces, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand } from "./bodyPattern.js";
+import { featureRefusal, isSolidPattern, namesByPlace, patternFaces, patternFeatures, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand } from "./bodyPattern.js";
 import { makerStep, PLACE_MARK, POSITIONAL_ROLE, roleParts } from "./roles.js";
 import { extentOf, isPlaneCommand, parsePlaneAxis, parsePlanePoint, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchPointAt, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
@@ -1287,7 +1287,7 @@ function bodiesRead(folded: Folded, parts: ReplayState["parts"]): Map<string, re
     // The steps that made or changed them: as the entry holds a body, or in the reference of a face or an edge.
     let ids: readonly unknown[] = [];
     if (command === "solid.combine") ids = [decided?.["tools"]].flat();
-    else if (command === "surface.thicken" || ((MOTION_COMMANDS.has(command) || SOLID_PATTERNS.has(command) || SURFACE_TOOLS.has(command)) && made.some((p) => makerStep(p.maker) === stepId))) ids = [...Object.values(decided ?? {}).flat(), ...entityRefsIn(params).map((r) => r.step)];
+    else if (command === "surface.thicken" || ((MOTION_COMMANDS.has(command) || SOLID_PATTERNS.has(command) || SURFACE_TOOLS.has(command)) && made.some((p) => makerStep(p.maker) === stepId))) ids = [...Object.values(decided ?? {}).flat(), ...entityRefsIn(params).map((r) => r.step), ...(SOLID_PATTERNS.has(command) ? (patternFeatures(params) ?? []) : [])];
     const makers = new Set(ids.flatMap((id) => (typeof id === "string" && id !== stepId ? (parts.get(makerStep(id)) ?? []).filter((p) => id === makerStep(id) || p.maker === id).map((p) => p.maker) : [])));
     if (makers.size) out.set(stepId, [...makers]);
   }
@@ -1805,7 +1805,8 @@ export class PilotCadOps implements CadOps {
     mirror: (params: MirrorParams, meta: Meta): Result<OpResult> =>
       this.mutate("solid.mirror", params, meta, () => this.motionOp("solid.mirror", params as unknown as Record<string, unknown>, meta)),
     /**
-     * Upstream solid.pattern.rectangular (features.rs rectangular_pattern_input at 0b976da3) for bodies: copies along
+     * Upstream solid.pattern.rectangular (features.rs rectangular_pattern_input at 0b976da3) for bodies, features
+     * (earlier steps done again) or picked faces (the pocket, hole or boss they close in): copies along
      * `dir1`, and with `dir2` in a grid, by a count and a spacing, a count over an extent, a spacing over an extent, a list
      * of spacings or a total length. One step makes them all, each a body named after its original; `join` makes one body
      * of those that touch.
@@ -1813,7 +1814,8 @@ export class PilotCadOps implements CadOps {
     patternRectangular: (params: PatternRectangularParams, meta: Meta): Result<OpResult> =>
       this.mutate("solid.pattern.rectangular", params, meta, () => this.expressed("solid.pattern.rectangular", params, meta, (params, meta) => this.patternOp("solid.pattern.rectangular", params as unknown as Record<string, unknown>, meta))),
     /**
-     * Upstream solid.pattern.circular (features.rs circular_pattern_input at 0b976da3) for bodies: `count` instances turned
+     * Upstream solid.pattern.circular (features.rs circular_pattern_input at 0b976da3) for bodies, features or picked
+     * faces: `count` instances turned
      * about `axis`, spread over `angle` degrees (a whole turn by default), as solid.pattern.rectangular otherwise.
      */
     patternCircular: (params: PatternCircularParams, meta: Meta): Result<OpResult> =>
@@ -4727,25 +4729,14 @@ export class PilotCadOps implements CadOps {
     const rawList = params["features"] as string[];
     const retractedByRes = new Set(this.state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
     const liveSteps = this.folded.steps.filter((s) => !this.folded.retracted.has(s.stepId) && !retractedByRes.has(s.stepId) && !this.state.deletedSteps.has(s.stepId));
-    const byId = new Map(liveSteps.map((s) => [s.stepId, s]));
     const namesById = featureNamesOf(this.folded, this.state.deletedSteps, retractedByRes);
-    const byName = new Map<string, FoldedStep[]>();
-    for (const s of liveSteps) {
-      if (!FEATURE_COMMANDS.has(s.command)) continue;
-      const label = namesById.get(s.stepId) ?? s.stepId;
-      const list = byName.get(label);
-      if (list) list.push(s);
-      else byName.set(label, [s]);
-    }
+    const find = this.featureFinder(liveSteps, namesById);
     const resolvedSteps: FoldedStep[] = [];
     const seen = new Set<string>();
     for (const [i, raw] of rawList.entries()) {
-      let step = byId.get(raw);
-      if (!step) {
-        const matches = byName.get(raw) ?? [];
-        if (matches.length > 1) return fail(componentRefused(id, `/features/${i}`, `ambiguous feature \`${clip(raw)}\`; use its step id`, raw));
-        step = matches[0];
-      }
+      const matches = find(raw);
+      if (matches.length > 1) return fail(componentRefused(id, `/features/${i}`, `ambiguous feature \`${clip(raw)}\`; use its step id`, raw));
+      const step = matches[0];
       if (!step) return fail(componentRefused(id, `/features/${i}`, `no feature \`${clip(raw)}\``, raw));
       if (step.command === "component.move_bodies") return fail(componentRefused(id, `/features/${i}`, "a recorded body transfer can't be moved", raw));
       if (!FEATURE_COMMANDS.has(step.command)) return fail(componentRefused(id, `/features/${i}`, `\`${clip(raw)}\` (${step.command}) is not a movable feature`, raw));
@@ -4792,6 +4783,36 @@ export class PilotCadOps implements CadOps {
     const cross = this.crossComponentMoveError(moving, dest, liveSteps, namesById);
     if (cross) return fail(cross);
     return this.appendOp(id, { features: toMove.map((s) => s.stepId), component: dest }, meta, this.mintStep(), undefined, dest);
+  }
+
+  /** The steps of `live` a feature is named by: the one with that id, else each one of that name (featureNamesOf). */
+  private featureFinder(live: readonly FoldedStep[], names: ReadonlyMap<string, string>): (raw: string) => readonly FoldedStep[] {
+    const byId = new Map(live.map((s) => [s.stepId, [s]])), byName = new Map<string, FoldedStep[]>();
+    for (const s of live) if (FEATURE_COMMANDS.has(s.command)) byName.set(names.get(s.stepId) ?? s.stepId, [...(byName.get(names.get(s.stepId) ?? s.stepId) ?? []), s]);
+    return (raw) => byId.get(raw) ?? byName.get(raw) ?? [];
+  }
+
+  /** The features a pattern copies, by step id or name, as it records them: each step id once. `stepId`: the pattern amended,
+   *  which copies features before it; those it has already stay, also when they are gone (its replay says so). */
+  private patternFeaturesNamed(id: string, raw: readonly string[], stepId?: string): Result<string[]> {
+    const off = new Set(this.state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
+    const live = this.folded.steps.filter((s) => !this.folded.retracted.has(s.stepId) && !off.has(s.stepId) && !this.state.deletedSteps.has(s.stepId));
+    const names = featureNamesOf(this.folded, this.state.deletedSteps, off), find = this.featureFinder(live, names);
+    const amended = this.folded.steps.find((s) => s.stepId === stepId), had = amended ? (patternFeatures(amended.params) ?? []) : [];
+    const order = this.folded.steps.map((s) => s.stepId);
+    const out: string[] = [];
+    for (const [i, x] of raw.entries()) {
+      const bad = (expected: string) => fail(badParams(id, `/features/${i}`, expected, x));
+      const matches = had.includes(x) ? this.folded.steps.filter((s) => s.stepId === x) : find(x);
+      const step = matches[0];
+      if (!step) return bad(`a feature of the design, by step id or name: no feature \`${clip(x)}\``);
+      if (matches.length > 1) return bad(`a step id: ${matches.length} features are named \`${clip(x)}\` (${matches.map((s) => s.stepId).join(", ")})`);
+      const refused = featureRefusal(names.get(step.stepId) ?? step.stepId, step.command, step.params);
+      if (refused) return bad(`a feature a pattern can copy: ${refused}`);
+      if (stepId !== undefined && (order.indexOf(step.stepId) >= order.indexOf(stepId) || this.dependsOn(step.stepId, stepId))) return bad(`a feature before step ${stepId} that does not build on it`);
+      if (!out.includes(step.stepId)) out.push(step.stepId);
+    }
+    return ok(out);
   }
 
   /** Effective component of step `stepId` as the design stands (`"root"` when omitted). */
@@ -5744,6 +5765,13 @@ export class PilotCadOps implements CadOps {
         // Two picks of one face are one, as the pattern call takes them.
         if (isSolidPattern(target.value.command) && params !== null && typeof params === "object" && Array.isArray((params as Record<string, unknown>)["faces"])) {
           params = { ...params, faces: eachOnce((params as Record<string, unknown>)["faces"] as unknown[]) };
+        }
+        // Features are recorded by step id, as the pattern call records them.
+        const features = isSolidPattern(target.value.command) && params !== null && typeof params === "object" && !Array.isArray(params) ? patternFeatures(params as Record<string, unknown>) : null;
+        if (features) {
+          const named = this.patternFeaturesNamed("amend", features, stepId);
+          if (!named.ok) return named;
+          params = { ...params, features: named.value };
         }
         const bad = this.amendError(target.value.command, stepId, params);
         if (bad) return fail(bad);
@@ -8112,7 +8140,7 @@ export class PilotCadOps implements CadOps {
         return changed("bodies") ? this.motionDecision(step.command, merged, this.stepComponentOf(step.stepId), step) : step.decided;
       case "solid.pattern.rectangular":
       case "solid.pattern.circular":
-        return changed("bodies") ? this.patternDecision(merged, this.stepComponentOf(step.stepId), step) : step.decided;
+        return changed("bodies") || changed("features") ? this.patternDecision(merged, this.stepComponentOf(step.stepId), step) : step.decided;
       case "solid.emboss": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         const targets = changed("targets") ? this.targetsMakersDecision(merged, kept) : step.decided?.["targets"];
@@ -9352,7 +9380,7 @@ export class PilotCadOps implements CadOps {
     if (isSolidPattern(command)) {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       // What it copies is what the step makes to every later one: bodies of its own, or a change of the faces' body.
-      for (const k of ["faces", "bodies"]) if ((merged[k] === undefined) !== (current[k] === undefined)) return badParams("amend", `/${k}`, `${current[k] === undefined ? "absent" : "a list"}: a pattern of faces changes their body, one of bodies makes bodies of its own; run ${command} again and retract this one`, params[k]);
+      for (const k of ["features", "faces", "bodies"]) if ((merged[k] === undefined) !== (current[k] === undefined)) return badParams("amend", `/${k}`, `${current[k] === undefined ? "absent" : "a list"}: a pattern of faces changes their body, one of bodies makes bodies of its own, one of features does what they do; run ${command} again and retract this one`, params[k]);
       const refused = (Array.isArray(merged["bodies"]) && "bodies" in params && canonical(params["bodies"]) !== canonical(current["bodies"]) ? this.removeBodiesError("amend", merged["bodies"] as unknown[], step) : null)
         ?? ("axis" in params || "body_names" in params ? this.patternError("amend", command, merged, stepId) : null);
       if (refused) return refused;
@@ -9982,6 +10010,12 @@ export class PilotCadOps implements CadOps {
       if (several) return fail(several);
       refs.value["faces"] = named.value.refs;
     }
+    const features = patternFeatures(params);
+    if (features) {
+      const named = this.patternFeaturesNamed(id, features);
+      if (!named.ok) return named;
+      refs.value["features"] = named.value;
+    }
     const p: Record<string, unknown> = {};
     for (const k of KEYS[id]) if (refs.value[k] !== undefined) p[k] = refs.value[k];
     const skip = skipAsPlaces(id, p);
@@ -10038,16 +10072,19 @@ export class PilotCadOps implements CadOps {
     const world = worldOf(this.state.occurrences, comp);
     const frame = step ? step.decided?.["frame"] : isIdentityMat(world, 1e-12) ? undefined : tidyMat(world);
     if (params["faces"] !== undefined) return frame === undefined ? undefined : { frame };
-    const makers = this.removeDecision(params, step);
-    if (!makers) return undefined;
-    const bodies = makers["bodies"] as string[];
-    const was = Array.isArray(step?.decided?.["bodies"]) ? (step.decided["bodies"] as string[]) : [];
+    // The features are step ids in the params; bodies are named there, and recorded by their makers.
+    const features = patternFeatures(params), makers = features ? undefined : this.removeDecision(params, step);
+    const copied = features ?? (makers?.["bodies"] as string[] | undefined);
+    if (!copied) return undefined;
+    const before = features ? patternFeatures(step?.params ?? {}) : step?.decided?.["bodies"];
+    const was = Array.isArray(before) ? (before as string[]) : [];
     const had = new Map(sourceNumbers(step?.decided, was.length).map((n, i) => [was[i]!, n]));
     // A number is used once: a later step may still name a copy of a body that has left the list.
     const given = step?.decided?.["last"];
     let last = Math.max(typeof given === "number" ? given : 0, ...had.values());
-    const numbers = bodies.map((m) => had.get(m) ?? ++last);
-    return { bodies, ...(numbers.some((n, i) => n !== i + 1) ? { numbers } : {}), ...(last > Math.max(...numbers) ? { last } : {}), ...(frame !== undefined ? { frame } : {}) };
+    const numbers = copied.map((m) => had.get(m) ?? ++last);
+    const out = { ...(features ? {} : { bodies: copied }), ...(numbers.some((n, i) => n !== i + 1) ? { numbers } : {}), ...(last > Math.max(...numbers) ? { last } : {}), ...(frame !== undefined ? { frame } : {}) };
+    return Object.keys(out).length ? out : undefined;
   }
 
   /** Runs `run`, whose entries build on each other in a preview too: each lands on the draft's log the one before left. */
@@ -11057,8 +11094,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "solid.pattern.rectangular":
     case "solid.pattern.circular": {
       const wrong = solidPatternError(id, p);
-      // Its faces are read with the rest.
-      return (p["faces"] === undefined ? bodyListError(id, p) : null) ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : null) ?? patternNamesProblem(id, p);
+      // Its faces and features are read with the rest.
+      return (p["faces"] === undefined && p["features"] === undefined ? bodyListError(id, p) : null) ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : null) ?? patternNamesProblem(id, p);
     }
     case "solid.emboss":
       return (

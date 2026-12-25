@@ -251,6 +251,9 @@ spacing never moves a name to another copy.
 With `faces` in place of `bodies` a pattern repeats the pocket, hole or boss of the picked faces on their own body, and no
 body is made: the third copy's faces are `{step: <the pattern>, role: "<makerStep>:<patternStep>~3:<the face's own name>"}`,
 where `<makerStep>` made the body.
+With `features` a pattern does the named steps again at every place. On the body they changed a copy's faces carry the
+feature's step too, `{step: <the pattern>, role: "<makerStep>:<patternStep>~3:<featureStep>:<the feature's own name>"}`; a
+copy of a body that a feature made is named as in a pattern of bodies, `<patternStep>~3:top`.
 A step records the bodies it names by the steps that made them, so a rename leaves it alone, and an `amend` that gives a
 recorded name again keeps that body, also after another body took the name; its `warnings` say so then. With
 `current_names: true` an amend reads the body names in its params as the bodies are called now (2026-12-23): the app's

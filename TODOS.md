@@ -932,7 +932,24 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - `skip_members` (leaving out one of several objects of a copy), `body_name`, `body_name_template` and
     `body_name_start` (`body_names` names the copies).
   - `skip`, `join` and `body_names` with `faces` (as upstream): copies of faces are all made, on their own body.
+  - Features that are an intersect, `solid.shell`, `solid.thread`, `solid.remove`, a move or mirror that keeps its body, or a
+    pattern of faces (refused upstream too). A pattern of bodies: its copies go in `bodies`.
+  - More than 100 features in one pattern, and more than 1000 repeats of them.
   - More than 1000 instances (upstream: 10,000): each copy is a body or a tool of its own, and OCCT is far slower there.
+- **Features, where a copy differs from upstream's:** a copied emboss or engraving is the original's shape moved, where
+  upstream lays the text on the face it finds there; a rounding of all edges of a body (`{all}`) is copied only with the
+  feature that made the body; a hole copied over an opening that the hole itself or an earlier copy made starts on the
+  floor of that opening, where upstream starts where the hole started (#23613, #36915).
+- **Bodies in separate pieces:** where a copy stands apart from the body it is joined to, or a cut parts one, upstream makes
+  each piece a body of its own; NuoCAD keeps them in one body, as its booleans do, with the same volume in all. In one
+  random design (a boss joined to a plate and a new body beside it, both turned about an axis with `join`) upstream left
+  two overlapping copies unjoined, where NuoCAD joins them.
+- **`solid.hole` by itself, found by 720 random designs against upstream's command line (2026-12-25; it was so before the
+  patterns):** the part of the drill above the face it starts on cuts what hangs over that face, such as a boss or another
+  body beside the hole; upstream leaves that material alone. A 100 x 60 x 10 plate with a box joined at [-38.98, -0.47,
+  9.32], 9.06 x 7.56 x 11.27, and a hole of 5.04, 3.83 deep, at [-29.97, -1.92, 10] loses 77.21 mm³ to the hole instead of
+  76.41. And a hole whose point lies in the plane of a face but over an opening in it is refused ("is not on a face of a
+  body") where upstream drills it from that plane.
 - **The dialogs:** upstream shows a marker on every copy in the view to click it out; NuoCAD's has a field, Instances to
   skip. The drag arrows for the spacing and the extent are missing, as is the Path type. A direction is taken from an edge
   as it is, as upstream's command takes it: it does not follow the edge.
@@ -949,7 +966,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     on the bodies unless `leave` does), `body_name` and `body_names` (`name` names one copy),
     `origin` beside `about` (upstream keeps it as a fallback for a lost `about`; NuoCAD puts the step in conflict, to be
     answered by another edge or face), an `about` on a cone or a torus.
-  - `solid.mirror`: `features` (upstream's Mirror of features; waits, as feature patterns do, for replaying a feature's
+  - `solid.mirror`: `features` (upstream's Mirror of features; patterns of features, 2026-12-25, can now replay a feature's
     tool elsewhere), `components` (`component.mirror` does that), `placements` (one of several placements of a body), and
     a construction plane as `plane` (the planes are ported since: read it as a sketch's `plane` is, `parseMirrorPlane` in
     `src/ops/bodyMotion.ts`).

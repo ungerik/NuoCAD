@@ -18,7 +18,7 @@ import { parseFilletEdges } from "../ops/edgeRefs.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
 import { mirrorBodiesFromParams, moveBodiesFromParams } from "../ui/dialogs/bodyMotion.js";
 import { solidPatternFromParams } from "../ui/dialogs/solidPattern.js";
-import { isSolidPattern } from "../ops/bodyPattern.js";
+import { isSolidPattern, patternFeatures } from "../ops/bodyPattern.js";
 import { chamferFields, extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
 import { coilDialogFromParams, threadDialogFromParams } from "../ui/dialogs/helixCalls.js";
 import { primitiveDialogFromParams } from "../ui/dialogs/primitiveCalls.js";
@@ -32,14 +32,15 @@ import type { BodyView, OpCall, Snapshot } from "./protocol.js";
 type V3 = [number, number, number];
 
 /** A demo's step as recording sent it: the call with its `$n` references filled in, its caption, the log revision before
- *  it, the sketch it draws on (the one it names, else the open one; null outside a sketch), and where it picks in the
- *  model (picksOf). */
+ *  it, the sketch it draws on (the one it names, else the open one; null outside a sketch), where it picks in the model
+ *  (picksOf), and the names of the features before it by their steps. */
 export interface DemoStep {
   readonly call: OpCall;
   readonly say: string;
   readonly rev: number;
   readonly sketch: SketchView | null;
   readonly picks?: readonly V3[];
+  readonly names?: ReadonlyMap<string, string>;
 }
 
 /** The id of a demo's generated track in its project (`sessions/demo.jsonl`). */
@@ -65,7 +66,7 @@ export function demoTrack(steps: readonly DemoStep[], log: string): string {
     events.push({ ...at, kind: "caption", text: s.say });
     const next = s.call.op === "sketch.edit" ? s.call.command : null;
     if (next !== tool) events.push({ ...at, kind: "tool", tool: (tool = next) });
-    const dialog = dialogOf(s.call);
+    const dialog = dialogOf(s.call, s.names);
     if (dialog) {
       events.push({ ...at, kind: "dialog", dialog });
       dialogOpen = true;
@@ -81,7 +82,7 @@ export function demoTrack(steps: readonly DemoStep[], log: string): string {
 }
 
 /** The dialog a call is made in, with the values it sends, or null (a sketch command is a tool, not a dialog). */
-export function dialogOf(call: OpCall): Dialog | null {
+export function dialogOf(call: OpCall, names?: ReadonlyMap<string, string>): Dialog | null {
   switch (call.op) {
     case "sketch.create":
       return { kind: "createSketch" };
@@ -129,7 +130,7 @@ export function dialogOf(call: OpCall): Dialog | null {
         void _new;
         return made;
       }
-      if (isSolidPattern(call.id)) return solidPatternFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["bodies"]) ? call.params["bodies"].map(String) : []);
+      if (isSolidPattern(call.id)) return solidPatternFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["bodies"]) ? call.params["bodies"].map(String) : [], {}, (patternFeatures(call.params ?? {}) ?? []).map((step) => ({ step, label: names?.get(step) ?? step })));
       if (isPlaneCommand(call.id)) {
         const { editing: _editing, ...card } = editPlaneDialog("", call.id, (call.params ?? {}) as Record<string, unknown>, null);
         return card as Dialog;

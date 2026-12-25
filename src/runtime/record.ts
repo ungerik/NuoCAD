@@ -29,6 +29,7 @@ import type { OpResult, OpsOptions } from "../ops/cadops.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { serializeLog } from "../log/file.js";
 import { substituteRefs } from "../ops/refs.js";
+import { featureList } from "../ui/shell/features.js";
 import { demoTrack, picksOf, type DemoStep } from "./demo-track.js";
 import type { OpCall, Snapshot } from "./protocol.js";
 import { CadRuntime } from "./runtime.js";
@@ -223,7 +224,7 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
       return { ok: false, what: `call ${i} ("${c.intent}"): ${errorText(e)}` };
     }
     const rev = rt.ops.getState().revision;
-    if (demo) steps.push({ call, say: c.say ?? "", rev, sketch: drawnOn(call, shown), picks: shown ? picksOf(call, shown, meshes) : [] });
+    if (demo) steps.push({ call, say: c.say ?? "", rev, sketch: drawnOn(call, shown), picks: shown ? picksOf(call, shown, meshes) : [], names: new Map(shown ? featureList(shown).map((f) => [f.step, f.name]) : []) });
     const r = rt.handle({ kind: "mutate", mutation: { call, intent: c.intent, expectedRevision: rev } });
     if (r.kind !== "mutated") return { ok: false, what: `call ${i} ("${c.intent}"): the runtime answered ${r.kind}${r.kind === "failed" ? `: ${r.error.what}` : ""}` };
     if (c.refused) {

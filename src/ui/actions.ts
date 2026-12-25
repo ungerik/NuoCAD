@@ -26,6 +26,7 @@ import { PRIMITIVES, type PrimitiveCommand } from "../ops/primitives";
 import { newShellDialog, shellPreselection } from "./dialogs/shellCalls";
 import { newMirrorBodies, newMoveBodies } from "./dialogs/bodyMotion";
 import { selectedFaces } from "./dialogs/facePicks";
+import { selectedFeatures } from "./dialogs/featurePicks";
 import { newSolidPattern } from "./dialogs/solidPattern";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
 import { planePreselection } from "./dialogs/planePicks";
@@ -744,7 +745,7 @@ export async function start(id: string): Promise<void> {
       const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
       const own = useStore.getState().snapshot!.bodies.filter((b) => b.placement === undefined);
       const bodies = picked.length ? picked : own.length === 1 ? [own[0]!.name] : [];
-      s.openDialog(id === "solid.move" ? newMoveBodies(bodies) : id === "solid.mirror" ? newMirrorBodies(bodies) : newSolidPattern(id, bodies, selectedFaces(s.selection, own)), true);
+      s.openDialog(id === "solid.move" ? newMoveBodies(bodies) : id === "solid.mirror" ? newMirrorBodies(bodies) : newSolidPattern(id, bodies, selectedFaces(s.selection, own), selectedFeatures(s.selection, useStore.getState().snapshot!)), true);
       return;
     }
     case "component.delete": {

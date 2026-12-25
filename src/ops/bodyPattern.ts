@@ -16,7 +16,7 @@ import type { Vec3 } from "../kernel/types.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, translationMat, type Mat34 } from "../geom/placement.js";
 import { alignmentMultiplier, PATTERN_ALIGNMENTS, type PatternAlignment } from "../sketch/pattern.js";
 import type { Expr } from "./cadops.js";
-import { turnedBy } from "./bodyMotion.js";
+import { copiesBody, turnedBy } from "./bodyMotion.js";
 import { parseRevolveAxis } from "./revolve.js";
 import { MAX_SURFACE_REFS, parseFaceRefs } from "./surfacetools.js";
 import { PLACE_MARK } from "./roles.js";
@@ -46,6 +46,9 @@ interface PatternObjects {
   /** Instead of bodies: faces of a pocket, a hole or a boss of one body, which is cut from it, or joined to it, again at
    *  each place. */
   faces?: EntityRef[];
+  /** Instead of bodies: steps (by id, as recorded), each done again at each place: a boss, a cut, a hole, a rounding, or
+   *  a step that made a body. */
+  features?: string[];
   /** Join the bodies and their copies where they touch or overlap (default false: each copy is a body of its own). */
   join?: boolean;
   /** Names for the copies, in the order of their numbers; "" for the name a copy gets by itself. */
@@ -84,7 +87,7 @@ export interface PatternCircularParams extends PatternObjects {
   reversed?: boolean;
 }
 
-const OBJECT_KEYS = ["bodies", "faces", "join", "body_names", "skip"] as const;
+const OBJECT_KEYS = ["bodies", "faces", "features", "join", "body_names", "skip"] as const;
 const DIRECTION_KEYS = ["dir", "count", "spacing", "distance", "extent", "copy_at_end", "spacing_list"] as const;
 export const SOLID_PATTERN_KEYS: Readonly<Record<SolidPatternCommand, readonly string[]>> = {
   "solid.pattern.rectangular": [...OBJECT_KEYS, ...DIRECTION_KEYS.map((k) => `${k}1`), ...DIRECTION_KEYS.map((k) => `${k}2`), "alignment", "alignment2", "reversed", "reversed2"],
@@ -363,6 +366,35 @@ export function patternSketch(command: string, p: Readonly<Record<string, unknow
 /** The picked faces a pattern copies, or null for one of bodies. */
 export const patternFaces = (p: Readonly<Record<string, unknown>>): EntityRef[] | null => (p["faces"] === undefined ? null : parseFaceRefs(p["faces"]));
 
+/** The most features one pattern copies. */
+const MAX_FEATURES = 100;
+
+/** The steps a pattern copies, or null for one of bodies or faces. */
+export const patternFeatures = (p: Readonly<Record<string, unknown>>): string[] | null => (Array.isArray(p["features"]) && p["features"].every((x) => typeof x === "string") ? (p["features"] as string[]) : null);
+
+/** Steps a pattern of features has nothing of its own to repeat for, by what the refusal calls them. */
+const NO_FEATURE = /^(sketch|component|occurrence|construct|canvas|parameters|appearance|requirement|joint)\./;
+
+/** Why a pattern cannot copy feature `name`, a step of `command` (upstream copy_refusal), or null. */
+export function featureRefusal(name: string, command: string, p: Readonly<Record<string, unknown>>): string | null {
+  if (command.startsWith("sketch.")) return `\`${name}\` is a sketch: pattern the feature made from it`;
+  if (isSolidPattern(command)) {
+    if (p["faces"] !== undefined) return `\`${name}\` is a pattern of faces, which cannot be copied again yet: pattern the same faces with the second layout`;
+    return p["bodies"] === undefined ? null : `\`${name}\` is a pattern of bodies: give the bodies and its copies in \`bodies\` instead`;
+  }
+  if (p["operation"] === "intersect") return `\`${name}\` is an intersect, which cannot be patterned yet`;
+  return NO_FEATURE.test(command) || command === "solid.thread" || command === "solid.shell" || command === "solid.remove" || ((command === "solid.move" || command === "solid.mirror") && !copiesBody(command, p)) ? `\`${name}\` cannot be patterned yet` : null;
+}
+
+/** What is wrong with the features of a pattern and what goes with them. */
+function featuresError(p: Readonly<Record<string, unknown>>): PatternProblem | null {
+  const v = p["features"];
+  if (v === undefined) return null;
+  if (!Array.isArray(v) || !v.length || v.length > MAX_FEATURES || !v.every((x) => typeof x === "string" && x.trim() !== "" && x.length <= MAX_ID_CHARS)) return ["/features", `a list of 1 to ${MAX_FEATURES} features, by step id or name: the steps that made what is copied`, v];
+  for (const k of ["bodies", "faces"]) if (p[k] !== undefined) return ["/features", `absent: give \`features\` or \`${k}\`, not both: make one pattern for each`, v];
+  return null;
+}
+
 /** What is wrong with the faces of a pattern and what goes with them (upstream face_pattern). */
 function facesError(p: Readonly<Record<string, unknown>>): PatternProblem | null {
   if (p["faces"] === undefined) return null;
@@ -376,7 +408,7 @@ function facesError(p: Readonly<Record<string, unknown>>): PatternProblem | null
 /** What is wrong with a pattern's params (what it copies apart) by the checks that need no document. Expressions have been
  *  read by then (exprFields.ts). */
 export function solidPatternError(command: SolidPatternCommand, p: Readonly<Record<string, unknown>>): PatternProblem | null {
-  const objects = facesError(p);
+  const objects = featuresError(p) ?? facesError(p);
   if (objects) return objects;
   if (p["join"] !== undefined && typeof p["join"] !== "boolean") return ["/join", "true or false", p["join"]];
   if (command === "solid.pattern.circular") {
@@ -398,10 +430,11 @@ export function solidPatternError(command: SolidPatternCommand, p: Readonly<Reco
 // What a pattern recorded when it landed.
 
 /** What an entry of a pattern records (cadops.ts patternDecision): the makers of the bodies it copies; their numbers in the
- *  copies' makers, where those are not 1, 2, 3… (`numbers`: a body taken out of the list leaves the others theirs); and
- *  where the step's component stood in the world, when not at the origin (`frame`). */
+ *  copies' makers, or those of the features (which its params name by step id), where they are not 1, 2, 3… (`numbers`: one
+ *  taken out of the list leaves the others theirs); and where the step's component stood in the world, when not at the
+ *  origin (`frame`). */
 export interface PatternDecision {
-  bodies: string[];
+  bodies?: string[];
   numbers?: number[];
   /** The highest number given so far, where its body has left the list: no other body takes it. */
   last?: number;
@@ -415,8 +448,9 @@ export function sourceNumbers(decided: Readonly<Record<string, unknown>> | undef
 }
 
 /** The body (its maker) that the copy `maker` of a pattern step is of, or undefined for no copy of that step. */
-export function patternSource(step: { readonly stepId: string; readonly decided?: Readonly<Record<string, unknown>> }, maker: string): string | undefined {
-  const [id, place, source] = maker.split(PLACE_MARK), bodies = step.decided?.["bodies"];
+export function patternSource(step: { readonly stepId: string; readonly params: Readonly<Record<string, unknown>>; readonly decided?: Readonly<Record<string, unknown>> }, maker: string): string | undefined {
+  // The body a feature made is known by the feature's step.
+  const [id, place, source] = maker.split(PLACE_MARK), bodies = patternFeatures(step.params) ?? step.decided?.["bodies"];
   if (id !== step.stepId || place === undefined || !Array.isArray(bodies)) return undefined;
   const found: unknown = bodies[sourceNumbers(step.decided, bodies.length).indexOf(source === undefined ? 1 : Number(source))];
   return typeof found === "string" ? found : undefined;
@@ -441,12 +475,15 @@ export function placeOf(maker: string): PatternPlace | null {
   return m ? [Number(m[1]) - 1, m[2] === undefined ? 0 : Number(m[2]) - 1] : null;
 }
 
+/** What a pattern's copies are named by: its bodies, or its features. */
+const copiedList = (p: Readonly<Record<string, unknown>>): unknown[] => [p["bodies"], p["features"]].find(Array.isArray) ?? [];
+
 /** What is wrong with `body_names`: one name for each copy at most, "" for the name it gets by itself. */
 export function patternNamesError(command: SolidPatternCommand, p: Readonly<Record<string, unknown>>): PatternProblem | null {
   const names = p["body_names"];
   if (names === undefined) return null;
-  const most = patternIndex(command, p).count * (Array.isArray(p["bodies"]) ? p["bodies"].length : 0);
-  if (!Array.isArray(names) || names.length > most || !names.every((n) => typeof n === "string" && n.length <= MAX_ID_CHARS)) return ["/body_names", `a list of at most ${most} names, one for each copy ("" for the name it gets by itself)`, names];
+  const most = patternIndex(command, p).count * copiedList(p).length;
+  if (!Array.isArray(names) || names.length > most || !names.every((n) => typeof n === "string" && n.length <= MAX_ID_CHARS)) return ["/body_names", `a list of at most ${most} names, one for each copy ("" for the name it gets by itself${p["features"] === undefined ? "" : ", or for a feature that makes no body"})`, names];
   const again = names.findIndex((n, i) => n.trim() !== "" && names.indexOf(n) < i);
   return again < 0 ? null : [`/body_names/${again}`, "a name no other copy has", names[again]];
 }
@@ -454,7 +491,7 @@ export function patternNamesError(command: SolidPatternCommand, p: Readonly<Reco
 /** The names `was.body_names` gives the copies, in the order `now` lists them: each copy by its body and place. */
 export function namesByPlace(command: SolidPatternCommand, was: Readonly<Record<string, unknown>>, now: Readonly<Record<string, unknown>>): string[] {
   const names = Array.isArray(was["body_names"]) ? (was["body_names"] as string[]) : [], from = patternIndex(command, was), to = patternIndex(command, now);
-  const bodies = Array.isArray(was["bodies"]) ? (was["bodies"] as unknown[]) : [], left = Array.isArray(now["bodies"]) ? (now["bodies"] as unknown[]) : [];
+  const bodies = copiedList(was), left = copiedList(now);
   const out: string[] = Array.from({ length: left.length * to.count }, () => "");
   names.forEach((n, i) => {
     const body = left.indexOf(bodies[Math.floor(i / from.count)]), k = to.at(from.place(i % from.count));

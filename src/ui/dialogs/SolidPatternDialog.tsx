@@ -1,5 +1,5 @@
-// The RECTANGULAR PATTERN and CIRCULAR PATTERN dialogs (solidPattern.ts has their fields and calls): bodies or faces, a
-// direction or an axis picked in the view or the browser, a live preview, and OK. Rows and labels as upstream's
+// The RECTANGULAR PATTERN and CIRCULAR PATTERN dialogs (solidPattern.ts has their fields and calls): bodies, features or faces,
+// a direction or an axis picked in the view or the browser, a live preview, and OK. Rows and labels as upstream's
 // (dialogs_dense.rs pattern_direction_group, dialogs.rs Kind::PatternCirc).
 
 import { useEffect } from "react";
@@ -9,7 +9,7 @@ import { designNow, useStore } from "../store";
 import { Chip, Frame, useApply } from "./Dialogs";
 import { Alignment, Quantity, Section } from "./PatternDialog";
 import { OriginButtons } from "./PlaneDialogs";
-import { asType, hasObjects, originAxisPick, PATTERN_DISTANCES, solidPatternCall, solidPatternIntent, usesCount, usesExtent, usesSpacing, withObjects, withRow, type PatternRowFields, type SolidPatternState } from "./solidPattern";
+import { asType, hasObjects, objectNames, originAxisPick, PATTERN_DISTANCES, solidPatternCall, solidPatternIntent, usesCount, usesExtent, usesSpacing, withObjects, withRow, type PatternRowFields, type SolidPatternState } from "./solidPattern";
 
 const patch = (p: Partial<SolidPatternState>) => useStore.getState().patchDialog(p as never);
 
@@ -106,13 +106,14 @@ export function SolidPatternDialog({ d }: { d: SolidPatternState }) {
         aria-label="Object Type"
         value={d.objects}
         disabled={d.editing !== undefined}
-        title={d.editing ? "a pattern keeps what it copies: make a new one instead" : "Bodies: solid shapes, picked in the view or the Browser; each is copied whole.\nFaces: the faces of a pocket, hole or boss, picked in the view; it is cut from or joined to their body again."}
+        title={d.editing ? "a pattern keeps what it copies: make a new one instead" : "Bodies: solid shapes, picked in the view or the Browser; each is copied whole.\nFeatures: steps of the History, such as an extrude or a hole, picked in the History or on a face they made; the step is repeated.\nFaces: the faces of a pocket, hole or boss, picked in the view; it is cut from or joined to their body again."}
         onChange={(e) => patch(withObjects(d, e.target.value as SolidPatternState["objects"]))}
       >
         <option value="bodies">Bodies</option>
+        <option value="features">Features</option>
         <option value="faces">Faces</option>
       </select>
-      <span className="lbl">{ofFaces ? "Faces" : "Objects"}</span>
+      <span className="lbl">{{ bodies: "Objects", features: "Features", faces: "Faces" }[d.objects]}</span>
       {ofFaces ? (
         <>
           <Chip text={d.faces.length ? `${d.faces.length} selected` : "Select"} filled={d.faces.length > 0} active={d.active === "objects"} title="the faces of a pocket, hole or boss: click them in the viewport (click again to remove)" onClear={() => patch({ faces: [], active: "objects" })} onActivate={() => patch({ active: "objects" })} />
@@ -120,6 +121,8 @@ export function SolidPatternDialog({ d }: { d: SolidPatternState }) {
             Pick the faces of a pocket, hole or boss: each copy is cut from or joined to their body.
           </span>
         </>
+      ) : d.objects === "features" ? (
+        <Chip text={objectNames(d) || "Select"} filled={d.features.length > 0} active={d.active === "objects"} title="the features to repeat: click steps in the History or the Browser (Ctrl-click to remove), or a face they made in the viewport (click again to remove)" onClear={() => patch({ features: [], active: "objects" })} onActivate={() => patch({ active: "objects" })} />
       ) : (
         <Chip text={d.bodies.length ? d.bodies.join(", ") : "Select"} filled={d.bodies.length > 0} active={d.active === "objects"} title="the bodies to copy: click them in the viewport or the browser (click again to remove)" onClear={() => patch({ bodies: [], active: "objects" })} onActivate={() => patch({ active: "objects" })} />
       )}
