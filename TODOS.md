@@ -2240,7 +2240,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **A pattern's copy of a web or a rib is the same walls moved.** Upstream builds each copy again against the part where it
   stands (#4593), so its copy reaches a floor that lies lower there. To see it: a box 40 × 30 × 6 with one 40 × 30 × 3
   joined beside it, a wall 2 thick from 15 up along the normal on the first, a rectangular pattern of it 40 along x: the
-  copy ends 3 above the lower floor, and the step warns that a piece doesn't touch the body. `Applied`'s `again` in
+  copy ends 2 above the lower floor, and the step warns that a piece doesn't touch the body. `Applied`'s `again` in
   `src/ops/replay.ts` is the place; `copies_keep_side`, refused by name, would then say which side a copy grows to.
 - **What:** a mirror of the step itself: NuoCAD's mirror copies bodies. With `whole_curves: false` a wall along a spline
   keeps some flat faces apart that upstream merges (174 for 164, the same solid).
