@@ -14,6 +14,9 @@ import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureList } from "../src/ui/shell/features.js";
 import { useStore, type Sel } from "../src/ui/store.js";
 import { eventShapeOk } from "../src/ui/track.js";
+import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
+import { planeDialogClick, planeDialogHover } from "../src/ui/viewport/planePick.js";
+import { syncCamera, toScreen } from "../src/ui/viewport/view.js";
 import { connected, mutated } from "./ui-support.js";
 
 const store = () => useStore.getState();
@@ -135,6 +138,40 @@ describe("the Circular Pattern dialog of bodies", () => {
     expect(dialog().axis).toMatchObject({ label: "-x|-y" });
     const line = sketchLinePick({ ...dialog(), active: "axis" }, { sketch: "s", curve: "l1", label: "line l1 of Sketch1" }, [0, 0, 0], [0, 0, 5]);
     expect(line).toEqual({ axis: { value: { sketch: "s", curve: "l1" }, label: "line l1 of Sketch1" } });
+  });
+
+  // Value: protects=a click on a sketch's line in the view goes into the axis as that line and into a direction as the way
+  // it runs, a round edge is refused for a direction, and the pointer lights the line only while one of them is active;
+  // fails_when=the click goes to the body behind, or the dialog takes a line for its objects; why_new=sketchLinePick was
+  // called by hand, never through a click; seam=none; no_claim=what the renderer finds under the pointer (given here).
+  it("takes a sketch's line clicked in the view as the axis or a direction", async () => {
+    await boxes(["A", 30]);
+    const sketch = (await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch")).feature;
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [0, 20]] } }, "a line");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const curve = store().snapshot!.sketches[0]!.curves.find((c) => c.type === "line")!.id;
+    camera.set({ ...DEFAULT_CAMERA, target: [0, 10, 0], distance: 200 });
+    syncCamera(camera.get());
+    const on = toScreen([0, 10, 0])!, off = toScreen([-30, 40, 0])!;
+    await start("solid.pattern.circular");
+    patch({ active: "objects" });
+    expect([planeDialogHover(on.x, on.y), planeDialogClick(on.x, on.y, () => null)]).toEqual([false, false]);
+    patch({ active: "axis" });
+    expect([planeDialogHover(on.x, on.y), planeDialogHover(off.x, off.y)]).toEqual([true, false]);
+    expect(planeDialogClick(on.x, on.y, () => null)).toBe(true);
+    expect(dialog().axis!.value).toEqual({ sketch, curve });
+    await mutated(solidPatternCall({ ...dialog(), ...withRow(dialog(), 0, { count: "2" }) }) as OpCall, "about the line");
+    // Half a turn about Y takes x 30 to 40 and z 0 to 5 to the other side.
+    expect(corner("A (2)")).toEqual([-40, 0, -5]);
+
+    await mutated({ op: "execute", id: "solid.cylinder", params: { radius: 3, height: 5, base: [60, 0, 0], name: "Pin" } }, "a round body");
+    const rim = store().snapshot!.bodies.find((b) => b.name === "Pin")!.edges.findIndex((e) => /top|\+z/.test(e.ref?.role ?? ""));
+    store().openDialog({ ...newSolidPattern("solid.pattern.rectangular", ["A"]), active: "dir1" });
+    expect(planeDialogClick(on.x, on.y, () => null)).toBe(true);
+    expect(dialog().dir1).toEqual({ value: [0, 1, 0], label: "Y axis" });
+    expect(planeDialogClick(off.x, off.y, () => ({ sel: { kind: "edge", body: "Pin", index: rim } }) as never)).toBe(true);
+    expect(store().status?.text).toContain("Direction: pick a straight edge, a sketch line or an axis of the origin");
+    expect(dialog().dir1!.label).toBe("Y axis");
   });
 
   it("keeps the bodies when the type changes, and reads left alignment as flipped", () => {

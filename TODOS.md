@@ -927,9 +927,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P3 — Solid patterns: what the port left
 
 - **What:** `solid.pattern.rectangular` and `solid.pattern.circular` are ported (K5 of
-  `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, "Solid patterns (K5)"). Refused by name, each with what to use
-  instead:
-  - `solid.pattern.path` (Pattern on Path); `components` and `occurrences` (placing a component again: `occurrence.copy`).
+  `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, "Solid patterns (K5)"). `solid.pattern.path` (Pattern on
+  Path) is no command yet. Refused by name, each with what to use instead:
+  - `components` and `occurrences` (placing a component again: `occurrence.copy`).
   - `reference1`, `offset1`, `reference2`, `offset2` (To Object: the last copy at an edge, a face or a plane).
   - `skip_members` (leaving out one of several objects of a copy), `body_name`, `body_name_template` and
     `body_name_start` (`body_names` names the copies).

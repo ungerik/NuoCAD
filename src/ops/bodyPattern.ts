@@ -486,12 +486,6 @@ export function patternIndex([n, columns]: PatternGrid): { readonly count: numbe
   return { count: n * columns - 1, at: ([i, j]) => (i < n && j < columns ? i * columns + j - 1 : -1), place: (k) => [Math.floor((k + 1) / columns), (k + 1) % columns] };
 }
 
-/** The place in a copy's maker (patternMaker), or null for a maker that is no copy's. */
-export function placeOf(maker: string): PatternPlace | null {
-  const m = /^[^~]+~(\d+)(?:\.(\d+))?(?:~\d+)?$/u.exec(maker);
-  return m ? [Number(m[1]) - 1, m[2] === undefined ? 0 : Number(m[2]) - 1] : null;
-}
-
 /** A pattern step as its `body_names` are read: with the grid it recorded for them. */
 type PatternNamed = { readonly params: Readonly<Record<string, unknown>>; readonly decided?: Readonly<Record<string, unknown>> };
 

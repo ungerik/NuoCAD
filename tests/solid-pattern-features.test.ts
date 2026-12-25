@@ -72,6 +72,23 @@ describe("a pattern of cuts and holes", () => {
     expect([volume(all), faceCount(all)]).toEqual([expect.closeTo(71717.257, 2), 7]);
   });
 
+  // Value: protects=a hole at a sketch's point is drilled into the material at each copy, on whichever side of the sketch it
+  // is there; fails_when=a copy keeps the original's direction and drills into the air; why_new=the holes above are cylinders
+  // and holes with a direction of their own; seam=none; no_claim=a sketch turned by the copy.
+  it("drills a hole at a sketch's point into the material on either side of the sketch, at each copy", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, 60, 60, 10, [-60, -30, 0], { name: "Above" });
+    box(ops, 60, 60, 10, [0, -30, -10], { name: "Below" });
+    const sketch = run(ops, "sketch.create", { plane: "XY" }).feature!;
+    run(ops, "sketch.point", { point: [-40, 0] });
+    run(ops, "sketch.finish", {});
+    const h = run(ops, "solid.hole", { sketch, diameter: 6, depth: 5 }).feature!;
+    const drilled = 36000 - Math.PI * 9 * 5;
+    expect([volume(ops, "Above"), volume(ops, "Below")]).toEqual([expect.closeTo(drilled, 3), expect.closeTo(36000, 3)]);
+    expect(row(ops, [h], { count1: 2, spacing1: 60 }).warnings).toEqual([]);
+    expect([volume(ops, "Above"), volume(ops, "Below")]).toEqual([expect.closeTo(drilled, 3), expect.closeTo(drilled, 3)]);
+  });
+
   it("cuts every body a copy meets, or the bodies the cut names", () => {
     const at = (ops: PilotCadOps, more: P = {}) => cylinder(ops, 3, 10, [-10, 0, 0], { operation: "cut", ...more });
     const free = twoPlates();
@@ -281,6 +298,22 @@ describe("a pattern of bosses, roundings and bodies", () => {
     expect([volume(ring), faceCount(ring)]).toEqual([expect.closeTo(142827.139, 2), 14]);
   });
 
+  // Value: protects=a fillet of every edge of a body is done on each copy of that body, and refused without the body's
+  // feature; fails_when=the copies come out sharp, or the round goes to the original again; why_new=the test above has named
+  // edges only; seam=none; no_claim=none beyond protects.
+  it("rounds every edge of each copy of a body, and refuses to without the body's feature", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const b = box(ops, 10, 10, 10, [0, 0, 0], { name: "Cube" }), round = run(ops, "solid.fillet", { edges: { all: b }, radius: 2 }).feature!;
+    // A cube with every edge rounded: 6³ within, six slabs, twelve quarter rounds and a ball in the corners.
+    const rounded = 216 + 6 * 72 + 12 * 6 * Math.PI + (32 * Math.PI) / 3;
+    expect(volume(ops, "Cube")).toBeCloseTo(rounded, 3);
+    expect(message(tried(ops, RECT, { features: [round], dir1: [1, 0, 0], count1: 2, spacing1: 20 }))).toContain("rounds every edge of its body: pattern that body's feature with it, or name the edges");
+    row(ops, [b, round]);
+    expect(names(ops)).toEqual(["Cube", "Cube (2)", "Cube (3)"]);
+    for (const n of names(ops)) expect([volume(ops, n), faceCount(ops, n)], n).toEqual([expect.closeTo(rounded, 3), 26]);
+    expect(body(ops, "Cube (3)").measures.bbox.min[0]).toBeCloseTo(60, 6);
+  });
+
   it("copies a body as its step made it, and what other features do to it", () => {
     const pin = () => {
       const ops = new PilotCadOps(kernel, solver);
@@ -457,5 +490,29 @@ describe("references, edits and refusals", () => {
     const wall = stepOf(ops, x).topology!.faces.find((f) => f.role.includes(h))!;
     const faces = run(ops, RECT, { faces: [{ step: x, role: wall.role }], dir1: [1, 0, 0], count1: 2, spacing1: 10 }).feature!;
     expect(p([faces])).toContain("is a pattern of faces, which cannot be copied again yet: pattern the same faces with the second layout");
+  });
+
+  // Value: protects=a pattern of features refuses a sketch, a pattern of bodies, more copies than one pattern may make, and
+  // (amended) itself or a later feature, and leaves the design as it was; fails_when=a guard goes and a pattern comes to
+  // build on itself, or one step makes more copies than the most there may be; why_new=the test above has the shell,
+  // the intersect and the pattern of faces; seam=none; no_claim=none beyond protects.
+  it("refuses what has no feature of its own, too many copies, and a feature that comes after it", () => {
+    const ops = plate(), h = hole(ops);
+    const sketch = run(ops, "sketch.create", { plane: "XY", name: "Outline" }).feature!;
+    run(ops, "sketch.rectangle.two_point", { p0: [70, 0], p1: [80, 10] });
+    run(ops, "sketch.finish", {});
+    run(ops, "solid.box", { length: 5, width: 5, height: 5, corner: [0, 50, 0], name: "Apart" });
+    const whole = run(ops, RECT, { bodies: ["Apart"], dir1: [1, 0, 0], count1: 2, spacing1: 10 }).feature!;
+    const pattern = row(ops, [h]).feature!;
+    const later = cylinder(ops, 1, 10, [50, -20, 0], { operation: "cut" });
+    const before = ops.getState().revision, had = volume(ops);
+    const p = (features: string[], more: P = {}) => message(tried(ops, RECT, { features, dir1: [1, 0, 0], count1: 2, spacing1: 20, ...more }));
+    expect(p([sketch])).toContain("is a sketch: pattern the feature made from it");
+    expect(p([whole])).toContain("is a pattern of bodies: give the bodies and its copies in `bodies` instead");
+    // Two features at 600 places are 1198 copies, of at most 1000 (MAX_SOLID_INSTANCES).
+    expect(p([h, later], { count1: 600, spacing1: 0.1 })).toContain("the pattern would repeat 1198 features (its own copies of 2): at most 1000 in one pattern");
+    for (const step of [pattern, later]) expect(message(ops.amend(pattern, { features: [h, step] }, meta(ops, "a later one too")))).toContain(`a feature before step ${pattern} that does not build on it`);
+    expect(ops.getState().revision).toBe(before);
+    expect(volume(ops)).toBe(had);
   });
 });

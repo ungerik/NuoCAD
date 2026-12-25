@@ -165,6 +165,29 @@ describe("a pattern of picked faces", () => {
     expect(volume(boss.ops)).toBeCloseTo(144500, 3);
   });
 
+  // Value: protects=a copy of a boss that only touches its body along an edge is refused, and a pattern whose picked faces an
+  // earlier change took away asks for them and comes back with them; fails_when=the boss lands as a loose piece of the body, or the pattern
+  // copies other faces or none in silence; why_new=the refusals above are of a boss clear of the body and of wrong params;
+  // seam=none; no_claim=none beyond protects.
+  it("refuses a boss that would only touch the body along an edge, and says when its faces are gone", () => {
+    const boss = withBoss();
+    // The boss ends at x = 45, the plate at 60: 25 further it stands beside the plate's upper edge.
+    expect(message(tried(boss.ops, RECT, { faces: boss.faces, dir1: [1, 0, 0], count1: 2, spacing1: 25 }))).toContain("a copy of the picked shape only touches Plate along an edge or at a point: change the spacing or count");
+    expect(volume(boss.ops)).toBeCloseTo(144500, 3);
+
+    const ops = plate();
+    const pocket = run(ops, "solid.box", { length: 20, width: 10, height: 4, corner: [30, -5, 6], operation: "cut" }).feature!;
+    const floor = at(ops, pocket, [[40, 0, 6]]);
+    const fill = run(ops, "solid.box", { length: 1, width: 1, height: 1, corner: [-50, -50, 10], operation: "join" }).feature!;
+    const pattern = run(ops, RECT, { faces: floor, dir1: [-1, 0, 0], count1: 3, spacing1: 30 }).feature!;
+    amended(ops, fill, { length: 20, width: 10, height: 4, corner: [30, -5, 6] });
+    expect(stepOf(ops, pattern)).toMatchObject({ status: "conflict", error: expect.stringContaining("is no longer on Plate: a later step changed it") });
+    expect(volume(ops)).toBeCloseTo(144000, 3);
+    amended(ops, fill, { length: 1, width: 1, height: 1, corner: [-50, -50, 10] });
+    expect(stepOf(ops, pattern).status).toBe("ok");
+    expect(volume(ops)).toBeCloseTo(144001 - 3 * 800, 3);
+  });
+
   it("names a copy's faces by its place, so a reference to one outlives another count", () => {
     const { ops, faces } = withPocket();
     const pattern = run(ops, RECT, { faces, dir1: [-1, 0, 0], count1: 3, spacing1: 30 }).feature!;

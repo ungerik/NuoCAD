@@ -351,7 +351,7 @@ describe("a pattern that joins", () => {
 });
 
 describe("where a pattern's axis and copies are read", () => {
-  it("turns about an edge, a round face and a sketch's line, and follows them", () => {
+  it("turns about an edge, a round face and a given line, and follows them", () => {
     const ops = fresh({ corner: [20, 0, 0] });
     const post = run(ops, "solid.cylinder", { base: [50, 0, 0], axis: "Z", radius: 3, height: 10, name: "Post" });
     const round = stepOf(ops, post.feature).topology!.faces.find((f) => Math.abs(f.normal[2]) < 0.5)!.role;
@@ -365,6 +365,49 @@ describe("where a pattern's axis and copies are read", () => {
     amended(ops, r.feature, { axis: { edge: { step: ops.getState().steps[0]!.stepId, role: edge } } });
     expectClose(at(ops, "Cube (2)"), [30, -10, 0]);
     expectReopens(ops);
+  });
+
+  // Value: protects=an axis given as X or Y turns the copies about that axis of the design; fails_when=the two are swapped or
+  // read as Z; why_new=the other rings name Z only; seam=none; no_claim=none beyond protects.
+  it("turns about X and about Y by name", () => {
+    const corners = ["X", "Y"].map((axis) => {
+      const ops = fresh({ corner: [20, 0, 0] });
+      run(ops, RING, { bodies: ["Cube"], axis, count: 2 });
+      return at(ops, "Cube (2)");
+    });
+    expectClose(corners[0]!, [20, -10, -10]);
+    expectClose(corners[1]!, [-30, 0, -10]);
+  });
+
+  // Value: protects=a ring turns about a line of a sketch, follows the line when the sketch changes, and names what is wrong
+  // with an axis that is no line there; fails_when=the line is read in the wrong place, is not read again after a change, or
+  // a circle or a later sketch is taken; why_new=the test above turns about an edge, a round face and a given axis only;
+  // seam=none; no_claim=a click on the line in the view (ui-solid-pattern.test.ts).
+  it("turns about a line of a sketch and follows it, and refuses what is no line or comes later", () => {
+    const ops = fresh({ corner: [20, 0, 0] });
+    const drawn = (id: string, p: P) => {
+      const sketch = run(ops, "sketch.create", { plane: "XZ" }).feature!;
+      const made = run(ops, id, p);
+      run(ops, "sketch.finish", {});
+      return { sketch, step: made.feature!, curve: made.created!.curves![0]! };
+    };
+    // On XZ a sketch's second coordinate is Z: the line stands upright at x = 40.
+    const line = drawn("sketch.line", { points: [[40, 0], [40, 10]] }), circle = drawn("sketch.circle.center", { center: [0, 0], radius: 2 });
+    const ring = run(ops, RING, { bodies: ["Cube"], axis: { sketch: line.sketch, curve: line.curve }, count: 2 }).feature!;
+    expectClose(at(ops, "Cube (2)"), [50, -10, 0]);
+    amended(ops, line.step, { points: [[45, 0], [45, 10]] });
+    expectClose(at(ops, "Cube (2)"), [60, -10, 0]);
+    expectReopens(ops);
+
+    const later = drawn("sketch.line", { points: [[0, 0], [0, 10]] });
+    const before = ops.getState().revision;
+    for (const [axis, words] of [
+      [{ sketch: circle.sketch, curve: circle.curve }, `a line of sketch ${circle.sketch}`],
+      [{ sketch: line.sketch, curve: "nope" }, `a line of sketch ${line.sketch}`],
+      [{ sketch: "nope", curve: line.curve }, "/axis/sketch"],
+    ] as [P, string][]) expect(message(tried(ops, RING, { bodies: ["Cube"], axis, count: 2 })), words).toContain(words);
+    expect(message(ops.amend(ring, { axis: { sketch: later.sketch, curve: later.curve } }, meta(ops, "a later line")))).toContain(`a sketch before step ${ring}`);
+    expect(ops.getState().revision).toBe(before);
   });
 
   it("puts a copy in the component of its body and moves with the component it was made in", () => {
