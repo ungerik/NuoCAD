@@ -38469,7 +38469,7 @@
         }
       },
       "authored": true,
-      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet for perpendicular, a fixed trihedron for parallel, binormal mode for a direction; mitred corners, as solid.pipe's); several profiles are fused. Faces as an extrude's: start and end (an open path's caps), side:<curve> for each profile piece's wall."
+      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet for perpendicular, a fixed trihedron for parallel, binormal mode for a direction; mitred corners, as solid.pipe's); several profiles are fused. Faces as an extrude's: start and end (an open path's caps), side:<curve> for each profile piece's wall; mitre as solid.pipe's."
     },
     "solid.tab_slot": {
       "canonicalId": "solid.tab_slot",

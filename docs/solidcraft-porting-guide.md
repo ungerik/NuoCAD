@@ -378,7 +378,8 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   regions is `patch` (`patch#2`…) with edges `patch|side:<curveId>`; an edge an unstitch opens is `open:<face>` on each
   side, as is an open edge of an imported shell (`open:f1`, `open:f1#2`); a trim's cut edge is `trim:<face>`, an
   extension's strip `extend:<edge>`, an untrim's rebuilt edge `untrim:<face>`; a revolve's, sweep's or loft's faces are
-  `side:<curveId>` (along a path of several curves numbered by position, `side:c1#2`), `start` and `end`, a full turn's
+  `side:<curveId>` (along a path of several curves numbered by position, `side:c1#2`), `start` and `end` (a
+  `solid.sweep`'s also `mitre`, as a pipe's, since 2026-12-25), a full turn's
   seam edges `seam:<face>`, and a sheet's open edges `<face>|start`, `<face>|end` and `<face>|rim` (`rim#2`…); a ruled
   strip is `ruled(<edge>)`, a blend `blend`, a boundary patch `boundary` with edges `boundary|side:<curveId>` or
   `boundary|u1`, a surface fillet's round `blend(<a's face>|<b's face>)` and a surface chamfer's bevel

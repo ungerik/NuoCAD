@@ -542,10 +542,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   sends any direction), upstream's automatic switching between New Body and Join while the dialog is open, Tangent
   Chain, and double-clicking a curve to pick its whole chain. A path of model edges
   (`path_body`, `path_edges`), `keep_removed`, `new_component` and `participants`. The sweep's body face profile
-  (`face`), `scale`, guide rails and `whole_curves`. A section drawn slanted to its
-  path along more than two pieces is refused: OCCT's RightCorner mitres leave an invalid solid there, and upstream
-  assembles its own mitres. The fixed `direction` orientation is OCCT's binormal mode, which differs from upstream's
-  only for a path that runs partly along the direction.
+  (`face`), `scale`, guide rails and `whole_curves`. Toward a direction that is not square to the plane of its path, a
+  section drawn slanted to a path of more than two pieces with corners is refused: OCCT's RightCorner mitres leave an
+  invalid solid there, and upstream assembles its own mitres (as NuoCAD does since 2026-12-25 where the section turns
+  with the path). The fixed `direction` orientation is OCCT's binormal mode, which differs from upstream's only for a
+  path that runs partly along the direction.
 - **Done 2026-12-23: `twist` on `solid.sweep`** (`src/kernel/twist.ts`), with the dialog's Twist field. **Left:**
   - A twist along a path with corners is refused (but for `orientation: "parallel"`); upstream mitres the twisted walls at
     the corner. It needs each wall carried on to the mitre plane and cut there. A round profile about the path, which no
@@ -567,8 +568,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     added up over the pieces of a path).
   - Round a closed path the profile has to come back side for side, as upstream's `closing_offset` has it: a square with one
     side drawn in two pieces is refused at a quarter turn.
-  - A sweep without a twist whose path has corners and runs into itself makes a solid that counts the crossing twice; a
-    smooth path is refused since 2026-12-25 (`runsIntoItself`, #34650). It needs a section carried round a mitre.
+  - A sweep whose section does not turn with a path that has corners gets a wrong volume and no warning where the path
+    comes back: kept parallel along lines up from (0, 0, 0) to (20, 0, 20) and (0, 0, 30) and down to (20, 0, −5), a 4 mm
+    square has −80 mm³. One that turns with its path is joined where it crosses itself since 2026-12-25, and refused where
+    a stretch without corners does (`runsIntoItself`, #34650).
   - A path that starts in the profile's plane and comes back through it at the profile: the twisted sweep takes the
     profile for the section at the start, beside the path, as upstream's `at_path_start` does; the untwisted one takes it
     where the path meets it.
