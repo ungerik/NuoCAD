@@ -4,7 +4,14 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## BenchCAD's twisted drills as test parts (2026-12-24)
+## v0.11.1 (2026-12-25): sweeps with a twist, checked against real drills
+
+- **Two real twisted drills are test parts now,** so a change that breaks a sweep with a twist shows. Nothing in the app
+  changes.
+
+Everything between this heading and `v0.11.0` is in this release.
+
+### BenchCAD's twisted drills as test parts (2026-12-24)
 
 Tests only: nothing in the app changes, and this is no port iteration, so it names no solidcraft commit.
 
