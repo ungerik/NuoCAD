@@ -60,7 +60,7 @@ three manifests carry the same name, version, description and licence; the test 
   `package.json` and `package-lock.json` pin: the release tarball of the plugin's version, and the MCP SDK, replicad,
   OpenCascade and planegcs at the exact versions this repository tests with (the SDK is an optional peer of the
   package, the other three are peers whose ranges npm would otherwise resolve to their newest release). Every one of
-  the packages (121 with `v0.10.0`) has its sha512 in the lockfile. The first start installs it with
+  the packages (121 with `v0.11.1`) has its sha512 in the lockfile. The first start installs it with
   `npm ci --ignore-scripts` into a
   cache folder named after the lockfile's hash, in a fresh folder renamed into place only when npm succeeded.
   npm itself runs as this Node's own `npm-cli.js`, without a shell (a shell would split `C:\Program Files` on

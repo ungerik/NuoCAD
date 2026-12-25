@@ -4,6 +4,18 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## The agent plugin installs v0.11.1 (2026-12-25)
+
+This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity installed
+`v0.10.0` until now.
+
+- **Security fix for plugin users:** when `nuocad-bridge` crashed and another program took its port, the plugin's server
+  sent that program the bridge's access token while it looked for an open NuoCAD. It asks the port first now whether
+  NuoCAD is there. `PRIVACY.md` names the two cases that are left.
+- **A live 3D view in the chat** (`show_design`), in clients that show MCP Apps: it follows every change, and a click on a
+  part tells the agent which one you mean.
+- **Agents are told to save** each finished piece of work, as nothing is saved by itself.
+
 ## v0.11.1 (2026-12-25): corrected documentation, and real twisted drills as tests
 
 - **The documentation matches the program again:** the API and library guides, the desktop guides, the MCP tutorial in the
