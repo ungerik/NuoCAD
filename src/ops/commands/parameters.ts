@@ -8,7 +8,7 @@
 // holds no files: the host's file tool writes `text`); `expr.evaluate` answers an angle in degrees, as every NuoCAD reply
 // (porting guide §5), where upstream answers radians.
 
-import { defaultUnit, evaluate, FUNCTIONS, kindFromUnit, kindOf, references, roundReported, toKind, unitProblem, UNITS, valueInUnit, valueOfKind, definition, type Kind } from "../expr.js";
+import { defaultUnit, evaluate, FUNCTIONS, kindFromUnit, kindOf, references, roundReported, toKind, typedProblem, unitProblem, UNITS, valueInUnit, valueOfKind, definition, type Kind } from "../expr.js";
 import { retractedSteps, stepUsers } from "../paramops.js";
 import { csvField, cycleNames, groupTree, hasParameter, isText, parameterEdges, parameterRows, parametersCsv, parametersJson, parameterUsers, findParam, type ParameterRow } from "../parameters.js";
 import { parameterValues } from "../replay.js";
@@ -263,6 +263,8 @@ export const exprEvaluate = defineCommand({
     const def = definition(e);
     const defines = def ? { defines: def.name } : {};
     const lookup = (n: string) => ev.values.get(n) ?? { error: ev.errors.get(n) ?? `unknown parameter \`${n}\`` };
+    const misread = typedProblem(e);
+    if (misread !== null) return ok({ ok: false, error: misread, references: refs, ...defines });
     const r = evaluate(e, lookup, unit !== undefined ? { unit } : {});
     if (!r.ok) return ok({ ok: false, error: r.error, references: refs, ...defines });
     let value: number, k: Kind;

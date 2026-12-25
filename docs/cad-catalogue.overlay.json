@@ -17952,6 +17952,28 @@
             },
             "description": "the steps that built before and fail now"
           },
+          "step_warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "feature",
+                "warning"
+              ],
+              "properties": {
+                "feature": {
+                  "type": "string"
+                },
+                "warning": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "the steps whose warning the change gave, changed or ended: the warning now, null when it ended (absent: none)"
+          },
           "regenerated": {
             "type": "array",
             "items": {

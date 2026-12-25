@@ -99,8 +99,8 @@ import { validate, type ObjectSchema } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand } from "./metadata.js";
 import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, givenParams, isParameterCommand, MAX_EXPRESSION_BYTES, PARAMETER_KEYS, recordedCall, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
-import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, HAND_FIELDS, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, valueAt, type ExprField } from "./exprFields.js";
-import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply } from "./paramops.js";
+import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, HAND_FIELDS, mistyped, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, valueAt, type ExprField } from "./exprFields.js";
+import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type ParameterReply, type Rebuilt } from "./paramops.js";
 import { definition, evaluate, kindOf, references, valueOfKind, withoutFormulaMarker, type Lookup, type Value } from "./expr.js";
 import { componentMetadataCall, isVirtual } from "./partprops.js";
 import type { ComponentMetadataResult } from "./commands/component.metadata.js";
@@ -3108,12 +3108,12 @@ export class PilotCadOps implements CadOps {
     const now = this.draft?.state ?? this.state;
     const before = now.parameters;
     const applied = applyParameterCall(id, params, before, "call", this.paramEnv(now));
-    if ("error" in applied) return fail(parameterRefused(id, applied.error));
+    if ("error" in applied) return fail(parameterRefused(id, applied.error, applied.whole));
     const nothing = canonical(applied.table) === canonical(before);
     if (nothing) {
       // Upstream: only a real change touches the design (an undo step, unsaved changes).
       const ev = parameterValues(now);
-      return ok({ revision: this.log.revision, head: this.log.head, feature: "", created_bodies: [], changed_bodies: [], removed_bodies: [], evaluation: { status: "ok" }, warnings: [], operationId: meta.operationId, ...this.parameterNames(id, params, applied), ...parameterReply(id, params, applied, before, ev, { recomputed: 0, errors: [] }, 0) });
+      return ok({ revision: this.log.revision, head: this.log.head, feature: "", created_bodies: [], changed_bodies: [], removed_bodies: [], evaluation: { status: "ok" }, warnings: [], operationId: meta.operationId, ...this.parameterNames(id, params, applied), ...parameterReply(id, params, applied, before, ev, { recomputed: 0, errors: [], warned: [] }, 0) });
     }
     // A driven dimension's sketch is recorded by its step id, which a rename of the sketch leaves alone; a unit the call
     // worked out is recorded too (recordedCall).
@@ -3266,6 +3266,9 @@ export class PilotCadOps implements CadOps {
     if (long) return fail(badParams(who, at(long.pointer), `an expression of at most ${MAX_EXPRESSION_BYTES} bytes`, long.text));
     const typed = definitionsIn(id, base ? { ...base, ...p } : p).filter((d) => Object.hasOwn(p, d.pointer.split("/")[1]!));
     const again = typed.find((d, i) => typed.findIndex((x) => x.name === d.name) < i);
+    // An amend may give a value its recorded text again (`base` holds the numbers it comes to).
+    const misread = mistyped(fields, stepId === undefined ? undefined : (this.rawFolded ?? this.folded).steps.find((s) => s.stepId === stepId)?.params);
+    if (misread) return fail(badParams(who, at(misread.field.pointer), misreadWords(misread), misread.field.text));
     if (again) return fail(badParams(who, at(again.pointer), `one definition of \`${again.name}\` per call`, `${again.name} = ${again.expression}`));
     const defs = this.draft ? [] : typed;
     // The design's own parameter where it has this very definition: it is read by its name, with its unit.
@@ -5250,6 +5253,8 @@ export class PilotCadOps implements CadOps {
     if (params !== null && typeof params === "object" && !Array.isArray(params) && registryTakesExpressions(def)) {
       const evaluated = evaluateStep(id, params as Record<string, unknown>, this.paramLookup(), () => def.params as ObjectSchema<unknown>);
       if (!evaluated.ok) return fail(badParams(id, evaluated.pointer, `a number or an expression that evaluates (\`${evaluated.text}\`: ${evaluated.error})`, evaluated.text));
+      const misread = mistyped(exprFields(id, params as Record<string, unknown>, () => def.params as ObjectSchema<unknown>));
+      if (misread) return fail(badParams(id, misread.field.pointer, misreadWords(misread), misread.field.text));
       params = evaluated.params;
     }
     const bad = validate(id, def.params, params) ?? def.check?.(params);
@@ -6574,13 +6579,16 @@ export class PilotCadOps implements CadOps {
   }
 
   /** An extension step's values with their expressions as the numbers they come to now, or the refusal naming the
-   *  first that does not evaluate (`who` and the pointer's `prefix`: the call's id, or an amend's `/params`). */
-  private extensionNumbers(def: AnyCommandDef, values: Record<string, unknown>, who: string, prefix: string): Result<Record<string, unknown>> {
+   *  first that does not evaluate (`who` and the pointer's `prefix`: the call's id, or an amend's `/params`, with the
+   *  values the step was `saved` with). */
+  private extensionNumbers(def: AnyCommandDef, values: Record<string, unknown>, who: string, prefix: string, saved?: Record<string, unknown>): Result<Record<string, unknown>> {
     const fields = exprFields(def.id, values, extensionSchema);
     const long = overlong(fields);
     if (long) return fail(badParams(who, `${prefix}${long.pointer}`, `an expression of at most ${MAX_EXPRESSION_BYTES} bytes`, long.text));
     const r = evaluateStep(def.id, values, this.paramLookup(), extensionSchema);
     return r.ok ? ok(r.params) : fail(badParams(who, `${prefix}${r.pointer}`, `a number or an expression that evaluates (\`${r.text}\`: ${r.error})`, r.text));
+    const misread = mistyped(fields, saved);
+    if (misread) return fail(badParams(who, `${prefix}${misread.field.pointer}`, misreadWords(misread), misread.field.text));
   }
 
   /** An amend of an extension step: its new values built, the steps it owns changed by difference by local name (a
@@ -6593,7 +6601,7 @@ export class PilotCadOps implements CadOps {
     const step = this.folded.steps.find((s) => s.stepId === stepId)!;
     const values: Record<string, unknown> = { ...step.params, ...params };
     for (const [k, v] of Object.entries(values)) if (v === null) delete values[k];
-    const numbers = this.extensionNumbers(def, values, "amend", "/params");
+    const numbers = this.extensionNumbers(def, values, "amend", "/params", step.params);
     if (!numbers.ok) return numbers;
     const bad = validate(def.id, def.params, numbers.value) ?? def.check?.(numbers.value) ?? null;
     if (bad) return fail({ ...bad, context: { ...bad.context, amend: stepId } });
@@ -10456,6 +10464,9 @@ interface ExprText {
  *  value the call recorded otherwise is left alone; one it recorded negated (a dimension's value signed as the side it
  *  kept) keeps the text negated, without the `=` a formula may start with. That makes it longer and one level deeper: past
  *  what an expression may be, it is refused, as the design would not open again. */
+/** What a value refused by `mistyped` must be, with the reason (a number typed with a thousands separator). */
+const misreadWords = (m: { readonly field: ExprField; readonly error: string }): string => `a number without a thousands separator (\`${m.field.text}\`: ${m.error})`;
+
 function withTexts(entry: Entry, x: { readonly command: string; readonly stepId: string | undefined; readonly fields: readonly ExprText[] }, lookup: Lookup): Entry | { readonly error: ErrorBase } {
   const mine = x.stepId === undefined ? entry.kind === "op" && entry.command === x.command : entry.kind === "amend" && entry.stepId === x.stepId;
   if (!mine || !("params" in entry)) return entry;
@@ -10477,9 +10488,9 @@ function withTexts(entry: Entry, x: { readonly command: string; readonly stepId:
   return { ...entry, params: replaceAt(params, put), ...(decided ? { decided: json(decided) } : {}) } as Entry;
 }
 
-/** How many steps' values came to other numbers between two states, and the steps that built before and fail now
- *  (upstream's `recomputed` and `errors` of parameters.change). */
-function rebuiltSteps(before: ReplayState, after: ReplayState, foldedBefore: Folded, foldedAfter: Folded, lookupBefore: Lookup, lookupAfter: Lookup): { recomputed: number; errors: FailedFeature[] } {
+/** How many steps' values came to other numbers between two states, the steps that built before and fail now, and those
+ *  whose warning is another one now (upstream's `recomputed`, `errors` and `warnings` of parameters.change). */
+function rebuiltSteps(before: ReplayState, after: ReplayState, foldedBefore: Folded, foldedAfter: Folded, lookupBefore: Lookup, lookupAfter: Lookup): Rebuilt {
   const was = new Map(foldedBefore.steps.map((s) => [s.stepId, s]));
   let recomputed = 0;
   for (const s of foldedAfter.steps) {
@@ -10491,7 +10502,10 @@ function rebuiltSteps(before: ReplayState, after: ReplayState, foldedBefore: Fol
   }
   const status = new Map(before.steps.map((s) => [s.stepId, s.status]));
   const errors = after.steps.filter((s) => s.status === "failed" && status.get(s.stepId) !== "failed" && !isParameterCommand(s.command)).map((s) => ({ feature: s.stepId, error: s.error ?? "failed" }));
-  return { recomputed, errors };
+  const warning = new Map(before.steps.map((s) => [s.stepId, s.warning ?? null]));
+  // A step that fails is in `errors` only.
+  const warned = after.steps.filter((s) => s.status === "ok" && (s.warning ?? null) !== (warning.get(s.stepId) ?? null) && !isParameterCommand(s.command)).map((s) => ({ feature: s.stepId, warning: s.warning ?? null }));
+  return { recomputed, errors, warned };
 }
 
 /** What is wrong with the list of bodies a remove, a move or a mirror names (upstream features_more.rs 1178: `bodies` must

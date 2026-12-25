@@ -7,7 +7,7 @@
 //
 // Lengths come out in mm, angles in degrees (porting guide §5); a bare number is mm or degrees as the field takes it.
 
-import { definition, evaluate, evaluateAs, evaluateCount, kindOf, references, renameReferences, utf8Length, type Lookup } from "./expr.js";
+import { definition, evaluate, evaluateAs, evaluateCount, kindOf, references, renameReferences, typedProblem, utf8Length, type Lookup } from "./expr.js";
 import { MAX_EXPRESSION_BYTES } from "./parameters.js";
 import type { ObjectSchema, Schema } from "./schema.js";
 import { isAngle, isDimension, type SketchConstraint } from "../sketch/model.js";
@@ -236,6 +236,16 @@ export function renameInStep(command: string, params: Readonly<Record<string, un
 /** The first of the texts that is longer than an expression may be: a design that held it would not open again. */
 export function overlong<F extends { readonly text: string }>(fields: readonly F[]): F | undefined {
   return fields.find((f) => utf8Length(f.text) > MAX_EXPRESSION_BYTES);
+}
+
+/** The first of a call's values that `typedProblem` refuses. `saved`: the step's values before an amend, each accepted
+ *  again at its own place (upstream #38676), since a dialog sends every value of the step, also those nobody touched. */
+export function mistyped<F extends { readonly pointer: string; readonly text: string }>(fields: readonly F[], saved?: Readonly<Record<string, unknown>>): { readonly field: F; readonly error: string } | null {
+  for (const field of fields) {
+    const error = typedProblem(field.text, saved && valueAt(saved, field.pointer));
+    if (error !== null) return { field, error };
+  }
+  return null;
 }
 
 /** `renameReferences` over a map of names (old → new), all at once. */

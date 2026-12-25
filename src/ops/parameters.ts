@@ -22,7 +22,8 @@
 // - A text parameter may be moved among the user parameters (upstream moves number parameters only).
 // - No configurations: parameters.change switches no features (`switched` is always empty).
 
-import { defaultUnit, evaluate, evaluateDef, evaluateParams, kindOf, paramNameProblem, references, renameReferences, roundReported, unitInfo, unitProblem, valueInUnit, type Kind, type Lookup, type ParamDef, type Value } from "./expr.js";
+import { clip } from "./errors.js";
+import { defaultUnit, evaluate, evaluateDef, evaluateParams, kindOf, paramNameProblem, references, renameReferences, roundReported, typedProblem, unitInfo, unitProblem, valueInUnit, type Kind, type Lookup, type ParamDef, type Value } from "./expr.js";
 import { evaluateWords, exported, isBuilt, isTextUnit, renameWordsReferences, unquote, wordsReferences, TEXT_UNIT } from "./words.js";
 
 /** Most parameters, and most groups, one design holds (upstream MAX_PARAMS). */
@@ -175,7 +176,8 @@ export interface Applied {
   readonly changed?: readonly string[];
 }
 
-export type Outcome = Applied | { readonly error: string };
+/** `whole`: the reason lists several rows, each already cut to a readable length, and is said in full. */
+export type Outcome = Applied | { readonly error: string; readonly whole?: true };
 
 const enc = new TextEncoder();
 const bytes = (s: string) => enc.encode(s).length;
@@ -446,7 +448,7 @@ export function recordedCall(command: ParameterCommand, p: Record<string, unknow
     return unit === undefined ? p : { ...p, unit };
   }
   if (command === "parameters.import" && typeof p["text"] === "string") {
-    const rows = importRows(p["text"]);
+    const rows = importRows(p["text"], "replay");
     if ("error" in rows || rows.every((r) => r.unit !== undefined || settled(r.name.trim()) === undefined)) return p;
     const filled = rows.map((r) => (r.unit !== undefined ? r : { ...r, ...(settled(r.name.trim()) !== undefined ? { unit: settled(r.name.trim()) } : {}) }));
     return { ...p, text: JSON.stringify(filled) };
@@ -544,6 +546,8 @@ function add(p: Record<string, unknown>, t: ParamTable, mode: "call" | "replay",
   if (expression === undefined) return { error: "`expression` must be a number or text" };
   if (nameTaken(t, name)) return { error: `there is already a parameter \`${name}\`` };
   if (t.params.length >= MAX_PARAMS) return { error: "too many parameters" };
+  const misread = mode === "call" && !isTextUnit(str(p["unit"]) ?? "") ? typedProblem(expression) : null;
+  if (misread !== null) return { error: misread };
   const r = setParam(t, name, expression, str(p["unit"]), str(p["comment"]), mode, env);
   if ("error" in r) return r;
   const favorite = p["favorite"] === true ? [...r.table.favorites.filter((f) => f !== name), name] : r.table.favorites;
@@ -621,6 +625,11 @@ function change(p: Record<string, unknown>, t: ParamTable, mode: "call" | "repla
     e = exprArg(p["expression"]) ?? exprArg(p["value"]);
     if (e === undefined) return { error: "`expression` must be a number or text" };
   } else if (!(renames.length || p["favorite"] !== undefined || p["comment"] !== undefined)) return { error: "`expression` must be a number or text" };
+  // A number with a thousands separator is refused as it is typed; the parameter's own expression given again is not
+  // typed, and a step in a log is read as it was built.
+  const current = findParam(table, name);
+  const misread = mode === "call" && e !== undefined && !isText(current) && !isTextUnit(str(p["unit"]) ?? "") ? typedProblem(e, current?.expression) : null;
+  if (misread !== null) return { error: misread };
   let changedThrough: string | undefined;
   // `name = expression` names the value being changed (#4071): the parameter is renamed, references following, and
   // takes the expression. A text parameter's text is only text.
@@ -676,6 +685,21 @@ function definitionOf(text: string): { name: string; expression: string } | null
   return { name: left, expression: right };
 }
 
+/** The parameter to name when the change of `changed` is refused (upstream param_to_blame): of the `errors` it leaves in
+ *  `changed` or adds to those there were `before`, first one of a changed parameter, and among those first one whose own
+ *  expression is wrong. A parameter that reads a wrong one has an error too, and may be worked out first. */
+function parameterToBlame(params: readonly Param[], errors: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>, changed: ReadonlySet<string>): string | undefined {
+  const refused = [...errors.keys()].filter((n) => changed.has(n) || !before.has(n)).sort();
+  if (!refused.length) return undefined;
+  const byName = new Map(params.map((p) => [p.name, p]));
+  const rank = (n: string): number => {
+    const p = byName.get(n);
+    const readsAWrongOne = p !== undefined && readsOf(p).some((r) => r !== n && errors.has(r));
+    return (changed.has(n) ? 0 : 2) + (readsAWrongOne ? 1 : 0);
+  };
+  return refused.reduce((best, n) => (rank(n) < rank(best) ? n : best));
+}
+
 /** Change existing expressions together, against their final dependency graph (upstream change_params_atomic): never
  *  creates a parameter; all or nothing. */
 function changeMany(changes: unknown, t: ParamTable, mode: "call" | "replay", env?: CallEnv): Outcome {
@@ -693,6 +717,8 @@ function changeMany(changes: unknown, t: ParamTable, mode: "call" | "replay", en
     const i = params.findIndex((x) => x.name === name);
     if (i < 0) return { error: `unknown parameter \`${name}\`` };
     const cur = params[i]!;
+    const misread = mode === "call" && !isText(cur) ? typedProblem(expression, cur.expression) : null;
+    if (misread !== null) return { error: `\`changes.${rawName}\`: ${misread}` };
     let next: Param;
     if (isText(cur)) {
       const built = isBuilt(expression);
@@ -706,7 +732,8 @@ function changeMany(changes: unknown, t: ParamTable, mode: "call" | "replay", en
   const table = { ...t, params };
   if (mode === "call") {
     const ev = evaluateTable(table, env?.driven);
-    for (const [name, error] of ev.errors) if (changed.has(name) || !before.has(name)) return { error: `parameter \`${name}\`: ${error}` };
+    const wrong = parameterToBlame(params, ev.errors, before, changed);
+    if (wrong !== undefined) return { error: `parameter \`${wrong}\`: ${ev.errors.get(wrong)!}` };
   }
   return { table, renames: [], changed: [...changed] };
 }
@@ -897,9 +924,15 @@ function unguard(s: string): string {
   return s.startsWith("'") && FORMULA_START.test(s.slice(1)) ? s.slice(1) : s;
 }
 
-function csvFields(record: string): string[] | { error: string } {
+/** The separator a CSV uses, read from its header line (upstream csv.rs separator): `;` when the header has a `;` and no
+ *  `,` outside quotes, else `,`. Spreadsheets in many languages write `;`, because their decimal mark is a comma. */
+function csvSeparator(header: string): "," | ";" {
+  return splitCsv(header, ";").length > 1 && splitCsv(header, ",").length === 1 ? ";" : ",";
+}
+
+function csvFields(record: string, separator: "," | ";"): string[] | { error: string } {
   const out: string[] = [];
-  for (const raw of splitCsv(record, ",")) {
+  for (const raw of splitCsv(record, separator)) {
     const field = raw.trim();
     if (!field.includes('"')) {
       out.push(unguard(field));
@@ -912,8 +945,33 @@ function csvFields(record: string): string[] | { error: string } {
   return out;
 }
 
-/** The rows a parameters import names (CSV with a header, or JSON [{name, expression, unit?, comment?}]). */
-function importRows(text: string): { name: string; expression: string; unit?: string; comment?: string }[] | { error: string } {
+/** One row of an imported parameter table. `value`: the number in the `value` column beside an expression. */
+interface ImportRow {
+  readonly name: string;
+  readonly expression: string;
+  readonly unit?: string;
+  readonly comment?: string;
+  readonly favorite?: boolean;
+  readonly value?: number;
+}
+
+/** The `favorite` cell export writes: `true` or `false`; `undefined` for an empty one. */
+function favoriteMark(mark: unknown): boolean | undefined | { error: string } {
+  if (mark === undefined || mark === null || typeof mark === "boolean") return mark ?? undefined;
+  const text = typeof mark === "string" ? mark.trim().toLowerCase() : JSON.stringify(mark);
+  if (text === "") return undefined;
+  return text === "true" ? true : text === "false" ? false : { error: `\`favorite\` must be true or false, not \`${text}\`` };
+}
+
+/** The rows a parameters import names (CSV with a header, or JSON [{name, expression, unit?, comment?, favorite?}]).
+ *  A mark that is neither true nor false is refused in a call and read as none in a step of a log (`mode`), which may
+ *  have been recorded when an import didn't read the marks. */
+function importRows(text: string, mode: "call" | "replay"): ImportRow[] | { error: string } {
+  const marked = (mark: unknown): { favorite?: boolean } | { error: string } => {
+    const favorite = favoriteMark(mark);
+    if (favorite !== undefined && typeof favorite !== "boolean") return mode === "call" ? favorite : {};
+    return favorite === undefined ? {} : { favorite };
+  };
   if (text.trimStart().startsWith("[")) {
     let v: unknown;
     try {
@@ -922,7 +980,7 @@ function importRows(text: string): { name: string; expression: string; unit?: st
       return { error: `parameters JSON: ${(e as Error).message}` };
     }
     if (!Array.isArray(v)) return { error: "parameters JSON must be a list" };
-    const rows: { name: string; expression: string; unit?: string; comment?: string }[] = [];
+    const rows: ImportRow[] = [];
     for (const r of v) {
       const s = (k: string): string | undefined => {
         const x = r !== null && typeof r === "object" ? (r as Record<string, unknown>)[k] : undefined;
@@ -932,12 +990,16 @@ function importRows(text: string): { name: string; expression: string; unit?: st
       if (name === undefined) return { error: "a parameter without `name`" };
       const unit = s("unit");
       const comment = s("comment");
-      rows.push({ name, expression: s("expression") ?? s("value") ?? "", ...(unit !== undefined ? { unit } : {}), ...(comment !== undefined ? { comment } : {}) });
+      const favorite = marked((r as Record<string, unknown>)["favorite"]);
+      if ("error" in favorite) return favorite;
+      const value = (r as Record<string, unknown>)["value"];
+      rows.push({ name, expression: s("expression") ?? s("value") ?? "", ...(unit !== undefined ? { unit } : {}), ...(comment !== undefined ? { comment } : {}), ...favorite, ...(typeof value === "number" ? { value } : {}) });
     }
     return rows;
   }
   const records = splitCsv(text.replace(/^\ufeff/, ""), "\n").map((r) => r.replace(/\r$/, ""));
-  const header = csvFields(records[0] ?? "");
+  const separator = csvSeparator(records[0] ?? "");
+  const header = csvFields(records[0] ?? "", separator);
   if ("error" in header) return header;
   const col = (n: string) => header.findIndex((h) => h.trim().toLowerCase() === n);
   const ni = col("name");
@@ -945,12 +1007,18 @@ function importRows(text: string): { name: string; expression: string; unit?: st
   if (ni < 0 || ei < 0) return { error: "the CSV needs `name` and `expression` columns" };
   const ui = col("unit");
   const ci = col("comment");
-  const rows: { name: string; expression: string; unit?: string; comment?: string }[] = [];
+  const fi = col("favorite");
+  const vi = col("value");
+  const rows: ImportRow[] = [];
   for (const record of records.slice(1).filter((r) => r.trim()).slice(0, MAX_PARAMS + 1)) {
-    const f = csvFields(record);
+    const f = csvFields(record, separator);
     if ("error" in f) return f;
+    const favorite = marked(fi >= 0 ? f[fi] : undefined);
+    if ("error" in favorite) return favorite;
+    // A spreadsheet may write the number back with a decimal comma.
+    const value = vi >= 0 ? (f[vi] ?? "").trim().replaceAll(",", ".") : "";
     // An empty unit field is a unit-less parameter, as upstream reads it, not a unit to guess.
-    rows.push({ name: f[ni] ?? "", expression: f[ei] ?? "", ...(ui >= 0 && f[ui] !== undefined ? { unit: f[ui] } : {}),...(ci >= 0 && f[ci] !== undefined ? { comment: f[ci] } : {}) });
+    rows.push({ name: f[ni] ?? "", expression: f[ei] ?? "", ...(ui >= 0 && f[ui] !== undefined ? { unit: f[ui] } : {}), ...(ci >= 0 && f[ci] !== undefined ? { comment: f[ci] } : {}), ...favorite, ...(PLAIN_NUMBER.test(value) ? { value: Number(value) } : {}) });
   }
   return rows;
 }
@@ -1005,13 +1073,44 @@ function importParams(p: Record<string, unknown>, t: ParamTable, mode: "call" | 
   const text = str(p["text"]);
   if (text === undefined) return { error: "`text` must be text" };
   if (bytes(text) > MAX_IMPORT_BYTES) return { error: `an import of at most ${MAX_IMPORT_BYTES} bytes` };
-  const rows = importRows(text);
+  const rows = importRows(text, mode);
   if ("error" in rows) return rows;
   if (rows.length > MAX_PARAMS) return { error: "too many parameters" };
+  const texts = importTextRows(rows, t);
+  const imported = importRowsInto(rows, texts, t, mode, env);
+  if (mode === "replay") return imported;
+  const misread = misreadRows(rows, texts, "error" in imported ? null : evaluateTable(imported.table, env?.driven), t);
+  return misread === null ? imported : { error: misread, whole: true };
+}
+
+/** Most rows a refused import names one by one. */
+const MOST_ROWS_NAMED = 10;
+
+/** The rows whose expression is a number with a thousands separator, named with what each would be read as, or null
+ *  (upstream #38676): `2 500 mm` in a table would come in as 1000 mm. A table exported from a design that holds such a
+ *  product has the product in its `value` column too, so that row is what it says, as is one that gives a parameter the
+ *  expression it has. `ev`: the values with the table imported, null when it can't be. */
+function misreadRows(rows: readonly ImportRow[], texts: readonly boolean[], ev: Evaluated | null, t: ParamTable): string | null {
+  const isProduct = (r: ImportRow): boolean => {
+    const v = r.value === undefined ? undefined : ev?.values.get(r.name.trim());
+    if (v === undefined) return false;
+    const read = roundReported(valueInUnit(v, r.unit?.trim() ?? findParam(t, r.name.trim())?.unit ?? "mm"));
+    return Math.abs(r.value! - read) <= 1e-9 * Math.abs(read);
+  };
+  const misread = rows.flatMap((r, i) => {
+    const why = texts[i] ? null : typedProblem(r.expression, findParam(t, r.name.trim())?.expression);
+    return why === null || isProduct(r) ? [] : [`\`${clip(r.name)}\`: ${clip(why)}`];
+  });
+  if (!misread.length) return null;
+  const more = misread.length > MOST_ROWS_NAMED ? `; and ${misread.length - MOST_ROWS_NAMED} more` : "";
+  return `${misread.slice(0, MOST_ROWS_NAMED).join("; ")}${more}. Nothing was imported`;
+}
+
+/** The table with the rows of an import in it (upstream with_imported_rows). */
+function importRowsInto(rows: readonly ImportRow[], texts: readonly boolean[], t: ParamTable, mode: "call" | "replay", env?: CallEnv): Outcome {
   // The rows apply in dependency order (upstream params_import_order), each looked up by name, and a new row given no unit
   // takes it from the values so far, which each row adds its own to (upstream import_row's `vals`): the table is built
   // once, not worked out again per row. Existing parameters keep their places, new ones follow their first row.
-  const texts = importTextRows(rows, t);
   const order = importOrder(rows.map((r, i) => ({ name: r.name.trim(), expression: r.expression, text: texts[i]! })), references);
   if (order === null) return { error: "circular parameter references in import" };
   const params: (Param | undefined)[] = [...t.params];
@@ -1052,7 +1151,13 @@ function importParams(p: Record<string, unknown>, t: ParamTable, mode: "call" | 
     }
   }
   const imported = rows.map((r) => r.name.trim());
-  const table: ParamTable = { ...t, params: params as Param[], members };
+  let favorites = [...t.favorites];
+  rows.forEach((r, i) => {
+    if (r.favorite === undefined) return;
+    favorites = favorites.filter((f) => f !== imported[i]);
+    if (r.favorite) favorites.push(imported[i]!);
+  });
+  const table: ParamTable = { ...t, params: params as Param[], favorites, members };
   if (mode === "call") {
     const ev = evaluateTable(table, env?.driven);
     for (const name of imported) {
