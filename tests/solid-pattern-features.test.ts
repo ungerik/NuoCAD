@@ -139,6 +139,31 @@ describe("a pattern of cuts and holes", () => {
     expect(72000 - volume(cut)).toBeCloseTo(2 * one, 1);
   });
 
+  it("drills into every body the hole names, one the copies share and one copied with it", () => {
+    // Upstream: Base 38869.027 mm³ and 10 faces, each block 3717.257 and 7.
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, 200, 20, 10, [0, 0, 0], { name: "Base" });
+    const top = box(ops, 20, 20, 10, [0, 0, 10], { name: "Top" });
+    const h = run(ops, "solid.hole", { position: [10, 10, 20], direction: [0, 0, -1], diameter: 6, targets: ["Base", "Top"] }).feature!;
+    expect(row(ops, [top, h], { count1: 4, spacing1: 40 }).warnings).toEqual([]);
+    expect([volume(ops, "Base"), faceCount(ops, "Base")]).toEqual([expect.closeTo(38869.027, 2), 10]);
+    for (const n of ["Top", "Top (2)", "Top (3)", "Top (4)"]) expect([volume(ops, n), faceCount(ops, n)], n).toEqual([expect.closeTo(3717.257, 2), 7]);
+  });
+
+  it("records the thread of each copy once, on the body that has it", () => {
+    const threads = (features: "both" | "block", more: P) => {
+      const ops = new PilotCadOps(kernel, solver), b = box(ops, 20, 20, 10, [0, 0, 0], { name: "Block" });
+      const t = run(ops, "solid.hole", { position: [10, 10, 10], direction: [0, 0, -1], thread: "M6x1" }).feature!;
+      row(ops, features === "both" ? [b, t] : [b], more);
+      return (ops.getState().threads ?? []).map((x) => [x.body, x.axis_point.map(Math.round)[0]]);
+    };
+    expect(threads("both", { spacing1: 40 })).toEqual([["Block", 10], ["Block (2)", 50], ["Block (3)", 90]]);
+    expect(threads("both", { spacing1: 40, join: true })).toEqual([["Block", 10], ["Block (2)", 50], ["Block (3)", 90]]);
+    expect(threads("both", { spacing1: 20, join: true })).toEqual([["Block", 10], ["Block", 30], ["Block", 50]]);
+    // Without its hole a copy has no thread.
+    expect(threads("block", { spacing1: 40 })).toEqual([["Block", 10]]);
+  });
+
   it("repeats a cut a combine made", () => {
     const ops = plate();
     cylinder(ops, 3, 10, [-40, 0, 0], { name: "T" });
@@ -278,6 +303,17 @@ describe("a pattern of bosses, roundings and bodies", () => {
     row(ops, [p, c], { count1: 2, spacing1: 20 });
     expect(volume(ops, "Cube")).toBeCloseTo(600, 6);
     expect(volume(ops, "Cube (2)")).toBeCloseTo(600, 6);
+  });
+
+  it("gives a copy its body's look, joined ones that stay apart too", () => {
+    for (const join of [false, true]) {
+      const ops = new PilotCadOps(kernel, solver), b = box(ops, 20, 20, 10, [0, 0, 0], { name: "Block" });
+      run(ops, "appearance.assign", { bodies: ["Block"], color: "#ff0000" });
+      row(ops, [b], { count1: 2, spacing1: 40, join });
+      const looks = names(ops).map((name) => (must(ops.appearance.chain({ target: { body: name } })) as { steps: { look: { color?: string } | null }[] }).steps.map((x) => x.look?.color));
+      expect(looks[1], String(join)).toEqual(looks[0]);
+      expect(looks[1]!.join(), String(join)).toContain("#ff0000");
+    }
   });
 
   it("joins the copies of a body where they touch", () => {

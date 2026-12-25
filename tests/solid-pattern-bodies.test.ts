@@ -281,6 +281,17 @@ describe("a pattern that joins", () => {
     expectReopens(ops);
   });
 
+  it("keeps the threads of every body it joins", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    for (const [name, x] of [["A", 0], ["B", 20]] as const) {
+      run(ops, "solid.box", { length: 20, width: 20, height: 10, corner: [x, 0, 0], name });
+      run(ops, "solid.hole", { position: [x + 10, 10, 10], direction: [0, 0, -1], thread: "M6x1", targets: [name] });
+    }
+    run(ops, "solid.pattern.rectangular", { bodies: ["A", "B"], dir1: [1, 0, 0], count1: 2, spacing1: 40, join: true });
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["A"]);
+    expect(ops.getState().threads!.map((t) => [t.body, Math.round(t.axis_point[0])]).sort()).toEqual([["A", 10], ["A", 30], ["A", 50], ["A", 70]]);
+  });
+
   it("refuses a surface body and an amend that turns joining on or off", () => {
     const ops = fresh();
     const r = run(ops, RECT, { bodies: ["Cube"], dir1: [1, 0, 0], count1: 3, spacing1: 20 });

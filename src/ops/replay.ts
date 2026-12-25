@@ -313,6 +313,9 @@ interface Outcome {
    *  warning (StepResult.landRefusal). */
   readonly landRefusal?: string;
   readonly threads?: readonly ThreadInfo[];
+  /** Removed bodies whose material another one holds now, by their makers: a join's, or an intersect's tools. Their
+   *  threads go to it. */
+  readonly absorbed?: { readonly into: string; readonly makers: readonly string[] };
   /** An import's: what the file paints the body it made with (appearance.ts ImportedPaint). */
   readonly paint?: ImportedPaint;
   /** What the step did to bodies that were there before it, for a pattern to do again at other places. */
@@ -1684,22 +1687,52 @@ export class Replayer {
       return this.joinedCopies(ctx, step, bodies, built);
     });
     if (made.result.status !== "ok") return made;
-    copies.forEach((c, k) => {
-      const e = ctx.bodies.get(c.name);
-      const own = e?.maker === c.maker ? e : undefined;
-      if (!join && own) return this.copyCarries(ctx, bodies[c.source]!, { name: c.name, maker: c.maker, topology: ctx.topologyOf.get(own.body)! }, moves[k]!);
-      // A joined copy is part of another body, whose look it takes; its threads stay.
-      const holder = own ?? [...ctx.bodies.values()].find((b) => b.step === step.stepId && ctx.topologyOf.get(b.body)?.faces.some((f) => [f.role, ...(f.also ?? [])].some((r) => r.startsWith(`${c.maker}:`))));
-      if (!holder) return;
-      const look = own ? ctx.appearances.bodies.get(bodies[c.source]!.maker) : undefined;
-      if (look && !ctx.appearances.bodies.has(c.maker)) ctx.appearances.bodies.set(c.maker, { look: look.look, body: c.name });
-      const rel = relativeFrame(ctx, holder.component, bodies[c.source]!.component);
-      for (const t of ctx.threads.filter((x) => x.maker === bodies[c.source]!.maker && x.step !== step.stepId)) {
-        const image = { ...movedThread(t, rel ? mulMat(rel, moves[k]!) : moves[k]!), step: step.stepId, maker: holder.maker, body: ctx.makers.get(holder.maker)! };
-        if (!ctx.threads.some((x) => sameThread(x, image))) ctx.threads.push(image);
-      }
-    });
+    copies.forEach((c, k) => this.patternCopyCarries(ctx, step, bodies[c.source]!, c, moves[k]!));
+    this.joinedKeepThreads(ctx, step, bodies);
     return made;
+  }
+
+  /** What copy `copy` of a pattern takes over from the body it is of, carried there by `m`: all copyCarries says, or, where
+   *  copies are joined, the look of one that stayed a body of its own, and the threads, which the body it is part of has
+   *  then. `topology`: the names of its faces as it was copied, where the step changed it since. `threads`: which of the
+   *  source's threads are on it. */
+  private patternCopyCarries(ctx: Ctx, step: FoldedStep, source: ResolvedBody, copy: { readonly name: string; readonly maker: string; readonly topology?: Topology }, m: Mat34, threads: (t: ThreadInfo) => boolean = () => true): void {
+    const e = ctx.bodies.get(copy.name), own = e?.maker === copy.maker ? e : undefined;
+    if (step.params["join"] !== true && own) return this.copyCarries(ctx, source, { name: copy.name, maker: copy.maker, topology: copy.topology ?? ctx.topologyOf.get(own.body)! }, m, threads);
+    const holder = own ?? this.joinedInto(ctx, step, copy.maker);
+    if (!holder) return;
+    const look = own ? ctx.appearances.bodies.get(source.maker) : undefined;
+    if (look && !ctx.appearances.bodies.has(copy.maker)) ctx.appearances.bodies.set(copy.maker, { look: look.look, body: copy.name });
+    const rel = relativeFrame(ctx, holder.component, source.component);
+    for (const t of ctx.threads.filter((x) => x.maker === source.maker && x.step !== step.stepId && threads(x))) {
+      const image = { ...movedThread(t, rel ? mulMat(rel, m) : m), step: step.stepId, maker: holder.maker, body: ctx.makers.get(holder.maker)! };
+      if (!ctx.threads.some((x) => sameThread(x, image))) ctx.threads.push(image);
+    }
+  }
+
+  /** The body `step` built that has faces of the body of `maker`, which it joined to it. */
+  private joinedInto(ctx: Ctx, step: FoldedStep, maker: string): { readonly maker: string; readonly component: string } | undefined {
+    return [...ctx.bodies.values()].find((b) => b.step === step.stepId && ctx.topologyOf.get(b.body)?.faces.some((f) => [f.role, ...(f.also ?? [])].some((r) => r.startsWith(`${maker}:`))));
+  }
+
+  /** The threads of those of `bodies` that pattern `step` joined to another body are that body's now. */
+  private joinedKeepThreads(ctx: Ctx, step: FoldedStep, bodies: readonly ResolvedBody[]): void {
+    const left = new Set([...ctx.bodies.values()].map((b) => b.maker));
+    for (const b of bodies) {
+      const holder = left.has(b.maker) || !ctx.threads.some((t) => t.maker === b.maker) ? undefined : this.joinedInto(ctx, step, b.maker);
+      if (holder) this.giveThreads(ctx, b, holder);
+    }
+  }
+
+  /** The threads of body `from` are body `into`'s from here on, in its component's coordinates. One it has already is not
+   *  listed twice. */
+  private giveThreads(ctx: Ctx, from: { readonly maker: string; readonly component: string }, into: { readonly maker: string; readonly component: string }): void {
+    const rel = relativeFrame(ctx, into.component, from.component), had = ctx.threads.filter((t) => t.maker === into.maker);
+    ctx.threads = ctx.threads.flatMap((t) => {
+      if (t.maker !== from.maker) return [t];
+      const given = { ...(rel ? movedThread(t, rel) : t), maker: into.maker, body: ctx.makers.get(into.maker)! };
+      return had.some((x) => sameThread(x, given)) ? [] : [given];
+    });
   }
 
   /**
@@ -1889,10 +1922,11 @@ export class Replayer {
     const made = this.buildBodies(step, ctx, key, [...scope.map((b) => b.name), ...copies.map((c) => c.name)], () => this.repeated(ctx, step, sources, slots, scope, copies.map((c) => ({ ...c, source: sources[c.source]! })), { nameOf, since, moves, scopeOf }));
     if (made.result.status !== "ok") return made;
     for (const c of copies) {
-      const e = ctx.bodies.get(c.name), source = sources[c.source]!.body!;
-      if (e?.maker !== c.maker || p["join"] === true) continue;
-      this.copyCarries(ctx, source, { name: c.name, maker: c.maker, topology: copiedNames(source.topology, c.maker, (r) => qualified(ctx, r), true) }, inside(c.slot.m, source.component));
+      // A copy is what its feature made: a thread of another step is on it only where the pattern cut it again (repeated).
+      const source = sources[c.source]!.body!;
+      this.patternCopyCarries(ctx, step, source, { name: c.name, maker: c.maker, topology: copiedNames(source.topology, c.maker, (r) => qualified(ctx, r), true) }, inside(c.slot.m, source.component), (t) => t.step === source.maker);
     }
+    this.joinedKeepThreads(ctx, step, scope);
     return made;
   }
 
@@ -1976,7 +2010,8 @@ export class Replayer {
             return { spots, tools };
           };
           for (const ks of groups.values()) {
-            const into = targets[ks[0]!]!;
+            // As the groups before this one left them.
+            const into = targets[ks[0]!]!.flatMap((t) => now.get(t.maker) ?? []);
             if (!into.length) continue;
             const { spots, tools } = drillInto(into, (viewed) => ks.flatMap((k) => this.spotsAt(a, viewed, at[k]!, label(k))));
             for (const k of ks) applied.push({ kind: "hole", label: label(k), component: a.component, on: isMakers(on) ? into.map((t) => t.maker) : on, spec: a.spec, spots: spots.filter((s) => s.label === label(k)), tools: tools.filter((t) => t.spot.label === label(k)).map((t) => t.body) });
@@ -2098,7 +2133,7 @@ export class Replayer {
       const topology = (b: ResolvedBody) => ctx.topologyOf.get(b.body) ?? this.kernel.topology(b.body);
       const originals = sources.flatMap((s) => (s.body && now.get(s.id)) ?? []);
       const built = [...made].flatMap((m) => now.get(m) ?? []).map((b) => ({ ...b, topology: topology(b) }));
-      if (built.length) joined = this.joinedCopies(ctx, step, originals, built);
+      if (built.length) joined = this.joinedCopies(ctx, step, originals, built, joinedTo);
       for (const b of [...originals, ...built]) if (joined) changed.delete(b.maker);
       if (joined) for (const b of originals) if (b !== was.get(b.maker) && !joined.changes.some((c) => c.maker === b.maker)) changed.add(b.maker);
     }
@@ -2121,7 +2156,9 @@ export class Replayer {
     const primary = changes.find((c) => c.body)?.name;
     const kept = threads.flatMap((t) => {
       const b = bodyFor(t.maker, null);
-      return b ? [{ ...t, maker: b.maker, body: b.name }] : [];
+      if (!b) return [];
+      const from = scope.find((x) => x.maker === t.maker)?.component ?? ctx.stepComponent.get(t.maker), rel = from === undefined ? null : relativeFrame(ctx, b.component, from);
+      return [{ ...(rel ? movedThread(t, rel) : t), maker: b.maker, body: b.name }];
     });
     return { changes, ...(primary === undefined ? {} : { primary }), ...(warnings.length ? { warning: [...new Set(warnings)].join("; ") } : {}), ...(kept.length ? { threads: kept } : {}), applied };
   }
@@ -2281,8 +2318,9 @@ export class Replayer {
   }
 
   /** The bodies and the copies of them joined where they touch or overlap (upstream join_pattern_copies): one body for each
-   *  group, the first original in it, else its first copy. An original that nothing touches stays as it is. */
-  private joinedCopies(ctx: Ctx, step: FoldedStep, bodies: readonly ResolvedBody[], built: readonly (ResolvedBody & { readonly topology: Topology })[]): Outcome {
+   *  group, the first original in it, else its first copy. An original that nothing touches stays as it is. `joinedTo` gets
+   *  the body each one is part of now, by their makers. */
+  private joinedCopies(ctx: Ctx, step: FoldedStep, bodies: readonly ResolvedBody[], built: readonly (ResolvedBody & { readonly topology: Topology })[], joinedTo?: Map<string, string>): Outcome {
     // All in the coordinates of the first body's component, where the placements put them.
     const home = (bodies[0] ?? built[0])!.component;
     const all = [...bodies.map((b) => ({ ...b, original: true, roles: this.roled(ctx, b).faceRoles })), ...built.map((b) => ({ ...b, original: false, roles: rolesByIndex(b.topology) }))].map((b) => {
@@ -2313,7 +2351,10 @@ export class Replayer {
       const joined = this.kernel.boolean("join", seen(lead!), others.map(seen));
       if (joined.pieces > 1) warnings.push(piecesWarning(lead!.name, joined.pieces));
       changes.push({ name: lead!.name, maker: lead!.maker, body: joined.body, topology: joined.topology, component: lead!.component });
-      for (const o of others) if (o.original) changes.push({ name: o.name, maker: o.maker, body: null });
+      for (const o of others) {
+        joinedTo?.set(o.maker, lead!.maker);
+        if (o.original) changes.push({ name: o.name, maker: o.maker, body: null });
+      }
     }
     const primary = changes.find((c) => c.body)?.name;
     return { changes, ...(primary === undefined ? {} : { primary }), ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
@@ -2322,7 +2363,7 @@ export class Replayer {
   /** What a copy takes over from the body it was made from (upstream copy_keeps_appearance, copies_keep_looks,
    *  copied_threads): its look and its faces' looks as they are at the step, the colours its file gave it, its threads. A
    *  look given to either body later is that body's own. */
-  private copyCarries(ctx: Ctx, source: ResolvedBody, copy: { readonly name: string; readonly maker: string; readonly topology: Topology }, m: Mat34): void {
+  private copyCarries(ctx: Ctx, source: ResolvedBody, copy: { readonly name: string; readonly maker: string; readonly topology: Topology }, m: Mat34, threads: (t: ThreadInfo) => boolean = () => true): void {
     const step = makerStep(copy.maker);
     const a = ctx.appearances;
     const look = a.bodies.get(source.maker);
@@ -2359,7 +2400,7 @@ export class Replayer {
         }),
       });
     }
-    ctx.threads.push(...ctx.threads.filter((t) => t.maker === source.maker).map((t) => ({ ...movedThread(t, m), step, maker: copy.maker, body: copy.name })));
+    ctx.threads.push(...ctx.threads.filter((t) => t.maker === source.maker && threads(t)).map((t) => ({ ...movedThread(t, m), step, maker: copy.maker, body: copy.name })));
   }
 
   /** The faces of `body` lying on face `was` of the body a step built (`part`): the pieces later steps left of it. */
@@ -2934,6 +2975,8 @@ export class Replayer {
             changes: [{ name: target.name, maker: target.maker, body: made.body, ...(made.body ? { topology: made.topology } : {}) }, ...(keep ? [] : toolBodies.map((t) => ({ name: t.name, maker: t.maker, body: null })))],
             primary: target.name,
             ...(warnings.length ? { warning: warnings.join("; ") } : {}),
+            // Upstream keeps the threads of a tool that is used up, under its old name. A cut leaves only the tool's outside.
+            ...(keep || operation === "cut" ? {} : { absorbed: { into: target.maker, makers: toolBodies.map((t) => t.maker) } }),
             ...(operation === "intersect" ? {} : { applied: [{ kind: "tool" as const, label: step.stepId, component: target.component, op: operation, on: [target.maker], tools: toolBodies.map((t) => this.roledIn(ctx, t, target.component)) }] }),
           };
         });
@@ -5092,6 +5135,10 @@ export class Replayer {
     if (!foundApart(step)) key = hash([key, "touches"]);
     const stepComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
     const settle = (outcome: Outcome): { topology?: Topology; bodies?: StepResult["bodies"] } => {
+      if (outcome.absorbed && ctx.threads.length) {
+        const byMaker = new Map([...ctx.bodies.values()].map((b) => [b.maker, b])), into = byMaker.get(outcome.absorbed.into);
+        for (const from of outcome.absorbed.makers.flatMap((m) => byMaker.get(m) ?? [])) if (into) this.giveThreads(ctx, from, into);
+      }
       for (const c of outcome.changes) {
         const prev = ctx.bodies.get(c.name);
         const sameBody = prev !== undefined && prev.maker === c.maker;
@@ -5493,6 +5540,7 @@ export class Replayer {
         changes: [{ name: first.name, maker: first.maker, body: made.body, topology: made.topology }, ...others.map((t) => ({ name: t.name, maker: t.maker, body: null }))],
         primary: first.name,
         ...(warnings.length ? { warning: warnings.join("; ") } : {}),
+        ...(others.length ? { absorbed: { into: first.maker, makers: others.map((t) => t.maker) } } : {}),
         ...(alone ? { landRefusal: alone } : {}),
         ...applied,
       };
@@ -7858,9 +7906,9 @@ function rolesByIndex(t: Topology): string[] {
   return out;
 }
 
-/** Whether patternSlots found places, rather than what is wrong with the params. */
 /** The roles that `topology` names with `prefix`, a body's maker, before them, without it (StepResult.shelled). */
 const rolesUnder = (prefix: string, topology: Topology): string[] => topology.faces.flatMap((f) => (f.role.startsWith(prefix) ? [f.role.slice(prefix.length)] : []));
+/** Whether patternSlots found places, rather than what is wrong with the params. */
 const isSlots = (x: PatternSlot[] | PatternProblem): x is PatternSlot[] => typeof x[0] !== "string";
 
 /** Two directions that make a right-handed frame with the unit vector `z`. */
@@ -8096,6 +8144,7 @@ function renamedOutcome(o: Outcome, from: readonly string[], to: readonly string
     ...(o.warning !== undefined ? { warning: text(o.warning) } : {}),
     ...(o.landRefusal !== undefined ? { landRefusal: text(o.landRefusal) } : {}),
     ...(o.threads ? { threads: o.threads.map((t) => ({ ...t, body: r(t.body) })) } : {}),
+    ...(o.absorbed ? { absorbed: o.absorbed } : {}),
     ...(o.paint ? { paint: o.paint } : {}),
     ...(o.applied ? { applied: o.applied } : {}),
   };

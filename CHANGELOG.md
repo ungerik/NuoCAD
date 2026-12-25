@@ -25,6 +25,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **`join`** joins copied bodies where they touch, **`skip`** leaves copies out, **`body_names`** names them.
 - **References hold.** A fillet on the third copy stays on the third copy when the count, the spacing or the skipped copies
   change. While that copy is gone the fillet says so, and it is back with the copy.
+- **Threads of joined bodies stay.** A tapped body that Combine or an extrude's join made part of another one lost its
+  threads, though its holes were still there. They are listed on the body that has the holes now, and so are those of a
+  tool on what an intersect leaves, and of bodies a pattern joins. Designs saved before show them too.
 - **In the app:** Rectangular Pattern and Circular Pattern on SOLID › CREATE, with upstream's fields, a live preview and
   Edit Feature; Object Type chooses bodies, features or faces. A click on a step in the
   history while the dialog waits for bodies turns it to features, and in the view a face stands for the feature that made
