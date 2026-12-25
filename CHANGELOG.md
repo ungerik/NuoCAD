@@ -4,6 +4,15 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the tests over seven jobs in CI (2026-12-25)
+
+- **CI runs vitest in six shares instead of four** (`.github/workflows/checks.yml`), beside the job for everything else. The
+  longest share had come to 8 to 10 minutes, and GitHub stops a job at 10: pull requests were cancelled with every test
+  passed, and a push to `main` could have been.
+- **The six longest test files are dealt out, one to a share, and start first** (`LONGEST` in `tests/shards.ts`): vitest's
+  own split had put the two longest in one share, in four as in six. The tests of where a thread's groove starts have a file
+  of their own, `tests/thread-start.test.ts`, since a share takes at least as long as its longest file.
+
 ## Unreleased: ports from 0b976da3 (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin. Fixes and small additions to what
