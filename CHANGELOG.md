@@ -14,7 +14,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   round face, which it follows. Counts, lengths and angles take expressions.
 - **Picked faces (#32536):** both commands take `faces` in place of `bodies`: the pocket, hole or boss that the faces close
   in is cut from its body, or joined to it, again at every place. It needs no feature behind it, so it works on an
-  imported part, and it follows a pocket that gets deeper. One face is enough where the rest is clear: the floor of a
+  imported part, and it follows a pocket that gets deeper. One face is enough where the rest is clear. The floor of a
   pocket brings its walls, and the step says how many faces came along. A copy that runs over the edge is cut off there,
   one beside the body is counted in a warning, and a boss with nothing to stand on is refused.
 - **Features:** both commands take `features` in place of `bodies`: steps of the history done again at every place. A hole is
@@ -34,8 +34,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   history while the dialog waits for bodies turns it to features, and in the view a face stands for the feature that made
   it. The new demo "Patterns of solids" shows all three.
 - **For agents:** a batch and a recorded session name a pattern's copies as `$2~3:top`.
-- **Not ported, refused by name:** patterns along a path and of components, features that are an intersect, a shell, a
-  thread, a split or a full-round fillet, and ending a pattern at an object (`TODOS.md`, "Solid patterns: what the port
+- **Not ported:** patterns along a path. Refused by name: patterns of components, features that are an intersect, a shell,
+  a thread, a split or a full-round fillet, and ending a pattern at an object (`TODOS.md`, "Solid patterns: what the port
   left"). Patterns do copy the pieces of a split body and bodies with a full round.
 
 ## Unreleased: body lists that follow a step (2026-12-25)
