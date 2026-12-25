@@ -179,6 +179,20 @@ describe("a screenshot's own isolate, hide and opacity", () => {
   });
 });
 
+describe("the pieces of a split body in one picture", () => {
+  it("are isolated, hidden and faded one by one", async () => {
+    // Cut across at z = 0, the upper piece covers the lower one from the top.
+    const d = served([box("Block", 20, 0), { intent: "in two", call: { op: "execute", id: "solid.split_body", params: { body: "Block", plane: { origin: [0, 0, 0], normal: [0, 0, 1] } } } }]);
+    const plain = await d.shoot({ labels: "bodies" });
+    expect([plain.labelled, plain.hidden]).toEqual([["Block"], ["Block (1)"]]);
+    const under = await d.shoot({ labels: "bodies", hide: ["Block"] });
+    expect([under.labelled, under.hidden]).toEqual([["Block (1)"], []]);
+    expect((await d.shoot({ labels: "bodies", isolate: ["Block (1)"] })).png).toEqual(under.png);
+    const faded = await d.shoot({ labels: "bodies", opacity: [{ percent: 25, bodies: ["Block"] }] });
+    expect([[...faded.labelled, ...faded.unlabelled].sort(), faded.hidden]).toEqual([["Block", "Block (1)"], []]);
+  });
+});
+
 describe("a component's places in one picture", () => {
   // Two placements of a block, 40 mm apart, and a plate of the design's own.
   const calls = [

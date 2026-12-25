@@ -130,6 +130,18 @@ describe("inspect.parameter_variants", () => {
     expect(r.results[0]!.metrics).toEqual({ bodies: 3, open_bodies_skipped: 0, unmeasured_bodies: 0, volume_mm3: expect.closeTo(5000 + 2 * 4000, 6) as number });
   });
 
+  it("counts the pieces of a split body, and loses none at another size", () => {
+    const ops = fresh();
+    run(ops, "parameters.add", { name: "long", expression: "30" });
+    run(ops, "solid.box", { length: "long", width: 20, height: 10, name: "Bar" });
+    run(ops, "solid.split_body", { body: "Bar", plane: { origin: [10, 0, 0], normal: [1, 0, 0] } });
+    const r = variants(ops, [{ name: "Longer", set: { long: 40 } }, { name: "Short of the cut", set: { long: 5 } }]);
+    expect(r.baseline).toMatchObject({ bodies: 2, volume_mm3: expect.closeTo(6000, 6) });
+    expect(r.results[0]).toMatchObject({ ok: true, metrics: { bodies: 2, volume_mm3: expect.closeTo(8000, 6) } });
+    expect(r.results[1]).toMatchObject({ ok: false });
+    expect(r.results[1]!.diagnostics!.failed.length).toBeGreaterThan(0);
+  });
+
   it("rebuilds an imported body from its file in each copy", () => {
     const ops = fresh();
     run(ops, "parameters.add", { name: "w", expression: "10" });

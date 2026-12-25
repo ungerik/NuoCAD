@@ -55,6 +55,21 @@ describe("inspect.distance_to_body: upstream's cases", () => {
     expect(JSON.stringify([ops.entries(), ops.getState().revision])).toBe(before);
   });
 
+  it("measures the pieces a body was split into, each by its own skin", () => {
+    const ops = fresh();
+    run(ops, "solid.box", { length: 30, width: 20, height: 10, name: "Bar" });
+    run(ops, "solid.split_body", { body: "Bar", plane: { origin: [10, 0, 0], normal: [1, 0, 0] } });
+    // The piece the plane faces keeps the name; (5, 10, 5) lies in the other.
+    expect(ops.getState().bodies.map((b) => b.name).sort()).toEqual(["Bar", "Bar (1)"]);
+    const kept = distances(ops, "Bar", [[5, 10, 5], [12, 10, 5]]), other = distances(ops, "Bar (1)", [[5, 10, 5], [12, 10, 5]]);
+    expectClose(kept.results.map((r) => r.distance_mm), [5, -2], 1e-9);
+    expectClose(other.results.map((r) => r.distance_mm), [-5, 2], 1e-9);
+    for (const r of [kept.results[0]!, kept.results[1]!, other.results[1]!]) {
+      expectClose(r.closest, [10, r.closest[1], r.closest[2]], 1e-9);
+      expect(r.face).not.toBeNull();
+    }
+  });
+
   it("measures a further place of a component's body where it stands", () => {
     const ops = fresh();
     must(ops.component.create({ name: "Part" }, meta(ops, "a part")));
