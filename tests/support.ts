@@ -143,6 +143,8 @@ export function kernelReads(k: typeof kernel): Pick<
   | "surfaceCorner"
   | "chamfer"
   | "fullRound"
+  | "split"
+  | "holds"
   | "shell"
   | "fairFaces"
   | "matchSurface"
@@ -199,6 +201,8 @@ export function kernelReads(k: typeof kernel): Pick<
     surfaceCorner: k.surfaceCorner.bind(k),
     chamfer: k.chamfer.bind(k),
     fullRound: k.fullRound.bind(k),
+    split: k.split.bind(k),
+    holds: k.holds.bind(k),
     shell: k.shell.bind(k),
     fairFaces: k.fairFaces.bind(k),
     matchSurface: k.matchSurface.bind(k),

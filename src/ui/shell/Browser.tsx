@@ -30,6 +30,8 @@ import type { Vec2 } from "../../kernel/types";
 import { parseFilletEdges } from "../../ops/edgeRefs";
 import { isFullRound } from "../../ops/fullRound";
 import { pickBody } from "../dialogs/bodyPicks";
+import { splitBodyFromParams } from "../dialogs/splitCalls";
+import { splitPick } from "../viewport/splitPick";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
 import { isUnmet } from "../../ops/requirements";
 import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
@@ -179,7 +181,7 @@ export function Browser() {
   const isSel = (x: Sel) => selection.some((y) => JSON.stringify(y) === JSON.stringify(x));
   // A body row clicked while a dialog takes bodies (Combine, Extrude's Target Bodies) goes into it, as a click in the view.
   // So does a plane's, a sketch's or an origin axis's row while Offset Plane or Plane at Angle is open.
-  const click = (x: Sel) => (e: React.MouseEvent) => ((x.kind === "body" && pickBody(x.body)) || planeRowPick(x) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
+  const click = (x: Sel) => (e: React.MouseEvent) => ((x.kind === "body" && pickBody(x.body)) || planeRowPick(x) || splitRowPick(x, e.ctrlKey || e.metaKey || e.shiftKey) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
 
   const activeComp = snap?.state.activeComponent ?? ROOT_COMPONENT;
   const allComponents = snap?.state.components ?? [];
@@ -724,6 +726,13 @@ function stepProfiles(params: { readonly params: Record<string, unknown>; readon
   return { profiles: !named && params.nested && defaults ? defaults : listed, defaults };
 }
 
+/** A plane's browser row clicked while Split Body is open goes into its tool, with a modifier beside the planes there (a
+ *  body's row goes by pickBody); whether it did. */
+function splitRowPick(x: Sel, add: boolean): boolean {
+  const d = useStore.getState().dialog;
+  return d?.kind === "splitBody" && x.kind !== "body" && splitPick(d, x, add);
+}
+
 /** A browser row clicked while Offset Plane or Plane at Angle is open goes into its active input; whether it did. */
 function planeRowPick(x: Sel): boolean {
   const s = useStore.getState();
@@ -827,6 +836,10 @@ export async function editFeature(step: string): Promise<void> {
   }
   if (params.command === "solid.thread") {
     s.openDialog(threadDialogFromParams(step, params.params));
+    return;
+  }
+  if (params.command === "solid.split_body") {
+    s.openDialog(splitBodyFromParams(step, params.params, params, s.snapshot));
     return;
   }
   if (params.command === "solid.shell") {

@@ -24,6 +24,8 @@ import { coilFromWall, newCoilDialog, newThreadDialog } from "./dialogs/helixCal
 import { primitiveOnSelection } from "./dialogs/primitiveCalls";
 import { PRIMITIVES, type PrimitiveCommand } from "../ops/primitives";
 import { newShellDialog, shellPreselection } from "./dialogs/shellCalls";
+import { splitPreselection } from "./dialogs/splitCalls";
+import { flatFace } from "./viewport/splitPick";
 import { newMirrorBodies, newMoveBodies } from "./dialogs/bodyMotion";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
 import { planePreselection } from "./dialogs/planePicks";
@@ -40,7 +42,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.move", "solid.mirror", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -206,6 +208,8 @@ export function disabledReason(id: string): string | null {
       return s.snapshot?.bodies.length ? null : "no body to thread yet";
     case "solid.shell":
       return s.snapshot?.bodies.length ? null : "no body to shell yet";
+    case "solid.split_body":
+      return s.snapshot?.bodies.length ? null : "there is no body to split";
     case "solid.hole":
       return s.snapshot?.bodies.length ? null : "no body to drill yet";
     case "inspect.measure":
@@ -463,6 +467,12 @@ export async function start(id: string): Promise<void> {
     case "solid.shell": {
       if (sketching) await finishSketch();
       s.openDialog(newShellDialog(shellPreselection(s.selection, useStore.getState().snapshot!.bodies)), true);
+      return;
+    }
+    case "solid.split_body": {
+      if (sketching && !(await finishSketch())) return;
+      const now = useStore.getState();
+      s.openDialog(splitPreselection(s.selection, now.snapshot!, (view, index) => flatFace(now, view.meshId, index)), true);
       return;
     }
     case "solid.hole": {

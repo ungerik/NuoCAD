@@ -1325,7 +1325,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **Dimensions and notes on the 3D model** (4): #35002 #39430 #39550 #38079
 - **Navigation presets, custom navigator, Look At** (4): #35453 #37913 #38919 #33779
 - **Parameters filter and views, named dimensions, export bar** (4): #28726 #34071 #33371 #35250
-- **Split body or face** (3): #30697 #22836 #38585
+- **Split body or face** (3): #30697 #22836 #38585. Split Body (#30697, #38585) landed 2026-12-25.
 - **Offset Face, Transform Face, Repair** (3): #38847 #33780 #34376
 - **Configurations** (3): #33186 #36136 #29625
 - **Sketch text** (3): #28108 #34554 #35128

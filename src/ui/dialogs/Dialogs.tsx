@@ -32,6 +32,7 @@ import { CoilDialog, ThreadDialog } from "./HelixDialogs";
 import { PrimitiveDialog } from "./PrimitiveDialogs";
 import { ChamferDialog } from "./ChamferDialog";
 import { ShellDialog } from "./ShellDialog";
+import { SplitBodyDialog } from "./SplitBodyDialog";
 import { HoleDialog } from "./HoleDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
@@ -1094,6 +1095,7 @@ export function DialogDock() {
     case "fillet": return <FilletDialog key={gen} d={d} />;
     case "chamfer": return <ChamferDialog key={gen} d={d} />;
     case "shell": return <ShellDialog key={gen} d={d} />;
+    case "splitBody": return <SplitBodyDialog key={gen} d={d} />;
     case "combine": return <CombineDialog key={gen} d={d} />;
     case "emboss": return <EmbossDialog key={gen} d={d} />;
     case "engrave": return <EngraveDialog key={gen} d={d} />;

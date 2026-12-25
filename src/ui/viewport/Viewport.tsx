@@ -60,6 +60,8 @@ import type { PlaneView } from "../../ops/cadops";
 import { planeQuad, planesInScene, shownPlanes } from "../../view/planes";
 import { ConstructionPlanes } from "./ConstructionPlanes";
 import { planeDialogClick, planeDialogHover } from "./planePick";
+import { choosesPiece, splitAccepts, splitDialogClick, splitDialogHover } from "./splitPick";
+import { holdsFace } from "../dialogs/splitCalls";
 import { planeMenuItems } from "../planeActions";
 import { editFeature } from "../shell/Browser";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
@@ -172,7 +174,7 @@ function planeDialogChoosesPlane(d: Dialog | null): boolean {
  *  picking_plane). */
 function waitsForPlane(s: AppState): boolean {
   const d = s.dialog;
-  return d?.kind === "createSketch" || d?.kind === "redefine" || (d?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || planeDialogChoosesPlane(d);
+  return d?.kind === "createSketch" || d?.kind === "redefine" || (d?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || planeDialogChoosesPlane(d) || (d?.kind === "splitBody" && d.active === "tool" && !choosesPiece(d));
 }
 
 /** A construction plane picked for a sketch: as the command takes it (its step id), and its name. */
@@ -187,6 +189,7 @@ function pickInput(): PickInput | null {
   const kinds: Sel["kind"][] =
     s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() ? ["plane", "cplane", "face"]
     : isPlaneDialog(s.dialog) ? [...ACCEPTS[s.dialog.active]]
+    : s.dialog?.kind === "splitBody" ? [...splitAccepts(s.dialog)]
     : canvasChoosesPlane() ? (s.dialog?.kind === "insertCanvas" && s.dialog.decal ? ["face"] : ["plane", "face"])
     : s.dialog?.kind === "fillet" || s.dialog?.kind === "chamfer" ? [s.dialog.kind === "fillet" && s.dialog.type === "full_round" ? "face" : "edge"]
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
@@ -205,9 +208,11 @@ function pickInput(): PickInput | null {
   const choosesPlane = waitsForPlane(s) || canvasChoosesPlane();
   const decal = s.dialog?.kind === "insertCanvas" && s.dialog.decal === true;
   const showPlanes = s.showOrigin || (choosesPlane && !decal);
+  // The piece to keep is clicked where the preview draws it.
+  const pieces = choosesPiece(s.dialog) ? s.preview : null;
   return {
-    bodies: s.snapshot.bodies,
-    meshes: s.meshes,
+    bodies: pieces ? pieces.snapshot.bodies : s.snapshot.bodies,
+    meshes: pieces ? new Map([...s.meshes, ...pieces.meshes]) : s.meshes,
     hidden: s.hiddenBodies,
     // The plane being edited is no plane to measure it from.
     planes: planesInScene(shownPlanes(s.snapshot.planes, s.hiddenPlanes).filter((p) => !isPlaneDialog(s.dialog) || p.id !== s.dialog.editing), originSize(camera.get()), s),
@@ -631,6 +636,11 @@ export function Viewport() {
       const scene = { snapshot: snap, meshes, hiddenBodies: hidden };
       return [dialog.base, ...(dialog.kind === "offsetPlane" ? [dialog.through] : [dialog.axis, dialog.pivot])].flatMap((p) => (p && typeof p.ref === "object" ? resolveRef(p.ref, scene).filter((f) => f.kind !== "sketch") : []));
     }
+    if (dialog?.kind === "splitBody") {
+      // The faces it cuts with, and its bodies: the one split only while it is being picked, so the pieces show as they are.
+      const faces = bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (x.ref && holdsFace(dialog, x.ref) ? [{ kind: "face" as const, body: b.name, index: k }] : [])));
+      return [...pickedBodies(dialog).filter((x) => x.kind === "body" && (x.body !== dialog.body || dialog.active === "body")), ...faces];
+    }
     const maker = dialog?.kind === "shell" ? shelledBody(dialog, snap)?.maker : undefined;
     if (dialog?.kind === "shell") return [...pickedBodies(dialog), ...bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (dialog.faces.some((f) => picksFace(f, b.name, x.ref, maker)) ? [{ kind: "face" as const, body: b.name, index: k }] : [])))];
     if (dialog?.kind !== "fillet" && dialog?.kind !== "chamfer") return [];
@@ -660,7 +670,8 @@ export function Viewport() {
   const shownSketches = preview?.snapshot.sketches ?? snap?.sketches;
   const activeSketchId = snap?.state.activeSketch;
   // Memoised: profileLit below depends on it, and a fresh list each render rebuilt the dialog sketch's geometry.
-  const pathSketchIds = dialog?.kind === "pipe" || dialog?.kind === "sweep" ? dialog.path.map((p) => p.sketch).join(",") : "";
+  const splitCurve = dialog?.kind === "splitBody" && dialog.tools[0]?.kind === "curve" ? dialog.tools[0] : undefined;
+  const pathSketchIds = dialog?.kind === "pipe" || dialog?.kind === "sweep" ? dialog.path.map((p) => p.sketch).join(",") : (splitCurve?.sketch ?? "");
   const sketches = useMemo(() => {
     const onPath = new Set(pathSketchIds.split(","));
     return (shownSketches ?? []).filter((k) => k.stepId === activeSketchId || k.stepId === dialogSketch || onPath.has(k.stepId) || (k.finished && !consumed.has(k.stepId)));
@@ -688,6 +699,8 @@ export function Viewport() {
   // The Pipe's and the Sweep's path: each sketch's picked curves and 3D wires lit, and the one under the pointer.
   const pathLit = useMemo((): ReadonlyMap<string, SketchLit> => {
     const out = new Map<string, SketchLit>();
+    // Split Body's curves are lit as a path is.
+    if (splitCurve) out.set(splitCurve.sketch, { hover: null, selected: new Set(splitCurve.curves ?? [splitCurve.curve]) });
     if (dialog?.kind !== "pipe" && dialog?.kind !== "sweep") return out;
     for (const p of dialog.path) {
       const lit = out.get(p.sketch) ?? { hover: null, selected: new Set<string>() };
@@ -772,7 +785,7 @@ export function Viewport() {
       useCanvasPlacement.setState({ target: at.target });
       return s.setHover(at.hover);
     }
-    if (planeDialogHover(x, y)) return s.setHover(null);
+    if (planeDialogHover(x, y) || splitDialogHover(x, y)) return s.setHover(null);
     // Calibrate and Straighten show where a click would land.
     if (canvasPointsMove(x, y)) return s.setHover(null);
     if ((s.dialog?.kind === "extrude" && !s.dialog.pickTargets && !s.dialog.pickTo) || (s.dialog?.kind === "emboss" && !s.dialog.pickFace)) {
@@ -863,6 +876,7 @@ export function Viewport() {
       if (canvasPointsClick(x, y, e.ctrlKey || e.metaKey || e.shiftKey)) return;
       if (planeDialogClick(x, y, () => { const input = pickInput(); return input ? pickAt(x, y, input) : null; })) return;
       const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
+      if (splitDialogClick(x, y, toggle, () => { const input = pickInput(); return input ? pickAt(x, y, input) : null; })) return;
       // The Extrude dialog takes profiles: a click on a closed region of its sketch adds or removes it.
       const dlg = s.dialog;
       if ((dlg?.kind === "pipe" || dlg?.kind === "sweep") && !dlg.pickTargets) {
@@ -1100,6 +1114,7 @@ export function Viewport() {
         ...(SHOW_UNPORTED ? [{ label: "Extrude", icon: "extrude", key: "E", unported: unported().extrudeFace }] : []),
         { label: "Offset Plane", icon: "plane", run: () => void start("construct.plane.offset") },
         { label: "Shell", icon: "shell", run: () => void start("solid.shell") },
+        { label: "Split Body", icon: "split_body", run: () => void start("solid.split_body") },
         "sep",
         { label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") },
         "sep",

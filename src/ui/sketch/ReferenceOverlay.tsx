@@ -16,8 +16,9 @@ export function ReferenceOverlay() {
   const tool = useStore((s) => s.tool);
   const picks = useTool((s) => s.picks);
   const bodies = useStore((s) => s.snapshot?.bodies);
-  // Offset Plane and Plane at Angle light the sketch line or point they would take (viewport/planePick.ts).
-  const choosing = useStore((s) => isPlaneDialog(s.dialog));
+  // Offset Plane and Plane at Angle light the sketch line or point they would take (viewport/planePick.ts), Split Body the
+  // curve (splitPick.ts).
+  const choosing = useStore((s) => isPlaneDialog(s.dialog) || s.dialog?.kind === "splitBody");
   const shows = isReferenceTool(tool) || takesModelPicks(tool) || choosing;
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => camera.subscribe(tick), []);

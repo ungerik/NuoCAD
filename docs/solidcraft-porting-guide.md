@@ -434,7 +434,12 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   would lose a boss or run a round through something else fails, naming the edge. What is left of a round on top of an
   island in a pocket, and each piece of a pocket's face the round cuts in several, adds the faces it ends at to its name,
   `<role>@<faceRole>+<faceRole>`; where several pieces end at the same faces it is `<role>@face:<k>`, which references
-  refuse (2026-12-24). **A full round** (2026-12-25; `GeometryKernel.fullRound`) names its half round
+  refuse (2026-12-24). **A split** (2026-12-25; `GeometryKernel.split`)
+  names a face along its cut `<splitStep>:cut`: `cut(2)` by the second of several planes, `cut(<role>)` by that face of a
+  body, `cut(<curveId>)` by a curve; every other face keeps its role, on whichever piece it is. The body split keeps its
+  maker and is the split's body; every further piece is the body of a `solid.split_piece` step (NuoCAD's own), which is
+  its maker and names its faces. The split records its pieces (`decided.pieces`) and finds them again in replay by their
+  faces, their side of the cuts and their place. **A full round** (2026-12-25; `GeometryKernel.fullRound`) names its half round
   `<filletStep>:blend(<endRole>)` after the end it took the place of; every other face keeps its role. **A chamfer** (2026-12-22;
   `GeometryKernel.chamfer`, `BRepFilletAPI_MakeChamfer`) names its bevels and corner patches the same way (since
   2026-12-25 three bevels at a corner run to a point by default and leave no patch; `corner: chamfer` cuts one), and gives
@@ -652,7 +657,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `ConstructionPlane` | `construct.plane.*` (8 commands; `construct.rs`) | none (geometry only) | `op construct.plane.<kind>`; exposes role `plane`. `offset` and `at_angle` ported 2026-12-22 (`src/ops/constructplane.ts`), their `reverse` 2026-12-25: references, never a frame; a sketch's `plane` is the plane's step id |
 | `ConstructionAxis` | `construct.axis.*` (5; `construct.rs`) | none | `op construct.axis.<kind>`; role `axis` |
 | `ConstructionPoint` | `construct.point.*` (6; `construct.rs`) | none | `op construct.point.<kind>`; role `point` |
-| `Split` | `solid.split_body` (`features.rs`) | `split_by_plane`, `split_body` (`split`) | `op solid.split_body {body, plane | tool | sketch, line}` |
+| `Split` | `solid.split_body` (`features.rs`) | `split_by_plane`, `split_body` (`split`) | `op solid.split_body {body, plane \| trim_planes, trim_piece \| tool, tool_plane, tool_sheet, tool_faces, tool_bodies \| sketch, line \| curves, extend; keep_name_at, body_names}`, and an `op solid.split_piece {split, name}` per further piece (2026-12-25; `split`, OCCT's `BRepAlgoAPI_Splitter`) |
 | `SplitFace` | `solid.split_face` (`features.rs`) | `split_faces` (later seam method) | `op solid.split_face` |
 | `Scale` | `solid.scale` (`features.rs`) | `transform` (scale matrix) | `op solid.scale {bodies, factor, center}` |
 | `OffsetFace` | `solid.offset_face` (`features.rs`) | `offset_faces` (`offsetFaces`) | `op solid.offset_face {faces: refs, distance}` |

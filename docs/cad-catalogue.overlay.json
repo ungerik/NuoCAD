@@ -38174,14 +38174,706 @@
       "toolName": "solid_split_body",
       "method": "ops.solid.splitBody",
       "namespace": "solid",
+      "summary": "Cuts a body into separate bodies with a plane, several planes, a face or whole bodies, or sketch curves; one piece keeps the body's name and each other piece becomes a body of its own.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "plane: XY, XZ, YZ, {origin, normal}, {origin, x_dir, y_dir}, a construction plane (step id or name) or {face: {step, role}}: the piece the normal points to comes first",
+        "trim_planes: up to 16 such planes at once, each cell a body of its own; the reply's pieces names each body's sides and a point in it",
+        "trim_piece with trim_planes: {sides: [true or false per plane], at?} keeps that one piece alone, as the body",
+        "tool: {step, role}, a face whose surface, extended, cuts (the piece behind the face first); tool_plane: true cuts with the flat face's plane (the piece it faces first)",
+        "tool_sheet: faces, the tool face and tool_faces (of the same body) as they are, not extended",
+        "tool: {body} and tool_bodies, whole bodies that cut along all their faces and stay in the design (the piece inside the first one first); each cuts every piece",
+        "sketch with line, or curves joined end to end, swept along the sketch's normal; extend: false keeps an open chain to its drawn length (default true)",
+        "the first piece keeps the body's name and everything that refers to it; keep_name_at: [x, y, z] gives that to the piece the point is in",
+        "body_name or body_names: what the new bodies are called, in order; default <body> (1), <body> (2), ...",
+        "a surface body, by a plane, a body or sketch curves",
+        "faces along the cut are <step>:cut, <step>:cut(2) by the second plane, <step>:cut(<curve id>) by a curve, <step>:cut(<face role>) by a face of a body; the other faces keep their roles",
+        "an amend finds each piece again and leaves its body on it; a piece that is new gets a new body, and the body of a piece that is gone goes"
+      ],
+      "rejectedModes": [
+        "name (it names the feature upstream; a feature has no name of its own in NuoCAD)",
+        "faces as points [x, y, z] on them (named by reference)",
+        "tool_body_features (a tool body is recorded by the step that made it) and whole_curves (a curve is always taken whole)",
+        "more than one tool in a call (plane, trim_planes, tool or sketch; upstream takes the first it knows)",
+        "body_name and body_names in an amend (rename a body by an amend of its own step's name)",
+        "a retract of one piece alone (solid.remove the body, or retract the split)",
+        "bodies, faces, planes and sketches of another component (activate that component first), and mesh bodies (convert them first)",
+        "several pieces in an extension's own steps (trim_piece keeps one)"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the body to split, by name (recorded by the step that made it, so a rename keeps it)"
+          },
+          "plane": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "XY, XZ, YZ, or a construction plane by its step id or name"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "normal"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "a point on the plane, mm (default the origin)"
+                  },
+                  "normal": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "the plane's normal"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x_dir",
+                  "y_dir"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "a point on the plane, mm (default the origin)"
+                  },
+                  "x_dir": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "a direction in the plane"
+                  },
+                  "y_dir": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "another direction in the plane"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "a flat face, by the step that made it",
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "split by this plane, in the active component's coordinates"
+          },
+          "trim_planes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "XY, XZ, YZ, or a construction plane by its step id or name"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "normal"
+                  ],
+                  "properties": {
+                    "origin": {
+                      "type": "array",
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "a point on the plane, mm (default the origin)"
+                    },
+                    "normal": {
+                      "type": "array",
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "the plane's normal"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "x_dir",
+                    "y_dir"
+                  ],
+                  "properties": {
+                    "origin": {
+                      "type": "array",
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "a point on the plane, mm (default the origin)"
+                    },
+                    "x_dir": {
+                      "type": "array",
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "a direction in the plane"
+                    },
+                    "y_dir": {
+                      "type": "array",
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "another direction in the plane"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "face"
+                  ],
+                  "properties": {
+                    "face": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "step"
+                      ],
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "role": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        },
+                        "index": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "description": "a flat face, by the step that made it",
+                      "oneOf": [
+                        {
+                          "required": [
+                            "role"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "index"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ],
+              "description": "a plane"
+            },
+            "description": "split by all these planes at once; each piece they make is a body of its own"
+          },
+          "trim_piece": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sides"
+            ],
+            "properties": {
+              "sides": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "items": {
+                  "type": "boolean"
+                },
+                "description": "per trim plane, true for the side its normal points to"
+              },
+              "at": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                },
+                "description": "a point in the piece, where those sides hold several"
+              }
+            },
+            "description": "with trim_planes: keep only this piece, as the body"
+          },
+          "tool": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "body"
+                ],
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "a whole body, by name"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "step"
+                ],
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "role": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)",
+                "oneOf": [
+                  {
+                    "required": [
+                      "role"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "index"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "description": "split by a face, its surface extended, or by a whole body along its faces"
+          },
+          "tool_plane": {
+            "type": "boolean",
+            "default": false,
+            "description": "with a flat face as tool: cut with its plane, and the piece it faces comes first"
+          },
+          "tool_sheet": {
+            "enum": [
+              "extended",
+              "faces",
+              "body"
+            ],
+            "default": "extended",
+            "description": "how the tool cuts: a face's surface extended, the picked faces as they are, or a whole body (what {body} says already)"
+          },
+          "tool_faces": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "another face of the tool face's body",
+              "oneOf": [
+                {
+                  "required": [
+                    "role"
+                  ]
+                },
+                {
+                  "required": [
+                    "index"
+                  ]
+                }
+              ]
+            },
+            "description": "with tool_sheet faces: more faces that cut together with tool"
+          },
+          "tool_bodies": {
+            "type": "array",
+            "maxItems": 999,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "with a whole body as tool: more bodies that cut"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "split by curves of this finished sketch (its sketch.create step id or name)"
+          },
+          "line": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "with sketch: the id of the one curve that cuts"
+          },
+          "curves": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "with sketch: the ids of the curves that cut, joined end to end"
+          },
+          "extend": {
+            "type": "boolean",
+            "default": true,
+            "description": "with sketch: carry an open chain on past its ends"
+          },
+          "keep_name_at": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            },
+            "description": "a point, mm, in the piece that keeps the body's name"
+          },
+          "body_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body's name"
+          },
+          "body_names": {
+            "type": "array",
+            "maxItems": 255,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the new bodies' names, in the order of the pieces"
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "plane"
+            ]
+          },
+          {
+            "required": [
+              "trim_planes"
+            ]
+          },
+          {
+            "required": [
+              "tool"
+            ]
+          },
+          {
+            "required": [
+              "sketch"
+            ]
+          }
+        ],
+        "dependentRequired": {
+          "trim_piece": [
+            "trim_planes"
+          ],
+          "tool_plane": [
+            "tool"
+          ],
+          "tool_sheet": [
+            "tool"
+          ],
+          "tool_faces": [
+            "tool"
+          ],
+          "tool_bodies": [
+            "tool"
+          ],
+          "line": [
+            "sketch"
+          ],
+          "curves": [
+            "sketch"
+          ],
+          "extend": [
+            "sketch"
+          ]
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "body_name",
+                "body_names"
+              ]
+            },
+            {
+              "required": [
+                "trim_piece",
+                "keep_name_at"
+              ]
+            },
+            {
+              "required": [
+                "trim_piece",
+                "body_name"
+              ]
+            },
+            {
+              "required": [
+                "trim_piece",
+                "body_names"
+              ]
+            }
+          ]
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "sketch"
+              ]
+            },
+            "then": {
+              "oneOf": [
+                {
+                  "required": [
+                    "line"
+                  ]
+                },
+                {
+                  "required": [
+                    "curves"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "tool"
+              ],
+              "properties": {
+                "tool": {
+                  "required": [
+                    "body"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "tool_faces"
+                ]
+              },
+              "properties": {
+                "tool_sheet": {
+                  "const": "body"
+                },
+                "tool_plane": {
+                  "const": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "tool"
+              ],
+              "properties": {
+                "tool": {
+                  "required": [
+                    "step"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "tool_bodies"
+                ]
+              },
+              "properties": {
+                "tool_sheet": {
+                  "enum": [
+                    "extended",
+                    "faces"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "tool_faces"
+              ]
+            },
+            "then": {
+              "required": [
+                "tool_sheet"
+              ],
+              "properties": {
+                "tool_sheet": {
+                  "const": "faces"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "tool_plane"
+              ],
+              "properties": {
+                "tool_plane": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "tool_sheet"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "changed_bodies",
+          "created_bodies",
+          "evaluation",
+          "faces",
+          "edges"
+        ]
+      },
+      "authored": true,
+      "note": "Ported from solidcraft 0b976da3 (tests/split-body.test.ts, upstream's sizes and refusals; oracle case 22-split-body). Each further piece is a step of its own, solid.split_piece (NuoCAD's own, upstream finds pieces by name), so references and renames stay with the piece."
     },
     "solid.split_face": {
       "canonicalId": "solid.split_face",

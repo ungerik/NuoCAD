@@ -16,7 +16,7 @@ import { toWorld } from "./scene";
 import { toScreen } from "./view";
 
 /** The finished sketches the view shows (a sketch a feature used is hidden with it). */
-function shownSketches(): readonly SketchView[] {
+export function shownSketches(): readonly SketchView[] {
   const snap = useStore.getState().snapshot;
   if (!snap) return [];
   const used = consumedSketches(snap.steps);

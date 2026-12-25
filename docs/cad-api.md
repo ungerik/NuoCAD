@@ -65,7 +65,8 @@ amends only, never against a loaded log (`givenParams` in `src/ops/parameters.ts
 **NuoCAD's own commands** (`solid.engrave`, 2026-12-13; `requirement.clearance`, `requirement.no_overlap` and
 `requirement.rationale`, 2026-12-18; `file.import_body`, the step `file.insert_step` makes per body,
 `file.import_mesh`, the step `file.insert_mesh` makes per mesh, `component.mirror.body`, the step
-`component.mirror` makes per body of an opposite-hand mirror, and `component.apply_link_update`, the registry command
+`component.mirror` makes per body of an opposite-hand mirror, `solid.split_piece`, the step `solid.split_body` makes per
+new body (2026-12-25), and `component.apply_link_update`, the registry command
 that matches and applies new copies of linked STEP files in one undo step, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.gap`, `requirement.list`,
@@ -431,10 +432,10 @@ upstream at `b01cd951`):
 
 ## 7. Seams
 
-- `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, fillet, a full round, chamfer, shell,
+- `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves; 2026-12-25), fillet, a full round, chamfer, shell,
   offsetFaces, transform, section, measure, tessellate, topology, lumps, and the reads reference
   geometry, emboss and face tracking need (edgeCurve, faceInside, faceGeometry, faceSurfaces, facesShare, faceStays,
-  facesAmong, facesAt, faceNormal, faceSlab, wrap, silhouette), and meets (whether two bodies touch
+  facesAmong, facesAt, faceNormal, faceSlab, wrap, silhouette), holds (whether a point is in a body or on its faces), and meets (whether two bodies touch
   or overlap; 2026-12-13), distance (the shortest distance between two bodies, or chosen faces of each, with a closest
   point on each, optionally with the first body shifted; 2026-12-18), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20), screwSweep (a closed section carried by a screw motion, which `solid.coil` and modelled threads build on; 2026-12-22) and revolve
 (a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface

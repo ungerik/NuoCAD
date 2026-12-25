@@ -5000,11 +5000,11 @@
       "id": "solid.split_body",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:560",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.split_body",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: every tool ported: plane, trim_planes with trim_piece, tool (extended, tool_plane, faces, whole bodies with tool_bodies), sketch line and curves with extend; keep_name_at, body_name(s); planes, faces and bodies named by step; each further piece is a solid.split_piece step, so references outlive renames and earlier edits; tool_body_features, whole_curves and the feature name refused"
     },
     {
       "id": "solid.split_face",
@@ -6670,11 +6670,11 @@
       "id": "Split",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1543",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.split_body",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: as solid.split_body; the pieces are recorded in the step (decided.pieces, facing) and matched again on replay by faces, side and place"
     },
     {
       "id": "SplitFace",
@@ -7065,6 +7065,16 @@
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
       "notes": "analytic values copied as data; centre-point arcs, endpoint tangency, equal, radius and a horizontal distance; passes to 1e-6; 22aa00d00726: recipe and expected.json unchanged"
+    },
+    {
+      "id": "tests/oracle/22-split-body",
+      "kind": "fixture",
+      "source": "tests/oracle/22-split-body/expected.json",
+      "target": "tests/oracle.test.ts#22-split-body",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
+      "workflowTag": "unresolved",
+      "notes": "0b976da3bc24: analytic values and recipe copied as data; passes to upstream tolerances"
     },
     {
       "id": "tests/oracle/25-sketch-triangle",
