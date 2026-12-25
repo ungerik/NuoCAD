@@ -4,6 +4,26 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Documentation audit and updates (2026-12-25)
+
+This is no port iteration, so it names no solidcraft commit.
+
+- **Core docs & API (`README.md`, `AGENTS.md`, `docs/cad-api.md`, `docs/library.md`, `docs/compute-bridge.md`,
+  `docs/themes.md`, `docs/deploy.md`):** aligned the command-registry count, error contexts/side effects, generic MCP
+  tool examples and annotations, `GeometryKernel`/`SketchSolver` seams, storage keys (`nuocad.compute`),
+  `nodeFileHandlers` (`onUnsavedRecord`), compute error classes and Electron preload signatures, theme fallback rules,
+  desktop privacy/preferences wording, and the `--bench` / desktop release test lanes with the live codebase.
+- **Desktop & MCP tutorial (`docs/desktop/*`, `docs/mcp-tutorial.md`, `src/ui/generated/mcp-tutorial.ts`):** updated
+  `/v1/health` examples to `0.11.0`, fixed Preferences navigation, Agent chip display, `This computer` connection output,
+  and local-build update behavior, and expanded the MCP tutorial tool table (`get_operation`, `ui.*`,
+  `pending`/`cancel`/`running`).
+- **Porting guide, plans, sessions, demos & skills (`docs/solidcraft-porting-guide.md`, `docs/plans/README.md`,
+  `TODOS.md`, `demos/README.md`, `tests/sessions/README.md`, `plugins/nuocad/skills/*`,
+  `.claude/skills/solidcraft-capture/SKILL.md`):** recorded landed milestones and the 2026-12-20 `uc4c` lift, added
+  missing session rows (`coil-of-a-sketch`, `compare-bodies`, `sweep-twist`), marked completed `TODOS.md` items done,
+  and fixed skill guidance on `describe_command` version thresholds (`0.7.1`) and `proceed: true` (unmet requirements
+  only).
+
 ## v0.11.0 (2026-12-24) — A read-only React viewer
 
 - Embed a design snapshot with [`DesignViewer` from `nuocad/viewer`](docs/library.md#read-only-react-viewer).

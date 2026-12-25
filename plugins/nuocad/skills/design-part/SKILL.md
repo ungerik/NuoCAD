@@ -19,7 +19,7 @@ user's own NuoCAD when they let agents in there. Its instructions explain the to
   NuoCAD, which it does only before you change the design or open, save or export a file.
 - Find commands with `list_commands` and a filter (`sketch.*`, `solid.*`, `inspect.*`), and call `describe_command`
   for a command before its first use: it gives each param's type, unit and default, and which params go together. NuoCAD
-  0.4.0 and older list some commands' params by name only: the worked example below shows the common ones. A refusal
+  0.7.1 and older list some commands' params by name only: the worked example below shows the common ones. A refusal
   names the param that was wrong and how to fix it.
 - Lengths are in mm, angles in degrees, coordinates `[x, y]` in the sketch plane and `[x, y, z]` in the world. A
   sketch on `XY` lies at z = 0 and an extrude grows along +z.
