@@ -557,10 +557,10 @@ describe("command model", () => {
     expect(promoted("SOLID", "CREATE").map((c) => c.id)).toEqual(["sketch.create", "solid.extrude", "solid.revolve", "solid.sweep"]);
     expect(promoted("SKETCH", "CREATE").map((c) => c.id)).toContain("sketch.rectangle.two_point");
     expect(promoted("SKETCH", "FINISH SKETCH").map((c) => c.id)).toEqual(["sketch.finish", "sketch.cancel"]);
-    // The in-scope ids of the vendored registry at b01cd951, canvas.* (canvas.decal since 2026-12-14), the three
+    // The in-scope ids of the vendored registry at 0b976da3, canvas.* (canvas.decal since 2026-12-14), the three
     // assembly.intended_contact.* ids (2026-12-18) and appearance.* (2026-12-20) included, and NuoCAD's own
     // (src/ops/own-commands.ts).
-    expect(COMMANDS.length).toBe(564 + OWN_COMMANDS.length);
+    expect(COMMANDS.length).toBe(582 + OWN_COMMANDS.length);
   });
 
   // Value: protects=implemented commands with a ribbon place sit on a drawn panel (OLD_PLACES keeps Project, Intersect,

@@ -394,7 +394,7 @@ export function Browser() {
         const view = (name: string, d: readonly [number, number, number] | null) => (
           <Row key={`view-${name}`}
             depth={depth + 2}
-            icon={name === "Home" ? "home" : "perspective"}
+            icon={name === "Home" ? "home" : `view_${name.toLowerCase()}`}
             label={name}
             title="Double-click to restore the view"
             onDoubleClick={() => camera.animateTo({ ...camera.get(), ...(d ? lookFrom(d, camera.get().yaw) : HOME) })}

@@ -10,8 +10,8 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1181 commands at the pin)
-filtered by the ledger's `scope` block (565 ids), with the overlay on top. From it are derived:
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1247 commands at the pin)
+filtered by the ledger's `scope` block (582 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-seven (`sketch`,
@@ -310,11 +310,12 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-24 with `--dry-run`
-at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 203 params schemas (authored, code or registry), 362 of 565 fell
-back to a draft from the params doc (545 params were opaque and carry only a description; every draft
-validates as JSON Schema), 781,834 bytes of serialised tool definitions (767,853 earlier that day with 197 params
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-25 with `--dry-run`
+at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
++ 6 non-catalogue), 203 params schemas (authored, code or registry), 379 of 582 fell
+back to a draft from the params doc (684 params were opaque and carry only a description; every draft
+validates as JSON Schema), 820,625 bytes of serialised tool definitions (781,834 on 2026-12-24 at `b01cd951`, before
+this pin's 17 new in-scope ids and its longer params docs; 767,853 earlier that day with 197 params
 schemas, before Compare Bodies, Shell and the basic solids; 739,579 on 2026-12-23 with 189 params
 schemas, before every command implemented by hand was described in full; 738,934 on 2026-12-22, before
 `solid.sweep`'s twist; 725,370 on 2026-12-21 with 182 params

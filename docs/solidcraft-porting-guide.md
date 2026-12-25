@@ -59,23 +59,23 @@ how it is recorded.
 
 **Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`), defined by category
 (owner, 2026-12-04): a category is an upstream namespace, and every id in an in-scope namespace is in
-scope, including the ones upstream adds later. That is 565 of upstream's 1181
-command ids at `b01cd951` and 75 of its 108 `FeatureKind`
+scope, including the ones upstream adds later. That is 582 of upstream's 1247
+command ids at `0b976da3` and 80 of its 115 `FeatureKind`
 variants. In scope:
 
 | Category | Namespaces (ids in scope) |
 |---|---|
-| Sketch: every primitive, construction lines, constraints, modify, 3D sketches, DXF/SVG/airfoil import and export | `sketch` 163 |
-| Solid: every primitive and operation, alignment, bodies and faces | `solid` 47, `body` 7, `face` 1, `model` 7 |
-| Surfaces: zero-thickness bodies, and `surface.thicken`, which makes a solid of one (owner, 2026-12-07) | `surface` 26 |
+| Sketch: every primitive, construction lines, constraints, modify, 3D sketches, DXF/SVG/airfoil import and export | `sketch` 164 |
+| Solid: every primitive and operation, alignment, bodies and faces | `solid` 50, `body` 8, `face` 1, `model` 7 |
+| Surfaces: zero-thickness bodies, and `surface.thicken`, which makes a solid of one (owner, 2026-12-07) | `surface` 29 |
 | Construction and parameters | `construct` 25, `parameters` 18, `expr` 1 |
 | Components and occurrences (the base of assemblies and extensions) | `component` 40, `occurrence` 9 |
 | Materials (physical: density and engineering cards) | `material` 8 |
 | Mesh bodies | `mesh` 3 |
 | Selection | `select` 12, `selection` 2 |
-| History and workflow: timeline, folders, copy and paste, undo, repeat | `timeline` 26, `edit` 5 |
-| View and browser: named views, fit, home, visibility, isolate | `view` 50, `browser` 16 |
-| Inspect and analysis | `inspect` 41 |
+| History and workflow: timeline, folders, copy and paste, undo, repeat | `timeline` 27, `edit` 5 |
+| View and browser: named views, fit, home, visibility, isolate | `view` 52, `browser` 19 |
+| Inspect and analysis | `inspect` 44 |
 | Intended contacts and the bill of materials, single ids from the otherwise excluded `assembly` namespace (owner, 2026-12-18: the clearance-requirements plan's Q1 takes upstream's saved contacts; 2026-12-20: plan step L5 takes `assembly.bom`) | `assembly` 4 |
 | Files, recovery and part metadata | `file` 21, `doc` 5, `document` 7, `engine` 3 |
 | Reference images on a plane, and tracing one into a sketch (owner, 2026-12-13); decals, images on a body's face (owner, 2026-12-14) | `canvas` 8 |
@@ -83,11 +83,12 @@ variants. In scope:
 
 Exceptions inside these namespaces sit in `scope.exclude`, each with its reason in `scope.reasons`:
 freehand ink strokes, the render workspace's view commands, tabs (an open question), robot-model
-exports, desktop slicers, file signing, PCB import, desktop file management, plugin import, and the
-two fastener analyses. Out of scope by design (`scope.excludePrefixes`, each with a reason): freeform, sheet metal, plastics, frames and weldments, assembly
+exports, desktop slicers, file signing, PCB import, desktop file management, plugin import, the
+two fastener analyses, and T-spline surfaces (`surface.tspline*`, freeform). Out of scope by design
+(`scope.excludePrefixes`, each with a reason): freeform, sheet metal, plastics, frames and weldments, assembly
 features and joints (after components), motion, explode, contact sets, configurations, drawings,
 render, point clouds and scans, libraries and standard parts, generators
-(pulley, shaft spline), notes, plugins, tabs, and window chrome. Every upstream namespace is in
+(pulley, shaft spline), notes, the built-in assistant's design notes, plugins, tabs, and window chrome. Every upstream namespace is in
 one list or the other: `scripts/check-port-docs.sh` fails with `E_UNCLASSIFIED` on an id in
 neither, so a new namespace upstream gets a decision instead of falling out of scope unseen. A
 new area needs a note in `docs/design.md` and a scope-block change, never a quiet port.
@@ -234,7 +235,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 | `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over replicad/OCCT (`src/kernel/replicad.ts`) | an adapter, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
 | `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through replicad + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF export out of scope; glTF import came with mesh bodies (`src/mesh/read/`, 2026-12-20) |
-| `engine/cmd/*` (396 command specs at the first pin, 1181 at b01cd951) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
+| `engine/cmd/*` (396 command specs at the first pin, 1247 at 0b976da3) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
 | `mcp` (15 tools) | 2.8k | MCP tool generator from the catalogue (`docs/cad-api.md` §6) | not hand-written: one tool per in-scope method plus the six non-catalogue tools (2026-11-21, owner: replaced by a few generic tools that take a command id, stage 4 of `docs/plans/2026-11-21-agent-interface.md`; this row is rewritten when that stage is built) |
 | `ui-egui` (egui front end) | 97.7k | React UI in `src/ui` (React, react-three-fiber, three.js, zustand) over the CAD runtime worker (`src/runtime`) | **ported** (owner decision 2026-10-20): the egui source is read for layout, measurements, colours and interaction behaviour, which are re-implemented in React with `path:line` receipts in each component; no Rust is translated. Since the shell redesign (owner decision 2026-12-07) also `crates/ui-kit`, `crates/theme` and `crates/look`: theme tokens are generated from `crates/theme/src/palettes.rs` by `scripts/gen-theme-tokens.ts`; the icon masters are vendored by `scripts/gen-ui-assets.ts` (§11). Since 2026-12-21 (owner decision 1 of `docs/plans/2026-12-21-t3-ui-stack-and-themes.md`) the interface's styling, colours and typography follow T3 Code's Tailwind v4 and Base UI stack and its theme engine instead; layout, sizes, icons and interaction behaviour still come from upstream, and the CAD colours (`src/ui/theme.ts`) start from upstream's tokens: selection, axis and sketch colours stay upstream's unless a theme's `cad` section overrides them, while the viewport background and accents are tuned to the active theme (decision 2) |
@@ -279,7 +280,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 6. **Every mutation takes `intent`, `expected_revision` (required) and `operationId`.** Reads take
    nothing extra and append nothing.
 7. **Preconditions are `Disabled` errors naming the command that satisfies them**, not booleans.
-   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 312 of 1181 false at `b01cd951`)
+   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 320 of 1247 false at `0b976da3`)
    is never the contract.
 8. **Effects are declared, not discovered.** `read-only | mutating | file-io | external` in the
    overlay; `batchable` = mutating minus history, cutoff, camera and lifecycle commands (`edit.*`,
@@ -611,7 +612,7 @@ whole.
 ## 9. Feature semantics
 
 For each in-scope `FeatureKind` variant: its **fields and referenced types with serde defaults are
-the generated table** `generated/solidcraft-features.md` (D8; 108 variants and 87 same-file types at `b01cd951`);
+the generated table** `generated/solidcraft-features.md` (D8; 115 variants and 104 same-file types at `0b976da3`);
 this companion table adds the commands that create it (the `crates/engine/src/cmd/*.rs` files that
 construct the variant at the pin [measured by grep of `FeatureKind::<Kind> {`]), the kernel calls
 it needs (upstream's `crates/kernel` functions, `docs/solidcraft-investigation.md` §8, mapped to
@@ -695,6 +696,11 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `SurfaceChamfer` | `surface.chamfer` (`surface.rs`) | `surfaceCorner` (a bevel), as the fillet, by `BRepFilletAPI_MakeChamfer` | `op surface.chamfer {a, b, distance, distance2 \| angle, flip, trim, name}` (surfaces plan, slice T4) |
 | `LivingHinge` | `solid.living_hinge` (`living_hinge.rs`) | not mapped yet (in scope since 2026-12-18) | `op solid.living_hinge` |
 | `SurfaceRebuild` | `surface.rebuild` (`net_edits.rs`) | not mapped yet (in scope since 2026-12-18) | `op surface.rebuild` |
+| `PartingDraft` | `solid.parting_draft` (`parting_draft.rs`) | not mapped yet (in scope since 2026-12-25) | `op solid.parting_draft` |
+| `SolidSweep` | `solid.solid_sweep` (`solid_sweep.rs`) | not mapped yet (in scope since 2026-12-25) | `op solid.solid_sweep` |
+| `EditFace` | `surface.edit_face` (`edit_face.rs`) | not mapped yet (in scope since 2026-12-25) | `op surface.edit_face` |
+| `SurfaceFromNet` | `surface.from_net` (`net_edits.rs`) | not mapped yet (in scope since 2026-12-25) | `op surface.from_net` |
+| `SurfaceInset` | `surface.inset` (`surface.rs`) | not mapped yet (in scope since 2026-12-25) | `op surface.inset` |
 
 Rules for every variant: the op entry's params are the command's params (never the variant's
 internal fields: `edge_refs`, `face_names`, `participants` are replay state in NuoCAD, derived
@@ -753,7 +759,7 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 The React UI is ported from `crates/ui-egui` (owner decision 2026-10-20, replacing the earlier rule that it is written from this map without reading egui code): structure, sizes, colours and interaction patterns are read from the egui source and re-implemented in `src/ui`, and this map stays the command source. Since 2026-12-21 the interface's styling, colours and typography follow T3 Code's stack and theme engine (`docs/plans/2026-12-21-t3-ui-stack-and-themes.md`, decision 1); the CAD colours start from upstream's tokens, with the viewport background and accents tuned to the active theme (decision 2). Commands the core does not implement yet are shown disabled with the reason in local development (`bun run dev`, where `SHOW_UNPORTED` in `src/ui/unported.ts` is true), highlighted as unported placeholders, and left out of every production build (`docs/deploy.md`, "Unported placeholders and visitor wording"). `bun scripts/gen-ui-assets.ts --repo <solidcraft> --rev <sha>` re-vendors the icons (those published under MIT OR Apache-2.0, §2.6) and regenerates the toolbar's command list, and `bun scripts/gen-theme-tokens.ts --repo <solidcraft> --rev <sha>` the theme tokens; both run on every pin move since the owner decided on 2026-12-07 to follow upstream's redesigned shell (`docs/plans/2026-12-07-shell-redesign.md`). **The registry columns** (`label`,
 `tab`, `panel`, `shortcut`, source line, params doc) are the generated table
-`generated/solidcraft-command-map.md` (1181 rows at `b01cd951`; the in-scope rows are the ones the ledger's scope
+`generated/solidcraft-command-map.md` (1247 rows at `0b976da3`; the in-scope rows are the ones the ledger's scope
 selects). Tabs and panels at the first pin (f9342aa8; the generated map has the current ones): SOLID 90 (ASSEMBLE 18, CONFIGURE 2, CONSTRUCT 19, CREATE 23,
 INSERT 3, INSPECT 3, MODIFY 20, POSITION 2), SKETCH 86 (CONSTRAINTS 15, CREATE 41, FINISH SKETCH 2,
 INSERT 5, INSPECT 9, MODIFY 11, PATTERN 3), SURFACE 20, SHEET METAL 9, PLASTIC 6, RENDER 2, MESH 1;

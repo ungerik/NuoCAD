@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
+  "pin": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
   "entries": {
     "appearance.assign": {
       "canonicalId": "appearance.assign",
@@ -17,7 +17,8 @@
       ],
       "rejectedModes": [
         "name without color, or with appearance",
-        "PBR values (NuoCAD's looks are a colour, an opacity and a name)"
+        "PBR values (NuoCAD's looks are a colour, an opacity and a name)",
+        "entry (a material library's look, upstream #25386 at 0b976da3bc24)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -2469,6 +2470,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "body.mass": {
+      "canonicalId": "body.mass",
+      "toolName": "body_mass",
+      "method": "ops.body.mass",
+      "namespace": "body",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "body.print_face": {
       "canonicalId": "body.print_face",
       "toolName": "body_print_face",
@@ -2571,6 +2586,20 @@
       "canonicalId": "browser.expand_all",
       "toolName": "browser_expand_all",
       "method": "ops.browser.expandAll",
+      "namespace": "browser",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "browser.expand_visible": {
+      "canonicalId": "browser.expand_visible",
+      "toolName": "browser_expand_visible",
+      "method": "ops.browser.expandVisible",
       "namespace": "browser",
       "effects": "mutating",
       "batchable": true,
@@ -2693,10 +2722,38 @@
       "resultSchema": null,
       "authored": false
     },
+    "browser.show_all": {
+      "canonicalId": "browser.show_all",
+      "toolName": "browser_show_all",
+      "method": "ops.browser.showAll",
+      "namespace": "browser",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "browser.show_hidden_at": {
       "canonicalId": "browser.show_hidden_at",
       "toolName": "browser_show_hidden_at",
       "method": "ops.browser.showHiddenAt",
+      "namespace": "browser",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "browser.swap_visibility": {
+      "canonicalId": "browser.swap_visibility",
+      "toolName": "browser_swap_visibility",
+      "method": "ops.browser.swapVisibility",
       "namespace": "browser",
       "effects": "mutating",
       "batchable": true,
@@ -14053,6 +14110,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "inspect.distance_to_body": {
+      "canonicalId": "inspect.distance_to_body",
+      "toolName": "inspect_distance_to_body",
+      "method": "ops.inspect.distanceToBody",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "inspect.draft": {
       "canonicalId": "inspect.draft",
       "toolName": "inspect_draft",
@@ -15165,6 +15236,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "inspect.section.measure": {
+      "canonicalId": "inspect.section.measure",
+      "toolName": "inspect_section_measure",
+      "method": "ops.inspect.sectionMeasure",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "inspect.section.rename": {
       "canonicalId": "inspect.section.rename",
       "toolName": "inspect_section_rename",
@@ -15542,6 +15627,20 @@
       "canonicalId": "inspect.sweep_clearance",
       "toolName": "inspect_sweep_clearance",
       "method": "ops.inspect.sweepClearance",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.terminals": {
+      "canonicalId": "inspect.terminals",
+      "toolName": "inspect_terminals",
+      "method": "ops.inspect.terminals",
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
@@ -23253,7 +23352,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "text_offset (text_at places the value; upstream #29997 at 0b976da3bc24)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -25349,6 +25450,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "sketch.helix": {
+      "canonicalId": "sketch.helix",
+      "toolName": "sketch_helix",
+      "method": "ops.sketch.helix",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "sketch.include_3d": {
       "canonicalId": "sketch.include_3d",
       "toolName": "sketch_include_3d",
@@ -25751,7 +25866,8 @@
         "TEXT and MTEXT (sketch text is not ported: left out with a warning, `texts` is 0)",
         "DWG (a DWG is not a DXF: save it as DXF first)",
         "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)",
-        "three_d, layers, by_layer, flatten (a 3D DXF drawing as 3D curves, upstream 4bcd94bf28; not ported: a drawing that leaves one plane is flattened, and the reply warns so, without upstream's `three_d` hint)"
+        "three_d, layers, by_layer, flatten (a 3D DXF drawing as 3D curves, upstream 4bcd94bf28; not ported: a drawing that leaves one plane is flattened, and the reply warns so, without upstream's `three_d` hint)",
+        "at_z (only with three_d; upstream #33960 at 0b976da3bc24)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -29089,7 +29205,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "free_ends (the ends of the copy may be joined to other curves; upstream #33260 at 0b976da3bc24)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -32383,7 +32501,9 @@
         "tangent_chain: false (only the picked edges; OCCT chamfers each picked edge's tangent chain, upstream's default true)",
         "body (a pick's body; picks are references here)",
         "name (a feature has no name of its own in NuoCAD)",
-        "a size that does not fit, a seam and an edge its faces meet smoothly along are a committed EvaluationFailed that names the edge"
+        "a size that does not fit, a seam and an edge its faces meet smoothly along are a committed EvaluationFailed that names the edge",
+        "overflow: keep_edges|roll_past (a chamfer larger than a face beside its edge; upstream #36506 at 0b976da3bc24)",
+        "corner: mitre|chamfer (where three chamfers meet: OCCT cuts the corner flat, upstream's chamfer, and upstream's default runs them to a point; upstream #35110 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -32555,7 +32675,8 @@
         "a sketch's profile with holes, several profiles, or more than 800 walls (its curves times the turns; 400 joined to, cut from or intersected with a body)",
         "axis as a reference to an edge, a face or a sketch line (give base and axis)",
         "keep_removed, new_component, component_name, turns, body_name, body_names, participants",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -33091,7 +33212,8 @@
         "new_component / component_name (make the component first: component.create)",
         "name (a feature name: NuoCAD steps carry none)",
         "operation: new",
-        "a cut that splits the target into pieces: upstream makes each piece a body; NuoCAD keeps them in one body and warns"
+        "a cut that splits the target into pieces: upstream makes each piece a body; NuoCAD keeps them in one body and warns",
+        "tool_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -33155,6 +33277,20 @@
       "canonicalId": "solid.cone",
       "toolName": "solid_cone",
       "method": "ops.solid.cone",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.convert_blend": {
+      "canonicalId": "solid.convert_blend",
+      "toolName": "solid_convert_blend",
+      "method": "ops.solid.convertBlend",
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
@@ -33600,7 +33736,8 @@
         "face as a world point [x,y,z]: NuoCAD names faces by reference",
         "touching, name (a feature name: NuoCAD steps carry none)",
         "components (an emboss across a moved part's placement)",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it)",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "sketch.finish",
@@ -33817,7 +33954,8 @@
         "To Object on a slanted or curved face, a plane, a construction point or a sketch point (upstream cuts the profile by a slanted face; NuoCAD takes faces parallel to the sketch, corners and points)",
         "corner: preserve_curvature|tangent|round (how a taper closes corners); a taper of a spline or ellipse wall",
         "distance with through_all or to (upstream keeps a distance whose sign picks the side; NuoCAD refuses it)",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -34474,7 +34612,9 @@
         "body (a pick's body; picks are references here)",
         "edge_radii (a radius per picked edge in one fillet, upstream #18732; one radius for every edge here)",
         "faces (round every boundary edge of the picked faces, upstream 81312ef6cd)",
-        "overflow: keep_edges|roll_past (upstream #30567: new fillets keep the edge past a short face; OCCT fails there, so NuoCAD refuses what upstream builds)"
+        "overflow: keep_edges|roll_past (upstream #30567: new fillets keep the edge past a short face; OCCT fails there, so NuoCAD refuses what upstream builds)",
+        "full_round (three faces, no radius; upstream #36400 at 0b976da3bc24)",
+        "between_faces (the edges two faces share; upstream #36398 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -34610,7 +34750,8 @@
         "a class (thread_class) with modeled: true, which is cut at the thread's basic size; modeled without thread; more than 100 turns a hole or 200 a step",
         "off-face `position` snapping along `direction` onto the first face hit (use a point on the face, or `from_position: true`)",
         "ease_out, far (far-side counterbore/countersink), bridge (3D-print bridge layers), references (edge/vertex offset placement), measure_from",
-        "participants, body, name, body_name, body_names, old_surface_start, mirror_outward"
+        "participants, body, name, body_name, body_names, old_surface_start, mirror_outward",
+        "body (targets says which bodies are drilled; upstream #37429 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -35456,7 +35597,10 @@
         "keep_removed",
         "touching: separate",
         "body_name (name is the body's)",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "profiles_3d (a section from a loop of a 3D sketch; upstream #33026 at 0b976da3bc24)",
+        "align_circle_seams (upstream #34818 at 0b976da3bc24)",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -35957,7 +36101,9 @@
         "about a cone or a torus (an edge that is a line or a circle, or a cylindrical face)",
         "a matrix that scales, shears or mirrors (solid.mirror mirrors)",
         "bodies as one bare name (upstream also takes a string): give a list",
-        "an amend that changes copy: make a new step"
+        "an amend that changes copy: make a new step",
+        "body_features (every body of a feature; upstream #23780 at 0b976da3bc24)",
+        "follow_bodies (a turn about a body's centre follows the body; upstream #37543 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -36299,6 +36445,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "solid.parting_draft": {
+      "canonicalId": "solid.parting_draft",
+      "toolName": "solid_parting_draft",
+      "method": "ops.solid.partingDraft",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "solid.pattern.circular": {
       "canonicalId": "solid.pattern.circular",
       "toolName": "solid_pattern_circular",
@@ -36365,7 +36525,8 @@
         "keep_removed",
         "operation: new_component, component_name, new_component",
         "all_bodies_touched, body_name, body_names, participants",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "sketch.line3d",
@@ -36572,7 +36733,8 @@
       "rejectedModes": [
         "bodies as one bare name (upstream also takes a string): give a list",
         "the same body twice (upstream ignores the repeat)",
-        "name (a feature name: NuoCAD steps carry none)"
+        "name (a feature name: NuoCAD steps carry none)",
+        "body_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -36649,7 +36811,8 @@
         "keep_removed",
         "touching: separate",
         "body_name (name is the body's)",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -37340,6 +37503,20 @@
       "authored": true,
       "note": "Ported from solidcraft b01cd951 (tests/shell.test.ts, upstream's oracle values). OCCT's thick-solid operation, each result checked against the body it was made from: valid, closed, every kept face still there, the walls as thick as asked. Inner corners stay sharp, as upstream's. A cavity that cuts the body into pieces leaves one body and a warning."
     },
+    "solid.solid_sweep": {
+      "canonicalId": "solid.solid_sweep",
+      "toolName": "solid_solid_sweep",
+      "method": "ops.solid.solidSweep",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "solid.sphere": {
       "canonicalId": "solid.sphere",
       "toolName": "solid_sphere",
@@ -37645,7 +37822,8 @@
         "operation: new_component, component_name, new_component",
         "all_bodies_touched, body_name, body_names, participants",
         "a section drawn slanted to its path along more than two path pieces (OCCT cannot mitre it; upstream assembles its own mitres)",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.pipe",
@@ -38021,7 +38199,8 @@
         "a class on a modeled thread (it is cut at the basic size), clearance (3D-print fit)",
         "more than 100 turns modeled, counted once a start: 25 turns with 4 starts (OCCT's boolean cannot be stopped once it runs)",
         "a length or an offset without `from` on a wall with two free ends, or none",
-        "form, old_auto_size, face_as_drawn, continuous_flanks, cone_tip (keys of older upstream designs)"
+        "form, old_auto_size, face_as_drawn, continuous_flanks, cone_tip (keys of older upstream designs)",
+        "tip: end (chamfer the far end only; upstream #33146 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -39242,6 +39421,20 @@
       "authored": true,
       "note": "T4 of docs/plans/2026-12-07-surfaces.md. As surface.fillet, bevelled by BRepFilletAPI_MakeChamfer; face chamfer(<a's face>|<b's face>)."
     },
+    "surface.edit_face": {
+      "canonicalId": "surface.edit_face",
+      "toolName": "surface_edit_face",
+      "method": "ops.surface.editFace",
+      "namespace": "surface",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "surface.extend": {
       "canonicalId": "surface.extend",
       "toolName": "surface_extend",
@@ -39966,7 +40159,8 @@
         "both solids",
         "extend (not supported yet: extend the surface with surface.extend first)",
         "radius as an expression string",
-        "a surface that ends inside the other without cutting it through"
+        "a surface that ends inside the other without cutting it through",
+        "type: chord|curvature (upstream #36217 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.patch",
@@ -40128,6 +40322,34 @@
       "authored": true,
       "note": "T4 of docs/plans/2026-12-07-surfaces.md. Each cut by the other (BRepAlgoAPI_Splitter), the kept pieces sewn and the seam rounded by BRepFilletAPI_MakeFillet; face blend(<a's face>|<b's face>)."
     },
+    "surface.from_net": {
+      "canonicalId": "surface.from_net",
+      "toolName": "surface_from_net",
+      "method": "ops.surface.fromNet",
+      "namespace": "surface",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "surface.inset": {
+      "canonicalId": "surface.inset",
+      "toolName": "surface_inset",
+      "method": "ops.surface.inset",
+      "namespace": "surface",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "surface.loft": {
       "canonicalId": "surface.loft",
       "toolName": "surface_loft",
@@ -40150,7 +40372,9 @@
         "connectors",
         "leave",
         "sampled_ends",
-        "body_name (name is the body's)"
+        "body_name (name is the body's)",
+        "centerline (upstream #36041 at 0b976da3bc24)",
+        "sampled_sections (upstream #32997 at 0b976da3bc24)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -40585,7 +40809,8 @@
         "faces as points [x, y, z] (named by reference)",
         "body (the faces' references name it)",
         "distance or tolerance as an expression string",
-        "body_name (name does it)"
+        "body_name (name does it)",
+        "corners: apart (faces across a sharp edge stay joined, upstream's extended; upstream #32959 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.extrude"
@@ -41935,7 +42160,8 @@
       "rejectedModes": [
         "tolerance as an expression string (numbers only)",
         "body_name (name does it)",
-        "form_seam (Forms are not ported)"
+        "form_seam (Forms are not ported)",
+        "body_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.extrude"
@@ -42273,7 +42499,8 @@
         "form_half_walls / form_planar_walls",
         "operation: new_component, component_name, new_component (make the component first: component.create)",
         "keep_removed (a cut that also keeps the material it removes as bodies, upstream #29393)",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "body_features, target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.extrude"
@@ -42477,7 +42704,8 @@
         "keep given as picks of faces (points are what upstream takes too)",
         "extend: true on a mutual trim (not supported yet: Extend the short surface up to the other first)",
         "curves direction face_normal (OCCT's normal projection is not in NuoCAD's build)",
-        "construction planes as the plane (not ported yet)"
+        "construction planes as the plane (not ported yet)",
+        "with as a list, keep_with per surface (more than two sheets at once; upstream #35036 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.extrude",
@@ -42798,7 +43026,8 @@
       ],
       "rejectedModes": [
         "faces as points [x, y, z] on the faces (NuoCAD names faces by reference, which survives a rename and an amend)",
-        "a body per face taken out (NuoCAD keeps them as sheets of one body per step, owner decision 2026-12-20)"
+        "a body per face taken out (NuoCAD keeps them as sheets of one body per step, owner decision 2026-12-20)",
+        "edges (open a body along picked edges; upstream #35672 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.extrude"
@@ -42932,7 +43161,8 @@
       ],
       "rejectedModes": [
         "face or holes as points (named by reference)",
-        "in_place on a solid (a face of a solid cannot grow without its neighbours)"
+        "in_place on a solid (a face of a solid cannot grow without its neighbours)",
+        "outer: full (a piece of a cylinder, cone, sphere or torus back to the whole surface; upstream #35246 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.patch",
@@ -43472,6 +43702,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "timeline.use_rebuilt": {
+      "canonicalId": "timeline.use_rebuilt",
+      "toolName": "timeline_use_rebuilt",
+      "method": "ops.timeline.useRebuilt",
+      "namespace": "timeline",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "view.ambient_occlusion": {
       "canonicalId": "view.ambient_occlusion",
       "toolName": "view_ambient_occlusion",
@@ -43508,7 +43752,9 @@
       "effects": "mutating",
       "batchable": false,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "camera as eye and target (upstream #33683 at 0b976da3bc24)"
+      ],
       "dependencies": [],
       "paramsSchema": null,
       "resultSchema": null,
@@ -43906,6 +44152,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "view.quick_measure": {
+      "canonicalId": "view.quick_measure",
+      "toolName": "view_quick_measure",
+      "method": "ops.view.quickMeasure",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "view.rename": {
       "canonicalId": "view.rename",
       "toolName": "view_rename",
@@ -44148,6 +44408,20 @@
       "canonicalId": "view.visual_style",
       "toolName": "view_visual_style",
       "method": "ops.view.visualStyle",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.wireframe": {
+      "canonicalId": "view.wireframe",
+      "toolName": "view_wireframe",
+      "method": "ops.view.wireframe",
       "namespace": "view",
       "effects": "mutating",
       "batchable": false,

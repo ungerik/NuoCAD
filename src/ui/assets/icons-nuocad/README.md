@@ -40,6 +40,8 @@ command off the placeholder, not to be final.
 | `svg/model/wedge.svg` | `solid.wedge` (Wedge) |
 | `svg/model/face_offset_curve.svg` | `surface.offset_curve` (Offset Curve in a Face; its master became `face_offset_curve` at `b01cd951`) |
 | `svg/model/living_hinge.svg` | `solid.living_hinge` (Living Hinge, added at `b01cd951`) |
+| `svg/model/helix.svg` | `sketch.helix` (Helix, added at `0b976da3`) |
+| `svg/model/view_front.svg`, `svg/model/view_back.svg`, `svg/model/view_left.svg`, `svg/model/view_right.svg`, `svg/model/view_top.svg`, `svg/model/view_bottom.svg`, `svg/model/view_iso.svg` | `view.front` … `view.isometric` (the standard views, with masters of their own since `0b976da3`: the face looked at, on a box seen from outside or, for the far faces, from inside) |
 | `svg/flat/review_mark.svg` | `view.review` (Review) |
 | `svg/flat/isolate.svg` | `view.isolate_others` (Show Isolated-Away Parts) |
 | `svg/flat/unisolate.svg` | `browser.unisolate` (Exit Isolation) |

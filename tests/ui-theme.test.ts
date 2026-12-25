@@ -140,10 +140,10 @@ describe("the token reader (scripts/gen-theme-tokens.ts)", () => {
 });
 
 describe("the generated tokens", () => {
-  it("are upstream's 278 fields at the pin, but five that NuoCAD does not take", () => {
+  it("are upstream's 281 fields at the pin, but five that NuoCAD does not take", () => {
     const ledger = JSON.parse(readFileSync(join(import.meta.dirname, "../docs/solidcraft-port-ledger.json"), "utf8")) as { pin: string };
     expect(generated.sha).toBe(ledger.pin);
-    expect(Object.keys(generated.light)).toHaveLength(273);
+    expect(Object.keys(generated.light)).toHaveLength(276);
     expect(Object.keys(generated.dark)).toEqual(Object.keys(generated.light));
     expect(Object.keys(generated.notTaken).sort()).toEqual(["analysis", "borders", "kernel_kinds", "paper_dark_lines", "paper_lines"]);
   });

@@ -1127,3 +1127,249 @@ agent chat, face → DXF export.
 threading work; translations; desktop and egui rendering internals; tests, formatting and clippy. The icon redraws
 (ecf84f9, 4740f1b, 4eadd92) are brand-licensed masters NuoCAD cannot vendor, but the look-alike problem they fix
 (circle/circle2, slot/slot_center) is in NuoCAD's copies too: NuoCAD would draw its own.
+
+## Triaged at 0b976da3 (2026-12-25)
+
+The 537 merged pull requests that touch the ledger's `ui` paths between `ui.baseline` `b01cd951` and `0b976da3` (3,179
+commits; every one is inside a merged pull request, so the triage went by pull request): 44 PORT, 357 WAITS, 136
+IRRELEVANT. `ui.baseline` moved to `0b976da3`. NuoCAD paths are relative to `src/ui/`; those that start with `ops/` or
+`mcp/` are under `src/`. Sizes S, M and L compare the items with each other. The PORT lines were checked against
+NuoCAD's code by reading it, not by running it. What was ported since is in `CHANGELOG.md`.
+
+### PORT (44 merges in 40 items)
+
+#### Sketch
+
+- **#34800 (ebd4b0c1fd)** | S-M | viewport/scene.tsx:539 (`depthTest: !active`)
+  - Upstream: Sketch: a shown sketch is drawn through the model, as the open sketch is
+  - Curves of a shown, finished sketch are drawn through the bodies in front of them (no depth test); the profile fills stay behind the bodies. A face in front still wins the click. NuoCAD draws only the open sketch without the depth test.
+- **#32067 (0ad4bd86ac)** | S | viewport/scene.tsx:532 (style `selected`, 3.5 px, no rim)
+  - Upstream: Sketch: selected curves stand out from unconstrained lines
+  - A selected curve of the open sketch gets a contrasting rim: core 3.5 px, rim 3 px wider, every rim drawn before every core. NuoCAD gives a rim only to selected edges (:462).
+- **#30814 (ac93d3ff7c) + #35970 (70bcd40cd1)** | M | sketch/ToolOverlay.tsx:125 + sketch/tools.ts:674 (picks held in `useTool.picks`)
+  - Upstream: Sketch constraints: number the picks in order while a constraint waits (#28169)
+  - Upstream: Sketch constraints: number the picks of the remaining constraint tools (#28169)
+  - Numbered chips (1, 2, 3) beside the picks a constraint tool holds, from the first pick on; about 16 x 20 px, centred 16 px below the pick, else above, else right or left, never over a constraint glyph or outside the view. Not in the Dimension tool. 35970 adds Horizontal/Vertical, Curvature and Polygon, and Measure's picks. NuoCAD only highlights the picks.
+- **#33123 (9d02cd9127)** | M | dialogs/Dialogs.tsx:957 (`SketchPalette`)
+  - Upstream: Sketch Palette: preview the current plane and choose a new one (#31546)
+  - The palette gets a Plane row that names the open sketch's plane; hovering previews the plane, a click (after a confirmation) finishes the sketch and opens Redefine Sketch Plane, which NuoCAD has (`sketch.redefine`).
+- **#35070 (2a1f0b64a6)** | S-M | dialogs/Dialogs.tsx:957 (`SketchPalette`), from `sk.report.redundant` (sketch/SketchOverlay.tsx:457)
+  - Upstream: Sketch: select redundant constraints together for review and deletion
+  - Button "Select redundant constraints ({count})", tooltip "Select constraints already implied by others. Review the selection, then use Delete to remove it." Leaves out dimensions, driven ones, those held by a group or pattern, and shared midpoints; shown only with no tool or dialog open. NuoCAD marks redundant glyphs but offers no way to select them.
+- **#35907 (0ea6d897c9)** | S | viewport/Viewport.tsx:847 (`toolClick(x, y, d.moved, ...)`) + sketch/tools.ts:674
+  - Upstream: Sketch: a quick click lands where the button went down, taking the point it aimed at (#35751)
+  - A drawing tool's click that drifted less than the drag threshold puts its point where the button went down. NuoCAD takes the release position.
+- **#34264 (7aa93ed5f1)** | M | viewport/Viewport.tsx:1026 (`openContextMenu`, sketch menu) + sketch/tools.ts:1228 (`preselectionCall`) + ops/sketchops.ts:1189 (`points` must be exactly 2)
+  - Upstream: Sketch: align three or more selected points horizontally or vertically
+  - With three or more sketch points selected, the context menu shows Horizontal and Vertical, which align all of them in one step; selected constraint glyphs are ignored. NuoCAD has no such rows, its tool takes one line or two points, and its command takes exactly two, so the command needs the engine half too.
+- **#29997 (d3b83066f1)** | L | sketch/annotate.ts, sketch/tools.ts, dialogs/Dialogs.tsx:957
+  - Upstream: Sketch dimensions: move a value in the Dimension tool, and give a crowded new value a readable spot (#29994)
+  - (1) A dimension's value can be dragged while the Dimension tool is out. (2) Palette option "Automatic placement" (off by default): each new dimension goes where it reads best (above, below or inside what it measures, clear of other values and lines, on the pointer's side). NuoCAD places a dimension only where the pointer clicks.
+- **#37544 (da40d57f96)** | S-M | sketch/tools.ts:1189 (`axisBrowserPick`: `picks.length === 2 ? own : null`) + the canvas pick
+  - Upstream: Sketch: Symmetry takes an origin axis you click, also in a sketch on a face away from it
+  - Symmetry takes any origin axis as its mirror line, clicked in the view as well as in the Browser, also in a sketch on a face away from the axis (the axis is projected; an axis square to the sketch counts as a point). NuoCAD takes only the sketch's own x or y, as the third pick.
+- **#36516 (3a049990e0)** | S | sketch/annotate.ts:310; dialogs/HoleDialog.tsx:321,330
+  - Upstream: Dimensions: show the diameter sign ⌀ in sketches, measurements and drawings
+  - The diameter sign is U+2300 in dimension labels, not the letter U+00D8; Hole's captions read "Counterbore" and "Countersink" with that sign, where NuoCAD has "CBore Dia" and "CSink Dia".
+- **#33260 (786bf17117)** | S-M | dialogs/Dialogs.tsx:758 (`OffsetDialog`) + dialogs/calls.ts:631 (`offsetCall`) + ops/sketchops.ts (`sketch.offset`)
+  - Upstream: Sketch: let offset endpoints meet other curves while keeping the offset distance
+  - Offset gets a tick "Free endpoints" ("Let both ends of an open chain of lines and arcs slide without changing the offset distance."), sent as `free_ends: true`. Needs the command's new parameter first; nothing in NuoCAD reads it today.
+- **#37265 (298dadf066)** | S | dialogs/calls.ts:631 (`offsetCall`)
+  - Upstream: Sketch Offset dialog: in Construction mode, OK makes construction curves
+  - Together with backlog item ff0fabc675 (Offset in Construction mode makes construction curves), still open: OK, not only the preview, sends the construction line type.
+
+#### Paths, dialogs and picking
+
+- **#33356 (e50fd00ce0)** | M | dialogs/pathPicks.ts, shell/Browser.tsx, shell/Timeline.tsx:88
+  - Upstream: Pick a whole sketch or a chain of 3D lines for Sweep and Loft
+  - Together with backlog items e9f1b6fb97 and dfdad35d08 (a click in the Browser fills the open window's Profiles): with Path active in Sweep or Pipe, a click on a sketch's Browser row or timeline item fills Path with that sketch's drawn curves. NuoCAD fills the path only curve by curve in the view.
+- **#33426 (f19948e30f)** | S-M | dialogs/pathPicks.ts:53 (`togglePath`)
+  - Upstream: Tangent chain selects smoothly connected sketch curves and stops at corners
+  - Picking one sketch curve for a path also takes every curve that continues it smoothly, and stops at a corner; the picked curve stays first. Upstream does it while Tangent Chain is ticked. NuoCAD toggles one curve; `sketch/chains.ts` joins end to end without testing tangency.
+- **#32606 (c8afdbdb4b)** | M | dialogs/PlaneDialogs.tsx:63,82 + dialogs/planes.ts:59,67 + ops/constructplane.ts
+  - Upstream: Construction planes and axes: a Reverse tick turns one around, and everything built on it follows
+  - Offset Plane and Plane at Angle get a tick "Reverse normal" (parameter `reverse`) and an arrow in the preview that shows which way the plane faces. NuoCAD has neither.
+- **#36141 (75e8c5c127)** | S | dialogs/calls.ts:137-146 (`shownScope`, `embossCall`)
+  - Upstream: Cut: a cut or hole that names no bodies cuts the solid and leaves a mesh body alone
+  - The bodies a new Emboss or Deboss with no Target Face names leave mesh bodies out, which it cannot change. NuoCAD names every shown body of the component.
+- **#28521 (b274aa915a)** | S | dialogs/Dialogs.tsx:215-337 (`ExtrudeDialog`, Target Bodies)
+  - Upstream: Extrude: a Join at Target Bodies "All" no longer shows and changes a hidden body unnoticed (#28150)
+  - A Join with no Target Bodies picked that would also join hidden bodies says so in a warning row, "Also joins hidden bodies: {names}". NuoCAD has only the general tooltip.
+- **#34434 (e5efa26614)** | S | dialogs/BodyMotionDialogs.tsx:77-88 (`MirrorBodiesDialog`)
+  - Upstream: Mirror: OK applies only the operation its Operation row shows (#34433)
+  - OK never applies an Operation the row did not show: when the answer changes New Body to Join (or back), the window stays open with a note and the next OK applies. NuoCAD applies the changed operation at once if OK came before the preview's answer.
+- **#33675 (a0c2500a58)** | M | dialogs/BodyMotionDialogs.tsx:39 + dialogs/bodyMotion.ts:35,83 (`origin`)
+  - Upstream: Move: Rotate takes a pivot point, picked or typed
+  - The turn in Move/Copy gets an optional Pivot, a picked point or typed X, Y, Z: the axis keeps its direction and runs through that point; clearing it returns to the picked axis. NuoCAD keeps an `origin` it finds on an edited step but offers no field for it.
+- **#38023 (75df608421)** | M | viewport/pick.ts:93,106,136,149
+  - Upstream: 3D view: a part hidden behind a thin flat panel is no longer highlighted or picked through it
+  - An edge or corner behind a flat front face is hidden exactly by that face's plane, so a part behind a thin panel is no longer hovered or picked through it. NuoCAD lets anything within 0.02 x the scene radius behind the front face through. Curved and mesh faces keep the slack.
+- **#36237 (11483dbadd)** | M | dialogs/Dialogs.tsx:45 (`okState`) + dialogs/prefsPages.ts
+  - Upstream: Preferences: keep a feature whose build fails, so the design saves with it for a report
+  - Preference "Allow acceptance of failed features" (off by default): with it on, OK stays enabled when the preview fails and keeps the feature in its failed state with its error, so the design can be saved and reported. Only for OK: scripts and agents are still refused. NuoCAD disables OK on a failed preview.
+- **#19180 (0442b8a655) + #36689 (ea5f0cb1cb)** | M | styles/dialogs.css:92-106 (`.dialog`: top 148px, max-height 100% - 164px); shell/toolbarFit.ts
+  - Upstream: Window: resizes down to 320×240, and the bands, side panels, feature card and navigator adapt below 960×600
+  - Upstream: Dialogs: a feature's fields show in the smallest window
+  - Small windows, down to 320 x 240: below 960 x 600 the toolbar bands, side panels and navigator shrink or fold, and in a low window a dialog starts higher (up to just under the app bar), so at least one field shows between its title and OK. NuoCAD's dialog always starts 148 px down, and its style sheets have no rule for window size.
+
+#### Canvases
+
+- **#10190 (676857778d) + #27375 (b14cec90ef)** | L | dialogs/CanvasDialogs.tsx:179 (`EditCanvasDialog`) + viewport/canvasPick.ts, viewport/CanvasImages.tsx
+  - Upstream: Canvas: move, scale, rotate, flip and calibrate the image in the view
+  - Upstream: Edit Canvas: grab the image anywhere to move it, Esc cancels the drag; a stretched canvas traces and anchors as drawn (follow-up to #10190)
+  - Edit Canvas works on the image itself: handles to scale, turn and stretch, controls for opacity and flip, a Height field with Reset (height independent of the image's aspect). NuoCAD can already drag the canvas anywhere on the image and Esc cancels that drag, but has no handles and no Height; ops/canvas.ts:158 derives the height from the width, so stretching needs a command change.
+- **#33196 (d1979655ab)** | S-M | dialogs/CanvasDialogs.tsx:316 (`TraceRegionDialog`)
+  - Upstream: Canvas to Sketch: optionally set tolerance per region (#33195)
+  - A tick for an independent tolerance per region: the slider then sets the active region's tolerance only and its label names the region. The command already takes a tolerance per region (ops/canvasops.ts:173-180); the dialog sends one for all.
+
+#### Parameters
+
+- **#33215 (5b2ae7f411)** | M | dialogs/ParametersDialog.tsx:34 (`Row`), parameters.ts:116
+  - Upstream: Parameters: drag user parameters by name to reorder them
+  - A user parameter is dragged by its name to another place in the list (`parameters.move` with before/after); a 2 px accent line shows the gap, a drop in the same gap does nothing. NuoCAD has no reordering, in the window or as a command.
+- **#34312 (48b26d0478)** | S-M | dialogs/ParametersDialog.tsx:70, parameters.ts:202
+  - Upstream: Parameters: show unused parameters and delete them in one step
+  - Tick "Only unused parameters" lists the user parameters whose `used_by` is empty, with a button "Delete {count} unused" that deletes the listed ones as one undo step. NuoCAD deletes one at a time.
+
+#### View, keys, menus and preferences
+
+- **#33061 (44443426dc)** | S | shell/Timeline.tsx:88-94 (classes `selected` and `error` only)
+  - Upstream: History: the feature open for editing is marked in a stronger colour
+  - The timeline marks the feature open for editing (strongly) and the last one edited (weakly).
+- **#35337 (192f3ea701)** | S | shell/Browser.tsx:395-403 (Named Views), icons/allowlist.ts
+  - Upstream: Icons for the standard views (#35323)
+  - Each standard view has its own icon. NuoCAD gives Top, Front and Right the same `perspective` icon.
+- **#33122 (3dc0c46c62)** | M | shell/CommandLine.tsx:44-63
+  - Upstream: Status bar: show the active component and what’s selected (#31013)
+  - The status bar shows "Active component" and "Selection": what is selected, counted by kind, with the body, component or sketch named when all of a kind share it. NuoCAD's line shows the last message and the requirements only.
+- **#33315 (e07c7bef5a)** | S | keys.ts:68 (`keysElsewhere`)
+  - Upstream: Windows and dialogs: the arrow keys stay in an open window, not turning the 3D view behind it (#33290)
+  - Arrow keys stay in an open window until the next click in the view. NuoCAD blocks them only for text fields, lists, the S box and menus, so with a button of a window focused they still turn the view.
+- **#35471 (24b44d9a48)** | S | shell/Menu.tsx:113,143,158
+  - Upstream: Menus: Enter runs only a keyboard-selected row and ignores unhighlighted menus
+  - Enter runs a row only when the arrow keys chose it; a row merely under the pointer is not run, and Enter with no row chosen is swallowed. NuoCAD uses one `lit` row for pointer and keys, so Enter runs the hovered row.
+- **#36430 (ae2b9d9981) + #36946 (4935bc1e7c)** | S | viewport/menus.ts:27-28, viewport/Viewport.tsx:1077-1078, shell/AppBar.tsx:123-126,140,195,205,246
+  - Upstream: Mac: tooltips and help name Cmd and Option where those are the keys
+  - Upstream: Mac: Next Tab and other keys macOS takes with Cmd are shown with Control
+  - On a Mac, menus and tooltips name Cmd and Option (Control only where macOS keeps Cmd for itself). NuoCAD writes "Ctrl+..." as fixed text there, though `comboLabel` in prefs.ts:487 already gives the Mac names.
+- **#31614 (4827acea87)** | M | viewport/Viewport.tsx:496 (`orbitDragStep`), prefs.ts, dialogs/prefsPages.ts:203-220
+  - Upstream: Free orbit: hold a key to keep the view level while you drag (#29141)
+  - Preference "Keep level while holding" (no key by default): held during a free orbit, the key keeps the horizon level; it refuses a key that a mouse mapping, another setting or a shortcut already uses, and says which. NuoCAD has only "Free orbit while holding", read at the press.
+- **#32503 (e259f8ff6a)** | S | dialogs/prefsPages.ts:92,109,110,139,188,189,206
+  - Upstream: Preferences: every setting has a tooltip, and a test keeps it so (#32429)
+  - Every preference has a help tooltip. In NuoCAD these rows have no `help`: Theme, Length decimals, Angle decimals, Mirror's preselected line, the two Extrude view rows and Arcball sensitivity.
+- **#29156 (12397ae10f)** | M | viewport/Compass.tsx:20, prefs.ts
+  - Upstream: View navigator: choose which corner of the 3D view displays the navigator
+  - The view navigator can sit in any of the four corners (right-click menu "Position" and a preference; default top right), and readouts in that corner move out of its way. NuoCAD fixes it top right.
+- **Test batch without a number (3f342efa50)** | M-L | src/view/orbit.ts:336 (`gridStep`, 1-2-5 steps, major = 5 x minor), src/view/grid.ts:26, sketch/snap.ts:197-227 (`gridPoint`, `gridFree`), sketch/moveDialog.ts:39, dialogs/prefsPages.ts, src/ops/sketchPicture.ts:114
+  - Upstream: Retest batch #4740 on main f9b4921c89
+  - This merge has no number of its own but carries pull requests that are not in the list. Three change the UI. #32784 (nested viewport grid): each grid level is the same factor (default 10) finer or coarser than the next, so lines stay in place while zooming; major lines are always lines of the next level; minor lines fade between 4 and 2 px apart; sketch points, 3D handles and drags snap to the lines on screen, no longer to a tenth of them. New Design preferences under "Grid": "Match design unit" (on), "Grid base unit", "Grid step" (2 to 1000, default 10). NuoCAD steps 1, 2, 5 and snaps to a tenth of the minor step. Keep the 1-2-5 step for the dashes of construction lines (viewport/scene.tsx:553, sketch/ToolOverlay.tsx:199): upstream's #37269 went back to it. #32609 adds File > Export "STEP options" with named faces: waits for named selections. #33357 (Drawings): waits for drawings.
+
+#### Export
+
+- **#34582 (0711cd35e3)** | S | stepFile.ts:29 (`stepExportBodies`), shell/AppBar.tsx (File menu), meshExport.ts
+  - Upstream: File › Export: a Visible bodies only tick that leaves hidden bodies out (#26619)
+  - File menu tick "Visible bodies only", remembered: exports then leave hidden bodies out, and Save As Mesh starts with the visible ones. NuoCAD's Save As Mesh already offers Visible, but Export STEP writes the selected bodies or else all, hidden ones included.
+
+#### Agent view tools
+
+- **#33683 (ddca7a3de2)** | S | mcp/view.ts:271-279,327-331
+  - Upstream: MCP: screenshot and view.apply take a camera by the point it looks from
+  - The screenshot and view tools take the camera as `eye` + `target` (and optional `up`). NuoCAD takes only target, yaw, pitch and distance.
+- **#34022 (effe97c56d)** | M | mcp/view.ts (render request)
+  - Upstream: Screenshots: hide, isolate or fade bodies for one picture without changing the design
+  - A screenshot can show some bodies alone (`isolate`), leave some out (`hide`) or see-through (`opacity`) for that one picture, without changing the user's view. NuoCAD has none of the three.
+- **#33939 (be9cce2640)** | S | mcp/view.ts (render request)
+  - Upstream: Screenshot: a transparent background with transparent: true
+  - `transparent: true` gives a PNG without background; refused together with labels. NuoCAD has no such option.
+
+### WAITS (357 pull requests, 70 features)
+
+- **Forms, T-splines and Edit Face** (34): #33306 #33352 #33376 #33224 #33845 #32486 #33964 #33225 #35006 #30732 #32523 #32327 #35051 #35166 #35137 #32562 #33480 #35973 #35123 #37906 #38358 #38225 #38703 #37996 #39166 #32745 #38282 #38353 #39123 #39088 #39379 #33993 #37565 #37852
+- **Drawings** (33): #23670 #26499 #30102 #33677 #32423 #24005 #22861 #34596 #33455 #26832 #31733 #34660 #33589 #32724 #33709 #26831 #35597 #33762 #32725 #34678 #34703 #35591 #35890 #35594 #35593 #35631 #37232 #35541 #37857 #35017 #39127 #33982 #35596
+- **Surface commands and dialogs** (28): #33095 #32997 #32491 #32937 #31971 #36023 #35246 #35036 #34822 #32946 #36467 #35982 #36889 #37121 #33692 #36041 #36217 #36108 #38027 #38474 #36052 #37644 #36292 #35672 #36065 #37317 #36279 #37524
+- **Assemblies: joints, contact, motion, dragging parts** (22): #33524 #33828 #33245 #33682 #34072 #33177 #31710 #34255 #35093 #35131 #31754 #35988 #32644 #36129 #36134 #36472 #37958 #23983 #37065 #35222 #32042 #34262
+- **Panels, ribbon stages, history list, customizing, command search** (19): #33287 #33388 #33969 #34990 #33198 #36328 #36307 #36137 #36417 #33234 #34999 #17564 #37629 #36962 #22865 #39462 #27713 #35987 #34694
+- **Welds and frames** (16): #31855 #28999 #29397 #33645 #29436 #35311 #32481 #36132 #36140 #32302 #32595 #29347 #37396 #21159 #37019 #21167
+- **Plugins** (14): #33185 #34096 #35877 #36204 #35819 #35855 #34446 #35959 #37537 #37309 #34512 #36999 #37340 #35832
+- **Import and export formats NuoCAD lacks (Insert DXF with Keep Z, IGES and others), STEP export options** (13): #33401 #33402 #35896 #35155 #36452 #37058 #25886 #38095 #35274 #38947 #33976 #33960 #38096. 38096: Insert Mesh already takes STL, OBJ, PLY, 3MF, glTF and GLB (src/ui/meshImport.ts:14); File > Open takes only NuoCAD's own files.
+- **Assistant chat** (11): #34922 #34382 #35645 #28361 #36817 #28395 #33517 #35604 #34907 #37388 #38954
+- **Design tabs, start page, several windows** (11): #34160 #35095 #35444 #35540 #36918 #37315 #34172 #39421 #39420 #33262 #35467
+- **Company policies, app updates, problem reports** (9): #32277 #32282 #35130 #34119 #34881 #35843 #33573 #35795 #39543
+- **Sheet metal** (8): #27890 #29748 #36089 #33145 #36343 #33147 #36763 #39545
+- **3D sketch drawing tools** (8): #33800 #30614 #33351 #34811 #36154 #36365 #37463 #37467
+- **Solid patterns** (8): #34130 #32536 #36359 #37668 #37868 #34452 #35549 #34930
+- **Parts library and part generators** (7): #33977 #33488 #33271 #33243 #31313 #32590 #35298
+- **Section and surface analysis** (6): #34915 #36406 #37502 #39459 #32714 #33131
+- **Draft** (5): #30385 #31696 #32671 #36563 #35393
+- **Loft and rib** (5): #36036 #36339 #33026 #36499 #36503
+- **Move/Copy types and handles (Point to Point, following the bodies, several components)** (5): #35643 #35569 #32227 #37543 #34493
+- **Materials and mass** (4): #25386 #34677 #27578 #34030
+- **Construction points, tangent planes, align** (4): #33788 #36319 #36488 #37749
+- **Dimensions and notes on the 3D model** (4): #35002 #39430 #39550 #38079
+- **Navigation presets, custom navigator, Look At** (4): #35453 #37913 #38919 #33779
+- **Parameters filter and views, named dimensions, export bar** (4): #28726 #34071 #33371 #35250
+- **Split body or face** (3): #30697 #22836 #38585
+- **Offset Face, Transform Face, Repair** (3): #38847 #33780 #34376
+- **Configurations** (3): #33186 #36136 #29625
+- **Sketch text** (3): #28108 #34554 #35128
+- **Cable routes and named selections** (3): #35409 #35511 #33984
+- **Browser folder eyes, folder menus, Expand All** (3): #33941 #36327 #33066
+- **Custom shortcuts** (3): #33187 #35786 #35628. NuoCAD's keys are fixed, so its menus' fixed key texts are right except for the Mac names (PORT 36430).
+- **Stepping values with keys or wheel** (3): #32261 #34753 #36484. follow-ups of backlog item a49698ee3d, still open.
+- **Fillet options** (3): #36398 #36400 #34261
+- **Pen input** (2): #29291 #33358
+- **Opening other formats with File > Open, files dropped on the window** (2): #34535 #22733. NuoCAD has no drop handler; SVG comes in through Insert SVG only.
+- **Slicer hand-off** (2): #35893 #33921
+- **Lattice cell grid** (2): #34877 #37570
+- **Kept or rebuilt body choice** (2): #36535 #37360
+- **Swap shown and hidden** (2): #33548 #36892
+- **Notices (toasts)** (2): #36990 #34577
+- **Thread tips and tapered threads** (2): #33146 #33199. src/ops/threadcut.ts:81 refuses taper threads.
+- **Sketch fillet using up a whole line** (2): #36174 #36464
+- **Whole features as operands** (2): #23780 #35016
+- **Chamfer corners and overflow** (2): #35110 #36506
+- **Agent cursor in the view** (1): #34425. NuoCAD shows an agent's marks (viewport/AgentMarks.tsx), not its pointer.
+- **Revolve** (1): #33390
+- **3D mouse** (1): #32045
+- **Settings profiles** (1): #34090
+- **Quick measure of the selection** (1): #36470
+- **Cone primitive** (1): #37538
+- **Scan align** (1): #33698
+- **Browser search and filter** (1): #37877
+- **Browser display options** (1): #28951
+- **Component groups in the Browser** (1): #28302
+- **Delete on a body row** (1): #39457
+- **Body Name row** (1): #33665. follow-up of backlog item 3dc14b66dd (the Name field for a new body), still open.
+- **Set current view as Home** (1): #35170
+- **Extract a component to its own file** (1): #37381
+- **Apply and keep the window open** (1): #33055
+- **Cosmetic thread strokes** (1): #36121
+- **Custom thread sizes** (1): #33389
+- **Open a design by web link** (1): #35398
+- **Show Dimension** (1): #34642
+- **Helix sketch** (1): #33821
+- **Automatic operation (Join or New Body)** (1): #35579. follow-up of backlog item 02ac56d12f, still open.
+- **Box and lasso selection** (1): #33222
+- **Markers for lost projected geometry** (1): #34724
+- **Hole points picked in the view** (1): #36726. NuoCAD's Hole takes one face click or a whole sketch from a list (dialogs/HoleDialog.tsx:76); upstream's note for points of several sketches needs the pick first.
+- **Converting between fillet and chamfer** (1): #33100
+- **Path along a body's edges** (1): #35395
+
+### IRRELEVANT (136)
+
+- **Already in NuoCAD, or superseded by a later change** (22): #33191 #34406 #33416 #37137 #37269 #35358 #36902 #35364 #31143 #34545 #38936 #34420 #33278 #32249 #32987 #38497 #37919 #33532 #35245 #37803 #27125 #32584
+- **Tests only** (23): #33655 #33233 #34517 #35063 #35530 #34318 #35682 #35796 #35816 #36104 #36489 #34240 #37238 #36254 #38086 #36225 #39170 #35241 #35919 #33778 #37314 #38676 #35207
+- **Speed, memory, freezes and other internals of the egui app** (27): #27754 #34604 #33521 #33270 #33083 #35193 #33945 #34602 #33953 #34567 #34908 #31927 #33181 #35185 #34463 #34606 #34459 #34398 #35425 #33536 #36741 #36597 #38557 #37349 #35642 #38404 #37450
+- **Refactoring, dependencies, data ids** (12): #33173 #34758 #36239 #36049 #35956 #37181 #37369 #36214 #37420 #33681 #32874 #35397
+- **Desktop platforms, upstream's web storage, graphics cards, quitting the app** (11): #30911 #34548 #25608 #36680 #34531 #35174 #32992 #35473 #36354 #39633 #33738
+- **Translations, fonts, colours, styling** (13): #33489 #29209 #36182 #35109 #35108 #37413 #38066 #36471 #34884 #38039 #38103 #33509 #27625
+- **Reading old saved designs, kernel and command changes without a UI change (their engine half belongs to the command triage)** (27): #33574 #36476 #36876 #34388 #36911 #37973 #38214 #38850 #39133 #33216 #38311 #35632 #36536 #36106 #37505 #34715 #38500 #37854 #34369 #34035 #37373 #36206 #29831 #30621 #39021 #34727 #35430
+- **Upstream's icon lint** (1): #35694
+
+### Counts
+
+- PORT: 44
+- WAITS: 357
+- IRRELEVANT: 136
+- Sum: 537

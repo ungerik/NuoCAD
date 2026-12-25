@@ -4,6 +4,31 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: pin moved to 0b976da3 (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6` (2026-12-25, Cargo version 0.72.0), the new
+ledger pin, up from `b01cd951` (0.67.0). Nothing is ported in this step but the names, colours and icons below; every
+ported unit was compared and its decision is in its ledger row. The ports that follow from it come in their own commits.
+
+- **Upstream's roadmap** hardly moved: only meshing and occlusion on every core.
+- **The catalogue:** 1,247 commands, 66 added and none removed; seven feature kinds were added (115); the design format
+  went from 95 to 102. Of the new ids, 31 come into scope, among them Helix, Parting Draft, Solid Sweep, Edit Face,
+  Inset Surface and patterns of picked faces. 408 units in scope are not started.
+- **Out of scope for now:** the T-spline commands (`surface.tspline*`, 16) and the design notes (`design_notes.*`), with
+  the reasons in the ledger.
+- **Ported units:** 244 rows were reconciled with a note and 26 advanced; the 134 compatibility events are decided and
+  cleared. New keys NuoCAD refuses by name are listed in the overlay's `rejectedModes`. Four rows said `not_started`
+  for what NuoCAD has: Undo, Redo, Emboss and Import.
+- **The UI triage:** 537 merged pull requests since `b01cd951`: 44 to port, 357 waiting for a feature NuoCAD lacks, 136
+  irrelevant, listed in `docs/plans/2026-12-13-ui-port-backlog.md` "Triaged at 0b976da3".
+- **Changed in the app:** in the dark theme bodies are a little lighter and sketch curves a stronger blue, as upstream
+  has them now (the pictures made without a browser follow), and Front, Back, Left, Right, Top, Bottom and Isometric
+  have an icon each, in the Browser's Named Views too (#35337). The icons are drawn for NuoCAD, as is Helix's, because
+  upstream's masters are brand-licensed.
+- **The sync script** reads a feature attribute with a comment behind it; upstream's new one stopped the extraction.
+- **Regenerated at the pin:** the command snapshot and catalogue, the command icons, the theme tokens, and the pin facts
+  in the porting guide, `docs/cad-api.md` and `ATTRIBUTION.md`.
+
 ## The agent plugin installs v0.10.0 (2026-12-24)
 
 This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity still

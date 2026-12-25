@@ -4,10 +4,10 @@
 
 export const PALETTE = {
   viewport_top: "#2e3440",
-  body: "#989ca2",
+  body: "#aaaeb5",
   body_edge: "#101012",
   /** The open sketch's curves. */
-  sketch: "#5c96ff",
+  sketch: "#4082ff",
   /** A finished sketch's curves. */
   sketch_fixed: "#e8eaee",
   grid: "#3b414c",
