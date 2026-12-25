@@ -115,6 +115,18 @@ describe("a picture drawn without a browser", () => {
     expect(top[0]!).toBeGreaterThan(hex(tokens.dark.viewport_top)[0]! + 40);
   });
 
+  // Value: protects=a shown sketch is drawn through the bodies in front of it (upstream #34800), here as in the viewport;
+  // fails_when=the picture an agent gets hides a sketch the user sees; why_new=solidcraft port at 0b976da3;
+  // seam=renderScene over a recorded design, its guide line put under the plate.
+  it("draws a shown sketch through the body over it", () => {
+    const guide = s.snapshot!.sketches.at(-1)!;
+    const under = { ...s, snapshot: { ...s.snapshot!, sketches: [...s.snapshot!.sketches.slice(0, -1), { ...guide, frame: { ...guide.frame, origin: [0, 25, 0] as const } }] } };
+    const { img, screen } = picture(under, "top", "bodies");
+    const at = screen.toPixel([30, 15, 0])!; // 12 mm below the plate's top, away from its label in the middle
+    const column = Array.from({ length: 5 }, (_, k) => pixel(img, Math.round(at.x), Math.round(at.y) - 2 + k));
+    expect(column.some((p) => p.every((v, i) => Math.abs(v - hex(tokens.dark.sketch_fixed)[i]!) < 40)), JSON.stringify(column)).toBe(true);
+  });
+
   it("draws in perspective too, and encodes as a PNG the size asked for", () => {
     const { img, answer } = picture(s, "iso", "bodies", true);
     expect(answer.labelled.map((l) => l.label).sort()).toEqual(["Pin", "Plate"]);

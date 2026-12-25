@@ -481,7 +481,8 @@ export function toWorld(f: Frame, p: readonly [number, number]): THREE.Vector3 {
   );
 }
 
-/** How a curve is lit: hovered 3 px (75,129,253), selected or picked 3.5 px (0,127,255) (viewport.rs:3312-3340). */
+/** How a curve is lit: hovered 3 px (75,129,253), selected or picked 3.5 px (0,127,255) in a rim 3 px wider
+ *  (viewport.rs:3312-3340, EdgeColours). */
 export interface SketchLit {
   readonly hover: string | null;
   readonly selected: ReadonlySet<string>;
@@ -493,7 +494,7 @@ export interface SketchLit {
 /**
  * A sketch (viewport.rs:797-898, 3312-3340): curves 2 px, in `sketch` blue while edited and not determined, in
  * `sketch_fixed` when the constraints determine them or the sketch is not being edited; construction curves 1.2 px
- * dashed in `construction`; while edited, what a conflicting constraint holds in `error` (sketch_conflict, #7244); the profile fill (with holes) lifted 0.01 along the normal. Points, glyphs and dimensions
+ * dashed in `construction`; every curve through the bodies in front of it; while edited, what a conflicting constraint holds in `error` (sketch_conflict, #7244); the profile fill (with holes) lifted 0.01 along the normal. Points, glyphs and dimensions
  * are drawn over the canvas (SketchOverlay).
  */
 export const Sketch = memo(function Sketch({ sketch, active, lit }: { sketch: SketchView; active: boolean; lit?: SketchLit }) {
@@ -502,7 +503,7 @@ export const Sketch = memo(function Sketch({ sketch, active, lit }: { sketch: Sk
   // What the sketch alone decides: each curve's segments in space, and the look it has while nothing lights it.
   const curves = useMemo(() => {
     const determined = new Set(sketch.determined?.curves ?? []);
-    const out: { readonly id: string; readonly look: SketchLook; readonly segments: readonly number[] }[] = [];
+    const out: SketchCurveLines[] = [];
     // While the constraints conflict, what a failing constraint holds is drawn in the conflict colour (#7244).
     const conflict = active ? conflictHeld(sketch).curves : new Set<string>();
     for (const c of sketch.curves) {
@@ -518,47 +519,9 @@ export const Sketch = memo(function Sketch({ sketch, active, lit }: { sketch: Sk
     for (const w of sketch.wires ?? []) out.push({ id: w.id, look: active ? "free" : "fixed", segments: segmentPairs(w.pts) });
     return out;
   }, [sketch, active, hiddenProjected]);
-  // One material per look, kept while the curves in it change: a new one costs three.js a search for its shader.
-  const materials = useMemo(() => {
-    const styles: Record<SketchLook, LineStyle> = {
-      free: { color: t.sketch, width: 2 },
-      fixed: { color: t.sketch_fixed, width: 2 },
-      construction: { color: t.sketch_construction, width: 1.2, dashed: { dash: 1, gap: 1 } },
-      projected: { color: t.sketch_projected, width: 2 },
-      projected_construction: { color: t.sketch_projected, width: 1.2, dashed: { dash: 1, gap: 1 } },
-      conflict: { color: t.error, width: 2 },
-      conflictConstruction: { color: t.error, width: 1.2, dashed: { dash: 1, gap: 1 } },
-      hover: { color: FIXED.hover_profile_edge, width: 3 },
-      selected: { color: FIXED.sel_edge, width: 3.5 },
-    };
-    const made = new Map<SketchLook, LineMaterial>();
-    return {
-      made,
-      of(look: SketchLook): LineMaterial {
-        let m = made.get(look);
-        if (!m) made.set(look, (m = lineMaterial({ ...styles[look], depthTest: !active })));
-        return m;
-      },
-    };
-  }, [t, active]);
+  const materials = useMemo(() => sketchMaterials(t), [t]);
   useEffect(() => () => materials.made.forEach(disposeMaterial), [materials]);
-  const lines = useMemo(() => {
-    const looks = new Map<SketchLook, number[][]>();
-    for (const c of curves) {
-      const look = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : c.look;
-      const of = looks.get(look);
-      if (of) of.push(c.segments as number[]);
-      else looks.set(look, [c.segments as number[]]);
-    }
-    const minor = gridStep(halfHeight(camera.get())).minor;
-    return [...looks].map(([look, segments]) => {
-      const m = materials.of(look);
-      if (m.dashed) (m.dashSize = 0.3 * minor), (m.gapSize = 0.2 * minor);
-      const l = segmentsWith(segments.flat(), m);
-      l.renderOrder = active ? 8 : 0;
-      return l;
-    });
-  }, [curves, materials, active, lit?.hover, lit?.selected]);
+  const lines = useMemo(() => sketchLines(curves, materials, active, lit), [curves, materials, active, lit?.hover, lit?.selected]);
   useEffect(() => () => lines.forEach((l) => l.geometry.dispose()), [lines]);
   // Profile fill, lifted 0.01 along the normal (viewport.rs:797-807); hovered and picked profiles lit.
   const profiles = useMemo(() => {
@@ -601,8 +564,68 @@ export const Sketch = memo(function Sketch({ sketch, active, lit }: { sketch: Sk
   );
 });
 
-/** How a sketch's curve is drawn: by what holds it, or lit. */
-type SketchLook = "free" | "fixed" | "construction" | "projected" | "projected_construction" | "conflict" | "conflictConstruction" | "hover" | "selected";
+/** How a sketch's curve is drawn: by what holds it, or lit; `rim` is what a selected one stands out by. */
+type SketchLook = "free" | "fixed" | "construction" | "projected" | "projected_construction" | "conflict" | "conflictConstruction" | "hover" | "selected" | "rim";
+
+/** A curve's segments in space, and the look it has while nothing lights it. */
+export interface SketchCurveLines {
+  readonly id: string;
+  readonly look: SketchLook;
+  readonly segments: readonly number[];
+}
+
+/** One material per look, kept while the curves in it change: a new one costs three.js a search for its shader. None is
+ *  depth-tested: a shown sketch's curves are drawn through the bodies, the open one's and a finished one's alike
+ *  (viewport.rs build_sketch_scene, upstream #34800). Its profile fill stays behind them. */
+export function sketchMaterials(t: Tokens): { readonly made: ReadonlyMap<SketchLook, LineMaterial>; of(look: SketchLook): LineMaterial } {
+  const styles: Record<SketchLook, LineStyle> = {
+    free: { color: t.sketch, width: 2 },
+    fixed: { color: t.sketch_fixed, width: 2 },
+    construction: { color: t.sketch_construction, width: 1.2, dashed: { dash: 1, gap: 1 } },
+    projected: { color: t.sketch_projected, width: 2 },
+    projected_construction: { color: t.sketch_projected, width: 1.2, dashed: { dash: 1, gap: 1 } },
+    conflict: { color: t.error, width: 2 },
+    conflictConstruction: { color: t.error, width: 1.2, dashed: { dash: 1, gap: 1 } },
+    hover: { color: FIXED.hover_profile_edge, width: 3 },
+    selected: { color: FIXED.sel_edge, width: 3.5 },
+    rim: { color: FIXED.sel_edge_rim, width: 6.5 },
+  };
+  const made = new Map<SketchLook, LineMaterial>();
+  return {
+    made,
+    of(look) {
+      let m = made.get(look);
+      if (!m) made.set(look, (m = lineMaterial({ ...styles[look], depthTest: false })));
+      return m;
+    },
+  };
+}
+
+/** The sketch's curves as line objects, one per look. A selected curve has a rim 3 px wider than itself, and every rim
+ *  is drawn before any selected core, so that selected curves meet without a gap (viewport.rs EdgeColours::strokes,
+ *  upstream #32067). A finished sketch is drawn after the bodies and under a lit edge (EdgeHighlight), which may lie on
+ *  one of its curves; the open one is drawn over both. */
+export function sketchLines(curves: readonly SketchCurveLines[], materials: Pick<ReturnType<typeof sketchMaterials>, "of">, active: boolean, lit?: SketchLit): LineSegments2[] {
+  const looks = new Map<SketchLook, number[][]>();
+  const add = (look: SketchLook, segments: readonly number[]) => {
+    const of = looks.get(look);
+    if (of) of.push(segments as number[]);
+    else looks.set(look, [segments as number[]]);
+  };
+  for (const c of curves) {
+    const look = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : c.look;
+    if (look === "selected") add("rim", c.segments);
+    add(look, c.segments);
+  }
+  const minor = gridStep(halfHeight(camera.get())).minor;
+  return [...looks].map(([look, segments]) => {
+    const m = materials.of(look);
+    if (m.dashed) (m.dashSize = 0.3 * minor), (m.gapSize = 0.2 * minor);
+    const l = segmentsWith(segments.flat(), m);
+    l.renderOrder = (active ? 8 : 1.8) + (look === "rim" ? 0.05 : look === "selected" ? 0.1 : 0);
+    return l;
+  });
+}
 
 /** A polyline's points as the segment pairs a line object draws. */
 function segmentPairs(pts: readonly (readonly [number, number, number])[]): number[] {
