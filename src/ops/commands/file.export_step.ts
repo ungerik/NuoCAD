@@ -25,7 +25,8 @@
 // - Not ported: face names and persistent face names, the provenance stamp (`stamp`, which waits for
 //   file.verify_export), `writer: cadmpeg`, PMI, upstream's posed occurrences (no flexible subassemblies).
 // - Product data and the time stamp, NuoCAD's own (owner, 2026-12-20; upstream writes the product's name alone and no
-//   time): a product carries a part number (PRODUCT.id), a description and a revision (PRODUCT_DEFINITION_FORMATION.id).
+//   time): a product carries a part number (PRODUCT.id and a `part_number` property, as upstream #30509; `''` and no
+//   property when it has none), a description and a revision (PRODUCT_DEFINITION_FORMATION.id).
 //   An assembly's root product takes them from the design properties and each component's product from its part
 //   properties; a flat file's one product from the design properties, or from a component's part properties when every
 //   body exported is in that one component. The product's name, without `name`, is that component's name, else the
@@ -46,7 +47,7 @@ import { AUTHOR, DESCRIPTION, ORGANIZATION, PART_NUMBER, PROJECT, REVISION, text
 import { partText } from "../partprops.js";
 import { defineCommand } from "../registry.js";
 import { array, flag, integer, literal, nullable, object, oneOf, optional, string, text, type Infer } from "../schema.js";
-import { withColourNames, withProductData, withStepHeader, type StepLookNames } from "../step.js";
+import { withColourNames, withoutNameIds, withProductData, withStepHeader, type StepLookNames } from "../step.js";
 import { EXPORT_PATH, pathRefused } from "../exportPath.js";
 
 const ID = "file.export_step";
@@ -209,7 +210,7 @@ export const fileExportStep = defineCommand({
       if (!(e instanceof KernelFailure)) throw e;
       return fail(kernelFailed(ID, `the STEP writer refused the bodies: ${e.detail}`, "export fewer bodies to find the one it refuses", e.message));
     }
-    let product = withProductData(written, { name, partNumber: text(PART_NUMBER), description: text(DESCRIPTION), revision: text(REVISION) });
+    let product = withProductData(withoutNameIds(written), { name, partNumber: text(PART_NUMBER), description: text(DESCRIPTION), revision: text(REVISION) });
     if (assembly) {
       // Each component's product its part properties (one with none set keeps what the writer gave it).
       for (const c of doc.state.components.values()) {

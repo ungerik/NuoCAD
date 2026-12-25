@@ -83,8 +83,9 @@ export function withStepHeader(text: string, h: StepHeaderFields): string {
   return text.slice(0, start) + header + escapeWide(text.slice(schema));
 }
 
-/** What an export writes into its product (owner, 2026-12-20): the product's name, and its part number (PRODUCT.id; none:
- *  the name, as OCCT writes it), description and revision (PRODUCT_DEFINITION_FORMATION.id), each left empty when null. */
+/** What an export writes into its product (owner, 2026-12-20): the product's name, and its part number (PRODUCT.id, and a
+ *  `part_number` property of its definition, which tells one that equals the name from a writer's repeated name; upstream
+ *  #30509), description and revision (PRODUCT_DEFINITION_FORMATION.id), each left empty when null. */
 export interface StepProductFields {
   readonly name: string;
   readonly partNumber: string | null;
@@ -92,25 +93,59 @@ export interface StepProductFields {
   readonly revision: string | null;
 }
 
+/** OCCT's STEP text without the part numbers it makes up: a product's id that repeats its name is written empty. */
+export function withoutNameIds(text: string): string {
+  let out = "";
+  let from = 0;
+  for (const x of instancesOf(text, /#(\d+)\s*=\s*PRODUCT\s*\(/uy)) {
+    if (x.args.length < 4 || unquote(x.args[0]!) !== unquote(x.args[1]!)) continue;
+    out += `${text.slice(from, x.open + 1)}${["''", ...x.args.slice(1)].join(",")}`;
+    from = x.close;
+  }
+  return out + text.slice(from);
+}
+
+/** The name of the property a product's part number is written under, as upstream names it. */
+const PART_NUMBER_PROPERTY = "part_number";
+
 /** OCCT's STEP text with the product named `d.name` carrying `d`'s part number, description and revision: its PRODUCT's
- *  id and description and its formations' ids rewritten, every other character kept. OCCT trims the name it writes and
+ *  id and description and its formations' ids rewritten, a part number also added as a property of its definitions, every
+ *  other character kept. OCCT trims the name it writes and
  *  turns its line breaks and tabs into escapes, so when no product carries `d.name` as given, the file's top product
  *  (readStepText's `root`) is the one. */
 export function withProductData(text: string, d: StepProductFields): string {
   const edits: { start: number; end: number; text: string }[] = [];
   const products = new Set<number>();
+  const formations = new Set<number>();
   const heads = [...instancesOf(text, /#(\d+)\s*=\s*PRODUCT\s*\(/uy)].filter((x) => x.args.length >= 4);
   const named = heads.some((x) => unquote(x.args[1]!) === d.name) ? d.name : readStepText(new TextEncoder().encode(text)).root?.name;
   for (const x of heads) {
     if (named === undefined || unquote(x.args[1]!) !== named) continue;
     products.add(x.id);
-    const args = [stepString(d.partNumber ?? d.name), x.args[1]!, stepString(d.description ?? ""), ...x.args.slice(3)];
+    const args = [stepString(d.partNumber ?? ""), x.args[1]!, stepString(d.description ?? ""), ...x.args.slice(3)];
     edits.push({ start: x.open + 1, end: x.close, text: args.join(",") });
   }
   for (const x of instancesOf(text, /#(\d+)\s*=\s*PRODUCT_DEFINITION_FORMATION(?:_WITH_SPECIFIED_SOURCE)?\s*\(/uy)) {
     const of = /^\s*#(\d+)\s*$/u.exec(x.args[2] ?? "");
     if (!of || !products.has(Number(of[1]))) continue;
+    formations.add(x.id);
     edits.push({ start: x.open + 1, end: x.close, text: [stepString(d.revision ?? ""), ...x.args.slice(1)].join(",") });
+  }
+  const end = text.lastIndexOf("ENDSEC;");
+  if (d.partNumber !== null && end >= 0) {
+    let id = 0;
+    // At a line's start, as OCCT writes its instances: a name's text stays on its line (its line breaks are escaped).
+    for (const m of text.matchAll(/\n#(\d+)\s*=/gu)) id = Math.max(id, Number(m[1]));
+    const context = /\n#(\d+)\s*=\s*\(\s*GEOMETRIC_REPRESENTATION_CONTEXT\s*\(\s*3\s*\)/u.exec(text)?.[1];
+    let added = "";
+    for (const x of instancesOf(text, /#(\d+)\s*=\s*PRODUCT_DEFINITION\s*\(/uy)) {
+      const of = /^\s*#(\d+)\s*$/u.exec(x.args[2] ?? "");
+      if (!of || !formations.has(Number(of[1]))) continue;
+      const [property, item, rep] = [id + 1, id + 2, id + 3];
+      added += `#${property} = PROPERTY_DEFINITION('${PART_NUMBER_PROPERTY}','',#${x.id});\n#${item} = DESCRIPTIVE_REPRESENTATION_ITEM('',${stepString(d.partNumber)});\n#${rep} = REPRESENTATION('',(#${item}),${context ? `#${context}` : "$"});\n#${rep + 1} = PROPERTY_DEFINITION_REPRESENTATION(#${property},#${rep});\n`;
+      id = rep + 1;
+    }
+    if (added) edits.push({ start: end, end, text: added });
   }
   let out = text;
   for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
@@ -182,7 +217,8 @@ function* instancesOf(text: string, head: RegExp): Generator<{ id: number; open:
 export const MAX_IMPORTED_TEXT_BYTES = 4096;
 
 /** The part properties an import gives its component from the file's top product (owner, 2026-12-20): the part number
- *  from PRODUCT.id unless it is empty or the product's name (OCCT and many writers repeat the name there), the
+ *  from the file's `part_number` property, else from PRODUCT.id unless that is empty or the product's name (OCCT and many
+ *  writers repeat the name there), the
  *  description unless empty or the name, the revision from the formation's id unless empty; a value that only says there
  *  is none (`None`, `N/A`, `-`, `Unknown`, and `ANY` for a revision) is left out, and so is one too long. */
 export function stepPartProperties(root: StepProduct | null): { part_number?: string; description?: string; revision?: string } {
@@ -191,8 +227,9 @@ export function stepPartProperties(root: StepProduct | null): { part_number?: st
   // NuoCAD: a file is untrusted, so a value longer than MAX_IMPORTED_TEXT_BYTES is left out with the rest that says nothing.
   const none = (t: string) => !t || t.length > MAX_IMPORTED_TEXT_BYTES || new TextEncoder().encode(t).length > MAX_IMPORTED_TEXT_BYTES || /^(none|n\/a|-+|unknown|unnamed|undefined|null)$/iu.test(t);
   const out: { part_number?: string; description?: string; revision?: string } = {};
-  const pn = headerLine(root.id);
-  if (!none(pn) && pn !== name) out.part_number = pn;
+  const [own, pn] = [headerLine(root.partNumber), headerLine(root.id)];
+  if (!none(own)) out.part_number = own;
+  else if (!none(pn) && pn !== name) out.part_number = pn;
   const description = root.description.trim();
   if (!none(description) && headerLine(description) !== name) out.description = description;
   const revision = headerLine(root.revision);
@@ -272,12 +309,14 @@ export interface StepText {
 }
 
 /** A STEP product's data: PRODUCT.id, .name and .description, and the id of its PRODUCT_DEFINITION_FORMATION (its
- *  version; `""` when it has none), each read back as written. */
+ *  version; `""` when it has none), each read back as written; and the `part_number` property of its definition, where the
+ *  file gives one (upstream #30509). */
 export interface StepProduct {
   readonly id: string;
   readonly name: string;
   readonly description: string;
   readonly revision: string;
+  readonly partNumber?: string;
 }
 
 /** An instance of the file as stepPaint reads it: its type, and its text from its number to its closing parenthesis. */
@@ -369,12 +408,27 @@ export function readStepText(bytes: Uint8Array): StepText {
   const formations = new Map<number, { id: string; product: number }>();
   const definitions = new Map<number, number>();
   const placed = new Set<number>();
+  // The part numbers written as properties: the property's definition, and its representation's one text.
+  const numbered = text.includes(PART_NUMBER_PROPERTY);
+  const properties = new Map<number, number>();
+  const propertyReps = new Map<number, number>();
+  const repItems = new Map<number, number>();
+  const texts = new Map<number, string>();
   eachInstance(text, (start, end, strings, refs) => {
     const head = HEAD.exec(text.slice(start, Math.min(start + 200, end)));
     if (!head) return;
     const type = head[2]!.toUpperCase();
     const id = head[1] === undefined ? -1 : Number(head[1]);
     if (styled && id >= 0 && (STYLING.test(type) || PLACING.has(type))) styling.set(id, { type, text: text.slice(start, end), at: start });
+    if (numbered && id >= 0) {
+      if (type === "PROPERTY_DEFINITION") {
+        if (strings[0] !== undefined && readStepString(strings[0]) === PART_NUMBER_PROPERTY && refs.length > 1) properties.set(id, refs[1]!);
+      } else if (type === "PROPERTY_DEFINITION_REPRESENTATION") {
+        if (refs.length > 2) propertyReps.set(refs[1]!, refs[2]!);
+      } else if (type === "REPRESENTATION") {
+        if (refs.length > 1) repItems.set(id, refs[1]!);
+      } else if (type === "DESCRIPTIVE_REPRESENTATION_ITEM" && strings[1] !== undefined) texts.set(id, readStepString(strings[1]));
+    }
     if (STRUCTURE.has(type) && id >= 0) {
       const params = head[1] === undefined ? refs : refs.slice(1);
       const s = (k: number) => (strings[k] === undefined ? "" : readStepString(strings[k]!));
@@ -391,9 +445,13 @@ export function readStepText(bytes: Uint8Array): StepText {
     else if (type === "SHELL_BASED_SURFACE_MODEL" || type === "TESSELLATED_SHELL") shells.push([id, readStepString(first)]);
     else if (type === "PRODUCT") products.push([id, readStepString(strings[1] ?? first)]);
   });
+  const partNumbers = new Map([...properties].flatMap(([p, of]) => {
+    const t = texts.get(repItems.get(propertyReps.get(p) ?? -1) ?? -1);
+    return t === undefined ? [] : [[of, t] as const];
+  }));
   const byId = (a: [number, string], b: [number, string]) => a[0] - b[0];
   const named = new Map([...solids, ...shells].filter(([id]) => id >= 0));
-  return { solidNames: solids.sort(byId).map((x) => x[1]), named, products: products.sort(byId).map((x) => x[1]), root: rootProduct(productData, formations, definitions, placed), ...(styling.size ? { styling } : {}) };
+  return { solidNames: solids.sort(byId).map((x) => x[1]), named, products: products.sort(byId).map((x) => x[1]), root: rootProduct(productData, formations, definitions, placed, partNumbers), ...(styling.size ? { styling } : {}) };
 }
 
 /** A parameter of an instance as stepPaint reads it: a reference `#n`, a string (its text between the quotes, unread), a
@@ -819,7 +877,7 @@ const STRUCTURE = new Set(["PRODUCT", "PRODUCT_DEFINITION_FORMATION", "PRODUCT_D
 
 /** The one product no assembly places (StepText.root), with its formation's id (the first, by entity number) as its
  *  revision. */
-function rootProduct(products: ReadonlyMap<number, { id: string; name: string; description: string }>, formations: ReadonlyMap<number, { id: string; product: number }>, definitions: ReadonlyMap<number, number>, placed: ReadonlySet<number>): StepProduct | null {
+function rootProduct(products: ReadonlyMap<number, { id: string; name: string; description: string }>, formations: ReadonlyMap<number, { id: string; product: number }>, definitions: ReadonlyMap<number, number>, placed: ReadonlySet<number>, partNumbers: ReadonlyMap<number, string>): StepProduct | null {
   const placedProducts = new Set<number>();
   for (const pd of placed) {
     const f = definitions.get(pd);
@@ -830,7 +888,8 @@ function rootProduct(products: ReadonlyMap<number, { id: string; name: string; d
   if (roots.length !== 1) return null;
   const root = roots[0]!;
   const versions = [...formations].filter(([, f]) => f.product === root).sort((x, y) => x[0] - y[0]);
-  return { ...products.get(root)!, revision: versions[0]?.[1].id ?? "" };
+  const own = [...partNumbers].find(([pd]) => formations.get(definitions.get(pd) ?? -1)?.product === root);
+  return { ...products.get(root)!, revision: versions[0]?.[1].id ?? "", ...(own ? { partNumber: own[1] } : {}) };
 }
 
 /** The longest name an import gives a body before its ` 2`, ` 3`…, in UTF-16 units (a body's name is at most

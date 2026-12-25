@@ -46,8 +46,8 @@
 // - Not ported: `names` other than auto, `folder`, `split_to_files` and its options, `envelope`, the rigid group (component.unlock is not ported), `history`, `reader`, `exporter` and `pmi`; the
 //   reply's step_import header, content_sha256 (the asset's name holds it), surface_bodies and `transform`.
 // - `body_index` is upstream's: zero-based over the bodies in the kernel's order (solids, then surface bodies).
-// - Product data, NuoCAD's own (owner, 2026-12-20): the import's component takes the part number (PRODUCT.id, unless it
-//   is empty or repeats the name), description and revision (PRODUCT_DEFINITION_FORMATION.id) of the file's top product
+// - Product data, NuoCAD's own (owner, 2026-12-20): the import's component takes the part number (the file's `part_number`
+//   property, else PRODUCT.id unless it is empty or repeats the name), description and revision (PRODUCT_DEFINITION_FORMATION.id) of the file's top product
 //   as part properties when the step lands (src/ops/replay.ts importPartProperties, step.ts stepPartProperties); a
 //   component.metadata.set after it changes them, and an amend to another file reads them again.
 
