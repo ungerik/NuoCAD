@@ -133,10 +133,14 @@ export function combineCall(d: Extract<Dialog, { kind: "combine" }>): OpCall | s
 export const NO_SHOWN_BODY = "No shown body to change: show one";
 
 /** The bodies the view shows, in the design's order, when some are hidden; null when every body is shown (upstream
- *  shown_scope, crates/engine/src/cmd/features.rs). A hidden name no body has any more (renamed, undone) hides nothing. */
-export function shownScope(bodies: readonly { readonly name: string }[], hidden: ReadonlySet<string>): string[] | null {
+ *  shown_scope, crates/engine/src/cmd/features.rs). A hidden name no body has any more (renamed, undone) hides nothing.
+ *  A mesh body shown beside a solid is left out: a join and a cut that name one are refused (shown_scope_for, #36141).
+ *  Meshes alone stay, for that refusal to say how to go on (Convert Mesh). */
+export function shownScope(bodies: readonly Pick<BodyView, "name" | "mesh">[], hidden: ReadonlySet<string>): string[] | null {
   if (bodies.every((b) => !hidden.has(b.name))) return null;
-  return bodies.filter((b) => !hidden.has(b.name)).map((b) => b.name);
+  const shown = bodies.filter((b) => !hidden.has(b.name));
+  const solids = shown.filter((b) => !b.mesh);
+  return (solids.length ? solids : shown).map((b) => b.name);
 }
 
 /** The hidden bodies a previewed Join takes in, in the design's order: those the preview changes, or no longer has

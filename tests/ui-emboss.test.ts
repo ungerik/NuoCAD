@@ -92,8 +92,8 @@ describe("the Emboss dialog", () => {
   // as it was, an edit keeps the targets it was saved with, every body hidden refuses with upstream's words, and a Target
   // Face is left as it is; fails_when=a hidden body is embossed through, the edit sends the bodies shown now, or nothing
   // shown sends a call that changes hidden bodies; why_new=new port; seam=calls embossCall and shownScope, store
-  // hiddenBodies; no_claim=components (NuoCAD has none: every body is in scope), and A's volume after the join (the square
-  // over B joins A as a piece apart, upstream's rule for any Join tool that meets none of its targets).
+  // hiddenBodies; no_claim=components (NuoCAD has none: every body is in scope), and an Emboss's square over B (it
+  // would stand apart from A, which the engine refuses).
   it("changes only the shown bodies when some are hidden", async () => {
     const boxes = async () => {
       await connected();
@@ -121,6 +121,8 @@ describe("the Emboss dialog", () => {
       await start("solid.emboss");
       useStore.getState().patchDialog({ mode });
       bothSquares();
+      // Raised over the hidden B alone, the second square would leave A in two pieces, which is refused (#32606).
+      if (mode === "emboss") useStore.getState().patchDialog({ profiles: dialog().profiles.slice(0, 1) });
       const call = embossCall(dialog(), shown()) as Extract<OpCall, { op: "execute" }>;
       expect(call.params["targets"]).toEqual(["A", "C"]);
       // Every body shown: the call names none, as before.
