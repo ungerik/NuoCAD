@@ -224,7 +224,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.break_link": ["link", "entities", "sketch"],
   "sketch.pattern.rectangular": PATTERN_KEYS["sketch.pattern.rectangular"],
   "sketch.pattern.circular": PATTERN_KEYS["sketch.pattern.circular"],
-  "sketch.offset": ["curves", "distance", "side", "chain", "direction", "symmetric", "distance2", "flip", "instances", "param", "param2", "sketch"],
+  "sketch.offset": ["curves", "distance", "side", "chain", "direction", "symmetric", "distance2", "flip", "instances", "param", "param2", "construction", "sketch"],
   "sketch.insert_svg": INSERT_SVG_KEYS,
   "sketch.insert_dxf": INSERT_DXF_KEYS,
 } as const;

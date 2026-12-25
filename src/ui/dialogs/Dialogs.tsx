@@ -763,7 +763,7 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
 
 function OffsetDialog({ d }: { d: Extract<Dialog, { kind: "offset" }> }) {
   const s = useStore.getState();
-  const call = offsetCall(d);
+  const call = offsetCall(d, useDrawingLineType() === 1);
   const design = useStore((x) => designNow(x.snapshot?.state));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);

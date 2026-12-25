@@ -37,6 +37,8 @@ export interface OffsetChain {
   /** A rounded convex outline's copy (upstream OffsetTopology): one role per source, its corner arcs retired (taken out
    *  of the sketch, their ids kept) while the offset is deeper than their radius and back when it is not. */
   readonly roles?: readonly OffsetRole[];
+  /** The copies were made as construction geometry (`construction: true`): a corner arc that comes back is too. */
+  readonly construction?: true;
 }
 
 /** One curve of a rounded convex outline's copy (upstream OffsetRole): its id, kind, the points it runs between (a
@@ -1030,6 +1032,7 @@ export function offsetParams(p: Record<string, unknown>): OffsetParams {
  * sketch.offset (upstream offset): every connected group of the picked curves offset as one chain (with `chain`, the
  * whole chain each picked curve is in), on one side by the distance's sign or toward `side`, or on both sides
  * (`symmetric`, `distance2`). A circle is offset concentrically. Each side is an association with its own offset dimension.
+ * With `construction` every copy is construction geometry, and stays so when the offset is rebuilt (upstream ff0fabc675).
  * Throws RangeError, changing nothing the caller keeps, when the shape cannot take the offset. Returns the sides.
  */
 export function applyOffset(m: SketchModel, p: Record<string, unknown>): OffsetSide[] {
@@ -1042,12 +1045,17 @@ export function applyOffset(m: SketchModel, p: Record<string, unknown>): OffsetS
   const eligible = m.curves.map((c) => c.id);
   let pending = [...o.curves];
   const sides: OffsetSide[] = [];
+  const held = m.offsets?.length ?? 0;
   while (pending.length) {
     const { made, sources } = offsetGroup(m, pending, eligible, o);
     const before = pending.length;
     pending = pending.filter((id) => !sources.includes(id));
     if (pending.length === before) fail("offset did not consume its source selection");
     sides.push(...made);
+  }
+  if (p["construction"] === true) {
+    for (const side of sides) for (const id of side.curves) curveById(m, id).construction = true;
+    if (m.offsets) m.offsets = m.offsets.map((x, i) => (i < held ? x : { ...x, construction: true }));
   }
   return sides;
 }
@@ -1156,7 +1164,7 @@ export function placeOffsets(m: SketchModel, recorded: readonly OffsetChain[], o
       if (live.some((r, i) => r.output !== outputs[i] || curveById(m, r.output).type !== r.kind)) fail("the recorded offset's roles do not match its copies");
       if (rs.some((r) => r.retired && m.curves.some((c) => c.id === r.output))) fail("the recorded offset's retired corner is in the sketch");
     }
-    const placed: OffsetChain = { sources, outputs, distance: o.distance, closed: o.closed, ...(roles ? { roles: structuredClone(roles as OffsetRole[]) } : {}) };
+    const placed: OffsetChain = { sources, outputs, distance: o.distance, closed: o.closed, ...(roles ? { roles: structuredClone(roles as OffsetRole[]) } : {}), ...(o.construction === true ? { construction: true } : {}) };
     (m.offsets ??= []).push(placed);
     if (placed.closed) keepSide(m, placed);
   }
@@ -1673,7 +1681,10 @@ function commitConvex(m: SketchModel, p: ConvexPlan): boolean {
   }
   roles.forEach((r, i) => {
     const s = p.spans[i]!;
-    if (p.reviving.includes(r)) makeRole(m, r, p.o.sources[i]!, s, s.a, s.b);
+    if (p.reviving.includes(r)) {
+      makeRole(m, r, p.o.sources[i]!, s, s.a, s.b);
+      if (p.o.construction) curveById(m, r.output).construction = true;
+    }
     r.retired = s.retired;
   });
   p.o.outputs = roles.filter((r) => !r.retired).map((r) => r.output);

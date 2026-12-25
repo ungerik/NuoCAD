@@ -593,8 +593,8 @@ export interface SketchEditParams {
   };
   /** Copies of `curves` at `distance` mm (positive: left of the chain, or toward `side`), the connected chain each is in
    *  unless `chain: false`; `symmetric` or `distance2` add the other side; `flip` reverses the primary side. Each side is
-   *  driven by an offset dimension, listed in the reply's `sides`. */
-  "sketch.offset": { curves: string[]; distance: number; side?: [number, number]; chain?: boolean; direction?: "one_side" | "symmetric"; symmetric?: boolean; distance2?: number; flip?: boolean; instances?: number; sketch?: string };
+   *  driven by an offset dimension, listed in the reply's `sides`; `construction` makes the copies construction geometry. */
+  "sketch.offset": { curves: string[]; distance: number; side?: [number, number]; chain?: boolean; direction?: "one_side" | "symmetric"; symmetric?: boolean; distance2?: number; flip?: boolean; instances?: number; construction?: boolean; sketch?: string };
   /** An SVG drawing's curves into the open sketch (upstream sketch.insert_svg; src/sketch/drawing.ts): `text` the file's
    *  text (`path` is refused: the core reads no files); sized by `width`, else `height`, else `scale` (the drawn geometry's
    *  box, or with `size_from: "viewbox"` the sheet's), turned by `angle` degrees about the file's origin (or with
@@ -11451,7 +11451,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       const signed = (k: string, positive: boolean) => (typeof p[k] === "number" && (positive ? p[k] > 0 : p[k] !== 0) ? null : badParams(id, `/${k}`, `a ${positive ? "positive" : "nonzero"} length in mm (this value takes no expression yet)`, p[k]));
       for (const k of ["param", "param2"]) if (p[k] !== undefined) return badParams(id, `/${k}`, "absent: parameters are not ported yet (the offset's dimension drives its distance)", p[k]);
       if (p["instances"] !== undefined && p["instances"] !== 1) return badParams(id, "/instances", "1: offsets stacked one behind another are not ported yet", p["instances"]);
-      return signed("distance", false) ?? (p["distance2"] !== undefined ? signed("distance2", true) : null) ?? (p["side"] !== undefined ? vec("side") : null) ?? oneOf(id, p, "direction", ["one_side", "symmetric"]) ?? flags("chain", "symmetric", "flip");
+      return signed("distance", false) ?? (p["distance2"] !== undefined ? signed("distance2", true) : null) ?? (p["side"] !== undefined ? vec("side") : null) ?? oneOf(id, p, "direction", ["one_side", "symmetric"]) ?? flags("chain", "symmetric", "flip", "construction");
     }
     case "sketch.break": {
       if ((p["at"] === undefined) === (p["points"] === undefined)) return badParams(id, "/at", "[x, y] near where to break, or points: [[x, y], …] instead", p["at"]);
@@ -11624,7 +11624,7 @@ function acrossReferences(model: SketchModel, sel: unknown): ProfilePick[] | und
 /** What an absent key means (the typed call's default): a key sent with that value changes nothing. */
 const KEY_DEFAULTS: Readonly<Record<string, unknown>> = { driven: false, scale_sketch: false, scale_about_origin: false, type: "auto", connect: true, construction: false, projection_link: true, frozen: false, outline: false, closed: false, infer: false, extent: "distance", direction: "positive" };
 /** sketch.offset's: its `direction` is not an extrude's. */
-const OFFSET_KEY_DEFAULTS: Readonly<Record<string, unknown>> = { direction: "one_side", chain: true, flip: false, symmetric: false, instances: 1 };
+const OFFSET_KEY_DEFAULTS: Readonly<Record<string, unknown>> = { direction: "one_side", chain: true, flip: false, symmetric: false, instances: 1, construction: false };
 
 /** A dimensioned shape's typed values as it recorded them: each role but sweep, in the order it was typed, to the dimension
  *  it placed (driven when the sketch already determined it). Null when the record does not line up with the params. */

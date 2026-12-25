@@ -29382,6 +29382,10 @@
             "not": {},
             "description": "absent: not ported yet (the second side's dimension drives distance2)"
           },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: make the offset curves construction geometry, which is not part of a profile"
+          },
           "sketch": {
             "type": "string",
             "minLength": 1,

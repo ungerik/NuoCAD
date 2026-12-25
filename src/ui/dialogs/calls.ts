@@ -637,8 +637,10 @@ export function chamferFields(p: Readonly<Record<string, unknown>>): Pick<Extrac
 }
 
 /** The Offset dialog's call (sketch_modify_ui.rs Mod::Offset build): the curves, the distance as typed (Flip reverses its
- *  side; Symmetric hides Flip), Chain, and for Two Sides the second distance the other way. */
-export function offsetCall(d: Extract<Dialog, { kind: "offset" }>): OpCall | string {
+ *  side; Symmetric hides Flip), Chain, and for Two Sides the second distance the other way. In Construction mode
+ *  (`construction`) the copies are construction geometry, in OK as in the preview (sketch_palette.rs
+ *  construction_policy, upstream #37265). */
+export function offsetCall(d: Extract<Dialog, { kind: "offset" }>, construction = false): OpCall | string {
   if (!d.curves.length) return "Select the curves to offset first";
   const distance = parseLength(d.distance);
   if (distance === null) return `Distance must be a length such as 2 or 2 mm ${unported().expressionsInNuoCAD}`;
@@ -647,6 +649,7 @@ export function offsetCall(d: Extract<Dialog, { kind: "offset" }>): OpCall | str
   if (d.flip && d.mode !== "symmetric") params.flip = true;
   if (!d.chain) params.chain = false;
   if (d.mode === "symmetric") params.symmetric = true;
+  if (construction) params.construction = true;
   if (d.mode === "two") {
     const d2 = parseLength(d.distance2);
     if (d2 === null || d2 === 0) return "Distance 2 must be a length such as 2 or 2 mm";
