@@ -17,19 +17,19 @@ import { ARCBALL_SENSITIVITY, chosenPrefs, comboLabel, DEFAULT_PREFS, DIMENSION_
 
 type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
 
-/** One setting on a page. `help` is the hover text; `enabledBy` a setting that must be on for this one to apply. */
+/** One setting on a page. `help` is the hover text, which every setting has (upstream #32503); `enabledBy` a setting that must be on for this one to apply. */
 export type Row =
-  | { readonly kind: "check"; readonly setting: BoolKey; readonly label: string; readonly help?: string; readonly enabledBy?: BoolKey }
-  | { readonly kind: "whole"; readonly setting: "length_decimals" | "angle_decimals"; readonly label: string; readonly min: number; readonly max: number; readonly sample: (p: Prefs) => string }
-  | { readonly kind: "choice"; readonly setting: "theme" | "sketch_exit_view" | "free_orbit_key" | "browser_scroll_wheel"; readonly label: string; readonly help?: string; readonly options: readonly { readonly value: string; readonly label: string; readonly sub?: string }[] }
+  | { readonly kind: "check"; readonly setting: BoolKey; readonly label: string; readonly help: string; readonly enabledBy?: BoolKey }
+  | { readonly kind: "whole"; readonly setting: "length_decimals" | "angle_decimals"; readonly label: string; readonly help: string; readonly min: number; readonly max: number; readonly sample: (p: Prefs) => string }
+  | { readonly kind: "choice"; readonly setting: "theme" | "sketch_exit_view" | "free_orbit_key" | "browser_scroll_wheel"; readonly label: string; readonly help: string; readonly options: readonly { readonly value: string; readonly label: string; readonly sub?: string }[] }
   /** A setting that is on or off, shown as two segments (prefs/navigation.rs Turntable | Free). */
-  | { readonly kind: "toggle"; readonly setting: BoolKey; readonly label: string; readonly help?: string; readonly off: string; readonly on: string }
-  | { readonly kind: "combo"; readonly setting: "suppress_sketch_snap"; readonly label: string; readonly help?: string; readonly options: readonly ModifierCombo[] }
-  | { readonly kind: "scale"; readonly setting: "dimension_text_scale" | "arcball_sensitivity"; readonly label: string; readonly help?: string; readonly min: number; readonly max: number; readonly step: number; readonly enabledBy?: BoolKey; readonly format?: (v: number) => string }
-  | { readonly kind: "colour"; readonly setting: "dimension_colour"; readonly label: string; readonly help?: string }
-  | { readonly kind: "themes"; readonly setting: "theme_id"; readonly label: string; readonly help?: string }
-  | { readonly kind: "theme_slot"; readonly setting: "theme_id_light" | "theme_id_dark"; readonly appearance: "light" | "dark"; readonly label: string; readonly help?: string }
-  | { readonly kind: "action"; readonly label: string; readonly button: string; readonly help?: string; readonly run: () => void }
+  | { readonly kind: "toggle"; readonly setting: BoolKey; readonly label: string; readonly help: string; readonly off: string; readonly on: string }
+  | { readonly kind: "combo"; readonly setting: "suppress_sketch_snap"; readonly label: string; readonly help: string; readonly options: readonly ModifierCombo[] }
+  | { readonly kind: "scale"; readonly setting: "dimension_text_scale" | "arcball_sensitivity"; readonly label: string; readonly help: string; readonly min: number; readonly max: number; readonly step: number; readonly enabledBy?: BoolKey; readonly format?: (v: number) => string }
+  | { readonly kind: "colour"; readonly setting: "dimension_colour"; readonly label: string; readonly help: string }
+  | { readonly kind: "themes"; readonly setting: "theme_id"; readonly label: string; readonly help: string }
+  | { readonly kind: "theme_slot"; readonly setting: "theme_id_light" | "theme_id_dark"; readonly appearance: "light" | "dark"; readonly label: string; readonly help: string }
+  | { readonly kind: "action"; readonly label: string; readonly button: string; readonly help: string; readonly run: () => void }
   /** NuoCAD's Compute & MCP page (ComputePage.tsx), drawn by section; `keywords` are what a search finds it by. */
   | { readonly kind: "compute"; readonly section?: "mcp" | "provider"; readonly label: string; readonly keywords: readonly string[] };
 
@@ -89,7 +89,7 @@ export const PAGES: readonly Page[] = [
       {
         title: "Theme",
         rows: [
-          { kind: "choice", setting: "theme", label: "Theme", options: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System", sub: "Follows the OS" }] },
+          { kind: "choice", setting: "theme", label: "Theme", help: "Dark or light, or System, which follows your computer's own dark or light mode as it changes.", options: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System", sub: "Follows the OS" }] },
           { kind: "themes", setting: "theme_id", label: "Color palette", help: "Built-in themes or imported T3 Code v1 and VS Code JSON themes." },
           { kind: "theme_slot", setting: "theme_id_light", appearance: "light", label: "System light palette", help: "Optional palette used when Theme is System and the OS is in light mode." },
           { kind: "theme_slot", setting: "theme_id_dark", appearance: "dark", label: "System dark palette", help: "Optional palette used when Theme is System and the OS is in dark mode." },
@@ -106,8 +106,8 @@ export const PAGES: readonly Page[] = [
       {
         title: "Units and precision",
         rows: [
-          { kind: "whole", setting: "length_decimals", label: "Length decimals", min: 0, max: 6, sample: (p) => `${(12.5).toFixed(p.length_decimals)} mm` },
-          { kind: "whole", setting: "angle_decimals", label: "Angle decimals", min: 0, max: 6, sample: (p) => `${(45).toFixed(p.angle_decimals)}°` },
+          { kind: "whole", setting: "length_decimals", label: "Length decimals", help: "How many decimals the lengths in a sketch show: its dimensions and the cursor's coordinates. The lengths themselves keep their full precision.", min: 0, max: 6, sample: (p) => `${(12.5).toFixed(p.length_decimals)} mm` },
+          { kind: "whole", setting: "angle_decimals", label: "Angle decimals", help: "How many decimals the angles in a sketch show. The angles themselves keep their full precision.", min: 0, max: 6, sample: (p) => `${(45).toFixed(p.angle_decimals)}°` },
         ],
       },
     ],
@@ -136,7 +136,7 @@ export const PAGES: readonly Page[] = [
         title: "Drawing",
         rows: [
           { kind: "check", setting: "center_arc_follows_cursor", label: "Center-point arc follows the cursor", help: "A center point arc runs clockwise or counter-clockwise the way the cursor goes round its center. Off: always counter-clockwise from the start." },
-          { kind: "check", setting: "sketch_mirror_auto_line", label: "Use the preselected construction line for Mirror" },
+          { kind: "check", setting: "sketch_mirror_auto_line", label: "Use the preselected construction line for Mirror", help: "When the selection holds exactly one straight construction line, Mirror takes it as the mirror line. Off: you pick the line in Mirror." },
           { kind: "check", setting: "first_dimension_scales", label: "The first dimension scales the drawing", help: "On: a sketch's first length dimension scales the drawing it measures, so its shape stays the same. Off: the dimension sizes only what it measures." },
           {
             kind: "check",
@@ -185,8 +185,8 @@ export const PAGES: readonly Page[] = [
       {
         title: "Create",
         rows: [
-          { kind: "check", setting: "extrude_view_isometric", label: "Turn the view to isometric when Extrude opens" },
-          { kind: "check", setting: "extrude_view_return", label: "Go back to the earlier view when Extrude closes", enabledBy: "extrude_view_isometric" },
+          { kind: "check", setting: "extrude_view_isometric", label: "Turn the view to isometric when Extrude opens", help: "Extrude turns the view to isometric each time it opens, so the depth can be seen. Off: the view stays as it is." },
+          { kind: "check", setting: "extrude_view_return", label: "Go back to the earlier view when Extrude closes", help: "When Extrude has turned the view to isometric, the view goes back to where it was when Extrude closes. Off: it stays isometric.", enabledBy: "extrude_view_isometric" },
         ],
       },
     ],
@@ -203,7 +203,7 @@ export const PAGES: readonly Page[] = [
         rows: [
           { kind: "toggle", setting: "free_orbit", label: "Orbit", off: "Turntable", on: "Free", help: "Mouse rotates through both poles and preserves roll. Hold Shift during an orbit drag to snap the view direction and roll." },
           { kind: "check", setting: "arcball_orbit", label: "Rounded Arcball (FreeCAD)", help: "Use FreeCAD's rounded arcball for orbit drags: moving the pointer near a screen corner rolls the model." },
-          { kind: "scale", setting: "arcball_sensitivity", label: "Arcball sensitivity", min: ARCBALL_SENSITIVITY.min, max: ARCBALL_SENSITIVITY.max, step: 0.05, enabledBy: "arcball_orbit", format: (v) => `${v.toFixed(2)}×` },
+          { kind: "scale", setting: "arcball_sensitivity", label: "Arcball sensitivity", help: "How far the model turns for a drag of the same length with the Rounded Arcball: at 2× twice as far as at 1×.", min: ARCBALL_SENSITIVITY.min, max: ARCBALL_SENSITIVITY.max, step: 0.05, enabledBy: "arcball_orbit", format: (v) => `${v.toFixed(2)}×` },
           { kind: "check", setting: "free_orbit_upright", label: "Turn around the vertical axis", help: "Sideways mouse drags spin the model around the world's vertical axis; up and down drags tilt over the top without a limit.", enabledBy: "free_orbit" },
           {
             kind: "choice",

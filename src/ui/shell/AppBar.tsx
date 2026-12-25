@@ -14,7 +14,7 @@ import type { HistoryStepView } from "../../ops/cadops";
 import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { chooseAlsoSaveFolder, newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
-import { usePrefs } from "../prefs";
+import { keyNames, usePrefs } from "../prefs";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
 import { effectiveThemeId, selectAppearance, selectTheme } from "../theme/hooks.js";
@@ -192,7 +192,7 @@ export function AppBar() {
           variant="unstyled"
           size="unstyled"
           className="iconbtn"
-          title={historyTip("Undo (Ctrl+Z)", next?.undo)}
+          title={historyTip(keyNames("Undo (Ctrl+Z)"), next?.undo)}
           disabled={Boolean(disabledReason("edit.undo"))}
           onClick={() => void start("edit.undo")}
         >
@@ -202,7 +202,7 @@ export function AppBar() {
           variant="unstyled"
           size="unstyled"
           className="iconbtn"
-          title={historyTip("Redo (Ctrl+Y)", next?.redo)}
+          title={historyTip(keyNames("Redo (Ctrl+Y)"), next?.redo)}
           disabled={Boolean(disabledReason("edit.redo")) || revision === 0}
           onClick={() => void start("edit.redo")}
         >
@@ -243,7 +243,7 @@ export function AppBar() {
         <Button ref={help} variant="unstyled" size="unstyled" className="rbtn" title="Help" {...opens(help.current)} onClick={(e) => open(e, "help")}>
           <Icon id="help" size={16} dark={darkUi} />
         </Button>
-        <Button variant="unstyled" size="unstyled" className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
+        <Button variant="unstyled" size="unstyled" className="rbtn" title={keyNames("Preferences (Ctrl+,)")} onClick={() => (setMenu(null), openPreferences())}>
           <Icon id="settings" size={16} dark={darkUi} />
         </Button>
         <span className="version cad-num tabular-nums" title={`NuoCAD ${desktop() ? "desktop " : ""}${version} · ${COPYRIGHT}`}>v{version}</span>

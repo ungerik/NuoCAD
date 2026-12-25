@@ -491,6 +491,13 @@ export function comboLabel(c: ModifierCombo, mac = isMac()): string {
   return parts.length ? parts.join("+") : "None";
 }
 
+/** A fixed text's key names as the platform's keyboard says them (ui-egui command_surfaces.rs platform key text, upstream
+ *  #36430): on a Mac Cmd for Ctrl and Option for Alt, whole words only; elsewhere the text as it is. Never for a text
+ *  that may hold a user's own name: "Alt" there is no key. */
+export function keyNames(text: string, mac = isMac()): string {
+  return mac ? text.replace(/\bCtrl(\/Cmd)?\b/g, "Cmd").replace(/\bAlt(\/Option)?\b/g, "Option") : text;
+}
+
 export const sameCombo = (a: ModifierCombo, b: ModifierCombo): boolean => a.shift === b.shift && a.ctrl === b.ctrl && a.alt === b.alt;
 
 /** Whether the "Hold to stop snapping" keys are held (prefs.rs suppress_sketch_snap_held): with the default, Ctrl/Cmd

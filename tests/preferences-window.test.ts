@@ -187,6 +187,27 @@ describe("Preferences in the mounted app", () => {
     expect(prefsModule.prefs().length_decimals).toBe(4);
   });
 
+  // Value: protects=every setting's tooltip as drawn, on every page (upstream #32503): the row's hover text is there
+  // whatever kind of control it has; fails_when=a kind of row leaves its help out, as the decimals fields did; why_new=
+  // solidcraft port at 0b976da3; seam=the mounted window's `.prow` titles.
+  it("shows a tooltip on every setting", async () => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const m = mountNuoCAD(root, { runtime: runtime(), preferences: { storage: storage() } });
+    live.push(m);
+    await m.ready;
+    await until(() => document.querySelector(".appbar") !== null);
+    const { PAGES } = await import("../src/ui/dialogs/prefsPages.js");
+    await openWithCtrlComma();
+    for (const page of PAGES) {
+      const rows = page.sections.flatMap((s) => s.rows).filter((r) => r.kind !== "compute");
+      if (rows.length === 0) continue; // the Compute & MCP page draws controls of its own (ComputePage.tsx)
+      [...document.querySelectorAll<HTMLButtonElement>(".prefs-page")].find((b) => b.textContent === page.label)!.click();
+      await until(() => document.querySelector(".prefs-head h2")?.textContent === page.label);
+      const drawn = [...document.querySelectorAll<HTMLElement>(".prow")].filter((r) => r.title.trim() !== "").length;
+      expect(drawn, page.label).toBe(rows.length);
+    }
+  });
+
   // Value: protects=the default storage's watch (prefs.ts watch without a subscribe: the browser's `storage` event on
   // the page's localStorage): another tab's write under the key is taken up, while another key, the same key in
   // sessionStorage, or the key removed (the site's data cleared) leave this tab's settings; stopped, it hears nothing;

@@ -8,6 +8,7 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { pickKey } from "../../sketch/profiles";
 import { parseLength } from "../sketch/snap";
+import { keyNames } from "../prefs";
 import { useStore } from "../store";
 import { camera } from "./camera";
 import { view } from "./view";
@@ -215,7 +216,7 @@ export function ExtrudeArrow() {
       </svg>
       <div ref={vb.box} className="canvas-value" style={{ left: at.left, top: at.top }} {...ownEvents}>
         <span className="lbl">{box.label}</span>
-        <input ref={vb.input} type="text" value={box.value} readOnly={!box.set} title={box.title} onChange={(e) => box.set?.(e.target.value)} />
+        <input ref={vb.input} type="text" value={box.value} readOnly={!box.set} title={keyNames(box.title)} onChange={(e) => box.set?.(e.target.value)} />
       </div>
       {geom2 && at2 && (geom2.kind ?? "distance") === "distance" && (
         <div ref={vb2.box} className="canvas-value" style={{ left: at2.left, top: at2.top }} {...ownEvents}>

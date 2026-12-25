@@ -7,6 +7,7 @@ import {
   configurePrefsStorage,
   CTRL_ALT,
   DEFAULT_PREFS,
+  keyNames,
   parseStored,
   prefs,
   setPref,
@@ -300,6 +301,26 @@ describe("the Preferences window", () => {
   it("reads a whole number field only once it holds a number", () => {
     expect([wholeTyped("", 0, 6), wholeTyped("  ", 0, 6), wholeTyped("-", 0, 6), wholeTyped("abc", 0, 6)]).toEqual([null, null, null, null]);
     expect([wholeTyped("4", 0, 6), wholeTyped("0", 0, 6), wholeTyped("9", 0, 6), wholeTyped("-2", 0, 6), wholeTyped("2.6", 0, 6)]).toEqual([4, 0, 6, 0, 3]);
+  });
+
+  // Value: protects=upstream's key texts on a Mac (command_surfaces.rs platform_key_text, #36430: "Alt+Left, Ctrl-click,
+  // Altitude" reads "Option+Left, Cmd-click, Altitude"), and NuoCAD's double names read one key; fails_when=a Mac shows
+  // Ctrl or Alt for a key its keyboard names otherwise, a word that only starts with one changes, or another platform's
+  // text changes; why_new=solidcraft port at 0b976da3; seam=keyNames.
+  it("names the keys as a Mac's keyboard does, and only there", () => {
+    expect(keyNames("Alt+Left, Ctrl-click, Altitude", true)).toBe("Option+Left, Cmd-click, Altitude");
+    expect(keyNames("Ctrl+Shift+S", true)).toBe("Cmd+Shift+S");
+    expect([keyNames("Ctrl/Cmd or Alt: free", true), keyNames("Alt/Option", true)]).toEqual(["Cmd or Option: free", "Option"]);
+    expect(keyNames("Alt+Left, Ctrl/Cmd-click", false)).toBe("Alt+Left, Ctrl/Cmd-click");
+  });
+
+  // Value: protects=upstream's rule that every setting has a tooltip (prefs.rs every_preferences_setting_has_a_tooltip,
+  // #32503); fails_when=a setting is added without help, with an empty one or with its label repeated; why_new=
+  // solidcraft port at 0b976da3; seam=PAGES (the window's own test reads the tooltips drawn).
+  it("explains every setting", () => {
+    const rows = PAGES.flatMap((p) => p.sections.flatMap((s) => s.rows)).flatMap((r) => (r.kind === "compute" ? [] : [r]));
+    expect(rows.length).toBeGreaterThan(30);
+    expect(rows.filter((r) => r.help.trim().length <= r.label.length).map((r) => r.label)).toEqual([]);
   });
 
   it("shows every field on a page, but for upstream's unpaged ones", () => {

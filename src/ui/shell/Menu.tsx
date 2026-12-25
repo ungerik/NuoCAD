@@ -11,6 +11,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Kbd } from "../components/ui/display.js";
 import { Icon } from "../icons/Icon";
+import { keyNames } from "../prefs";
 import { useStore } from "../store";
 import { focusToRestore } from "./focus";
 import { usePrefsWindow } from "../dialogs/prefsPages";
@@ -177,7 +178,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
               {it.icon ? <Icon id={it.icon} size={16} opacity={why ? 0.5 : 1} /> : it.checked ? "✓" : null}
             </span>
             <span className="truncate">{it.label}</span>
-            {it.key && <Kbd className="key">{it.key}</Kbd>}
+            {it.key && <Kbd className="key">{keyNames(it.key)}</Kbd>}
           </div>
         );
       })}

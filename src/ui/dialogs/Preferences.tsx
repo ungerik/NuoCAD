@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button, Input } from "../components/ui/index.js";
-import { comboLabel, DEFAULT_PREFS, sameCombo, setPref, usePrefs, type Prefs, type Rgb } from "../prefs";
+import { comboLabel, DEFAULT_PREFS, keyNames, sameCombo, setPref, usePrefs, type Prefs, type Rgb } from "../prefs";
 import { selectAppearance, useCadTokens } from "../theme/hooks";
 import { themeSupportsAppearance } from "../theme/palettes";
 import { findTheme, listThemes, useThemeRegistry } from "../theme/registry";
@@ -30,10 +30,11 @@ function Setting({ row, p, outlined, current, computeProviderShown }: { row: Row
   const cls = `prow${enabled ? "" : " off"}${outlined ? " revealed" : ""}${current ? " current" : ""}`;
   const cadTokens = useCadTokens();
   useThemeRegistry();
+  const help = row.kind === "compute" ? undefined : keyNames(row.help);
   switch (row.kind) {
     case "check":
       return (
-        <div ref={ref} className={cls} title={row.help}>
+        <div ref={ref} className={cls} title={help}>
           <label className="pcheck">
             <input type="checkbox" checked={p[row.setting]} disabled={!enabled} onChange={(e) => setPref(row.setting, e.target.checked)} />
             <span>{row.label}</span>
@@ -42,7 +43,7 @@ function Setting({ row, p, outlined, current, computeProviderShown }: { row: Row
       );
     case "whole":
       return (
-        <div ref={ref} className={cls}>
+        <div ref={ref} className={cls} title={help}>
           <span className="plabel">{row.label}</span>
           <WholeInput label={row.label} min={row.min} max={row.max} value={p[row.setting]} set={(v) => setPref(row.setting, v)} />
           <span className="psample">{row.sample(p)}</span>
@@ -50,12 +51,12 @@ function Setting({ row, p, outlined, current, computeProviderShown }: { row: Row
       );
     case "choice":
       return (
-        <div ref={ref} className={cls} title={row.help}>
+        <div ref={ref} className={cls} title={help}>
           <span className="plabel">{row.label}</span>
           <div className="pseg" role="radiogroup" aria-label={row.label}>
             {row.options.map((o) => (
               <button key={o.value} role="radio" aria-checked={p[row.setting] === o.value} className={p[row.setting] === o.value ? "on" : ""} onClick={() => (row.setting === "theme" ? selectAppearance(o.value as Prefs["theme"]) : setPref(row.setting, o.value as never))}>
-                {o.label}
+                {keyNames(o.label)}
                 {o.sub && <small>{o.sub}</small>}
               </button>
             ))}
@@ -64,7 +65,7 @@ function Setting({ row, p, outlined, current, computeProviderShown }: { row: Row
       );
     case "toggle":
       return (
-        <div ref={ref} className={cls} title={row.help}>
+        <div ref={ref} className={cls} title={help}>
           <span className="plabel">{row.label}</span>
           <div className="pseg" role="radiogroup" aria-label={row.label}>
             {([false, true] as const).map((v) => (
@@ -77,7 +78,7 @@ function Setting({ row, p, outlined, current, computeProviderShown }: { row: Row
       );
     case "combo":
       return (
-        <div ref={ref} className={cls} title={row.help}>
+        <div ref={ref} className={cls} title={help}>
           <span className="plabel">{row.label}</span>
           <select aria-label={row.label} value={row.options.findIndex((o) => sameCombo(o, p[row.setting]))} onChange={(e) => setPref(row.setting, row.options[Number(e.target.value)] ?? DEFAULT_PREFS[row.setting])}>
             {row.options.map((o, i) => (
@@ -90,7 +91,7 @@ function Setting({ row, p, outlined, current, computeProviderShown }: { row: Row
       );
     case "scale":
       return (
-        <div ref={ref} className={cls} title={row.help}>
+        <div ref={ref} className={cls} title={help}>
           <span className="plabel">{row.label}</span>
           <input type="range" aria-label={row.label} min={row.min} max={row.max} step={row.step} value={p[row.setting]} disabled={!enabled} onChange={(e) => setPref(row.setting, Number(e.target.value))} />
           <span className="psample">{row.format ? row.format(p[row.setting]) : `${Math.round(p[row.setting] * 100)}%`}</span>
@@ -100,7 +101,7 @@ function Setting({ row, p, outlined, current, computeProviderShown }: { row: Row
       const c = p[row.setting];
       const themeColour = cadTokens.dimension;
       return (
-        <div ref={ref} className={cls} title={row.help}>
+        <div ref={ref} className={cls} title={help}>
           <span className="plabel">{row.label}</span>
           <div className="pseg" role="radiogroup" aria-label={row.label}>
             <button role="radio" aria-checked={c === null} className={c === null ? "on" : ""} onClick={() => setPref(row.setting, null)}>
@@ -116,7 +117,7 @@ function Setting({ row, p, outlined, current, computeProviderShown }: { row: Row
     }
     case "themes":
       return (
-        <div ref={ref} className={`${cls} flex-col items-stretch gap-2`} title={row.help}>
+        <div ref={ref} className={`${cls} flex-col items-stretch gap-2`} title={help}>
           <span className="plabel">{row.label}</span>
           <ThemeGallery />
         </div>
@@ -126,7 +127,7 @@ function Setting({ row, p, outlined, current, computeProviderShown }: { row: Row
       const val = p[row.setting] ?? "";
       const currentTheme = val && !matching.some((t) => t.id === val) ? findTheme(val) : null;
       return (
-        <div ref={ref} className={`${cls}${p.theme !== "system" ? " off" : ""}`} title={row.help}>
+        <div ref={ref} className={`${cls}${p.theme !== "system" ? " off" : ""}`} title={help}>
           <span className="plabel">{row.label}</span>
           <select
             aria-label={row.label}
@@ -155,7 +156,7 @@ function Setting({ row, p, outlined, current, computeProviderShown }: { row: Row
       );
     case "action":
       return (
-        <div ref={ref} className={cls} title={row.help}>
+        <div ref={ref} className={cls} title={help}>
           <span className="plabel">{row.label}</span>
           <Button variant="unstyled" size="unstyled" className="btn" onClick={row.run}>
             {row.button}
