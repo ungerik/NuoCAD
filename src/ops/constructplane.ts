@@ -33,8 +33,8 @@ export const isPlaneCommand = (command: string): command is PlaneCommand => PLAN
 export { PLANE_ROLE };
 
 export const PLANE_KEYS = {
-  "construct.plane.offset": ["base", "offset", "through", "centred", "name"],
-  "construct.plane.at_angle": ["base", "axis", "angle", "direction_only", "pivot", "through_axis", "name"],
+  "construct.plane.offset": ["base", "offset", "through", "centred", "reverse", "name"],
+  "construct.plane.at_angle": ["base", "axis", "angle", "direction_only", "pivot", "through_axis", "reverse", "name"],
 } as const;
 
 /** The plane a construction plane is measured from. */
@@ -62,6 +62,8 @@ export interface PlaneOffsetParams {
   readonly offset?: number | string;
   readonly through?: unknown;
   readonly centred?: boolean;
+  /** The plane faces the other way, in the same place (upstream Reverse normal, #32606). */
+  readonly reverse?: boolean;
   readonly name?: string;
 }
 
@@ -73,6 +75,8 @@ export interface PlaneAtAngleParams {
   readonly direction_only?: boolean;
   readonly pivot?: unknown;
   readonly through_axis?: boolean;
+  /** The plane faces the other way, in the same place (upstream Reverse normal, #32606). */
+  readonly reverse?: boolean;
   readonly name?: string;
 }
 
@@ -166,7 +170,7 @@ export function planeParamsError(id: PlaneCommand, p: Readonly<Record<string, un
   if (name) return ["/name", name, p["name"]];
   if (id === "construct.plane.offset") {
     if (!base) return ["/base", `${BASE_WORDS} or {sketch: id or name} (the plane a sketch is on)`, p["base"]];
-    const bad = point("through") ?? flag("centred");
+    const bad = point("through") ?? flag("centred") ?? flag("reverse");
     if (bad) return bad;
     if (p["offset"] !== undefined && p["through"] !== undefined) return ["/through", "absent with `offset`: give `offset` or `through`, not both", p["through"]];
     if (p["through"] === undefined && !(typeof p["offset"] === "number" && Number.isFinite(p["offset"]) && Math.abs(p["offset"]) <= range)) {
@@ -180,7 +184,7 @@ export function planeParamsError(id: PlaneCommand, p: Readonly<Record<string, un
   if (!axis) return ["/axis", `${AXIS_WORDS}; construction axes are not ported yet`, p["axis"]];
   if (axis.kind === "line3" && axis.origin.some((x) => Math.abs(x) > range)) return ["/axis/origin", `[x, y, z] in mm within ±${range}`, axis.origin];
   if (!(typeof p["angle"] === "number" && Number.isFinite(p["angle"]))) return ["/angle", "degrees about the axis by the right-hand rule, or an expression that comes to them", p["angle"]];
-  const bad = flag("direction_only") ?? flag("through_axis") ?? point("pivot");
+  const bad = flag("direction_only") ?? flag("through_axis") ?? flag("reverse") ?? point("pivot");
   if (bad) return bad;
   const only = p["direction_only"] === true;
   if (!base && axis.kind === "face") return ["/base", `given for this pick, the plane the angle is measured from: ${BASE_WORDS}`, p["base"]];
@@ -328,21 +332,28 @@ interface SketchAt {
   readonly model: SketchModel;
 }
 
-/** The axis a line of a sketch gives, whichever way it was drawn, or why it gives none. A 3D line lies in no sketch plane,
- *  so it gives none for a plane about the axis alone (`sketch` absent). */
-export function sketchAxis(sketch: SketchAt, curve: string): (PlaneLine & { readonly sketch?: Frame }) | string {
+/** The axis a line of a sketch gives, or why it gives none: `along` the way it is drawn (true) or against it, and absent
+ *  whichever of the two canonicalDirection picks now. The plane made from it records that way (`decided.along_line`), so it
+ *  keeps its tilt as the line turns (upstream turning_axis_in, #38500); a step from before reads it from the line on each
+ *  replay, and tilts to the other side as the line passes 135°. A 3D line lies in no sketch plane, so it gives none for a
+ *  plane about the axis alone (`sketch` absent). */
+export function sketchAxis(sketch: SketchAt, curve: string, along?: boolean): (PlaneLine & { readonly sketch?: Frame; readonly along: boolean }) | string {
+  const way = (d: Vec3): { dir: Vec3; along: boolean } => {
+    const drawn = unit(d), taken = along ?? dot(canonicalDirection(drawn), drawn) > 0;
+    return { dir: taken ? drawn : [-drawn[0] || 0, -drawn[1] || 0, -drawn[2] || 0], along: taken };
+  };
   const wire = wireById(sketch.model, curve);
   if (wire) {
     if (!isLineWire(wire)) return `\`${curve}\` is not a line`;
     const d = sub(wire.fit[1]!, wire.fit[0]!);
-    return Math.hypot(...d) > 1e-9 ? { origin: wire.fit[0]!, dir: canonicalDirection(unit(d)) } : `\`${curve}\` has no length`;
+    return Math.hypot(...d) > 1e-9 ? { origin: wire.fit[0]!, ...way(d) } : `\`${curve}\` has no length`;
   }
   const c = sketch.model.curves.find((x) => x.id === curve);
   if (!c) return `unknown sketch line \`${curve}\``;
   if (c.type !== "line") return `\`${curve}\` is not a line`;
   const [a, b] = lineEnds(sketch.model, c).map((p) => toWorld(sketch.frame, p)) as [Vec3, Vec3];
   const d = sub(b, a);
-  return Math.hypot(...d) > 1e-9 ? { origin: a, dir: canonicalDirection(unit(d)), sketch: sketch.frame } : `\`${curve}\` has no length`;
+  return Math.hypot(...d) > 1e-9 ? { origin: a, ...way(d), sketch: sketch.frame } : `\`${curve}\` has no length`;
 }
 
 /** Where a point of a sketch is (a point id, or `<curve>.start`, `.end`, `.center`), or why there is none. */
@@ -413,8 +424,19 @@ export interface PlaneInputs {
   readonly point?: Vec3 | null;
 }
 
+/** A plane seen from its other side, in the same place (upstream PlaneRef::reversed): its x axis stays. */
+const reversed = (f: Frame): Frame => {
+  const back = (v: Vec3): Vec3 => [-v[0] || 0, -v[1] || 0, -v[2] || 0];
+  return { ...f, yDir: back(f.yDir), normal: back(f.normal) };
+};
+
 /** The plane a step's params and the references they name come to, or why there is none. */
 export function buildPlane(command: PlaneCommand, p: Readonly<Record<string, unknown>>, found: PlaneInputs): (MeasuredPlane & { readonly warning?: string }) | { error: string } {
+  const made = planeFrom(command, p, found);
+  return "error" in made || p["reverse"] !== true ? made : { ...made, frame: reversed(made.frame) };
+}
+
+function planeFrom(command: PlaneCommand, p: Readonly<Record<string, unknown>>, found: PlaneInputs): (MeasuredPlane & { readonly warning?: string }) | { error: string } {
   if (command === "construct.plane.offset") {
     const { frame, outline } = found.base!;
     return { frame: found.point ? planeThrough(frame, found.point) : offsetPlane(frame, Number(p["offset"])), outline };

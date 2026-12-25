@@ -89,6 +89,17 @@ export interface SvgDrawing {
   readonly geometry: readonly DrawingGeom[];
   /** Every element of the file, as geometry's `source` and `via` index them. */
   readonly elements: readonly SvgElement[];
+  readonly leftOut: SvgLeftOut;
+}
+
+/** The drawn elements that hold no outlines, counted (upstream SvgLeftOut, #34852): not those in `defs`, nor hidden ones. */
+export interface SvgLeftOut {
+  /** `<image>` pictures. */
+  readonly pictures: number;
+  /** `<use>` elements that point into another file, which are not followed. */
+  readonly otherFiles: number;
+  /** `<use>` elements that point at an `id` the file does not hold. */
+  readonly missingIds: number;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -489,10 +500,12 @@ function cornerRadii(l: Lengths, w: number, h: number): readonly [number, number
   ry = Math.min(ry, h / 2);
   return rx > 0 && ry > 0 ? [rx, ry] : [0, 0];
 }
-/** What a reference gives the element it points at: the size it states, and the viewport it stands in. */
+/** What a reference gives the element it points at: the size it states, the viewport it stands in, and its visibility. */
 interface Reference {
   readonly size: Viewport;
   readonly containing: Viewport;
+  /** Whether the reference's own `visibility` is hidden: what it points at inherits that. */
+  readonly hidden: boolean;
 }
 
 const viewBox = (a: readonly Attr[]): number[] | null => {
@@ -537,13 +550,26 @@ function fitted(a: readonly Attr[], w: number, h: number, vw: number, vh: number
   return [k, k, (w - vw * k) * f.x, (h - vh * k) * f.y];
 }
 
+/** `a * b / c`, taken as `a` times the ratio first, so that a `viewBox` of 1e308 does not overflow the product, and the
+ *  other way round where that ratio itself overflows (upstream scaled). */
+function scaled(a: number, b: number, c: number): number {
+  const r = a * (b / c);
+  return Number.isFinite(r) ? r : (a / c) * b;
+}
+
 /** The root element's transformation (user units to millimetres, y flipped) and its sheet in user units (`viewBox`, else
  *  `width` and `height` as a box at the origin), when it has one. With both `width` and `height`, the `viewBox` is fitted
- *  to that box as the root's `preserveAspectRatio` says (fit), as a nested `svg` is. */
+ *  to that box as the root's `preserveAspectRatio` says (fit), as a nested `svg` is. With only one of the two given, the
+ *  other follows from the shape of the `viewBox`, as an `auto` size does: a root 100 mm wide with a 200 by 100 `viewBox`
+ *  is 50 mm high (#35883). */
 function rootTransform(a: readonly Attr[], pxMm: number): { tf: Tf; sheet: readonly [number, number, number, number] | null } {
   const vb = viewBox(a);
   const wv = attr(a, "width"), hv = attr(a, "height");
-  const w = wv === undefined ? null : lengthMm(wv, pxMm), h = hv === undefined ? null : lengthMm(hv, pxMm);
+  let w = wv === undefined ? null : lengthMm(wv, pxMm), h = hv === undefined ? null : lengthMm(hv, pxMm);
+  if (vb && vb[2]! > 0 && vb[3]! > 0) {
+    if (hv === undefined && w !== null && w > 0) h = scaled(w, vb[3]!, vb[2]!);
+    else if (wv === undefined && h !== null && h > 0) w = scaled(h, vb[2]!, vb[3]!);
+  }
   let sx = pxMm, sy = pxMm, tx = 0, ty = 0, ox = 0, oy = 0;
   let sheet: readonly [number, number, number, number] | null = null;
   if (vb && w !== null && h !== null && vb[2]! > 0 && vb[3]! > 0) {
@@ -618,6 +644,34 @@ function hidden(a: readonly Attr[]): boolean {
     const c = decl.indexOf(":");
     return c >= 0 && decl.slice(0, c).trim().toLowerCase() === "display" && none(decl.slice(c + 1));
   });
+}
+
+/** What an element says of its own `visibility` (SVG 1.1, 11.5), as an attribute or in `style`, where a valid declaration
+ *  wins over the attribute: false for `hidden` and `collapse`, true for `visible`, and null for `inherit` and anything
+ *  else, which leave the parent's value. In `style` an `!important` declaration beats a normal one, and of two of the same
+ *  weight the later wins; an explicit `inherit` there is the parent's value even where the attribute says otherwise
+ *  (upstream own_visibility, #34141). */
+function ownVisibility(a: readonly Attr[]): boolean | null {
+  // Undefined for a value the property does not take (a declaration that is dropped).
+  const value = (v: string): boolean | null | undefined => {
+    switch (v.trim().toLowerCase()) {
+      case "hidden": case "collapse": return false;
+      case "visible": return true;
+      case "inherit": return null;
+      default: return undefined;
+    }
+  };
+  let styled: { important: boolean; read: boolean | null } | null = null;
+  for (const decl of (attr(a, "style") ?? "").split(";")) {
+    const c = decl.indexOf(":");
+    if (c < 0 || decl.slice(0, c).trim().toLowerCase() !== "visibility") continue;
+    const word = decl.slice(c + 1).trim().toLowerCase(), important = word.endsWith("!important");
+    const read = value(important ? word.slice(0, -"!important".length) : word);
+    if (read !== undefined && (!styled || important || !styled.important)) styled = { important, read };
+  }
+  if (styled) return styled.read;
+  const v = attr(a, "visibility");
+  return (v === undefined ? null : value(v)) ?? null;
 }
 
 /** Whether an element's contents are only drawn through a reference (#11039). */
@@ -878,6 +932,7 @@ class SvgReader {
   private work = 0;
   /** Characters of the file read again while following references (#21468). */
   private useChars = 0;
+  readonly leftOut = { pictures: 0, otherFiles: 0, missingIds: 0 };
 
   constructor(private readonly doc: Tokens, private readonly pxMm: number) {}
 
@@ -885,6 +940,8 @@ class SvgReader {
    *  a reference points at, with what the reference gives it; `via`, the outermost reference followed. */
   readSpan(from: number, to: number, base: Tf, depth: number, target: Reference | null, via: number | undefined): void {
     const stack: Tf[] = [];
+    // The `visibility` in force inside each open element, in step with `stack`.
+    const shown: boolean[] = [];
     let root: Tf | null = null;
     let containing: Viewport = target?.containing ?? NO_VIEWPORT;
     let pending: { tf: Tf; at: Vec2; size: number; o: Origin } | null = null;
@@ -896,6 +953,7 @@ class SvgReader {
       const ev = this.doc.events[i]!;
       if (ev.t === "end") {
         stack.pop();
+        shown.pop();
         if (skipFrom !== null && stack.length <= skipFrom) skipFrom = null;
         // A nested `svg` that ends gives the viewport back to the one it stands in.
         if (nested.length && stack.length <= nested[nested.length - 1]![0]) containing = nested.pop()![1];
@@ -919,6 +977,9 @@ class SvgReader {
       const parent: Tf = stack.length ? stack[stack.length - 1]! : (root ?? base);
       // A `symbol` or `svg` a reference points at is drawn in the box the reference gives it (#15538).
       const referenced = first && target !== null && (name === "symbol" || name === "svg");
+      // `visibility` is inherited, and a descendant may show again what its parent hides (SVG 1.1, 11.5): a hidden element
+      // draws nothing itself but its contents are read.
+      const visible = ownVisibility(a) ?? shown[shown.length - 1] ?? !target?.hidden;
       first = false;
       if (depth > 0 && ++this.work > MAX_USE_WORK) throw new DrawingError("the drawing is too complex");
       // What is done with the element a reference points at: drawn in the box the reference gives it, or not drawn at
@@ -934,15 +995,17 @@ class SvgReader {
         nothing = pointed === null;
       } else if (nestedSvg) {
         const at = new Lengths(a, this.pxMm, containing);
-        const r = referenceTf(a, this.pxMm, { size: NO_VIEWPORT, containing });
+        const r = referenceTf(a, this.pxMm, { size: NO_VIEWPORT, containing, hidden: false });
         if (r) pointed = { tf: mul(translate(at.x("x"), at.y("y")), r.tf), inside: r.inside };
         else nothing = true;
       }
-      if (skipFrom !== null || nothing || ((definedOnly(name) || hidden(a)) && !referenced)) {
+      // A hidden `text` is left out with what it holds.
+      if (skipFrom !== null || nothing || ((definedOnly(name) || hidden(a)) && !referenced) || (name === "text" && !visible)) {
         // Keep the stack in step with the end tags; draw nothing until this element closes.
         if (!empty) {
           skipFrom ??= stack.length;
           stack.push(parent);
+          shown.push(visible);
           if (stack.length > MAX_DEPTH) throw new DrawingError("SVG nested too deeply");
         }
         continue;
@@ -964,7 +1027,7 @@ class SvgReader {
       const o: Origin = via === undefined ? { source: ev.el } : { source: ev.el, via };
       // What the element gives as coordinates and lengths, in user units.
       const l = new Lengths(a, this.pxMm, containing);
-      switch (name) {
+      switch (visible || name === "use" ? name : "") {
         case "path": path(this.out, tf, attr(a, "d") ?? "", o); break;
         case "line": this.out.line(tf, [l.x("x1"), l.y("y1")], [l.x("x2"), l.y("y2")], o); break;
         case "rect": {
@@ -1006,6 +1069,7 @@ class SvgReader {
           if (name === "polygon" && pts.length) this.out.line(tf, pts[pts.length - 1]!, pts[0]!, o);
           break;
         }
+        case "image": this.leftOut.pictures++; break;
         case "text": {
           const fs = attr(a, "font-size");
           pending = { tf, at: [l.x("x"), l.y("y")], size: (fs === undefined ? null : userUnits(fs, this.pxMm)) ?? 16, o };
@@ -1014,13 +1078,16 @@ class SvgReader {
         case "use": {
           // A reference draws the element it points at where the reference stands (#15538).
           const href = (attr(a, "href") ?? "").trim();
-          if (href.startsWith("#")) {
+          if (href && !href.startsWith("#")) {
+            if (visible) this.leftOut.otherFiles++;
+          } else if (href) {
             this.ids ??= this.indexIds();
+            if (visible && !this.ids.has(href.slice(1))) this.leftOut.missingIds++;
             // The size the reference gives the element it points at: an absolute size as that many pixels, a percentage
             // as that share of the viewport it stands in.
             const size: Viewport = { width: lengthIn(a, "width", this.pxMm, containing.width), height: lengthIn(a, "height", this.pxMm, containing.height) };
             const placed = mul(tf, translate(l.x("x"), l.y("y")));
-            this.readReference(href.slice(1), placed, depth, { size, containing }, via ?? ev.el);
+            this.readReference(href.slice(1), placed, depth, { size, containing, hidden: !visible }, via ?? ev.el);
           }
           break;
         }
@@ -1032,6 +1099,7 @@ class SvgReader {
           containing = pointed.inside;
         }
         stack.push(tf);
+        shown.push(visible);
         if (stack.length > MAX_DEPTH) throw new DrawingError("SVG nested too deeply");
       }
     }
@@ -1097,7 +1165,7 @@ export function readSvgDrawing(text: string, dpi = SVG_DEFAULT_DPI): SvgDrawing 
   const reader = new SvgReader(doc, 25.4 / dpi);
   reader.readSpan(0, doc.events.length, ID, 0, null, undefined);
   if (doc.error !== undefined) throw new DrawingError(`SVG: ${doc.error}`);
-  const drawing: SvgDrawing = { geometry: reader.out.g, elements: doc.elements };
+  const drawing: SvgDrawing = { geometry: reader.out.g, elements: doc.elements, leftOut: reader.leftOut };
   last = { text, dpi, drawing };
   return drawing;
 }

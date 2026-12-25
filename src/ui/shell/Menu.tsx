@@ -1,6 +1,7 @@
 // The shared list menu (ui-egui context_menu.rs:1553,1772-1837): 24 px rows with an icon, a label and a right-aligned
 // shortcut, separators and headings; opens below-right of the anchor (or above it, `above`) and flips to stay in the
-// window; Up/Down and Enter, which nothing behind the menu sees; one row is lit at a time, by the pointer or the keys;
+// window; Up/Down and Enter, which nothing behind the menu sees; one row is lit at a time, by the pointer or the keys, and
+// Enter runs it only when the keys chose it (upstream #35471);
 // Esc or a press outside closes it (a press on a button that opens it is left to that button, which toggles it).
 // For assistive technology (upstream's AccessKit tree has the same roles): a `menu` of `menuitem` rows (a checked row
 // is a `menuitemcheckbox`), the lit row its active descendant. The menu takes the keyboard focus while open; Tab closes
@@ -10,6 +11,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Kbd } from "../components/ui/display.js";
 import { Icon } from "../icons/Icon";
+import { keyNames } from "../prefs";
 import { useStore } from "../store";
 import { focusToRestore } from "./focus";
 import { usePrefsWindow } from "../dialogs/prefsPages";
@@ -65,6 +67,12 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   const [lit, setLit] = useState(-1);
+  /** Whether the arrow keys lit the row, not the pointer resting on it. */
+  const [chosen, setChosen] = useState(false);
+  const light = (row: number, byKeys: boolean) => {
+    setLit(row);
+    setChosen(byKeys);
+  };
   const id = useId();
 
   // The menu has the focus while open, and gives it back when it closes.
@@ -109,8 +117,8 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         const next = nextLit(enabled, lit, e.key === "ArrowDown");
-        if (next !== undefined) setLit(next);
-      } else if (e.key === "Enter" && lit >= 0) {
+        if (next !== undefined) light(next, true);
+      } else if (e.key === "Enter" && lit >= 0 && chosen) {
         const it = items[lit];
         if (typeof it === "object" && "label" in it && !it.disabled && !it.unported) {
           if (!it.stay) onClose();
@@ -124,7 +132,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
       removeEventListener("pointerdown", down, true);
       removeEventListener("keydown", key, true);
     };
-  }, [items, lit, onClose, anchors]);
+  }, [items, lit, chosen, onClose, anchors]);
 
   return (
     // A press on the menu is the menu's: the viewport it opens in would take it as a click on the model (and close the
@@ -140,7 +148,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
-      onPointerLeave={() => setLit(-1)}
+      onPointerLeave={() => light(-1, false)}
     >
       {items.map((it, i) => {
         if (it === "sep") return <div key={i} className="sep" role="separator" />;
@@ -155,7 +163,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
             aria-disabled={why ? true : undefined}
             className={`row ${why ? "disabled" : ""} ${it.unported ? "unported" : ""} ${lit === i ? "lit" : ""}`}
             title={it.tip ?? why ?? undefined}
-            onPointerEnter={() => setLit(why ? -1 : i)}
+            onPointerEnter={() => light(why ? -1 : i, false)}
             onClick={() => {
               if (it.unported) {
                 useStore.getState().say(`${it.label}: ${it.unported}`);
@@ -170,7 +178,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
               {it.icon ? <Icon id={it.icon} size={16} opacity={why ? 0.5 : 1} /> : it.checked ? "✓" : null}
             </span>
             <span className="truncate">{it.label}</span>
-            {it.key && <Kbd className="key">{it.key}</Kbd>}
+            {it.key && <Kbd className="key">{keyNames(it.key)}</Kbd>}
           </div>
         );
       })}

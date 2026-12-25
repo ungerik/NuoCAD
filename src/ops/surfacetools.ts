@@ -29,6 +29,25 @@ export const MAX_EXTENSION_MM = 1_000_000;
 /** The modes an extension takes (upstream ExtendMode). */
 export const EXTEND_MODES: readonly ExtendMode[] = ["natural", "tangent", "curvature", "law"];
 
+/** What a patch on a loop of edges records: that it fills the loop as one opening, `loop_fill` (upstream #32372, #37997:
+ *  a loop of fewer than three corners filled as a ring, a crown one smooth rise of the loop's shape). A step without it
+ *  keeps its shape; a rim of one edge, which came out wrong, is filled the new way in every step. */
+export function patchDecision(params: Record<string, unknown>): { loop_fill: true } | undefined {
+  return Array.isArray(params["edges"]) ? { loop_fill: true } : undefined;
+}
+
+/** What a match records beside its bodies: that the side running along the target's edges moves and the face's holes and
+ *  side cuts stay, `keeps_cuts` (upstream #35139, #34649). A step without it moves the side of least mean distance and
+ *  loses them, as when it was recorded. */
+export const MATCH_KEEPS_CUTS = { keeps_cuts: true } as const;
+
+/** What a trim by a whole body records beside its bodies: that one point to keep means a side of a tool that closes, its
+ *  inside or its outside, `keeps_side` (upstream #36279). A step without it keeps the piece its point lies on. */
+export function trimDecision(params: Record<string, unknown>): { keeps_side?: true } {
+  const tool = trimTool(params["tool"]);
+  return tool && "body" in tool ? { keeps_side: true } : {};
+}
+
 /** Upstream MAX_FILL_POINTS: the points a patch passes through. */
 export const MAX_PATCH_POINTS = 64;
 /** Upstream crown_param's range. */
@@ -214,10 +233,10 @@ export function surfaceToolParamsError(id: string, p: Record<string, unknown>, l
   switch (id) {
     case "surface.stitch": {
       const b = p["bodies"];
-      if (!(Array.isArray(b) && b.length >= 2 && b.length <= limits.maxBodies && b.every((x) => typeof x === "string" && x.length > 0 && x.length <= limits.maxId))) return ["/bodies", `a list of 2 to ${limits.maxBodies} surface body names`, b];
+      if (!(Array.isArray(b) && b.length >= 1 && b.length <= limits.maxBodies && b.every((x) => typeof x === "string" && x.length > 0 && x.length <= limits.maxId))) return ["/bodies", `a list of 2 to ${limits.maxBodies} surface body names (or one closed surface body, to make a solid of it)`, b];
       const twice = b.find((x, i) => b.indexOf(x) !== i);
       if (twice !== undefined) return ["/bodies", `each body once (body \`${String(twice)}\` was listed more than once)`, b];
-      return length("tolerance", 0, false) ?? bool("allow_open") ?? name("name");
+      return length("tolerance", 0, false) ?? bool("allow_open") ?? bool("stays_surface") ?? name("name");
     }
     case "surface.unstitch":
     case "surface.reverse_normal":
@@ -302,7 +321,7 @@ export function cuttingPlane(v: unknown, range = Infinity): { origin: Vec3; norm
 
 const PLANE_WORDS = "XY, XZ, YZ or {origin: [x, y, z], normal: [x, y, z]} (construction planes are not ported yet)";
 
-/** A trim's tool: `{body}` (a whole cutting sheet) or a face `{step, role}` (its surface extended). */
+/** A trim's tool: `{body}` (a whole cutting sheet or solid) or a face `{step, role}` (its surface extended). */
 export function trimTool(v: unknown): { body: string } | { face: EntityRef } | null {
   if (v !== null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 1 && typeof (v as { body?: unknown }).body === "string" && (v as { body: string }).body.length > 0) return { body: (v as { body: string }).body };
   const face = parseFaceRef(v);
@@ -345,7 +364,7 @@ export function surfaceEditParamsError(id: string, p: Record<string, unknown>, l
       const tools = ["plane", "tool", "curves"].filter(given);
       if (tools.length !== 1) return [tools.length ? `/${tools[1]}` : "/plane", "one of `plane`, `tool`, `curves` or `with`", tools.length ? p[tools[1]!] : undefined];
       if (given("plane") && !cuttingPlane(p["plane"], limits.range)) return ["/plane", PLANE_WORDS, p["plane"]];
-      if (given("tool") && !trimTool(p["tool"])) return ["/tool", "{body: name} (a whole cutting sheet) or a face {step, role} (its surface extended)", p["tool"]];
+      if (given("tool") && !trimTool(p["tool"])) return ["/tool", "{body: name} (a whole cutting sheet or solid) or a face {step, role} (its surface extended)", p["tool"]];
       if (given("curves")) {
         const c = p["curves"];
         if (c === null || typeof c !== "object" || Array.isArray(c)) return ["/curves", "{sketch, curves?, direction?}", c];
@@ -381,7 +400,7 @@ export function surfaceEditParamsError(id: string, p: Record<string, unknown>, l
       const angle = p["angle"];
       if (angle !== undefined) {
         if (mode !== "law") return ["/angle", "absent: `angle` belongs to a law extension (mode law)", angle];
-        if (!(typeof angle === "number" && Number.isFinite(angle) && Math.abs(angle) < 90)) return ["/angle", "degrees strictly between -90 and 90 (0: tangent to the surface)", angle];
+        if (!(typeof angle === "number" && Number.isFinite(angle) && Math.abs(angle) <= 90)) return ["/angle", "degrees from -90 to 90 (0: tangent to the surface; 90 and -90: square to it, on its normal's side or the other)", angle];
       }
       const upTo = p["up_to"];
       if (upTo === "each_other") return ["/up_to", "a plane, {body}, a face {step, role} or \"bounds\": not supported yet: \"each_other\" (two faces extended at each other at their corner)", upTo];

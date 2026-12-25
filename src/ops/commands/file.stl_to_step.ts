@@ -18,7 +18,7 @@ import { KernelFailure } from "../../kernel/types.js";
 import { meshAssetFormat } from "../assets.js";
 import { badParams, fail, kernelFailed, ok } from "../errors.js";
 import { defineCommand } from "../registry.js";
-import { DEFAULT_CONVERT_TOLERANCE, meshWarning } from "../../mesh/import.js";
+import { DEFAULT_CONVERT_TOLERANCE, MESH_READING, meshWarning } from "../../mesh/import.js";
 import { array, integer, literal, nullable, number, object, oneOf, optional, string, text, type Infer } from "../schema.js";
 import { importedName, uniqueBodyNames, withStepHeader } from "../step.js";
 import { INSERT_MESH_UNITS } from "./file.insert_mesh.js";
@@ -68,7 +68,7 @@ export const fileStlToStep = defineCommand({
   },
   read: (p, doc) => {
     const tolerance = p.tolerance ?? DEFAULT_CONVERT_TOLERANCE;
-    const file = doc.replayer.meshFile(p.input, { gap: 0, units: p.units });
+    const file = doc.replayer.meshFile(p.input, { gap: 0, units: p.units }, MESH_READING);
     if ("error" in file) return fail(badParams(ID, "/input", `an STL file the reader takes (${file.error})`, p.input));
     if (!file.meshes.length) return fail(badParams(ID, "/input", "an STL with a mesh in it: the STL contains no mesh bodies", p.input));
     const open = file.meshes.find((m) => m.kind !== "body");
@@ -77,7 +77,7 @@ export const fileStlToStep = defineCommand({
       const k = file.meshes.indexOf(open);
       return fail(badParams(ID, "/input", `an STL of closed meshes: ${meshWarning(names[k]!, open)?.split(": it has no volume")[0] ?? `mesh ${names[k]} is open`}, and only a closed mesh converts to a solid`, p.input));
     }
-    const warnings = file.meshes.flatMap((m, k) => meshWarning(names[k]!, m) ?? []);
+    const warnings = [...file.warnings, ...file.meshes.flatMap((m, k) => meshWarning(names[k]!, m) ?? [])];
     const name = p.name ?? (names.length === 1 ? names[0]! : "design");
     let written: string;
     try {

@@ -15,6 +15,7 @@ import { useMemo, useState } from "react";
 import { pickKey } from "../../sketch/profiles";
 import { arrowOnScreen, extrudeDialogSketch, snapStep, valueBoxRect, type ArrowGeometry } from "../dialogs/extrudeArrow";
 import { depthDragTo, embossArrow, embossOnto, embossPicked, footprint, gripAngle, HANDLE_REACH, markerPlace, moveTo, outward, pointerRingAngle, readout, ringPoint, ringRadius, turnTo } from "../dialogs/embossHandles";
+import { keyNames } from "../prefs";
 import { useStore } from "../store";
 import { FIXED } from "../theme";
 import { camera, dot, halfHeight, type V3 } from "./camera";
@@ -206,7 +207,7 @@ export function EmbossHandles() {
       )}
       <div ref={vb.box} className="canvas-value" style={{ left: at.left, top: at.top }} {...ownEvents}>
         <span className="lbl">Depth</span>
-        <input ref={vb.input} type="text" value={dialog.depth} title="the emboss depth; drag the arrow to set it, a tenth as fast as the arrow moves (Ctrl/Cmd or Alt: free of the round steps)" onChange={(e) => s.patchDialog({ depth: e.target.value })} />
+        <input ref={vb.input} type="text" value={dialog.depth} title={keyNames("the emboss depth; drag the arrow to set it, a tenth as fast as the arrow moves (Ctrl/Cmd or Alt: free of the round steps)")} onChange={(e) => s.patchDialog({ depth: e.target.value })} />
       </div>
     </>
   );

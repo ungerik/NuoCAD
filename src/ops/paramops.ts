@@ -52,15 +52,23 @@ export function retractedSteps(state: { readonly steps: readonly { readonly step
   return new Set(state.steps.filter((s) => s.status === "retracted").map((s) => s.stepId));
 }
 
-/** A parameters.* refusal in upstream's words: the call changed nothing. */
-export function parameterRefused(id: string, reason: string): ErrorBase {
-  return { code: "BadParams", what: `${id}: ${clip(reason)}`, recovery: "change the request (parameters.list shows the parameters); nothing was changed", sideEffects: "none", context: { id, reason: clip(reason) } };
+/** A parameters.* refusal in upstream's words: the call changed nothing. `whole`: a reason not to cut (Outcome). */
+export function parameterRefused(id: string, reason: string, whole = false): ErrorBase {
+  const said = whole ? reason : clip(reason);
+  return { code: "BadParams", what: `${id}: ${said}`, recovery: "change the request (parameters.list shows the parameters); nothing was changed", sideEffects: "none", context: { id, reason: said } };
 }
 
 /** A step a parameter change left failing (upstream FailedFeature). */
 export interface FailedFeature {
   readonly feature: string;
   readonly error: string;
+}
+
+/** A step whose warning a parameter change gave, changed or ended (upstream WarnedFeature): the warning now, null when the
+ *  change ended it. */
+export interface WarnedFeature {
+  readonly feature: string;
+  readonly warning: string | null;
 }
 
 /** The fields a parameters.* reply adds to the op result (upstream's reply structs; the shapes per command are in
@@ -81,6 +89,8 @@ export interface ParameterReply {
   readonly recomputed?: number;
   readonly restored?: number;
   readonly errors?: readonly FailedFeature[];
+  /** Upstream's `warnings` of the reply, renamed: every op result's `warnings` is a list of texts. */
+  readonly step_warnings?: readonly WarnedFeature[];
   readonly changed_values?: Readonly<Record<string, number | null>>;
   readonly comment?: string;
   readonly favorite?: boolean;
@@ -95,11 +105,12 @@ export interface ParameterReply {
   readonly regenerated?: readonly string[];
 }
 
-/** What changed in the design's steps: how many steps' values came to other numbers, and the steps that built before and
- *  fail now. */
+/** What changed in the design's steps: how many steps' values came to other numbers, the steps that built before and
+ *  fail now, and those whose warning is another one now. */
 export interface Rebuilt {
   readonly recomputed: number;
   readonly errors: readonly FailedFeature[];
+  readonly warned: readonly WarnedFeature[];
 }
 
 function groupReply(g: ParamGroup): { id: number; name: string; parent?: number; namespace: boolean } {
@@ -124,7 +135,7 @@ export function parameterReply(id: string, params: Readonly<Record<string, unkno
       return {};
     case "parameters.change": {
       if (applied.deleted !== undefined) return {};
-      const base = { switched: [] as never[], recomputed: rebuilt.recomputed, restored: 0, errors: rebuilt.errors };
+      const base = { switched: [] as never[], recomputed: rebuilt.recomputed, restored: 0, errors: rebuilt.errors, ...(rebuilt.warned.length ? { step_warnings: rebuilt.warned } : {}) };
       if (applied.changed !== undefined) return { ...base, changed_values: Object.fromEntries(applied.changed.map((n) => [n, reported(ev.values.get(n))])) };
       const name = applied.name!;
       const p = findParam(table, name);

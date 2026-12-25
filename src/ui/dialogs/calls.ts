@@ -1,7 +1,7 @@
 // What a dialog's fields become: the op call its OK runs (and its live preview replays), or the reason it cannot
 // run yet. Ported from ui-egui dialogs.rs apply_commands (extrude :3852-3956, fillet :3973-4038).
 
-import type { OpCall } from "../../runtime/protocol";
+import type { BodyView, OpCall } from "../../runtime/protocol";
 import { parseAngle, parseLength, valueOrExpr } from "../sketch/snap";
 import type { Dialog, ExtrudeTo } from "../store";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
@@ -133,10 +133,22 @@ export function combineCall(d: Extract<Dialog, { kind: "combine" }>): OpCall | s
 export const NO_SHOWN_BODY = "No shown body to change: show one";
 
 /** The bodies the view shows, in the design's order, when some are hidden; null when every body is shown (upstream
- *  shown_scope, crates/engine/src/cmd/features.rs). A hidden name no body has any more (renamed, undone) hides nothing. */
-export function shownScope(bodies: readonly { readonly name: string }[], hidden: ReadonlySet<string>): string[] | null {
+ *  shown_scope, crates/engine/src/cmd/features.rs). A hidden name no body has any more (renamed, undone) hides nothing.
+ *  A mesh body shown beside a solid is left out: a join and a cut that name one are refused (shown_scope_for, #36141).
+ *  Meshes alone stay, for that refusal to say how to go on (Convert Mesh). */
+export function shownScope(bodies: readonly Pick<BodyView, "name" | "mesh">[], hidden: ReadonlySet<string>): string[] | null {
   if (bodies.every((b) => !hidden.has(b.name))) return null;
-  return bodies.filter((b) => !hidden.has(b.name)).map((b) => b.name);
+  const shown = bodies.filter((b) => !hidden.has(b.name));
+  const solids = shown.filter((b) => !b.mesh);
+  return (solids.length ? solids : shown).map((b) => b.name);
+}
+
+/** The hidden bodies a previewed Join takes in, in the design's order: those the preview changes, or no longer has
+ *  because another body took them in (dialogs_targets.rs hidden_joined_note, upstream #28521). Nothing in the view tells
+ *  that a Join with no Target Bodies reaches them too. */
+export function hiddenJoined(committed: readonly BodyView[], preview: readonly BodyView[], hidden: ReadonlySet<string>): string[] {
+  const now = new Map(preview.map((b) => [b.name, b.meshId]));
+  return committed.filter((b) => hidden.has(b.name) && b.placement === undefined && now.get(b.name) !== b.meshId).map((b) => b.name);
 }
 
 /** The Emboss dialog's call (dialogs.rs Kind::Emboss apply): the profiles as Extrude sends them, the depth, the mode, the
@@ -587,8 +599,16 @@ export function filletCall(d: Extract<Dialog, { kind: "fillet" }>): OpCall | str
 /** Chamfer Type's choices, as upstream names them. */
 export const CHAMFER_TYPES: Readonly<Record<Extract<Dialog, { kind: "chamfer" }>["size"], string>> = { equal: "Equal Distance", two: "Two Distances", angle: "Distance and Angle" };
 
-/** The Chamfer dialog's call: the sizes its type shows, and Flip where the two faces differ. An edit clears the ones the
- *  type does not use, so a change of type leaves no second size behind. */
+/** Corners' choices, as upstream names them. */
+export const CHAMFER_CORNERS: Readonly<Record<Extract<Dialog, { kind: "chamfer" }>["corner"], string>> = { mitre: "Mitre", chamfer: "Chamfer" };
+
+/** The corners a Chamfer dialog stands for: a mitre for two distances or an angle, whose corners are not cut flat, except
+ *  in a chamfer that was made when all were. */
+export const chamferCorner = (d: Extract<Dialog, { kind: "chamfer" }>): "mitre" | "chamfer" => (d.size === "equal" || d.cornerWas === "flat" ? d.corner : "mitre");
+
+/** The Chamfer dialog's call: the sizes its type shows, Flip where the two faces differ, and Corners when they
+ *  are not what the chamfer has (a new one: a mitre). An edit clears the sizes the type does not use, so a change of type
+ *  leaves no second size behind. */
 export function chamferCall(d: Extract<Dialog, { kind: "chamfer" }>): OpCall | string {
   const positive = (v: number | string | null): v is number | string => v !== null && !(typeof v === "number" && v <= 0);
   const distance = valueOrExpr(d.distance, parseLength);
@@ -605,6 +625,8 @@ export function chamferCall(d: Extract<Dialog, { kind: "chamfer" }>): OpCall | s
     sizes["angle"] = angle;
   }
   if (d.size !== "equal" && d.flip) sizes["flip"] = true;
+  const corner = chamferCorner(d);
+  if (corner !== (d.cornerWas === "flat" ? "chamfer" : (d.cornerWas ?? "mitre"))) sizes["corner"] = corner;
   if (d.all === undefined && !d.edges.length) return "select edges first";
   // An {all} chamfer's edges left alone go back as {all}, as a fillet's.
   const edges = d.all !== undefined ? { all: d.all } : d.edges.map((e) => e.ref);
@@ -612,21 +634,27 @@ export function chamferCall(d: Extract<Dialog, { kind: "chamfer" }>): OpCall | s
   return { op: "execute", id: "solid.chamfer", params: { edges, ...sizes } };
 }
 
-/** The Chamfer dialog's sizes for a stored `solid.chamfer` step's params (Edit Feature). */
-export function chamferFields(p: Readonly<Record<string, unknown>>): Pick<Extract<Dialog, { kind: "chamfer" }>, "size" | "distance" | "distance2" | "angle" | "flip"> {
+/** The Chamfer dialog's sizes and corners for a stored `solid.chamfer` step's params (Edit Feature); `flat`: one made when
+ *  every corner was cut flat (StepParams.flatCorners). */
+export function chamferFields(p: Readonly<Record<string, unknown>>, flat = false): Pick<Extract<Dialog, { kind: "chamfer" }>, "size" | "distance" | "distance2" | "angle" | "flip" | "corner" | "cornerWas"> {
   const has = (k: string) => p[k] !== undefined && p[k] !== null;
+  const corner = p["corner"] === "chamfer" || (!has("corner") && flat) ? "chamfer" : "mitre";
   return {
     size: has("distance2") ? "two" : has("angle") ? "angle" : "equal",
     distance: fieldText(p["distance"], "mm"),
     distance2: fieldText(p["distance2"], "mm", "1 mm"),
     angle: fieldText(p["angle"], "deg", "45 deg"),
     flip: p["flip"] === true,
+    corner,
+    cornerWas: !has("corner") && flat ? "flat" : corner,
   };
 }
 
 /** The Offset dialog's call (sketch_modify_ui.rs Mod::Offset build): the curves, the distance as typed (Flip reverses its
- *  side; Symmetric hides Flip), Chain, and for Two Sides the second distance the other way. */
-export function offsetCall(d: Extract<Dialog, { kind: "offset" }>): OpCall | string {
+ *  side; Symmetric hides Flip), Chain, and for Two Sides the second distance the other way. In Construction mode
+ *  (`construction`) the copies are construction geometry, in OK as in the preview (sketch_palette.rs
+ *  construction_policy, upstream #37265). */
+export function offsetCall(d: Extract<Dialog, { kind: "offset" }>, construction = false): OpCall | string {
   if (!d.curves.length) return "Select the curves to offset first";
   const distance = parseLength(d.distance);
   if (distance === null) return `Distance must be a length such as 2 or 2 mm ${unported().expressionsInNuoCAD}`;
@@ -635,6 +663,7 @@ export function offsetCall(d: Extract<Dialog, { kind: "offset" }>): OpCall | str
   if (d.flip && d.mode !== "symmetric") params.flip = true;
   if (!d.chain) params.chain = false;
   if (d.mode === "symmetric") params.symmetric = true;
+  if (construction) params.construction = true;
   if (d.mode === "two") {
     const d2 = parseLength(d.distance2);
     if (d2 === null || d2 === 0) return "Distance 2 must be a length such as 2 or 2 mm";

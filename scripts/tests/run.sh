@@ -103,6 +103,8 @@ printf 'pub enum FeatureKind {\n    A {\n        x: u8,\n' > "$TMP/unbalanced.rs
 expect "parse_feature_kinds: E_ENUM_PARSE on an unbalanced brace" 1 "E_ENUM_PARSE" -- python3 -I "$S/lib/parse_feature_kinds.py" --file "$TMP/unbalanced.rs"
 printf '#[weird]\npub enum FeatureKind {\n    A { x: u8 },\n}\n' > "$TMP/attr.rs"
 expect "parse_feature_kinds: E_ENUM_PARSE on an unknown attribute" 1 "unknown attribute" -- python3 -I "$S/lib/parse_feature_kinds.py" --file "$TMP/attr.rs"
+printf "#[allow(clippy::x)] // serde's signature\npub enum FeatureKind {\n    A { x: u8 },\n}\n" > "$TMP/attr-comment.rs"
+expect "parse_feature_kinds: an attribute with a comment behind it is read" 0 "" -- sh -c "python3 -I '$S/lib/parse_feature_kinds.py' --file '$TMP/attr-comment.rs' | jq -e '(.variants | map(.name)) == [\"A\"]' >/dev/null"
 # Value: protects=a one-line struct variant keeps its fields and their types join the closure; fails_when=the
 # parser drops fields of `Name { a: T, b: U },` (it did for PlaneRef, ProfileSel and AxisRef at the pin);
 # why_new=every fixture variant spanned several lines; seam=none; no_claim=shapes the line parser does not support.

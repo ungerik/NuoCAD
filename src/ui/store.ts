@@ -15,7 +15,7 @@ import type { Asset } from "../ops/assets";
 import type { SketchInspected } from "../sketch/inspect";
 import { RuntimeClient, type Transport } from "../runtime/client";
 import { followRenames, type NamedBodies } from "./dialogs/followRenames";
-import type { OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
+import type { BodyView, OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
 import type { History } from "../ops/player";
 import type { TrackEvent } from "./track";
 import type { Project } from "../project/container";
@@ -382,6 +382,10 @@ export type Dialog =
       readonly distance2: string;
       readonly angle: string;
       readonly flip: boolean;
+      /** Corners: how three bevels meet, a point or the corner cut flat. `cornerWas`, what an edited chamfer has: `flat`
+       *  is one made when every corner was cut flat, which says nothing of its corners (StepParams.flatCorners). */
+      readonly corner: "mitre" | "chamfer";
+      readonly cornerWas?: "mitre" | "chamfer" | "flat";
       readonly editing?: string;
       readonly all?: string;
     }
@@ -587,7 +591,11 @@ export interface AppState {
   /** A mutation is in flight or queued (sketch tools ignore clicks meanwhile). */
   readonly busy: boolean;
   readonly showOrigin: boolean;
+  /** The bodies hidden with their eye, by name: those of the snapshot shown that `hiddenMakers` hides. */
   readonly hiddenBodies: ReadonlySet<string>;
+  /** The hidden bodies by the step that made each (BodyView.maker): the eye follows a rename, a new body that takes a
+   *  deleted one's name starts shown, and Undo brings the deleted one back hidden (upstream #32615, #34155). */
+  readonly hiddenMakers: ReadonlySet<string>;
   /** Construction planes hidden with their eye, by step id: view state, as a body's eye is. */
   readonly hiddenPlanes: ReadonlySet<string>;
   /** Sketches whose linked reference geometry is hidden (the palette's Projected Geometries, sketch_palette.rs): view
@@ -608,6 +616,9 @@ export interface AppState {
    *  picker or a worker looks at it before it writes to `doc`. */
   readonly designs: number;
   readonly replay: Replay | null;
+  /** The step last open for editing, in its dialog or as the open sketch, kept after it closes so the timeline still
+   *  shows where the work was (ui-egui timeline.rs last_edited, upstream #33061). A replay leaves it. */
+  readonly lastEdited: string | null;
 
   connect(transport: Transport): Promise<void>;
   /** Sends a change to the design. `design` (AppState.designs) is the one it is meant for when something was awaited since
@@ -737,6 +748,34 @@ export function mergeMeshes(prev: ReadonlyMap<string, DisplayTessellation>, snap
   return next;
 }
 
+/** The names of `bodies` that `makers` hides; `before` itself when it holds the same names, so nothing is told of a change. */
+export function hiddenNames(bodies: readonly BodyView[], makers: ReadonlySet<string>, before: ReadonlySet<string>): ReadonlySet<string> {
+  const names = new Set(bodies.flatMap((b) => (makers.has(b.maker) ? [b.name] : [])));
+  return names.size === before.size && [...names].every((n) => before.has(n)) ? before : names;
+}
+
+/** The makers of the hidden bodies to show again in `next`: those a Join just took a shown body into. A Join keeps the
+ *  name of the first body it meets, a hidden one too, and the body worked on would vanish from the view with it
+ *  (crates/engine/src/cmd/features.rs show_joined, upstream #28521). A hidden body that only gained the step's own
+ *  material stays hidden. A joined body reaches as far as each body in it, so its box says which it can hold. */
+function shownByJoin(prev: Snapshot, next: Snapshot, hidden: ReadonlySet<string>): string[] {
+  if (!hidden.size) return [];
+  const own = (snap: Snapshot) => snap.bodies.filter((b) => b.placement === undefined);
+  const box = (snap: Snapshot, name: string) => snap.state.bodies.find((b) => b.name === name)?.measures.bbox;
+  const left = new Set(next.bodies.map((b) => b.maker));
+  const taken = own(prev).filter((b) => !hidden.has(b.maker) && !left.has(b.maker)).flatMap((b) => box(prev, b.name) ?? []);
+  if (!taken.length) return [];
+  const was = new Map(own(prev).map((b) => [b.maker, b.meshId]));
+  const EPS = 1e-6;
+  return own(next).flatMap((b) => {
+    if (!hidden.has(b.maker) || !was.has(b.maker) || was.get(b.maker) === b.meshId) return [];
+    const step = next.steps.find((s) => s.stepId === b.step);
+    if ((step?.params["operation"] ?? (step?.command === "solid.combine" ? "join" : null)) !== "join") return [];
+    const at = box(next, b.name);
+    return at && taken.some((t) => [0, 1, 2].every((i) => at.min[i]! <= t.min[i]! + EPS && at.max[i]! >= t.max[i]! - EPS)) ? [b.maker] : [];
+  });
+}
+
 /** The dialogs of commands upstream enables only in a sketch (`enabled(in_sketch)`): Move/Copy, Offset, Rectangular and
  *  Circular Pattern, Intersect. */
 const SKETCH_ONLY_DIALOGS: ReadonlySet<string> = new Set(["sketchMove", "offset", "sketchPattern", "intersect"]);
@@ -751,7 +790,7 @@ export const useStore = create<AppState>()((set, get) => {
     get().openDialog(null);
     get().openProperties(null);
     get().openParameters(null);
-    set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), sketchReport: null });
+    set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenMakers: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), sketchReport: null });
   };
 
   /** Whether `document` (Snapshot.document) is another design than the one shown; not where either is untold. */
@@ -785,8 +824,12 @@ export const useStore = create<AppState>()((set, get) => {
     const orphaned = SKETCH_ONLY_DIALOGS.has(get().dialog?.kind ?? "") && (snap.state.activeSketch === null || snap.state.activeSketch !== wasOpen);
     const followed = followRenames(get().dialog, dialogBodies, get().snapshot, snap);
     dialogBodies = followed.held;
+    const from = get().snapshot;
+    const shown = from && !get().replay && from.document === snap.document ? shownByJoin(from, snap, get().hiddenMakers) : [];
+    if (shown.length) set((s) => ({ hiddenMakers: new Set([...s.hiddenMakers].filter((m) => !shown.includes(m))) }));
     set((s) => ({
       snapshot: snap,
+      hiddenBodies: hiddenNames(snap.bodies, s.hiddenMakers, s.hiddenBodies),
       dialog: followed.dialog,
       meshes: mergeMeshes(s.meshes, snap),
       tab: sketching ? "SKETCH" : "SOLID",
@@ -890,6 +933,7 @@ export const useStore = create<AppState>()((set, get) => {
     busy: false,
     showOrigin: true,
     hiddenBodies: new Set(),
+    hiddenMakers: new Set(),
     hiddenPlanes: new Set(),
     hiddenProjected: new Set(),
     hiddenGrid: new Set(),
@@ -901,6 +945,7 @@ export const useStore = create<AppState>()((set, get) => {
     fitRequest: 0,
     doc: UNTITLED,
     designs: 0,
+    lastEdited: null,
     replay: null,
 
     async connect(transport) {
@@ -1106,10 +1151,13 @@ export const useStore = create<AppState>()((set, get) => {
     },
 
     toggleBody(name) {
-      const next = new Set(get().hiddenBodies);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      set({ hiddenBodies: next });
+      const { snapshot, hiddenBodies, hiddenMakers } = get();
+      const maker = snapshot?.bodies.find((b) => b.name === name)?.maker;
+      if (maker === undefined) return;
+      const makers = new Set(hiddenMakers);
+      if (hiddenBodies.has(name)) makers.delete(maker);
+      else makers.add(maker);
+      set({ hiddenMakers: makers, hiddenBodies: hiddenNames(snapshot!.bodies, makers, hiddenBodies) });
     },
 
     togglePlane(step) {
@@ -1353,6 +1401,23 @@ export const useStore = create<AppState>()((set, get) => {
       });
     },
   };
+});
+
+/** The step open for editing: the one its dialog was opened for, else the open sketch (timeline.rs editing_feature). */
+export function editingStep(s: Pick<AppState, "dialog" | "snapshot">): string | null {
+  const step = (s.dialog as { readonly editing?: unknown } | null)?.editing;
+  return typeof step === "string" ? step : (s.snapshot?.state.activeSketch ?? null);
+}
+
+// Step ids start again in every design, so another design forgets the mark. Only a step that opens is taken: the design
+// that is left still shows its open sketch until the next one's snapshot arrives.
+useStore.subscribe((s, prev) => {
+  if (s.designs !== prev.designs) {
+    if (s.lastEdited !== null) useStore.setState({ lastEdited: null });
+    return;
+  }
+  const step = editingStep(s);
+  if (step !== null && step !== s.lastEdited && step !== editingStep(prev) && !s.replay && !prev.replay) useStore.setState({ lastEdited: step });
 });
 
 // The store holds the runtime connection, made once at start: a dev server hot update that runs this module again would

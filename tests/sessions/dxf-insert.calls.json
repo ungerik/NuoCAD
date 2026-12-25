@@ -1,5 +1,5 @@
 {
-  "description": "sketch.insert_dxf: an ASCII DXF in mm (a closed polyline with two bulges as arcs, a block of one hole inserted twice, a TEXT label left out with a warning) inserted with no sketch open as a sketch named Gasket, in one step and one undo; its place amended; dpi and size_from viewbox refused (SVG-only); undo and redo; the gasket extruded; a DWG refused; a binary DXF in inches, sent as base64, inserted fixed onto the extrude's top face as a sketch named Mark; a name that could be none refused while it is open.",
+  "description": "sketch.insert_dxf: an ASCII DXF in mm (a closed polyline with two bulges as arcs, a block of one hole inserted twice, a TEXT label left out with a warning) inserted with no sketch open as a sketch named Gasket, in one step and one undo; its place amended; dpi and size_from viewbox refused (SVG-only); undo and redo; the gasket extruded; a DWG refused; a binary DXF in inches, sent as base64, inserted fixed onto the extrude's top face as a sketch named Mark; a name that could be none refused while it is open; a DXF from a classic Mac program (lines ending in a carriage return alone) in a unit the reference does not list, whose SPLINE runs through its fit points, with a hatch and an empty circle left out by name.",
   "calls": [
     {
       "intent": "Insert DXF gasket.dxf",
@@ -131,6 +131,18 @@
       "call": {
         "op": "sketch.finish",
         "params": {}
+      }
+    },
+    {
+      "intent": "Insert DXF arch.dxf",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_dxf",
+        "params": {
+          "text": "0\rSECTION\r2\rHEADER\r9\r$INSUNITS\r70\r99\r0\rENDSEC\r0\rSECTION\r2\rENTITIES\r0\rHATCH\r0\rLINE\r10\r0\r20\r0\r11\r30\r21\r0\r0\rCIRCLE\r10\r0\r20\r0\r40\r0\r0\rSPLINE\r70\r8\r71\r3\r11\r0\r21\r0\r11\r10\r21\r8\r11\r30\r21\r0\r0\rENDSEC\r0\rEOF\r",
+          "name": "Arch",
+          "plane": "XZ"
+        }
       }
     }
   ]

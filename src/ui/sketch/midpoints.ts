@@ -1,12 +1,13 @@
 // A line's midpoint as something to select with no tool out (ui-egui viewport.rs pick_hits, upstream #5159): within
 // 8 px of the middle of a line of the open sketch, the midpoint ("MID") is what a hover lights and a click selects, ahead
-// of a point held there and of a constraint glyph. Selecting it makes no geometry; Horizontal/Vertical takes two of them
-// (or one and a point) as `{midpoint: <line>}`, and Coincident one with a point or a curve (sketch_selection.rs
+// of a point held there and of a constraint glyph. Selecting it makes no geometry; Horizontal/Vertical takes several
+// of them (or points among them) as `{midpoint: <line>}`, and Coincident one with a point or a curve (sketch_selection.rs
 // coincident_operands, #10311). A drag that starts on it moves the point a driving MidPoint holds there, else the line
 // (viewport.rs point_at_midpoint, #10510).
 // Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import type { SketchView } from "../../ops/cadops";
+import { MAX_ALIGN_POINTS } from "../../ops/sketchops";
 import type { SketchCurve } from "../../sketch/model";
 import { curveAt, pointAt, type P2, type Projector } from "../../sketch/geom";
 
@@ -46,11 +47,10 @@ export function heldMidpoint(sk: SketchView, line: string): string | null {
   return c ? (c.kind as { point: string }).point : null;
 }
 
-/** Horizontal/Vertical's points for a selection of two distinct points or midpoints (selection.rs alignment_points). */
-export function alignmentPoints(sel: readonly { kind: string; id?: string }[]): [string | { midpoint: string }, string | { midpoint: string }] | null {
-  if (sel.length !== 2) return null;
-  const point = (s: { kind: string; id?: string }) => (s.kind === "skpoint" ? s.id! : s.kind === "skmid" ? { midpoint: s.id! } : null);
-  const a = point(sel[0]!), b = point(sel[1]!);
-  if (a === null || b === null || JSON.stringify(a) === JSON.stringify(b)) return null;
-  return [a, b];
+/** Horizontal/Vertical's points for a selection of 2 to 200 distinct points or midpoints (sketch_selection.rs
+ *  alignment_points); null when anything else is among them. */
+export function alignmentPoints(sel: readonly { kind: string; id?: string }[]): (string | { midpoint: string })[] | null {
+  if (sel.length < 2 || sel.length > MAX_ALIGN_POINTS) return null;
+  const points = sel.flatMap((s): (string | { midpoint: string })[] => (s.kind === "skpoint" ? [s.id!] : s.kind === "skmid" ? [{ midpoint: s.id! }] : []));
+  return points.length === sel.length && new Set(points.map((p) => JSON.stringify(p))).size === points.length ? points : null;
 }

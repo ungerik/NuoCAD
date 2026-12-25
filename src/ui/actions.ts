@@ -12,6 +12,8 @@ import { unported } from "./unported";
 import { applyGridChoice } from "./sketch/grid";
 import { activeSketch, endTool, preselectionCall, resetToolPending, seedPicks, startTool, TOOLS, useTool, keepsLineChain, rejoinLineChain } from "./sketch/tools";
 import { modelRef, referencePreselection } from "./sketch/reference";
+import { alignmentPoints } from "./sketch/midpoints";
+import type { MenuItem } from "./shell/Menu";
 import { newPatternDialog } from "./dialogs/pattern";
 import { newMoveDialog } from "./dialogs/sketchMove";
 import { newCompareDialog } from "./compareBodies";
@@ -390,7 +392,7 @@ export async function start(id: string): Promise<void> {
     }
     case "solid.chamfer": {
       if (sketching && !(await finishSketch())) return;
-      s.openDialog({ kind: "chamfer", edges: preselectedEdges(), size: "equal", distance: "1 mm", distance2: "1 mm", angle: "45 deg", flip: false }, true);
+      s.openDialog({ kind: "chamfer", edges: preselectedEdges(), size: "equal", distance: "1 mm", distance2: "1 mm", angle: "45 deg", flip: false, corner: "mitre" }, true);
       return;
     }
     case "solid.emboss": {
@@ -869,6 +871,20 @@ export function openRedefine(sketch: string): void {
 export async function breakLinks(entities: readonly string[]): Promise<void> {
   if (!entities.length) return;
   await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.break_link", params: { entities: [...entities] } }, `break the link of ${entities.join(", ")}`);
+}
+
+/** The Horizontal and Vertical rows of the sketch's context menu (context_menu.rs alignment_items, upstream #34264): two or
+ *  more selected points or line midpoints line up with the first in one step. A constraint glyph selected with them
+ *  changes nothing. The selection stays, so the other axis can follow. */
+export function alignmentMenuItems(selection: readonly { kind: string; id?: string }[]): MenuItem[] {
+  const points = alignmentPoints(selection.filter((q) => q.kind !== "skcons"));
+  if (!points) return [];
+  const row = (mode: "horizontal" | "vertical", label: string): MenuItem => ({
+    label,
+    icon: "c_hv",
+    run: () => void useStore.getState().mutate({ op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { points, mode, if_redundant: "refuse" } }, `${mode === "horizontal" ? "level" : "line up vertically"} ${points.length} points`),
+  });
+  return [row("horizontal", "Horizontal Constraint"), row("vertical", "Vertical Constraint"), "sep"];
 }
 
 /** Finish Sketch. Leaving a sketch, however it is left, keeps the camera where it is (upstream #4909); entering one

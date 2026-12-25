@@ -45,6 +45,7 @@ import { booleanDoubts, heldVolume, type Doubt, type Triangles } from "./boolean
 import { atPathStart, MAX_TWIST_DEG, sectionReach, turnsOntoItself, twistCrosses, twistedLoop, twistMotion, type TwistMotion } from "./twist.js";
 import { pieceEnd, pieceLength, pieceNumbers, pieceStart, pieceTangent } from "./spacePath.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
+import { BELOW, closingDepth, closingWords, distanceBelow, firstClosing, TAPER_CLOSES, TAPER_HINT, taperBelow } from "./taperclose.js";
 import { isMeshBody, meshBody, refuseMesh } from "./meshbody.js";
 import { displayMesh } from "../mesh/display.js";
 import { mapMesh, measureMesh, orientMesh, weldMesh, type TriMesh } from "../mesh/trimesh.js";
@@ -52,6 +53,8 @@ import { planarFacets } from "../mesh/facets.js";
 import { meshStepText } from "../mesh/step.js";
 import { firstFaces } from "./chamferSides.js";
 import { combinedReport, FairError, fairNet, fairOptionsError, type FairOptions, type FairReport } from "./fair.js";
+import { heightFill, loopRise, rimCorners, type RimPoint } from "./heightFill.js";
+import { matchSide, SIDE_SAMPLES, type MatchSideFailure } from "./matchSide.js";
 import {
   KernelFailure,
   MAX_TAPER_DEG,
@@ -100,6 +103,7 @@ import {
   type ExtendLimit,
   type ExtendMode,
   type ExtendOptions,
+  type StitchOptions,
   type TrimKeep,
   type TrimTool,
   type Profile,
@@ -1040,6 +1044,47 @@ interface OcProps {
 
 export class ReplicadKernel implements GeometryKernel {
   extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
+    try {
+      return this.extruded(profiles, frame, extent);
+    } catch (e) {
+      if (!(e instanceof KernelFailure && e.detail.startsWith(TAPER_CLOSES)) || trapped) throw e;
+      const why = this.taperCloses(profiles, frame, extent);
+      throw why ? new KernelFailure("extrude", `${TAPER_CLOSES}: ${why}`, e.inputSummary) : e;
+    }
+  }
+
+  /** Where the taper of a refused extrude closes its profile, and a distance and a taper that build, each tried (upstream
+   *  WallClosing); null when that can't be read off the profile. */
+  private taperCloses(profiles: readonly Profile[], frame: Frame, extent: Extent): string | null {
+    if (extent.type !== "span" || !extent.taper) return null;
+    const below = { reach: extent.low, deg: extent.taper[0] }, above = { reach: extent.high, deg: extent.taper[1] };
+    const builds = (reach: number, deg: number): boolean => {
+      if (trapped) return false;
+      try {
+        const { body } = this.extruded(profiles, frame, { type: "span", low: Math.min(reach, 0), high: Math.max(reach, 0), taper: reach < 0 ? [deg, 0] : [0, deg] });
+        (body as ReplicadBody).shape.delete();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const sides = (extent.firstBelow ? [below, above] : [above, below]).filter((s) => Math.abs(s.reach) >= MIN_LENGTH_MM);
+    const alike = sides.length === 2 && Math.abs(below.reach + above.reach) < 1e-9 && below.deg === above.deg;
+    for (const [i, { reach, deg }] of sides.entries()) {
+      const c = deg === 0 ? null : firstClosing(profiles, deg < 0);
+      if (!c || closingDepth(c.offset, deg) >= Math.abs(reach) || builds(reach, deg)) continue;
+      const distance = BELOW.map((share) => distanceBelow(c.offset, deg, share)).find((d) => d >= MIN_LENGTH_MM && builds(Math.sign(reach) * d, deg));
+      // Where the closing read off the profile is not the first one, no distance short of it builds either.
+      if (distance === undefined) return null;
+      const taper = BELOW.map((share) => taperBelow(c.offset, reach, share)).find((t) => t > 0 && builds(reach, Math.sign(deg) * t));
+      const which = alike ? " (for each side)" : sides.length === 2 ? ` (for the ${i ? "second" : "first"} side only)` : "";
+      return closingWords(c, deg, distance, taper ?? null) + which;
+    }
+    return null;
+  }
+
+  /** extrude, with the bare refusal of a taper that closes the profile. */
+  private extruded(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
     refuseIfTrapped("extrude");
     const segments = profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments);
     const summary = `${profiles.length} profile(s), ${segments.length} curves`;
@@ -1113,12 +1158,12 @@ export class ReplicadKernel implements GeometryKernel {
         for (const piece of pieces) solid = solid ? (solid.fuse(piece) as Shape3D) : piece;
       }
       shape = solid!;
-      if (sides && (solidCount(shape.wrapped) < 1 || !validShape(shape))) throw new KernelFailure("extrude", TAPER_CLOSES, JSON.stringify(extent));
+      if (sides && (solidCount(shape.wrapped) < 1 || !validShape(shape))) throw new KernelFailure("extrude", TAPER_CLOSES + TAPER_HINT, JSON.stringify(extent));
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
       const failed = explain("extrude", e, `${summary}, extent ${JSON.stringify(extent)}`);
       // OCCT's draft fails without a word of why (Standard_NoSuchObject) when a wall leans past its neighbour.
-      if (sides) throw new KernelFailure("extrude", `${TAPER_CLOSES} (${failed.detail})`, failed.inputSummary);
+      if (sides) throw new KernelFailure("extrude", `${TAPER_CLOSES}${TAPER_HINT} (${failed.detail})`, failed.inputSummary);
       throw failed;
     }
     const body: ReplicadBody = { __brand: "Body", shape };
@@ -1201,7 +1246,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology } {
+  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology; warning?: string } {
     refuseIfTrapped("chamfer");
     return chamferedShape(brep(body, "chamfer"), earlierBodies("chamfer", body, namedOn), edgeMidpoints, size, names ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` });
   }
@@ -1514,7 +1559,7 @@ export class ReplicadKernel implements GeometryKernel {
     let out: Shape3D;
     const made: (FacePoints & { role: string })[] = [];
     try {
-      if (openEdgeCount(shape) === 0) throw new KernelFailure("thicken", "the body is closed: Thicken makes a solid of a surface body (one with open edges)", summary);
+      if (openEdgeCount(shape) === 0 && solidCount(shape.wrapped) > 0) throw new KernelFailure("thicken", "the body is a solid: Thicken makes a solid of a surface body", summary);
       const collapse = collapseError(shape, thickness, symmetric, roles);
       if (collapse) throw new KernelFailure("thicken", collapse, summary);
       // Each shell on its own (a profile's outer loop and its hole are two): each closes into a solid of its own.
@@ -1562,7 +1607,7 @@ export class ReplicadKernel implements GeometryKernel {
     return { body: result, topology };
   }
 
-  stitch(parts: readonly NamedBody[], tolerance: number): { body: Body; topology: Topology; open: number } {
+  stitch(parts: readonly NamedBody[], tolerance: number, options: StitchOptions = {}): { body: Body; topology: Topology; open: number; seams: number | null } {
     refuseIfTrapped("stitch");
     const summary = `${parts.length} bodies, tolerance ${tolerance}`;
     if (!parts.length) throw new KernelFailure("stitch", "nothing to stitch", summary);
@@ -1590,13 +1635,25 @@ export class ReplicadKernel implements GeometryKernel {
       } finally {
         sewn.delete();
       }
+      if (options.staysSurface && solidCount(out.wrapped) > 0) {
+        // The solid's shells without the solid, facing out as the solid's do (upstream surfaces.rs emptied).
+        const solid = out;
+        const temps: Occ[] = [];
+        try {
+          out = sheetOf(solid.wrapped as unknown as Occ, temps);
+        } finally {
+          for (const t of temps.reverse()) t.delete();
+          free(solid);
+        }
+      }
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
       throw explain("stitch", e, summary);
     }
     try {
       const topology = carriedTopology(out, traces.flatMap((t) => t.faces), traces.flatMap((t) => t.edges), Math.max(tol * 2, 1e-5));
-      return { body: { __brand: "Body", shape: out } as ReplicadBody, topology, open: openEdgeCount(out) };
+      const seams = options.countSeams ? sewnSeams(out, traces.map((t) => t.faces)) : null;
+      return { body: { __brand: "Body", shape: out } as ReplicadBody, topology, open: openEdgeCount(out), seams };
     } catch (e) {
       freeAfterFailure(out);
       throw e instanceof KernelFailure ? e : explain("stitch", e, `topology of the ${summary} result`);
@@ -1783,7 +1840,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number): { body: Body; topology: Topology } {
+  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number, asSaved = false): { body: Body; topology: Topology } {
     refuseIfTrapped("patchEdges");
     const summary = `${edges.length} edges, ${points.length} points, crown ${crown}`;
     if (!edges.length) throw new KernelFailure("patchEdges", "no edge to patch", summary);
@@ -1808,14 +1865,22 @@ export class ReplicadKernel implements GeometryKernel {
       // A loop in one plane, met at g0 with no points, is that plane exactly (upstream: whatever the crown).
       const flat = found.every((f) => f.continuity === "g0") && !points.length ? planarFill(loop.map((i) => found[i]!.edge), temps) : null;
       let faceShape: Occ;
+      // A rim of one edge has no sides to span between, and a crown is one rise of the loop's own shape: both are a height
+      // field over the loop's plane, where the loop has one.
+      const chain = loop.map((i) => found[i]!);
+      const rim = asSaved && found.length > 1 ? [] : rimOf(chain);
+      const ring = found.length === 1 || (!asSaved && rimCorners(rim) < 3);
+      const field = !flat && (ring || (crown !== 0 && !asSaved)) ? heightFace(chain, rim, points, crown, temps) : null;
       if (flat) faceShape = flat;
+      else if (field) faceShape = field;
       else {
         // The crowned fill passes through the plain one's points moved by the bump instead of `points` (upstream moves the
         // whole fitted surface, the points with it: only the loop stays where it is).
+        const sides = ring ? found.flatMap((f) => inPieces(f, Math.ceil(4 / found.length), temps, summary)) : found;
         const fill = (crowned: readonly Vec3[] | null): Occ => {
           const mk = new o.BRepOffsetAPI_MakeFilling(3, 15, 2, false, 1e-5, 1e-4, 1e-2, 0.1, 8, 9);
           temps.push(mk);
-          for (const f of found) {
+          for (const f of sides) {
             const e = o.TopoDS.Edge(f.edge);
             temps.push(e);
             if (f.continuity === "g0") mk.Add(e, o.GeomAbs_Shape.GeomAbs_C0, true);
@@ -1839,7 +1904,21 @@ export class ReplicadKernel implements GeometryKernel {
           return shape;
         };
         faceShape = fill(null);
-        if (crown !== 0) faceShape = fill(crownPoints(faceShape, found.map((f) => f.samples), crown));
+        // OCCT's filling says nothing when it runs wild between its sides and points: no fill reaches far past its loop,
+        // and a crowned one no further past the plain one than the crown lifts it.
+        const samples = chain.flatMap((f) => f.samples), size = extentOf(samples);
+        const tame = (within: readonly Vec3[], past: number): Vec3[] => {
+          if (asSaved) return [];
+          const reach = reachOf(faceShape);
+          const far = Math.max(...[0, 1, 2].map((k) => Math.max(Math.min(...within.map((p) => p[k]!)) - reach[0][k]!, reach[1][k]! - Math.max(...within.map((p) => p[k]!)))));
+          if (far > past) throw new KernelFailure("patchEdges", `the fill runs ${+far.toPrecision(3)} mm past where it should end: patch the opening in parts, or change the continuity or the crown`, summary);
+          return reach;
+        };
+        const plainReach = tame([...samples, ...points], 0.5 * size);
+        if (crown !== 0) {
+          faceShape = fill(crownPoints(faceShape, found.map((f) => f.samples), crown, asSaved ? null : loopRise(rim.map((r) => r.at))));
+          tame([...samples, ...plainReach], (1.1 * Math.abs(crown) + 0.02) * size);
+        }
       }
       const asFaces = explore(faceShape, "TopAbs_FACE");
       temps.push(...asFaces);
@@ -1870,9 +1949,9 @@ export class ReplicadKernel implements GeometryKernel {
     return blendSurface(from, to);
   }
 
-  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity): { body: Body; topology: Topology } {
+  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, asSaved = false): { body: Body; topology: Topology } {
     refuseIfTrapped("match");
-    return matchSurfaceShapes(source, face, target, edges, order);
+    return matchSurfaceShapes(source, face, target, edges, order, asSaved);
   }
 
   boundaryLoop(frame: Frame, sides: readonly { readonly chain: SegmentChain; readonly label: string; readonly continuity: PatchContinuity }[], crown: number): { body: Body; topology: Topology } {
@@ -1880,7 +1959,7 @@ export class ReplicadKernel implements GeometryKernel {
     return boundaryLoopSurface(frame, sides, crown);
   }
 
-  boundaryNetwork(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology } {
+  boundaryNetwork(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology; off: string | null } {
     refuseIfTrapped("boundaryNetwork");
     return boundaryNetworkSurface(u, v);
   }
@@ -1912,7 +1991,11 @@ export class ReplicadKernel implements GeometryKernel {
       const tol = pickTolerance(size);
       const cutter = trimCutter(tool, shape, temps, summary);
       const cut = splitBy(shape.wrapped as unknown as Occ, cutter, temps, "trim", summary);
-      if (cut.faces.length === cut.sourceFaces.length) throw new KernelFailure("trim", `the ${toolWord(tool)} does not cut the surface`, summary);
+      // A body that closes parts space into its inside and its outside (upstream #36279). Its faces are the cut: OCCT counts
+      // a point inside a solid as on it.
+      const inside = tool.kind === "sheet" && tool.sides ? insideTest(cutter, temps) : null;
+      if (cut.faces.length === cut.sourceFaces.length) throw new KernelFailure("trim", `the ${inside ? "cutting solid" : toolWord(tool)} does not cut the surface`, summary);
+      const wall = inside ? compoundOf(explore(cutter, "TopAbs_FACE"), temps) : cutter;
       const pieceOf = cut.pieces;
       const kept = new Set<number>();
       if ("side" in keep && tool.kind === "plane") {
@@ -1923,9 +2006,15 @@ export class ReplicadKernel implements GeometryKernel {
           const at = dot(sub(insidePoint(cast(f as never) as unknown as ReplicadFace), tool.origin), n);
           if (Math.sign(at) === Math.sign(side)) kept.add(pieceOf[k]!);
         });
+      } else if ("side" in keep && inside) {
+        if (pointDistance(wall, keep.side) < tol) throw new KernelFailure("trim", `pick inside or outside the cutting solid, not on its boundary (${pointText(keep.side)} lies on it)`, summary);
+        const side = inside(keep.side);
+        cut.faces.forEach((f, k) => {
+          if (inside(insidePoint(cast(f as never) as unknown as ReplicadFace)) === side) kept.add(pieceOf[k]!);
+        });
       } else {
         for (const p of picks) {
-          if (pointDistance(cutter, p) < tol) throw new KernelFailure("trim", `pick inside the region to keep, not on the cut (${pointText(p)} lies on it)`, summary);
+          if (pointDistance(wall, p) < tol) throw new KernelFailure("trim", `pick inside the region to keep, not on the cut (${pointText(p)} lies on it)`, summary);
           const k = nearestFace(cut.faces, p, tol);
           if (k < 0) throw new KernelFailure("trim", `${pointText(p)} lies on no piece of the surface`, summary);
           kept.add(pieceOf[k]!);
@@ -2040,7 +2129,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  extend(source: NamedBody, edges: readonly Vec3[], mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions): { body: Body; topology: Topology } {
+  extend(source: NamedBody, edges: readonly Vec3[], mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions): { body: Body; topology: Topology; meets?: "own" | "unread" | "other" } {
     refuseIfTrapped("extend");
     const { shape } = source.body as ReplicadBody;
     const how = "distance" in limit ? `${limit.distance} mm` : "upTo" in limit ? `up to a ${limit.upTo.kind}` : "to the surface's bounds";
@@ -2051,7 +2140,7 @@ export class ReplicadKernel implements GeometryKernel {
       if (!(limit.distance > 0)) throw new KernelFailure("extend", "the extension distance must be positive", summary);
       if (!(limit.distance <= MAX_EXTENSION_MM)) throw new KernelFailure("extend", `the extension distance must be at most ${MAX_EXTENSION_MM} mm`, summary);
     }
-    if (mode === "law" && !(Math.abs(options.angle) < Math.PI / 2)) throw new KernelFailure("extend", "a law strip's angle must lie strictly between -90 and 90 deg", summary);
+    if (mode === "law" && !(Math.abs(options.angle) <= Math.PI / 2)) throw new KernelFailure("extend", "a law strip's angle must lie between -90 and 90 deg", summary);
     if (solidCount(shape.wrapped) > 0) throw new KernelFailure("extend", "a solid has no open edge to extend: Extend grows a surface body", summary);
     const temps: Occ[] = [];
     let out: Shape3D | null = null;
@@ -2102,6 +2191,8 @@ export class ReplicadKernel implements GeometryKernel {
       const reach = "distance" in limit ? limit.distance : "upTo" in limit ? reachPast(shape, "upTo" in limit && limit.upTo.kind === "plane" ? limit.upTo.origin : centreOf(shape)) : 0;
       const replaced = new Map<number, Occ>();
       const strips: { face: Occ; role: string }[] = [];
+      // Each extended face with the parts that continue it and could turn back on it.
+      const grew: { k: number; pieces: Occ[] | null }[] = [];
       const ctx: ExtendContext = { temps, tol, summary, cutter, reach, limit, options, upToBody: "upTo" in limit && (limit.upTo.kind === "sheet") ? (limit.upTo.body as ReplicadBody) : null, bases: [...new Set(picks.map((p) => p.face))].map((k) => faces[k]!) };
       if (mode === "law") {
         for (const pk of picks) strips.push({ face: lawStrip(faces[pk.face]!, pk.edge, ctx), role: `extend:${pk.role}` });
@@ -2111,6 +2202,7 @@ export class ReplicadKernel implements GeometryKernel {
           const grown = extendFace(faces[k]!, mine, mode, ctx);
           if (grown.face) replaced.set(k, grown.face);
           for (const st of grown.strips) strips.push(st);
+          grew.push({ k, pieces: grown.pieces && [...grown.strips.map((x) => x.face), ...grown.pieces] });
         }
       }
       const finalFaces = faces.map((f, k) => replaced.get(k) ?? f);
@@ -2129,7 +2221,8 @@ export class ReplicadKernel implements GeometryKernel {
         ...strips.map((x) => ({ ...facePoints(x.face), role: x.role })),
       ];
       const topology = carriedTopology(out, faceTraces, trace.edges, Math.max(tol, sewTol * 4));
-      const result = { body: { __brand: "Body", shape: out } as ReplicadBody as Body, topology };
+      const meets = "distance" in limit ? extensionMeets(faces, finalFaces, grew, strips.map((x) => x.face), tol) : undefined;
+      const result = { body: { __brand: "Body", shape: out } as ReplicadBody as Body, topology, ...(meets ? { meets } : {}) };
       out = null;
       return result;
     } catch (e) {
@@ -3199,7 +3292,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  loftProfiles(sections: readonly LoftSection[]): { body: Body; topology: Topology } {
+  loftProfiles(sections: readonly LoftSection[]): { body: Body; topology: Topology; crosses: boolean } {
     refuseIfTrapped("loftProfiles");
     const summary = `${sections.length} sections`;
     const loops = sections.filter((s): s is Extract<LoftSection, { profile: Profile }> => "profile" in s);
@@ -3269,9 +3362,11 @@ export class ReplicadKernel implements GeometryKernel {
       const outer = through((s) => s.profile.outer, false);
       nameFaces(outer, true);
       let acc = cast(outer.shape as never) as unknown as Shape3D;
+      let crosses = !ruled && loftWallsCross(outer.shape, temps);
       for (let k = 0; k < holes; k++) {
         const hole = through((s) => s.profile.holes[k]!, true);
         nameFaces(hole, false);
+        crosses ||= !ruled && loftWallsCross(hole.shape, temps);
         const next = acc.cut(cast(hole.shape as never) as never) as Shape3D;
         temps.push(next as unknown as Occ);
         acc = next;
@@ -3279,7 +3374,7 @@ export class ReplicadKernel implements GeometryKernel {
       out = copied(acc);
       if (solidCount(out.wrapped) === 0 || !validShape(out)) throw new KernelFailure("loft", "the loft twists or crosses itself between the sections", summary);
       const topology = seamsNamed(out, namedTopology(out, rolesByPoint(out, named)));
-      const result = { body: { __brand: "Body", shape: out } as ReplicadBody as Body, topology };
+      const result = { body: { __brand: "Body", shape: out } as ReplicadBody as Body, topology, crosses };
       out = null;
       return result;
     } catch (e) {
@@ -4321,9 +4416,6 @@ function pathWire(segs: readonly ProfileSegment[], world: (p: Vec2) => [number, 
   return { wire: assembleWire(edges), start, tangent };
 }
 
-/** What a taper that the kernel cannot build says (upstream refuses a taper that closes the profile). */
-const TAPER_CLOSES = "the taper closes the profile before the far end; use a smaller taper or a shorter distance";
-
 /**
  * A straight prism of one profile, from `origin`'s plane `reach` mm along `normal` (negative: against it), its walls
  * drafted by `deg` degrees from that plane (OCCT BRepOffsetAPI_DraftAngle, the neutral plane the profile's): positive
@@ -4343,7 +4435,7 @@ function drafted(prism: Shape3D, origin: Vec3, normal: Vec3, reach: number, deg:
     for (const f of faces) {
       if (Math.abs(dot(tuple(f.normalAt()), normal)) > 1 - 1e-9) continue;
       builder.Add(f.wrapped, dir, (-deg * Math.PI) / 180, pln, true);
-      if (!builder.AddDone()) throw new KernelFailure("extrude", TAPER_CLOSES, `taper ${deg}°`);
+      if (!builder.AddDone()) throw new KernelFailure("extrude", TAPER_CLOSES + TAPER_HINT, `taper ${deg}°`);
     }
     const progress = new o.Message_ProgressRange();
     try {
@@ -4351,7 +4443,7 @@ function drafted(prism: Shape3D, origin: Vec3, normal: Vec3, reach: number, deg:
     } finally {
       progress.delete();
     }
-    if (!builder.IsDone()) throw new KernelFailure("extrude", TAPER_CLOSES, `taper ${deg}°`);
+    if (!builder.IsDone()) throw new KernelFailure("extrude", TAPER_CLOSES + TAPER_HINT, `taper ${deg}°`);
     return cast(builder.ModifiedShape(prism.wrapped) as never) as unknown as Shape3D;
   } finally {
     free(...faces);
@@ -5872,10 +5964,19 @@ const MATCH_SIDE_SAMPLES = 17;
 /** Two faces of the target part company at the chain when their normals differ by more than this (upstream SUPPLY_DEG). */
 const MATCH_SUPPLY_DEG = 0.05;
 
-/** GeometryKernel.matchSurface: upstream match_surface with OCCT's filling for the bridge core. The face's side nearest
- *  the chain moves onto it; the side opposite keeps its own edges and meets the face it was at g1; the crown pair whose
- *  surface strays least from the original surface (the RMS distance of a 7 × 7 grid of the made face) is kept. */
-function matchSurfaceShapes(source: NamedBody, faceIndex: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity): { body: Body; topology: Topology } {
+/** What a match answers when no side of the face can be told to move. */
+const MATCH_SIDE_REFUSALS: Readonly<Record<MatchSideFailure, string>> = {
+  "no-length": "the picked chain has no length",
+  "not-aligned": "no side of the face runs along the picked target edges: pick target edges aligned with the side to move",
+  tie: "the picked target edges sit equally close to more than one side of the face: pick edges nearer the side to move",
+};
+
+/** GeometryKernel.matchSurface: upstream match_surface with OCCT's filling for the bridge core. The face's side that
+ *  runs along the chain moves onto it (matchSide; `asSaved`: the side nearest it); the side opposite keeps its own edges
+ *  and meets the face it was at g1; the crown pair whose surface strays least from the original surface (the RMS
+ *  distance of a 7 × 7 grid of the made face) is kept, and the face's holes and the cuts into its other two sides are
+ *  cut in it again (cutAgain; `asSaved`: they are lost). */
+function matchSurfaceShapes(source: NamedBody, faceIndex: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, asSaved: boolean): { body: Body; topology: Topology } {
   const summary = `face ${faceIndex}, ${edges.length} target edge(s), ${order}`;
   const o = occ();
   const temps: Occ[] = [];
@@ -5928,7 +6029,23 @@ function matchSurfaceShapes(source: NamedBody, faceIndex: number, target: NamedB
     };
     const sides: MatchSide[] = ["u0", "u1", "v0", "v1"];
     const mean = (side: MatchSide) => Array.from({ length: MATCH_SIDE_SAMPLES }, (_, k) => chainDistance(sideAt(side, k / (MATCH_SIDE_SAMPLES - 1)))).reduce((m, d) => m + d, 0) / MATCH_SIDE_SAMPLES;
-    const near = sides.reduce((a, b) => (mean(b) < mean(a) ? b : a));
+    const running = (): MatchSide => {
+      const ends = edgeChain(chain.map((c) => c.ends), Math.max(1e-5, size * 1e-6));
+      if (!ends) throw new KernelFailure("match", "the picked target edges do not make one chain: pick edges that meet end to end", summary);
+      const line = ends.order.flatMap(({ k, forward }) => (forward ? chain[k]!.samples : [...chain[k]!.samples].reverse()));
+      const steps = Array.from({ length: SIDE_SAMPLES }, (_, k) => k / (SIDE_SAMPLES - 1));
+      const h = 1e-4;
+      const found = matchSide(
+        sides.map((side) => ({
+          points: steps.map((t) => sideAt(side, t)),
+          tangents: steps.map((t) => scale3(sub(sideAt(side, Math.min(1, t + h)), sideAt(side, Math.max(0, t - h))), 1 / (Math.min(1, t + h) - Math.max(0, t - h)))),
+        })),
+        line,
+      );
+      if (typeof found === "string") throw new KernelFailure("match", MATCH_SIDE_REFUSALS[found], summary);
+      return sides[found]!;
+    };
+    const near = asSaved ? sides.reduce((a, b) => (mean(b) < mean(a) ? b : a)) : running();
     const far: MatchSide = ({ u0: "u1", u1: "u0", v0: "v1", v1: "v0" } as const)[near];
     // The far side's own edges: each face edge whose middle lies on the surface at that side's parameter.
     const isU = far === "u0" || far === "u1";
@@ -6023,8 +6140,32 @@ function matchSurfaceShapes(source: NamedBody, faceIndex: number, target: NamedB
         } else free((made.body as ReplicadBody).shape);
       }
     if (!best) throw lastFailure instanceof KernelFailure ? lastFailure : new KernelFailure("match", "no crown built a surface", summary);
-    // The rebuilt face takes the target's own sense at the seam.
     let out = (best.made.body as ReplicadBody).shape;
+    const edgesKept: { mid: Vec3; role: string }[] = [];
+    if (!asSaved) {
+      const uvOf = (p: Vec3): [number, number] | null => surfaceFoot(surface, p, temps)?.uv ?? null;
+      const cuts = faceCuts(asFace, farMids, (p, reach) => {
+        const at = uvOf(p);
+        if (!at) return [];
+        // A closed direction's parameter counted from where the face starts.
+        const from = (x: number, lo: number, periodic: boolean, period: () => number) => (periodic ? lo + ((((x - lo) % period()) + period()) % period()) : x);
+        const u = from(at[0], uv.UMin - 1e-9, Boolean(surface.IsUPeriodic()), () => Number(surface.UPeriod()));
+        const v = from(at[1], uv.VMin - 1e-9, Boolean(surface.IsVPeriodic()), () => Number(surface.VPeriod()));
+        const q = pointAt(u, v);
+        return sides.filter((s) => dist(q, s === "u0" ? pointAt(uv.UMin, v) : s === "u1" ? pointAt(uv.UMax, v) : s === "v0" ? pointAt(u, uv.VMin) : pointAt(u, uv.VMax)) <= reach);
+      }, [near, far], size * 1e-6 + 1e-9, temps);
+      if (cuts.holes.length || cuts.sides.length) {
+        const whole = out.faces[0]!;
+        wrappers.push(whole);
+        const cut = cutAgain(whole.wrapped as unknown as Occ, cuts, farMids, chain.map((c) => c.mid), source, size, temps, summary);
+        edgesKept.push(...cut.edges);
+        const was = out;
+        best = { ...best, made: { ...best.made, body: { __brand: "Body", shape: shellOf([cut.face]) } as ReplicadBody } };
+        out = (best.made.body as ReplicadBody).shape;
+        free(was);
+      }
+    }
+    // The rebuilt face takes the target's own sense at the seam.
     const madeFace = out.faces[0]!;
     wrappers.push(madeFace);
     const seam = chain[0]!;
@@ -6045,7 +6186,7 @@ function matchSurfaceShapes(source: NamedBody, faceIndex: number, target: NamedB
     const only = out.faces[0]!;
     wrappers.push(only);
     const traces = tracesOf(source);
-    const topology = carriedTopology(out, [{ ...facePoints(only.wrapped as unknown as Occ), role: faceRole }], traces.edges, 1e-3);
+    const topology = carriedTopology(out, [{ ...facePoints(only.wrapped as unknown as Occ), role: faceRole }], [...edgesKept, ...traces.edges], 1e-3);
     return { body: { __brand: "Body", shape: out } as ReplicadBody, topology };
   } catch (e) {
     if (best) freeAfterFailure((best.made.body as ReplicadBody).shape);
@@ -6055,6 +6196,179 @@ function matchSurfaceShapes(source: NamedBody, faceIndex: number, target: NamedB
     free(...wrappers);
     for (const t of temps.reverse()) t.delete();
   }
+}
+
+/** The point of `surface` square below `p` with its parameters, or null when `p` has none. */
+function surfaceFoot(surface: Occ, p: Vec3, temps: Occ[]): { uv: [number, number]; at: Vec3 } | null {
+  const o = occ();
+  const pnt = new o.gp_Pnt(p[0], p[1], p[2]);
+  const proj = new o.GeomAPI_ProjectPointOnSurf(pnt, surface);
+  temps.push(pnt, proj);
+  if (!(Number(proj.NbPoints()) > 0)) return null;
+  const uv = proj.LowerDistanceParameters(0, 0) as unknown as { U: number; V: number };
+  const near = proj.NearestPoint();
+  temps.push(near);
+  return { uv: [Number(uv.U), Number(uv.V)], at: [Number(near.X()), Number(near.Y()), Number(near.Z())] };
+}
+
+/** An edge of a face's loop, its ends in the order the loop runs. */
+interface LoopEdge {
+  readonly edge: Occ;
+  readonly mid: Vec3;
+  readonly start: Vec3;
+  readonly end: Vec3;
+}
+
+/** What is cut out of a face: its holes, and the cuts into its sides between two corners (a notch), each as its edges. */
+interface FaceCuts {
+  readonly holes: LoopEdge[][];
+  readonly sides: LoopEdge[][];
+}
+
+/** The holes of `face` and the cuts a match carries over (upstream side_trims): of the loop that holds the edges at
+ *  `kept`, each run of edges whose middles lie on no side of the face's parameter rectangle and whose two ends lie on one
+ *  side, clear of `ends` (the side that moves and the side opposite). Any other run belongs to the boundary the match
+ *  replaces. `sidesAt` answers the sides a point drops onto within a reach. */
+function faceCuts<S>(face: Occ, kept: readonly Vec3[], sidesAt: (p: Vec3, reach: number) => S[], ends: readonly S[], tol: number, temps: Occ[]): FaceCuts {
+  const wires = explore(face, "TopAbs_WIRE");
+  temps.push(...wires);
+  const holes: LoopEdge[][] = [], sides: LoopEdge[][] = [];
+  for (const wire of wires) {
+    const found = explore(wire, "TopAbs_EDGE").map((edge) => {
+      temps.push(edge);
+      const e = cast(edge as never) as unknown as ReplicadEdge;
+      try {
+        return { edge, mid: tuple(e.pointAt(0.5)), ends: [tuple(e.startPoint), tuple(e.endPoint)] as [Vec3, Vec3] };
+      } finally {
+        free(e);
+      }
+    });
+    const chain = edgeChain(found.map((f) => f.ends), Math.max(1e-5, tol));
+    const loop: LoopEdge[] = (chain?.order ?? found.map((_, k) => ({ k, forward: true }))).map(({ k, forward }) => {
+      const f = found[k]!;
+      return { edge: f.edge, mid: f.mid, start: f.ends[forward ? 0 : 1], end: f.ends[forward ? 1 : 0] };
+    });
+    if (!loop.some((e) => kept.some((m) => dist(m, e.mid) < 1e-9))) {
+      holes.push(loop);
+      continue;
+    }
+    // A loop that cannot be followed (a seam run twice) has no cut to tell.
+    if (!chain) continue;
+    const isSide = loop.map((e) => sidesAt(e.mid, 2 * tol).length > 0);
+    const first = isSide.indexOf(true);
+    let run: LoopEdge[] = [];
+    for (let k = 1; first >= 0 && k <= loop.length; k++) {
+      const i = (first + k) % loop.length;
+      if (!isSide[i]) {
+        run.push(loop[i]!);
+        continue;
+      }
+      if (run.length) {
+        const [a, z] = [sidesAt(run[0]!.start, 2 * tol), sidesAt(run.at(-1)!.end, 2 * tol)];
+        if (!ends.some((s) => a.includes(s) || z.includes(s)) && a.some((s) => z.includes(s))) sides.push(run);
+      }
+      run = [];
+    }
+  }
+  return { holes, sides };
+}
+
+/** How far a side cut is run past the side it starts at. */
+const SIDE_CUT_PAST_MM = 0.01;
+
+/** `face`, which a match rebuilt between the edges at `kept` and those at `seam`, cut again along `cuts` of the face it
+ *  was: every edge dropped square onto it, and the part along `kept` left. A hole that comes out no hole, or a side cut
+ *  whose side no longer runs through its ends, is refused with the reason (upstream keep_holes and keep_side_trims).
+ *  `edges` are the cut edges' middles with the roles the source's edges had. */
+function cutAgain(face: Occ, cuts: FaceCuts, kept: readonly Vec3[], seam: readonly Vec3[], source: NamedBody, size: number, temps: Occ[], summary: string): { face: Occ; edges: { mid: Vec3; role: string }[] } {
+  const o = occ();
+  const refuse = (what: string, why: string) =>
+    new KernelFailure("match", `${what} does not fit on the matched surface: ${why}. Remove it with Untrim before the match, or cut it again after it`, summary);
+  const HOLE = "a hole of the face", SIDE = "a trim along a side of the face";
+  const tol = Math.max(1e-5, size * 1e-6);
+  const asFace = o.TopoDS.Face(face);
+  temps.push(asFace);
+  const surface = o.BRep_Tool.Surface(asFace);
+  temps.push(surface);
+  // The rebuilt sides: its edges on neither the kept chain nor the target's.
+  const lateral = uniqueEdges(face, temps).filter((e) => ![...kept, ...seam].some((m) => pointDistance(e, m) <= tol));
+  for (const run of cuts.sides) {
+    const on = (p: Vec3) => lateral.filter((e) => pointDistance(e, p) <= tol);
+    const [a, z] = [on(run[0]!.start), on(run.at(-1)!.end)];
+    if (!a.some((e) => z.includes(e))) throw refuse(SIDE, "the rebuilt side no longer runs through its ends");
+  }
+  const roles = tracesOf(source).edges;
+  const edges: { mid: Vec3; role: string }[] = [];
+  // `past`: the ends of a side cut, run a little beyond the side they start or stop at, which the rebuilt surface holds
+  // only to its own accuracy (the surface itself goes on beyond its sides).
+  const dropped = (e: LoopEdge, what: string, past: readonly Vec3[]): Occ => {
+    const w = cast(e.edge as never) as unknown as ReplicadEdge;
+    let points: Vec3[];
+    try {
+      points = Array.from({ length: 65 }, (_, k) => tuple(w.pointAt(k / 64)));
+    } finally {
+      free(w);
+    }
+    const feet = points.map((p) => surfaceFoot(surface, p, temps));
+    const role = roles.reduce<{ d: number; role: string | null }>((m, r) => (dist(r.mid, e.mid) < m.d ? { d: dist(r.mid, e.mid), role: r.role } : m), { d: 1e-6, role: null }).role;
+    const middle = feet[32];
+    if (role && middle) edges.push({ mid: middle.at, role });
+    // An edge that lies on the rebuilt surface already is cut as it is.
+    if (feet.every((f, k) => f && dist(f.at, points[k]!) <= 1e-7)) return e.edge;
+    const uvs = feet.map((f) => {
+      if (!f) throw refuse(what, "it lands beyond the surface");
+      return f.uv;
+    });
+    const step = (i: number, j: number): [number, number] => {
+      const k = SIDE_CUT_PAST_MM / Math.max(SIDE_CUT_PAST_MM, dist(feet[i]!.at, feet[j]!.at));
+      return [uvs[i]![0] + (uvs[i]![0] - uvs[j]![0]) * k, uvs[i]![1] + (uvs[i]![1] - uvs[j]![1]) * k];
+    };
+    const starts = past.some((p) => dist(p, points[0]!) < 1e-9), stops = past.some((p) => dist(p, points[64]!) < 1e-9);
+    const drawn = [...(starts ? [step(0, 1)] : []), ...uvs, ...(stops ? [step(64, 63)] : [])];
+    const line = new o.NCollection_Array1_gp_Pnt2d(1, drawn.length);
+    temps.push(line);
+    drawn.forEach((uv, k) => {
+      const p = new o.gp_Pnt2d(uv[0], uv[1]);
+      line.SetValue(k + 1, p);
+      p.delete();
+    });
+    // Init, for the constructor of five arguments is another one's.
+    const fit = new o.Geom2dAPI_PointsToBSpline();
+    temps.push(fit);
+    fit.Init(line, 3, 8, o.GeomAbs_Shape.GeomAbs_C2, 1e-7);
+    const mk = new o.BRepBuilderAPI_MakeEdge(fit.Curve(), surface);
+    temps.push(mk);
+    if (!mk.IsDone()) throw refuse(what, "it could not be dropped onto it");
+    const made = mk.Edge();
+    temps.push(made);
+    o.BRepLib.BuildCurves3d(made);
+    return made;
+  };
+  const cutBy = (from: Occ, loops: readonly LoopEdge[][], what: string, why: string): Occ => {
+    const wiresOf = (f: Occ): number => {
+      const wires = explore(f, "TopAbs_WIRE");
+      freeAll(wires);
+      return wires.length;
+    };
+    const want = wiresOf(from) + (what === HOLE ? loops.length : 0);
+    const cut = splitBy(from, compoundOf(loops.map((l) => {
+      const wire = new o.BRepBuilderAPI_MakeWire();
+      temps.push(wire);
+      for (const e of l) wire.Add(o.TopoDS.Edge(dropped(e, what, what === SIDE ? [l[0]!.start, l.at(-1)!.end] : [])));
+      if (!wire.IsDone()) throw refuse(what, "dropped onto it, its edges do not meet");
+      const w = wire.Wire();
+      temps.push(w);
+      return w;
+    }), temps), temps, "match", summary, tol);
+    const left = cut.faces.filter((f) => kept.every((m) => pointDistance(f, m) <= tol));
+    // Every loop cuts a piece off, so there is one piece more than there are loops.
+    if (left.length !== 1 || cut.faces.length <= loops.length || wiresOf(left[0]!) !== want) throw refuse(what, why);
+    return left[0]!;
+  };
+  let out = face;
+  if (cuts.holes.length) out = cutBy(out, cuts.holes, HOLE, "dropped onto it, it crosses the surface's boundary or another hole");
+  if (cuts.sides.length) out = cutBy(out, cuts.sides, SIDE, "dropped onto it, it runs into a hole of the face or another trim");
+  return { face: out, edges };
 }
 
 // ---- Boundary surfaces (surfaces plan slice T4; upstream crates/engine/src/cmd/surface_boundary.rs) ----
@@ -6180,7 +6494,110 @@ function boundaryLoopSurface(frame: Frame, sides: readonly { readonly chain: Seg
 /** The most a network's crossing curves may miss each other by (upstream: 0.01 mm). */
 const NETWORK_MISS_MM = 0.01;
 
-function boundaryNetworkSurface(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology } {
+/** The furthest a network's surface may lie off an outer curve (upstream: an edge tolerance of 1 mm, twice the gap), and
+ *  the same as a share of the network's size, for a small one. */
+const NETWORK_GAP_MM = 0.5;
+const NETWORK_GAP_SHARE = 0.05;
+
+/** The parameter in `[t0, t1]` where the distance `d` is least: golden-section search beside the nearest of 256 samples,
+ *  or the sample itself where that is as near (upstream nearest_parameter). */
+function nearestParameter(d: (t: number) => number, t0: number, t1: number): number {
+  const samples = 256, at = (i: number) => t0 + ((t1 - t0) * i) / samples;
+  let best = 0, bestD = Infinity;
+  for (let i = 0; i <= samples; i++) {
+    const di = d(at(i));
+    if (di < bestD) (bestD = di), (best = i);
+  }
+  const g = (Math.sqrt(5) - 1) / 2;
+  let lo = at(Math.max(best - 1, 0)), hi = at(Math.min(best + 1, samples));
+  for (let i = 0; i < 80; i++) {
+    const x = hi - g * (hi - lo), y = lo + g * (hi - lo);
+    if (d(x) < d(y)) hi = y;
+    else lo = x;
+  }
+  const t = (lo + hi) / 2;
+  return bestD <= d(t) ? at(best) : t;
+}
+
+/** The points where the shapes `a` and `b` come nearest each other, on `a`. */
+function meetingPoints(a: Occ, b: Occ): Vec3[] {
+  return withTemps((temps) => {
+    const d = new (occ().BRepExtrema_DistShapeShape)(a, b);
+    temps.push(d);
+    const out: Vec3[] = [];
+    if (!d.IsDone()) return out;
+    for (let k = 1; k <= Number(d.NbSolution()); k++) {
+      const q = d.PointOnShape1(k);
+      temps.push(q);
+      out.push([Number(q.X()), Number(q.Y()), Number(q.Z())]);
+    }
+    return out;
+  });
+}
+
+/** The part of a network curve, its `edges` end to end, between its crossings with the outer curves of the other
+ *  direction (`ends`: each a wire or the point it has shrunk to): where the curve runs past one, the edge there is cut at
+ *  the crossing and those beyond it are left out (upstream between_vertices, #40008). The edges as they are where it ends
+ *  on both crossings, and for a closed curve. */
+function betweenCrossings(wire: Occ, edges: readonly Occ[], ends: readonly { wire: Occ | null; point: Vec3 | null }[], temps: Occ[]): Occ[] {
+  const o = occ();
+  const curves = edges.map((edge) => {
+    const e = o.TopoDS.Edge(edge);
+    const held = o.BRep_Tool.Curve(e, 0, 0) as unknown as { returnValue: Occ; First: number; Last: number };
+    temps.push(e, held.returnValue);
+    const at = (t: number): Vec3 => {
+      const q = held.returnValue.Value(t);
+      try {
+        return [Number(q.X()), Number(q.Y()), Number(q.Z())];
+      } finally {
+        q.delete();
+      }
+    };
+    return { edge, curve: held.returnValue, t0: held.First, t1: held.Last, at, tips: [at(held.First), at(held.Last)] as [Vec3, Vec3] };
+  });
+  const n = curves.length;
+  // Whether the curve runs edge `i` from its last parameter to its first: the end it shares with the edge beside it.
+  const near = (p: Vec3, k: number) => Math.min(dist(p, curves[k]!.tips[0]), dist(p, curves[k]!.tips[1]));
+  const backwards = curves.map(({ tips: [a, z] }, i) => (i + 1 < n ? near(a, i + 1) < near(z, i + 1) : i > 0 ? near(z, i - 1) < near(a, i - 1) : false));
+  const start = curves[0]!.tips[backwards[0] ? 1 : 0], end = curves[n - 1]!.tips[backwards[n - 1] ? 0 : 1];
+  if (dist(start, end) < 1e-6) return [...edges];
+  // Where each crossing lies along the curve: the number of its edge and the share of it before.
+  const places = ends.map((c) => {
+    const points = c.point ? [c.point] : meetingPoints(wire, c.wire!);
+    // Of several, the one nearest an end of the curve.
+    const p = points.sort((a, b) => Math.min(dist(a, start), dist(a, end)) - Math.min(dist(b, start), dist(b, end)))[0];
+    if (!p) return null;
+    if (dist(p, start) <= 2 * NETWORK_MISS_MM) return 0;
+    if (dist(p, end) <= 2 * NETWORK_MISS_MM) return n;
+    let best = 0, bestD = Infinity;
+    curves.forEach(({ at, t0, t1 }, i) => {
+      const t = nearestParameter((x) => dist(at(x), p), t0, t1);
+      const d = dist(at(t), p);
+      if (d < bestD) (bestD = d), (best = i + (backwards[i] ? (t1 - t) / (t1 - t0) : (t - t0) / (t1 - t0)));
+    });
+    return best;
+  });
+  const [p, q] = places as [number | null, number | null];
+  if (p === null || q === null || Math.abs(p - q) < 1e-9) return [...edges];
+  const first = Math.min(p, q), last = Math.max(p, q);
+  if (first === 0 && last === n) return [...edges];
+  const out: Occ[] = [];
+  curves.forEach(({ edge, curve, t0, t1 }, i) => {
+    let a = Math.min(Math.max(first - i, 0), 1), z = Math.min(Math.max(last - i, 0), 1);
+    // A sliver left beside a joint bounds nothing: the edge it runs on into does.
+    if (z - a < 1e-6) return;
+    if (a === 0 && z === 1) return void out.push(edge);
+    if (backwards[i]) [a, z] = [1 - z, 1 - a];
+    const mk = new o.BRepBuilderAPI_MakeEdge(curve, t0 + a * (t1 - t0), t0 + z * (t1 - t0));
+    temps.push(mk);
+    const cut = mk.Edge();
+    temps.push(cut);
+    out.push(cut);
+  });
+  return out;
+}
+
+function boundaryNetworkSurface(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology; off: string | null } {
   const summary = `${u.length} u-curves, ${v.length} v-curves`;
   if (u.length < 2) throw new KernelFailure("boundary", "a network needs two or more u-curves", summary);
   if (v.length === 1) throw new KernelFailure("boundary", "a network needs two or more v-curves, or none", summary);
@@ -6213,6 +6630,14 @@ function boundaryNetworkSurface(u: readonly NetworkCurve[], v: readonly NetworkC
     }
     let shape: Occ;
     const named: { mid: Vec3; role: string }[] = [];
+    // Between u and v the surface spans the part of each curve between the outer ones it crosses, however far it runs past.
+    if (vs.length) {
+      const [uEnds, vEnds] = [[vs[0]!, vs.at(-1)!], [us[0]!, us.at(-1)!]];
+      const cut = us.map((c) => (c.point ? c.edges : betweenCrossings(c.wire!, c.edges, uEnds, temps)));
+      const cutV = vs.map((c) => (c.point ? c.edges : betweenCrossings(c.wire!, c.edges, vEnds, temps)));
+      us.forEach((c, i) => (c.edges = cut[i]!));
+      vs.forEach((c, i) => (c.edges = cutV[i]!));
+    }
     if (!vs.length) {
       // u alone: lofted through, a point first or last an apex.
       const inner = us.slice(1, -1).find((c) => c.point);
@@ -6295,7 +6720,8 @@ function boundaryNetworkSurface(u: readonly NetworkCurve[], v: readonly NetworkC
     out = copied(shellOf(faces));
     const made = faces.map((f) => ({ ...facePoints(f), role: "boundary" }));
     const topology = carriedTopology(out, made, named, 1e-3);
-    const result = { body: { __brand: "Body", shape: out } as ReplicadBody, topology };
+    const off = vs.length ? offOuterCurve([us[0]!, us.at(-1)!, vs[0]!, vs.at(-1)!], out) : null;
+    const result = { body: { __brand: "Body", shape: out } as ReplicadBody, topology, off };
     out = null;
     return result;
   } catch (e) {
@@ -6304,6 +6730,29 @@ function boundaryNetworkSurface(u: readonly NetworkCurve[], v: readonly NetworkC
     throw explain("boundary", e, summary);
   } finally {
     free(...wrappers);
+    for (const t of temps.reverse()) t.delete();
+  }
+}
+
+/** Why a network's surface does not run along one of its outer curves, or null: its open edges lie further off the curve
+ *  than NETWORK_GAP_MM or that share of its size (upstream refuses it by the curve's name). */
+function offOuterCurve(outer: readonly { label: string; edges: readonly Occ[] }[], sheet: Shape3D): string | null {
+  const most = Math.min(NETWORK_GAP_MM, NETWORK_GAP_SHARE * bodySize(sheet));
+  const temps: Occ[] = freeEdgeShapes(sheet.wrapped as unknown as Occ);
+  try {
+    if (!temps.length) return null;
+    const rim = compoundOf([...temps], temps);
+    for (const { label, edges } of outer) {
+      let gap = 0;
+      for (const edge of edges) {
+        const e = cast(edge as never) as unknown as ReplicadEdge;
+        for (const t of [0, 0.25, 0.5, 0.75, 1]) gap = Math.max(gap, pointDistance(rim, tuple(e.pointAt(t))));
+        free(e);
+      }
+      if (gap > most) return `${label}: the surface can't be built closely enough along it (it lies ${Number.isFinite(gap) ? `${+gap.toPrecision(3)} mm` : "too far"} off, at most ${+most.toPrecision(3)} mm)`;
+    }
+    return null;
+  } finally {
     for (const t of temps.reverse()) t.delete();
   }
 }
@@ -7803,10 +8252,280 @@ function newFaceCrosses(faces: readonly Occ[], old: ReadonlySet<number>, allowed
   });
 }
 
+// ---- The corner where three chamfers meet: run to a point (upstream's `corner: mitre`) ----
+
+/** What a chamfer says of corners it leaves cut flat though it was asked to run them to a point. */
+const flatCorners = (at: readonly string[]): string =>
+  `${at.length === 1 ? `the corner ${at[0]!} stays` : `${at.length} corners (${at.slice(0, 3).join(", ")}${at.length > 3 ? ", …" : ""}) stay`} cut flat: the chamfers cannot be run on to a point there, because a curved side is in the way or another part of the body is`;
+
+/** One corner of the input where all three edges are chamfered, on the chamfered body as OCCT leaves it: cut off by a flat
+ *  `patch`. Faces by their index on that body; bevel `i` runs between the sides `i` and `i + 1`. */
+interface FlatCorner {
+  readonly at: string;
+  readonly patch: number;
+  readonly bevels: readonly [number, number, number];
+  readonly sides: readonly [number, number, number];
+}
+
+/** What turns a flat corner into a pointed one: the material between the patch and the point where the bevels meet. An
+ *  outer corner lacks it (`fuse`); an inner one, or one of both kinds of edge, has it too much (`cut`). */
+interface CornerPlug {
+  readonly kind: "fuse" | "cut";
+  readonly shape: Shape3D;
+  readonly volume: number;
+}
+
+/** The point three planes share, or null when two of them are (nearly) parallel. */
+function planesMeet(planes: readonly { readonly at: Vec3; readonly normal: Vec3 }[]): Vec3 | null {
+  const [a, b, c] = planes as [{ at: Vec3; normal: Vec3 }, { at: Vec3; normal: Vec3 }, { at: Vec3; normal: Vec3 }];
+  const [bc, ca, ab] = [cross(b.normal, c.normal), cross(c.normal, a.normal), cross(a.normal, b.normal)];
+  const det = dot(a.normal, bc);
+  if (Math.abs(det) < 1e-9) return null;
+  const [da, db, dc] = [dot(a.at, a.normal), dot(b.at, b.normal), dot(c.at, c.normal)];
+  return [0, 1, 2].map((k) => (da * bc[k]! + db * ca[k]! + dc * ab[k]!) / det) as unknown as Vec3;
+}
+
+/** A solid with these flat faces, each a loop of points; null when they do not close. */
+function polyhedron(loops: readonly (readonly Vec3[])[], temps: Occ[]): Shape3D | null {
+  const o = occ();
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  const sewing = keep(new o.BRepBuilderAPI_Sewing(EPS, true, true, true, false));
+  for (const loop of loops) {
+    const sides = loop.map((p, k) => makeLine([...p], [...loop[(k + 1) % loop.length]!]));
+    temps.push(...(sides as unknown as Occ[]));
+    const wire = assembleWire(sides);
+    temps.push(wire as unknown as Occ);
+    const face = keep(new o.BRepBuilderAPI_MakeFace(wire.wrapped, true));
+    if (!face.IsDone()) return null;
+    sewing.Add(keep(face.Face()));
+  }
+  sewing.Perform(keep(new o.Message_ProgressRange()));
+  const shells = explore(keep(sewing.SewedShape()), "TopAbs_SHELL").map(keep);
+  if (shells.length !== 1 || Number(sewing.NbFreeEdges()) > 0) return null;
+  const solid = keep(keep(new o.BRepBuilderAPI_MakeSolid(keep(o.TopoDS.Shell(shells[0]!)))).Solid());
+  o.BRepLib.OrientClosedSolid(solid);
+  const shape = cast(solid as never) as unknown as Shape3D;
+  temps.push(shape as unknown as Occ);
+  return validShape(shape) ? shape : null;
+}
+
+/** The plug of a corner between flat faces, from the points where its planes meet: each side with its two bevels (the end
+ *  of the bevels' rails), and the three bevels. A patch that is not flat (four corners, where outer and inner edges with
+ *  two distances meet) is taken as the middle plane of its outline, and the plug reaches a little past it. */
+function flatPlug(shape: Shape3D, faces: readonly Occ[], corner: FlatCorner, temps: Occ[]): CornerPlug | null {
+  const rest = [...corner.bevels, ...corner.sides].map((k) => planeOf(faces[k]!));
+  if (rest.some((p) => !p)) return null;
+  const planes = rest as { at: Vec3; normal: Vec3 }[];
+  const [bevels, sides] = [planes.slice(0, 3), planes.slice(3)];
+  const on = (p: Vec3, plane: { at: Vec3; normal: Vec3 }) => Math.abs(dot(plane.normal, p) - dot(plane.normal, plane.at)) < 10 * EPS;
+  const point = planesMeet(bevels);
+  // Side i lies between the bevels i - 1 and i.
+  const rails = sides.map((s, i) => planesMeet([s, bevels[(i + 2) % 3]!, bevels[i]!]));
+  if (!point || rails.some((p) => !p)) return null;
+  const edges = explore(faces[corner.patch]!, "TopAbs_EDGE");
+  temps.push(...edges);
+  const ends = edges.map((e) => {
+    const r = cast(e as never) as unknown as ReplicadEdge;
+    return [tuple(r.startPoint), tuple(r.endPoint)] as [Vec3, Vec3];
+  });
+  const chain = edgeChain(ends, EPS);
+  if (!chain?.closed) return null;
+  const outline = chain.order.map(({ k, forward }) => ends[k]![forward ? 0 : 1]);
+  const flat = planeOf(faces[corner.patch]!);
+  const patch = flat ?? middlePlane(outline, faces[corner.patch]!);
+  if (!patch) return null;
+  const over = (p: Vec3) => dot(patch.normal, p) - dot(patch.normal, patch.at);
+  const warp = flat ? 0 : Math.max(...outline.map((p) => Math.abs(over(p))));
+  const loops: Vec3[][] = [];
+  for (const [i, p] of outline.entries()) {
+    const q = outline[(i + 1) % outline.length]!;
+    const bevel = bevels.findIndex((b) => on(p, b) && on(q, b));
+    const side = sides.findIndex((s) => on(p, s) && on(q, s));
+    const railOf = (x: Vec3) => [bevel, (bevel + 1) % 3].find((k) => on(x, sides[k]!));
+    let loop: Vec3[];
+    if (side >= 0) loop = [p, rails[side]!, q];
+    else {
+      const [a, b] = bevel < 0 ? [undefined, undefined] : [railOf(p), railOf(q)];
+      if (a === undefined || b === undefined || a === b) return null;
+      loop = [p, rails[a]!, point, rails[b]!, q];
+    }
+    loops.push(loop.filter((x, k) => k === 0 || dist(x, loop[k - 1]!) > 10 * EPS));
+  }
+  // Every corner of the plug on one side of the patch, or on it.
+  const heights = [point, ...(rails as Vec3[])].map(over);
+  const outward = heights[0]! > 0;
+  const kind = outward ? "fuse" : "cut";
+  if (Math.abs(heights[0]!) < warp + 10 * EPS || heights.some((h) => (outward ? h < -warp - 10 * EPS : h > warp + 10 * EPS))) return null;
+  if (flat) {
+    const plug = polyhedron([outline, ...loops], temps);
+    return plug && { kind, shape: plug, volume: volumeOf(plug) };
+  }
+  // A warped patch is closed over by a low tent on its far side: in the body for what is added, in the open for what goes.
+  const wide = Math.max(...outline.map((p) => dist(p, patch.at)));
+  const reach = (outward ? -1 : 1) * Math.max(4 * warp, wide / 10);
+  const top = patch.at.map((x, k) => x + reach * patch.normal[k]!) as unknown as Vec3;
+  const plug = polyhedron([...outline.map((p, i) => [p, outline[(i + 1) % outline.length]!, top]), ...loops], temps);
+  if (!plug) return null;
+  const shared = shape.intersect(plug);
+  temps.push(shared as unknown as Occ);
+  return { kind, shape: plug, volume: outward ? volumeOf(plug) - volumeOf(shared) : volumeOf(shared) };
+}
+
+/** The plane through the middle of a loop that is nearly flat, facing as the face it bounds does. */
+function middlePlane(loop: readonly Vec3[], face: Occ): { readonly at: Vec3; readonly normal: Vec3 } | null {
+  const at = [0, 1, 2].map((k) => loop.reduce((x, p) => x + p[k]!, 0) / loop.length) as unknown as Vec3;
+  const from = (p: Vec3) => [0, 1, 2].map((k) => p[k]! - at[k]!) as unknown as Vec3;
+  const sum = loop.reduce<Vec3>((n, p, i) => {
+    const c = cross(from(p), from(loop[(i + 1) % loop.length]!));
+    return [n[0] + c[0], n[1] + c[1], n[2] + c[2]];
+  }, [0, 0, 0]);
+  const size = Math.hypot(...sum);
+  if (size < EPS * EPS) return null;
+  const facing = dot(faceNormalNear(face, at), sum) < 0 ? -size : size;
+  return { at, normal: sum.map((x) => x / facing) as unknown as Vec3 };
+}
+
+/** The plug of a corner with a curved side or bevel: a block round the patch cut up by the patch and by the bevels' own
+ *  surfaces run on, of which it is the one piece that does not reach the outside of the block. */
+function curvedPlug(faces: readonly Occ[], corner: FlatCorner, temps: Occ[]): CornerPlug | null {
+  const o = occ();
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  const patch = faces[corner.patch]!;
+  const [lo, hi] = (cast(patch as never) as unknown as ReplicadFace).boundingBox.bounds as [Vec3, Vec3];
+  const reach = 2 * dist(lo, hi);
+  const [from, to] = [lo.map((x) => x - reach), hi.map((x) => x + reach)] as unknown as [Vec3, Vec3];
+  const axes = keep(new o.gp_Ax2(keep(new o.gp_Pnt(...from)), keep(new o.gp_Dir(0, 0, 1)), keep(new o.gp_Dir(1, 0, 0))));
+  const block = keep(keep(new o.BRepPrimAPI_MakeBox(axes, to[0] - from[0], to[1] - from[1], to[2] - from[2])).Shape());
+  const grown = corner.bevels.map((k) => {
+    const f = cast(faces[k]! as never) as unknown as ReplicadFace;
+    if (!["PLANE", "CYLINDRE", "CONE"].includes(f.geomType)) return null;
+    const flat = f.geomType === "PLANE";
+    const { uMin, uMax, vMin, vMax } = f.UVBounds;
+    const [u1, u2] = flat ? [uMin - 2 * reach, uMax + 2 * reach] : [0, 2 * Math.PI];
+    const maker = keep(new o.BRepBuilderAPI_MakeFace(keep(o.BRep_Tool.Surface(keep(o.TopoDS.Face(faces[k]!)))), u1, u2, vMin - 2 * reach, vMax + 2 * reach, 1e-7));
+    return maker.IsDone() ? keep(maker.Face()) : null;
+  });
+  if (grown.some((f) => !f)) return null;
+  const splitter = keep(new o.BRepAlgoAPI_Splitter());
+  const args = keep(new o.NCollection_List_TopoDS_Shape()), tools = keep(new o.NCollection_List_TopoDS_Shape());
+  args.Append(block);
+  for (const f of [patch, ...(grown as Occ[])]) tools.Append(f);
+  splitter.SetArguments(args), splitter.SetTools(tools);
+  splitter.Build(keep(new o.Message_ProgressRange()));
+  if (!splitter.IsDone()) return null;
+  const inPatch = strictInsidePoint(cast(patch as never) as unknown as ReplicadFace, EPS);
+  if (!inPatch) return null;
+  const inner = explore(keep(splitter.Shape()), "TopAbs_SOLID").map(keep).filter((s) => {
+    const [a, b] = (cast(s as never) as unknown as Shape3D).boundingBox.bounds as [Vec3, Vec3];
+    return a.every((x, k) => x > from[k]! + 1e-3 && b[k]! < to[k]! - 1e-3) && pointDistance(s, inPatch) < EPS;
+  });
+  if (inner.length !== 1) return null;
+  const shape = cast(inner[0]! as never) as unknown as Shape3D;
+  temps.push(shape as unknown as Occ);
+  const { volume, centerOfMass } = volumePropertiesOf(shape);
+  const height = heightOver(patch, centerOfMass, true);
+  if (!validShape(shape) || !(volume > 0) || height === null || Math.abs(height) < EPS) return null;
+  return { kind: height > 0 ? "fuse" : "cut", shape, volume };
+}
+
+/** `shape` with the plugs added or cut away, and the bevels grown by it one face again; the faces that were side by side on
+ *  one surface before stay so. The role of each face, null for one that came from nowhere. */
+function plugged(shape: Shape3D, roles: readonly (string | null)[], plugs: readonly CornerPlug[], temps: Occ[]): { shape: Shape3D; roles: (string | null)[] } | null {
+  const o = occ();
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  let now = shape.wrapped as unknown as Occ;
+  for (const kind of ["fuse", "cut"] as const) {
+    const some = plugs.filter((p) => p.kind === kind);
+    if (!some.length) continue;
+    const builder = keep(kind === "fuse" ? new o.BRepAlgoAPI_Fuse() : new o.BRepAlgoAPI_Cut());
+    const args = keep(new o.NCollection_List_TopoDS_Shape()), tools = keep(new o.NCollection_List_TopoDS_Shape());
+    args.Append(now);
+    for (const p of some) tools.Append(p.shape.wrapped);
+    builder.SetArguments(args), builder.SetTools(tools);
+    builder.SetRunParallel(false);
+    builder.Build(keep(new o.Message_ProgressRange()));
+    if (builder.HasErrors()) return null;
+    now = keep(builder.Shape());
+  }
+  // Only what a plug brought or touched merges: every other edge and corner of the body stays as it is.
+  const unify = keep(new o.ShapeUpgrade_UnifySameDomain(now, true, true, false));
+  unify.SetLinearTolerance(EPS);
+  unify.SetAngularTolerance(UNIFY_ANGLE);
+  const near = (p: Vec3) => plugs.some((x) => pointDistance(x.shape.wrapped as unknown as Occ, p) < 10 * EPS);
+  for (const e of explore(now, "TopAbs_EDGE").map(keep)) if (!near(edgeMid(e))) unify.KeepShape(e);
+  for (const v of explore(now, "TopAbs_VERTEX").map(keep)) {
+    const p = keep(o.BRep_Tool.Pnt(keep(o.TopoDS.Vertex(v))));
+    if (!near([Number(p.X()), Number(p.Y()), Number(p.Z())])) unify.KeepShape(v);
+  }
+  unify.Build();
+  const solids = explore(keep(unify.Shape()), "TopAbs_SOLID").map(keep);
+  const made = solids.length === 1 && solidCount(shape.wrapped) === 1 ? cast(solids[0]! as never) as unknown as Shape3D : cast(keep(unify.Shape()) as never) as unknown as Shape3D;
+  temps.push(made as unknown as Occ);
+  const before = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE").map(keep);
+  const after = explore(made.wrapped as unknown as Occ, "TopAbs_FACE").map(keep);
+  // A face the plugs changed is the one of before whose inside it holds, or, where they cut that place away, the one that
+  // holds its inside.
+  const held = new Map<number, Vec3 | null>();
+  const inside = (k: number) => {
+    if (!held.has(k)) held.set(k, strictInsidePoint(cast(before[k]! as never) as unknown as ReplicadFace, EPS));
+    return held.get(k)!;
+  };
+  const taken = new Set<number>();
+  const from = after.map((f) => {
+    const k = before.findIndex((b) => b.IsSame(f));
+    if (k >= 0) taken.add(k);
+    return k;
+  });
+  const match = (holds: (b: number, j: number) => boolean) => {
+    for (const j of after.keys()) {
+      if (from[j]! >= 0) continue;
+      from[j] = before.findIndex((_, b) => !taken.has(b) && holds(b, j));
+      if (from[j]! >= 0) taken.add(from[j]!);
+    }
+  };
+  match((b, j) => inside(b) !== null && pointDistance(after[j]!, inside(b)!) < EPS);
+  match((b, j) => {
+    const p = strictInsidePoint(cast(after[j]! as never) as unknown as ReplicadFace, EPS);
+    return p !== null && pointDistance(before[b]!, p) < EPS;
+  });
+  return { shape: made, roles: from.map((k) => (k < 0 ? null : (roles[k] ?? null))) };
+}
+
+/** A chamfered body with its flat corners run to a point, and the corners that stay flat because their point would lie past
+ *  another part of the body, or on a surface the kernel does not run on. Null when no corner changed. The caller frees the
+ *  new shape. */
+function mitred(shape: Shape3D, roles: readonly (string | null)[], corners: readonly FlatCorner[]): { made: { shape: Shape3D; roles: (string | null)[] } | null; flat: string[] } {
+  return withTemps((temps) => {
+    const faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+    temps.push(...faces);
+    const plugs = corners.map((c): CornerPlug | null => {
+      const plug = [...c.bevels, ...c.sides].includes(-1) ? null : (flatPlug(shape, faces, c, temps) ?? curvedPlug(faces, c, temps));
+      if (!plug) return null;
+      const own = new Set([c.patch, ...c.bevels, ...c.sides]);
+      const solid = plug.shape.wrapped as unknown as Occ;
+      return faces.some((f, k) => !own.has(k) && !boxesApart(f, solid, 10 * EPS) && shapeDistance(f, solid) < 10 * EPS) ? null : plug;
+    });
+    // Two points that run into each other: neither corner has the room.
+    const clear = plugs.map((p, i) => p && !plugs.some((q, j) => q && i !== j && !boxesApart(p.shape.wrapped, q.shape.wrapped, 10 * EPS) && shapeDistance(p.shape.wrapped as unknown as Occ, q.shape.wrapped as unknown as Occ) < 10 * EPS) ? p : null);
+    const all = corners.map((c) => c.at);
+    const some = clear.filter((p): p is CornerPlug => p !== null);
+    if (!some.length) return { made: null, flat: all };
+    const made = plugged(shape, roles, some, temps);
+    const before = volumeOf(shape);
+    const wanted = some.reduce((v, p) => v + (p.kind === "fuse" ? p.volume : -p.volume), before);
+    const fits =
+      made && validShape(made.shape) && solidCount(made.shape.wrapped) === solidCount(shape.wrapped) && made.roles.length === roles.length - some.length &&
+      made.roles.every((r) => r !== null) && Math.abs(volumeOf(made.shape) - wanted) < 1e-9 * before + EPS;
+    if (!fits) return { made: null, flat: all };
+    keepFrom(temps, made.shape);
+    return { made, flat: corners.filter((_, i) => !clear[i]).map((c) => c.at) };
+  });
+}
+
 /** chamfer (upstream chamfer and chamfer_sides, crates/kernel-solidcore/src/blend.rs at b01cd951): BRepFilletAPI_MakeChamfer
  *  on the edges at the given points, each with its tangent chain, and the result's faces named from its history. The
  *  point `i` is the middle of an edge of `namedOn[i]`, the body as an earlier step made it (none: of `shape` itself). */
-function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | undefined)[], edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names: FilletNames): { body: Body; topology: Topology } {
+function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | undefined)[], edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names: FilletNames): { body: Body; topology: Topology; warning?: string } {
   const o = occ();
   const operation = "chamfer";
   const { distance, distance2, angle } = size;
@@ -7996,11 +8715,61 @@ function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | unde
         if (corner) claim(images(builder.Generated(v)), names.blend(corner.role));
       }
     }
-    const raw = resultFaces.map((f, index) => {
-      const r = cast(f as never) as unknown as ReplicadFace;
-      return { index, role: resultRoles[index] ?? `face:${index}`, center: tuple(r.center), normal: tuple(r.normalAt()) };
+    let named: readonly { face: Occ; role: string }[] = resultFaces.map((face, k) => ({ face, role: resultRoles[k] ?? `face:${k}` }));
+    let warning: string | undefined;
+    if (size.corner === "mitre") {
+      const chained = new Set(chains.flat());
+      const faceOf = (list: readonly Occ[], beside?: number): number => {
+        const at = list.map((x) => resultFaces.findIndex((r) => r.IsSame(x))).filter((k) => k >= 0 && (beside === undefined || shapeDistance(resultFaces[k]!, resultFaces[beside]!) < EPS));
+        return at.length === 1 ? at[0]! : -1;
+      };
+      const corners: { vertex: Occ; edges: number[] }[] = [];
+      for (const [k, owner] of owners.entries()) {
+        const ends = explore(owner.edge, "TopAbs_VERTEX");
+        temps.push(...ends);
+        for (const v of ends) {
+          const corner = corners.find((x) => x.vertex.IsSame(v));
+          if (!corner) corners.push({ vertex: v, edges: [k] });
+          else if (!corner.edges.includes(k)) corner.edges.push(k);
+        }
+      }
+      const cut: FlatCorner[] = [];
+      for (const { vertex, edges } of corners) {
+        // Upstream: every edge at the corner is chamfered. Four or more it closes with the flat cut whatever is asked.
+        if (edges.length !== 3 || !edges.every((k) => chained.has(k))) continue;
+        const patch = faceOf(images(builder.Generated(vertex)));
+        if (patch < 0) continue;
+        const [a, b, c] = edges.map((k) => owners[k]!.faces) as [number[], number[], number[]];
+        const shared = [[c, a], [a, b], [b, c]].map(([x, y]) => x!.find((f) => y!.includes(f)));
+        const bevels = edges.map((k) => faceOf(images(builder.Generated(owners[k]!.edge)), patch));
+        const sides = shared.map((f) => {
+          if (f === undefined) return -1;
+          const modified = images(builder.Modified(inputFaces[f]!));
+          return faceOf(modified.length ? modified : [inputFaces[f]!], patch);
+        });
+        const p = o.BRep_Tool.Pnt(o.TopoDS.Vertex(vertex));
+        const point: Vec3 = [Number(p.X()), Number(p.Y()), Number(p.Z())];
+        temps.push(p);
+        const at = names.topology.vertices?.find((x) => dist(x.point, point) < EPS)?.role ?? `at ${pointText(point)} mm`;
+        cut.push({ at, patch, bevels: bevels as [number, number, number], sides: sides as [number, number, number] });
+      }
+      if (cut.length) {
+        const { made: pointed, flat } = mitred(made, named.map((x) => x.role), cut);
+        if (pointed) {
+          free(made);
+          made = pointed.shape;
+          const faces = explore(made.wrapped as unknown as Occ, "TopAbs_FACE");
+          temps.push(...faces);
+          named = faces.map((face, k) => ({ face, role: pointed.roles[k]! }));
+        }
+        if (flat.length) warning = flatCorners(flat);
+      }
+    }
+    const raw = named.map(({ face, role }, index) => {
+      const r = cast(face as never) as unknown as ReplicadFace;
+      return { index, role, center: tuple(r.center), normal: tuple(r.normalAt()) };
     });
-    const out = { body: { __brand: "Body", shape: made } as ReplicadBody as Body, topology: namedTopology(made, raw) };
+    const out = { body: { __brand: "Body", shape: made } as ReplicadBody as Body, topology: namedTopology(made, raw), ...(warning ? { warning } : {}) };
     made = null;
     return out;
   } catch (e) {
@@ -9179,7 +9948,7 @@ type OccMember =
   | "STEPCAFControl_Writer" | "SetNameMode" | "SetColorMode" | "SetLayerMode" | "writeFile" | "readFile" | "unlink" | "ColorTool" | "SetColor"
   | "Quantity_ColorRGBA" | "XCAFDoc_ColorType" | "XCAFDoc_ColorSurf" | "gp_Pln" | "gp_Dir" | "Triangulation" | "NbNodes" | "NbTriangles" | "Node"
   | "Triangle" | "Transformation" | "Transformed" | "Orientation" | "TopAbs_REVERSED" | "Surface" | "isNull" | "IsIdentity" | "gp_Trsf" | "SetValues"
-  | "NewShape" | "AddComponent" | "UpdateAssemblies" | "TopoDS_Shell" | "MakeShell" | "BRepOffsetAPI_MakeFilling" | "GeomAbs_Shape" | "GeomAbs_C0"
+  | "NewShape" | "AddComponent" | "UpdateAssemblies" | "TopoDS_Shell" | "MakeShell" | "BRepOffsetAPI_MakeFilling" | "GeomAbs_Shape" | "GeomAbs_C0" | "GeomAbs_C2"
   | "GeomAbs_G1" | "GeomAbs_G2" | "G0Error" | "BRepBuilderAPI_MakeFace" | "Vertex" | "Pnt" | "BRepBuilderAPI_Transform" | "ModifiedShape"
   | "GeomAPI_ProjectPointOnSurf" | "Extrema_ExtAlgo" | "Extrema_ExtAlgo_Grad" | "NbPoints" | "NearestPoint" | "LowerDistanceParameters" | "Get" | "IsUPeriodic" | "IsVPeriodic"
   | "BRepBuilderAPI_MakeEdge" | "TopAbs_VERTEX" | "BRepBuilderAPI_MakeVertex" | "BRepExtrema_DistShapeShape" | "Bounds" | "UPeriod" | "VPeriod"
@@ -9193,8 +9962,9 @@ type OccMember =
   | "MakeSolid" | "FirstShape" | "LastShape" | "AddVertex" | "CheckCompatibility" | "GeneratedFace" | "ShapeType" | "BRepFilletAPI_MakeFillet"
   | "BRepFilletAPI_MakeChamfer" | "ChFi3d_FilletShape" | "ChFi3d_Rational" | "IsDeleted" | "AddDA" | "Geom_BSplineSurface" | "NbUPoles" | "NbVPoles"
   | "NbContours" | "Contour" | "NbEdges" | "UDegree" | "VDegree" | "UKnotSequence" | "VKnotSequence" | "Pole" | "SetPole" | "Lower" | "Upper" | "SameParameter" | "LowerDistance"
-  | "InnerSolution" | "Inverted" | "GeomAbs_Arc" | "BRepOffsetAPI_MakeThickSolid" | "MakeThickSolidByJoin" | "GeomAbs_Cone" | "UContinuity" | "VContinuity"
-  | "NbFreeEdges" | "ModifiedSubShape" | "OrientClosedSolid" | "BRepCheck_Analyzer" | "IsValid" | "NbSolution" | "PointOnShape1" | "ParOnEdgeS1" | "t" | "BRepAdaptor_Curve";
+  | "InnerSolution" | "Inverted" | "GeomAbs_Arc" | "BRepOffsetAPI_MakeThickSolid" | "MakeThickSolidByJoin" | "GeomAbs_Cone" | "GeomAbs_Sphere" | "GeomAbs_Torus" | "UContinuity" | "VContinuity"
+  | "NbFreeEdges" | "ModifiedSubShape" | "OrientClosedSolid" | "BRepCheck_Analyzer" | "IsValid" | "NbSolution" | "PointOnShape1" | "ParOnEdgeS1" | "t" | "BRepAdaptor_Curve"
+  | "BRepPrimAPI_MakeBox" | "BRepAlgoAPI_Fuse" | "BRepAlgoAPI_Cut" | "SetRunParallel" | "HasErrors" | "SetLinearTolerance" | "SetAngularTolerance" | "KeepShape";
 type Occ = { readonly [K in OccMember]: Occ } & {
   (...args: unknown[]): Occ;
   new (...args: unknown[]): Occ;
@@ -9432,6 +10202,43 @@ interface Turn {
   readonly side: (q: Vec2) => number;
 }
 
+/** The point of a segment farthest to one side of a line: `side` is how far a point lies across it, `n` the unit direction
+ *  across, `sign` which way. */
+function farthestAcross(s: ProfileSegment, side: (q: Vec2) => number, n: Vec2, sign: 1 | -1): Vec2 {
+  const best = (points: readonly Vec2[]) => points.reduce((a, q) => (sign * side(q) > sign * side(a) ? q : a));
+  if (s.kind === "line") return best([s.from, s.to]);
+  if (s.kind !== "bezier") {
+    const r = s.kind === "circle" ? s.r : Math.hypot(s.from[0] - s.center[0], s.from[1] - s.center[1]);
+    const far: Vec2 = [s.center[0] + sign * r * n[0], s.center[1] + sign * r * n[1]];
+    return s.kind === "circle" || segmentDistance(s, far) < 1e-9 * Math.max(1, r) ? far : best([s.from, s.to]);
+  }
+  return best(s.pieces.map((pts, k) => {
+    const h = homogeneous(pts, s.weights?.[k]);
+    const at = (t: number): Vec2 => { const [x, y, w] = homogeneousAt(h, t); return [x / w, y / w]; };
+    const off = (t: number) => sign * side(at(t)), N = 32;
+    let i = 0;
+    for (let j = 1; j <= N; j++) if (off(j / N) > off(i / N)) i = j;
+    let a = Math.max(0, i - 1) / N, b = Math.min(N, i + 1) / N;
+    for (let step = 0; step < 60; step++) {
+      const u = a + (b - a) / 3, v = b - (b - a) / 3;
+      if (off(u) < off(v)) a = u;
+      else b = v;
+    }
+    return best([at(i / N), at((a + b) / 2)]);
+  }));
+}
+
+/** How far a profile reaches past the revolve axis and near which point of the sketch, for a refusal (upstream
+ *  crossing_words, #36303): on the side it reaches less far, as moving it that far clears the axis. */
+function pastAxis(segments: readonly ProfileSegment[], side: (q: Vec2) => number, n: Vec2): string {
+  const reach = ([1, -1] as const).map((sign) => {
+    const near = segments.map((s) => farthestAcross(s, side, n, sign)).reduce((a, q) => (sign * side(q) > sign * side(a) ? q : a));
+    return { past: Math.abs(side(near)), near };
+  }).reduce((a, b) => (b.past < a.past ? b : a));
+  const show = (x: number) => String(+x.toFixed(8) || 0);
+  return `it reaches ${reach.past < 1e-6 ? "under 0.000001" : show(reach.past)} mm past it, near (${reach.near.map((x) => (Math.abs(x) < 5e-7 ? "0" : show(x))).join(", ")})`;
+}
+
 /** The turn a revolve of `segments` makes (GeometryKernel.revolveProfiles), checked: finite, an angle in range, the
  *  segments on one side of the axis. `centre` gives the point whose side fixes the sense. */
 function revolveTurn(segments: readonly ProfileSegment[], frame: Frame, axis: PlanarAxis, span: RevolveSpan, summary: string, centre: () => Vec2, crossing: string): Turn {
@@ -9448,7 +10255,7 @@ function revolveTurn(segments: readonly ProfileSegment[], frame: Frame, axis: Pl
   const side = (q: Vec2) => d[0] * (q[1] - axis.origin[1]) - d[1] * (q[0] - axis.origin[0]);
   const sides = segments.flatMap((x) => segmentSamples(x)).map(side);
   const tol = 1e-7 * Math.max(1, ...segments.flatMap(segmentCoords).map(Math.abs));
-  if (sides.some((x) => x > tol) && sides.some((x) => x < -tol)) throw new KernelFailure("revolve", crossing, summary);
+  if (sides.some((x) => x > tol) && sides.some((x) => x < -tol)) throw new KernelFailure("revolve", `${crossing}: ${pastAxis(segments, side, [-d[1], d[0]])}`, summary);
   if (!sides.some((x) => Math.abs(x) > tol)) throw new KernelFailure("revolve", "the profile lies on the revolve axis", summary);
   const c = centre();
   const sign = side(c) !== 0 ? Math.sign(side(c)) : Math.sign(sides.find((x) => Math.abs(x) > tol)!);
@@ -9755,6 +10562,85 @@ function rolesByPoint(shape: Shape3D, named: readonly { face: Occ; role: string 
   }
 }
 
+/**
+ * Whether the flat walls of a smooth loft pass through each other between its sections (upstream refuse_crossing_walls,
+ * #34280, #37433, #37707, #38139). The walls are patches of one spline surface, u along the outline and v from the first
+ * section to the last, so the outline at 33 stations of v is read as each wall's points in order. Two straight walls
+ * that cross there away from their ends are two parts of the outline with a point in common, so a loft whose walls stay
+ * apart is never found. That misses walls standing side by side, which change places without crossing at a station: a
+ * wall that always runs along one line and turns end for end between two stations, with the walls beside it leaving it
+ * to the same side, has passed them through each other (to opposite sides it is a step, which may).
+ */
+function loftWallsCross(shape: Occ, temps: Occ[]): boolean {
+  const o = occ(), near = 1e-6, stations = 33, points = 9;
+  const walls: { from: number; rows: Vec3[][] }[] = [];
+  for (const f of explore(shape, "TopAbs_FACE")) {
+    temps.push(f);
+    const face = o.TopoDS.Face(f), adaptor = new o.BRepAdaptor_Surface(face, false);
+    temps.push(face, adaptor);
+    if (adaptor.GetType() !== o.GeomAbs_SurfaceType.GeomAbs_BSplineSurface) continue; // a cap
+    const uv = o.BRepTools.UVBounds(face, 0, 0, 0, 0) as unknown as { UMin: number; UMax: number; VMin: number; VMax: number };
+    const at = (u: number, v: number): Vec3 => {
+      const q = adaptor.Value(u, v) as unknown as OcXYZ, p: Vec3 = [q.X(), q.Y(), q.Z()];
+      q.delete();
+      return p;
+    };
+    walls.push({ from: uv.UMin, rows: Array.from({ length: stations }, (_, k) => Array.from({ length: points }, (_x, i) => at(uv.UMin + ((uv.UMax - uv.UMin) * i) / (points - 1), uv.VMin + ((uv.VMax - uv.VMin) * k) / (stations - 1)))) });
+  }
+  walls.sort((a, b) => a.from - b.from);
+  /** How far `p` lies off the line through `a` along the unit direction `d`, as an offset. */
+  const off = (p: Vec3, a: Vec3, d: Vec3): Vec3 => {
+    const w = sub(p, a);
+    return add(w, d, -dot(w, d));
+  };
+  const length = (a: Vec3) => Math.sqrt(dot(a, a));
+  const segments = walls.map(({ rows }) => rows.map((row): readonly [Vec3, Vec3, Vec3, number] | null => {
+    const [a, b] = [row[0]!, row.at(-1)!], n = dist(a, b);
+    if (n <= near) return null;
+    const d = unit(sub(b, a));
+    return row.every((p) => length(off(p, a, d)) <= near) ? [a, b, d, n] : null;
+  }));
+  const meet = ([a, , d, n]: readonly [Vec3, Vec3, Vec3, number], [b, , e, m]: readonly [Vec3, Vec3, Vec3, number]): boolean => {
+    const x = cross(d, e), apart = dot(x, x);
+    if (apart <= 1e-18) return false;
+    const gap = sub(a, b), s = dot(cross(e, gap), x) / apart, t = dot(cross(d, gap), x) / apart;
+    return s > near && s < n - near && t > near && t < m - near && dist(add(a, d, s), add(b, e, t)) <= near;
+  };
+  // Every pair for an outline of few walls; for a long one (lettering) those with one wall between them, where they cross first,
+  // round the seam too (the last wall but one with the first, the last with the second).
+  const long = walls.length > 64;
+  for (let k = 0; k < stations; k++) {
+    for (let i = 0; i < walls.length; i++) {
+      for (let j = i + 2; j < (long ? i + 3 : walls.length); j++) {
+        const [a, b] = [segments[i]![k], segments[j % walls.length]![k]];
+        if (a && b && meet(a, b)) return true;
+      }
+    }
+  }
+  return walls.some(({ rows }, i) => {
+    const longest = segments[i]!.reduce<readonly [Vec3, Vec3, Vec3, number] | null>((best, s) => (s && (!best || s[3] > best[3]) ? s : best), null);
+    if (!longest) return false;
+    const d = longest[2], flat = 1e-8 * Math.max(1, longest[3]);
+    if (!rows.every((row) => row.every((p) => length(off(p, row[0]!, d)) <= flat))) return false;
+    const leaves = (row: readonly Vec3[]) => row.map((p) => off(p, row[0]!, d)).find((w) => length(w) > near);
+    const sameSide = (k: number): boolean => {
+      const before = walls.at(i - 1)!.rows[k]!, after = walls[(i + 1) % walls.length]!.rows[k]!;
+      if (dist(before.at(-1)!, rows[k]![0]!) > near || dist(after[0]!, rows[k]!.at(-1)!) > near) return false;
+      const [p, q] = [leaves([...before].reverse()), leaves(after)];
+      return p !== undefined && q !== undefined && dot(p, q) > 0;
+    };
+    let last: { k: number; forward: boolean } | null = null;
+    for (let k = 0; k < stations; k++) {
+      const width = dot(sub(rows[k]!.at(-1)!, rows[k]![0]!), d);
+      if (Math.abs(width) <= near) continue;
+      const forward = width > 0;
+      if (last && last.forward !== forward && sameSide(last.k) && sameSide(k)) return true;
+      last = { k, forward };
+    }
+    return false;
+  });
+}
+
 /** Whether a swept or lofted sheet faces as Surface Extrude's would where its profile lies (the curve's direction crossed
  *  with the sketch's normal), read on the face through the first curve's middle. */
 function sheetFacesOut(sheet: Occ, chain: SegmentChain, frame: Frame): boolean {
@@ -10053,6 +10939,8 @@ function collapseError(shape: Shape3D, thickness: number, symmetric: boolean, ro
         if (type === o.GeomAbs_SurfaceType.GeomAbs_Plane) continue;
         // The radius on each side of the face: `front` toward its normal (where a positive thickness grows), `back`.
         let front: number, back: number, exact: boolean;
+        // Where the face is tightest on a side, for the message: a cylinder is as tight everywhere.
+        let tightest: (side: "front" | "back") => { r: number; p: Vec3 } | null;
         f = cast(face as never) as unknown as ReplicadFace;
         if (type === o.GeomAbs_SurfaceType.GeomAbs_Cylinder) {
           const cyl = adaptor.Cylinder();
@@ -10064,20 +10952,24 @@ function collapseError(shape: Shape3D, thickness: number, symmetric: boolean, ro
           const rel = sub(p, a), radial = unit(add(rel, d, -dot(rel, d)));
           const outward = dot(n, radial) > 0;
           [front, back, exact] = outward ? [Infinity, r, true] : [r, Infinity, true];
+          tightest = () => ({ r, p });
         } else {
           // A sample of the surface beyond the face's trim (a fill's or an imported face's UV box reaches past its
           // boundary) does not count: only the face is offset. A periodic surface's loops cross its seam in UV, so
           // its samples all count, as before.
           const trim = adaptor.IsUPeriodic() || adaptor.IsVPeriodic() ? null : trimLoopsUV(f);
-          ({ front, back } = curvatureRadii(asFace, trim ? (u, v) => insideLoops(trim, u, v) : undefined));
+          ({ front, back, tightest } = curvatureRadii(asFace, trim ? (u, v) => insideLoops(trim, u, v) : undefined));
           exact = false;
         }
         const t = Math.abs(thickness);
         const [reach, r] = symmetric ? [t / 2, Math.min(front, back)] : thickness > 0 ? [t, front] : [t, back];
         if (Number.isFinite(r) && reach >= r - EPS) {
           const role = roleNear(roles.faces, (x) => x.center, tuple(f.center)) ?? "a curved face";
-          const radius = `${exact ? "" : "about "}${+r.toPrecision(exact ? 6 : 3)} mm`;
-          return `${verb} by ${thickness} mm${symmetric ? " (symmetric)" : ""} collapses ${role}: the offset reaches its radius of curvature (${radius}); ${verb === "thickening" ? "thicken" : "offset"} by less than ${radius}${symmetric ? " each way" : ""} toward its centre`;
+          // The point that sets the limit is named, as upstream's refusal names it (#33983).
+          const least = tightest(symmetric ? (front < back ? "front" : "back") : thickness > 0 ? "front" : "back");
+          const radius = `${exact ? "" : "about "}${+Math.min(r, least?.r ?? r).toPrecision(exact ? 6 : 3)} mm`;
+          const where = least ? ` at (${least.p.map((x) => +x.toFixed(4) + 0).join(", ")})` : "";
+          return `${verb} by ${thickness} mm${symmetric ? " (symmetric)" : ""} collapses ${role}: the ${verb === "thickening" ? "wall" : "offset"} reaches the face's radius of curvature (${radius})${where}, so the face's offset would fold there; on that side ${verb === "thickening" ? "the wall must be thinner" : "the distance must be less"} than ${radius}${symmetric ? " each way" : ""}`;
         }
       } finally {
         free(f), adaptor.delete(), asFace.delete();
@@ -10215,8 +11107,9 @@ const CURVATURE_STEP = 1e-3;
  *  centre of curvature lies along the face's normal, `back` where it lies behind. Two points a small step apart, each
  *  moved along its own normal by t, meet at t = the radius (t < 0: behind); normals that do not turn (a plane, a
  *  wall's straight direction) meet nowhere. Infinity where nothing curves that way. A sample whose parameters `onFace`
- *  says are off the face (the surface past the face's trim, which its UV box takes in) does not count. */
-function curvatureRadii(face: Occ, onFace: (u: number, v: number) => boolean = () => true): { front: number; back: number } {
+ *  says are off the face (the surface past the face's trim, which its UV box takes in) does not count. `tightest` looks
+ *  round a side's least sample for the point the face is tightest at: for a message, the radii above decide. */
+function curvatureRadii(face: Occ, onFace: (u: number, v: number) => boolean = () => true): { front: number; back: number; tightest: (side: "front" | "back") => { r: number; p: Vec3 } | null } {
   const o = occ();
   const b = o.BRepTools.UVBounds(face, 0, 0, 0, 0) as unknown as { UMin: number; UMax: number; VMin: number; VMax: number };
   const props = new o.BRepGProp_Face(face, false);
@@ -10252,8 +11145,51 @@ function curvatureRadii(face: Occ, onFace: (u: number, v: number) => boolean = (
   } finally {
     props.delete(), P.delete(), N.delete();
   }
-  const least = (list: readonly { r: number; u: number; v: number }[]) => list.reduce((m, x) => (x.r < m && onFace(x.u, x.v) ? x.r : m), Infinity);
-  return { front: least(fronts), back: least(backs) };
+  const least = (list: readonly { r: number; u: number; v: number }[]) => list.reduce((m, x) => (x.r < m.r && onFace(x.u, x.v) ? x : m), { r: Infinity, u: NaN, v: NaN });
+  const front = least(fronts), back = least(backs);
+  return { front: front.r, back: back.r, tightest: (side) => tightestNear(face, side === "front" ? front : back, side, onFace) };
+}
+
+/** The point of `face` near `start` (a sample of curvatureRadii) where it is tightest on `side`, and its radius there: a
+ *  walk to the tighter of the neighbours a step away in either parameter, the step halved where none is. */
+function tightestNear(face: Occ, start: { r: number; u: number; v: number }, side: "front" | "back", onFace: (u: number, v: number) => boolean): { r: number; p: Vec3 } | null {
+  if (!Number.isFinite(start.r)) return null;
+  const o = occ();
+  const b = o.BRepTools.UVBounds(face, 0, 0, 0, 0) as unknown as { UMin: number; UMax: number; VMin: number; VMax: number };
+  const props = new o.BRepGProp_Face(face, false);
+  const P = new o.gp_Pnt(), N = new o.gp_Vec();
+  const at = (u: number, v: number): { p: Vec3; n: Vec3 } => {
+    props.Normal(u, v, P, N);
+    const n: Vec3 = [Number(N.X()), Number(N.Y()), Number(N.Z())], l = Math.hypot(...n);
+    return { p: [Number(P.X()), Number(P.Y()), Number(P.Z())], n: [n[0] / l, n[1] / l, n[2] / l] };
+  };
+  const du = b.UMax - b.UMin, dv = b.VMax - b.VMin;
+  // Read across the point, so the radius is the point's own; at the face's edge from the edge inward.
+  const radius = (u: number, v: number): number => {
+    let r = Infinity;
+    for (const [su, sv] of [[(du * CURVATURE_STEP) / 2, 0], [0, (dv * CURVATURE_STEP) / 2]] as const) {
+      const a = at(Math.max(b.UMin, u - su), Math.max(b.VMin, v - sv)), c = at(Math.min(b.UMax, u + su), Math.min(b.VMax, v + sv));
+      const dn = sub(c.n, a.n), turn = dot(dn, dn), t = turn < 1e-18 ? NaN : -dot(sub(c.p, a.p), dn) / turn;
+      if (side === "front" ? t > 0 : t < 0) r = Math.min(r, Math.abs(t));
+    }
+    return r;
+  };
+  try {
+    let here = { u: start.u, v: start.v, r: radius(start.u, start.v) };
+    for (let step = 1 / CURVATURE_SAMPLES, k = 0; step > 1e-5 && k < 200; k++) {
+      let next = here;
+      for (const [a, c] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const u = Math.min(b.UMax, Math.max(b.UMin, here.u + a * step * du)), v = Math.min(b.VMax, Math.max(b.VMin, here.v + c * step * dv));
+        const r = onFace(u, v) ? radius(u, v) : Infinity;
+        if (r < next.r * (1 - 1e-9)) next = { u, v, r };
+      }
+      if (next === here) step /= 2;
+      here = next;
+    }
+    return Number.isFinite(here.r) ? { r: here.r, p: at(here.u, here.v).p } : null;
+  } finally {
+    props.delete(), P.delete(), N.delete();
+  }
 }
 
 /** The offset of `shell` by `distance` along its faces' normals (OCCT's offset by join: neighbours stay joined, gaps
@@ -10394,6 +11330,7 @@ function thickShell(shell: Occ, thickness: number, symmetric: boolean, roles: To
     sew.Add(base);
     const offsetSkin = mk.Shape();
     temps.push(offsetSkin);
+    if (!baseEdges.length) return hollowSolid(base, offsetSkin, thickness);
     sew.Add(offsetSkin);
     for (const { edge, role } of baseEdges) {
       const img = offsetImage(mk, edge, temps);
@@ -10756,6 +11693,65 @@ function copied(shape: Shape3D): Shape3D {
   }
 }
 
+/** How many edges of a stitch's result a face of one part shares with a face of another (upstream sewn_seams); `parts`:
+ *  the faces of each part before the stitch. */
+function sewnSeams(sewn: Shape3D, parts: readonly (readonly (FacePoints & { role: string })[])[]): number {
+  const made = parts.flatMap((faces, k) => faces.map((f) => ({ ...f, role: String(k) })));
+  const faces = explore(sewn.wrapped as unknown as Occ, "TopAbs_FACE");
+  const seen: { edge: Occ; parts: Set<string | null> }[] = [];
+  try {
+    for (const face of faces) {
+      const part = madeRole(made, facePoints(face));
+      for (const edge of explore(face, "TopAbs_EDGE")) {
+        const known = seen.find((s) => s.edge.IsSame(edge));
+        if (known) known.parts.add(part), edge.delete();
+        else seen.push({ edge, parts: new Set([part]) });
+      }
+    }
+    return seen.filter((s) => s.parts.size > 1).length;
+  } finally {
+    freeAll(seen.map((s) => s.edge));
+    freeAll(faces);
+  }
+}
+
+/** The solid between two closed skins, one inside the other: the larger one's shell, and the smaller one's turned in. */
+function hollowSolid(a: Occ, b: Occ, thickness: number): Shape3D {
+  const o = occ();
+  const temps: Occ[] = [];
+  try {
+    const skins = [a, b].map((skin) => {
+      const shells = explore(skin, "TopAbs_SHELL");
+      temps.push(...shells);
+      if (shells.length !== 1) throw new KernelFailure("thicken", "the offset skin did not come out as one closed shell (its faces meet or cross?)", `thickness ${thickness}`);
+      const solid = solidOfShell(shells[0]!);
+      temps.push(solid);
+      const outward = explore(solid, "TopAbs_SHELL");
+      temps.push(...outward);
+      const wrapped = cast(solid as never) as unknown as Shape3D;
+      try {
+        return { shell: outward[0]!, volume: volumeProperties(wrapped).volume };
+      } finally {
+        free(wrapped);
+      }
+    }).sort((x, y) => y.volume - x.volume);
+    const mk = new o.BRepBuilderAPI_MakeSolid();
+    temps.push(mk);
+    const inner = skins[1]!.shell.Reversed();
+    temps.push(inner);
+    for (const shell of [skins[0]!.shell, inner]) {
+      const s = o.TopoDS.Shell(shell);
+      temps.push(s);
+      mk.Add(s);
+    }
+    const solid = mk.Solid();
+    temps.push(solid);
+    return cast(solid as never) as unknown as Shape3D;
+  } finally {
+    for (const t of temps.reverse()) t.delete();
+  }
+}
+
 /** A solid made of a closed shell (sewn or built), turned outward. */
 function solidOfShell(shell: Occ): Occ {
   const o = occ();
@@ -11021,11 +12017,121 @@ function chainedEdges(edges: readonly Occ[]): Occ[] {
   return order.map((k) => edges[k]!);
 }
 
+/** Points round a loop of edges given end to end, dense enough to fill between, with the normals of the faces beside it
+ *  where they are to be met. */
+function rimOf(chain: readonly { edge: Occ; face: Occ; continuity: PatchContinuity; ends: [Vec3, Vec3] }[]): RimPoint[] {
+  const count = Math.max(32, Math.ceil(192 / chain.length));
+  let end = chain.length > 1 ? chain[0]!.ends.reduce((m, p) => (sharedEnd(p, chain[1]!.ends) < sharedEnd(m, chain[1]!.ends) ? m : p)) : chain[0]!.ends[0];
+  return chain.flatMap(({ edge, face, continuity, ends }, side) => {
+    const e = cast(edge as never) as unknown as ReplicadEdge, f = cast(face as never) as unknown as ReplicadFace;
+    try {
+      const forward = dist(ends[0], end) <= dist(ends[1], end);
+      end = forward ? ends[1] : ends[0];
+      return Array.from({ length: count }, (_, k): RimPoint => {
+        const at = tuple(e.pointAt(forward ? k / count : 1 - k / count));
+        return { at, normal: continuity === "g0" ? null : tuple(f.normalAt([...at])), side };
+      });
+    } finally {
+      free(e, f);
+    }
+  });
+}
+
+const sharedEnd = (p: Vec3, ends: readonly Vec3[]) => Math.min(...ends.map((q) => dist(p, q)));
+
+/** The diagonal of the points' box. */
+function extentOf(points: readonly Vec3[]): number {
+  return Math.hypot(...[0, 1, 2].map((k) => Math.max(...points.map((p) => p[k]!)) - Math.min(...points.map((p) => p[k]!))));
+}
+
+/** The corners of a shape's box. */
+function reachOf(shape: Occ): [Vec3, Vec3] {
+  const s = cast(shape as never) as unknown as Shape3D, box = s.boundingBox;
+  try {
+    return box.bounds.map(tuple) as [Vec3, Vec3];
+  } finally {
+    box.delete();
+    free(s);
+  }
+}
+
+/** The furthest off its loop, and off the faces beside it (rad), a height field may lie. */
+const FIELD_GAP_MM = 1e-3;
+const FIELD_LEAN = (0.5 * Math.PI) / 180;
+
+/** The loop of `chain`'s edges filled by a height field over its plane (heightFill.ts) and trimmed to the edges, or null
+ *  where none meets them closely. */
+function heightFace(chain: readonly { edge: Occ; continuity: PatchContinuity }[], rim: readonly RimPoint[], points: readonly Vec3[], crown: number, temps: Occ[]): Occ | null {
+  if (chain.some((f) => f.continuity !== "g0" && f.continuity !== "g1")) return null;
+  const fill = heightFill(rim, points, crown);
+  if (!fill || fill.gap > FIELD_GAP_MM || fill.lean > FIELD_LEAN) return null;
+  const o = occ() as unknown as OcScrew, all = occ();
+  const keep = <T>(x: T): T => (temps.push(x as unknown as Occ), x);
+  const [rows, cols] = [fill.poles.length, fill.poles[0]!.length];
+  const net = keep(new o.NCollection_Array2_gp_Pnt(1, rows, 1, cols));
+  fill.poles.forEach((row, i) => row.forEach((p, j) => {
+    const q = new o.gp_Pnt(p[0], p[1], p[2]);
+    net.SetValue(i + 1, j + 1, q);
+    q.delete();
+  }));
+  const [uk, vk] = fill.knots.map((knots) => {
+    const a = keep(new o.NCollection_Array1_double(1, knots.length));
+    knots.forEach((x, i) => a.SetValue(i + 1, x));
+    return a;
+  });
+  const [um, vm] = fill.knots.map((knots) => {
+    const a = keep(new o.NCollection_Array1_int(1, knots.length));
+    knots.forEach((_, i) => a.SetValue(i + 1, i === 0 || i === knots.length - 1 ? fill.degree + 1 : 1));
+    return a;
+  });
+  const surface = keep(new o.Geom_BSplineSurface(net, uk, vk, um, vm, fill.degree, fill.degree, false, false));
+  // Edges of its own: fixing the face sets their tolerance, and the body's stay as they are.
+  const wire = keep(new all.BRepBuilderAPI_MakeWire());
+  for (const { edge } of chain) {
+    const held = all.BRep_Tool.Curve(keep(all.TopoDS.Edge(edge)), 0, 0) as unknown as { returnValue: Occ; First: number; Last: number };
+    wire.Add(keep(keep(new all.BRepBuilderAPI_MakeEdge(keep(held.returnValue), held.First, held.Last)).Edge()));
+  }
+  if (!wire.IsDone()) return null;
+  // The loop bounds the inside only one way round, and MakeFace can't tell which: its edges have no parameters on the
+  // surface yet. The other way round the checker refuses the face.
+  const round = keep(wire.Wire());
+  for (const w of [round, keep(all.TopoDS.Wire(keep(round.Reversed())))]) {
+    const mk = keep(new all.BRepBuilderAPI_MakeFace(surface, w, false));
+    if (!mk.IsDone()) return null;
+    const fix = keep(new all.ShapeFix_Face(keep(mk.Face())));
+    const range = keep(new all.Message_ProgressRange());
+    fix.Perform(range);
+    const face = keep(fix.Face());
+    if (keep(new all.BRepCheck_Analyzer(face, true)).IsValid()) return face;
+  }
+  return null;
+}
+
+/** A side of a loop to fill, cut into `count` pieces of equal length in its parameter, each on its own piece of the face
+ *  beside it (upstream fills a loop of fewer than three corners as a ring; OCCT's filling builds its first surface from
+ *  the sides and runs wild on fewer than four). */
+function inPieces<S extends { edge: Occ; face: Occ }>(side: S, count: number, temps: Occ[], summary: string): S[] {
+  const o = occ();
+  const e = cast(side.edge as never) as unknown as ReplicadEdge;
+  const at = Array.from({ length: count - 1 }, (_, k) => tuple(e.pointAt((k + 1) / count)));
+  free(e);
+  const cutters = at.map((p) => {
+    const q = new o.gp_Pnt(p[0], p[1], p[2]), mk = new o.BRepBuilderAPI_MakeVertex(q), v = mk.Vertex();
+    temps.push(q, mk, v);
+    return v;
+  });
+  const cut = splitBy(side.face, compoundOf(cutters, temps), temps, "patchEdges", summary);
+  const images = cut.sourceEdges.find((x) => x.edge.IsSame(side.edge))?.images ?? [];
+  if (cut.faces.length !== 1 || images.length !== count) throw new KernelFailure("patchEdges", "the loop's edge could not be cut into sides to fill between", `${summary}: ${images.length} pieces`);
+  return images.map((edge) => ({ ...side, edge, face: cut.faces[0]! }));
+}
+
 /** Points a crowned fill passes through (upstream fill_loop's crown): on a 5 × 5 grid over the loop's box in the plane
  *  square to the plain fill's normal (`s`, `t` the box's coordinates scaled to 0…1, `size` its diagonal), the plain fill's
  *  point there moved along that normal by crown × size × 16 s(1−s) t(1−t), which is nothing on the box's boundary. A grid
- *  point off the face (outside the loop) is left out. OCCT's filling then passes through them, the loop held. */
-function crownPoints(plain: Occ, loops: readonly (readonly Vec3[])[], crown: number): Vec3[] {
+ *  point off the face (outside the loop) is left out. OCCT's filling then passes through them, the loop held. With `rise`
+ *  (the loop's own, heightFill.ts) the move is crown × size × that instead of the box's bump. */
+function crownPoints(plain: Occ, loops: readonly (readonly Vec3[])[], crown: number, rise: ((p: Vec3) => number) | null = null): Vec3[] {
   const f = cast(plain as never) as unknown as ReplicadFace;
   try {
     const all = loops.flat();
@@ -11053,7 +12159,9 @@ function crownPoints(plain: Occ, loops: readonly (readonly Vec3[])[], crown: num
         const found = new FaceFinder().containsPoint([...q]).find(f.clone() as never) as unknown[];
         const on = found.length > 0;
         free(...found);
-        if (on) out.push(add(q, n, crown * size * 16 * s * (1 - s) * t * (1 - t)));
+        // Multiplied in this order: OCCT's filling turns a last digit of a point into another approximation, and a step
+        // recorded before keeps the digits of its shape.
+        if (on) out.push(add(q, n, rise ? crown * size * rise(q) : crown * size * 16 * s * (1 - s) * t * (1 - t)));
       }
     }
     if (!out.length) throw new KernelFailure("patchEdges", "not supported yet: crowning a patch whose loop the fill cannot keep clear", `crown ${crown}`);
@@ -11071,6 +12179,21 @@ function pickTolerance(size: number): number {
 
 function pointText(p: Vec3): string {
   return `[${p.map((x) => Number(x.toFixed(6))).join(", ")}]`;
+}
+
+/** Whether a point lies inside `body`, a solid or a surface that closes; null when it is neither. */
+function insideTest(body: Occ, temps: Occ[]): ((p: Vec3) => boolean) | null {
+  const solids = explore(body, "TopAbs_SOLID");
+  temps.push(...solids);
+  if (!solids.length) {
+    const open = freeEdgeShapes(body);
+    freeAll(open);
+    if (open.length) return null;
+    const shells = explore(body, "TopAbs_SHELL");
+    solids.push(...shells.map(solidOfShell));
+    temps.push(...shells, ...solids);
+  }
+  return solids.length ? (p) => insideAny(solids, p) : null;
 }
 
 function toolWord(tool: TrimTool): string {
@@ -11219,7 +12342,7 @@ interface Cut {
   readonly sourceEdges: { edge: Occ; images: Occ[] }[];
 }
 
-function splitBy(shape: Occ, cutter: Occ, temps: Occ[], operation: string, summary: string): Cut {
+function splitBy(shape: Occ, cutter: Occ, temps: Occ[], operation: string, summary: string, fuzzy = 0): Cut {
   const o = occ();
   const sp = new o.BRepAlgoAPI_Splitter();
   temps.push(sp);
@@ -11227,6 +12350,7 @@ function splitBy(shape: Occ, cutter: Occ, temps: Occ[], operation: string, summa
   temps.push(args, tools);
   args.Append(shape), tools.Append(cutter);
   sp.SetArguments(args), sp.SetTools(tools);
+  if (fuzzy > 0) (sp as unknown as { SetFuzzyValue(mm: number): void }).SetFuzzyValue(fuzzy);
   const range = new o.Message_ProgressRange();
   sp.Build(range);
   range.delete();
@@ -11444,6 +12568,16 @@ function surfaceKind(face: Occ): "plane" | "free" | "analytic" {
   }
 }
 
+/** Whether a face's surface could pass through itself when it is continued: a free-form one, or a free curve extruded or
+ *  revolved. A plane, cylinder, cone, sphere or torus never does (upstream runs_back_through_nothing). */
+function canTurnBack(face: Occ): boolean {
+  return withTemps((temps) => {
+    const o = occ(), f = o.TopoDS.Face(face), adaptor = new o.BRepAdaptor_Surface(f, true), type = adaptor.GetType(), t = o.GeomAbs_SurfaceType;
+    temps.push(f, adaptor);
+    return ![t.GeomAbs_Plane, t.GeomAbs_Cylinder, t.GeomAbs_Cone, t.GeomAbs_Sphere, t.GeomAbs_Torus].includes(type);
+  });
+}
+
 const vec = (v: Occ): Vec3 => [Number(v.X()), Number(v.Y()), Number(v.Z())];
 
 /** The surface's derivatives at (u, v): the point, the first and second along u and along v. */
@@ -11466,13 +12600,13 @@ function paramStep(surface: Occ, side: Side, u: number, v: number, length: numbe
 
 /** A face grown past its picked edges (natural, tangent or curvature): the face itself made bigger where its surface
  *  goes on (an analytic surface, or a free-form one inside its own bounds), else strips of their own continuing it. */
-function extendFace(face: Occ, picks: readonly Pick[], mode: ExtendMode, ctx: ExtendContext): { face: Occ | null; strips: { face: Occ; role: string }[] } {
+function extendFace(face: Occ, picks: readonly Pick[], mode: ExtendMode, ctx: ExtendContext): { face: Occ | null; strips: { face: Occ; role: string }[]; pieces: Occ[] | null } {
   const o = occ();
   const { temps, summary } = ctx;
   const kind = surfaceKind(face);
   const sides = picks.map((p) => uvSide(face, p.edge));
   if (sides.some((x) => x === null)) {
-    if (kind === "plane") return planarGrown(face, picks, ctx);
+    if (kind === "plane") return { ...planarGrown(face, picks, ctx), pieces: [] };
     if ("bounds" in ctx.limit) throw new KernelFailure("extend", "not supported yet: taking a trimmed edge (one not along its surface's parameter lines) back to its surface's bounds", summary);
     throw new KernelFailure("extend", `not supported yet: extending a trimmed edge of a curved face (one not along its surface's parameter lines) in mode ${mode}; mode law builds a strip off any edge`, summary);
   }
@@ -11517,9 +12651,122 @@ function extendFace(face: Occ, picks: readonly Pick[], mode: ExtendMode, ctx: Ex
       grow[side] = Math.max(grow[side], step);
     } else strips.push({ face: taylorStrip(face, surface, pk, side, mode === "tangent" ? 1 : 2, ctx), role: `extend:${pk.role}` });
   }
-  if (!Object.values(grow).some((x) => x > 0)) return { face: null, strips };
+  if (!Object.values(grow).some((x) => x > 0)) return { face: null, strips, pieces: [] };
   const grown = grownFace(face, surface, box, grow, ctx);
-  return { face: ctx.cutter ? keptPieceWith(grown, ctx, insidePoint(cast(face as never) as unknown as ReplicadFace), picks) : grown, strips };
+  const pieces = "distance" in ctx.limit && canTurnBack(face) ? partsBeyond(surface, box, grow, ctx) : [];
+  return { pieces, face: ctx.cutter ? keptPieceWith(grown, ctx, insidePoint(cast(face as never) as unknown as ReplicadFace), picks) : grown, strips };
+}
+
+/** The parts of a surface between a face's box and that box grown by `grow`, each drawn through points of it (OCCT meets
+ *  no face with a surface past the end of the curve it was extruded from), or null when one cannot be drawn. */
+function partsBeyond(surface: Occ, box: { UMin: number; UMax: number; VMin: number; VMax: number }, grow: Record<Side, number>, ctx: ExtendContext): Occ[] | null {
+  const [u1, u2, v1, v2] = [box.UMin - grow["u-"], box.UMax + grow["u+"], box.VMin - grow["v-"], box.VMax + grow["v+"]];
+  const spans = ([[u1, box.UMin, v1, v2], [box.UMax, u2, v1, v2], [u1, u2, v1, box.VMin], [u1, u2, box.VMax, v2]] as const).filter(([a, b, c, d]) => b - a > 1e-9 && d - c > 1e-9);
+  const at = (k: number, lo: number, hi: number) => lo + ((hi - lo) * k) / 16;
+  return readOr(null, () => spans.map(([a, b, c, d]) => gridFace(Array.from({ length: 17 }, (_, i) => Array.from({ length: 17 }, (_, j) => derivatives(surface, at(i, a, b), at(j, c, d)).p)), ctx)));
+}
+
+/** What a check that must not end the work reads, or `otherwise` where OCCT refuses it (a trap still ends it). */
+function readOr<T>(otherwise: T, read: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    if (e instanceof WebAssembly.RuntimeError) throw e;
+    return otherwise;
+  }
+}
+
+/** The cosine of the least angle between two faces that cross (upstream CROSSING_COS, 1°): nearer parallel they touch, as
+ *  a continuation does along the edge it leaves. */
+const CROSSING_COS = Math.cos(Math.PI / 180);
+
+/** Whether an extension runs through the body it extends: back through a face it extends ("own", upstream
+ *  runs_back_through_nothing, #34728, #35483, #35135), through another face ("other"), or in a way that could not be
+ *  read ("unread"). `was` are the body's faces before, `now` after, `strips` the new faces beside them, `grew` each
+ *  extended face with the parts that continue it. */
+function extensionMeets(was: readonly Occ[], now: readonly Occ[], grew: readonly { k: number; pieces: readonly Occ[] | null }[], strips: readonly Occ[], tol: number): "own" | "unread" | "other" | undefined {
+  let unread = grew.some((g) => !g.pieces);
+  for (const { k, pieces } of grew)
+    for (const piece of pieces ?? []) {
+      const found = readOr(null, () => facesCross(piece, was[k]!, tol));
+      if (found) return "own";
+      if (found === null) unread = true;
+    }
+  if (unread) return "unread";
+  // The extended faces as they are now, and the strips, against every other face, past what they were.
+  for (const { k, pieces } of grew)
+    for (const [j, f] of now.entries()) {
+      if (j === k) continue;
+      const parts = [...(now[k] === was[k] ? [] : [now[k]!]), ...(pieces ?? []).filter((p) => strips.includes(p))];
+      if (parts.some((p) => readOr(null, () => facesCross(p, f, tol, [was[k]!, was[j]!])))) return "other";
+    }
+  return undefined;
+}
+
+/** Whether two faces pass through each other: some point of the curves where they meet lies on both, clear of every edge
+ *  of `b` (and with `past`, of `a`, and off the first of `past` or the second), with their normals there more than 1°
+ *  apart. Null when OCCT cannot tell where they meet. */
+function facesCross(a: Occ, b: Occ, tol: number, past?: readonly [Occ, Occ]): boolean | null {
+  if (boxesApart(a, b, tol)) return false;
+  return withTemps((temps) => {
+    const o = occ();
+    const section = new (o as unknown as { BRepAlgoAPI_Section: new (...args: unknown[]) => Occ }).BRepAlgoAPI_Section(a, b, true);
+    temps.push(section);
+    if (!section.IsDone()) return null;
+    const lines = section.Shape();
+    temps.push(lines);
+    const met = explore(lines, "TopAbs_EDGE");
+    temps.push(...met);
+    const edges = [b, ...(past ? [a] : [])].map((f) => ({ edges: uniqueEdges(f, temps), clear: Math.max(100 * tol, 1e-3 * middleExtent(f)) }));
+    for (const line of met) {
+      const e = cast(line as never) as unknown as ReplicadEdge;
+      let points: Vec3[];
+      try {
+        points = Array.from({ length: 7 }, (_, k) => tuple(e.pointAt((k + 1) / 8)));
+      } finally {
+        free(e);
+      }
+      for (const p of points) {
+        if (edges.some(({ edges, clear }) => edges.some((x) => pointDistance(x, p) <= clear))) continue;
+        // What met before the extension is not its doing.
+        if (past && past.every((f) => pointDistance(f, p) <= 100 * tol)) continue;
+        const n = normalWithin(a, p, temps), m = normalWithin(b, p, temps);
+        if (n && m && Math.abs(dot(n, m)) < CROSSING_COS) return true;
+      }
+    }
+    return false;
+  });
+}
+
+/** The middle one of the three sides of a shape's bounding box: how wide a face is, however flat. */
+function middleExtent(shape: Occ): number {
+  const s = cast(shape as never) as unknown as Shape3D;
+  try {
+    const box = s.boundingBox;
+    try {
+      const [lo, hi] = box.bounds;
+      return [0, 1, 2].map((k) => hi[k]! - lo[k]!).sort((x, y) => x - y)[1]!;
+    } finally {
+      box.delete();
+    }
+  } finally {
+    free(s);
+  }
+}
+
+/** A face's unit normal at the point of its own span nearest `p`: the surface may pass through `p` again outside it. */
+function normalWithin(face: Occ, p: Vec3, temps: Occ[]): Vec3 | null {
+  const o = occ();
+  const asFace = o.TopoDS.Face(face), box = uvBox(face);
+  temps.push(asFace);
+  const surface = o.BRep_Tool.Surface(asFace), at = new o.gp_Pnt(p[0], p[1], p[2]);
+  temps.push(surface, at);
+  const foot = new o.GeomAPI_ProjectPointOnSurf(at, surface, box.UMin, box.UMax, box.VMin, box.VMax);
+  temps.push(foot);
+  if (!(Number(foot.NbPoints()) > 0)) return null;
+  const { U, V } = foot.LowerDistanceParameters(0, 0) as unknown as { U: number; V: number };
+  const d = derivatives(surface, Number(U), Number(V)), n = cross(d.du, d.dv);
+  return Math.hypot(...n) > 0 ? unit(n) : null;
 }
 
 function otherSide(side: Side): Side {
@@ -11643,9 +12890,9 @@ function normalOf(face: Occ, p: Vec3): Vec3 {
   }
 }
 
-/** `strip` turned, where need be, to face the way `face` faces at `p` (a point of both). */
-function facingWith(strip: Occ, face: Occ, p: Vec3, temps: Occ[]): Occ {
-  if (dot(normalOf(strip, p), normalOf(face, p)) >= 0) return strip;
+/** `strip` turned, where need be, to face the way `face` faces at `p` (a point of both), or along `way`. */
+function facingWith(strip: Occ, face: Occ, p: Vec3, temps: Occ[], way: Vec3 = normalOf(face, p)): Occ {
+  if (dot(normalOf(strip, p), way) >= 0) return strip;
   const turned = strip.Reversed();
   temps.push(turned);
   return turned;
@@ -11743,7 +12990,8 @@ function taylorStrip(face: Occ, surface: Occ, pk: Pick, side: Side, order: numbe
 }
 
 /** A ruled strip off an edge (upstream law extension): each point of the edge carried straight on, square to the edge,
- *  at `angle` to the face's tangent plane (positive toward the side its normal points to), `reach` far. */
+ *  at `angle` to the face's tangent plane (positive toward the side its normal points to; ±90°: square to the face),
+ *  `reach` far. */
 function lawStrip(face: Occ, edge: Occ, ctx: ExtendContext): Occ {
   const e = cast(edge as never) as unknown as ReplicadEdge;
   const count = 17;
@@ -11768,7 +13016,10 @@ function lawStrip(face: Occ, edge: Occ, ctx: ExtendContext): Occ {
   // Off a straight edge of a plane the strip is a plane too: built flat it measures exactly.
   const straight = surfaceKind(face) === "plane" && tangents.every((t) => dot(t, tangents[0]!) > 1 - 1e-12) && points.every((p) => Math.hypot(...cross(sub(p, points[0]!), tangents[0]!)) <= ctx.tol * 1e-3);
   const rows = [0, 1 / 3, 2 / 3, 1].map((t) => points.map((p, i) => add(p, dirs[i]!, t * ctx.reach)));
-  const strip = facingWith(straight ? quadFace(points[0]!, points[count - 1]!, dirs[0]!, ctx) : gridFace(rows, ctx), face, points[m]!, ctx.temps);
+  // The face's normal turned with the strip: at ±90° the strip stands square to it, and only the turned one says which
+  // way the strip faces.
+  const way = add(scale3(normals[m]!, ca), side, -out * sa);
+  const strip = facingWith(straight ? quadFace(points[0]!, points[count - 1]!, dirs[0]!, ctx) : gridFace(rows, ctx), face, points[m]!, ctx.temps, way);
   if (!ctx.cutter) return strip;
   return keptPieceWith(strip, ctx, add(points[m]!, dirs[m]!, ctx.reach * 1e-3), [{ edge, face: -1, role: "" }]);
 }

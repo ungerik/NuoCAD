@@ -51,9 +51,12 @@ function show(v: unknown): string {
   return clip(text);
 }
 
-export function clip(text: string): string {
-  return text.length > SHOW_CHARS ? `${text.slice(0, SHOW_CHARS)}… (${text.length} characters)` : text;
+export function clip(text: string, most = SHOW_CHARS): string {
+  return text.length > most ? `${text.slice(0, most)}… (${text.length} characters)` : text;
 }
+
+/** How long the reason of a refused sketch edit may be: it names the curves and constraints in the way. */
+const REASON_CHARS = 600;
 
 /** What an error's context keeps of an input: the value when its JSON is short, else the clipped text. */
 export function preview(v: unknown): unknown {
@@ -161,10 +164,10 @@ export function evaluationFailed(stepId: string, command: string, detail: string
 export function sketchRefused(id: string, reason: string, cause?: string): ErrorBase {
   return {
     code: "BadParams",
-    what: `${id}: ${clip(reason)}`,
+    what: `${id}: ${clip(reason, REASON_CHARS)}`,
     recovery: "change the request (sketch.inspect lists the sketch's entities); nothing was changed",
     sideEffects: "none",
-    context: { id, reason: clip(reason), ...(cause ? { cause } : {}) },
+    context: { id, reason: clip(reason, REASON_CHARS), ...(cause ? { cause } : {}) },
   };
 }
 

@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
+  "pin": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
   "entries": {
     "appearance.assign": {
       "canonicalId": "appearance.assign",
@@ -17,7 +17,8 @@
       ],
       "rejectedModes": [
         "name without color, or with appearance",
-        "PBR values (NuoCAD's looks are a colour, an opacity and a name)"
+        "PBR values (NuoCAD's looks are a colour, an opacity and a name)",
+        "entry (a material library's look, upstream #25386 at 0b976da3bc24)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -2469,6 +2470,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "body.mass": {
+      "canonicalId": "body.mass",
+      "toolName": "body_mass",
+      "method": "ops.body.mass",
+      "namespace": "body",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "body.print_face": {
       "canonicalId": "body.print_face",
       "toolName": "body_print_face",
@@ -2571,6 +2586,20 @@
       "canonicalId": "browser.expand_all",
       "toolName": "browser_expand_all",
       "method": "ops.browser.expandAll",
+      "namespace": "browser",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "browser.expand_visible": {
+      "canonicalId": "browser.expand_visible",
+      "toolName": "browser_expand_visible",
+      "method": "ops.browser.expandVisible",
       "namespace": "browser",
       "effects": "mutating",
       "batchable": true,
@@ -2693,10 +2722,38 @@
       "resultSchema": null,
       "authored": false
     },
+    "browser.show_all": {
+      "canonicalId": "browser.show_all",
+      "toolName": "browser_show_all",
+      "method": "ops.browser.showAll",
+      "namespace": "browser",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "browser.show_hidden_at": {
       "canonicalId": "browser.show_hidden_at",
       "toolName": "browser_show_hidden_at",
       "method": "ops.browser.showHiddenAt",
+      "namespace": "browser",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "browser.swap_visibility": {
+      "canonicalId": "browser.swap_visibility",
+      "toolName": "browser_swap_visibility",
+      "method": "ops.browser.swapVisibility",
       "namespace": "browser",
       "effects": "mutating",
       "batchable": true,
@@ -3227,7 +3284,8 @@
       "rejectedModes": [
         "a canvas or sketch by number (NuoCAD's ids are step ids; names work too)",
         "an angle or opacity of 1e9 or more (refused, where upstream ignores it)",
-        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)",
+        "height (a picture stretched to its own height; upstream #10190 and #27375 at 0b976da3bc24)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -7455,6 +7513,7 @@
         "angle (degrees by the right-hand rule; a number or an expression)",
         "through_axis: true (the base is first brought onto the axis)",
         "direction_only: true with pivot (the axis's direction laid into the base, through pivot or the base's origin)",
+        "reverse: true (the plane faces the other way, in the same place)",
         "name"
       ],
       "rejectedModes": [
@@ -7772,6 +7831,10 @@
             "type": "boolean",
             "description": "with base (default false): first bring the base onto the axis by the smallest turn, so the plane goes through the axis even when it is off the base; not with direction_only"
           },
+          "reverse": {
+            "type": "boolean",
+            "description": "the plane faces the other way, in the same place (default false): its x axis stays, and the sketches and planes built on it turn over with it"
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -7891,6 +7954,7 @@
         "offset (mm along the base's normal, negative the other way; a number or an expression)",
         "through: {vertex: {step, role}} or {sketch, point}, instead of offset",
         "centred: false (a face's plane keeps the world origin laid onto it instead of the face's centre)",
+        "reverse: true (the plane faces the other way, in the same place)",
         "name"
       ],
       "rejectedModes": [
@@ -8067,6 +8131,10 @@
           "centred": {
             "type": "boolean",
             "description": "for a face: the plane's origin at the face's centre (default true), else where the world origin lands on the face"
+          },
+          "reverse": {
+            "type": "boolean",
+            "description": "the plane faces the other way, in the same place (default false): its x axis stays, and the sketches and planes built on it turn over with it"
           },
           "name": {
             "type": "string",
@@ -9605,6 +9673,7 @@
         "the top product's part number, description and revision as the component's part properties (NuoCAD's)",
         "the file's colours of each body and face, with their opacity and name",
         "matrix (its translation entries numbers or length expressions that follow their parameters), tolerance",
+        "translate ([x, y, z] or {x, y, z} in mm; NuoCAD's own: its entries may be length expressions)",
         "link (a record the host writes: the MCP server for a file path, the app for a file handle; Update Links reads it again, matching parts, placements, bodies and faces to the old file's, NuoCAD's own)"
       ],
       "rejectedModes": [
@@ -10145,6 +10214,135 @@
             ],
             "x-kind": "union",
             "description": "where the import's component is placed in the active component, after `up`: a rigid row-major 3×4 rotation and translation, or a 4×4 ending [0, 0, 0, 1], flat or as rows, as occurrence.move takes it; its translation entries (4, 8 and 12) may be length expressions, and the import follows their parameters when they change (unless its placement is grounded or was moved since); a scale, shear or mirror is refused"
+          },
+          "translate": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "tuple"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "x": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "y": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "z": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "where the import's component is moved to in the active component, after `up`, in mm: a matrix that only translates; its entries may be length expressions, and the import follows them as it follows matrix's; not with matrix"
           },
           "tolerance": {
             "anyOf": [
@@ -12191,7 +12389,7 @@
           "note": {
             "type": "string",
             "x-kind": "text",
-            "description": "one body in `bodies` and no `against`: no pair, nothing checked"
+            "description": "the call makes no pair, so nothing was checked: one body in `bodies` and no `against`, fewer than two solid bodies, or `bodies`, `against`, `pairs` or `skip_within` leave none"
           },
           "param_warnings": {
             "type": "array",
@@ -14053,6 +14251,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "inspect.distance_to_body": {
+      "canonicalId": "inspect.distance_to_body",
+      "toolName": "inspect_distance_to_body",
+      "method": "ops.inspect.distanceToBody",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "inspect.draft": {
       "canonicalId": "inspect.draft",
       "toolName": "inspect_draft",
@@ -14147,6 +14359,7 @@
       "supportedVariants": [
         "bodies, against (a list or \"*\")",
         "budget_s (pairs past it are listed as not checked)",
+        "limit (the largest overlaps only, with the totals of them all)",
         "exclude_pairs ([a, b] or [a, b, reason]: left out of this call)",
         "every placement of a component's bodies, by world name (\"Block (Bracket:2)\" for a further place), and skip_within",
         "envelopes, ignore_thread_engagement (taken; no envelopes, no threads yet)"
@@ -14275,6 +14488,32 @@
                 "maxItems": 100000,
                 "x-kind": "array",
                 "description": "pairs left out, such as a pin in its hole"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000000,
+                    "x-kind": "count"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "list only this many overlaps, the largest first (0: none, for the totals); `count` and total_volume_mm3 stay those of them all"
               },
               {
                 "type": "null"
@@ -14497,6 +14736,21 @@
             "type": "integer",
             "x-kind": "integer",
             "description": "0 is not \"no overlap\" while `unchecked` lists pairs"
+          },
+          "total_volume_mm3": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "with `limit`: the volume of every overlap together, listed or not"
+          },
+          "omitted": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "with `limit`: how many overlaps the list leaves out"
+          },
+          "note": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "no pair of solid bodies was left to check, so `count: 0` does not mean the bodies are clear"
           },
           "thread_engagements": {
             "type": "array",
@@ -15165,6 +15419,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "inspect.section.measure": {
+      "canonicalId": "inspect.section.measure",
+      "toolName": "inspect_section_measure",
+      "method": "ops.inspect.sectionMeasure",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "inspect.section.rename": {
       "canonicalId": "inspect.section.rename",
       "toolName": "inspect_section_rename",
@@ -15542,6 +15810,20 @@
       "canonicalId": "inspect.sweep_clearance",
       "toolName": "inspect_sweep_clearance",
       "method": "ops.inspect.sweepClearance",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.terminals": {
+      "canonicalId": "inspect.terminals",
+      "toolName": "inspect_terminals",
+      "method": "ops.inspect.terminals",
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
@@ -17497,7 +17779,8 @@
         "new_name (references in expressions and step values follow)",
         "an expression `new = value` renames to `new` and sets value, or sets `new` when the parameter's expression is just `new` (reply changed_through)",
         "delete: name (as parameters.delete)",
-        "changes: {name: expression, …} (existing parameters, checked together, all or nothing; reply changed_values)"
+        "changes: {name: expression, …} (existing parameters, checked together, all or nothing; reply changed_values)",
+        "refused, with every value kept, when a sketch cannot take the value its dimension reads (constraints that would conflict, a negative length, a curve shrunk to a point); a solid step the change breaks lands failed, in the reply's errors"
       ],
       "rejectedModes": [
         "unit without expression or value (upstream lands the comment, favorite or new_name beside it and skips the unit)",
@@ -17852,6 +18135,28 @@
               }
             },
             "description": "the steps that built before and fail now"
+          },
+          "step_warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "feature",
+                "warning"
+              ],
+              "properties": {
+                "feature": {
+                  "type": "string"
+                },
+                "warning": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "the steps whose warning the change gave, changed or ended: the warning now, null when it ended (absent: none)"
           },
           "regenerated": {
             "type": "array",
@@ -20995,6 +21300,12 @@
             ],
             "description": "a point reference, a curve id, x / y (a sketch axis, for a point in a), or {midpoint: <line>}; two points meet, a point lands on a curve, two lines become collinear, two circles/arcs coincide"
           },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
+          },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
@@ -21138,6 +21449,12 @@
               }
             ],
             "description": "second curve; it is the one that moves to meet the first"
+          },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
           },
           "sketch": {
             "type": "string",
@@ -21283,6 +21600,12 @@
             ],
             "description": "second curve; it is the one that moves to meet the first"
           },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
+          },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
@@ -21413,6 +21736,12 @@
             "minLength": 1,
             "maxLength": 200
           },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
+          },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
@@ -21510,6 +21839,12 @@
             "maxItems": 200,
             "uniqueItems": true,
             "description": "2 to 200 lines or circles/arcs, each made equal to the first (instead of a and b)"
+          },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it (with curves: any of them); without it a redundant constraint is kept"
           },
           "sketch": {
             "type": "string",
@@ -21700,7 +22035,7 @@
       "toolName": "sketch_constraint_horizontal_vertical",
       "method": "ops.sketch.constraintHorizontalVertical",
       "namespace": "sketch",
-      "summary": "Makes a line, or the line between two points, horizontal or vertical.",
+      "summary": "Makes a line horizontal or vertical, or lines points up level or one above the other.",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
@@ -21749,7 +22084,7 @@
           "points": {
             "type": "array",
             "minItems": 2,
-            "maxItems": 2,
+            "maxItems": 200,
             "items": {
               "anyOf": [
                 {
@@ -21772,14 +22107,20 @@
                 }
               ]
             },
-            "description": "two distinct points to align, each a point reference or {midpoint: <line>} (instead of line)"
+            "description": "2 to 200 distinct points, each lined up with the first: a point reference or {midpoint: <line>} (instead of line)"
           },
           "mode": {
             "enum": [
               "horizontal",
               "vertical"
             ],
-            "description": "default: the axis the line or the two points are closer to"
+            "description": "default: the axis the line, or the first two points, are closer to; every other point takes the same"
+          },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the alignment when the sketch already determines any of it; without it a redundant constraint is kept"
           },
           "sketch": {
             "type": "string",
@@ -21908,6 +22249,12 @@
               }
             ],
             "description": "second pick: a line for a point, or a point for a line, or a second line sharing a midpoint with a"
+          },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
           },
           "sketch": {
             "type": "string",
@@ -22067,6 +22414,12 @@
             ],
             "description": "second curve; it is the one that moves to meet the first"
           },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
+          },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
@@ -22212,6 +22565,12 @@
               }
             ],
             "description": "second curve; it is the one that moves to meet the first"
+          },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
           },
           "sketch": {
             "type": "string",
@@ -22594,6 +22953,12 @@
               }
             ],
             "description": "second curve; it is the one that moves to meet the first"
+          },
+          "if_redundant": {
+            "enum": [
+              "refuse"
+            ],
+            "description": "refuse the constraint when the sketch already determines it; without it a redundant constraint is kept"
           },
           "sketch": {
             "type": "string",
@@ -23253,7 +23618,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "text_offset (text_at places the value; upstream #29997 at 0b976da3bc24)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -23349,9 +23716,10 @@
           },
           "if_redundant": {
             "enum": [
-              "driven"
+              "driven",
+              "refuse"
             ],
-            "description": "place a dimension the sketch already determines as driven instead of refusing it"
+            "description": "a dimension the sketch already determines: refuse it (the default), or place it driven"
           },
           "far": {
             "type": "array",
@@ -23539,7 +23907,7 @@
           },
           "to": {
             "$ref": "#/$defs/vec2",
-            "description": "where the cursor let go"
+            "description": "where the cursor let go: a circle or arc takes the radius to it, or moves by to minus from where the constraints hold its radius"
           },
           "with": {
             "type": "array",
@@ -23614,6 +23982,12 @@
                               "description": "a point reference or curve id; two points meet, a point lands on a curve, two lines join their nearest ends, two circles/arcs coincide",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -23649,6 +24023,12 @@
                               "description": "second curve; it is the one that moves to meet the first",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -23684,6 +24064,12 @@
                               "description": "second curve; it is the one that moves to meet the first",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -23761,6 +24147,12 @@
                               "maxItems": 200,
                               "uniqueItems": true,
                               "description": "2 to 200 lines or circles/arcs, each made equal to the first (instead of a and b)"
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -23870,7 +24262,7 @@
                             "points": {
                               "type": "array",
                               "minItems": 2,
-                              "maxItems": 2,
+                              "maxItems": 200,
                               "items": {
                                 "anyOf": [
                                   {
@@ -23893,14 +24285,20 @@
                                   }
                                 ]
                               },
-                              "description": "two distinct points to align, each a point reference or {midpoint: <line>} (instead of line)"
+                              "description": "2 to 200 distinct points, each lined up with the first: a point reference or {midpoint: <line>} (instead of line)"
                             },
                             "mode": {
                               "enum": [
                                 "horizontal",
                                 "vertical"
                               ],
-                              "description": "default: the axis the line or the two points are closer to"
+                              "description": "default: the axis the line, or the first two points, are closer to; every other point takes the same"
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -23986,6 +24384,12 @@
                               "description": "second pick: a line for a point, or a point for a line, or a second line sharing a midpoint with a",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -24021,6 +24425,12 @@
                               "description": "second curve; it is the one that moves to meet the first",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -24056,6 +24466,12 @@
                               "description": "second curve; it is the one that moves to meet the first",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -24150,6 +24566,12 @@
                               "description": "second curve; it is the one that moves to meet the first",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            "if_redundant": {
+                              "enum": [
+                                "refuse"
+                              ],
+                              "description": "changes nothing here: a snap the sketch already determines is not added"
                             }
                           }
                         }
@@ -24730,7 +25152,7 @@
           "join": {
             "type": "boolean",
             "x-kind": "flag",
-            "description": "write each profile's closed loops as one LWPOLYLINE with arc bulges instead of separate curves"
+            "description": "write each profile's closed loops as one LWPOLYLINE with arc bulges instead of separate curves, the ends that run on past a loop beside it"
           },
           "path": {
             "anyOf": [
@@ -25349,6 +25771,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "sketch.helix": {
+      "canonicalId": "sketch.helix",
+      "toolName": "sketch_helix",
+      "method": "ops.sketch.helix",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "sketch.include_3d": {
       "canonicalId": "sketch.include_3d",
       "toolName": "sketch_include_3d",
@@ -25751,7 +26187,8 @@
         "TEXT and MTEXT (sketch text is not ported: left out with a warning, `texts` is 0)",
         "DWG (a DWG is not a DXF: save it as DXF first)",
         "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)",
-        "three_d, layers, by_layer, flatten (a 3D DXF drawing as 3D curves, upstream 4bcd94bf28; not ported: a drawing that leaves one plane is flattened, and the reply warns so, without upstream's `three_d` hint)"
+        "three_d, layers, by_layer, flatten (a 3D DXF drawing as 3D curves, upstream 4bcd94bf28; not ported: a drawing that leaves one plane is flattened, and the reply warns so, without upstream's `three_d` hint)",
+        "at_z (only with three_d; upstream #33960 at 0b976da3bc24)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -29089,7 +29526,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "free_ends (the ends of the copy may be joined to other curves; upstream #33260 at 0b976da3bc24)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -29199,6 +29638,10 @@
           "param2": {
             "not": {},
             "description": "absent: not ported yet (the second side's dimension drives distance2)"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: make the offset curves construction geometry, which is not part of a profile"
           },
           "sketch": {
             "type": "string",
@@ -29386,9 +29829,9 @@
           },
           "count": {
             "type": "integer",
-            "minimum": 2,
+            "minimum": 1,
             "maximum": 500,
-            "description": "instances around the centre, the original included, 2 to 500; required for a new pattern"
+            "description": "instances around the centre, the original included, 1 to 500 (1 keeps the original alone, with no copy); required for a new pattern"
           },
           "angle": {
             "type": "number",
@@ -31999,12 +32442,11 @@
       "batchable": true,
       "supportedVariants": [
         "length (along X), width (along Y), height (along Z)",
-        "corner (the box's lowest corner; default the origin) or center (its middle)",
+        "corner (the box's lowest corner; default the origin) or center (its middle); both when they place the same box, to 0.0001 of its size (the step keeps corner)",
         "operation: new|join|cut|intersect, targets, touching: one_body, name: as solid.extrude",
         "length, width, height and each coordinate: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
-        "corner and center together (upstream takes center)",
         "turn (upstream records it, and no call sends it): turn the box with solid.move",
         "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
@@ -32018,12 +32460,6 @@
           "width",
           "height"
         ],
-        "not": {
-          "required": [
-            "corner",
-            "center"
-          ]
-        },
         "properties": {
           "length": {
             "anyOf": [
@@ -32374,6 +32810,7 @@
         "distance and angle: distance along the first face, the bevel at angle degrees to it",
         "flip: the first face is the one that faces up most (+Z); true takes the other",
         "tangent_chain: true or absent (each picked edge with its whole tangent chain)",
+        "corner: mitre (the default; miter is an alias) runs the bevels on to a point where three chamfered edges meet, chamfer cuts the corner off flat (equal distances only); a corner that cannot run to a point stays flat, with a warning",
         "faces named <step>:blend(<edge role>), for every edge of a chain, as a fillet's",
         "distance, distance2 and angle: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
@@ -32383,7 +32820,8 @@
         "tangent_chain: false (only the picked edges; OCCT chamfers each picked edge's tangent chain, upstream's default true)",
         "body (a pick's body; picks are references here)",
         "name (a feature has no name of its own in NuoCAD)",
-        "a size that does not fit, a seam and an edge its faces meet smoothly along are a committed EvaluationFailed that names the edge"
+        "a size that does not fit, a seam and an edge its faces meet smoothly along are a committed EvaluationFailed that names the edge",
+        "overflow: keep_edges|roll_past (a chamfer larger than a face beside its edge; upstream #36506 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -32508,6 +32946,15 @@
             "type": "boolean",
             "description": "take the other face as the first: by default it is the one that faces up most (+Z), decided once per tangent chain, and by role order where both face up alike"
           },
+          "corner": {
+            "type": "string",
+            "enum": [
+              "mitre",
+              "miter",
+              "chamfer"
+            ],
+            "description": "how the bevels close a corner where exactly three edges meet and all three are chamfered: mitre (the default) runs them on until they meet in a point, chamfer cuts the corner off flat and takes one distance only; miter is an alias of mitre"
+          },
           "tangent_chain": {
             "const": true,
             "description": "always so: the edges that run smoothly on from a picked one are chamfered with it"
@@ -32542,20 +32989,21 @@
         "base (a point on the axis) + axis (X, Y, Z or a direction; default Z) + reversed, clockwise (a left-hand coil)",
         "a section by numbers: diameter (across the coil, to section_position) + section_size; section: circular|square|triangle; section_position: inside|center|outside; start_angle",
         "a section drawn: sketch (step id or name) + profiles (one closed profile without holes; default the sketch's own when it has one), wound from where it lies, so its place sets the radius and the start; in a plane that holds the axis, square to it, or beside it",
-        "two of revolutions, height and pitch; height_measure: center_line|overall",
+        "two of revolutions, height and pitch, or all three when revolutions times pitch is the height (the step keeps the two); height_measure: center_line|overall",
         "end_cut: axial (ends in a plane through the axis) | square (across the wire)",
         "operation: new|join|cut|intersect, targets, name: as solid.pipe",
         "diameter, section_size, revolutions, height, pitch, start_angle: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
-        "all three of revolutions, height and pitch, or fewer than two",
+        "revolutions, height and pitch that disagree (or all three with height_measure overall), and fewer than two of them",
         "more than 200 turns, or 100 joined to, cut from or intersected with a body (OCCT's boolean cannot be stopped once it runs)",
         "a section that reaches the axis or folds over itself as it turns, or turns that touch or overlap (upstream unites them for a sketch's profile)",
         "with sketch: diameter, section_size, section, section_position, start_angle, end_cut, height_measure overall",
         "a sketch's profile with holes, several profiles, or more than 800 walls (its curves times the turns; 400 joined to, cut from or intersected with a body)",
         "axis as a reference to an edge, a face or a sketch line (give base and axis)",
         "keep_removed, new_component, component_name, turns, body_name, body_names, participants",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -33008,13 +33456,6 @@
             ]
           }
         ],
-        "not": {
-          "required": [
-            "revolutions",
-            "height",
-            "pitch"
-          ]
-        },
         "dependentRequired": {
           "height_measure": [
             "height"
@@ -33091,7 +33532,8 @@
         "new_component / component_name (make the component first: component.create)",
         "name (a feature name: NuoCAD steps carry none)",
         "operation: new",
-        "a cut that splits the target into pieces: upstream makes each piece a body; NuoCAD keeps them in one body and warns"
+        "a cut that splits the target into pieces: upstream makes each piece a body; NuoCAD keeps them in one body and warns",
+        "tool_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -33165,6 +33607,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "solid.convert_blend": {
+      "canonicalId": "solid.convert_blend",
+      "toolName": "solid_convert_blend",
+      "method": "ops.solid.convertBlend",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "solid.cylinder": {
       "canonicalId": "solid.cylinder",
       "toolName": "solid_cylinder",
@@ -33174,13 +33630,12 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "radius or diameter, and height along the axis",
+        "radius or diameter (both when they agree to 0.0001 of the size; the step keeps radius), and height along the axis",
         "base (the middle of the end it stands on; default the origin) and axis (X, Y, Z or a direction; default Z)",
         "operation: new|join|cut|intersect, targets, touching: one_body, name: as solid.extrude",
         "radius, diameter, height, and each coordinate of base and of an axis direction: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm; an axis direction's have no unit, `n / 1 mm` for a length parameter); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
-        "radius and diameter together (upstream takes radius)",
         "references: a cylinder placed on a face, an edge or a corner that it follows; give base and axis",
         "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
@@ -33192,26 +33647,16 @@
         "required": [
           "height"
         ],
-        "oneOf": [
+        "anyOf": [
           {
             "required": [
               "radius"
-            ],
-            "not": {
-              "required": [
-                "diameter"
-              ]
-            }
+            ]
           },
           {
             "required": [
               "diameter"
-            ],
-            "not": {
-              "required": [
-                "radius"
-              ]
-            }
+            ]
           }
         ],
         "properties": {
@@ -33588,7 +34033,8 @@
         "no face: the profiles raised (or sunk) from the sketch's plane and joined to (cut from) the bodies they meet; a flat top with rounded edges or a pocket floor with rounded inside corners is raised flat (#21195)",
         "no face with the sketch tangent to a cylinder wall the profiles reach and no flat face holding them: wrapped round that wall (infer_cylinder_emboss, infer_emboss_selection), that wall's body the one changed; two such bodies refused (multiple tangent cylinders ...)",
         "offset_x, offset_y (mm, along the sketch's x and y) and angle (degrees, counter-clockwise about the middle of the profiles' bounds; the offsets are not turned)",
-        "warnings: an emboss or deboss that changes nothing, a join apart from its target (no New Body hint)"
+        "an emboss apart from its body, or profiles a sketch square to a cylinder's axis would lay at one height, refused as the step lands or is edited (a saved step keeps what it built, with a warning)",
+        "warnings: an emboss or deboss that changes nothing"
       ],
       "rejectedModes": [
         "face on a curved face that is not a cylinder wall (a sphere, a torus, a free-form face): not ported yet, refused (cause not_ported)",
@@ -33600,7 +34046,8 @@
         "face as a world point [x,y,z]: NuoCAD names faces by reference",
         "touching, name (a feature name: NuoCAD steps carry none)",
         "components (an emboss across a moved part's placement)",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it)",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "sketch.finish",
@@ -33817,7 +34264,9 @@
         "To Object on a slanted or curved face, a plane, a construction point or a sketch point (upstream cuts the profile by a slanted face; NuoCAD takes faces parallel to the sketch, corners and points)",
         "corner: preserve_curvature|tangent|round (how a taper closes corners); a taper of a spline or ellipse wall",
         "distance with through_all or to (upstream keeps a distance whose sign picks the side; NuoCAD refuses it)",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "a taper that closes the profile before the far end, whole or a narrow part of it (upstream builds the tip of one that closes whole, #37645); the refusal names where it closes and what builds",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -34474,7 +34923,9 @@
         "body (a pick's body; picks are references here)",
         "edge_radii (a radius per picked edge in one fillet, upstream #18732; one radius for every edge here)",
         "faces (round every boundary edge of the picked faces, upstream 81312ef6cd)",
-        "overflow: keep_edges|roll_past (upstream #30567: new fillets keep the edge past a short face; OCCT fails there, so NuoCAD refuses what upstream builds)"
+        "overflow: keep_edges|roll_past (upstream #30567: new fillets keep the edge past a short face; OCCT fails there, so NuoCAD refuses what upstream builds)",
+        "full_round (three faces, no radius; upstream #36400 at 0b976da3bc24)",
+        "between_faces (the edges two faces share; upstream #36398 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -34610,7 +35061,8 @@
         "a class (thread_class) with modeled: true, which is cut at the thread's basic size; modeled without thread; more than 100 turns a hole or 200 a step",
         "off-face `position` snapping along `direction` onto the first face hit (use a point on the face, or `from_position: true`)",
         "ease_out, far (far-side counterbore/countersink), bridge (3D-print bridge layers), references (edge/vertex offset placement), measure_from",
-        "participants, body, name, body_name, body_names, old_surface_start, mirror_outward"
+        "participants, body, name, body_name, body_names, old_surface_start, mirror_outward",
+        "body (targets says which bodies are drilled; upstream #37429 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -34971,7 +35423,7 @@
                 "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
               }
             ],
-            "description": "counterbore depth in mm (shallower than hole depth)"
+            "description": "counterbore depth in mm (less than the hole's depth; through all, one as deep as the part leaves a hole of cb_diameter)"
           },
           "cs_diameter": {
             "anyOf": [
@@ -34988,7 +35440,7 @@
                 "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
               }
             ],
-            "description": "countersink top diameter in mm (wider than diameter)"
+            "description": "countersink top diameter in mm (at least the diameter; one as wide as the hole cuts nothing beside it)"
           },
           "cs_angle": {
             "anyOf": [
@@ -35456,7 +35908,12 @@
         "keep_removed",
         "touching: separate",
         "body_name (name is the body's)",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "flat walls that pass through each other between three or more sections (a saved step keeps what it built, with a warning)",
+        "profiles_3d (a section from a loop of a 3D sketch; upstream #33026 at 0b976da3bc24)",
+        "align_circle_seams (upstream #34818 at 0b976da3bc24)",
+        "all_bodies_touched (a join without `targets` reads every body it meets already)",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -35957,7 +36414,9 @@
         "about a cone or a torus (an edge that is a line or a circle, or a cylindrical face)",
         "a matrix that scales, shears or mirrors (solid.mirror mirrors)",
         "bodies as one bare name (upstream also takes a string): give a list",
-        "an amend that changes copy: make a new step"
+        "an amend that changes copy: make a new step",
+        "body_features (every body of a feature; upstream #23780 at 0b976da3bc24)",
+        "follow_bodies (a turn about a body's centre follows the body; upstream #37543 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -36299,6 +36758,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "solid.parting_draft": {
+      "canonicalId": "solid.parting_draft",
+      "toolName": "solid_parting_draft",
+      "method": "ops.solid.partingDraft",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "solid.pattern.circular": {
       "canonicalId": "solid.pattern.circular",
       "toolName": "solid_pattern_circular",
@@ -36365,7 +36838,8 @@
         "keep_removed",
         "operation: new_component, component_name, new_component",
         "all_bodies_touched, body_name, body_names, participants",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "sketch.line3d",
@@ -36572,7 +37046,8 @@
       "rejectedModes": [
         "bodies as one bare name (upstream also takes a string): give a list",
         "the same body twice (upstream ignores the repeat)",
-        "name (a feature name: NuoCAD steps carry none)"
+        "name (a feature name: NuoCAD steps carry none)",
+        "body_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -36632,7 +37107,7 @@
       "batchable": true,
       "supportedVariants": [
         "axis: a sketch line, x|y, X|Y|Z, {type: world|sketch_axis, axis}, {origin, dir}, {sketch, curve}, {edge: {step, role}} (straight or circular), {face: {step, role}} (cylindrical)",
-        "angle (degrees, default 360; negative turns the other way), angle2 (Two Sides), direction: symmetric",
+        "angle (degrees, default 360; negative turns the other way), angle2 (Two Sides), direction: symmetric|positive (positive is one way, as without it)",
         "to: a point, a plane through the axis, or a flat face through the axis (To Object)",
         "profiles: as solid.extrude's (default the extrude's rule)",
         "operation: new|join|cut|intersect with targets and touching: one_body, as solid.extrude's",
@@ -36649,7 +37124,9 @@
         "keep_removed",
         "touching: separate",
         "body_name (name is the body's)",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "all_bodies_touched (a join without `targets` reads every body it meets already)",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -36910,8 +37387,11 @@
             "description": "Two Sides: the other side's angle in degrees, turned first (the turn runs from −angle2 to angle)"
           },
           "direction": {
-            "const": "symmetric",
-            "description": "in any letter case: the angle split either side of the sketch's plane"
+            "enum": [
+              "symmetric",
+              "positive"
+            ],
+            "description": "in any letter case. symmetric: the angle split either side of the sketch's plane, the same as symmetric: true; positive: one way, as without it"
           },
           "convention": {
             "const": "sketch_normal",
@@ -37340,6 +37820,20 @@
       "authored": true,
       "note": "Ported from solidcraft b01cd951 (tests/shell.test.ts, upstream's oracle values). OCCT's thick-solid operation, each result checked against the body it was made from: valid, closed, every kept face still there, the walls as thick as asked. Inner corners stay sharp, as upstream's. A cavity that cuts the body into pieces leaves one body and a warning."
     },
+    "solid.solid_sweep": {
+      "canonicalId": "solid.solid_sweep",
+      "toolName": "solid_solid_sweep",
+      "method": "ops.solid.solidSweep",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "solid.sphere": {
       "canonicalId": "solid.sphere",
       "toolName": "solid_sphere",
@@ -37349,13 +37843,12 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "radius or diameter",
+        "radius or diameter (both when they agree to 0.0001 of the size; the step keeps radius)",
         "center (default the origin)",
         "operation: new|join|cut|intersect, targets, touching: one_body, name: as solid.extrude",
         "radius, diameter and each coordinate: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
-        "radius and diameter together (upstream takes radius)",
         "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
       ],
@@ -37363,26 +37856,16 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "oneOf": [
+        "anyOf": [
           {
             "required": [
               "radius"
-            ],
-            "not": {
-              "required": [
-                "diameter"
-              ]
-            }
+            ]
           },
           {
             "required": [
               "diameter"
-            ],
-            "not": {
-              "required": [
-                "radius"
-              ]
-            }
+            ]
           }
         ],
         "properties": {
@@ -37639,13 +38122,15 @@
         "path_body / path_edges (a path of body edges)",
         "scale (an end scale)",
         "a twist along a path with corners (unless orientation is parallel), of a circle about the path too: round the corner with a tangent arc; one along a closed path that does not bring the profile back onto itself; one so tight that the sweep crosses itself; more than 800 walls times turns, or 400 with holes, of several profiles, or joined to, cut from or intersected with a body (OCCT's boolean cannot be stopped once it runs)",
+        "a profile that reaches further towards the inside of a bend than the bend's radius, or a path without corners that comes back into the sweep: it would cross itself (a saved step keeps what it built, with a warning)",
         "rails / rail_fit (guide rails)",
         "whole_curves (face merging along one spline: NuoCAD keeps a wall per profile piece)",
         "keep_removed",
         "operation: new_component, component_name, new_component",
         "all_bodies_touched, body_name, body_names, participants",
         "a section drawn slanted to its path along more than two path pieces (OCCT cannot mitre it; upstream assembles its own mitres)",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.pipe",
@@ -38011,6 +38496,7 @@
         "series, class, hand: right|left, starts (1 to 8)",
         "the whole face, or length and offset from the end nearest `from`",
         "cosmetic (default): recorded with the body, its shape unchanged; modeled: true cuts the ISO 68-1 or ISO 228-1 groove, a wall of another diameter sized to the thread first; to_bottom cuts it to the bottom of a blind hole",
+        "start_on_face: true (default) starts a modeled groove on the wall's own frame, so it turns with the part; false on the world axes",
         "length, offset: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
@@ -38021,7 +38507,8 @@
         "a class on a modeled thread (it is cut at the basic size), clearance (3D-print fit)",
         "more than 100 turns modeled, counted once a start: 25 turns with 4 starts (OCCT's boolean cannot be stopped once it runs)",
         "a length or an offset without `from` on a wall with two free ends, or none",
-        "form, old_auto_size, face_as_drawn, continuous_flanks, cone_tip (keys of older upstream designs)"
+        "form, old_auto_size, face_as_drawn, continuous_flanks, cone_tip (keys of older upstream designs)",
+        "tip: end (chamfer the far end only; upstream #33146 at 0b976da3bc24)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -38184,6 +38671,10 @@
             "type": "boolean",
             "default": false,
             "description": "modeled only: cut to the bottom of a blind hole, without the clearance kept there otherwise"
+          },
+          "start_on_face": {
+            "type": "boolean",
+            "description": "where a modeled groove starts round the axis: on the side of a solid.cylinder or of an extruded sketch circle, on the frame that wall was built on, so the thread turns with the part (default true for a new thread); false, or any other wall: on the world axes, as threads made before 2026-12-25 do"
           }
         },
         "dependentRequired": {
@@ -38803,7 +39294,7 @@
         "a loop: curves (2 to 4 sketch curve ids in loop order; two are a bridge's sides) of sketch (default the last finished)",
         "continuity: g0 to g3, or one per curve (the flat patch holds every one exactly; a crowned patch holds g0 and g1, and refuses g2 and g3 by name: not supported yet, this OCCT build's filling holds no curvature along a face's edge)",
         "crown (two curves only: the middle bowed out of the sketch's plane, -0.9 to 3 times the loop's size)",
-        "a network: u (two or more curves one way, lofted through) and v (crossing every u-curve), each entry a curve id, {sketch?, curves} or {point}",
+        "a network: u (two or more curves one way, lofted through) and v (crossing every u-curve), each entry a curve id, {sketch?, curves} or {point}; the surface ends at the crossings, however far a curve runs past them",
         "name (the new body's; default the next free BodyN)"
       ],
       "rejectedModes": [
@@ -39242,6 +39733,20 @@
       "authored": true,
       "note": "T4 of docs/plans/2026-12-07-surfaces.md. As surface.fillet, bevelled by BRepFilletAPI_MakeChamfer; face chamfer(<a's face>|<b's face>)."
     },
+    "surface.edit_face": {
+      "canonicalId": "surface.edit_face",
+      "toolName": "surface_edit_face",
+      "method": "ops.surface.editFace",
+      "namespace": "surface",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "surface.extend": {
       "canonicalId": "surface.extend",
       "toolName": "surface_extend",
@@ -39253,7 +39758,7 @@
       "supportedVariants": [
         "edges: open edges {step, role} of one surface body",
         "distance (mm) or up_to: a plane, {body} (a whole body: the face it meets first, extended, where it is smaller than the edge), a face {step, role} (its surface extended), or \"bounds\" (natural: back to the surface's own bounds)",
-        "mode: natural (the surface continued), tangent, curvature, or law (a ruled strip off the edge at angle degrees)",
+        "mode: natural (the surface continued), tangent, curvature, or law (a ruled strip off the edge at angle degrees, -90 to 90; 90 and -90 stand it square to the surface)",
         "neighbours (default true: the edges beside a planar face's picked edges lengthened to meet the moved edge; false: square to it)",
         "stays_surface (default true; false makes a closed result a solid)"
       ],
@@ -39263,7 +39768,8 @@
         "extend_target (not supported yet: growing the body the extension stops on)",
         "a trimmed edge of a curved face in natural, tangent or curvature mode (not supported yet; law mode builds a strip off any edge)",
         "an up_to target that already meets the face being extended, outside law mode (not supported yet: upstream cuts only the extension)",
-        "distance as an expression string"
+        "distance as an expression string",
+        "a distance, outside law mode, that would run the extension back through the face it extends (through another face of the body it is built with a warning)"
       ],
       "dependencies": [
         "surface.extrude",
@@ -39335,10 +39841,10 @@
           },
           "angle": {
             "type": "number",
-            "exclusiveMinimum": -90,
-            "exclusiveMaximum": 90,
+            "minimum": -90,
+            "maximum": 90,
             "default": 0,
-            "description": "law only: degrees the strip leans off the surface's tangent plane"
+            "description": "law only: degrees the strip leans off the surface's tangent plane; 90 stands it square to the surface on its normal's side, -90 on the other"
           },
           "up_to": {
             "oneOf": [
@@ -39966,7 +40472,8 @@
         "both solids",
         "extend (not supported yet: extend the surface with surface.extend first)",
         "radius as an expression string",
-        "a surface that ends inside the other without cutting it through"
+        "a surface that ends inside the other without cutting it through",
+        "type: chord|curvature (upstream #36217 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.patch",
@@ -40128,6 +40635,34 @@
       "authored": true,
       "note": "T4 of docs/plans/2026-12-07-surfaces.md. Each cut by the other (BRepAlgoAPI_Splitter), the kept pieces sewn and the seam rounded by BRepFilletAPI_MakeFillet; face blend(<a's face>|<b's face>)."
     },
+    "surface.from_net": {
+      "canonicalId": "surface.from_net",
+      "toolName": "surface_from_net",
+      "method": "ops.surface.fromNet",
+      "namespace": "surface",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "surface.inset": {
+      "canonicalId": "surface.inset",
+      "toolName": "surface_inset",
+      "method": "ops.surface.inset",
+      "namespace": "surface",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "surface.loft": {
       "canonicalId": "surface.loft",
       "toolName": "surface_loft",
@@ -40150,7 +40685,9 @@
         "connectors",
         "leave",
         "sampled_ends",
-        "body_name (name is the body's)"
+        "body_name (name is the body's)",
+        "centerline (upstream #36041 at 0b976da3bc24)",
+        "sampled_sections (upstream #32997 at 0b976da3bc24)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -40190,7 +40727,7 @@
                     "minLength": 1,
                     "maxLength": 200
                   },
-                  "description": "curve ids of the section's sketch, chained end to end into one chain"
+                  "description": "curve ids of the section's sketch, chained end to end into one chain (a sketch's open curves are taken only where they are listed here)"
                 },
                 "profiles": {
                   "description": "one pick of the sketch's profiles (a profile without holes)",
@@ -40340,7 +40877,7 @@
       "toolName": "surface_match",
       "method": "ops.surface.match",
       "namespace": "surface",
-      "summary": "Rebuilds a face of a surface body so it meets edges of another body with their tangent plane.",
+      "summary": "Rebuilds a face of a surface body so it meets edges of another body with their tangent plane. The side of the face that runs along the edges moves, the side opposite stays, and its holes and the cuts into its other two sides are cut again where they were.",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
@@ -40355,6 +40892,8 @@
         "faces or edges as points [x, y, z] (named by reference)",
         "a solid body (match rebuilds a surface body)",
         "a target whose own faces meet at an angle along the chain (they hold only g0 there)",
+        "a target no side of the face runs along, or as close to two sides (which one moves cannot be told)",
+        "a hole or a cut into a side that has no place on the rebuilt face (it crosses its boundary, or the side has moved)",
         "a body matched to itself",
         "name (the body keeps its own)"
       ],
@@ -40585,7 +41124,8 @@
         "faces as points [x, y, z] (named by reference)",
         "body (the faces' references name it)",
         "distance or tolerance as an expression string",
-        "body_name (name does it)"
+        "body_name (name does it)",
+        "corners: apart (faces across a sharp edge stay joined, upstream's extended; upstream #32959 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.extrude"
@@ -40743,10 +41283,10 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "edges: [{step, role}] (a closed loop of edges, end to end: one face on them, the exact plane where the loop is planar and g0, else a smooth fill)",
+        "edges: [{step, role}] (a closed loop of any number of edges, end to end, one round edge too: one face on them, the exact plane where the loop is planar and g0, else a smooth fill; a fill that runs wild is refused with how far)",
         "continuity: g0|g1, or [{edge, g}] (the rest g0), or {all, edges}; g2 along a face is refused by name (not supported yet: this OCCT build's filling holds no curvature along a face's edge)",
         "points: [[x, y, z]] (up to 64 the fill passes through)",
-        "crown (−0.9…3: the middle made fuller by crown × the loop's size, along the loop's normal turned to its largest component positive)",
+        "crown (−0.9…3: the middle made fuller by crown × the loop's size, along the loop's normal turned to its largest component positive, in one smooth rise of the loop's own shape, level along it)",
         "sketch and profiles (flat patches of a sketch's regions, holes kept; default every profile)",
         "name (default the next free BodyN)"
       ],
@@ -41261,7 +41801,7 @@
       "supportedVariants": [
         "curves: chains of sketch curves, and/or profiles as surface.extrude's",
         "axis: as solid.revolve's",
-        "angle, angle2, symmetric",
+        "angle, angle2, symmetric, direction: symmetric|positive (positive is one way, as without it)",
         "faced (default true), stays_surface (default true)",
         "name (a surface body: walls only, no caps)"
       ],
@@ -41541,6 +42081,13 @@
             "minimum": -360,
             "maximum": 360,
             "description": "Two Sides: the other side's angle in degrees, turned first (the turn runs from −angle2 to angle)"
+          },
+          "direction": {
+            "enum": [
+              "symmetric",
+              "positive"
+            ],
+            "description": "in any letter case. symmetric: the angle split either side of the sketch's plane, the same as symmetric: true; positive: one way, as without it"
           },
           "symmetric": {
             "type": "boolean",
@@ -41926,16 +42473,17 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "bodies: [two or more surface body names] (sewn into the first, which keeps its name; the others are gone into it; recorded by the steps that made them, so a rename keeps the stitch)",
+        "bodies: [two or more surface body names] (sewn into the first, which keeps its name; the others are gone into it; recorded by the steps that made them, so a rename keeps the stitch); one alone where its faces close (kept a surface by stays_surface), which makes the solid",
         "tolerance (mm; 0, the default, is tight: a millionth of the bodies' size)",
         "allow_open (no warning for a result left open)",
         "name (the result a body of its own; every body it sewed is gone)",
-        "a result whose shells close is a solid"
+        "a result whose shells close is a solid, unless stays_surface keeps it a surface body to trim and thicken further"
       ],
       "rejectedModes": [
         "tolerance as an expression string (numbers only)",
         "body_name (name does it)",
-        "form_seam (Forms are not ported)"
+        "form_seam (Forms are not ported)",
+        "body_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.extrude"
@@ -41949,7 +42497,7 @@
         "properties": {
           "bodies": {
             "type": "array",
-            "minItems": 2,
+            "minItems": 1,
             "maxItems": 1000,
             "uniqueItems": true,
             "items": {
@@ -41957,7 +42505,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "description": "the surface bodies to sew, the first the one they are sewn into"
+            "description": "the surface bodies to sew, the first the one they are sewn into; one alone only where its faces close, to make a solid of it"
           },
           "tolerance": {
             "type": "number",
@@ -41970,6 +42518,11 @@
             "type": "boolean",
             "default": false,
             "description": "a result left open is meant: no `Stitch result ... remains open` warning"
+          },
+          "stays_surface": {
+            "type": "boolean",
+            "default": false,
+            "description": "a result whose faces close stays a surface body (no volume) instead of a solid, until a stitch without this makes the solid"
           },
           "name": {
             "type": "string",
@@ -42273,7 +42826,8 @@
         "form_half_walls / form_planar_walls",
         "operation: new_component, component_name, new_component (make the component first: component.create)",
         "keep_removed (a cut that also keeps the material it removes as bodies, upstream #29393)",
-        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
+        "body_features, target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.extrude"
@@ -42469,7 +43023,7 @@
       "supportedVariants": [
         "body (the surface body to trim) and keep: [x, y, z] on the side to keep, or a list of points on the regions to keep",
         "plane: XY, XZ, YZ or {origin, normal}",
-        "tool: {body} (a whole cutting sheet or solid) or a face {step, role} (its surface extended)",
+        "tool: {body} (a whole cutting sheet or solid) or a face {step, role} (its surface extended); by a solid, or a surface that closes, one point to keep means its inside or its outside, every piece there, and a list the pieces its points lie on",
         "curves: {sketch, curves?, direction?} (sketch curves swept along the sketch's normal or [x, y, z]; absent curves: every drawn curve, the outline of the sketch's face only when it is all there is)",
         "with: another surface body, keep_with on its side to keep (the two trim each other), stitch (sew the two kept parts into one body)"
       ],
@@ -42477,7 +43031,8 @@
         "keep given as picks of faces (points are what upstream takes too)",
         "extend: true on a mutual trim (not supported yet: Extend the short surface up to the other first)",
         "curves direction face_normal (OCCT's normal projection is not in NuoCAD's build)",
-        "construction planes as the plane (not ported yet)"
+        "construction planes as the plane (not ported yet)",
+        "with as a list, keep_with per surface (more than two sheets at once; upstream #35036 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.extrude",
@@ -42652,7 +43207,7 @@
                 }
               }
             ],
-            "description": "a point on the side to keep, or points on each region to keep (never on the cut)"
+            "description": "a point on the side to keep (by a solid or a surface that closes: anywhere inside or outside it), or points on each region to keep (never on the cut)"
           },
           "with": {
             "type": "string",
@@ -42798,7 +43353,8 @@
       ],
       "rejectedModes": [
         "faces as points [x, y, z] on the faces (NuoCAD names faces by reference, which survives a rename and an amend)",
-        "a body per face taken out (NuoCAD keeps them as sheets of one body per step, owner decision 2026-12-20)"
+        "a body per face taken out (NuoCAD keeps them as sheets of one body per step, owner decision 2026-12-20)",
+        "edges (open a body along picked edges; upstream #35672 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.extrude"
@@ -42932,7 +43488,8 @@
       ],
       "rejectedModes": [
         "face or holes as points (named by reference)",
-        "in_place on a solid (a face of a solid cannot grow without its neighbours)"
+        "in_place on a solid (a face of a solid cannot grow without its neighbours)",
+        "outer: full (a piece of a cylinder, cone, sphere or torus back to the whole surface; upstream #35246 at 0b976da3bc24)"
       ],
       "dependencies": [
         "surface.patch",
@@ -43472,6 +44029,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "timeline.use_rebuilt": {
+      "canonicalId": "timeline.use_rebuilt",
+      "toolName": "timeline_use_rebuilt",
+      "method": "ops.timeline.useRebuilt",
+      "namespace": "timeline",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "view.ambient_occlusion": {
       "canonicalId": "view.ambient_occlusion",
       "toolName": "view_ambient_occlusion",
@@ -43906,6 +44477,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "view.quick_measure": {
+      "canonicalId": "view.quick_measure",
+      "toolName": "view_quick_measure",
+      "method": "ops.view.quickMeasure",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "view.rename": {
       "canonicalId": "view.rename",
       "toolName": "view_rename",
@@ -44148,6 +44733,20 @@
       "canonicalId": "view.visual_style",
       "toolName": "view_visual_style",
       "method": "ops.view.visualStyle",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.wireframe": {
+      "canonicalId": "view.wireframe",
+      "toolName": "view_wireframe",
+      "method": "ops.view.wireframe",
       "namespace": "view",
       "effects": "mutating",
       "batchable": false,

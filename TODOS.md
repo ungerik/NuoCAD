@@ -413,9 +413,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     (pick the face on the trim step instead). Binding a face to the piece a trim left would need face history.
 - **Done (2026-12-20), slice T3:** `solid.revolve`, `surface.revolve`, `surface.sweep`, `solid.loft`, `surface.loft`;
   `solid.sweep` is the 3D sketches plan's (#82), kept over T3's own port on the rebase. **Left:**
-  - On main's `solid.sweep`, what T3's port had: `scale` (an end scale, a linear law; refused by name), `touching`, and
-    the refusal of a path that bends tighter than the profile reaches from it (`tooTight`): main's lands such a sweep,
-    a solid that crosses itself (a disc of radius 1 round a bend of radius 0.5 measures closed, at π²/4).
+  - On main's `solid.sweep`, what T3's port had: `scale` (an end scale, a linear law; refused by name) and `touching`.
+    (A path that bends tighter than the profile reaches is refused since 2026-12-25, #39597.)
   - No dialogs yet for revolve, loft and the surface sweep and loft (main's Sweep dialog is `solid.sweep`'s).
   - Not ported, refused by name (`solid.sweep` has its twist since 2026-12-23): twist, rails and `rail_fit` (MakePipeShell's auxiliary-spine modes), a body's edges as
     a sweep path, path curves of several sketches, a body face as a profile or section, `tip: tangent`, centerline,
@@ -568,8 +567,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     added up over the pieces of a path).
   - Round a closed path the profile has to come back side for side, as upstream's `closing_offset` has it: a square with one
     side drawn in two pieces is refused at a quarter turn.
-  - A sweep without a twist whose path runs into itself makes a solid that counts the crossing twice. With a twist it is
-    refused (`twistCrosses`), which would do for every sweep if it could carry a section round a mitre.
+  - A sweep without a twist whose path has corners and runs into itself makes a solid that counts the crossing twice; a
+    smooth path is refused since 2026-12-25 (`runsIntoItself`, #34650). It needs a section carried round a mitre.
   - A path that starts in the profile's plane and comes back through it at the profile: the twisted sweep takes the
     profile for the section at the start, beside the path, as upstream's `at_path_start` does; the untwisted one takes it
     where the path meets it.
@@ -792,6 +791,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     - A chamfer that runs over a whole hole or boss is refused as one that does not fit, because OCCT drops the feature;
       one that would rightly remove a feature lying entirely inside the bevel is refused with it.
     - `solid.vertex_chamfer` (a corner cut by a flat face) is not started.
+    - **The corner where three chamfers meet** runs to a point since 2026-12-25 (`corner`). It stays flat, with a warning,
+      where a side is neither a plane, a cylinder nor a cone (a spline outline), and without one where more than three
+      edges meet, or where a fourth, smooth one ends at the corner. Upstream refuses `corner: chamfer` at a corner of inner
+      and outer edges; NuoCAD builds it.
+    - An angle chamfer on an edge between a flat and a round wall takes off a little more than upstream's: 2 mm at 30
+      degrees on the upright edge of a half disc (radius 20, height 10) leaves 6270.33 mm³, upstream 6272.86. With two
+      distances they agree.
     - `solid.fillet` still names the rounds of a chain's unpicked edges after a corner or `face:<k>`; a chamfer names
       each after its own edge, which the fillet could take over (it moves the names in saved designs, so it needs a
       decision).
@@ -1146,14 +1152,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
-  (`docs/solidcraft-port-ledger.json`, pin `b01cd951`, 2026-12-17) marks `not_started`, grouped by feature. The
-  table lists all 390 units once each: 359 commands and 31 features (upstream's `FeatureKind`, a feature's record in
+  (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
+  table lists all 408 units once each: 374 commands and 34 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
-- **Ledger rows that look stale, not features:** `edit.undo` and `edit.redo` are in NuoCAD's registry but still
-  `not_started`; the features `Emboss` and `Import` are `not_started` although `solid.emboss` and `file.insert_step`
-  are ported. Settle them at the next sync (`scripts/ledger.ts`), not by hand. Some upstream commands, such as the
+- **Not every row is a feature to build:** some upstream commands, such as the
   camera ones, may stay unported because NuoCAD's `view` tool or UI does the same through other means; the ledger
   still lists them.
 - **Kept current:** regenerate the table when the pin moves or a unit is ported; the BenchCAD column comes from the
@@ -1168,7 +1172,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Cone and wedge | `solid.cone`, `Cone` (feature), `solid.wedge` | 3 | — (BenchCAD uses neither; the box, cylinder, sphere and torus, ported 2026-12-23, covered the 11,431 parts) | P3 |
 | **Solid features** | | | | |
 | Patterns of bodies or features | `solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`, `Pattern` (feature) | 4 | none blocked: BenchCAD's `rarray` (1,242 parts) and `polarArray` (519) place sketch points, which `sketch.pattern.*` covers | — |
-| Draft | `solid.draft`, `Draft` (feature) | 2 | — | — |
+| Draft | `solid.draft`, `Draft` (feature), `solid.parting_draft`, `PartingDraft` (feature) | 4 | — | — |
 | Split a body or a face | `solid.split_body`, `Split` (feature), `solid.split_face`, `SplitFace` (feature) | 4 | — | — |
 | Direct face edits | `solid.offset_face`, `OffsetFace` (feature), `solid.replace_face`, `ReplaceFace` (feature), `solid.transform_face`, `TransformFace` (feature), `solid.press_pull`, `face.delete`, `DeleteFace` (feature) | 9 | — | — |
 | Scale | `solid.scale`, `Scale` (feature) | 2 | — | — |
@@ -1182,12 +1186,16 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Loft handles | `solid.loft.handles`, `surface.loft.handles` | 2 | — | — |
 | Repair a body | `body.repair`, `Repair` (feature) | 2 | — | — |
 | Body commands | `body.rename`, `body.remove_history`, `body.edge_lines`, `body.triangle_edges`, `body.print_face`, `body.print_faces` | 6 | — | — |
+| Solid Sweep: carry a body along a path, slide, turn or screw | `solid.solid_sweep`, `SolidSweep` (feature) | 2 | — | P3 |
+| Convert a fillet to a chamfer and back | `solid.convert_blend` | 1 | — | — |
+| Leave a body out of the mass | `body.mass` | 1 | — | — |
 | **Surfaces and meshes** | | | | |
 | Surface midsurface, morph, rebuild, offset curve | `surface.midsurface`, `surface.midsurface_analyze`, `SurfaceMidsurface` (feature), `surface.morph`, `SurfaceMorph` (feature), `surface.rebuild`, `SurfaceRebuild` (feature), `surface.offset_curve` | 8 | — | — |
+| Inset Surface, Surface From Net, Edit Face | `surface.inset`, `SurfaceInset` (feature), `surface.from_net`, `SurfaceFromNet` (feature), `surface.edit_face`, `EditFace` (feature) | 6 | — | — |
 | Mesh reduce and section stack | `mesh.reduce`, `MeshReduce` (feature), `mesh.section_stack` | 3 | — | — |
 | **Sketch** | | | | |
 | Construction lines and centerlines | `sketch.construction_line`, `sketch.construction_line.angle`, `sketch.construction_line.bisector`, `sketch.construction_line.horizontal`, `sketch.construction_line.parallel`, `sketch.construction_line.perpendicular`, `sketch.construction_line.tangent_at`, `sketch.construction_line.tangent_external`, `sketch.construction_line.tangent_two`, `sketch.construction_line.vertical`, `sketch.centerline`, `sketch.infinite`, `sketch.crosshairs` | 13 | — | — |
-| More curve tools | `sketch.blend_curve`, `sketch.blend_curve3d`, `sketch.conic`, `sketch.equation_curve`, `sketch.equation_curve.edit`, `sketch.circle.three_tangent`, `sketch.circle.two_tangent`, `sketch.rectangle.edge_center`, `sketch.slot.arc_center`, `sketch.slot.arc_three_point`, `sketch.insert_airfoil`, `sketch.spun_profile` | 12 | — | — |
+| More curve tools | `sketch.blend_curve`, `sketch.blend_curve3d`, `sketch.conic`, `sketch.equation_curve`, `sketch.equation_curve.edit`, `sketch.circle.three_tangent`, `sketch.circle.two_tangent`, `sketch.rectangle.edge_center`, `sketch.slot.arc_center`, `sketch.slot.arc_three_point`, `sketch.insert_airfoil`, `sketch.spun_profile`, `sketch.helix` | 13 | — | — |
 | Spline editing | `sketch.spline.control_knots`, `sketch.spline.control_point_5`, `sketch.spline.control_polygon`, `sketch.spline.fit_tolerance`, `sketch.spline.handles`, `sketch.spline.insert_point`, `sketch.spline.remove_point`, `sketch.spline.reset_handles`, `sketch.spline.reverse` | 9 | — | — |
 | Text in sketches | `sketch.text`, `sketch.edit_text`, `sketch.glyphs`, `sketch.dimension_text` | 4 | — | — |
 | Curves from 3D geometry | `sketch.auto_project`, `sketch.intersection_curve`, `sketch.isoparametric_curve`, `sketch.project_to_surface`, `sketch.fit_curves_to_section`, `sketch.references`, `sketch.update_references` | 7 | — | — |
@@ -1198,9 +1206,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Sketch colour and SVG export | `sketch.set_color`, `sketch.export_svg` | 2 | — | — |
 | **History** | | | | |
 | Timeline editing | `timeline.add`, `timeline.delete`, `timeline.edit`, `timeline.redefine`, `timeline.rename`, `timeline.reorder`, `timeline.reorder_many`, `timeline.move_many`, `timeline.suppress`, `timeline.copy`, `timeline.paste`, `timeline.dependents`, `timeline.inspect`, `timeline.compute_all`, `timeline.export_script` | 15 | — | — |
-| Roll back and play the timeline | `timeline.rollback`, `timeline.roll_to`, `timeline.roll_to_start`, `timeline.roll_to_end`, `timeline.step_back`, `timeline.step_forward`, `timeline.play` | 7 | — | — |
+| Roll back and play the timeline | `timeline.rollback`, `timeline.roll_to`, `timeline.roll_to_start`, `timeline.roll_to_end`, `timeline.step_back`, `timeline.step_forward`, `timeline.play`, `timeline.use_rebuilt` | 8 | — | — |
 | Timeline groups | `timeline.group`, `timeline.ungroup`, `timeline.rename_group`, `timeline.move_to_group` | 4 | — | — |
-| Undo, redo, checkpoints, repeat | `edit.undo`, `edit.redo`, `edit.checkpoint`, `edit.restore_checkpoint`, `edit.repeat` | 5 | — | — |
+| Checkpoints, repeat | `edit.checkpoint`, `edit.restore_checkpoint`, `edit.repeat` | 3 | — | — |
 | **Components and assemblies** | | | | |
 | Edit a component in place | `component.edit_in_place`, `component.finish_edit`, `component.show_history`, `component.hide_history`, `component.unlock` | 5 | — | — |
 | Positions | `component.capture_position`, `CapturePosition` (feature), `component.revert_position`, `occurrence.align`, `occurrence.drag` | 5 | — | — |
@@ -1211,29 +1219,28 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Materials | `material.assign`, `material.create`, `material.delete`, `material.edit`, `material.inspect`, `material.list`, `material.properties.directional`, `material.properties.validate` | 8 | — | — |
 | **Inspect** | | | | |
 | List the threads of a design | `model.threads` | 1 | — (`get_state`'s `threads` answers most of it: size, class, hand, starts, modelled or not) | P3 |
-| Section views | `inspect.section`, `inspect.section.save`, `inspect.section.show`, `inspect.section.list`, `inspect.section.rename`, `inspect.section.delete` | 6 | — | — |
+| Section views | `inspect.section`, `inspect.section.save`, `inspect.section.show`, `inspect.section.list`, `inspect.section.rename`, `inspect.section.delete`, `inspect.section.measure` | 7 | — | — |
 | Surface quality | `inspect.continuity`, `inspect.control_net`, `inspect.control_net_check`, `inspect.curvature_comb`, `inspect.curvature_map`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map`, `inspect.surface_types`, `inspect.face_kernel_info`, `inspect.minimum_radius` | 11 | — | — |
 | Manufacturability | `inspect.accessibility`, `inspect.draft`, `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.thickness`, `inspect.holes`, `inspect.hole_stacks` | 8 | — | — |
-| Mass and point queries | `inspect.center_of_mass`, `inspect.classify_points`, `inspect.analysis` | 3 | — | — |
+| Mass and point queries | `inspect.center_of_mass`, `inspect.classify_points`, `inspect.analysis`, `inspect.distance_to_body`, `inspect.terminals` | 5 | — | — |
 | Assembly checks | `inspect.free_occurrences`, `inspect.where_used`, `inspect.colored_components`, `inspect.sweep_clearance`, `inspect.tolerance_stack` | 5 | — | — |
 | Design studies | `inspect.parameter_sweep`, `inspect.parameter_variants` | 2 | — | — |
 | Model queries | `model.body_features`, `model.control_net`, `model.edges`, `model.faces`, `model.mesh`, `model.select` | 6 | — | — |
 | **Selection, browser and view** | | | | |
 | Selection | `select.all`, `select.clear`, `select.invert`, `select.set`, `select.mode`, `select.filter`, `select.boundary`, `select.edge_loop`, `select.parallel_edges`, `select.sharp_edges`, `select.same_look`, `select.dimensions_on_click` | 12 | — | — |
-| Browser | `browser.find`, `browser.visibility`, `browser.opacity`, `browser.isolate`, `browser.unisolate`, `browser.show_hidden_at`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.group`, `browser.ungroup`, `browser.rename_group`, `browser.move`, `browser.reparent`, `browser.order`, `browser.expand_all`, `browser.collapse_all` | 16 | — | — |
+| Browser | `browser.find`, `browser.visibility`, `browser.opacity`, `browser.isolate`, `browser.unisolate`, `browser.show_hidden_at`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.group`, `browser.ungroup`, `browser.rename_group`, `browser.move`, `browser.reparent`, `browser.order`, `browser.expand_all`, `browser.collapse_all`, `browser.expand_visible`, `browser.show_all`, `browser.swap_visibility` | 19 | — | — |
 | Camera | `view.front`, `view.back`, `view.left`, `view.right`, `view.top`, `view.bottom`, `view.isometric`, `view.normal_to`, `view.frame`, `view.level`, `view.spin`, `view.navigate`, `view.orbit_mode`, `view.pan_mode`, `view.zoom_mode`, `view.tool`, `view.tool.zoom`, `view.perspective`, `view.set_home`, `view.reset_home`, `view.navigator`, `view.set_compass` | 22 | — | — |
 | Saved views | `view.save`, `view.list`, `view.rename`, `view.delete`, `view.review` | 5 | — | — |
-| Display | `view.visual_style`, `view.graphics_preset`, `view.ambient_occlusion`, `view.ground_shadow`, `view.grid`, `view.plane_size`, `view.origin_axes_across_view`, `view.scale_bar`, `view.angle_readout`, `view.isolate_others` | 10 | — | — |
+| Display | `view.visual_style`, `view.graphics_preset`, `view.ambient_occlusion`, `view.ground_shadow`, `view.grid`, `view.plane_size`, `view.origin_axes_across_view`, `view.scale_bar`, `view.angle_readout`, `view.isolate_others`, `view.wireframe`, `view.quick_measure` | 12 | — | — |
 | Window layout | `view.browser`, `view.timeline`, `view.layout`, `view.history_layout`, `view.navigation_bar`, `view.ribbon_tabs_only`, `view.status_details`, `view.status_items`, `view.toolbar_reset_all` | 9 | — | — |
 | **Files and documents** | | | | |
 | Exports | `file.export`, `file.export_stl`, `file.export_3mf`, `file.export_obj`, `file.export_face_dxf`, `file.export_view_dxf`, `file.verify_export` | 7 | — | — |
 | Saving | `file.save_as`, `file.save_all`, `file.revert_saved`, `file.package` | 4 | — | — |
 | Send to other apps | `file.apps`, `file.send_to_app` | 2 | — | — |
-| Import record and cache | `Import` (feature), `file.import_cache_clear` | 2 | — | — |
+| Import cache | `file.import_cache_clear` | 1 | — | — |
 | Open and recover documents | `doc.open`, `doc.info`, `doc.recover`, `doc.recovery_list`, `doc.recovery_discard` | 5 | — | — |
 | Document units, revision, certification | `document.units`, `document.revision`, `document.inspect`, `document.certify_geometry` | 4 | — | — |
 | Engine introspection | `engine.commands`, `engine.describe`, `engine.script_types` | 3 | — | — |
-| Emboss record | `Emboss` (feature) | 1 | — | — |
 
 ## P2 — Construction planes: what the 2026-12-22 port left
 
@@ -1613,6 +1620,74 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** human S / CC S per small bullet, human M / CC S-M per M bullet.
   **Priority:** P2. **Depends on:** the owner decisions for the bullets they name.
 
+## P2 — Upstream changes found at 0b976da3, not ported yet
+
+- **What:** The `0b976da3` pin move (CHANGELOG "pin moved to 0b976da3") recorded a decision for every change to a ported
+  unit; each row's `notes` names the upstream pull request. The port round that followed (CHANGELOG "ports from
+  0b976da3") took the fixes to what NuoCAD has. What is left:
+  - **Owner decides:**
+    - What a two-distance chamfer's first distance is measured from in a tilted component (#38474).
+  - **`solid.pipe` on a bend tighter than its radius (P1):** a hollow one crashes the geometry kernel, and one with a thin
+    wall or none lands with a wrong volume (found 2026-12-23, checked again on this branch). `sweepFlaw`
+    (`src/ops/replay.ts`) refuses such a bend for `solid.sweep`; `solid.pipe` does not call it yet. Checking each cut
+    before `SimplifyResult` ends the crash for any command. Upstream refuses it on a spline (#38478) and builds the true
+    shape on an arc.
+  - **Sketch:** Fillet and Chamfer on a corner of a rounded outline's offset (#34725) and at the end of an offset line
+    (#36142); saying which lines a fillet used up (#36174, #36464; both run again on replay, so they need a marker); a
+    whole circle moved off the plane (#35526); the T-junction half of #35217 (#28556); `canvas.edit` `height` with
+    handles (#10190, #27375); `free_ends` on an offset (#33260); `redundant` and `determined_by` in a constraint's reply.
+  - **Parameters:** a change that a sketch cannot take is refused after the design was rebuilt with it, so the refusal
+    takes as long as the change would; upstream looks at the sketches that stand alone first (#33947). A line fixed after
+    the dimension it would block still moves with the change, by NuoCAD's rule that a Fix pins its points where they are then
+    (`docs/cad-api.md`); upstream refuses. A fillet radius that reaches a full round is not a parameter's yet (#29573).
+    A distance typed as a difference that comes out negative (`w - 30 mm` at `w` = 20) can't return to that side from
+    exactly 0: `w` = 30 lands, then 20 is refused with "dimension value -10", though 40 lands. Upstream writes the
+    dimension down turned over, `-(w - 30 mm)`, so there 20 lands again and 40 is refused. `negates` in
+    `src/ops/sketchTakes.ts` tells a turned-over value by its text and does not know the side such a one began on, S.
+  - **An imported Bézier whose handle lies on its own end** lands without that handle, one degree lower, so the curve is
+    a little off the file's (upstream does the same). Common in SVGs; keeping the handle as a point of its own mends it.
+  - **Solids:** an emboss that reaches the end or side of a cylinder wall (#34408, #34921, #37716); a round that opens a
+    closed cavity (#34856); more than 1,000 picked edges (#35430, #35919: measure OCCT first); the apex of a profile that
+    a taper closes (#37645); a tapered circle within about 5% of its tip is refused, as OCCT cannot build it; a sweep
+    that runs into itself round a path with corners is not found.
+  - **Surfaces:** Fillet and Chamfer where one surface ends inside the other, or the seam crosses several faces (#36238,
+    #36170); Match on a closed target chain; Trim that keeps the nearest piece for a point on none; Patch about a centre
+    for upright walls on round rims. Extending a free curve's surface in natural mode goes farther than the distance (10 mm
+    asked, about 36 mm built; old, and mending it changes saved shapes). Thickening a cap with a curved, closed rim takes
+    10 to 13 s.
+  - **Files:** 3MF that writes a part once and places it (#36143); a truncated STL's own words never show in Insert Mesh,
+    which refuses it earlier as no mesh file. A STEP file whose length unit is a `CONVERSION_BASED_UNIT` pointing at a
+    missing entity crashes the OCCT module (NuoCAD's own, found 2026-12-25).
+  - **App:** the other rows of the UI backlog plan's "Triaged at 0b976da3". Undoing a join into a hidden body does not
+    hide that body again, as visibility is not part of undo.
+  - **Agent views (the agent-views plan):** `isolate`, `hide` and `opacity` for one screenshot (#34022), `transparent`
+    (#33939), and the agent cursor that fades after 60 s without use (#34425).
+  - **New functionality worth a plan of its own:** patterns of picked faces (#32536), a full-round fillet (#36400), Split
+    Body (#38585, #30697), Solid Sweep (#33511), body lists that follow a step (#23780), Rib and Web with a draft angle
+    (#36499), comparing two saved designs (#35710), `inspect.distance_to_body` (#33131), `inspect.parameter_variants`,
+    STEP files stored as triangles (#36700), Helix (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
+- **Why:** Behaviour inside ported commands is easy to lose between pin moves.
+- **Effort:** S to M per bullet, the new functionality M to L each. **Priority:** P2 unless a bullet says otherwise.
+  **Depends on:** the owner decisions for the bullets they name.
+
+## P3 — Helix, Solid Sweep and 3D sketch constraints: looked at, waiting (owner, 2026-12-25)
+
+- **What:** Three features of upstream at `0b976da3` that the owner saw in pictures and put off; Rib and Web went first,
+  in threads of their own.
+  - **Helix** (`sketch.helix`, #33821, `crates/engine/src/cmd/sketch_helix.rs`): a 3D curve in the active sketch, wound
+    on a cylindrical or conical face by turns, by pitch or by both, with a start and an end given as an angle or a
+    point. It follows the face when that changes. A path for `solid.pipe` and `solid.sweep`; plain springs and threads
+    have `solid.coil` and `solid.thread` already. Effort L; the 3D wire it lands as exists.
+  - **Solid Sweep** (`solid.solid_sweep`, `SolidSweep`, #33511, `crates/engine/src/cmd/solid_sweep.rs`): carries a whole
+    body along a path, a slide, a turn or a screw motion and adds or cuts the space it passes through, such as the
+    groove a ball cutter leaves. Upstream's kernel refuses by name what it cannot build; find out first what OCCT can
+    build. Effort L.
+  - **3D sketch constraints** (#30619 a midpoint in 3D, #33351 curves of another sketch as operands, #30541 a held 3D
+    line moves as far as it can): part of steps W4 (the 3D solver and its constraints) and W5 (constraints between 3D
+    curves and the model) of `docs/plans/2026-12-18-3d-sketches.md`, and built with them.
+- **See them:** `scripts/solidcraft-capture.py` and the `solidcraft-capture` skill show each in upstream's app.
+- **Priority:** P3 for Helix and Solid Sweep; the constraints follow their plan. **Depends on:** nothing for the first two.
+
 ## P2 — Upstream changes found at b01cd951, not ported yet
 
 - **What:** The `b01cd951` pin move (CHANGELOG "pin moved to b01cd951") recorded a decision for every change to a
@@ -1863,7 +1938,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — File the solidcraft inconsistencies as upstream issues
 
-- **What:** Open issues on `bherbruck/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP; Redefine Sketch Plane onto a plane facing the other way refreshes the projections (mirrored in the sketch's coordinates) but keeps each offset's walk-relative distance (`OffsetChain` records no side; `redefine_sketch` in `crates/engine/src/cmd/browser.rs` at `578451de`, read not run), so a copy made inside a projected face lands outside it (NuoCAD keeps a closed loop's inside, `keepSide` in `src/sketch/offset.ts`, 2026-11-22; open chains keep the walk's side in both); the SVG reader (`crates/io/src/svg.rs` at `54dafd85`, found by NuoCAD's SVG fuzzer, 2026-12-13) reads an arc's flags written with nothing after them (`a1 1 0 011 1`, SVG's path grammar, as svgo writes them) as one number `011`, so the arc is dropped; and its reference work cap (`MAX_USE_WORK`) counts elements only, so a fan of references to a group holding much text (or, upstream, comments, which it parses again on every read) runs for minutes while the element count stays under the cap (NuoCAD counts text pieces too). Receipts: `docs/solidcraft-investigation.md` §16.
+- **What:** Open issues on `tangency-labs/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP; Redefine Sketch Plane onto a plane facing the other way refreshes the projections (mirrored in the sketch's coordinates) but keeps each offset's walk-relative distance (`OffsetChain` records no side; `redefine_sketch` in `crates/engine/src/cmd/browser.rs` at `578451de`, read not run), so a copy made inside a projected face lands outside it (NuoCAD keeps a closed loop's inside, `keepSide` in `src/sketch/offset.ts`, 2026-11-22; open chains keep the walk's side in both); the SVG reader (`crates/io/src/svg.rs` at `54dafd85`, found by NuoCAD's SVG fuzzer, 2026-12-13) reads an arc's flags written with nothing after them (`a1 1 0 011 1`, SVG's path grammar, as svgo writes them) as one number `011`, so the arc is dropped; and its reference work cap (`MAX_USE_WORK`) counts elements only, so a fan of references to a group holding much text (or, upstream, comments, which it parses again on every read) runs for minutes while the element count stays under the cap (NuoCAD counts text pieces too). Receipts: `docs/solidcraft-investigation.md` §16.
 - **Why:** Good citizenship toward the project whose code NuoCAD takes; fixes flow back into the vocabulary NuoCAD ports.
 - **Pros:** Cheap; builds a relationship with upstream.
 - **Cons:** Outward-facing; the owner decides tone and timing.
@@ -1895,7 +1970,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P1 — Sandbox the upstream build in the weekly sync
 
 - **What:** `scripts/solidcraft-sync.sh` (through `solidcraft-extract.sh`) fetches and builds a new upstream head with `cargo build` and runs the resulting `solidcraft-cli`, with the maintainer's full user rights. Build and run it in a container or sandbox with no network after the fetch, and ask before building a head that is not the pin.
-- **Why:** Upstream (`bherbruck/solidcraft`) is third-party code; `build.rs`, proc-macros and new crates run at build time. The solidcraft-sync skill lets an agent trigger this weekly.
+- **Why:** Upstream (`tangency-labs/solidcraft`) is third-party code; `build.rs`, proc-macros and new crates run at build time. The solidcraft-sync skill lets an agent trigger this weekly.
 - **Pros:** Closes the one path where this repo executes code it has not reviewed.
 - **Cons:** Needs a container setup on macOS (or a Linux CI job); slower sync.
 - **Context:** Raised by the /ship adversarial review (2026-10-19, Step 11, Claude subagent finding 8; the owner deferred it as needing judgment). The fetch output lands in `fetch.log` only. Raised again on 2026-11-16 (Codex structured review P0, Claude adversarial finding 4), deferred by the owner as its own PR: since `ungerik/solidcraft-sync-fixes-v1` the sync prints the build inputs (`rust-version`, `build.rs` files, every crate version and source) before the build, but still starts `cargo build` right after. A cheaper first step than a sandbox: end the sync after the git-only sections when the build inputs changed, and build only on an explicit `--build` that the skill asks the user for.

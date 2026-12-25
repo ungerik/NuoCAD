@@ -300,14 +300,14 @@ export function edgeEnds(sk: SketchView, k: Extract<DimensionKind, { kind: "poin
   return f ? [f.p0, f.p1] : null;
 }
 
-/** A dimension's text (dim_view.rs): lengths in mm without the unit, "R…", "Ø…", "12.3°", "(…)" driven. */
+/** A dimension's text (dim_view.rs): lengths in mm without the unit, "R…", "⌀…", "12.3°", "(…)" driven. */
 export function dimensionText(k: DimensionKind, driven: boolean, value = k.value, p: Prefs = prefs()): string {
   // A length says its unit, with the Length decimals preference (default 2), as the value inputs and the pointer's
   // coordinates do (dim_view.rs label, upstream #1155); an angle with Angle decimals (default 1; upstream 9c891e89e,
   // #18253).
   const len = (v: number) => `${lengthNumber(v, p)} mm`;
   const deg = (v: number) => angleText((v * 180) / Math.PI, p);
-  const t = k.kind === "radius" ? `R${len(value)}` : k.kind === "diameter" ? `Ø${len(value)}` : k.kind === "angle" || k.kind === "line_angle" ? deg(value) : len(value);
+  const t = k.kind === "radius" ? `R${len(value)}` : k.kind === "diameter" ? `⌀${len(value)}` : k.kind === "angle" || k.kind === "line_angle" ? deg(value) : len(value);
   return driven ? `(${t})` : t;
 }
 

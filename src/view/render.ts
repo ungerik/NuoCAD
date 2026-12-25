@@ -210,7 +210,7 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
   const fill = norm([back[0] * 0.6 + right[0] * 0.8, back[1] * 0.6 + right[1] * 0.8, back[2] * 0.6 + right[2] * 0.8]);
   const bodies = shown(s);
   const b = sceneBounds(s);
-  // Edges and sketch lines draw where they are no deeper than the face there by a little (the faces' triangles are not
+  // Edges draw where they are no deeper than the face there by a little (the faces' triangles are not
   // exactly on their edges).
   const bias = b ? Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) * 0.004 : 0.1;
   const near = c.distance * 1e-3;
@@ -290,11 +290,16 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
       }
     }
   }
+  // The sketches shown are drawn through the bodies, as the viewport draws them (scene.tsx sketchMaterials, #34800).
+  const through = (p: Vec3, q: Vec3, colour: RGB, radius: number) => {
+    const pair = ends(p, q);
+    if (pair) segment(r, pair[0], pair[1], radius, (px) => color.set(colour, 3 * px));
+  };
   const open = s.snapshot?.state.activeSketch ?? null;
   for (const k of labelledSketches(s)) {
     const colour = rgb(k.stepId === open ? t.sketch : t.sketch_fixed);
     const trace = (pts: readonly Vec3[]) => {
-      for (let i = 0; i + 1 < pts.length; i++) ink(pts[i]!, pts[i + 1]!, colour, 0.7 * SS);
+      for (let i = 0; i + 1 < pts.length; i++) through(pts[i]!, pts[i + 1]!, colour, 0.7 * SS);
     };
     for (const cv of k.curves) trace(curvePolyline(k, cv).map((p) => toWorld(k.frame, p)));
     for (const wire of k.wires ?? []) trace(wire.pts);

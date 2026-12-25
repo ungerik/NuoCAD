@@ -456,6 +456,37 @@ describe("Also save as from the MCP server's file.save", () => {
     expect(fs.readFileSync(path.join(dir, "part.stl")).equals(before)).toBe(true);
   });
 
+  // Upstream's a_save_over_a_file_read_only_on_disk_is_refused (#35473): a rename needs only the folder's permission, so
+  // the save has to look at the file's own.
+  it("never replaces a file that is read-only on disk", async () => {
+    const { dir, file, tools, ctx } = await plate();
+    const run = (id: string, params: Record<string, unknown>) => callTool(tools, "file", { id, params }, ctx);
+    const before = fs.readFileSync(file);
+    fs.chmodSync(file, 0o444);
+    for (const params of [{}, { path: "plate.nuocad", also_export: ["stl"] }]) {
+      const r = await run("file.save", params);
+      expect(r.isError).toBe(true);
+      expect(JSON.stringify(r.structured)).toContain("the file is read-only on disk");
+    }
+    expect(fs.readFileSync(file).equals(before)).toBe(true);
+    expect(fs.readdirSync(dir)).toEqual(["plate.nuocad"]);
+
+    // An export to its own path, and an Also save as file beside a design that can be written.
+    const locked = path.join(dir, "part.stl");
+    fs.writeFileSync(locked, "kept", { mode: 0o444 });
+    const out = await run("file.save_mesh", { path: "part.stl" });
+    expect(out.isError).toBe(true);
+    expect(JSON.stringify(out.structured)).toContain("the file is read-only on disk");
+    const saved = await run("file.save", { path: "part.nuocad", also_export: ["stl"] });
+    expect(saved.structured).toMatchObject({ path: "part.nuocad", also_exported: [{ format: "stl", path: "part.stl", error: expect.stringContaining("read-only on disk") }] });
+    expect(fs.readFileSync(locked, "utf8")).toBe("kept");
+
+    // Writable again, it is saved over as before.
+    fs.chmodSync(file, 0o644);
+    expect((await run("file.save", { path: "plate.nuocad" })).isError).toBeFalsy();
+    expect(fs.readdirSync(dir).sort()).toEqual(["part.nuocad", "part.stl", "plate.nuocad"]);
+  });
+
   // Two saves sent together run one after another: the first makes its Also save as files (held here once its export is
   // read) while the second waits, so the later save's newer design is the one left on disk, never the older one written
   // over it.

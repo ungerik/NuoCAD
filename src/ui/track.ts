@@ -10,7 +10,7 @@
 import { MODEL_RANGE_MM } from "../sketch/model";
 import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
 import { MAX_EXPRESSION_BYTES } from "../ops/parameters";
-import { CHAMFER_TYPES } from "./dialogs/calls";
+import { CHAMFER_CORNERS, CHAMFER_TYPES } from "./dialogs/calls";
 import { SHELL_DIRECTIONS } from "./dialogs/shellCalls";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
@@ -128,6 +128,7 @@ export function dialogFields(d: Dialog): [string, string][] {
         ["Distance", d.distance],
         ...(d.size === "two" ? ([["Distance 2", d.distance2]] as [string, string][]) : d.size === "angle" ? ([["Angle", d.angle]] as [string, string][]) : []),
         ...(d.size !== "equal" && d.flip ? ([["Flip", "yes"]] as [string, string][]) : []),
+        ...(d.size === "equal" && d.corner === "chamfer" ? ([["Corners", CHAMFER_CORNERS.chamfer]] as [string, string][]) : []),
         ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"],
       ];
     case "shell":
@@ -213,13 +214,14 @@ export function dialogFields(d: Dialog): [string, string][] {
     case "redefine":
       return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
     case "offsetPlane":
-      return [["Plane", d.base?.label ?? "none"], d.through ? ["Through point", d.through.label] : ["Distance", d.distance]];
+      return [["Plane", d.base?.label ?? "none"], d.through ? ["Through point", d.through.label] : ["Distance", d.distance], ...(d.reverse ? ([["Reverse normal", "yes"]] as [string, string][]) : [])];
     case "anglePlane":
       return [
         ...(d.base ? ([["Plane", d.base.label]] as [string, string][]) : []),
         ["Axis", d.axis?.label ?? "none"],
         ["Angle", d.angle],
         ...(d.directionOnly ? ([["Use axis direction only", "yes"], ["Pivot", d.pivot?.label ?? "the plane's origin"]] as [string, string][]) : d.base && d.throughAxis ? ([["Through the axis", "yes"]] as [string, string][]) : []),
+        ...(d.reverse ? ([["Reverse normal", "yes"]] as [string, string][]) : []),
       ];
     case "interference":
       return [["Bodies", d.bodies.join(", ") || "All bodies"], ["Clearance", d.clearance]];
@@ -464,7 +466,7 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "chamfer":
       return (d["size"] === "equal" || d["size"] === "two" || d["size"] === "angle")
-        && str(d["distance"]) && str(d["distance2"]) && str(d["angle"]) && typeof d["flip"] === "boolean"
+        && str(d["distance"]) && str(d["distance2"]) && str(d["angle"]) && typeof d["flip"] === "boolean" && (d["corner"] === undefined || d["corner"] === "mitre" || d["corner"] === "chamfer")
         && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "shell":
       return str(d["thickness"]) && (d["body"] === null || (str(d["body"]) && (d["body"] as string).length <= 200))
@@ -542,10 +544,10 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["active"] === null || (Number.isInteger(d["active"]) && (d["active"] as number) >= 0 && (d["active"] as number) < (d["points"] as unknown[]).length));
     case "offsetPlane":
       return planePickOk(d["base"]) && planePickOk(d["through"]) && str(d["distance"]) && (d["distance"] as string).length <= 200
-        && (d["active"] === "base" || d["active"] === "through") && (d["centredOn"] === undefined || str(d["centredOn"])) && (d["editing"] === undefined || str(d["editing"]));
+        && (d["active"] === "base" || d["active"] === "through") && (d["centredOn"] === undefined || str(d["centredOn"])) && (d["reverse"] === undefined || typeof d["reverse"] === "boolean") && (d["editing"] === undefined || str(d["editing"]));
     case "anglePlane":
       return ["base", "axis", "pivot"].every((k) => planePickOk(d[k])) && str(d["angle"]) && (d["angle"] as string).length <= 200
-        && typeof d["directionOnly"] === "boolean" && typeof d["throughAxis"] === "boolean"
+        && typeof d["directionOnly"] === "boolean" && typeof d["throughAxis"] === "boolean" && (d["reverse"] === undefined || typeof d["reverse"] === "boolean")
         && ["base", "axis", "pivot"].includes(d["active"] as string) && (d["editing"] === undefined || str(d["editing"]));
     case "redefine":
       return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && ["keep", "plane", "x", "y"].includes(d["flip"] as string);

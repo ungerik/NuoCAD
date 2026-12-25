@@ -23,7 +23,7 @@ import type { ComponentPropertiesResult } from "../src/ops/commands/component.pr
 import { stlBinary } from "../src/ops/stl.js";
 import { weldMesh } from "../src/mesh/trimesh.js";
 import type { Body } from "../src/kernel/types.js";
-import { bodyDiffers, copiedFeatureFailed, COPY_CHECK_WORK, probeMesh, probesMatch, probeTolerance, type CopyReads } from "../src/ops/copycheck.js";
+import { bodyDiffers, copiedFeatureFailed, copyCheckWork, COPY_CHECK_WORK, probeMesh, probesMatch, probeTolerance, type CopyReads } from "../src/ops/copycheck.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -1621,11 +1621,10 @@ describe("Paste New of moved work (PN6): the copy checked against the original",
     expect(pasted.component).toBeDefined();
     const original = (ops as unknown as { state: ReplayState }).state.bodies;
     const a = original.get("Plate")!.body, b = original.get("Plate (2)")!.body;
-    const budget = { work: 0 };
-    expect(bodyDiffers(a, b, replayer, budget)).toBeNull();
-    expect(budget.work).toBeLessThan(COPY_CHECK_WORK / 5);
+    expect(bodyDiffers(a, b, replayer)).toBeNull();
     const m = replayer.measure(a), tol = probeTolerance(m);
     const meshA = probeMesh(replayer.printMesh(a, tol)), meshB = probeMesh(replayer.printMesh(b, tol));
+    expect(copyCheckWork(meshA.count, meshB.count)).toBeLessThan(COPY_CHECK_WORK / 20);
     const t1 = performance.now();
     expect(probesMatch(meshA, meshB, m.bbox, tol, tol)).toBe(true);
     const probing = performance.now() - t1;

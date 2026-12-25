@@ -7,6 +7,7 @@ import {
   configurePrefsStorage,
   CTRL_ALT,
   DEFAULT_PREFS,
+  keyNames,
   parseStored,
   prefs,
   setPref,
@@ -302,6 +303,26 @@ describe("the Preferences window", () => {
     expect([wholeTyped("4", 0, 6), wholeTyped("0", 0, 6), wholeTyped("9", 0, 6), wholeTyped("-2", 0, 6), wholeTyped("2.6", 0, 6)]).toEqual([4, 0, 6, 0, 3]);
   });
 
+  // Value: protects=upstream's key texts on a Mac (command_surfaces.rs platform_key_text, #36430: "Alt+Left, Ctrl-click,
+  // Altitude" reads "Option+Left, Cmd-click, Altitude"), and NuoCAD's double names read one key; fails_when=a Mac shows
+  // Ctrl or Alt for a key its keyboard names otherwise, a word that only starts with one changes, or another platform's
+  // text changes; why_new=solidcraft port at 0b976da3; seam=keyNames.
+  it("names the keys as a Mac's keyboard does, and only there", () => {
+    expect(keyNames("Alt+Left, Ctrl-click, Altitude", true)).toBe("Option+Left, Cmd-click, Altitude");
+    expect(keyNames("Ctrl+Shift+S", true)).toBe("Cmd+Shift+S");
+    expect([keyNames("Ctrl/Cmd or Alt: free", true), keyNames("Alt/Option", true)]).toEqual(["Cmd or Option: free", "Option"]);
+    expect(keyNames("Alt+Left, Ctrl/Cmd-click", false)).toBe("Alt+Left, Ctrl/Cmd-click");
+  });
+
+  // Value: protects=upstream's rule that every setting has a tooltip (prefs.rs every_preferences_setting_has_a_tooltip,
+  // #32503); fails_when=a setting is added without help, with an empty one or with its label repeated; why_new=
+  // solidcraft port at 0b976da3; seam=PAGES (the window's own test reads the tooltips drawn).
+  it("explains every setting", () => {
+    const rows = PAGES.flatMap((p) => p.sections.flatMap((s) => s.rows)).flatMap((r) => (r.kind === "compute" ? [] : [r]));
+    expect(rows.length).toBeGreaterThan(30);
+    expect(rows.filter((r) => r.help.trim().length <= r.label.length).map((r) => r.label)).toEqual([]);
+  });
+
   it("shows every field on a page, but for upstream's unpaged ones", () => {
     const keys = PAGES.flatMap((p) => p.sections.flatMap((s) => s.rows.flatMap((r) => ("setting" in r ? [r.setting] : []))));
     // frame_images_in_sketch is set from the Insert Canvas card only (prefs/fields/unpaged.rs).
@@ -309,8 +330,9 @@ describe("the Preferences window", () => {
     // sketch_grid_hidden is set from the Sketch Palette's Sketch Grid and the Display menu's Grid in a sketch (unpaged.rs).
     // browser_wheel_hint_dismissed is the smooth-wheel notice's "Don't ask again": on the Navigation page, so its Restore
     // page defaults asks again, but with no row (prefs.rs at b01cd951, upstream #16464).
+    // export_visible_only is the File menu's Visible bodies only tick (unpaged.rs at 0b976da3, upstream #34582).
     // check_for_updates is on the General page, which only the desktop app shows (src/electron/updates.ts, EL5).
-    const unpaged = new Set(["frame_images_in_sketch", "sketch_grid_hidden", "browser_wheel_hint_dismissed", "check_for_updates"]);
+    const unpaged = new Set(["frame_images_in_sketch", "sketch_grid_hidden", "browser_wheel_hint_dismissed", "export_visible_only", "check_for_updates"]);
     expect(new Set(keys)).toEqual(new Set(Object.keys(DEFAULT_PREFS).filter((k) => !unpaged.has(k) && !k.startsWith("save_mesh_"))));
   });
 });

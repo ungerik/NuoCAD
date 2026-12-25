@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DRAG_THRESHOLD_PX } from "../dialogs/extrudeArrow";
+import { keyNames } from "../prefs";
 
 export type P = { x: number; y: number };
 
@@ -106,7 +107,7 @@ export function Grab<S>({ className, cursor = "grab", title, press, drag, onDoub
           onDoubleClick?.();
         }}
       >
-        {title && <title>{title}</title>}
+        {title && <title>{keyNames(title)}</title>}
         {children}
       </g>
     </>

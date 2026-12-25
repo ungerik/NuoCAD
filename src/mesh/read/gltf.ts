@@ -2,7 +2,8 @@
 // b01cd9515700, MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md) reads its metres as millimetres and
 // its Y up, and keeps the node tree as nested components; NuoCAD brings it in flat (decision 43): one mesh per node
 // that places a mesh, with the node's transform and its parents' applied, the node named after itself, else its mesh,
-// else Mesh<k>. Triangles, strips and fans are read; points and lines are left out with a warning.
+// else Mesh<k>. Triangles, strips and fans are read; points and lines, triangles that repeat a corner and
+// indices after the last whole triangle are left out with a warning (upstream #34883).
 //
 // Not read: a buffer in another file (an asset is one file), sparse accessors, the compression extensions (Draco,
 // meshopt), materials and normals.
@@ -105,12 +106,15 @@ export function readGltf(bytes: Uint8Array, defaultName: string): { meshes: File
   };
   const meshes: FileMesh[] = [];
   const warnings: string[] = [];
-  let total = 0, points = 0, placements = 0, leftOut = 0;
+  let total = 0, points = 0, placements = 0, leftOut = 0, degenerate = 0, stray = 0;
   const meshOf = (m: number, xf: number[], name: string) => {
     const mesh = json.meshes?.[m];
     if (!mesh) throw new MeshReadError(`no mesh ${m}`);
     const positions: number[] = [];
     const triangles: number[] = [];
+    // Whether the file gives the mesh a triangle, usable or not: one that has only unusable ones keeps its place among
+    // the file's meshes, which an import's steps name by number, and the import says that nothing of it is left.
+    let given = false;
     for (const p of mesh.primitives ?? []) {
       const mode = p.mode ?? 4;
       if (mode < 4 || mode > 6) {
@@ -128,15 +132,25 @@ export function readGltf(bytes: Uint8Array, defaultName: string): { meshes: File
       const count = pos.values.length / 3;
       const idx = p.indices !== undefined ? Array.from(accessor(p.indices, `mesh ${m}`, MAX_INDICES, true).values) : Array.from({ length: count }, (_, i) => i);
       if (idx.some((i) => !(i >= 0 && i < count))) throw new MeshReadError(`mesh ${m}: an index names a vertex the primitive does not have`);
-      const add = (a: number, b: number, c: number) => triangles.push(base + a, base + b, base + c);
-      if (mode === 4) for (let i = 0; i + 2 < idx.length; i += 3) add(idx[i]!, idx[i + 1]!, idx[i + 2]!);
+      let whole = 0;
+      const add = (a: number, b: number, c: number) => {
+        whole++;
+        if (a !== b && b !== c && c !== a) triangles.push(base + a, base + b, base + c);
+      };
+      if (mode === 4) {
+        for (let i = 0; i + 2 < idx.length; i += 3) add(idx[i]!, idx[i + 1]!, idx[i + 2]!);
+        stray += idx.length % 3;
+        // A strip or fan repeats an index on purpose, to stitch runs together: only a list's are left out of the model.
+        degenerate += whole - (triangles.length - before) / 3;
+      }
       else if (mode === 5) for (let i = 0; i + 2 < idx.length; i++) i % 2 ? add(idx[i + 1]!, idx[i]!, idx[i + 2]!) : add(idx[i]!, idx[i + 1]!, idx[i + 2]!);
       else for (let i = 1; i + 1 < idx.length; i++) add(idx[0]!, idx[i]!, idx[i + 1]!);
-      total += (triangles.length - before) / 3;
+      given ||= whole > 0;
+      total += whole;
       if (total > MAX_FILE_TRIANGLES) throw new MeshReadError(`glTF with more than ${MAX_FILE_TRIANGLES} triangles`);
     }
     if (determinant(xf) < 0) for (let i = 0; i + 2 < triangles.length; i += 3) [triangles[i + 1], triangles[i + 2]] = [triangles[i + 2]!, triangles[i + 1]!];
-    if (triangles.length) meshes.push({ name, positions: Float64Array.from(positions), triangles: Uint32Array.from(triangles) });
+    if (given) meshes.push({ name, positions: Float64Array.from(positions), triangles: Uint32Array.from(triangles) });
   };
   const visit = (n: number, parent: number[], depth: number) => {
     const node = json.nodes?.[n];
@@ -151,6 +165,8 @@ export function readGltf(bytes: Uint8Array, defaultName: string): { meshes: File
   if (scene) for (const n of scene.nodes ?? []) visit(n, IDENTITY, 0);
   else (json.meshes ?? []).forEach((m, k) => meshOf(k, IDENTITY, m.name?.trim() || (k ? `${defaultName} ${k + 1}` : defaultName)));
   if (leftOut) warnings.push(`${leftOut} primitive(s) of points or lines were left out`);
+  if (degenerate) warnings.push(`${degenerate} triangle(s) with a repeated corner were left out`);
+  if (stray) warnings.push(`${stray} index(es) after the last whole triangle were left out`);
   if (!meshes.length) throw new MeshReadError("the glTF file has no triangles");
   return { meshes, warnings };
 }

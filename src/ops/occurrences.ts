@@ -10,9 +10,9 @@
 // and `component.mirror` make more. The placement lives in that entry's params (`transform`, `grounded`, `parent`), and
 // `occurrence.move`, `.ground` and `.reparent` amend it (owner decision of 2026-12-20: a move is no step in the history).
 
-import { IDENTITY_MAT, invertRigid, MAX_PLACEMENT_DEPTH, MAX_PLACEMENT_MM, MAX_ROTATION_TOLERANCE, mulMat, orthonormalised, readMat, reflectionMat, rigidPlacement, tidyMat, type Mat34 } from "../geom/placement.js";
+import { columnMajorProblem, IDENTITY_MAT, invertRigid, MAX_PLACEMENT_DEPTH, MAX_PLACEMENT_MM, MAX_ROTATION_TOLERANCE, mulMat, orthonormalised, readMat, reflectionMat, rigidPlacement, tidyMat, type Mat34 } from "../geom/placement.js";
 import type { Vec3 } from "../geom/types.js";
-import { MAX_ID_CHARS, ROOT_COMPONENT } from "../log/document.js";
+import { MAX_ID_CHARS, isRefPath, ROOT_COMPONENT } from "../log/document.js";
 import { clip, preview, type ErrorBase } from "./errors.js";
 
 /** The most occurrences a design holds (upstream `MAX_OCCURRENCES`). */
@@ -217,6 +217,39 @@ export function pathWorld(occurrences: ReadonlyMap<string, Readonly<OccurrenceSt
   }
   if (parent !== component) return { error: `the placement path ${clip(JSON.stringify(path))} belongs to another component: it ends at an occurrence of ${clip(parent)}, not of the reference's ${clip(component)}` };
   return { world: m };
+}
+
+/** `v` (a step's params) with every reference's placement path through occurrence `moved` running through its new place,
+ *  `to` (occurrence ids from the design down to `moved`); `v` itself when no path goes through it. A path through it by
+ *  way of any placement of its old parent now runs through its one new place (upstream component_reparent.rs `rebase`).
+ *  Null when a path would grow past the placements a design keeps. */
+export function rebasePaths<T>(v: T, moved: string, to: readonly string[]): T | null {
+  let deep = false;
+  const walk = (x: unknown, top: boolean): unknown => {
+    if (x === null || typeof x !== "object") return x;
+    if (Array.isArray(x)) {
+      const out = x.map((y) => walk(y, false));
+      return out.some((y, i) => y !== x[i]) ? out : x;
+    }
+    const o = x as Record<string, unknown>;
+    // A pipe's or a sweep's own `path` lists curves; a reference's names occurrences, beside what it reads.
+    const names = !top && isRefPath(o["path"]) && ["face", "edge", "vertex", "body", "sketch"].some((k) => k in o);
+    let changed = false;
+    const out = Object.fromEntries(Object.entries(o).map(([k, y]) => {
+      let next = y;
+      if (k !== "path") next = walk(y, false);
+      else if (names) {
+        const path = y as readonly string[], at = path.indexOf(moved);
+        if (at >= 0 && !samePath(path.slice(0, at + 1), to)) next = [...to, ...path.slice(at + 1)];
+        if ((next as readonly string[]).length > MAX_PLACEMENT_DEPTH) deep = true;
+      }
+      if (next !== y) changed = true;
+      return [k, next];
+    }));
+    return changed ? out : x;
+  };
+  const out = walk(v, true) as T;
+  return deep ? null : out;
 }
 
 /** The places of `components` inside one place of their ancestor (`anchor`, its occurrence path; `[]` for the design):
@@ -434,7 +467,11 @@ export function occurrenceParamsError(id: OccurrenceCommand | "component.mirror.
   const path = (k: string) => (p[k] === undefined || isPath(p[k]) ? null : r(`/${k}`, `\`${k}\` must list occurrence ids from the design down`, p[k]));
   const vec = (k: string) => (p[k] === undefined || isVec(p[k]) ? null : r(`/${k}`, `\`${k}\` must be [x, y, z] in mm (numbers; expressions wait for parameters, step P1)`, p[k]));
   const bool = (k: string) => (p[k] === undefined || typeof p[k] === "boolean" ? null : r(`/${k}`, `\`${k}\` must be true or false`, p[k]));
-  const placement = (k: string) => (p[k] === undefined || rigidPlacement(p[k], 1e-6) !== null ? null : r(`/${k}`, `\`${k}\` must be a rigid placement: 12 numbers (row-major 3×4, flat or as three rows) or 16 (4×4 ending [0, 0, 0, 1]), a rotation (no scale or mirror) and a translation within 1e9 mm`, p[k]));
+  const columnMajor = (k: string, tol?: number) => {
+    const problem = columnMajorProblem(p[k], tol);
+    return problem ? r(`/${k}`, `\`${k}\` ${problem}`, p[k]) : null;
+  };
+  const placement = (k: string) => (p[k] === undefined || rigidPlacement(p[k], 1e-6) !== null ? null : columnMajor(k, 1e-6) ?? r(`/${k}`, `\`${k}\` must be a rigid placement: 12 numbers (row-major 3×4, flat or as three rows) or 16 (4×4 ending [0, 0, 0, 1]), a rotation (no scale or mirror) and a translation within 1e9 mm`, p[k]));
   const mirror = () => (p["mirror"] === undefined || mirrorSpecOf(p) ? null : r("/mirror", "`mirror` must be {of, plane: {origin, normal}, axis: 0|1|2, mid?: true}", p["mirror"]));
   const first = (...checks: (ErrorBase | null)[]) => checks.find((c) => c !== null) ?? null;
   switch (id) {
@@ -455,7 +492,7 @@ export function occurrenceParamsError(id: OccurrenceCommand | "component.mirror.
       if (p["angle"] !== undefined && readAngleRad(p["angle"]) === null) return r("/angle", "`angle` must be degrees (a number) or a string such as \"30 deg\" or \"0.5 rad\"", p["angle"]);
       if (p["space"] !== undefined && p["space"] !== "local" && p["space"] !== "world") return r("/space", "space must be local or world", p["space"]);
       if (p["tolerance"] !== undefined && !(typeof p["tolerance"] === "number" && p["tolerance"] > 0 && p["tolerance"] <= MAX_ROTATION_TOLERANCE)) return r("/tolerance", `\`tolerance\` must be above 0 and at most ${MAX_ROTATION_TOLERANCE}`, p["tolerance"]);
-      for (const k of ["matrix", "to_matrix"]) if (p[k] !== undefined && readMat(p[k]) === null) return r(`/${k}`, `\`${k}\` must be 12 numbers (row-major 3×4, flat or as three rows) or 16 (a 4×4 ending [0, 0, 0, 1])`, p[k]);
+      for (const k of ["matrix", "to_matrix"]) if (p[k] !== undefined && readMat(p[k]) === null) return columnMajor(k, typeof p["tolerance"] === "number" ? p["tolerance"] : undefined) ?? r(`/${k}`, `\`${k}\` must be 12 numbers (row-major 3×4, flat or as three rows) or 16 (a 4×4 ending [0, 0, 0, 1])`, p[k]);
       if (p["to"] !== undefined) {
         const to = p["to"];
         if (to === null || typeof to !== "object" || Array.isArray(to) || Object.keys(to).some((k) => k !== "position" && k !== "axis" && k !== "angle")) return r("/to", "`to` must be {position: [x, y, z], axis?: [x, y, z], angle?}", to);

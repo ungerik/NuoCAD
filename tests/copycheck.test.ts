@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { Body, Vec3 } from "../src/kernel/types.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import { bodyDiffers, COPY_CHECK_WORK, materialProbeMatches, meshContains, meshDistance, probeMesh, probesMatch, probeTolerance, sameMeasures, type CopyReads } from "../src/ops/copycheck.js";
+import { bodyDiffers, copyCheckWork, COPY_CHECK_WORK, materialProbeMatches, meshContains, meshDistance, probeMesh, probesMatch, probeTolerance, sameMeasures, type CopyReads } from "../src/ops/copycheck.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import { kernel, meta, must, solver } from "./support.js";
 
@@ -94,30 +94,40 @@ describe("the check of a copy against its original (PN6)", () => {
     const tol = probeTolerance(ma);
     expect(tol).toBeCloseTo(Math.hypot(40, 10, 10) * 1e-3, 12);
     expect(probesMatch(probeMesh(a.reads.printMesh(a.body, tol)), probeMesh(b.reads.printMesh(b.body, tol)), ma.bbox, tol, tol)).toBe(false);
-    expect(bodyDiffers(a.body, b.body, a.reads, { work: 0 })).toBe("geometry");
+    expect(bodyDiffers(a.body, b.body, a.reads)).toBe("geometry");
     expect(again.body).not.toBe(a.body);
-    expect(bodyDiffers(a.body, again.body, a.reads, { work: 0 })).toBeNull();
-    expect(bodyDiffers(a.body, a.body, a.reads, { work: 0 })).toBeNull();
+    expect(bodyDiffers(a.body, again.body, a.reads)).toBeNull();
+    expect(bodyDiffers(a.body, a.body, a.reads)).toBeNull();
     const longer = { ...mb, bbox: { min: mb.bbox.min, max: [mb.bbox.max[0] + 1e-3, mb.bbox.max[1], mb.bbox.max[2]] as Vec3 } };
     expect(sameMeasures(ma, longer)).toBe(false);
     expect(sameMeasures(ma, { ...mb, volume_mm3: mb.volume_mm3! * (1 + 2e-5) })).toBe(false);
     expect(sameMeasures(ma, { ...mb, volume_mm3: mb.volume_mm3! * (1 + 5e-6) })).toBe(true);
   });
 
-  // Value: protects=upstream's work limit (cc 2020-2025): the triangles of both meshes, charged 27 × 7 × 4 each before
-  // any probe runs, over every body of the copy; past 50,000,000 the check refuses rather than run on; fails_when=the
-  // charge is per body only, or charged after the probes ran; why_new=PN6; seam=copycheck.ts bodyDiffers budget;
-  // no_claim=how long a check of that size takes.
-  it("refuses past the work limit, counted over the copy's bodies", () => {
+  // Value: protects=upstream's work limit per body (one_body_too_fine_to_check_is_refused_by_name, #33003): 200 million
+  // over 756 a triangle, 264,550 triangles of a body and its copy together; past it the check refuses rather than run
+  // on; fails_when=the limit is summed over a copy's bodies again, or checked after the probes ran; why_new=#33003;
+  // seam=copycheck.ts bodyDiffers, copyCheckWork; no_claim=how long a check of that size takes.
+  it("refuses one body too fine to check, before any probe runs", () => {
+    expect(copyCheckWork(132_275, 132_275)).toBeLessThanOrEqual(COPY_CHECK_WORK);
+    expect(copyCheckWork(132_276, 132_275)).toBeGreaterThan(COPY_CHECK_WORK);
     const a = pocketed(false), again = pocketed(false);
-    const budget = { work: 0 };
-    expect(bodyDiffers(a.body, again.body, a.reads, budget)).toBeNull();
-    const charge = budget.work;
-    expect(charge % (27 * 7 * 4)).toBe(0);
-    expect(charge).toBeGreaterThan(0);
-    budget.work = COPY_CHECK_WORK - charge + 1;
-    expect(bodyDiffers(a.body, again.body, a.reads, budget)).toBe("work");
-    budget.work = COPY_CHECK_WORK - charge;
-    expect(bodyDiffers(a.body, again.body, a.reads, budget)).toBeNull();
+    const fine = { positions: new Float32Array(9), indices: new Uint32Array(3 * 132_276) };
+    const reads: CopyReads = { measure: (b) => a.reads.measure(b), printMesh: () => fine as ReturnType<CopyReads["printMesh"]> };
+    expect(bodyDiffers(a.body, again.body, reads)).toBe("work");
+  });
+
+  // Value: protects=upstream a_component_of_seven_small_spheres_copies and …_forty_… (#33003): the number of ordinary
+  // bodies in a component never refuses its copy; fails_when=the work is summed over the bodies; why_new=#33003;
+  // seam=cadops pasteNewComponent, copycheck.ts copyRefusal.
+  it.each([7, 40])("copies a component of %i small spheres", (count) => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = must(ops.component.create({ name: "Balls" }, meta(ops, "a part of balls"))).component!;
+    for (let i = 0; i < count; i++) must(ops.execute("solid.sphere", { radius: 4, center: [10 * (i % 8), 10 * Math.floor(i / 8), 0], name: `Ball${i}` }, meta(ops, `ball ${i}`)));
+    const pasted = must(ops.component.pasteNew({ component: part, translate: [0, 100, 0] }, meta(ops, "a copy")));
+    const volume = (component: string) => ops.getState().bodies.filter((b) => b.component === component).reduce((v, b) => v + b.measures.volume_mm3!, 0);
+    expect(ops.getState().bodies).toHaveLength(2 * count);
+    expect(volume(pasted.component!)).toBeCloseTo(count * (4 / 3) * Math.PI * 64, 6);
+    expect(volume(part)).toBeCloseTo(volume(pasted.component!), 6);
   });
 });

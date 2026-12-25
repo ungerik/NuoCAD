@@ -189,6 +189,31 @@ describe("the SVG reader (upstream svg.rs)", () => {
     expect(read(doc('<defs><circle r="1"/></defs><g style="display:inline"><circle cx="20" cy="20" r="10"/></g>'))).toHaveLength(5);
   });
 
+  // Upstream hidden_visibility_is_not_imported_and_a_descendant_can_show_again (#34141): visibility hides an element's
+  // own drawing but not its contents (SVG 1.1, 11.5), and a reference hands its value on to what it points at.
+  it("leaves out what visibility hides, and reads a descendant that shows again", () => {
+    const doc = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40"><rect x="5" y="5" width="30" height="30"/><defs><circle id="d" cx="20" cy="20" r="3"/></defs>${body}</svg>`;
+    for (const body of [
+      '<circle cx="20" cy="20" r="10" visibility="hidden"/>',
+      '<circle cx="20" cy="20" r="10" style="fill: red; visibility : collapse"/>',
+      '<g visibility="hidden"><circle cx="20" cy="20" r="10" visibility="visible" style="visibility:inherit"/></g>',
+      '<circle cx="20" cy="20" r="10" style="visibility:visible;visibility:hidden;visibility:nonsense"/>',
+      '<g visibility="hidden"><circle cx="20" cy="20" r="10"/><g><line x1="0" y1="0" x2="5" y2="5"/></g></g>',
+      '<circle cx="20" cy="20" r="10" visibility="visible" style="visibility:hidden"/>',
+      '<use href="#d" visibility="hidden"/>',
+      '<text x="1" y="1" visibility="hidden">A</text>',
+    ]) expect(read(doc(body)), body).toHaveLength(4);
+    for (const body of [
+      '<g visibility="hidden"><circle cx="20" cy="20" r="10" visibility="visible"/></g>',
+      '<circle cx="20" cy="20" r="10" visibility="inherit"/>',
+      '<circle cx="20" cy="20" r="10" style="visibility:hidden;visibility:inherit"/>',
+      '<circle cx="20" cy="20" r="10" style="visibility:visible!important;visibility:hidden"/>',
+      '<g visibility="hidden"><circle cx="20" cy="20" r="10" style="visibility:hidden;visibility:visible !important"/></g>',
+      '<g visibility="hidden"><use href="#d" visibility="visible"/></g>',
+      '<g style="visibility:hidden"><g><circle cx="20" cy="20" r="10" style="visibility:visible"/></g></g>',
+    ]) expect(read(doc(body)), body).toHaveLength(5);
+  });
+
   // Value: protects=a shape drawn through a reference is read where the reference stands (#15538), and only then;
   // fails_when=use is ignored, placed wrong, read twice round a loop, or lets an infinite shape through; why_new=port of
   // a_shape_the_file_draws_through_a_reference_is_imported; seam=none; no_claim=preserveAspectRatio.
@@ -323,6 +348,34 @@ describe("the SVG reader (upstream svg.rs)", () => {
     // The sheet is the viewBox where the drawing puts it.
     const sheet = svgSheetAt('<svg width="20mm" height="10mm" viewBox="0 0 10 10"/>')!;
     expectClose([...sheet[0], ...sheet[1]], [5, -10, 15, 0], 1e-9);
+  });
+
+  // Upstream a_root_with_a_width_or_a_height_alone_takes_the_other_from_its_viewbox (#35883): as an `auto` size does.
+  it("takes the size a root leaves out from the shape of its viewBox", () => {
+    const line = '<line x1="0" y1="0" x2="200" y2="100"/>';
+    const ends = (svg: string): [Vec2, Vec2] => {
+      const g = read(svg);
+      if (g.length !== 1 || g[0]!.kind !== "line") throw new Error(`expected one line, got ${JSON.stringify(g)}`);
+      return [g[0]!.a, g[0]!.b];
+    };
+    for (const size of ['width="100mm"', 'height="50mm"', 'width="3.937007874015748in"', 'width="377.9527559055118"']) {
+      const svg = `<svg ${size} viewBox="0 0 200 100">${line}</svg>`;
+      const [a, b] = ends(svg), sheet = svgSheetAt(svg)!;
+      expect(near(a, [0, 0]) && near(b, [100, -50]), size).toBe(true);
+      expectClose([...sheet[0], ...sheet[1]], [0, -50, 100, 0], 1e-9);
+    }
+    // With a size in percent, or none, there is no length to follow: a pixel to the unit.
+    for (const size of ['width="100%"', ""]) expect(near(ends(`<svg ${size} viewBox="0 0 200 100">${line}</svg>`)[1], [200 * PX_MM, -100 * PX_MM]), size).toBe(true);
+    // A size so large that the product of length and side overflows before the division: the ratio is 1.
+    for (const size of ['width="100mm"', 'height="100mm"']) {
+      expect(near(ends(`<svg ${size} viewBox="0 0 1e308 1e308"><line x1="0" y1="0" x2="1e308" y2="1e308"/></svg>`)[1], [100, -100]), size).toBe(true);
+    }
+    const [a, b] = ends(`<svg width="100mm" height="100mm" viewBox="0 0 200 100">${line}</svg>`);
+    expect(near(a, [0, -25]) && near(b, [100, -75]), "both given").toBe(true);
+    // Through the command: 80 mm wide as the file says.
+    const ops = open();
+    must(insert(ops, { text: '<svg xmlns="http://www.w3.org/2000/svg" width="80mm" viewBox="0 0 40 20"><rect width="40" height="20"/></svg>' }));
+    expectClose(span(view(ops)), [0, -40, 80, 0], 1e-9);
   });
 
   // Value: protects=a rect's rx and ry round its corners, each standing in for the other and clamped to half its side,
@@ -906,6 +959,29 @@ describe("sketch.drawing_bounds", () => {
     expect(ops.getState().revision).toBe(0);
   });
 
+  // Upstream a_curved_drawing_is_measured_by_its_curves_not_by_their_control_points and
+  // a_curve_starting_very_far_out_is_measured_without_a_panic (#34125). Exact here, where upstream samples the curve.
+  it("sizes a drawing by its curves, not by their control points", () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><path d="M0 0 C 0 100 100 100 100 0" fill="none"/></svg>';
+    const b = must(bounds(open(), { text: svg })) as { width: number; height: number };
+    expectClose([b.width, b.height], [100, 75], 1e-9);
+    // Sized to a height of 30, the curve is 30 high: 40 between its ends, its handles 40 up.
+    const ops = open();
+    must(insert(ops, { text: svg, height: 30 }));
+    expectClose(span(view(ops)), [0, -40, 40, 0], 1e-9);
+    const dxf = "0\nSECTION\n2\nENTITIES\n0\nELLIPSE\n10\n0\n20\n0\n11\n10\n21\n0\n40\n0.2\n0\nENDSEC\n0\nEOF\n";
+    const e = must(bounds(open(), { text: dxf, format: "dxf" })) as { width: number; height: number };
+    expectClose([e.width, e.height], [20, 4], 1e-9);
+    // Turned 30 degrees: half extents sqrt((10 cos)² + (2 sin)²) and sqrt((10 sin)² + (2 cos)²).
+    const c = Math.cos(Math.PI / 6), s = Math.sin(Math.PI / 6);
+    const t = boundsOf([{ kind: "ellipse", c: [1, 2], major: [1 + 10 * c, 2 + 10 * s], minor: 2, source: 0 }])!;
+    expectClose([...t[0], ...t[1]], [1 - Math.hypot(10 * c, 2 * s), 2 - Math.hypot(10 * s, 2 * c), 1 + Math.hypot(10 * c, 2 * s), 2 + Math.hypot(10 * s, 2 * c)], 1e-9);
+    for (const x of [-1e10, 1e10, -1e300]) {
+      const [lo, hi] = boundsOf([{ kind: "spline", pts: [[x, 0], [0, 5], [5, 5], [10, 0]], control: true, degree: 3, source: 0 }])!;
+      expect(lo[0] <= hi[0] && lo[1] <= hi[1] && hi[0] - lo[0] >= 10, String(x)).toBe(true);
+    }
+  });
+
   // Value: protects=fit's auto distance is the smallest that fits on the 0.01 grid, and none fits pieces simplify
   // leaves as drawn (bounds_fit_finds_the_smallest_distance_that_fits); fails_when=the bisection or the count drifts
   // from the insert's; why_new=port (NuoCAD's cap: MAX_ENTITIES); seam=none; no_claim=the solver's limit (fixed lifts it).
@@ -924,5 +1000,22 @@ describe("sketch.drawing_bounds", () => {
     for (let k = 0; k < 1000; k++) circles += `<circle cx="${((k % 100) * 0.2).toFixed(3)}" cy="${(Math.floor(k / 100) * 0.2).toFixed(3)}" r="0.05"/>`;
     const many = `<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20">${circles}</svg>`;
     expect(must(bounds(ops, { text: many, fit: true }))).not.toHaveProperty("auto_simplify");
+  });
+
+  // Pictures in `defs` are not drawn where they are defined, so only the one a `use` draws is counted: two drawn in place
+  // and one by `use` make three (#34852).
+  it("names the pictures and references it leaves out (an_svg_says_which_pictures_and_references_it_left_out)", () => {
+    const svg = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40mm" height="40mm" viewBox="0 0 40 40"><path d="M0 0 H40 V40 H0 Z"/>${body}</svg>`;
+    const r = must(insert(open(), {
+      text: svg('<defs><image id="d" width="4" height="4" xlink:href="data:image/png;base64,iVBORw0KGgo="/></defs><image x="1" y="1" width="4" height="4" xlink:href="logo.png"/><image x="9" y="1" width="4" height="4" xlink:href="data:image/png;base64,iVBORw0KGgo="/><use xlink:href="parts.svg#bolt"/><use href="#nothing"/><use href="#d"/><use/>'),
+    }));
+    expect(r.curves).toBe(4);
+    expect(r.warnings).toEqual([
+      "3 <image> picture(s) are not outlines and were left out",
+      "1 <use> element(s) point into another file, which is not followed, and were left out",
+      "1 <use> element(s) point at an id the file does not hold and were left out",
+    ]);
+    // Hidden ones are left out with no word, and a file of outlines alone says nothing.
+    for (const body of ["", '<g visibility="hidden"><image x="1" y="1" width="4" height="4" xlink:href="logo.png"/><use href="#nothing"/></g>']) expect(must(insert(open(), { text: svg(body) })).warnings).toEqual([]);
   });
 });

@@ -48,11 +48,12 @@ export interface Profile {
  *  `span`: from `low` to `high` mm along the frame's normal (the profile stays the section on the frame's plane, at 0),
  *  the walls of the part above the plane drafted by `taper[1]` degrees and those below it by `taper[0]` (upstream's taper
  *  and taper2 sign rule: positive leans outward, so the end away from the plane is larger; a hole's wall leans into the
- *  hole, as the material round it does). A taper needs `low` ≤ 0 ≤ `high`: each side is drafted from the plane. */
+ *  hole, as the material round it does). A taper needs `low` ≤ 0 ≤ `high`: each side is drafted from the plane.
+ *  `firstBelow`: the extrude's first side is the one below the plane; a refusal names the side by it. */
 export type Extent =
   | { readonly type: "distance"; readonly distance: number; readonly direction: "positive" | "negative" }
   | { readonly type: "symmetric"; readonly distance: number }
-  | { readonly type: "span"; readonly low: number; readonly high: number; readonly taper?: readonly [below: number, above: number] };
+  | { readonly type: "span"; readonly low: number; readonly high: number; readonly taper?: readonly [below: number, above: number]; readonly firstBelow?: true };
 
 /** The largest taper a side takes, in degrees: upstream's |taper| < 90° − 1e-3 rad (crates/kernel extrude_tapered_between). */
 export const MAX_TAPER_DEG = 90 - (1e-3 * 180) / Math.PI;
@@ -198,6 +199,9 @@ export interface ChamferSize {
   readonly distance2: number | null;
   readonly angle: number | null;
   readonly flip: boolean;
+  /** Where all three edges at a corner are chamfered (upstream's `corner`): `mitre` runs the bevels on until they meet in a
+   *  point, `chamfer` cuts the corner off flat through the ends of the bevels, as OCCT builds it. */
+  readonly corner: "mitre" | "chamfer";
 }
 
 /** How a solid is hollowed out (upstream solid.shell): walls `thickness` thick, into the body, out of it, or half to each
@@ -346,17 +350,24 @@ export interface PatchEdge {
  *  chains swept along `along` through the surface (the sketch's normal by default). */
 export type TrimTool =
   | { readonly kind: "plane"; readonly origin: Vec3; readonly normal: Vec3 }
-  | { readonly kind: "sheet"; readonly body: Body }
+  | { readonly kind: "sheet"; readonly body: Body; readonly sides?: boolean }
   | { readonly kind: "surface"; readonly body: Body; readonly face: number }
   | { readonly kind: "curves"; readonly chains: readonly SegmentChain[]; readonly frame: Frame; readonly along: Vec3 };
 
-/** What a trim keeps (upstream TrimKeep): with one point, the side of the cut it lies on (for a plane every piece on that
- *  side, connected or not; for any other tool the piece it lies on); with several, the pieces they lie on. */
+/** What a trim keeps (upstream TrimKeep): with one point, the side of the cut it lies on (for a plane, and for a body that
+ *  closes, a solid or a closed surface, given with `sides`, every piece on that side, connected or not, the point anywhere
+ *  on it; for any other tool the piece it lies on); with several, the pieces they lie on. */
 export type TrimKeep = { readonly side: Vec3 } | { readonly regions: readonly Vec3[] };
 
 /** How an extension continues a surface past an edge (upstream ExtendMode): `natural` the surface itself, `tangent` along
  *  its tangent plane (G1), `curvature` keeping its curvature too (G2), `law` a ruled strip off the edges at an angle. */
 export type ExtendMode = "natural" | "tangent" | "curvature" | "law";
+
+/** What a stitch does beside sewing (GeometryKernel.stitch). */
+export interface StitchOptions {
+  readonly staysSurface?: boolean;
+  readonly countSeams?: boolean;
+}
 
 /** How far an extension goes (upstream ExtendLimit): a distance across the surface, up to a tool (a plane, a face's
  *  surface, a whole body), or back to the surface's own bounds. */
@@ -569,9 +580,11 @@ export interface GeometryKernel {
   /** A flat bevel on the edges whose midpoints are given and on each one's whole tangent chain (every edge that takes one
    *  when `edgeMidpoints` is "all"). Faces are named as a fillet's are, each edge of a chain giving its bevel its own
    *  name. Midpoint `i` is of an edge of `namedOn[i]`, the body as an earlier step made it (default: `body`): what is left
-   *  of such an edge now is chamfered, every piece of it. A KernelFailure for a surface body, and when a given edge is gone or takes no chamfer (a
-   *  seam, faces that meet smoothly) or the size does not fit. */
-  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology };
+   *  of such an edge now is chamfered, every piece of it. `size.corner` says how three bevels meet at a corner; one asked
+   *  to run to a point stays flat, with a `warning`, where the kernel cannot build the point. A
+   *  KernelFailure for a surface body, and when a given edge is gone or takes no chamfer (a seam, faces that meet
+   *  smoothly) or the size does not fit. */
+  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology; warning?: string };
   /** The body hollowed out, the faces in `open` (indices) left open; none leaves a closed cavity. The walls' faces meet at
    *  their intersections, sharp. The outer side of a wall keeps the role of the body's face, also where the walls grew
    *  outward, its inner side takes `names.inner(<role>)`, and the rim round an opening the opened face's own role, numbered
@@ -623,8 +636,11 @@ export interface GeometryKernel {
   /** Surface bodies sewn along edges that coincide within `tolerance` mm (upstream stitch; 0: the bodies' size × 1e-6 +
    *  1e-6): one body, a solid when its shells close (OCCT BRepBuilderAPI_Sewing, then a solid made of each closed shell and
    *  turned outward). Faces keep their roles (`parts`' topologies, already told apart by the caller); an edge sewn between
-   *  two faces is named by them, an edge left open keeps its role. `open` counts the result's open edges. */
-  stitch(parts: readonly NamedBody[], tolerance: number): { body: Body; topology: Topology; open: number };
+   *  two faces is named by them, an edge left open keeps its role. `open` counts the result's open edges.
+   *  `staysSurface`: a result whose shells close stays a surface body, its faces turned outward. `countSeams`: `seams`
+   *  counts the edges a face of one part shares with a face of another (upstream sewn_seams), else it is null. Counting
+   *  open edges misses a seam where one edge is longer: the stitch splits the longer one where the shorter ends. */
+  stitch(parts: readonly NamedBody[], tolerance: number, options?: StitchOptions): { body: Body; topology: Topology; open: number; seams: number | null };
   /** A body's faces taken apart (upstream unstitch): the faces listed (by index; every face for "all") taken out into
    *  one surface body, each face a sheet of its own in it (owner, 2026-12-20: one body per step, where upstream makes one
    *  per face), and the faces left one surface body (null when none is left). A solid comes apart into surfaces. Faces
@@ -648,10 +664,13 @@ export interface GeometryKernel {
   /** A closed loop of edges filled with one face (upstream patch_edges): the loop's edges are found on `sources` (the
    *  named body first, then the other surface bodies the loop may run across) by a point on each; the face is the plane
    *  where the loop lies in one, else a smooth surface (OCCT BRepOffsetAPI_MakeFilling) meeting each face beside the loop
-   *  as `edges` ask, through `points`, with `crown` (−0.9…3: the middle made fuller by crown × the loop's size × 16 s(1−s)
-   *  t(1−t) over the loop's box, as upstream's fill_loop; OCCT's filling is made to pass through those points). The face
-   *  is `patch`; its edges `patch|<role of the edge filled>`. */
-  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number): { body: Body; topology: Topology };
+   *  as `edges` ask, through `points`, with `crown` (−0.9…3: the middle made fuller by crown × the loop's size, in one
+   *  smooth rise of the loop's own shape, level along it). A loop of fewer than three corners, and a crowned one, is a
+   *  height field over the loop's plane where it has one (heightFill.ts). `asSaved` is the fill before upstream #37997,
+   *  for a step recorded then: a crown of 16 s(1−s) t(1−t) over the loop's box, a loop of few corners left to OCCT
+   *  unless it is one edge, and a fill that runs wild kept. The face is `patch`; its edges `patch|<role of the edge
+   *  filled>`. */
+  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number, asSaved?: boolean): { body: Body; topology: Topology };
   /** A surface body cut by `tool` and only what `keep` picks kept (upstream trim_keep). The cut must cross the body; a
    *  point to keep must lie on it, off the cut. Each piece keeps the role of the face it was cut from (`#2`… for a
    *  second piece of one face, in position order); an edge along the cut is `trim:<face>`, the others keep their roles.
@@ -669,8 +688,10 @@ export interface GeometryKernel {
    *  (positive toward the side its normal points to). `neighbours` (a planar face's straight edges): the edges beside a
    *  moved edge lengthened to meet it, else the extension's sides square to it. Faces keep their roles (an extended face
    *  grows under its own role); a strip of its own is `extend:<edge>`. `solid`: a result whose shells close becomes a
-   *  solid (upstream stays_surface false). */
-  extend(source: NamedBody, edges: readonly Vec3[], mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions): { body: Body; topology: Topology };
+   *  solid (upstream stays_surface false). `meets`, for an extension by a distance outside `law` mode: that it runs back
+   *  through the face it extends ("own"), that this could not be read ("unread"), or that it runs through another face
+   *  of the body ("other"). */
+  extend(source: NamedBody, edges: readonly Vec3[], mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions): { body: Body; topology: Topology; meets?: "own" | "unread" | "other" };
   /** A strip hanging off a chain of the body's edges (upstream ruled_surface), each edge given by its midpoint, open or
    *  closed: one strip per edge, ruled by straight lines `distance` long in the direction `mode` sets. A straight edge
    *  with one ruling all along is a plane, mitred at a sharp corner of the chain (its far edge extended or cut back to
@@ -690,8 +711,9 @@ export interface GeometryKernel {
   boundaryLoop(frame: Frame, sides: readonly { readonly chain: SegmentChain; readonly label: string; readonly continuity: PatchContinuity }[], crown: number): { body: Body; topology: Topology };
   /** A surface through a network of curves (upstream boundary_surface): `u` alone lofted through; with `v`, crossing
    *  every u-curve, the surface through all of them (two each way a Coons patch on the four, more a surface also passing
-   *  through the inner ones). A pair that misses by more than 0.01 mm is refused, by name. */
-  boundaryNetwork(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology };
+   *  through the inner ones), between the outer curves, however far a curve runs past the ones it crosses. A pair that
+   *  misses by more than 0.01 mm is refused, by name. `off`: why the surface does not run along an outer curve, or null. */
+  boundaryNetwork(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology; off: string | null };
   /** A round or bevel where two bodies meet (upstream surface_fillet and surface_chamfer): each surface is cut where the
    *  other meets it, the kept pieces (CornerSide.keep) are sewn, and every seam between them rounded or bevelled. What
    *  comes back follows `trim`: both, one body of both surfaces and the rounds; first, or with a solid on either side,
@@ -699,12 +721,14 @@ export interface GeometryKernel {
    *  `blend(<a's face>|<b's face>)`, a bevel `chamfer(…)`. Not both solids; a seam where the ball or bevel does not fit
    *  is refused, named by a point on it. */
   surfaceCorner(a: CornerSide, b: CornerSide, shape: CornerShape, trim: CornerTrim): { body: Body; topology: Topology };
-  /** Face `face` of surface body `source` rebuilt (upstream match_surface) so its side nearest the chain of `target`'s
-   *  edges (`edges`, their middles) lies on that chain and meets the target's face there at `order` (g1 or g2), while
+  /** Face `face` of surface body `source` rebuilt (upstream match_surface) so its side running along the chain of
+   *  `target`'s edges (`edges`, their middles) lies on that chain and meets the target's face there at `order` (g1 or g2), while
    *  the side opposite keeps its edges and meets the face it was at g1. Of the bridges between the two (each end's crown
    *  tried), the one that strays least from the original surface is kept. The body becomes that one face, named as the
-   *  face was, turned to face the way the target does at the seam. */
-  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity): { body: Body; topology: Topology };
+   *  face was, turned to face the way the target does at the seam, its holes and the cuts into its other two sides where
+   *  they were. `asSaved` is the match before upstream #34649 and #35139, for the steps recorded with it: the side of
+   *  least mean distance moves, and the holes and cuts are lost. */
+  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, asSaved?: boolean): { body: Body; topology: Topology };
   /** The B-spline faces `faces` (indices in face order, or every face) faired in place (upstream fair_faces): each face's
    *  interior control points move to lower its thin-plate energy while its boundary rows (and with keepEdges the rows
    *  next to them) stay bit for bit, no control point further than the tolerance. The body keeps every face, edge and
@@ -808,8 +832,9 @@ export interface GeometryKernel {
   sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepOptions & { faced: boolean; solid: boolean }): { body: Body; topology: Topology };
   /** A solid lofted through profiles in order (upstream solid.loft): ruled between two sections, smooth through three
    *  or more, closing at a point section; each hole lofted through its sections and cut. Faces `side:<curveId>` (by
-   *  the first section's curves), `start`, `end`. */
-  loftProfiles(sections: readonly LoftSection[]): { body: Body; topology: Topology };
+   *  the first section's curves), `start`, `end`. `crosses`: a smooth loft's flat walls pass through each other between
+   *  the sections, which OCCT builds as a wrong body it calls valid (upstream refuse_crossing_walls). */
+  loftProfiles(sections: readonly LoftSection[]): { body: Body; topology: Topology; crosses: boolean };
   /** A surface lofted through chains of curves (upstream surface.loft), ruled between two, smooth through more; all
    *  open or all closed; `faced` and `solid` as revolveSheet's. Faces `side:<curveId>` by the first section's curves;
    *  open edges `<face>|start`, `|end`, `|rim`; a closed loft's seam `seam:<face>`. */

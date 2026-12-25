@@ -1,5 +1,5 @@
 {
-  "description": "Plan scans to sketches, P1 (SVG import, core): an SVG plate with two holes and a text inserted into the open sketch (the text left out with a warning), a pixel drawing read at 72 dpi, sized by width, turned about its middle and fixed, a cubic and quadratic outline placed by its middle; a file path, a bad dpi and a file with no shapes refused; the plate's place amended (its ids kept); undo, redo; the regions extruded.",
+  "description": "Plan scans to sketches, P1 (SVG import, core): an SVG plate with two holes and a text inserted into the open sketch (the text left out with a warning), a pixel drawing read at 72 dpi, sized by width, turned about its middle and fixed, a cubic and quadratic outline placed by its middle; a file path, a bad dpi and a file with no shapes refused; the plate's place amended (its ids kept); undo, redo; the regions extruded; a drawing whose picture and references are left out by name and whose hidden circle is not drawn.",
   "calls": [
     {
       "intent": "a sketch for the drawing",
@@ -129,6 +129,18 @@
         "params": {
           "distance": 3,
           "profiles": "all"
+        }
+      }
+    },
+    {
+      "intent": "a drawing with a picture",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_svg",
+        "params": {
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20mm\" height=\"20mm\" viewBox=\"0 0 20 20\"><rect width=\"20\" height=\"20\"/><g visibility=\"hidden\"><circle cx=\"5\" cy=\"5\" r=\"2\"/></g><image x=\"1\" y=\"1\" width=\"4\" height=\"4\" href=\"logo.png\"/><use href=\"parts.svg#bolt\"/><use href=\"#nothing\"/></svg>",
+          "plane": "XZ",
+          "name": "Badge"
         }
       }
     }

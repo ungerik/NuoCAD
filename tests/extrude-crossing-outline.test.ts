@@ -46,6 +46,23 @@ describe("an extrude of every profile and an outline that crosses itself", () =>
     expect(stepWarning(picked.ops, picked.block.feature)).toBeUndefined();
   });
 
+  // Upstream a_parameter_change_that_makes_a_loop_cross_itself_says_so_in_its_reply, …_that_changes_a_warning_…,
+  // …_that_leaves_the_warnings_as_they_were_lists_none and …_that_ends_a_warning_lists_it_as_null (#34103), its `warnings`
+  // under the name step_warnings.
+  it("is listed in the reply of the parameter change that brings or ends it", () => {
+    for (const many of [false, true]) {
+      const { ops, wall, block } = notchedBlock();
+      must(ops.execute("parameters.add", { name: "D", expression: "20 mm" }, meta(ops, "the notch wall")));
+      must(ops.amend(wall, { value: "D" } as never, meta(ops, "the wall follows D")));
+      const change = (expression: string) => must(ops.execute("parameters.change", many ? { changes: { D: expression } } : { name: "D", expression }, meta(ops, `D is ${expression}`)));
+      expect(change("25 mm").step_warnings).toBeUndefined();
+      const crossed = change("35 mm");
+      expect(crossed).toMatchObject({ errors: [], step_warnings: [{ feature: block.feature, warning: CROSSING }] });
+      expect(change("40 mm").step_warnings).toBeUndefined();
+      expect(change("20 mm").step_warnings).toEqual([{ feature: block.feature, warning: null }]);
+    }
+  });
+
   // Value: protects=the note's two NuoCAD-side rules: the default (no profiles) says it only when nothing nests (upstream
   // stores All then; with a hole drawn the default is the nested rule and the note stays quiet, while "all" still says
   // it), and it names the sketch and the extrude as the timeline calls them now (an unnamed sketch Sketch<n>, the extrude

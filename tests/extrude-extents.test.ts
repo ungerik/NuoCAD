@@ -28,6 +28,15 @@ function square(ops: PilotCadOps, plane: unknown = "XY") {
   must(ops.sketch.finish({}, meta(ops, "done")));
 }
 
+type Extents = Parameters<PilotCadOps["solid"]["extrude"]>[0];
+
+/** A closed polygon on XY, its sketch finished. */
+function outlined(ops: PilotCadOps, points: [number, number][]) {
+  must(ops.sketch.create({ plane: "XY" }, meta(ops, "the outline's sketch")));
+  must(ops.sketch.line({ points, closed: true }, meta(ops, "the outline")));
+  must(ops.sketch.finish({}, meta(ops, "done")));
+}
+
 /** A circle of radius 5 at `center` on `plane`, its sketch finished. */
 function circle(ops: PilotCadOps, center: [number, number], plane: unknown = "XY") {
   must(ops.sketch.create({ plane }, meta(ops, "the circle's sketch")));
@@ -126,6 +135,70 @@ describe("solid.extrude taper", () => {
       const r = must(ops.solid.extrude({ distance: 10, taper, name: "Ring" }, meta(ops, "a tapered block with a hole")));
       expect(r.faces!.map((f) => f.role).sort(), `${taper} degrees`).toEqual(["bottom", "side:c1", "side:l1", "side:l2", "side:l3", "side:l4", "top"]);
     }
+  });
+
+  // Upstream draft_regressions.rs a_refused_taper_names_the_narrow_part_and_what_builds and
+  // a_refused_taper_on_two_sides_names_the_side (#37645): a 0.2 mm strip beside a 2 mm one closes at 0.1 / tan 3° =
+  // 1.9081 mm, and what the refusal says builds does.
+  it("says where a taper closes the profile, and a distance and a taper that build", () => {
+    const narrow = (ops: PilotCadOps) => outlined(ops, [[0, 0], [2, 0], [2, 20], [0.2, 20], [0.2, 40], [0, 40]]);
+    const why = (extent: Extents) => {
+      const ops = new PilotCadOps(kernel, solver);
+      narrow(ops);
+      return refused(ops.solid.extrude(extent, meta(ops, "a taper that closes")), "BadParams").what;
+    };
+    const one = why({ distance: 10, taper: -3 });
+    expect(one).toContain("the taper closes the profile before the far end: the profile is 0.2 mm wide there, which closes 1.9081 mm from the start");
+    expect(one).toContain("a distance of 1.9042 mm builds, and so does a taper within 0.5717° of straight");
+    expect(one).not.toContain("(for");
+    for (const extent of [{ distance: 1.9042, taper: -3 }, { distance: 10, taper: -0.5717 }]) {
+      const ops = new PilotCadOps(kernel, solver);
+      narrow(ops);
+      must(ops.solid.extrude(extent, meta(ops, "what the refusal says builds")));
+    }
+    // On two sides the refusal names the side it was tried on, the first also where that one runs below the plane.
+    expect(why({ distance: 10, distance2: 1, taper: -3 })).toMatch(/a distance of 1\.9042 mm builds.* \(for the first side only\)/);
+    expect(why({ distance: 10, distance2: 1, direction: "negative", taper: -3 })).toMatch(/\(for the first side only\)/);
+    expect(why({ distance: 1.9042, distance2: 10, taper: -3 })).toMatch(/\(for the second side only\)/);
+    expect(why({ distance: 20, extent: "symmetric", taper: -3 })).toMatch(/\(for each side\)/);
+  });
+
+  // NuoCAD refuses a profile that closes whole, where upstream builds its apex; a triangle has no parallel sides, so no
+  // width to name, and closes at its incircle's radius (6-8-10: 2 mm). Outward it is the holes and slots that close.
+  it("names an arc, a gap and a closing without a width", () => {
+    const why = (draw: (ops: PilotCadOps) => void, taper: number) => {
+      const ops = new PilotCadOps(kernel, solver);
+      draw(ops);
+      return refused(ops.solid.extrude({ distance: 30, taper }, meta(ops, "a taper that closes")), "BadParams").what;
+    };
+    const depth = (offset: number, taper: number) => +(offset / tan(Math.abs(taper))).toFixed(4);
+    expect(why((ops) => square(ops), -40)).toContain(`the profile is 40 mm wide there, which closes ${depth(20, 40)} mm from the start`);
+    expect(why((ops) => circle(ops, [0, 0]), -20)).toContain(`the arc there has a radius of 5 mm, which closes ${depth(5, 20)} mm from the start`);
+    const triangle = why((ops) => outlined(ops, [[0, 0], [8, 0], [0, 6]]), -20);
+    expect(triangle).toContain(`before the far end: it closes ${depth(2, 20)} mm from the start; a distance of `);
+    const slotted = (ops: PilotCadOps) => outlined(ops, [[0, 0], [20, 0], [20, 20], [12, 20], [12, 5], [8, 5], [8, 20], [0, 20]]);
+    expect(why(slotted, 20)).toContain(`the gap in the profile is 4 mm wide there, which closes ${depth(2, 20)} mm from the start`);
+    const ring = (ops: PilotCadOps) => {
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "a ring's sketch")));
+      must(ops.sketch.circleCenter({ center: [0, 0], radius: 30 }, meta(ops, "the outside")));
+      must(ops.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(ops, "the hole")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+    };
+    expect(why(ring, 20)).toContain("the arc there has a radius of 5 mm");
+  });
+
+  // OCCT runs a tapered circle's cone on through its tip and lets it widen again, a valid solid of the wrong shape: a new
+  // extrude and an edit are refused, a design saved with one keeps its body and says so.
+  it("refuses a tapered circle past its tip, and opens a saved one with a warning", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    circle(ops, [0, 0]);
+    const past = "the taper closes the profile before the far end: the arc there has a radius of 5 mm, which closes 13.7374 mm from the start";
+    expect(refused(ops.solid.extrude({ distance: 30, taper: -20 }, meta(ops, "past the tip")), "BadParams").what).toContain(past);
+    const cone = must(ops.solid.extrude({ distance: 13, taper: -20, name: "Cone" }, meta(ops, "short of the tip")));
+    expect(refused(ops.amend(cone.feature!, { distance: 30 }, meta(ops, "past the tip")), "BadParams").what).toContain(past);
+    const saved = PilotCadOps.fromEntries(kernel, solver, ops.entries().map(({ entry: e }) => (e.kind === "op" && e.stepId === cone.feature ? { ...e, params: { ...e.params, distance: 30 } } : e)));
+    expect(saved.getState().steps.at(-1)).toMatchObject({ status: "ok", warning: expect.stringContaining(past) });
+    expect(body(saved, "Cone").volume_mm3).toBeGreaterThan(900);
   });
 
   // Value: protects=upstream's refusals of a taper it cannot build: one that closes the profile before the far end, one on

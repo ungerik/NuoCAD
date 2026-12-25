@@ -29,10 +29,13 @@ export interface ThreadParams {
   from?: readonly [number, number, number] | { x: number; y: number; z: number };
   modeled?: boolean;
   to_bottom?: boolean;
+  /** A modelled groove starts on the wall's own frame and so turns with the part (startsOnFace); false: on the world axes,
+   *  as threads made before this was there do. */
+  start_on_face?: boolean;
 }
 
 /** The keys solid.thread takes. */
-export const THREAD_KEYS = ["face", "designation", "series", "class", "hand", "starts", "extent", "length", "offset", "from", "modeled", "to_bottom"] as const;
+export const THREAD_KEYS = ["face", "designation", "series", "class", "hand", "starts", "extent", "length", "offset", "from", "modeled", "to_bottom", "start_on_face"] as const;
 
 /** Upstream's keys solid.thread does not take, and what to do instead. */
 export const THREAD_REFUSED_KEYS: Readonly<Record<string, string>> = {
@@ -106,7 +109,7 @@ const sideError = (t: ParsedThread, internal: boolean) => (!internal && t.series
 /** What is wrong with a thread's params, by the checks that need no face: [pointer, expected, got]. */
 export function threadParamsError(p: Readonly<Record<string, unknown>>): [string, string, unknown] | null {
   for (const k of ["designation", "series", "class"]) if (p[k] !== undefined && !(typeof p[k] === "string" && (p[k] as string).trim().length > 0 && (p[k] as string).length <= 80)) return [`/${k}`, "a text", p[k]];
-  for (const k of ["modeled", "to_bottom"]) if (p[k] !== undefined && typeof p[k] !== "boolean") return [`/${k}`, "true or false", p[k]];
+  for (const k of ["modeled", "to_bottom", "start_on_face"]) if (p[k] !== undefined && typeof p[k] !== "boolean") return [`/${k}`, "true or false", p[k]];
   if (p["hand"] !== undefined && p["hand"] !== "right" && p["hand"] !== "left") return ["/hand", p["hand"] === "both" ? "right or left (a groove each way is not ported yet)" : "right or left", p["hand"]];
   const starts = p["starts"] ?? 1;
   if (!(typeof starts === "number" && Number.isInteger(starts) && starts >= 1 && starts <= MAX_THREAD_STARTS)) return ["/starts", `a whole number from 1 to ${MAX_THREAD_STARTS}`, starts];
@@ -220,6 +223,8 @@ export interface ThreadWall {
   readonly start: number;
   readonly end: number;
   readonly whole: boolean;
+  /** Where a groove starts round the axis, square to it; absent: at the axis crossed with a world axis (wallFrame). */
+  readonly across?: Vec3;
 }
 
 /** A ring about a wall's axis. */
@@ -242,6 +247,17 @@ function ringBody(k: GeometryKernel, w: Pick<ThreadWall, "origin" | "axis">, r: 
   for (const f of made.topology.faces) roles[f.index] = f.role.replace(/^side:/, "");
   return { body: made.body, roles };
 }
+
+/** The step and the curve (a Cylinder's has none) an outer wall's role names as its maker, or null for another role: a
+ *  Cylinder's `side`, an extrude's `side:<curve>`, with the bodies and tools before it once a boolean has worked on it. */
+export function sideOf(role: string, bodyMaker: string): { step: string; curve?: string } | null {
+  const m = /^(?:(.+):)?side(?::([^:|()#]+))?(?:#\d+)*$/.exec(role);
+  return m ? { step: m[1]?.split(":").at(-1) ?? bodyMaker, ...(m[2] !== undefined ? { curve: m[2] } : {}) } : null;
+}
+
+/** Where a groove that turns with the part starts round the wall's axis: on the y axis of the frame the wall was built on,
+ *  which a move of the body carries (upstream CylinderStart, #29831). */
+export const startOnFace = (s: FaceSurface): Vec3 | undefined => (s.kind === "cylinder" ? normalize(cross(s.axis, s.xDir)) : undefined);
 
 /** Whether `s` lies on the cylinder of `radius` about the axis through `origin` along `axis`; its extent there. */
 function spanOn(s: FaceSurface, origin: Vec3, axis: Vec3, radius: number, tol: number): readonly [number, number] | null {
@@ -419,10 +435,10 @@ export function threadRun(w: ThreadWall, g: ThreadGroove, plan: ThreadPlan, star
 export function threadTools(k: GeometryKernel, w: ThreadWall, g: ThreadGroove, plan: ThreadPlan, starts: number, hand: "right" | "left", own: (role: string) => string): { tools: RoledBody[]; volume: number; runOff: number; turns: number } {
   const P = g.pitch, lead = P * starts, { loop, open } = grooveSection(g);
   const { from: s0, to: s1, turns: total } = threadRun(w, g, plan, starts);
-  const frame = wallFrame(w), dir = hand === "left" ? scale(w.axis, -1) : w.axis, base = add(w.origin, w.axis, s0);
+  const frame = wallFrame(w), start = w.across ?? frame.xDir, dir = hand === "left" ? scale(w.axis, -1) : w.axis, base = add(w.origin, w.axis, s0);
   const tools: RoledBody[] = [];
   for (let j = 0; j < starts; j++) {
-    const a = (2 * Math.PI * j) / starts, x = add(scale(frame.xDir, Math.cos(a)), cross(w.axis, frame.xDir), Math.sin(a));
+    const a = (2 * Math.PI * j) / starts, x = add(scale(start, Math.cos(a)), cross(w.axis, start), Math.sin(a));
     const made = k.screwSweep(loop, { origin: base, xDir: x, yDir: w.axis, normal: cross(x, w.axis) }, { origin: base, direction: dir }, hand === "left" ? -lead : lead, (s1 - s0) / lead);
     const roles: string[] = [];
     for (const f of made.topology.faces) roles[f.index] = own(`${starts > 1 ? `start${j + 1}:` : ""}${f.role.replace(/^side:/, "")}`);

@@ -8,6 +8,10 @@ import { useEffect, type RefObject } from "react";
  *  pressed in it alone, as they leave a field's. */
 export const WINDOW_CLASS = "dialog-window";
 
+/** The class of the Sketch Report window, which stands beside the tools: with the focus in it the arrow keys leave the
+ *  view alone (keys.ts), and every other key still reaches the app. */
+export const REPORT_CLASS = "report-window";
+
 /** Where the focus goes back to when a popup closes: where it was before it opened, if that is still on the page and the
  *  focus is still the popup's (inside it, or lost to the body when the popup left the page). */
 export function focusToRestore(before: Element | null, now: Element | null, popup: Element | null): HTMLElement | null {
@@ -22,13 +26,14 @@ function dialogTakesFocus(el: Element | null): boolean {
   return el === null || el === document.body || el instanceof HTMLButtonElement;
 }
 
-/** A dialog's focus: it takes it on opening (dialogTakesFocus; so a screen reader reads the dialog, Tab goes into its
+/** A dialog's focus while it is `open`: it takes it on opening (dialogTakesFocus; so a screen reader reads the dialog, Tab goes into its
  *  fields, and Esc and Enter reach it), and gives it back on closing. */
-export function useDialogFocus(ref: RefObject<HTMLElement | null>): void {
+export function useDialogFocus(ref: RefObject<HTMLElement | null>, open = true): void {
   useEffect(() => {
+    if (!open) return;
     const before = document.activeElement;
     const dialog = ref.current;
     if (dialogTakesFocus(before)) dialog?.focus({ preventScroll: true });
     return () => focusToRestore(before, document.activeElement, dialog)?.focus({ preventScroll: true });
-  }, []);
+  }, [open]);
 }

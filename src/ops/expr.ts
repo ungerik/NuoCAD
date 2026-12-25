@@ -565,6 +565,9 @@ function ch(cs: Chars, i: number): string | undefined {
   return i >= 0 ? cs[i]?.[1] : undefined;
 }
 
+/** Follows the refusal of a comparison operator (`<`, `>`, `!`, `==`). */
+const COMPARE_HINT = ": compare with functions, gt(a, b), lt, ge, le, eq or ne (1 when true, else 0), and choose with if(condition, then, else)";
+
 function lexSpans(s: string): Span[] {
   if (utf8Length(s) > MAX_LEN) fail("expression too long");
   const cs = charsOf(s);
@@ -685,7 +688,10 @@ function lexSpans(s: string): Span[] {
       out.push([{ t: "op", c }, at(i), at(i + 1)]);
       i += 1;
     } else {
-      fail(`unexpected \`${c}\``);
+      // Comparisons are functions here, not operators: name them, or `if(n > 0, …)` reads as if expressions could not
+      // choose at all.
+      const compares = c === "<" || c === ">" || c === "!" || (c === "=" && (ch(cs, i + 1) === "=" || ch(cs, i - 1) === "="));
+      fail(`unexpected \`${c}\`${compares ? COMPARE_HINT : ""}`);
     }
   }
   return out;
@@ -743,6 +749,50 @@ function tryLex(s: string): Tok[] | null {
     if (e instanceof ExprError) return null;
     throw e;
   }
+}
+
+/** Why `s`, as someone typed it, looks like a number with a thousands separator, naming what it would be read as: a space
+ *  inside the digits is a product, as `2 3` is 6 (`1 000` is 0, `2 500` is 1000), and a second decimal mark starts a
+ *  number to multiply by (`1,000.5` is 0.5). Null for anything else. Evaluating reads all of these as before, so that a
+ *  saved design builds as it did: a call refuses them where the value is given (typedProblem). */
+export function thousandsSeparator(s: string): string | null {
+  let toks: Span[];
+  try {
+    toks = lexSpans(s);
+  } catch (e) {
+    if (e instanceof ExprError) return null;
+    throw e;
+  }
+  const read = (a: number, b: number): string => [...s.slice(a, b)].map(asciiForm).join("");
+  for (let i = 0; i + 1 < toks.length; i++) {
+    const [before, ps, pe] = toks[i]!;
+    const [after, st, en] = toks[i + 1]!;
+    if (before.t !== "num" || after.t !== "num") continue;
+    const second = read(st, en);
+    if (pe === st && second.startsWith(".")) {
+      const run = /^[0-9.,]*/.exec(read(ps, s.length))![0];
+      return `bad number \`${run}\`: a number has one decimal mark, and no thousands separator`;
+    }
+    if (pe === st || ![...s.slice(pe, st)].every(isWhitespace)) continue;
+    // The second number may be a mixed one (`500 1/2`): its whole part is the group.
+    const group = second.split(/\s/)[0]!;
+    if (!/^[0-9]{1,3}$/.test(read(ps, pe)) || !/^[0-9]{3}(?![0-9])/.test(group)) continue;
+    const prev = s.slice(ps, pe);
+    const by = Number(group.replaceAll(",", "."));
+    if (!Number.isFinite(by)) continue;
+    return `\`${prev} ${group}\` multiplies ${prev} by ${group} (${before.v * by}); for ${prev}${group} write the digits without a space, and use \`*\` to multiply`;
+  }
+  return null;
+}
+
+/** Whether `given` is the value `saved` again: its text, or the text of a dimension recorded turned over (`-(…)`,
+ *  cadops.ts withTexts). */
+const restates = (saved: string, given: string): boolean => saved.trim() === given.trim() || saved.trim() === `-(${given.trim()})`;
+
+/** Why the text of a value being given is refused before it is evaluated: a number with a thousands separator, which the
+ *  evaluator reads as a product. `saved`: the text the value had, which is accepted when it is given again. */
+export function typedProblem(text: string, saved?: unknown): string | null {
+  return typeof saved === "string" && restates(saved, text) ? null : thousandsSeparator(text);
 }
 
 /** Is the identifier token at `i` a function's name, called (followed by `(`)? */
@@ -1100,6 +1150,13 @@ function pow(base: Value, e: Value): Value {
   return { value: powf(base.value, n), dims: combine(base.dims, [k, k, k], (x, y) => x * y + 0) };
 }
 
+/** `x`, or 1 or -1 when it is one of them up to rounding (4 ulps, as quarterTurns counts): a ratio of equal lengths
+ *  written in two units (`76.2 mm / 3 in`) comes out an ulp or two off 1, and `asin` or `acos` of it was refused as
+ *  outside -1 to 1, or gave an angle of 1e-6 degrees for 0. */
+function snapToOne(x: number): number {
+  return Math.abs(Math.abs(x) - 1) <= 4 * Number.EPSILON ? Math.sign(x) : x;
+}
+
 /** The whole number of quarter turns an angle in degrees is, if it is one up to rounding. Within 4 ulps of the count and
  *  below 1e12 quarter turns, where an ulp is still far smaller than a quarter turn; zero is not matched, as a tiny
  *  angle's sine is the angle. Upstream judges radians / (π/2), where `90 deg` is a rounded π/2. */
@@ -1153,7 +1210,7 @@ function call(f: string, args: readonly Value[], d: Defaults): Value {
     }
     case "asin":
     case "acos": {
-      const x = plain(one());
+      const x = snapToOne(plain(one()));
       if (!(x >= -1 && x <= 1)) fail(`\`${f}\` needs a number between -1 and 1`);
       return angle(f === "asin" ? Math.asin(x) : Math.acos(x));
     }
@@ -1201,7 +1258,7 @@ function call(f: string, args: readonly Value[], d: Defaults): Value {
     case "tanh": return num(Math.tanh(plain(one())));
     case "asinh": return num(Math.asinh(plain(one())));
     case "acosh": {
-      const x = plain(one());
+      const x = snapToOne(plain(one()));
       if (!(x >= 1)) fail("`acosh` needs a number of at least 1");
       return num(Math.acosh(x));
     }
@@ -1404,7 +1461,7 @@ function circular(names: readonly string[]): string {
   const path = names.length > MAX_NAMED
     ? `${names.slice(0, 3).join(" → ")} → … → ${first} (${names.length} parameters)`
     : [...names, first].join(" → ");
-  return `circular reference: ${path}`;
+  return `circular reference: ${path}${names.length === 1 ? " (a parameter can't use itself)" : ""}`;
 }
 
 /** Every parameter evaluated in dependency order: values by name and errors by name. A loop is named with its path

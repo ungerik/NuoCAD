@@ -11,7 +11,8 @@ import { replayLog } from "../src/ops/player.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import type { Result } from "../src/ops/errors.js";
 import type { Vec3 } from "../src/geom/types.js";
-import { expectClose, kernel, meta, must, solver } from "./support.js";
+import { matchSide } from "../src/kernel/matchSide.js";
+import { expectClose, kernel, meta, must, reopened, solver } from "./support.js";
 
 const R_TARGET = 10, R_SHEET = 11, HEIGHT = 30, SPAN = 0.6;
 
@@ -118,6 +119,21 @@ describe("surface.match", () => {
     expectClose(must(fresh.inspect.measure({ body: "Skirt" })).bodies[0]!.measures.area_mm2, after.area_mm2, 1e-9);
   });
 
+  // Upstream a_stitch_kept_a_surface_is_matched_as_one (#35179), on a tent of two faces.
+  it("says how many other faces of the body go", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { seam } = wallAndSheet(ops);
+    must(ops.sketch.create({ plane: "XY", name: "Fence" }, meta(ops, "a fence")));
+    const line = must(ops.sketch.line({ points: [[11, 0], [11, 8], [30, 8]] }, meta(ops, "two walls")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const fence = must(ops.surface.extrude({ curves: [...line.created!.curves!], distance: HEIGHT, name: "Fence" }, meta(ops, "two faces"))).feature;
+    const face = topology(ops, fence).faces.find((f) => Math.abs(f.center[0] - 11) < 1e-6)!;
+    const made = must(ops.surface.match({ body: "Fence", faces: [{ step: fence, role: face.role }], target: "Wall", edges: [seam], order: "g1" }, meta(ops, "onto the wall")));
+    expect(made.warnings).toContain("Match keeps only the face it rebuilds: `Fence` loses its other faces (1).");
+    expect(measures(ops, "Fence").faces).toBe(1);
+    expect(measures(reopened(ops), "Fence").faces).toBe(1);
+  });
+
   // Value: protects=upstream's a_target_that_jumps_in_curvature_supplies_only_g1 turned to what NuoCAD holds: a seam
   // where the target's own faces meet at an angle holds only g0, so no match may be told to keep a tangent plane there;
   // fails_when=the supply check is skipped and the fill picks one face's normal at random; why_new=T5; seam=kernel
@@ -165,5 +181,169 @@ describe("surface.match", () => {
     expect(refusal(ops.surface.match({ body: "Puck", target: "Wall", edges: [seam] }, meta(ops, "a solid")))).toMatch(/a surface body: match rebuilds a surface body, and this one is closed/);
     expect(ops.entries().length).toBe(mid);
     expect(head).toBeLessThan(mid);
+  });
+});
+
+/** A sketch on `plane` with a rectangle or a circle, finished; its step. */
+function outline(ops: PilotCadOps, name: string, shape: { rect: [[number, number], [number, number]] } | { circle: [number, number, number] }): string {
+  const step = must(ops.sketch.create({ plane: "XY", name }, meta(ops, name))).feature;
+  if ("rect" in shape) must(ops.sketch.rectangleTwoPoint({ p0: shape.rect[0], p1: shape.rect[1] }, meta(ops, "a rectangle")));
+  else must(ops.sketch.circleCenter({ center: [shape.circle[0], shape.circle[1]], radius: shape.circle[2] }, meta(ops, "a circle")));
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  return step;
+}
+
+/** The 20 × 20 plate `A` in XY, trimmed by `cut` (the part at [2, 15, 0] kept). */
+function plate(ops: PilotCadOps, cut?: Parameters<typeof outline>[2]): void {
+  must(ops.surface.patch({ sketch: outline(ops, "Plate sketch", { rect: [[0, 0], [20, 20]] }), name: "A" }, meta(ops, "a plate")));
+  if (cut) must(ops.surface.trim({ body: "A", curves: { sketch: outline(ops, "Cut sketch", cut) }, keep: [[2, 15, 0]] }, meta(ops, "cut")));
+}
+
+/** A sheet `Tg` standing on the line `points` of `plane`, `distance` out of it, and the edge of it at `at`. */
+function standing(ops: PilotCadOps, plane: "XY" | "XZ", points: [number, number][], distance: number, at: Vec3): { step: string; role: string } {
+  must(ops.sketch.create({ plane, name: "Target sketch" }, meta(ops, "the target's sketch")));
+  const line = must(ops.sketch.line({ points }, meta(ops, "its line")));
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  return edgeAt(ops, must(ops.surface.extrude({ curves: [...line.created!.curves!], distance, name: "Tg" }, meta(ops, "the target"))).feature, at);
+}
+
+/** A flat target `Tg`, the rectangle from `p0` to `p1`, and the edge of it at `at`. */
+function flatTarget(ops: PilotCadOps, p0: [number, number], p1: [number, number], at: Vec3): { step: string; role: string } {
+  return edgeAt(ops, must(ops.surface.patch({ sketch: outline(ops, "Target sketch", { rect: [p0, p1] }), name: "Tg" }, meta(ops, "the target"))).feature, at);
+}
+
+function edgeAt(ops: PilotCadOps, step: string, at: Vec3): { step: string; role: string } {
+  return { step, role: topology(ops, step).edges.find((e) => len(sub(e.midpoint, at)) < 1e-6)!.role };
+}
+
+/** The design as it was saved before a match kept the face's cuts and told its side by the way it runs. */
+const savedBefore = (ops: PilotCadOps) => reopened(ops, { edit: (text) => text.replace(/,"keeps_cuts":true/g, "") });
+
+// Upstream's matchsurf.rs keep_holes and keep_side_trims (#34649, issues #34058 and #34302).
+describe("surface.match on a face that was cut", () => {
+  it("keeps holes and a notch where they were on a face rebuilt in its own plane", () => {
+    // Upstream a_match_keeps_the_faces_holes_where_they_were and surface_match_keeps_a_notch_in_a_side_it_rebuilds: the
+    // plate's edge x = 20 matched to the edge x = 25 of a coplanar one is the plane over x 0 to 25, less what was cut.
+    for (const [cut, area, edges] of [
+      [{ circle: [10, 10, 3] }, 500 - 9 * Math.PI, 5],
+      [{ rect: [[8, -1], [12, 4]] }, 484, 8],
+    ] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      plate(ops, cut as Parameters<typeof outline>[2]);
+      const before = must(ops.inspect.measure({ body: "A" })).bodies[0]!.measures.area_mm2;
+      expectClose(before, area - 100, 1e-9);
+      const edge = flatTarget(ops, [25, 0], [35, 20], [25, 10, 0]);
+      const made = must(ops.surface.match({ body: "A", target: "Tg", edges: [edge] }, meta(ops, "matched")));
+      expectClose(measures(ops, "A").area_mm2, area, 1e-6);
+      expect(measures(ops, "A").edges).toBe(edges);
+      // What was cut keeps its names: a later step on the hole's edge still finds it.
+      expect(topology(ops, made.feature).edges.filter((e) => e.role.startsWith("trim:")).length).toBe("circle" in cut ? 1 : 3);
+      expectClose(measures(reopened(ops), "A").area_mm2, area, 1e-6);
+      // A match saved before lost the cut, and still does until what it matches is edited: here onto the far edge x = 35.
+      const old = savedBefore(ops);
+      expectClose(measures(old, "A").area_mm2, 500, 1e-9);
+      must(old.amend(made.feature, { order: "g1", edges: [edge] }, meta(old, "the same edges again")));
+      expectClose(measures(old, "A").area_mm2, 500, 1e-9);
+      must(old.amend(made.feature, { edges: [edgeAt(old, edge.step, [35, 10, 0])] }, meta(old, "the far edge")));
+      expectClose(measures(old, "A").area_mm2, area + 200, 1e-6);
+    }
+  });
+
+  it("drops a hole and a notch square onto a surface that leaves the plane", () => {
+    // Upstream surface_match_keeps_a_hole_where_it_was: the target leaves x = 25 at 45°, so the rebuilt face sags and a
+    // hole is cut at each of its points' feet there.
+    const area: Record<string, number> = {};
+    for (const [name, cut] of [["plain", undefined], ["hole", { circle: [10, 10, 3] }], ["notch", { rect: [[8, -1], [12, 4]] }]] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      plate(ops, cut as Parameters<typeof outline>[2]);
+      const edge = standing(ops, "XZ", [[25, 0], [35, -10]], 20, [25, 10, 0]);
+      const step = must(ops.surface.match({ body: "A", target: "Tg", edges: [edge] }, meta(ops, "matched"))).feature;
+      const m = measures(ops, "A");
+      area[name] = m.area_mm2;
+      expect(m.edges).toBe(name === "plain" ? 4 : name === "hole" ? 5 : 8);
+      if (name !== "hole") continue;
+      const rim = topology(ops, step).edges.find((e) => e.role.startsWith("trim:"))!;
+      expect(Math.abs(Math.hypot(rim.midpoint[0] - 10, rim.midpoint[1] - 10) - 3)).toBeLessThan(0.1);
+      expect(rim.midpoint[2]).toBeLessThan(-0.5);
+    }
+    // The feet of a circle on a surface that sags under it lie a little closer together than the circle does.
+    expect(Math.abs(area["plain"]! - area["hole"]! - 9 * Math.PI)).toBeLessThan(0.02 * 9 * Math.PI);
+    expect(Math.abs(area["plain"]! - area["notch"]! - 16)).toBeLessThan(0.05 * 16);
+  });
+
+  it("refuses a hole or a notch that has no place on the rebuilt face", () => {
+    // The side pulled in over the hole's middle, and a notched side that moves because the target is shorter.
+    for (const [cut, p0, p1, at, why] of [
+      [{ rect: [[13, 13], [17, 17]] }, [15, 0], [35, 20], [15, 10, 0], /a hole of the face does not fit on the matched surface: dropped onto it, it crosses the surface's boundary or another hole. Remove it with Untrim/],
+      [{ rect: [[8, -1], [12, 4]] }, [25, 5], [35, 15], [25, 10, 0], /a trim along a side of the face does not fit on the matched surface: the rebuilt side no longer runs through its ends/],
+    ] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      plate(ops, cut as unknown as Parameters<typeof outline>[2]);
+      const edge = flatTarget(ops, [...p0], [...p1], at);
+      expect(refusal(ops.surface.match({ body: "A", target: "Tg", edges: [edge] }, meta(ops, "no place")))).toMatch(why);
+    }
+  });
+});
+
+// Upstream target_edge_crossing_plate_moves_aligned_side_and_refuses_ambiguous_midpoint (#35139, issue #34799).
+describe("the side a match moves", () => {
+  /** A sheet standing on the line x = `x` from y = −5 to 25, matched by its top edge, 3 above the plate. */
+  const crossing = (x: number) => {
+    const ops = new PilotCadOps(kernel, solver);
+    plate(ops);
+    const edge = standing(ops, "XY", [[x, -5], [x, 25]], 3, [x, 10, 3]);
+    return { ops, made: ops.surface.match({ body: "A", target: "Tg", edges: [edge] }, meta(ops, "matched")) };
+  };
+
+  it("is the one that runs along the target, not one the target crosses", () => {
+    const { ops, made } = crossing(12);
+    must(made);
+    const { min, max } = measures(ops, "A").bbox;
+    // The side x = 0 stays, x = 20 moves to x = 12, and nothing twists past the target's ends.
+    expect(topology(ops, must(made).feature).edges.some((e) => len(sub(e.midpoint, [0, 10, 0])) < 1e-6)).toBe(true);
+    expect(Math.abs(max[0] - 12)).toBeLessThan(0.05);
+    expect(min[0]).toBeGreaterThan(-0.05);
+    expect(min[1]).toBeGreaterThan(-5.05);
+    expect(max[1]).toBeLessThan(25.05);
+    // A match saved before moved the side y = 0, which the target only crosses, and keeps that shape.
+    const old = topology(savedBefore(ops), must(made).feature).edges;
+    expect(old.some((e) => len(sub(e.midpoint, [10, 20, 0])) < 1e-6)).toBe(true);
+    expect(old.some((e) => len(sub(e.midpoint, [0, 10, 0])) < 1e-6)).toBe(false);
+  });
+
+  it("is refused where two sides are as close", () => {
+    const { made } = crossing(10);
+    expect(refusal(made)).toMatch(/the picked target edges sit equally close to more than one side of the face: pick edges nearer the side to move/);
+  });
+
+  // Upstream match_side_prefers_aligned_side_and_refuses_ambiguous_or_perpendicular (eval_surface.rs), its cases by name.
+  it("is told for each of upstream's targets", () => {
+    const u0 = 0, u1 = 1, v0 = 2;
+    /** The sides u0, u1, v0, v1 of the rectangle from the origin to (w, h). */
+    const rectangle = (w: number, h: number) => ([[[0, 0], [0, h]], [[w, 0], [w, h]], [[0, 0], [w, 0]], [[0, h], [w, h]]] as const).map(([a, b]) => ({
+      points: Array.from({ length: 17 }, (_, k): Vec3 => [a[0] + ((b[0] - a[0]) * k) / 16, a[1] + ((b[1] - a[1]) * k) / 16, 0]),
+      tangents: Array.from({ length: 17 }, (): Vec3 => [b[0] - a[0], b[1] - a[1], 0]),
+    }));
+    const square = rectangle(20, 20);
+    const line = (x: number): Vec3[] => [[x, -5, 3], [x, 25, 3]];
+    for (const [x, side] of [[14, u1], [12, u1], [8, u0], [6, u0]] as const) expect(matchSide(square, line(x))).toBe(side);
+    expect(matchSide(square, line(10))).toBe("tie");
+    expect(matchSide(square, [[-5, -5, 3], [25, 25, 3]])).toBe("tie");
+    expect(matchSide(square, [[12, 10, 0], [12, 10, 10]])).toBe("not-aligned");
+    expect(matchSide(square, [[1, 2, 3], [1, 2, 3]])).toBe("no-length");
+    // A slender face: its length along the target does not widen the tie.
+    expect(matchSide(rectangle(20, 3000), [[20, 0, 0], [20, 3000, 0]])).toBe(u1);
+    // A strip beside a target three times as long, told by the distance to it, not by its overhang.
+    expect(matchSide(rectangle(100, 2), [[-100, -1, 3], [200, -1, 3]])).toBe(v0);
+    // Curved targets over the side y = 0: a half circle standing on it, lying in the plate, off it, and a wave.
+    const half = (at: (x: number, h: number) => Vec3) => Array.from({ length: 33 }, (_, k) => at(10 - 10 * Math.cos((Math.PI * k) / 32), 10 * Math.sin((Math.PI * k) / 32)));
+    for (const target of [half((x, h) => [x, 0, h]), half((x, h) => [x, h, 0]), half((x, h) => [x, h, 5]), half((x, h) => [x, 0, h + 5])]) expect(matchSide(square, target)).toBe(v0);
+    expect(matchSide(square, Array.from({ length: 33 }, (_, k): Vec3 => [(20 * k) / 32, 6 * Math.sin((2 * Math.PI * k) / 32), 0]))).toBe(v0);
+    // A closed target has no first point: a quarter of a wall's rim runs along part of the ring over it.
+    const arc = (r: number, z: number, sweep: number, n: number) => Array.from({ length: n }, (_, k): Vec3 => [r * Math.cos((sweep * k) / (n - 1)), r * Math.sin((sweep * k) / (n - 1)), z]);
+    const turned = (points: readonly Vec3[]) => points.map((p): Vec3 => [-p[1], p[0], 0]);
+    const up = (a: number) => ({ points: Array.from({ length: 17 }, (_, k): Vec3 => [10 * Math.cos(a), 10 * Math.sin(a), (20 * k) / 16]), tangents: Array.from({ length: 17 }, (): Vec3 => [0, 0, 1]) });
+    const bottom = arc(10, 0, Math.PI / 2, 17), top = arc(10, 20, Math.PI / 2, 17);
+    expect(matchSide([up(0), up(Math.PI / 2), { points: bottom, tangents: turned(bottom) }, { points: top, tangents: turned(top) }], arc(12, 25, 2 * Math.PI, 65))).toBe(3);
   });
 });

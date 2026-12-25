@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "../src/kernel/types.js";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
-import { weldCorner } from "../src/sketch/corners.js";
+import { meetLines, weldCorner } from "../src/sketch/corners.js";
 import { addArc, addConstraint, addLineAt, emptySketch, type SketchCurve, type SketchModel } from "../src/sketch/model.js";
 import { findProfiles } from "../src/sketch/profiles.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
@@ -339,6 +339,42 @@ describe("sketch.fillet and the chamfers: corners from the code review", () => {
     expect(JSON.stringify(curve(ops, d)), "the construction line is untouched").toBe(diagonal);
   });
 
+  // Upstream a_fillet_rounds_a_corner_standing_a_hair_off_an_edge_that_runs_past_it (#35217), its half with the edge
+  // broken at the corner: a square stands on a plate whose top edge lies 5e-6 mm off the square's corner. Both ends there
+  // are held by the rest of their shapes, and the corner is one corner all the same.
+  it("rounds a corner whose two ends stand a hair apart", () => {
+    const ops = open();
+    const off = 5e-6;
+    const left = created(must(ops.sketch.rectangleCenter({ center: [0, 0], corner: [17, 17] }, meta(ops, "a square"))))[3]!;
+    const top = created(must(ops.sketch.rectangleTwoPoint({ p0: [-45, -21], p1: [35, -17 - off] }, meta(ops, "a plate"))))[2]!;
+    must(ops.sketch.break({ curve: top, points: [[-17, -17 - off]] }, meta(ops, "the plate's edge broken at the corner")));
+    const before = view(ops).points.length;
+    must(ops.sketch.fillet({ a: top, b: left, radius: 2 }, meta(ops, "round the corner")));
+    expect(solvedOk(ops)).toBe(true);
+    const arc = arcs(ops)[0]!, c = pos(ops, arc.center);
+    expectClose(radiusOf(ops, arc), 2, 1e-7);
+    expect(Math.hypot(c[0] + 15, c[1] + 15), "the arc's centre").toBeLessThan(1e-4);
+    // The two ends are one point now, the plate's edge past the corner still ends there, and the arc adds three.
+    expect(view(ops).points).toHaveLength(before - 1 + 3);
+    const atCorner = (q: Vec2, x: number) => Math.hypot(q[0] - x, q[1] + 17) < 1e-4;
+    const kept = view(ops).curves.filter((k) => k.type === "line").map((k) => lineEnds(ops, k.id)).filter((e) => e.some((q) => atCorner(q, -45)) && e.some((q) => atCorner(q, -17)));
+    expect(kept, "the plate's edge from the corner to its far corner").toHaveLength(1);
+  });
+
+  // The same tolerance as profiles use for touching ends (1e-5 mm): two fixed ends cannot become one, and ends further
+  // apart than that are two ends, as before.
+  it("leaves ends apart that can't be one point", () => {
+    const m = emptySketch();
+    const a = addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] }), b = addLineAt(m, { pos: [10, 5e-5] }, { pos: [10, 10] });
+    for (const id of [a.end, b.start]) m.points = m.points.map((q) => (q.id === id ? { ...q, fixed: true } : q));
+    expect(() => meetLines(m, { a: a.id, b: b.id })).toThrow(/doesn't reach the other line/);
+    m.points = m.points.map((q) => (q.id === b.start ? { ...q, pos: [10, 5e-6] } : q));
+    expect(() => meetLines(m, { a: a.id, b: b.id })).toThrow(/doesn't reach the other line/);
+    m.points = m.points.map((q) => (q.id === a.end ? { ...q, fixed: false } : q));
+    meetLines(m, { a: a.id, b: b.id });
+    expect(m.points.some((q) => q.id === a.end), "the free end goes, the fixed one stays").toBe(false);
+  });
+
   // Value: protects=two nearly parallel lines whose meeting point lies outside the model range (±1e6 mm per coordinate,
   // which extend and drag keep to) are refused, changing nothing; fails_when=meetLines moves an end kilometres out (up
   // to upstream's 1e7 mm from the origin) and a later DXF export fails on it; why_new=/code-review finding 2; seam=none;
@@ -380,5 +416,67 @@ describe("weldCorner", () => {
     expect(m.points.some((q) => q.id === a.start), "the partner point is gone").toBe(false);
     const kinds = m.constraints.map((k) => JSON.stringify(k.kind));
     expect(kinds).toEqual([JSON.stringify({ kind: "point_on_curve", point: l.end, curve: wall.id })]);
+  });
+});
+
+// Upstream #37297 and #35437: the sketches and the wording of its sketch_modify_tests.rs and sketch_corner_tests.rs.
+describe("a refused corner of sketch.fillet and the chamfers says why", () => {
+  const cuts = (ops: PilotCadOps) => [
+    (corner: object) => ops.sketch.fillet({ ...corner, radius: 2 } as Parameters<typeof ops.sketch.fillet>[0], meta(ops, "round it")),
+    (corner: object) => ops.sketch.chamferEqualDistance({ ...corner, distance: 2 } as Parameters<typeof ops.sketch.chamferEqualDistance>[0], meta(ops, "cut it")),
+  ];
+
+  it("a_fillet_refusal_names_the_lines_at_the_corner_and_the_hidden_one", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [30, 0], [30, 20]], infer: false }, meta(ops, "a corner on the right")));
+    must(ops.sketch.line({ points: ["l1.start", [0, 20]], infer: false }, meta(ops, "the left side")));
+    must(ops.sketch.line({ points: ["l1.start", [12, 0]], infer: false }, meta(ops, "a line over the first")));
+    const before = ops.getState().revision;
+    for (const cut of cuts(ops)) {
+      const e = refused(cut({ point: "l1.start" }), "BadParams").what;
+      expect(e).toContain("exactly two lines");
+      expect(e).toContain("3 lines meet at `l1.start`: `l1`, `l3`, `l4`; `l4` lies on `l1`");
+    }
+    expect(refused(cuts(ops)[0]!({ points: ["l1.end", "l1.start"] }), "BadParams").what).toContain("3 lines meet at `l1.start`");
+    expect(ops.getState().revision).toBe(before);
+    must(ops.sketch.delete({ entities: ["l4"] }, meta(ops, "without the hidden line")));
+    must(cuts(ops)[0]!({ point: "l1.start" }));
+
+    // Three lines that all show: none is said to lie on another.
+    const three = open();
+    must(three.sketch.line({ points: [[0, 0], [50, 0], [50, 30]], infer: false }, meta(three, "a corner")));
+    must(three.sketch.line({ points: ["l1.end", [80, 0]], infer: false }, meta(three, "straight on")));
+    const e = refused(cuts(three)[0]!({ point: "l1.end" }), "BadParams").what;
+    expect(e).toContain("3 lines meet at");
+    expect(e).not.toContain("lies on");
+  });
+
+  it("a_fillet_refusal_names_the_end_that_is_not_tied_to_the_corner", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [20, 0]], infer: false, connect: false }, meta(ops, "one side")));
+    must(ops.sketch.line({ points: [[0, 0], [0, 20]], infer: false, connect: false }, meta(ops, "the other, not tied to it")));
+    for (const cut of cuts(ops)) {
+      const e = refused(cut({ point: "l1.start" }), "BadParams").what;
+      expect(e).toContain("only `l1` ends at `l1.start`: `l2` ends at the same place but isn't tied to it (add a Coincident constraint first)");
+    }
+    // What the refusal says to do rounds the corner.
+    must(ops.sketch.constraintCoincident({ a: "l1.start", b: "l2.start" }, meta(ops, "tied")));
+    must(cuts(ops)[0]!({ point: "l1.start" }));
+  });
+
+  it("a_corner_given_by_a_missing_or_repeated_curve_says_so", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a square")));
+    const before = ops.getState().revision;
+    for (const cut of cuts(ops)) {
+      for (const corner of [{ a: "l1", b: "l99" }, { a: "l99", b: "l2" }, { points: [{ a: "l1", b: "l2" }, { a: "l3", b: "l99" }] }]) {
+        expect(refused(cut(corner), "BadParams").what).toContain("unknown curve `l99`");
+      }
+      const e = refused(cut({ a: "l1", b: "l1" }), "BadParams").what;
+      expect(e).toContain("two different curves");
+      expect(e).not.toContain("parallel");
+    }
+    expect(ops.getState().revision).toBe(before);
+    must(cuts(ops)[0]!({ a: "l1", b: "l2" }));
   });
 });

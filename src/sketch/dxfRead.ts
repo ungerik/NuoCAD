@@ -13,11 +13,12 @@
 // Where NuoCAD differs: a SPLINE with its own knots or weights (upstream's Geom2::Nurbs, a sketch spline with knots,
 // which NuoCAD's sketch has no kind for) is read as its Bézier pieces, one per knot span: each non-rational piece is a
 // control spline of the spline's degree on degree + 1 points (the same curve, exactly), a rational quadratic piece a
-// conic, and any other rational piece a fit spline through 33 points of it. The limits count characters of the text
+// conic, and any other rational piece a fit spline through 33 points of it. A SPLINE with more control points than a
+// sketch spline holds and evenly spaced knots is cut into control splines on the same curve (evenPieces, #32880). The limits count characters of the text
 // where upstream counts bytes. The core takes no path: a binary DXF comes as its bytes in base64 (dxfTextOf).
 
 import type { Vec2 } from "../kernel/types.js";
-import { MAX_BEZIER_DEGREE } from "./curves.js";
+import { MAX_BEZIER_DEGREE, MAX_SPLINE_POINTS } from "./curves.js";
 import { DrawingError, MAX_DRAWING_CHARS, MAX_DRAWING_ITEMS, type DrawingGeom } from "./svg.js";
 
 /** Deepest block nesting expanded (upstream MAX_BLOCK_DEPTH). */
@@ -56,15 +57,33 @@ export function dxfNumber(v: string): number | null {
   return Number.isFinite(x) && Math.abs(x) < 1e12 ? x : null;
 }
 
+/** Whether a text's lines end in a carriage return alone, as classic Mac OS wrote them: its first line end decides, so a
+ *  file with line feeds keeps a stray carriage return as part of a value (upstream carriage_return_ends_lines, #36767). */
+function carriageReturnEndsLines(text: string): boolean {
+  const at = text.search(/[\r\n]/);
+  return at >= 0 && text[at] === "\r" && text[at + 1] !== "\n";
+}
+
 /** The text's code/value pairs (upstream parse_pairs): lines as Rust's `lines` gives them (a final line break ends the
- *  last line, a carriage return before a line break is dropped), a code that is no integer skipped with its value. */
+ *  last line, a carriage return before a line break is dropped), or as a classic Mac file ends them; a code that is no
+ *  integer skipped with its value. */
 export function dxfPairs(text: string): DxfPair[] {
   const out: DxfPair[] = [];
   let pos = 0;
   const n = text.length;
+  const mac = carriageReturnEndsLines(text);
+  // The next carriage return and line feed of a Mac file at or after `pos`, each found once: a file with none left is not
+  // searched again.
+  let cr = mac ? text.indexOf("\r") : -1, lf = mac ? text.indexOf("\n") : -1;
   const line = (): [string, number] | null => {
     if (pos >= n) return null;
     const start = pos;
+    if (mac) {
+      if (cr >= 0 && cr < pos) cr = text.indexOf("\r", pos);
+      if (lf >= 0 && lf < pos) lf = text.indexOf("\n", pos);
+      // A carriage return and line feed is one line end.
+      if (cr >= 0 && (lf < 0 || cr < lf)) return (pos = text[cr + 1] === "\n" ? cr + 2 : cr + 1), [text.slice(start, cr), start];
+    }
     let end = text.indexOf("\n", pos);
     if (end < 0) end = n, pos = n;
     else pos = end + 1;
@@ -102,6 +121,18 @@ export function dxfUnitsScale(p: readonly DxfPair[]): number {
   const i = p.findIndex((q) => q.code === 9 && q.value === "$INSUNITS");
   const v = i >= 0 ? p[i + 1]?.value : undefined;
   return v !== undefined && INT.test(v) ? (insunitsMm(Number(v)) ?? 1) : 1;
+}
+
+/** The note for a drawing whose header gives `$INSUNITS` as a code the DXF reference does not list, or as no number: its
+ *  lengths are read as millimetres (upstream dxf_unit_note, #35517). A missing `$INSUNITS` and every listed code, 0
+ *  (unitless) included, have none. */
+export function dxfUnitNote(p: readonly DxfPair[]): string | null {
+  const i = p.findIndex((q) => q.code === 9 && q.value === "$INSUNITS");
+  // The value is group code 70; a header variable cut short has the next pair here instead, which is no unit.
+  const v = i >= 0 ? p[i + 1] : undefined;
+  if (v?.code !== 70 || (INT.test(v.value) && insunitsMm(Number(v.value)) !== null)) return null;
+  const shown = [...v.value.replace(/[\u0000-\u001f\u007f-\u009f]/g, "")].slice(0, 20).join("");
+  return `$INSUNITS ${shown} is not a unit the DXF reference lists, so lengths are read as 1 mm per unit`;
 }
 
 /** One record of a section: its type and its groups, numbers kept as numbers (upstream Ent). `first` and `next` are the
@@ -403,7 +434,10 @@ function rawTextValue(e: DxfRecord): string | undefined {
 // Records → shapes (upstream source_import.rs records)
 
 type Shape =
-  | { readonly t: "omit" }
+  /** An entity a flat import does not read: its type, with how the reply names it. */
+  | { readonly t: "omit"; readonly kind: string }
+  /** The SEQEND that closes an INSERT's attributes: a mark, not an entity, so nothing is left out with it. */
+  | { readonly t: "mark" }
   | { readonly t: "insert"; readonly block: string; readonly at: Vec2; readonly sx: number; readonly sy: number; readonly angleDeg: number; readonly columns: number; readonly rows: number; readonly colSpacing: number; readonly rowSpacing: number }
   | { readonly t: "line"; readonly a: Vec2; readonly b: Vec2 }
   | { readonly t: "point"; readonly p: Vec2 }
@@ -454,13 +488,21 @@ const remEuclid = (a: number, m: number) => ((a % m) + m) % m;
 
 function shapesOf(records: readonly DxfRecord[], k: number, work: Work): Sourced[] {
   const out: Sourced[] = [];
+  // Whether the records before this one are an INSERT and its attributes.
+  let inInsert = false;
   for (let i = 0; i < records.length; i++) {
     const e = records[i]!;
     const source = i;
+    if (inInsert && e.kind === "SEQEND") {
+      inInsert = false;
+      out.push({ shape: { t: "mark" }, source });
+      continue;
+    }
+    inInsert = e.kind === "INSERT" || (inInsert && e.kind === "ATTRIB");
     const pt = (x: number, y: number): Vec2 => [x * k, y * k];
     const get = (c: number) => recordNumber(e, c);
     const paper = (get(67) ?? 0) !== 0;
-    let shape: Shape = { t: "omit" };
+    let shape: Shape = { t: "omit", kind: e.kind };
     if (!paper) {
       switch (e.kind) {
         case "INSERT": {
@@ -579,6 +621,9 @@ function shapesOf(records: readonly DxfRecord[], k: number, work: Work): Sourced
 
 class Work {
   n = 0;
+  /** SPLINEs read whole that a thinned reading (`thin`) brings in as one spline of MAX_SPLINE_POINTS points. */
+  long = 0;
+  constructor(readonly thin = false) {}
   visit(count: number): void {
     this.n += count;
     if (this.n > MAX_WORK) fail("the drawing is too complex");
@@ -774,6 +819,49 @@ export function knottedPieces(degree: number, ctrl: readonly Vec2[], knots: read
   return pieces.length ? pieces : null;
 }
 
+/** Whether a SPLINE's knots, when it has them, and its weights are a curve's. */
+function validSpline(degree: number, n: number, knots: readonly number[], weights: readonly number[]): { knots: boolean; weights: boolean } {
+  return {
+    knots: knots.length === n + degree + 1 && knots.every((x, i) => Number.isFinite(x) && (i === 0 || x >= knots[i - 1]!)) && knots[n]! > knots[degree]!,
+    weights: (weights.length === 0 || weights.length === n) && weights.every((w) => Number.isFinite(w) && w > 0),
+  };
+}
+
+/** A SPLINE with more control points than a sketch spline holds and evenly spaced, unweighted knots (or none that are
+ *  valid: the sketch draws it so) as control splines of at most MAX_SPLINE_POINTS points, cut at its knots: each is
+ *  clamped and evenly spaced too, so they follow the curve exactly (upstream knotted_pieces' even case, #32880). Null when
+ *  it is not such a spline: valid knots with broken weights, or a degree no sketch spline has. */
+export function evenPieces(degree: number, ctrl: readonly Vec2[], knots: readonly number[], weights: readonly number[], work: Work | null): Piece[] | null {
+  const n = ctrl.length, p = degree;
+  if (!(Number.isInteger(p) && p >= 1 && p <= MAX_BEZIER_DEGREE) || n <= MAX_SPLINE_POINTS) return null;
+  const valid = validSpline(p, n, knots, weights);
+  if (valid.knots && !valid.weights) return null;
+  work?.visit(2 * n + p + 1);
+  const spans = n - p;
+  const knot = (i: number) => (i <= p ? 0 : i >= n ? spans : i - p);
+  // The blossom of the span that starts at knot `at` (a whole number), one parameter per level of de Boor's algorithm.
+  const blossom = (at: number, ts: readonly number[]): Vec2 => {
+    const i = at + p;
+    const d = ctrl.slice(at, i + 1).map((q) => [q[0], q[1]] as [number, number]);
+    for (let r = 1; r <= p; r++) {
+      for (let j = p; j >= r; j--) {
+        const lo = knot(at + j), hi = knot(at + j + p - r + 1), a = (ts[r - 1]! - lo) / (hi - lo);
+        d[j] = [(1 - a) * d[j - 1]![0] + a * d[j]![0], (1 - a) * d[j - 1]![1] + a * d[j]![1]];
+      }
+    }
+    return d[p]!;
+  };
+  // A piece over `m` spans has m + p control points.
+  const out: Piece[] = [], most = MAX_SPLINE_POINTS - p;
+  for (let from = 0; from < spans; from += most) {
+    const to = Math.min(spans, from + most);
+    const inside = (i: number) => Math.min(to, Math.max(from, from + i - p));
+    const pts = Array.from({ length: to - from + p }, (_, i) => blossom(Math.min(to - 1, inside(i)), Array.from({ length: p }, (_, j) => inside(i + 1 + j))));
+    out.push({ kind: "spline", pts, control: true, degree: p });
+  }
+  return out;
+}
+
 interface Block {
   readonly base: Vec2;
   readonly shapes: readonly Sourced[];
@@ -784,7 +872,8 @@ function project(shapes: readonly Sourced[], blocks: ReadonlyMap<string, Block>,
     const source = top ?? own;
     work.visit(1);
     switch (s.t) {
-      case "omit": break;
+      case "omit":
+      case "mark": break;
       case "insert": {
         const block = blocks.get(s.block);
         if (!block || depth >= MAX_BLOCK_DEPTH) break;
@@ -845,9 +934,15 @@ function project(shapes: readonly Sourced[], blocks: ReadonlyMap<string, Block>,
         break;
       }
       case "spline": {
-        const pieces = knottedPieces(s.degree, s.ctrl, s.knots, s.weights, work);
+        const over = s.ctrl.length > MAX_SPLINE_POINTS;
+        const knotted = knottedPieces(s.degree, s.ctrl, s.knots, s.weights, work);
+        if (knotted && over) work.long++;
+        // Thinned, a knotted SPLINE past the cap is a control spline over its points (drawing.ts keeps every n-th).
+        const thinned = knotted !== null && over && work.thin;
+        const pieces = thinned ? null : (knotted ?? (over && s.fit.length < 2 && !work.thin ? evenPieces(s.degree, s.ctrl, s.knots, s.weights, work) : null));
+        if (pieces && !knotted) work.long++;
         if (pieces) for (const g of pieces) push(out, g, source);
-        else if (s.fit.length >= 2) (work.visit(s.fit.length), push(out, { kind: "spline", pts: s.fit, control: false, degree: 3 }, source));
+        else if (s.fit.length >= 2 && !thinned) (work.visit(s.fit.length), push(out, { kind: "spline", pts: s.fit, control: false, degree: 3 }, source));
         else if (s.ctrl.length >= 2) {
           work.visit(s.ctrl.length);
           push(out, { kind: "spline", pts: s.ctrl, control: true, degree: Math.trunc(Math.min(MAX_BEZIER_DEGREE, Math.max(1, s.degree))) }, source);
@@ -870,15 +965,27 @@ function admit(text: string): void {
   if (text.startsWith("AC1")) fail("this is a DWG file, not a DXF: save the drawing as ASCII DXF and insert that");
 }
 
-/** The drawing a DXF holds (upstream read_dxf), in mm, y up, each piece with the index of the ENTITIES record it came
- *  from as its `source`. Throws DrawingError for a file it cannot read. */
-export function readDxfDrawing(text: string): { readonly geometry: DrawingGeom[] } {
+/** A DXF as read: its geometry in mm, y up, each piece with the index of the ENTITIES record it came from as its
+ *  `source`; the entities left out, by type name, with how many of each (those at the top of the drawing, in paper space
+ *  or lacking a field too, not those in a block: upstream read_dxf_counting, #34142); the note on its unit (dxfUnitNote);
+ *  and how many SPLINEs a thinned reading would thin. */
+export interface DxfDrawing {
+  readonly geometry: DrawingGeom[];
+  readonly leftOut: readonly (readonly [string, number])[];
+  readonly unitNote: string | null;
+  readonly longSplines: number;
+}
+
+/** The drawing a DXF holds (upstream read_dxf). `thin` leaves a SPLINE with more than MAX_SPLINE_POINTS control points one
+ *  spline over its points, which the insert thins to that many, instead of cutting it into splines that follow it
+ *  (upstream read_dxf_thinned, #32880). Throws DrawingError for a file it cannot read. */
+export function readDxfDrawing(text: string, thin = false): DxfDrawing {
   admit(text);
   const p = dxfPairs(text);
   const k = dxfUnitsScale(p);
   const start = dxfSectionStart(p, "ENTITIES");
   if (start < 0) fail("no ENTITIES section");
-  const work = new Work();
+  const work = new Work(thin);
   const blocks = new Map<string, Block>();
   const bs = dxfSectionStart(p, "BLOCKS");
   if (bs >= 0) {
@@ -894,7 +1001,9 @@ export function readDxfDrawing(text: string): { readonly geometry: DrawingGeom[]
   const shapes = shapesOf(dxfSection(p, start), k, work);
   const out: DrawingGeom[] = [];
   project(shapes, blocks, 0, out, work, null);
-  return { geometry: out };
+  const left = new Map<string, number>();
+  for (const { shape } of shapes) if (shape.t === "omit") left.set(shape.kind, (left.get(shape.kind) ?? 0) + 1);
+  return { geometry: out, leftOut: [...left].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)), unitNote: dxfUnitNote(p), longSplines: work.long };
 }
 
 /** Why a DXF has nothing to insert (upstream read_drawing's message). */

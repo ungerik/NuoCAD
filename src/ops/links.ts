@@ -10,7 +10,7 @@
 import type { Body, EdgeCurve, Frame, GeometryKernel, Topology, Vec2, Vec3 } from "../kernel/types.js";
 import { conflictKey, isRefPath, MAX_REF_PATH, type EntityRef } from "../log/document.js";
 import { isPlaneCommand, planeRefList, planeRefOf } from "./constructplane.js";
-import { addLink, breakLink, geometryPresent, markReference, type LinkGeom, type LinkKind } from "../sketch/link.js";
+import { addLink, breakLink, geometryPresent, linksShowing, markReference, type LinkGeom, type LinkKind } from "../sketch/link.js";
 import { curveById, pointById, resolvePoint, type SketchModel } from "../sketch/model.js";
 import { errorText } from "../util/error.js";
 import { cross, dot, sub } from "../geom/vec3.js";
@@ -671,19 +671,28 @@ export interface ReadRefs {
 /**
  * Upstream run_links: each reference's geometry linked into the sketch, in order. A reference whose geometry the sketch
  * already shows (the border of the face it is on, an edge projected before) is skipped for Project and Intersect; when
- * nothing is new the call is refused. `construction` makes the new curves construction geometry; `projection_link:
+ * nothing is new the call is refused, saying which links show it. A plane parallel to the sketch has no line on it: it is
+ * left out of a selection with others (upstream #34453) and refused alone. `construction` makes the new curves construction geometry; `projection_link:
  * false` keeps them as normal geometry (the link broken at once).
  */
-export function linkEdit(command: LinkCommand, p: Record<string, unknown>, m: SketchModel, read: ReadRefs): { present: string[] } {
+export function linkEdit(command: LinkCommand, p: Record<string, unknown>, m: SketchModel, read: ReadRefs): LinkedRefs {
   const kind = LINK_KINDS[command];
-  const present: string[] = [];
+  const present: string[] = [], shown: string[] = [], noTrace: string[] = [];
+  let untraced: Error | undefined;
   let added = 0;
   read.refs.forEach((r, i) => {
     const g = read.geom[i]!;
+    // The one thing a plane cannot give is its line on the sketch plane (planeTrace).
+    if (g instanceof RangeError && r.kind === "plane" && (kind === "project" || kind === "intersect")) {
+      noTrace.push(describeRef(r));
+      untraced ??= g;
+      return;
+    }
     if (g instanceof Error) throw g;
     if (g === null) throw new RangeError(`${describeRef(r)} cannot be read`);
     if ((kind === "project" || kind === "intersect") && geometryPresent(m, g, kind, kind === "intersect")) {
       present.push(describeRef(r));
+      shown.push(shownAs(m, describeRef(r), linksShowing(m, g, kind)));
       return;
     }
     let made;
@@ -697,8 +706,29 @@ export function linkEdit(command: LinkCommand, p: Record<string, unknown>, m: Sk
     if (command === "sketch.project" && p["outline"] === true) markReference(m, [made.link], true);
     if (p["projection_link"] === false) breakLink(m, made.link);
   });
-  if (!added) throw new RangeError(`already ${kind === "intersect" ? "intersected" : "projected"} into this sketch: ${present.join(", ")}`);
-  return { present };
+  if (!added && !present.length && untraced) throw untraced;
+  if (!added) throw new RangeError(`already ${kind === "intersect" ? "intersected" : "projected"} into this sketch: ${shown.join(", ")}`);
+  return { present, noTrace };
+}
+
+/** What a Project or Intersect left out of its references, by name (upstream ProjectResult): those the sketch shows
+ *  already, and the planes with no line on the sketch plane. */
+export interface LinkedRefs {
+  readonly present: readonly string[];
+  readonly noTrace: readonly string[];
+}
+
+/** `what`, a reference refused as already in the sketch, with the links that show it there (upstream shown_as, #34661):
+ *  "edge e3 of step s1 (in this sketch as projected reference j1 from face top of step s1)". */
+function shownAs(m: SketchModel, what: string, links: readonly string[]): string {
+  const verb = { project: "projected", include: "included", intersect: "intersected" } as const;
+  const named = links.flatMap((id) => {
+    const l = m.links?.find((x) => x.id === id);
+    if (!l) return [];
+    const from = parseLinkRef(l.source);
+    return [`${verb[l.kind]} reference ${l.id}${typeof from === "string" ? "" : ` from ${describeRef(from)}`}`];
+  });
+  return named.length ? `${what} (in this sketch as ${named.join(" and ")})` : what;
 }
 
 /** What a conflict's reference names, by the step that owns it: a sketch on a face names a face; a projection, or a

@@ -299,7 +299,8 @@ function showNumberOrFail(v: Value, show: Show, units: string): string {
   if (!Number.isFinite(value) || Math.abs(value) > 1e12) fail("the number is out of range for a text");
   let digits: string;
   if (show.kind === "number" && show.decimals !== null) {
-    digits = rustFixed(value, show.decimals);
+    // A small negative rounds to zero: no minus sign, as the other readings show it.
+    digits = rustFixed(value, show.decimals).replace(/^-(?=[0.]+$)/, "");
   } else {
     const t = rustFixed(value, 3).replace(/0+$/, "").replace(/\.+$/, "");
     digits = t === "-0" ? "0" : t;

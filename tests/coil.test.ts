@@ -131,11 +131,27 @@ describe("solid.coil amends refused", () => {
   });
 });
 
+describe("a coil given its turns, height and pitch (upstream #34380)", () => {
+  it("builds when the height is the turns times the pitch, and keeps the two", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const held = (step: string) => ops.foldedSteps().find((s) => s.stepId === step)!.params;
+    for (const [height, more] of [[20, {}], ["2 cm", {}], [20, { height_measure: "center_line" }]] as const) {
+      const c = must(ops.execute("solid.coil", { diameter: 20, revolutions: 4, pitch: 5, height, section_size: 2, name: `C${ops.entries().length}`, ...more }, meta(ops, "a coil"))).feature;
+      expect(held(c)).toMatchObject({ revolutions: 4, pitch: 5 });
+      expect(Object.keys(held(c)).filter((k) => k.startsWith("height"))).toEqual([]);
+      must(ops.amend(c, { height: 20 }, meta(ops, "the height it has")));
+      expect(held(c)).not.toHaveProperty("height");
+      expect(refused(ops.amend(c, { height: 30 }, meta(ops, "another height")), "BadParams").what).toMatch(/must be 20 mm/);
+    }
+  });
+});
+
 describe("solid.coil refuses what it cannot make", () => {
   const p: CoilParams = { diameter: 20, section_size: 2, revolutions: 2, pitch: 4 };
   it.each([
     ["no pitch and no height", { pitch: undefined }, /two of revolutions, height and pitch/],
-    ["all three", { height: 8 }, /two of revolutions, height and pitch/],
+    ["all three, when they disagree", { height: 30 }, /\/height must be 8 mm, `revolutions` 2 times `pitch` 4 mm.*give two of/],
+    ["all three with an overall height", { height: 10, height_measure: "overall" }, /give two of revolutions, height and pitch/],
     ["a section that reaches the axis", { section_size: 25 }, /reaches the coil's axis/],
     ["too many turns", { revolutions: 201 }, /at most 200 turns/],
     ["too many turns for a boolean", { revolutions: 101, operation: "cut" }, /at most 100 turns/],

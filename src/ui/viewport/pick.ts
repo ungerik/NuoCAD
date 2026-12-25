@@ -1,11 +1,12 @@
 // Viewport picking, ported in order from ui-egui viewport.rs:1237-1463: edges within 6 px (only those not hidden behind
-// the nearest face, slack 0.02 · scene radius; in Wireframe nothing hides them, viewport.rs:4124), then faces by ray
-// depth, then origin and construction planes, nearest first (a face beats a plane at the same depth). While a dialog waits
+// the nearest face: src/view/cover.ts, slack 0.02 · scene radius; in Wireframe nothing hides them, viewport.rs:4124),
+// then faces by ray depth, then origin and construction planes, nearest first (a face beats a plane at the same depth). While a dialog waits
 // for a plane the planes are drawn through the model, and one the nearest face hides is picked through it (upstream #5431).
 
 import * as THREE from "three";
 import type { DisplayTessellation } from "../../kernel/types";
-import type { BodyView } from "../../runtime/protocol";
+import type { BodyView, PickRef } from "../../runtime/protocol";
+import { hiddenBehind } from "../../view/cover";
 import { rayPlane, type DrawnPlane } from "../../view/planes";
 import type { PlaneName, Sel } from "../store";
 import type { V3 } from "./camera";
@@ -82,15 +83,16 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
   const ray = rayAt(x, y);
   const from = ray.origin.toArray() as V3, along = ray.direction.toArray() as V3;
   // Nearest face.
-  let face: { body: string; index: number; distance: number; point: THREE.Vector3; placement: number | undefined } | null = null;
+  let face: { body: string; index: number; distance: number; point: THREE.Vector3; placement: number | undefined; flat: PickRef["flat"] } | null = null;
   for (const b of input.bodies) {
     if (input.hidden.has(b.name)) continue;
     const mesh = input.meshes.get(b.meshId);
     if (!mesh || mesh.indices.length === 0) continue;
     const hit = rayFace(mesh, from, along, face?.distance);
-    if (hit) face = { body: b.name, index: hit.face, distance: hit.distance, point: ray.at(hit.distance, new THREE.Vector3()), placement: b.placement };
+    if (hit) face = { body: b.name, index: hit.face, distance: hit.distance, point: ray.at(hit.distance, new THREE.Vector3()), placement: b.placement, flat: b.faces[hit.face]?.flat };
   }
   const slack = 0.02 * view.pickRadius;
+  const hides = face && !input.wireframe ? hiddenBehind({ origin: from, dir: along }, face.distance, face.flat, slack) : () => false;
   // Corners in screen space, hidden ones excluded (Project's model vertices: sketch_tools.rs ModelRef picks them first).
   if (input.accept.has("vertex")) {
     let best: Item | null = null;
@@ -102,8 +104,7 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
         const px = Math.hypot(s.x - x, s.y - y);
         if (px > VERTEX_PX || (best && px >= best.px)) return;
         const world = new THREE.Vector3(...v.point);
-        const depth = world.clone().sub(ray.origin).dot(ray.direction);
-        if (face && !input.wireframe && depth > face.distance + slack) return;
+        if (hides(v.point)) return;
         best = { body: b, index: k, px, point: world };
       });
     }
@@ -131,10 +132,9 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
           if (dist > EDGE_PX || (best && dist >= best.px)) continue;
           // The edge's point under the cursor: nearest the pick ray (viewport.rs ray_segment_closest), not one at the
           // screen fraction, which perspective puts at the wrong depth.
-          const world = new THREE.Vector3(...raySegmentClosest(ray.origin, ray.direction, a, c));
-          const depth = world.clone().sub(ray.origin).dot(ray.direction);
-          if (face && !input.wireframe && depth > face.distance + slack) continue;
-          best = { body: b, index: k, px: dist, point: world };
+          const nearest = raySegmentClosest(ray.origin, ray.direction, a, c);
+          if (hides(nearest)) continue;
+          best = { body: b, index: k, px: dist, point: new THREE.Vector3(...nearest) };
         }
       }
     }

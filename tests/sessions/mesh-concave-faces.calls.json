@@ -1,0 +1,74 @@
+{
+  "description": "An OBJ plate shaped like an L, its top and bottom one six-sided face each (upstream #37681), one of them written over two lines (#35807), and a line element beside the faces (#34876): brought in by file.insert_mesh as a closed mesh body that keeps its notch, amended to centimetres and back, and converted to a solid of flat faces.",
+  "assets": [
+    "byBQbGF0ZQp2IDIwIDAgMAp2IDIwIDEwIDAKdiAxMCAxMCAwCnYgMTAgMjAgMAp2IDAgMjAgMAp2IDAgMCAwCnYgMjAgMCAxMAp2IDIwIDEwIDEwCnYgMTAgMTAgMTAKdiAxMCAyMCAxMAp2IDAgMjAgMTAKdiAwIDAgMTAKZiA2IDUgNCAzIDIgMQpmIDcgOCA5IFwKMTAgMTEgMTIKZiAxIDIgOCA3CmYgMiAzIDkgOApmIDMgNCAxMCA5CmYgNCA1IDExIDEwCmYgNSA2IDEyIDExCmYgNiAxIDcgMTIKbCAxIDcK"
+  ],
+  "calls": [
+    {
+      "intent": "bring the plate in, its file in millimetres",
+      "call": {
+        "op": "execute",
+        "id": "file.insert_mesh",
+        "params": {
+          "path": "assets/803a3fd620986a459612448b87e9655b3a7075d05f15dff5149fa8b3911655f6.obj",
+          "name": "Plate",
+          "units": "mm",
+          "gap": 0
+        }
+      }
+    },
+    {
+      "intent": "the notch is open: 14 cm2 of face on 3 cm3",
+      "read": "component.properties",
+      "params": {
+        "component": "Plate"
+      },
+      "expect": {
+        "total": {
+          "volume_mm3": 3000,
+          "area_mm2": 1400
+        }
+      }
+    },
+    {
+      "intent": "try it in centimetres",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "units": "cm"
+        }
+      }
+    },
+    {
+      "intent": "no, millimetres",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "units": "mm"
+        }
+      }
+    },
+    {
+      "intent": "work inside the import's component",
+      "call": {
+        "op": "execute",
+        "id": "component.activate",
+        "params": {
+          "component": "Plate"
+        }
+      }
+    },
+    {
+      "intent": "the plate as a solid of flat faces",
+      "call": {
+        "op": "execute",
+        "id": "mesh.convert",
+        "params": {
+          "body": "Plate"
+        }
+      }
+    }
+  ]
+}

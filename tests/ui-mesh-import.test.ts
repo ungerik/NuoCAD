@@ -8,11 +8,13 @@ import { setFileIO } from "../src/ui/file";
 import { forgetMeshFile, insertMesh, insertMeshParams, insertMeshPreview, landInsertMesh, type InsertMeshState } from "../src/ui/meshImport";
 import { write3mf } from "../src/ops/threemf";
 import { disabledReason, start } from "../src/ui/actions";
-import { useStore } from "../src/ui/store";
+import { embossCall, shownScope } from "../src/ui/dialogs/calls";
+import { useStore, type Dialog } from "../src/ui/store";
+import type { OpCall } from "../src/runtime/protocol";
 import { featureList } from "../src/ui/shell/features";
 import { stlBinary } from "../src/ops/stl";
 import { weldMesh } from "../src/mesh/trimesh";
-import { connected } from "./ui-support";
+import { connected, mutated } from "./ui-support";
 
 afterEach(() => setFileIO(null));
 
@@ -66,6 +68,35 @@ describe("Insert Mesh in the app", () => {
     expect(disabledReason("mesh.convert")).toContain("select a mesh body");
   });
 
+  // Value: protects=upstream op_auto_tests.rs a_deboss_beside_a_mesh_names_only_the_solid (#36141): with a body hidden, a
+  // new Emboss or Deboss with no Target Face names the shown solids and not the mesh body beside them, which would refuse
+  // it; a mesh alone is named, so the refusal says to convert it; fails_when=the mesh is among the targets and OK is
+  // refused; why_new=solidcraft port at 0b976da3; seam=shownScope over the store's bodies, embossCall, the runtime.
+  it("leaves the mesh body out of a new Emboss's or Deboss's bodies", async () => {
+    await connected();
+    setFileIO({ pick: async () => ({ name: "Scan.stl", bytes: cubeStl() }), save: async () => null, confirm: () => true });
+    await insertMesh();
+    await landInsertMesh({ ...(useStore.getState().dialog as InsertMeshState), units: "mm" });
+    const component = useStore.getState().snapshot!.state.components!.find((c) => c.name === "Scan")!.id;
+    await mutated({ op: "execute", id: "component.activate", params: { component } }, "work in the import");
+    for (const [name, x] of [["Block", 20], ["Hidden", 40]] as const) await mutated({ op: "execute", id: "solid.box", params: { corner: [x, 0, 0], length: 10, width: 10, height: 10, name } }, name);
+    useStore.getState().toggleBody("Hidden");
+    const shown = () => shownScope(useStore.getState().snapshot!.bodies, useStore.getState().hiddenBodies);
+    expect(shown()).toEqual(["Block"]);
+    await mutated({ op: "sketch.create", params: { plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [22, 2], p1: [28, 8] } }, "a square on Block");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await start("solid.emboss");
+    useStore.getState().patchDialog({ mode: "deboss", depth: "1" });
+    const call = embossCall(useStore.getState().dialog as Extract<Dialog, { kind: "emboss" }>, shown()) as Extract<OpCall, { op: "execute" }>;
+    expect(call.params["targets"]).toEqual(["Block"]);
+    await mutated(call, "a deboss");
+    expect(useStore.getState().snapshot!.state.bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3 ?? 0)])).toEqual([["Scan", 1000], ["Block", 964], ["Hidden", 1000]]);
+    useStore.getState().openDialog(null);
+    useStore.getState().toggleBody("Block");
+    expect(shown()).toEqual(["Scan"]);
+  });
+
   // Value: protects=a picked file the dialog cannot take says why in the status line and opens no dialog: bytes of no
   // mesh format (a binary STL cut short, which no longer sniffs as one) and a mesh format that fails to read (a PLY of
   // points only, refused as a point cloud); fails_when=the dialog opens on a file the import would refuse, the
@@ -106,7 +137,7 @@ describe("Insert Mesh in the app", () => {
     }
     expect(insertMeshPreview(d)).toMatchObject({ meshes: [{ kind: "body", triangles: 12 }] });
     // An STL names no mesh, so the message says "the mesh".
-    expect(insertMeshPreview({ ...d, units: "ft" })).toMatchObject({ format: "stl", error: "the mesh is out of range at this unit" });
+    expect(insertMeshPreview({ ...d, units: "ft" })).toMatchObject({ format: "stl", error: expect.stringMatching(/^the mesh reaches 100000000 from the origin, .*; units that fit: mm, cm$/u) });
   });
 
   // Value: protects=OK on fields the import refuses keeps the dialog open with the refusal and lets go of the file's
@@ -130,7 +161,7 @@ describe("Insert Mesh in the app", () => {
       await landInsertMesh({ ...d, units: "ft", gap: "0" });
       const s = useStore.getState();
       expect(s.dialog).toMatchObject({ kind: "insertMesh", file: "Huge.stl" });
-      expect(s.dialogError).toMatch(/^\/path must be a mesh file that imports: the mesh is out of range at this unit, got "assets\/[0-9a-f]{64}\.stl"$/u);
+      expect(s.dialogError).toMatch(/^\/path must be a mesh file that imports: the mesh reaches 100000000 from the origin, which at ft is 30480000000 mm, past the limit of 1000000000 mm; units that fit: mm, cm, got "assets\/[0-9a-f]{64}\.stl"$/u);
       expect(s.dialogError).not.toMatch(/^file\.insert_mesh: /);
     } finally {
       useStore.setState({ dropAsset: real });

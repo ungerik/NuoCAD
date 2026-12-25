@@ -584,9 +584,12 @@ describe("pre-landing review findings", () => {
     expect(reason(ops.execute("sketch.toggle_driven", { constraint: ref.created!.dimensions![0], driven: false, value: "turn" }, meta(ops, "drive it at an angle")))).toContain("expected a length, got an angle");
     must(ops.sketch.finish({}, meta(ops, "done")));
     expect(ops.getState().steps.filter((s) => s.status === "failed")).toEqual([]);
-    // A change that makes `w` an angle fails the side's step on replay instead of setting 30 mm.
-    must(call(ops, "parameters.change", { name: "w", expression: "30 deg", unit: "deg" }));
-    expect(ops.getState().steps.find((s) => s.stepId === side.feature)).toMatchObject({ status: "failed", error: "value: `w`: expected a length, got an angle" });
+    // A change that makes `w` an angle is refused (tests/parameters-refused.test.ts); a log that holds one fails the side's
+    // step on replay instead of setting 30 mm.
+    expect(reason(call(ops, "parameters.change", { name: "w", expression: "30 deg", unit: "deg" }))).toContain("value: `w`: expected a length, got an angle; the values were not changed");
+    const angled = ops.entries().map((e) => (e.entry.kind === "op" && e.entry.command === "parameters.add" && e.entry.params["name"] === "w" ? ({ ...e, entry: { ...e.entry, params: { name: "w", expression: "30 deg", unit: "deg" } } } as typeof e) : e));
+    const saved = reopened(ops, { entries: angled });
+    expect(saved.getState().steps.find((s) => s.stepId === side.feature)).toMatchObject({ status: "failed", error: "value: `w`: expected a length, got an angle" });
   });
 
   // Value: protects=an amend that makes a length dimension an angle one, or back, is judged by the kind it measures now;
@@ -999,5 +1002,145 @@ describe("a param whose value is of another type", () => {
     expect(list(again)).toEqual(list(ops));
     expect(row(again, "w")).toMatchObject({ value: 20, favorite: false });
     expect(row(again, "h")).toMatchObject({ unit: "mm", comment: "the height" });
+  });
+});
+
+/** The design's parameter rows, and the one of a name. */
+const parameterRows = (ops: PilotCadOps) => (must(ops.read("parameters.list")) as { parameters: Record<string, unknown>[] }).parameters;
+const parameterRow = (ops: PilotCadOps, name: string) => parameterRows(ops).find((r) => r["name"] === name);
+
+// Upstream #35009, #38676 and #38784: a number typed with a thousands separator is refused where it is given, and a value
+// saved with one (it was built as the product it reads as) stays as it is.
+describe("a number typed with a thousands separator", () => {
+  const sizes = { type: "counterbore", cb_diameter: "9 mm", cb_depth: "3 mm" };
+  /** A block whose extrude was saved with `distance` as its text. */
+  const savedWith = (distance: string) => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.add", { name: "tall", expression: "20 mm" }));
+    box(ops, { distance: "15 mm" as unknown as number });
+    return reopened(ops, { edit: (text) => text.replaceAll('"15 mm"', JSON.stringify(distance)) });
+  };
+
+  it("is refused at every place a value is given, and changes nothing", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.add", { name: "w", expression: "20 mm" }));
+    box(ops);
+    const revision = ops.getState().revision;
+    for (const typed of ["1 000", "2 500 mm", "1,000.5 mm"]) {
+      const words = /write the digits without a space|one decimal mark/;
+      expect(reason(call(ops, "parameters.add", { name: "q", expression: typed }))).toMatch(words);
+      expect(reason(call(ops, "parameters.change", { name: "w", expression: typed }))).toMatch(words);
+      expect(reason(call(ops, "parameters.change", { changes: { w: typed } }))).toMatch(words);
+      expect(reason(call(ops, "solid.box", { length: typed, width: 10, height: 10 }))).toMatch(words);
+      expect(reason(call(ops, "solid.box", { length: `long = ${typed}`, width: 10, height: 10 }))).toMatch(words);
+      expect(reason(ops.amend(extrudeOf(ops).stepId, { distance: typed } as never, meta(ops, "typed")))).toMatch(words);
+    }
+    for (const [key, typed] of [["cb_depth", "1 003 mm"], ["cb_diameter", "1 009 mm"]] as const) {
+      const r = refused(call(ops, "solid.hole", { position: [20, 15, 20], body: "Box", diameter: 5, depth: 10, ...sizes, [key]: typed }), "BadParams");
+      expect(r.what).toContain("write the digits without a space");
+      expect(r.what).toContain(key);
+    }
+    expect(must(ops.read("expr.evaluate", { expression: "1 000" }))).toMatchObject({ ok: false, error: expect.stringContaining("write the digits without a space") });
+    expect(must(ops.read("expr.evaluate", { expression: "1000" }))).toMatchObject({ ok: true, value: 1000 });
+    expect(ops.getState().revision).toBe(revision);
+    // A text parameter's text is only text.
+    must(call(ops, "parameters.add", { name: "label", expression: "2 500 mm", unit: "text" }));
+    must(call(ops, "parameters.change", { name: "label", expression: "3 500 mm" }));
+  });
+
+  it("in a saved value stays as built, and the step's other values can be edited", () => {
+    // `1 015 mm` was built as 1 × 15 mm.
+    const ops = savedWith("1 015 mm");
+    expectClose(volume(ops), 40 * 30 * 15);
+    const { stepId } = extrudeOf(ops);
+    must(ops.amend(stepId, { distance: "1 015 mm", taper: 0 } as never, meta(ops, "OK without a change")));
+    expect(extrudeOf(ops).params["distance"]).toBe("1 015 mm");
+    must(ops.amend(stepId, { distance: "1 015 mm", distance2: 5 } as never, meta(ops, "the other side too")));
+    expectClose(volume(ops), 40 * 30 * 20);
+    for (const p of [{ distance: "1 016 mm" }, { distance2: "1 015 mm" }]) expect(reason(ops.amend(stepId, p as never, meta(ops, "typed")))).toContain("write the digits without a space");
+    // A parameter saved with one is followed as before, and given again unchanged.
+    const params = new PilotCadOps(kernel, solver);
+    must(call(params, "parameters.add", { name: "h", expression: "15 mm" }));
+    const old = reopened(params, { edit: (text) => text.replaceAll('"15 mm"', '"1 015 mm"') });
+    must(call(old, "parameters.add", { name: "twice", expression: "h * 2" }));
+    expect(parameterRow(old, "twice")).toMatchObject({ value: 30 });
+    must(call(old, "parameters.change", { name: "h", expression: "1 015 mm", comment: "as saved" }));
+    expect(reason(call(old, "parameters.change", { name: "h", expression: "1 016 mm" }))).toContain("for 1016");
+  });
+
+  // Upstream an_imported_table_with_thousands_separators_is_refused_naming_its_rows, a_long_refused_table_names_its_first_rows
+  // and a_table_exported_with_such_a_product_still_imports.
+  it("in an imported table names each such row", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.add", { name: "r", expression: "7 mm" }));
+    for (const space of [" ", "\u00a0", "\u2009", "\u202f"]) {
+      const csv = `name,unit,expression\nq,mm,1${space}000 mm\nok,mm,5 mm\nr,mm,2${space}500 mm\ns,mm,"1,000.5 mm"\n`;
+      const rows = JSON.stringify([{ name: "q", expression: `1${space}000 mm` }, { name: "r", expression: `2${space}500` }]);
+      for (const text of [csv, rows]) {
+        const why = reason(call(ops, "parameters.import", { text }));
+        expect(why).toContain("`q`: `1");
+        expect(why).toContain("for 1");
+        expect(why).toContain("`r`: `2");
+        expect(why).toContain("Nothing was imported");
+        expect(why).not.toContain("`ok`");
+      }
+    }
+    expect(parameterRows(ops).map((x) => [x["name"], x["value"]])).toEqual([["r", 7]]);
+    const long = Array.from({ length: 13 }, (_, i) => `p${i + 1},mm,${i + 1} 500 mm`).join("\n");
+    const why = reason(call(ops, "parameters.import", { text: `name,unit,expression\n${long}\n` }));
+    expect(why).toContain("`p10`: ");
+    expect(why).not.toContain("`p11`: ");
+    expect(why).toContain("; and 3 more. Nothing was imported");
+    // The `value` column of an export says the row is the product it reads as.
+    const table = (value: string) => ({ text: `name,unit,expression,value\nq,mm,2 500 mm,${value}\n` });
+    must(call(new PilotCadOps(kernel, solver), "parameters.import", table("1000")));
+    for (const value of ["2500", "2 500", ""]) expect(reason(call(new PilotCadOps(kernel, solver), "parameters.import", table(value)))).toContain("`q`: ");
+  });
+});
+
+describe("parameters.import reads what other tools and its own export write", () => {
+  // Upstream a_semicolon_separated_csv_is_imported_with_its_decimal_commas (#34247).
+  it("a CSV with semicolons and decimal commas", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.import", { text: 'name;expression;comment\nlen;2,5 mm;"a; b, c"\nwide;len * 2;\n' }));
+    expect(parameterRow(ops, "len")).toMatchObject({ expression: "2,5 mm", value: 2.5, comment: "a; b, c" });
+    expect(parameterRow(ops, "wide")).toMatchObject({ expression: "len * 2", value: 5 });
+  });
+
+  // Upstream favorites_survive_export_and_import (#34572).
+  it("the favourite marks", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.add", { name: "len", expression: "25 mm" }));
+    must(call(ops, "parameters.add", { name: "note", expression: "len / 4", favorite: true }));
+    const marked = (o: PilotCadOps) => parameterRows(o).filter((x) => x["favorite"]).map((x) => x["name"]);
+    for (const format of ["csv", "json"]) {
+      const { text } = must(ops.read("parameters.export", { format })) as { text: string };
+      const other = new PilotCadOps(kernel, solver);
+      must(call(other, "parameters.import", { text }));
+      expect(marked(other), format).toEqual(["note"]);
+      expect(marked(reopened(other)), format).toEqual(["note"]);
+    }
+    must(call(ops, "parameters.import", { text: "name,expression,favorite\nnote,len / 4,false\n" }));
+    expect(marked(ops)).toEqual([]);
+    must(call(ops, "parameters.favorite", { name: "note" }));
+    must(call(ops, "parameters.import", { text: "name,expression\nnote,len / 5\n" }));
+    expect(marked(ops)).toEqual(["note"]);
+    expect(reason(call(ops, "parameters.import", { text: "name,expression,favorite\nnote,len / 6,maybe\n" }))).toContain("`favorite` must be true or false, not `maybe`");
+    expect(parameterRow(ops, "note")).toMatchObject({ expression: "len / 5" });
+  });
+});
+
+describe("a parameters.change of several", () => {
+  // Upstream a_refused_change_of_several_names_the_wrong_one (#37615).
+  it("names the wrong one when it is refused", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    for (const [name, expression, unit] of [["len", "25", "mm"], ["n", "2", ""], ["area", "len * n", "mm"], ["b", "1", "mm"], ["quotient", "10 mm / n", "mm"], ["c", "quotient * 2", "mm"]]) must(call(ops, "parameters.add", { name, expression, unit }));
+    const change = (changes: Record<string, string>) => reason(call(ops, "parameters.change", { changes }));
+    expect(change({ len: "len * n", n: "3" })).toContain("parameter `len`: circular reference: len → len (a parameter can't use itself)");
+    expect(change({ b: "len + 1 mm", len: "nosuch" })).toContain("parameter `len`: unknown parameter `nosuch`");
+    expect(change({ n: "0" })).toContain("parameter `quotient`: ");
+    const loop = change({ len: "b", b: "len" });
+    expect(loop).toContain("parameter `b`: circular reference: ");
+    expect(loop).not.toContain("itself");
   });
 });

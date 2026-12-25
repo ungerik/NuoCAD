@@ -19,7 +19,7 @@ export const sketchExportDxf = defineCommand({
     units: optional(oneOf(DXF_UNITS, "default mm: scales the geometry and names the unit ($INSUNITS); \"design\" is mm (no document units yet); ASCII case ignored")),
     layer: optional(text(255, "the one layer's name (default \"0\"), on one line, without control characters or < > / \\ \" ' : ; ? * | = , `")),
     layers: optional(oneOf(["single", "roles"], "default single (every curve on `layer`); roles puts outer outlines on OUTLINE and holes on CUT")),
-    join: optional(flag("write each profile's closed loops as one LWPOLYLINE with arc bulges instead of separate curves")),
+    join: optional(flag("write each profile's closed loops as one LWPOLYLINE with arc bulges instead of separate curves, the ends that run on past a loop beside it")),
     path: optional(nullable(text(1000, EXPORT_PATH))),
     proceed: optional(nullable(flag("true: export although a requirement fails, conflicts or is unknown (ask the user first); without it such an export returns nothing and lists them (requirements_not_met)"))),
   }),

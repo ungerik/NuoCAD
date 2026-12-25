@@ -9,6 +9,10 @@
 // them all away. A closed mesh comes in as a mesh body (MeshBody), an open one as a mesh surface (MeshSurface), its open
 // edges said in its step's warning with where the first are.
 //
+// Its file.import_mesh steps record the way an OBJ's or PLY's faces are read (`decided.reading`, src/mesh/read/types.ts
+// MeshReading): replay reads the file again, so a design saved before concave faces kept their notch (upstream #37681)
+// keeps the shape it had, an amend of the import's values included; another file in `path` is read today's way.
+//
 // Where NuoCAD differs:
 // - The core reads no files: `path` names the asset (the runtime's asset.add puts the bytes in; the app's Insert Mesh
 //   and the MCP server do it for a file).

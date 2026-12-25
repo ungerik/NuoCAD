@@ -4,6 +4,113 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: ports from 0b976da3 (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin. Fixes and small additions to what
+NuoCAD already has; upstream's pull request numbers are in brackets. Designs saved before open to the shapes they had:
+a new refusal applies to new steps and edits, and a step that is built in a new way records it.
+
+- **Numbers:** a value typed with a thousands separator (`2 500 mm`, `1,000.5`) is refused with what to type instead; it
+  was read as another number without a word (#35009, #38676, #38784). Importing parameters reads tables with semicolons
+  and decimal commas (#34247) and the favourite mark (#34572). A refused change of several parameters names the wrong one
+  (#37615), a parameter change says which steps gained or lost a warning (`step_warnings`, #34103), and a comparison typed
+  as `a > b` is answered with the functions that compare (#36391). `acos` of a ratio that is 1 up to rounding works
+  (#34237), and no text shows `-0` (#34212).
+- **A parameter change that a sketch cannot take is refused** and every value stays, in a batch and an import too, as
+  upstream does (#28499, #33947): constraints that would conflict, which the message names, a length that turns negative, a
+  line or circle that would shrink to a point. NuoCAD landed such a change with a warning, left the dimension out, and drew
+  a negative length at its magnitude. A design saved with such a sketch opens as it was and its values can still be changed.
+- **Sketch:** Horizontal/Vertical lines up 2 to 200 points in one step, from the context menu too (#34264). A circle or
+  arc whose radius is held moves when it is dragged by its edge (#37854). A circle stays a region where it touches a side
+  that has a second line drawn on it (#38069). Fillet and Chamfer take a corner whose ends stand a hair apart (#35217).
+  Project leaves out a plane parallel to the sketch and says which reference shows an outline already (#34453, #34661). A
+  circular pattern takes a count of 1 (#35283). An arc length of 0 is refused (#35313). `if_redundant: "refuse"` is taken
+  as the default it is (#33530). Offset in Construction mode makes construction curves (`construction`, #37265, #29333).
+- **Refused sketch steps say why:** the fixed curves in a constraint's way (#36218), what keeps two lines from being
+  collinear (#36223), the lines that meet at a corner (#37297, #35437), and the sketch that has a curve the edited one
+  lacks (#33532, #36329).
+- **Drawings:** an SVG with only a width or a height comes in at its size (#35883), its hidden shapes stay out (#34141),
+  and a drawing is measured by its curves (#34125). Long DXF SPLINEs keep their curve (#32880), files with CR line ends
+  are read (#36767), and an import says what it left out (#34142, #37657, #35517, #34852). A DXF SPLINE given by fit points
+  was drawn as its control polygon; that was NuoCAD's own fault. Export DXF with joined loops keeps what runs past an
+  outline (#34007, #34116). Tracing a canvas finds a white drawing on a transparent picture (#37722).
+- **Solids that were built wrong are refused**, in new steps and edits: a loft whose walls cross between its sections
+  (#34280, #37433, #37707, #38139); a sweep whose profile reaches too far into a bend, or that runs into itself on a smooth
+  path, with the place and the sizes (#39597, #34650); a raised emboss that stands apart from its body, or profiles that
+  would all land at one height on a cylinder (#34369, #37373, #34035); a circle tapered past its tip, which made a double
+  cone (NuoCAD's own fault).
+- **Three chamfers that meet at a corner run to a point**, as upstream's do by default; NuoCAD cut the corner off flat.
+  `solid.chamfer` takes `corner: "chamfer"` for the flat one, and the Chamfer dialog has a Corners choice where three edges
+  can meet (#35110, #34854). Chamfers in saved designs keep their flat corners, also when they are edited, until Corners is
+  changed. A corner the kernel cannot run to a point (beside a free-form wall) stays flat, with a warning.
+- **Steps that change nothing say so:** a join that adds nothing (#34754), a cut that takes the whole body (#34736), an
+  extrude of a profile with next to no area (#34705), a cut that leaves a mesh body alone (#36141).
+- **Threads** start on the wall they are cut into, so the groove turns with the part (`start_on_face`, #29831).
+- **Construction planes:** Offset Plane and Plane at Angle take `reverse`, with a tick in both dialogs (#32606), and a plane
+  leaning about a sketch line keeps its tilt when the line turns (#38500).
+- **Holes** whose recess is as wide as the hole or as deep as the part are drilled as plain holes, and refused holes give
+  their numbers (#33664, #38537, #34992). Revolve takes `direction: positive`, `surface.revolve` too (#35044), and says how
+  far its profile crosses the axis (#36303). Sizes given twice are taken when they agree (#34380, #34478, #34507). A taper
+  that closes the profile says which distance and which taper build (#37645). Convert Mesh says what a body is that is no
+  mesh (#34170).
+- **Surfaces:** Patch fills a round hole in a curved wall between its rim, and a crown is one smooth rise (#32372, #38361,
+  #37997). A boundary network ends at the crossings of its curves (#40008). Match keeps the face's holes and notches,
+  moves the side that runs along the target (#34649, #35139) and says which faces it drops (#35179). A trim by a solid
+  keeps everything inside or outside of it (#36279). An extension that would run back through its own face is refused
+  (#34728, #35483, #35135), and an angle of 90° stands it square (#31971). Stitch takes `stays_surface` (#35179) and joins
+  walls of unequal width in a mutual trim (#33299). Refused surface steps say which input is at fault (#36838, #36306,
+  #34115, #35787, #33983, #34653), and an extrude of a sketch with no closed profile and no `curves` is refused instead of
+  landing as a failed step.
+- **Components:** moving a placement into another component keeps the sketches and planes on it; a move that would break
+  a step is refused (#34963). A component with many round parts can be copied (#33003). A matrix written column by column
+  is refused as such (#33360).
+- **STEP:** a face coloured differently on its two sides shows its outside colour (#38496); an import says what it guessed
+  and left out (#34933, #37899, #37884, #35951); a part number equal to the product's name survives (#30509), and a part
+  without a number is written with an empty product id, as upstream writes it; `file.insert_step` takes `translate`
+  (#35446).
+- **Mesh files:** concave faces of OBJ and PLY files keep their notches (#37681), more files are read and an import says
+  what it left out (#35807, #34876, #34817, #34883, #35823, #35808), and a mesh out of range names the units that fit
+  (#34258).
+- **Checks:** `inspect.interference` and `inspect.clearance` say when no pair was left to check, so `count: 0` is not taken
+  for "no clash" (#34511); `inspect.interference` takes `limit` and answers the total (#34634).
+- **Saving** never replaces a file that is read-only on disk (#35473).
+- **In the app:** a new body no longer starts hidden because a deleted one had its name (#32615, #34155, #36135); nothing
+  is picked through a thin flat panel (#38023), for agents too; a quick click with a sketch tool lands where the button
+  went down (#35907); a shown sketch is drawn through the model and selected sketch curves get a rim (#34800, #32067); the
+  timeline marks the feature open for editing (#33061); arrow keys stay in a focused window and Enter runs only a menu
+  row the keys chose (#33315, #35471); Extrude's Join names the hidden bodies it takes in (#28521); Mirror's OK applies only
+  the operation shown (#34434); a new Emboss leaves mesh bodies out (#36141); the File menu has "Visible bodies only" for
+  exports (#34582); diameters show ⌀ and Hole spells out its captions (#36516); shortcuts read as a Mac names them (#36430),
+  and every preference has a tooltip (#32503).
+- **Agents** give a camera by the point it looks from: `eye`, `target` and optional `up` in `screenshot`, `view.apply` and
+  `view.render` (#33683).
+- **SolidCraft's repository** moved to `tangency-labs/solidcraft`; the links follow.
+
+## Unreleased: pin moved to 0b976da3 (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6` (2026-12-25, Cargo version 0.72.0), the new
+ledger pin, up from `b01cd951` (0.67.0). Nothing is ported in this step but the names, colours and icons below; every
+ported unit was compared and its decision is in its ledger row. The ports that follow from it come in their own commits.
+
+- **Upstream's roadmap** hardly moved: only meshing and occlusion on every core.
+- **The catalogue:** 1,247 commands, 66 added and none removed; seven feature kinds were added (115); the design format
+  went from 95 to 102. Of the new ids, 31 come into scope, among them Helix, Parting Draft, Solid Sweep, Edit Face,
+  Inset Surface and patterns of picked faces. 408 units in scope are not started.
+- **Out of scope for now:** the T-spline commands (`surface.tspline*`, 16) and the design notes (`design_notes.*`), with
+  the reasons in the ledger.
+- **Ported units:** 244 rows were reconciled with a note and 26 advanced; the 134 compatibility events are decided and
+  cleared. New keys NuoCAD refuses by name are listed in the overlay's `rejectedModes`. Four rows said `not_started`
+  for what NuoCAD has: Undo, Redo, Emboss and Import.
+- **The UI triage:** 537 merged pull requests since `b01cd951`: 44 to port, 357 waiting for a feature NuoCAD lacks, 136
+  irrelevant, listed in `docs/plans/2026-12-13-ui-port-backlog.md` "Triaged at 0b976da3".
+- **Changed in the app:** in the dark theme bodies are a little lighter and sketch curves a stronger blue, as upstream
+  has them now (the pictures made without a browser follow), and Front, Back, Left, Right, Top, Bottom and Isometric
+  have an icon each, in the Browser's Named Views too (#35337). The icons are drawn for NuoCAD, as is Helix's, because
+  upstream's masters are brand-licensed.
+- **The sync script** reads a feature attribute with a comment behind it; upstream's new one stopped the extraction.
+- **Regenerated at the pin:** the command snapshot and catalogue, the command icons, the theme tokens, and the pin facts
+  in the porting guide, `docs/cad-api.md` and `ATTRIBUTION.md`.
+
 ## The agent plugin installs v0.11.1 (2026-12-25)
 
 This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity installed

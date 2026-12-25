@@ -568,12 +568,15 @@ describe("the demo banner", () => {
     await mounted();
     const { appDemos } = await import("../src/ui/demoCatalog.js");
     demos.setDemoCatalog(appDemos(fromDisk));
-    useStore.setState({ hiddenBodies: new Set(["Plate"]) });
+    await useStore.getState().mutate({ op: "execute", id: "solid.box", params: { length: 5, width: 5, height: 5, center: [0, 0, 0], name: "Plate" } }, "a plate of their own");
+    useStore.getState().toggleBody("Plate");
+    expect([...useStore.getState().hiddenBodies]).toEqual(["Plate"]);
     const basics = demos.useDemos.getState().list.find((d) => d.name === "sketch-basics")!;
     expect(await demos.playDemo(basics)).toBe(true);
     expect([...useStore.getState().hiddenBodies]).toEqual([]);
     await replay.stopReplay();
     expect([...useStore.getState().hiddenBodies]).toEqual(["Plate"]);
+    await useStore.getState().mutate({ op: "undo" }, "an empty design, which offers the demos");
 
     const broken = { ...basics, name: "broken", load: async () => { throw new Error("offline"); } };
     demos.setDemoCatalog([broken]);

@@ -79,6 +79,48 @@ describe("file.insert_mesh", () => {
     expect(bodies(ops).map(([n, v]) => [n, Math.round((v as number) / 25.4 ** 3)])).toEqual([["Import", 1000]]);
   });
 
+  // Value: protects=an OBJ's concave faces keep their notch in a new import (upstream #37681), its step records the way
+  // the file was read, and a design saved before that keeps the shape it has, through a reload, an amend of the import's
+  // values and a new import of the same file beside it, until the import is given another file; fails_when=an old design
+  // opens to other triangles, or an amend changes how its faces are filled; why_new=there is a second way to read a file
+  // now; seam=file.import_mesh's `decided.reading`, cadops meshReading, the replayer's meshFile cache; no_claim=PLY (the
+  // same path, tests/mesh.test.ts reads one).
+  it("keeps the notch of a concave face, and the old shape of a design saved before", () => {
+    // An L-shaped plate of 3 × 1 × 1, its top and bottom one six-sided face each, from a corner that sees not all others.
+    const ell = [[2, 0], [2, 1], [1, 1], [1, 2], [0, 2], [0, 0]];
+    const plate = (h: number) => new TextEncoder().encode([
+      ...[0, h].flatMap((z) => ell.map(([x, y]) => `v ${x} ${y} ${z}`)),
+      "f 6 5 4 3 2 1", "f 7 8 9 10 11 12", ...ell.map((_, k) => `f ${k + 1} ${((k + 1) % 6) + 1} ${((k + 1) % 6) + 7} ${k + 7}`),
+    ].join("\n"));
+    const areas = (o: PilotCadOps) => o.getState().bodies.map((b) => Math.round(b.measures.area_mm2 * 1e6) / 1e6);
+    const { ops, asset } = withAsset(plate(1));
+    must(ops.execute("file.insert_mesh", { path: asset, name: "Plate", units: "mm", gap: 0 }, meta(ops, "the plate")));
+    expect(areas(ops)).toEqual([14]);
+    expect(ops.entries().flatMap(({ entry }) => (entry.kind === "op" && entry.command === "file.import_mesh" ? [entry.decided] : []))).toEqual([{ reading: 2 }]);
+    // The same design as it was saved before: its import step records no way of reading.
+    const saved = ops.entries().map(({ entry }) => {
+      if (entry.kind !== "op" || entry.command !== "file.import_mesh") return entry;
+      const { decided: _, ...rest } = entry;
+      return rest;
+    });
+    const old = PilotCadOps.fromEntries(kernel, solver, saved, { assets: ops.assets });
+    const [folded] = areas(old);
+    expect(folded).toBe(15);
+    const insert = old.foldedSteps().find((s) => s.command === "file.insert_mesh")!.stepId;
+    must(old.amend(insert, { units: "cm" }, meta(old, "it was centimetres")));
+    expect(areas(old)[0]).toBeCloseTo(100 * folded!, 6);
+    must(old.amend(insert, { units: "mm" }, meta(old, "no, millimetres")));
+    must(old.execute("file.insert_mesh", { path: asset, name: "Again", units: "mm", gap: 0 }, meta(old, "the plate again")));
+    expect(areas(old)).toEqual([folded, 14]);
+    expect(areas(PilotCadOps.fromEntries(kernel, solver, old.entries().map((e) => e.entry), { assets: old.assets }))).toEqual([folded, 14]);
+    // An amend of the new import keeps the new way, and another file is read the new way.
+    must(ops.amend(ops.foldedSteps().find((s) => s.command === "file.insert_mesh")!.stepId, { units: "cm" }, meta(ops, "centimetres")));
+    expect(areas(ops)).toEqual([1400]);
+    const taller = must(old.addAsset(plate(2))).asset;
+    must(old.amend(insert, { path: taller }, meta(old, "a taller plate")));
+    expect(areas(old)).toEqual([2 * 3 + 8 * 2, 14]);
+  });
+
   // Value: protects=a 3MF's objects each come in as a body named after its object, in the unit the file states, and
   // `units` overrides that unit (decision 45; upstream refuses it), recorded on the generated steps; fails_when=the
   // objects fuse, the names are lost, the stated unit is ignored, or `units` is refused or not applied; why_new=decisions
@@ -204,6 +246,52 @@ describe("file.insert_mesh", () => {
     expect(far).not.toContain("is a mesh body");
     expect(bodies(ops)).toEqual([["Scan", 1000]]);
     expect(cut([0, 0], [40, 30], "a pocket through the scan")).toContain("Scan is a mesh body, and a cut needs a solid: use Convert Mesh");
+  });
+
+  // Upstream automatic_cut_that_meets_only_the_mesh_says_it_needs_a_solid (#36141): with a solid beside the mesh, a cut or
+  // hole that removes nothing says that it left the mesh it comes near alone, under the name the mesh has now.
+  it("says that a cut which removes nothing left the mesh beside the solid alone", () => {
+    const { ops, asset } = withAsset(cubeStl(10));
+    const scan = must(ops.execute("file.insert_mesh", { path: asset, name: "Scan", units: "mm", gap: 0 }, meta(ops, "the scan")));
+    must(ops.execute("component.activate", { component: scan.component }, meta(ops, "work in the import")));
+    must(ops.execute("solid.box", { corner: [20, 0, 0], length: 20, width: 20, height: 10, name: "Block" }, meta(ops, "a block")));
+    const near = "it comes near a mesh, which it leaves alone: `Scan` is a mesh body, and a cut needs a solid: use Convert Mesh to make it a solid first";
+    const cut = (p0: [number, number], p1: [number, number]) => {
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+      must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "the outline")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      return must(ops.solid.extrude({ distance: 15, operation: "cut" }, meta(ops, "a cut"))).warnings;
+    };
+    const none = "the cut removes no material; check where its profile lies, the direction and the distance";
+    expect(cut([2, 2], [8, 8]).join("; ")).toBe(`${none}; ${near}`);
+    expect(cut([60, 2], [68, 8])).toEqual([none]);
+    // Through both: the solid is cut and nothing more is said.
+    expect(cut([5, 5], [30, 15])).toEqual([]);
+    expect(bodies(ops)).toEqual([["Scan", 1000], ["Block", 3000]]);
+  });
+
+  // Value: protects=a hole at a sketch of another component looks for a mesh where the placements put the tool;
+  // fails_when=the tool is compared with the mesh in the sketch's component's coordinates, so the note is missing over
+  // the mesh and given beside it; why_new=review fix; seam=replay solid.hole, meshNear.
+  it("says that a hole at another component's sketch left the mesh alone, where the parts stand", () => {
+    const { ops, asset } = withAsset(cubeStl(10));
+    const scan = must(ops.execute("file.insert_mesh", { path: asset, name: "Scan", units: "mm", gap: 0 }, meta(ops, "the scan")));
+    must(ops.execute("component.activate", { component: scan.component }, meta(ops, "work in the import")));
+    must(ops.execute("solid.box", { corner: [20, 0, 0], length: 20, width: 20, height: 10, name: "Block" }, meta(ops, "a block")));
+    must(ops.execute("component.activate", { component: "root" }, meta(ops, "back to the design")));
+    must(ops.occurrence.move({ occurrence: "Scan:1", translate: [100, 0, 0], move_grounded: true }, meta(ops, "the scan and its block aside")));
+    const hole = (at: [number, number]) => {
+      must(ops.execute("component.activate", { component: "root" }, meta(ops, "back to the design")));
+      const sketch = must(ops.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } as never, meta(ops, "a sketch of the design"))).feature;
+      must(ops.sketch.point({ point: at }, meta(ops, "the hole's place")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      must(ops.execute("component.activate", { component: scan.component }, meta(ops, "work in the import")));
+      return must(ops.execute("solid.hole", { sketch, diameter: 4 }, meta(ops, "a hole"))).warnings.join("; ");
+    };
+    expect(hole([105, 5])).toContain("it comes near a mesh, which it leaves alone: `Scan` is a mesh body");
+    const beside = hole([5, 5]);
+    expect(beside).toContain("the hole removes no material");
+    expect(beside).not.toContain("near a mesh");
   });
 
   // Value: protects=a shell that names no body takes the component's one solid, a mesh body beside it not counted;
@@ -333,6 +421,31 @@ describe("mesh.convert", () => {
     expect(ops.getState().steps.at(-1)!.status).toBe("ok");
   });
 
+  // Upstream mesh_convert.rs convert_of_a_body_that_is_not_a_mesh_names_it_and_what_it_is (#34170): a converted body keeps
+  // the mesh body's name, so a second convert must not read as if the pick was not taken; a full turn that closes stays
+  // a surface body.
+  it("says what a body that is no mesh is", () => {
+    const { ops, asset } = withAsset(cubeStl(10, [5, 5, 5]));
+    const scan = must(ops.execute("file.insert_mesh", { path: asset, name: "Mesh", units: "mm", gap: 0 }, meta(ops, "the scan")));
+    must(ops.execute("component.activate", { component: scan.component }, meta(ops, "work in the import")));
+    must(ops.execute("mesh.convert", { body: "Mesh" }, meta(ops, "make it a solid")));
+    box(ops, { name: "Block" });
+    const sketch = (plane: "XY" | "XZ", at: number) => {
+      must(ops.execute("sketch.create", { plane }, meta(ops, "a profile")));
+      must(ops.execute("sketch.rectangle.two_point", { p0: [at, 0], p1: [at + 10, 10] }, meta(ops, "a square")));
+      must(ops.execute("sketch.finish", {}, meta(ops, "done")));
+    };
+    sketch("XY", 100);
+    must(ops.execute("surface.patch", { profiles: [0], name: "Sheet" }, meta(ops, "a flat sheet")));
+    sketch("XZ", 200);
+    must(ops.execute("surface.revolve", { axis: "Z", name: "Ring" }, meta(ops, "a full turn of a closed profile")));
+    const steps = ops.getState().steps.length;
+    for (const [body, what] of [["Mesh", "a solid"], ["Block", "a solid"], ["Sheet", "a surface"], ["Ring", "a surface"]] as const) {
+      expect(refused(ops.execute("mesh.convert", { body }, meta(ops, "convert it")), "BadParams").what).toContain(`\`${body}\` is already ${what} body, there is nothing to convert`);
+    }
+    expect(ops.getState().steps).toHaveLength(steps);
+  });
+
   // Value: protects=an amend of a mesh.convert's `body` binds the step to the other mesh body's maker (cadops amend
   // decision, replay convertBinding): the body named becomes the solid and the one it converted before is a mesh body
   // again; fails_when=the amend keeps the old recorded binding, so the first body stays the solid, or both convert;
@@ -363,8 +476,8 @@ describe("mesh.convert", () => {
     must(ops.execute("mesh.convert", { body: "Scan" }, meta(ops, "make it a solid")));
     const c = must(ops.solid.chamfer({ edges: { all: r.generated!["mesh-1"]! }, distance: 1 }, meta(ops, "break its edges")));
     expect(c.evaluation).toMatchObject({ status: "ok" });
-    // 12 edges of 1/2 mm² by 10 mm, less what the three at each of the 8 corners share: 2/3 mm³.
-    expect(ops.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(1000 - 60 + 8 * (2 / 3), 6);
+    // 12 edges of 1/2 mm² by 10 mm, less what the three at each of the 8 corners share, run on to a point: 3/4 mm³.
+    expect(ops.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(1000 - 60 + 8 * 0.75, 6);
   });
 
   // Value: protects=a mesh.convert whose mesh import is gone or builds nothing leaves no body and does not throw: a

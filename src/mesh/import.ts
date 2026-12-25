@@ -10,11 +10,11 @@ import { readObj } from "./read/obj.js";
 import { isPly, readPly } from "./read/ply.js";
 import { isZip, read3mf } from "./read/threemf.js";
 import { isGlb, isGltfJson, readGltf } from "./read/gltf.js";
-import { MESH_UNITS, MeshReadError, type MeshFile, type MeshFormat, type MeshUnit } from "./read/types.js";
+import { MESH_READING, MESH_UNITS, MeshReadError, type MeshFile, type MeshFormat, type MeshReading, type MeshUnit } from "./read/types.js";
 import { MAX_MESH_COORDINATE, defectPlaces, meshBox, meshDefects, meshKind, orientMesh, weldMesh, type MeshDefects, type MeshKind, type TriMesh } from "./trimesh.js";
 import type { Vec3 } from "../kernel/types.js";
 
-export { MESH_FORMATS, MESH_UNITS, MeshReadError, type MeshFile, type MeshFormat, type MeshUnit } from "./read/types.js";
+export { MESH_FORMATS, MESH_READING, MESH_UNITS, MeshReadError, type MeshFile, type MeshFormat, type MeshReading, type MeshUnit } from "./read/types.js";
 
 /** The format of a mesh file by its bytes, or null: GLB and 3MF (a zip) by their magic, PLY by its header, binary STL
  *  by its size, ASCII STL by "solid" and facets, a .gltf as JSON with an asset, OBJ as text with `v` and `f` lines. */
@@ -31,10 +31,11 @@ export function sniffMeshFormat(bytes: Uint8Array): MeshFormat | null {
   return null;
 }
 
-/** The file's meshes as written; `defaultName` names a mesh the file leaves unnamed (an STL's, a PLY's). */
-export function readMeshFile(bytes: Uint8Array, format: MeshFormat, defaultName: string): MeshFile {
+/** The file's meshes as written; `defaultName` names a mesh the file leaves unnamed (an STL's, a PLY's);
+ *  `reading`: the way an OBJ's or PLY's faces are read (MeshReading), default today's. */
+export function readMeshFile(bytes: Uint8Array, format: MeshFormat, defaultName: string, reading = MESH_READING): MeshFile {
   try {
-    return readMeshFileAs(bytes, format, defaultName);
+    return readMeshFileAs(bytes, format, defaultName, reading);
   } catch (e) {
     // A file the reader did not foresee (a JSON field of the wrong type, a count too large to allocate) is still the
     // file's fault, not the importer's: callers handle a MeshReadError.
@@ -43,14 +44,16 @@ export function readMeshFile(bytes: Uint8Array, format: MeshFormat, defaultName:
   }
 }
 
-function readMeshFileAs(bytes: Uint8Array, format: MeshFormat, defaultName: string): MeshFile {
+function readMeshFileAs(bytes: Uint8Array, format: MeshFormat, defaultName: string, reading: MeshReading): MeshFile {
   switch (format) {
-    case "stl":
-      return { format, meshes: [readStl(bytes, defaultName)], warnings: [] };
+    case "stl": {
+      const r = readStl(bytes, defaultName);
+      return { format, meshes: [r.mesh], warnings: r.warnings };
+    }
     case "obj":
-      return { format, ...readObj(bytes, defaultName) };
+      return { format, ...readObj(bytes, defaultName, reading) };
     case "ply":
-      return { format, meshes: [readPly(bytes, defaultName)], warnings: [] };
+      return { format, meshes: [readPly(bytes, defaultName, reading)], warnings: [] };
     case "3mf": {
       const r = read3mf(bytes);
       return { format, meshes: r.meshes, warnings: r.warnings, ...(r.unit ? { unit: r.unit } : {}) };
@@ -71,6 +74,27 @@ export interface MeshImportOptions {
   readonly gap: number;
   /** The axis the file holds up; default the one its format says (glTF: Y), else Z. */
   readonly up?: "y" | "z";
+}
+
+/** The units an out of range mesh is told to try: file.insert_mesh's (upstream's list; a micron is a 3MF's alone). */
+const TRY_UNITS = ["mm", "cm", "m", "in", "ft"] as const;
+
+/** Why the mesh, in `unit` and not yet scaled, can't be imported at that unit: a coordinate that is not finite, or one
+ *  past MAX_MESH_COORDINATE once scaled, with how far the file reaches in its own numbers and in mm, and the units it
+ *  would fit at (upstream #34258). Null when every coordinate fits. */
+function outOfRange(label: string, positions: Float64Array, unit: MeshUnit): string | null {
+  let reach = 0;
+  for (const v of positions) {
+    if (!Number.isFinite(v)) return `${label} has a coordinate that is not a finite number`;
+    reach = Math.max(reach, Math.abs(v));
+  }
+  const mm = reach * MESH_UNITS[unit];
+  if (mm <= MAX_MESH_COORDINATE) return null;
+  // The fewest decimals that still show the reach past the limit.
+  const digits = Array.from({ length: 10 }, (_, d) => mm.toFixed(d)).find((t) => Number(t) > MAX_MESH_COORDINATE) ?? String(mm);
+  const fits = TRY_UNITS.filter((u) => reach * MESH_UNITS[u] <= MAX_MESH_COORDINATE);
+  const way = fits.length ? `units that fit: ${fits.join(", ")}` : "no unit brings it within the limit; move it nearer the origin in the file";
+  return `${label} reaches ${reach} from the origin, which at ${unit} is ${Number.isFinite(mm) ? `${digits} mm` : "beyond any number"}, past the limit of ${MAX_MESH_COORDINATE} mm; ${way}`;
 }
 
 export interface ImportedMesh {
@@ -107,12 +131,11 @@ export function importMeshFile(file: MeshFile, options: MeshImportOptions): Mesh
   for (const [index, m] of file.meshes.entries()) {
     // An STL's or PLY's mesh is read unnamed (the call names it later).
     const label = m.name ? `mesh \`${m.name}\`` : file.meshes.length > 1 ? `mesh ${index + 1}` : "the mesh";
+    const far = outOfRange(label, m.positions, unit);
+    if (far) throw new MeshReadError(far);
     const positions = new Float64Array(m.positions.length);
     for (let i = 0; i < positions.length; i += 3) {
       const x = m.positions[i]! * scale, y = m.positions[i + 1]! * scale, z = m.positions[i + 2]! * scale;
-      if (!(Math.abs(x) < MAX_MESH_COORDINATE && Math.abs(y) < MAX_MESH_COORDINATE && Math.abs(z) < MAX_MESH_COORDINATE)) {
-        throw new MeshReadError(`${label} is out of range at this unit`);
-      }
       // Y up stood up: a quarter turn about X, Y becoming Z.
       if (up === "y") positions.set([x, 0 - z, y], i);
       else positions.set([x, y, z], i);

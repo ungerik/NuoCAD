@@ -69,7 +69,7 @@ describe("every command's description", () => {
   });
 
   it("marks the optional params in the signature", () => {
-    expect(described("solid.chamfer").signature).toBe("solid.chamfer(edges, distance, distance2?, angle?, flip?, tangent_chain?)");
+    expect(described("solid.chamfer").signature).toBe("solid.chamfer(edges, distance, distance2?, angle?, flip?, corner?, tangent_chain?)");
     expect(described("solid.engrave").signature).toBe("solid.engrave(sketch?, curves?, tool, targets?, face?)");
     expect(described("edit.undo").signature).toBe("edit.undo()");
   });

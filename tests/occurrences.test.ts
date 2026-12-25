@@ -103,6 +103,29 @@ describe("occurrence.copy and placements (plan A1)", () => {
 });
 
 describe("occurrence.move, .ground and .reparent (plan A1)", () => {
+  // Value: protects=a 4×4 written column by column is refused by name, with how to put it right (upstream #33360,
+  // a_listed_transform_given_to_to_matrix_is_refused_as_column_major); fails_when=it gets the general matrix refusal, or
+  // a projective matrix is called column-major; why_new=#33360; seam=geom/placement columnMajorProblem.
+  it("says a column-major matrix is one, and leaves the placement", () => {
+    const { ops } = bracket();
+    must(ops.occurrence.copy({ component: "Bracket", translate: [5, 5, 5] }, meta(ops, "a second bracket")));
+    const columns = [[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [0, -222.1, 0, 1]];
+    for (const given of [columns, columns.flat()]) {
+      for (const k of ["to_matrix", "matrix"]) {
+        expect(refused(ops.occurrence.move({ occurrence: "Bracket:2", [k]: given }, meta(ops, "column-major")), "BadParams").what).toMatch(new RegExp(`\`${k}\` is column-major .*transpose it$`));
+      }
+      expect(refused(ops.occurrence.copy({ component: "Bracket", transform: given }, meta(ops, "column-major")), "BadParams").what).toMatch(/column-major/);
+      expect(refused(ops.component.create({ name: "Plate", transform: given }, meta(ops, "column-major")), "BadParams").what).toMatch(/column-major/);
+      expect(refused(ops.solid.move({ bodies: ["Block"], matrix: given }, meta(ops, "column-major")), "BadParams").what).toMatch(/column-major/);
+    }
+    expect(ops.getState().occurrences![1]!.transform).toEqual([1, 0, 0, 5, 0, 1, 0, 5, 0, 0, 1, 5]);
+    const rows = [0, 1, 2, 3].map((r) => columns.map((c) => c[r]!));
+    expect(must(ops.occurrence.move({ occurrence: "Bracket:2", to_matrix: rows }, meta(ops, "transposed"))).transform).toEqual([0, -1, 0, 0, 1, 0, 0, -222.1, 0, 0, 1, 0]);
+    for (const projective of [[[1, 0, 0, 3], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0.5, 1]], [[2, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [1, 2, 3, 1]]]) {
+      expect(refused(ops.occurrence.move({ occurrence: "Bracket:2", to_matrix: projective }, meta(ops, "projective")), "BadParams").what).not.toMatch(/column-major/);
+    }
+  });
+
   // Value: protects=a move amends the placing entry (owner decision 2026-12-20: no history step), local and world space
   // compose as upstream (local T' = M·T, world T' = inv(Wp)·M·Wp·T), grounded placements refuse unless move_grounded,
   // a plain-number angle is degrees; fails_when=the composition order flips or a move lands as a step; why_new=A1;

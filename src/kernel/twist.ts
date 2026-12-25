@@ -10,10 +10,11 @@
 // P the path's point and E the turned frame, so a wall is the tensor product of its section curve and one quintic
 // B-spline of P and E, which has the value and two derivatives exact at every knot (as helix.ts does for a coil).
 
+import { insidePolygon } from "../geom/polygon.js";
 import { add, cross, dot, len3, scale, sub, unit } from "../geom/vec3.js";
 import type { Vec2, Vec3 } from "../geom/types.js";
 import { quinticPoles, sectionCurves, sectionPolygon, type Jet, type SectionCurve } from "./helix.js";
-import { pieceTangent } from "./spacePath.js";
+import { pieceStart, pieceTangent } from "./spacePath.js";
 import type { Frame, ProfileLoop, SpacePiece, SweepOrientation } from "./types.js";
 
 const TAU = 2 * Math.PI;
@@ -644,4 +645,160 @@ export function atPathStart(pieces: readonly SpacePiece[], orientation: SweepOri
   else { r = from.e[1][0]; for (let i = 0; i < 64; i++) r = carried(piece, r, (at.w * i) / 64, (at.w * (i + 1)) / 64); }
   const e = [t, r, cross(t, r)] as const, back = (v: Vec3): Vec3 => combine(...plain.start.e, [dot(v, e[0]), dot(v, e[1]), dot(v, e[2])]);
   return { origin: add(plain.start.p, back(sub(frame.origin, there.p))), xDir: back(frame.xDir), yDir: back(frame.yDir), normal: back(frame.normal) };
+}
+
+/** Where a path bends more tightly than a section swept along it allows. */
+export interface FoldingBend {
+  readonly at: Vec3;
+  /** The path's radius of curvature there. */
+  readonly radius: number;
+  /** How far the section reaches from the path towards the inside of the bend, square to the path. */
+  readonly reach: number;
+  /** The most it may reach there: `radius` for a section square to the path, less for a tilted one, which folds sooner. */
+  readonly allowed: number;
+}
+
+/** Stations a curved piece of the path is read at by foldingBend (upstream BEND_STATIONS). */
+const BEND_STATIONS = 256;
+
+/** The middle of a loop's area, in space. */
+function centreOf(loop: ProfileLoop, frame: Frame): Vec3 {
+  const { area, moment } = areaOf(sectionCurves(loop));
+  return add(add(frame.origin, frame.xDir, moment[0] / area), frame.yDir, moment[1] / area);
+}
+
+/** The section's outlines as points: enough on a curve to miss less than a thousandth of its size. */
+function outlinePoints(loops: readonly ProfileLoop[]): Vec2[][] {
+  return loops.map((loop) => sectionCurves(loop).flatMap((c) => {
+    const all = sectionPolygon([c]), step = Math.max(1, Math.floor(all.length / 48));
+    return all.filter((_, i) => i % step === 0);
+  }));
+}
+
+/**
+ * The bend of the path at which a section swept along it, turning with it, folds back through itself, the worst of them
+ * (upstream cad-geom path.rs folding_bend, #39597, which reads free-form bends only). A point of the section carried at
+ * the offsets a along the path's direction T and o across it moves through the section's plane (normal n) as
+ * 1 − κ·(o − a·n⊥/n_T): it turns back where κ times its offset towards the inside of the bend exceeds one. The section
+ * folds where that holds for part of it and not for the rest; reaching outwards it never does. Along a path in one plane
+ * the offsets stay as they are round corners too; along any other the smooth motion carries them. Null when no bend
+ * folds it, and for a section kept parallel or turned toward a direction that is not square to the path's plane.
+ */
+export function foldingBend(pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, loops: readonly ProfileLoop[]): FoldingBend | null {
+  if (orientation === "parallel") return null;
+  const jets = pieces.map((p) => Array.from({ length: p.kind === "line" ? 1 : BEND_STATIONS + 1 }, (_, i) => curveJets(p, i / BEND_STATIONS)));
+  const all = jets.flat().filter((j) => len3(j.d1) > 1e-9);
+  const bend = (j: { d1: Vec3; d2: Vec3 }) => len3(cross(j.d1, j.d2)) / len3(j.d1) ** 3;
+  const bent = all.reduce((a, b) => (bend(b) > bend(a) ? b : a));
+  if (!(bend(bent) > 1e-9)) return null;
+  const up = unit(cross(bent.d1, bent.d2)), flat = all.every((j) => Math.abs(dot(unit(j.d1), up)) < 1e-6);
+  if (typeof orientation === "object" && !(flat && len3(cross(unit(orientation.direction), up)) < 1e-6)) return null;
+  const start = atPathStart(pieces, orientation, frame, centreOf(loops[0]!, frame));
+  if (typeof start === "string") return null;
+  const n = unit(start.normal), from = curveJets(pieces[0]!, 0), t0 = unit(from.d1);
+  const stations: { p: Vec3; k: Vec3; axes: readonly [Vec3, Vec3] }[] = [];
+  let axes: readonly [Vec3, Vec3];
+  if (flat) {
+    axes = [cross(up, t0), up];
+    for (const j of all) {
+      const t = unit(j.d1), across = add(j.d2, t, -dot(j.d2, t));
+      stations.push({ p: j.p, k: scale(across, 1 / dot(j.d1, j.d1)), axes: [cross(up, t), up] });
+    }
+  } else {
+    const m = twistMotion(pieces, orientation, 0, sectionReach(loops, start, from.p));
+    if (typeof m === "string") return null;
+    axes = [m.start.e[1], m.start.e[2]];
+    for (const s of m.pieces.flatMap((p) => p.states)) stations.push({ p: s.p[0], k: scale(s.e[0][1], 1 / len3(s.p[1])), axes: [s.e[1][0], s.e[2][0]] });
+  }
+  const through = dot(n, t0);
+  if (Math.abs(through) < 1e-6) return null;
+  const lean: Vec2 = [dot(n, axes[0]) / through, dot(n, axes[1]) / through];
+  const points = outlinePoints(loops.slice(0, 1))[0]!.map((q) => {
+    const d = sub(add(add(start.origin, start.xDir, q[0]), start.yDir, q[1]), from.p), along = dot(d, t0);
+    const o: Vec2 = [dot(d, axes[0]), dot(d, axes[1])];
+    return { o, folds: [o[0] - along * lean[0], o[1] - along * lean[1]] as const };
+  });
+  // The motion of a path in space is worked out in steps, so a bend that only just folds is let through.
+  const slack = flat ? 1e-6 : 1e-3;
+  let worst: (FoldingBend & { far: number }) | null = null;
+  for (const s of stations) {
+    const curve = len3(s.k);
+    if (!(curve > 1e-12)) continue;
+    const inward: Vec2 = [dot(s.k, s.axes[0]) / curve, dot(s.k, s.axes[1]) / curve];
+    let most = -Infinity, least = Infinity, reach = -Infinity;
+    for (const { o, folds } of points) {
+      const x = folds[0] * inward[0] + folds[1] * inward[1];
+      most = Math.max(most, x), least = Math.min(least, x), reach = Math.max(reach, o[0] * inward[0] + o[1] * inward[1]);
+    }
+    const far = curve * most;
+    if (far > 1 + slack && curve * least < 1 && (!worst || far > worst.far * (1 + 1e-9))) worst = { far, at: s.p, radius: 1 / curve, reach, allowed: reach / curve / most };
+  }
+  return worst;
+}
+
+/** Whether a path comes within `near` of itself after turning by a right angle or more on the way: a sweep that no bend
+ *  folds meets itself nowhere else. Read at places along the path, the way between two of them counted as near. */
+function comesBack(pieces: readonly SpacePiece[], near: number): boolean {
+  const at: { p: Vec3; step: number; turned: number }[] = [];
+  let turning = 0, before: Vec3 | null = null;
+  for (const piece of pieces) {
+    const n = piece.kind === "line" ? 1 : 16;
+    for (let i = 0; i <= n; i++) {
+      const { p, d1 } = curveJets(piece, i / n), t = unit(d1), from = at.at(-1);
+      if (before) turning += Math.atan2(len3(cross(before, t)), dot(before, t));
+      // The arc between two places is a little longer than its chord.
+      at.push({ p, step: from ? 1.1 * len3(sub(p, from.p)) : 0, turned: turning });
+      before = t;
+    }
+  }
+  return at.some((a, i) => at.some((b, j) => j > i && b.turned - a.turned > Math.PI / 2 - 0.2 && len3(sub(a.p, b.p)) <= near + a.step + b.step));
+}
+
+/** The most sections runsIntoItself looks for in the rest of the sweep. */
+const MEETING_SECTIONS = 256;
+
+/**
+ * Whether a sweep runs into itself: a point on the outline of one of its sections lies inside another section, by more
+ * than a hundredth of the section's reach, so the place is swept twice (upstream sweep_clearance.rs, #34650, which looks
+ * at the end sections of a path that comes back). Only an overlap found says so: parts that touch, and a path with
+ * corners, whose sections a mitre cuts short, decide nothing.
+ */
+export function runsIntoItself(pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, loops: readonly ProfileLoop[]): boolean {
+  if (orientation === "parallel" || (pieces.length === 1 && pieces[0]!.kind === "line")) return false;
+  const start = atPathStart(pieces, orientation, frame, centreOf(loops[0]!, frame));
+  if (typeof start === "string") return false;
+  const reach = sectionReach(loops, start, pieceStart(pieces[0]!));
+  if (!comesBack(pieces, 2 * reach)) return false;
+  const m = twistMotion(pieces, orientation, 0, reach);
+  if (typeof m === "string") return false;
+  const outlines = outlinePoints(loops), points = outlines.flat().map((q) => toStart(m, start, q)), normal = sectionNormal(m, start);
+  // Long straight pieces have few stations: the way from one to the next counts as reach.
+  const states = m.pieces.flatMap((p, i) => (i ? p.states.slice(1) : p.states)), steps = states.map((s, i) => (i ? len3(sub(s.p[0], states[i - 1]!.p[0])) : 0));
+  const normals = states.map((s) => normalAt(s, normal)), margin = Math.max(CLEAR_MM, 0.01 * reach);
+  /** Where a point of the world lies in the section at a station, in the section's own sketch. */
+  const inSection = (s: State, w: Vec3): Vec2 => {
+    const d = sub(w, s.p[0]), at = sub(add(m.start.p, combine(...m.start.e, [dot(d, s.e[0][0]), dot(d, s.e[1][0]), dot(d, s.e[2][0])])), start.origin);
+    return [dot(at, start.xDir), dot(at, start.yDir)];
+  };
+  const within = (q: Vec2): boolean =>
+    insidePolygon(q, outlines[0]!) && !outlines.slice(1).some((h) => insidePolygon(q, h)) && outlines.every((o) => o.every((a, i) => {
+      const b = o[(i + 1) % o.length]!, x = b[0] - a[0], y = b[1] - a[1], l = x * x + y * y;
+      const u = l > 0 ? Math.min(1, Math.max(0, ((q[0] - a[0]) * x + (q[1] - a[1]) * y) / l)) : 0;
+      return Math.hypot(q[0] - a[0] - u * x, q[1] - a[1] - u * y) > margin;
+    }));
+  const every = Math.max(1, Math.ceil(states.length / MEETING_SECTIONS));
+  for (const here of states.filter((_, k) => k % every === 0 || k === states.length - 1)) {
+    const world = points.map((c) => carry(here, c));
+    for (let i = 1; i < states.length; i++) {
+      if (len3(sub(states[i]!.p[0], here.p[0])) > 2 * reach + steps[i]!) continue;
+      const [a, b] = [states[i - 1]!, states[i]!];
+      for (const w of world) {
+        const f = dot(sub(w, a.p[0]), normals[i - 1]!) - dot(points[0]!, normal), g = dot(sub(w, b.p[0]), normals[i]!) - dot(points[0]!, normal);
+        if (f === g || f * g > 0) continue;
+        const p = inSection(a, w), q = inSection(b, w), u = f / (f - g);
+        if (within([p[0] + u * (q[0] - p[0]), p[1] + u * (q[1] - p[1])])) return true;
+      }
+    }
+  }
+  return false;
 }

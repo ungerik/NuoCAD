@@ -92,7 +92,13 @@ export function classifyDxf(text: string): DxfClassified {
     geometry = readDxfDrawing(text).geometry;
   } catch (e) {
     if (!(e instanceof DrawingError)) throw e;
-    error = e.message;
+    // One that passes the reader's work limit only for its long SPLINEs kept whole is read with them thinned, as the
+    // insert reads it (drawing.ts readDxfForInsert).
+    try {
+      geometry = readDxfDrawing(text, true).geometry;
+    } catch {
+      error = e.message;
+    }
   }
   const pairs = text.length <= MAX_DRAWING_CHARS ? dxfPairs(text) : [];
   const section = (name: string): DxfRecord[] => {

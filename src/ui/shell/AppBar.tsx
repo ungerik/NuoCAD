@@ -14,7 +14,7 @@ import type { HistoryStepView } from "../../ops/cadops";
 import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { chooseAlsoSaveFolder, newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
-import { usePrefs } from "../prefs";
+import { keyNames, setPref, usePrefs } from "../prefs";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
 import { effectiveThemeId, selectAppearance, selectTheme } from "../theme/hooks.js";
@@ -131,6 +131,7 @@ export function AppBar() {
     { label: "Watch Recording…", tip: "Play back a saved design's construction without closing this one", run: () => void watchRecording() },
     "sep",
     { label: "Update Links…", disabled: disabledReason("component.update_links"), tip: "The linked STEP files with their state (Linked, Changed, Missing, Unchecked): bring the changed ones in as one undo step, relink a file that moved, or break a link", run: () => void start("component.update_links") },
+    { label: "Visible bodies only", checked: prefs.export_visible_only, stay: true, tip: "Ticked, Export STEP leaves hidden bodies out and Save as mesh starts with the bodies the view shows; kept as last ticked", run: () => setPref("export_visible_only", !prefs.export_visible_only) },
     { label: "Export STEP…", disabled: disabledReason("file.export_step"), tip: "Save the selected bodies (all when none is selected) as a STEP file, each an exact solid named after its body", run: () => void start("file.export_step") },
     { label: "Save as mesh…", disabled: disabledReason("file.save_mesh"), tip: "Save bodies as an STL (binary or ASCII) or a 3MF file, at a mesh quality and unit you choose", run: () => void start("file.save_mesh") },
     "sep",
@@ -192,7 +193,7 @@ export function AppBar() {
           variant="unstyled"
           size="unstyled"
           className="iconbtn"
-          title={historyTip("Undo (Ctrl+Z)", next?.undo)}
+          title={historyTip(keyNames("Undo (Ctrl+Z)"), next?.undo)}
           disabled={Boolean(disabledReason("edit.undo"))}
           onClick={() => void start("edit.undo")}
         >
@@ -202,7 +203,7 @@ export function AppBar() {
           variant="unstyled"
           size="unstyled"
           className="iconbtn"
-          title={historyTip("Redo (Ctrl+Y)", next?.redo)}
+          title={historyTip(keyNames("Redo (Ctrl+Y)"), next?.redo)}
           disabled={Boolean(disabledReason("edit.redo")) || revision === 0}
           onClick={() => void start("edit.redo")}
         >
@@ -243,7 +244,7 @@ export function AppBar() {
         <Button ref={help} variant="unstyled" size="unstyled" className="rbtn" title="Help" {...opens(help.current)} onClick={(e) => open(e, "help")}>
           <Icon id="help" size={16} dark={darkUi} />
         </Button>
-        <Button variant="unstyled" size="unstyled" className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
+        <Button variant="unstyled" size="unstyled" className="rbtn" title={keyNames("Preferences (Ctrl+,)")} onClick={() => (setMenu(null), openPreferences())}>
           <Icon id="settings" size={16} dark={darkUi} />
         </Button>
         <span className="version cad-num tabular-nums" title={`NuoCAD ${desktop() ? "desktop " : ""}${version} · ${COPYRIGHT}`}>v{version}</span>

@@ -56,8 +56,9 @@ export function patternParamsError(command: PatternCommand, p: Record<string, un
   const e = p["entities"];
   if (has("entities") && !(Array.isArray(e) && e.length > 0 && e.length <= 10_000 && e.every((x) => typeof x === "string" && x.length > 0))) return { path: "/entities", expected: "a non-empty list of sketch curve or point ids" };
   if (!has("pattern") && !has("entities")) return { path: "/entities", expected: "the sketch curves or points to copy (or `pattern`, the id of a pattern to edit)" };
-  // A circular pattern takes 2 to 500 (its catalogue entry and dialog): one instance would be the original alone.
-  const shared = ref("pattern", false) ?? count("count", command === "sketch.pattern.circular" ? 2 : 1) ?? align("alignment") ?? flag("reversed");
+  // A circular pattern of 1 keeps the original alone and can be edited to more and back (upstream #35283); the dialog takes
+  // 2 and up, as upstream's does.
+  const shared = ref("pattern", false) ?? count("count", 1) ?? align("alignment") ?? flag("reversed");
   if (shared) return shared;
   if (command === "sketch.pattern.circular") {
     const c = p["center"];
@@ -157,7 +158,6 @@ export function applyPattern(command: PatternCommand, params: Record<string, unk
   }
   if (p["count"] === undefined) throw new RangeError("`count` is required: the number of instances, the original included");
   const n = count(p["count"], "count");
-  if (circular && n < 2) throw new RangeError("`count` must be a whole number from 2 to 500");
   let kind: SketchPatternKind;
   let center: string | undefined;
   if (circular) {

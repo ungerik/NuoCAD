@@ -99,12 +99,11 @@ describe("solid.chamfer sizes", () => {
   it("chamfers every edge of the body with {all}", () => {
     const { ops, base } = boxed();
     const r = must(chamfer(ops, { edges: { all: base }, distance: 1 }));
-    // 12 edges, 8 corners: 6 faces and 12 bevels, and a triangle at each corner.
-    expect(topologyOf(ops, r.feature!).faces.length).toBe(26);
+    // 6 faces and 12 bevels, which run to a point at each corner. Along the 360 mm of edges they take 1/2 off per mm, and
+    // at each corner, where three of them overlap, 3/4 less.
+    expect(topologyOf(ops, r.feature!).faces.length).toBe(18);
     expect(topologyOf(ops, r.feature!).faces.filter((f) => f.role.startsWith("face:"))).toEqual([]);
-    const v = volume(ops)!;
-    expect(v).toBeGreaterThan(BOX_V - (4 * (40 + 30 + 20)) / 2);
-    expect(v).toBeLessThan(BOX_V - (4 * (38 + 28 + 18)) / 2);
+    expectClose(volume(ops), BOX_V - (180 - 8 * 0.75));
   });
 
   it("chamfers a cylinder's rim", () => {

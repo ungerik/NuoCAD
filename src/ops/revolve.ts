@@ -114,7 +114,7 @@ export function revolveParamsError(id: "solid.revolve" | "surface.revolve", p: R
   const angle2 = p["angle2"];
   if (angle2 !== undefined && !(typeof angle2 === "number" && Number.isFinite(angle2) && Math.abs(angle2) <= 360)) return ["/angle2", "degrees, at most 360 either way: the other side's angle", angle2];
   const direction = p["direction"];
-  if (direction !== undefined && !(typeof direction === "string" && direction.toLowerCase() === "symmetric")) return ["/direction", "symmetric (the angle split either side of the sketch plane)", direction];
+  if (direction !== undefined && !(typeof direction === "string" && /^(symmetric|positive)$/i.test(direction))) return ["/direction", "symmetric (the angle split either side of the sketch plane) or positive (one way, as without it)", direction];
   for (const k of ["symmetric", "faced", "stays_surface", "whole_curves"]) if (p[k] !== undefined && typeof p[k] !== "boolean") return [`/${k}`, "true or false", p[k]];
   if (p["whole_curves"] === false) return ["/whole_curves", "absent or true: each run of spans of one curve turns one face (a face per span, as designs saved before it keep, is not ported)", p["whole_curves"]];
   const operation = p["operation"];

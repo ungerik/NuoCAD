@@ -10,6 +10,10 @@ Written against solidcraft `f9342aa8b6346716f67b43a993e9026d3084142e` (2026-10-1
 receipts `path:line` and every count "at the pin" in this guide refer to that commit. The current
 pin is the ledger's `pin`; `CHANGELOG.md` records each move.
 
+Upstream's repository is https://github.com/tangency-labs/solidcraft; it was `bherbruck/solidcraft` before, and
+GitHub redirects that address, so an older checkout still fetches. To switch one:
+`git remote set-url origin git@github.com:tangency-labs/solidcraft.git`.
+
 ## 0. First ten minutes
 
 Three commands, from a clean checkout (bun ≥ 1.3, python3 ≥ 3.11, jq ≥ 1.7; cargo only for the
@@ -59,23 +63,23 @@ how it is recorded.
 
 **Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`), defined by category
 (owner, 2026-12-04): a category is an upstream namespace, and every id in an in-scope namespace is in
-scope, including the ones upstream adds later. That is 565 of upstream's 1181
-command ids at `b01cd951` and 75 of its 108 `FeatureKind`
+scope, including the ones upstream adds later. That is 582 of upstream's 1247
+command ids at `0b976da3` and 80 of its 115 `FeatureKind`
 variants. In scope:
 
 | Category | Namespaces (ids in scope) |
 |---|---|
-| Sketch: every primitive, construction lines, constraints, modify, 3D sketches, DXF/SVG/airfoil import and export | `sketch` 163 |
-| Solid: every primitive and operation, alignment, bodies and faces | `solid` 47, `body` 7, `face` 1, `model` 7 |
-| Surfaces: zero-thickness bodies, and `surface.thicken`, which makes a solid of one (owner, 2026-12-07) | `surface` 26 |
+| Sketch: every primitive, construction lines, constraints, modify, 3D sketches, DXF/SVG/airfoil import and export | `sketch` 164 |
+| Solid: every primitive and operation, alignment, bodies and faces | `solid` 50, `body` 8, `face` 1, `model` 7 |
+| Surfaces: zero-thickness bodies, and `surface.thicken`, which makes a solid of one (owner, 2026-12-07) | `surface` 29 |
 | Construction and parameters | `construct` 25, `parameters` 18, `expr` 1 |
 | Components and occurrences (the base of assemblies and extensions) | `component` 40, `occurrence` 9 |
 | Materials (physical: density and engineering cards) | `material` 8 |
 | Mesh bodies | `mesh` 3 |
 | Selection | `select` 12, `selection` 2 |
-| History and workflow: timeline, folders, copy and paste, undo, repeat | `timeline` 26, `edit` 5 |
-| View and browser: named views, fit, home, visibility, isolate | `view` 50, `browser` 16 |
-| Inspect and analysis | `inspect` 41 |
+| History and workflow: timeline, folders, copy and paste, undo, repeat | `timeline` 27, `edit` 5 |
+| View and browser: named views, fit, home, visibility, isolate | `view` 52, `browser` 19 |
+| Inspect and analysis | `inspect` 44 |
 | Intended contacts and the bill of materials, single ids from the otherwise excluded `assembly` namespace (owner, 2026-12-18: the clearance-requirements plan's Q1 takes upstream's saved contacts; 2026-12-20: plan step L5 takes `assembly.bom`) | `assembly` 4 |
 | Files, recovery and part metadata | `file` 21, `doc` 5, `document` 7, `engine` 3 |
 | Reference images on a plane, and tracing one into a sketch (owner, 2026-12-13); decals, images on a body's face (owner, 2026-12-14) | `canvas` 8 |
@@ -83,11 +87,12 @@ variants. In scope:
 
 Exceptions inside these namespaces sit in `scope.exclude`, each with its reason in `scope.reasons`:
 freehand ink strokes, the render workspace's view commands, tabs (an open question), robot-model
-exports, desktop slicers, file signing, PCB import, desktop file management, plugin import, and the
-two fastener analyses. Out of scope by design (`scope.excludePrefixes`, each with a reason): freeform, sheet metal, plastics, frames and weldments, assembly
+exports, desktop slicers, file signing, PCB import, desktop file management, plugin import, the
+two fastener analyses, and T-spline surfaces (`surface.tspline*`, freeform). Out of scope by design
+(`scope.excludePrefixes`, each with a reason): freeform, sheet metal, plastics, frames and weldments, assembly
 features and joints (after components), motion, explode, contact sets, configurations, drawings,
 render, point clouds and scans, libraries and standard parts, generators
-(pulley, shaft spline), notes, plugins, tabs, and window chrome. Every upstream namespace is in
+(pulley, shaft spline), notes, the built-in assistant's design notes, plugins, tabs, and window chrome. Every upstream namespace is in
 one list or the other: `scripts/check-port-docs.sh` fails with `E_UNCLASSIFIED` on an id in
 neither, so a new namespace upstream gets a decision instead of falling out of scope unseen. A
 new area needs a note in `docs/design.md` and a scope-block change, never a quiet port.
@@ -236,7 +241,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 | `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over replicad/OCCT (`src/kernel/replicad.ts`) | an adapter, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
 | `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through replicad + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF export out of scope; glTF import came with mesh bodies (`src/mesh/read/`, 2026-12-20) |
-| `engine/cmd/*` (396 command specs at the first pin, 1181 at b01cd951) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
+| `engine/cmd/*` (396 command specs at the first pin, 1247 at 0b976da3) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
 | `mcp` (15 tools) | 2.8k | Generic MCP tools (`src/mcp/`, `nuocad/mcp`, `nuocad/mcp/server`, `nuocad-mcp`; `docs/cad-api.md` §6, `docs/library.md`) | built in stage 4 (`docs/plans/2026-11-22-mcp-library.md`): a small set of generic tools (`read`, `execute`, `batch`, `list_commands`, `describe_command`, `get_state`, `get_history`, `get_operation`, `amend`, `retract`, `resolve`, `file`, `external`, plus view/app tools `screenshot`, `view`, `show_design`, `ui`, `pending`, `cancel`, `running`) rather than one tool per catalogue entry |
 | `ui-egui` (egui front end) | 97.7k | React UI in `src/ui` (React, react-three-fiber, three.js, zustand) over the CAD runtime worker (`src/runtime`) | **ported** (owner decision 2026-10-20): the egui source is read for layout, measurements, colours and interaction behaviour, which are re-implemented in React with `path:line` receipts in each component; no Rust is translated. Since the shell redesign (owner decision 2026-12-07) also `crates/ui-kit`, `crates/theme` and `crates/look`: theme tokens are generated from `crates/theme/src/palettes.rs` by `scripts/gen-theme-tokens.ts`; the icon masters are vendored by `scripts/gen-ui-assets.ts` (§11). Since 2026-12-21 (owner decision 1 of `docs/plans/2026-12-21-t3-ui-stack-and-themes.md`) the interface's styling, colours and typography follow T3 Code's Tailwind v4 and Base UI stack and its theme engine instead; layout, sizes, icons and interaction behaviour still come from upstream, and the CAD colours (`src/ui/theme.ts`) start from upstream's tokens: selection, axis and sketch colours stay upstream's unless a theme's `cad` section overrides them, while the viewport background and accents are tuned to the active theme (decision 2) |
@@ -282,7 +287,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 6. **Every mutation takes `intent`, `expected_revision` (required) and `operationId`.** Reads take
    nothing extra and append nothing.
 7. **Preconditions are `Disabled` errors naming the command that satisfies them**, not booleans.
-   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 312 of 1181 false at `b01cd951`)
+   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 320 of 1247 false at `0b976da3`)
    is never the contract.
 8. **Effects are declared, not discovered.** `read-only | mutating | file-io | external` in the
    overlay; `batchable` = mutating minus history, cutoff, camera and lifecycle commands (`edit.*`,
@@ -429,7 +434,8 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   island in a pocket, and each piece of a pocket's face the round cuts in several, adds the faces it ends at to its name,
   `<role>@<faceRole>+<faceRole>`; where several pieces end at the same faces it is `<role>@face:<k>`, which references
   refuse (2026-12-24). **A chamfer** (2026-12-22;
-  `GeometryKernel.chamfer`, `BRepFilletAPI_MakeChamfer`) names its bevels and corner patches the same way, and gives
+  `GeometryKernel.chamfer`, `BRepFilletAPI_MakeChamfer`) names its bevels and corner patches the same way (since
+  2026-12-25 three bevels at a corner run to a point by default and leave no patch; `corner: chamfer` cuts one), and gives
   every edge of a picked edge's tangent chain a bevel named after that edge. **A shell** (2026-12-23;
   `GeometryKernel.shell`) names the inner side of a wall `<shellStep>:inner(<role>)` after its outer face (upstream
   `inner:<face>`), and the rim round an opening keeps the opened face's role, `#2`, `#3` where it falls into parts. Where the
@@ -614,7 +620,7 @@ whole.
 ## 9. Feature semantics
 
 For each in-scope `FeatureKind` variant: its **fields and referenced types with serde defaults are
-the generated table** `generated/solidcraft-features.md` (D8; 108 variants and 87 same-file types at `b01cd951`);
+the generated table** `generated/solidcraft-features.md` (D8; 115 variants and 104 same-file types at `0b976da3`);
 this companion table adds the commands that create it (the `crates/engine/src/cmd/*.rs` files that
 construct the variant at the pin [measured by grep of `FeatureKind::<Kind> {`]), the kernel calls
 it needs (upstream's `crates/kernel` functions, `docs/solidcraft-investigation.md` §8, mapped to
@@ -625,9 +631,9 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 |---|---|---|---|
 | `Sketch` | `sketch.create` … `sketch.finish`, `sketch.project`, `sketch.include_3d`, `sketch.intersect` (`sketch.rs`, `sketch_project.rs`, `edit.rs`) | none (solver) | `op sketch.create` plus child ops per entity command; solved at `sketch.finish` |
 | `Extrude` | `solid.extrude`, `solid.press_pull` (`features.rs`, `edit.rs`) | `extrude`, `extrude_tapered` (`extrude`), `boolean` for join/cut/intersect | `op solid.extrude {sketch, distance, extent, direction, through_all, to, to_offset, distance2, through_all2, taper, taper2, operation, targets}` |
-| `Revolve` | `solid.revolve` (`features.rs`) | `revolve`, `revolve_whole` (`revolveProfiles`: OCCT's `BRepPrimAPI_MakeRevol`, the axis read again on every replay) + `boolean` for join/cut/intersect | `op solid.revolve {sketch, profiles, axis, angle, angle2, direction: symmetric, to, operation, targets, touching, name}` (surfaces plan, slice T3) |
+| `Revolve` | `solid.revolve` (`features.rs`) | `revolve`, `revolve_whole` (`revolveProfiles`: OCCT's `BRepPrimAPI_MakeRevol`, the axis read again on every replay) + `boolean` for join/cut/intersect | `op solid.revolve {sketch, profiles, axis, angle, angle2, direction: symmetric \| positive, to, operation, targets, touching, name}` (surfaces plan, slice T3) |
 | `Fillet` | `solid.fillet` (`features.rs`) | `fillet`, `fillet_max`, `fillet_each` (`fillet`) | `op solid.fillet {edges: refs, radius, type}` |
-| `Chamfer` | `solid.chamfer` (`features.rs`) | `chamfer` (`chamfer`) | `op solid.chamfer {edges: refs, distance, distance2 \| angle, flip}`; the first face (`distance`'s) faces up most (+Z), once per tangent chain, and the first by role where both lean alike (`src/kernel/chamferSides.ts`) |
+| `Chamfer` | `solid.chamfer` (`features.rs`) | `chamfer` (`chamfer`) | `op solid.chamfer {edges: refs, distance, distance2 \| angle, flip, corner: mitre \| chamfer}`; `corner` since 2026-12-25; the first face (`distance`'s) faces up most (+Z), once per tangent chain, and the first by role where both lean alike (`src/kernel/chamferSides.ts`) |
 | `Box` | `solid.box` (`features.rs`) | `box_solid` (`primitive`) + `boolean` | `op solid.box {length, width, height, corner \| center, operation, targets, touching, name}` (2026-12-23); face roles `+x`, `-x`, `+y`, `-y`, `+z`, `-z`; upstream's `turn` is `decided.turn`, written by Paste New |
 | `Cylinder` | `solid.cylinder` (`features.rs`) | `cylinder` (`primitive`) + `boolean` | `op solid.cylinder {radius \| diameter, height, base, axis, operation, targets, touching, name}` (2026-12-23; `references` refused); face roles `side`, `bottom`, `top` |
 | `Sphere` | `solid.sphere` (`features.rs`) | `sphere` (`primitive`) + `boolean` | `op solid.sphere {radius \| diameter, center, operation, targets, touching, name}` (2026-12-23); face role `side` |
@@ -636,12 +642,12 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Pattern` | `solid.pattern.rectangular/circular/path` (`features.rs`) | `transform` per instance + `boolean`; replays the patterned features' kernel calls (upstream hashes the chain fingerprint for this reason, `eval.rs:993-1009`) | `op solid.pattern.* {features | bodies, …}`; instances expose `<role>@F<k>.<i>` names (later unit) |
 | `Mirror` | `solid.mirror` (`features.rs`) | `transform` (mirror matrix) + `boolean` | `op solid.mirror {bodies, plane, combine, name}` (2026-12-22; upstream's `features` refused; a typed plane's origin within 1e9 mm); each new body is a step of its own |
 | `Hole` | `solid.hole` (`features.rs`, `schema/hole.rs`) | `revolve` tool + `boolean cut`; `modeled: true` cuts the thread's groove as `solid.thread` does (`screwSweep`, 2026-12-22) | `op solid.hole {position \| sketch+points, diameter \| clearance+fit+head \| thread, depth \| to, type: simple\|drilled\|counterbore\|countersink, …}`; face roles `bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`, `csink:wall`, `point:<id>:…` |
-| `Thread` | `solid.thread` (`features.rs`) | none when cosmetic; modelled: `screwSweep` + `boolean cut` | `op solid.thread {face, designation, series, class, hand, starts, extent, length, offset, from, modeled, to_bottom}` (2026-12-22); face roles `root`, `lower`, `upper` |
+| `Thread` | `solid.thread` (`features.rs`) | none when cosmetic; modelled: `screwSweep` + `boolean cut` | `op solid.thread {face, designation, series, class, hand, starts, extent, length, offset, from, modeled, to_bottom, start_on_face}` (2026-12-22; `start_on_face` 2026-12-25); face roles `root`, `lower`, `upper` |
 | `Loft` | `solid.loft` (`features.rs`) | `loft` (`loftProfiles`: OCCT's `BRepOffsetAPI_ThruSections`, ruled between two sections, smooth through more, a sketch point as an apex) + `boolean` | `op solid.loft {sections, operation, targets, touching, name}` (surfaces plan, slice T3) |
 | `Sweep` | `solid.sweep`, `solid.pipe` via `Pipe` (`features.rs`) | `sweep`, `sweep_with`, `sweep_path` (`sweepPath`: OCCT's `BRepOffsetAPI_MakePipeShell` along a `SpacePath`) | `op solid.sweep {sketch, profiles, path_sketch, path, orientation, operation, targets, name}` (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`); `twist` since 2026-12-23 (`src/kernel/twist.ts`: B-spline walls of the motion itself, not OCCT's pipe shell; refused round corners); `scale` and `rails` refused |
 | `Shell` | `solid.shell` (`features.rs`) | `shell` (`shell`: OCCT's `BRepOffsetAPI_MakeThickSolid` with sharp corners, each result checked against the body) | `op solid.shell {faces, body, thickness, direction, tangent_chain}` (2026-12-23); faces by reference; a result in pieces stays one body with a warning |
 | `Draft` | `solid.draft` (`features.rs`) | `draft` (`draft`) | `op solid.draft {faces: refs, angle, neutral, pull}` |
-| `ConstructionPlane` | `construct.plane.*` (8 commands; `construct.rs`) | none (geometry only) | `op construct.plane.<kind>`; exposes role `plane`. `offset` and `at_angle` ported 2026-12-22 (`src/ops/constructplane.ts`): references, never a frame; a sketch's `plane` is the plane's step id |
+| `ConstructionPlane` | `construct.plane.*` (8 commands; `construct.rs`) | none (geometry only) | `op construct.plane.<kind>`; exposes role `plane`. `offset` and `at_angle` ported 2026-12-22 (`src/ops/constructplane.ts`), their `reverse` 2026-12-25: references, never a frame; a sketch's `plane` is the plane's step id |
 | `ConstructionAxis` | `construct.axis.*` (5; `construct.rs`) | none | `op construct.axis.<kind>`; role `axis` |
 | `ConstructionPoint` | `construct.point.*` (6; `construct.rs`) | none | `op construct.point.<kind>`; role `point` |
 | `Split` | `solid.split_body` (`features.rs`) | `split_by_plane`, `split_body` (`split`) | `op solid.split_body {body, plane | tool | sketch, line}` |
@@ -673,14 +679,14 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `MeshReduce` | `mesh.reduce` (`mesh.rs`) | not mapped yet (in scope since 2026-12-04) | `op mesh.reduce` |
 | `BodyTransfer` | `component.move_bodies`, `component.extract`, component paste and move commands (`component_transfer.rs`, `component_extract.rs`, `component_move_features.rs`, `clipboard.rs`) | step-level component transfer (`component.move_bodies`, `component.move_features` built in C1, 2026-12-18; `component.extract` not ported yet) | the step's component changes (extensions plan step C1, components) |
 | `CapturePosition` | `component.capture_position` (`component.rs`) | not mapped yet (in scope since 2026-12-04) | `op component.capture_position` (extensions plan step A1, occurrences) |
-| `Patch` | `surface.patch` (`surface.rs`) | `patchRegions` (sketch regions, a flat face each) and `patchEdges` (a closed loop of a body's edges: its plane where the loop lies in one, else OCCT's filling, `points` as constraints) | `op surface.patch {sketch, profiles \| edges, continuity, points, crown, name}` (surfaces plan, slice T1) |
-| `Stitch` | `surface.stitch` (`surface.rs`) | `stitch`: OCCT's `BRepBuilderAPI_Sewing`, a shell that closes made a solid by `ShapeFix_Solid` | `op surface.stitch {bodies, tolerance, allow_open, name}`: the first body keeps its name and maker (surfaces plan, slice T1) |
+| `Patch` | `surface.patch` (`surface.rs`) | `patchRegions` (sketch regions, a flat face each) and `patchEdges` (a closed loop of a body's edges: its plane where the loop lies in one, else OCCT's filling, `points` as constraints; since 2026-12-25 a rim of fewer than three corners and a crowned loop are a height field over the loop's plane, `src/kernel/heightFill.ts`) | `op surface.patch {sketch, profiles \| edges, continuity, points, crown, name}` (surfaces plan, slice T1) |
+| `Stitch` | `surface.stitch` (`surface.rs`) | `stitch`: OCCT's `BRepBuilderAPI_Sewing`, a shell that closes made a solid by `ShapeFix_Solid` | `op surface.stitch {bodies, tolerance, allow_open, stays_surface, name}`: the first body keeps its name and maker (surfaces plan, slice T1) |
 | `Thicken` | `surface.thicken` (`surface.rs`) | `thicken`: OCCT offset by join, a wall on each open edge (a plane where the edge and its offset lie in one, else a ruled loft), sewn and closed; not `MakeThickSolidBySimple`, which is wrong at a sharp crease | `op surface.thicken {bodies: [one], thickness, symmetric, operation: new, name}`: the surface stays, the solid is a new body (surfaces plan, step S2); the entry records the step that made the surface (`decided.bodies`), so a rename keeps the thicken (owner, 2026-12-10; upstream reads the name); of a surface a later step changed in place (such as a move), that step and the surface's maker (`decided.maker`, 2026-12-22), so the thicken stays on it when the move's bodies are edited or the move is retracted |
 | `SurfaceExtrude` | `surface.extrude` (`surface.rs`) | `extrudeSheet`: one OCCT prism per chain of curves, walls only, turned to face the curve's direction crossed with the normal | `op surface.extrude {sketch, curves, profiles, distance, extent, direction, name}` (surfaces plan, step S1) |
 | `Unstitch` | `surface.unstitch` (`surface.rs`) | `unstitch`: each face taken out copied, a sheet per face, into one new body (decision "One body per step" of the surfaces plan) | `op surface.unstitch {body, faces, name}` (surfaces plan, slice T1) |
 | `ReverseNormal` | `surface.reverse_normal` (`surface.rs`) | `reverseFaces` (a solid refused) | `op surface.reverse_normal {body, faces}` (surfaces plan, slice T1) |
 | `SurfaceUntrim` | `surface.untrim` (`surface.rs`) | `untrim`: the face rebuilt on its surface from the loops it keeps (`ShapeFix_Face`) | `op surface.untrim {face, holes, outer, in_place, name}` (surfaces plan, slice T2) |
-| `SurfaceRevolve` | `surface.revolve` (`surface.rs`) | `revolveSheet`: OCCT's `BRepPrimAPI_MakeRevol` on the curves, a face per curve | `op surface.revolve {sketch, curves, profiles, axis, angle, angle2, faced, stays_surface, name}` (surfaces plan, slice T3) |
+| `SurfaceRevolve` | `surface.revolve` (`surface.rs`) | `revolveSheet`: OCCT's `BRepPrimAPI_MakeRevol` on the curves, a face per curve | `op surface.revolve {sketch, curves, profiles, axis, angle, angle2, direction, faced, stays_surface, name}` (surfaces plan, slice T3) |
 | `SurfaceSweep` | `surface.sweep` (`surface.rs`) | `sweepSheet`: OCCT's `BRepOffsetAPI_MakePipeShell`, as `solid.sweep` | `op surface.sweep {sketch, curves, profiles, path_sketch, path, orientation, scale, stays_surface, name}` (surfaces plan, slice T3) |
 | `SurfaceLoft` | `surface.loft` (`surface.rs`) | `loftSheet`: OCCT's `BRepOffsetAPI_ThruSections` through one chain per section | `op surface.loft {sections, faced, stays_surface, name}` (surfaces plan, slice T3) |
 | `SurfaceOffset` | `surface.offset` (`surface.rs`) | `offsetFaces`: the faces offset along their normals into a new body, or a solid between them and the copy | `op surface.offset {faces, distance, chain, tolerance, stays_surface, name}` (surfaces plan, slice T1) |
@@ -698,6 +704,11 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `SurfaceChamfer` | `surface.chamfer` (`surface.rs`) | `surfaceCorner` (a bevel), as the fillet, by `BRepFilletAPI_MakeChamfer` | `op surface.chamfer {a, b, distance, distance2 \| angle, flip, trim, name}` (surfaces plan, slice T4) |
 | `LivingHinge` | `solid.living_hinge` (`living_hinge.rs`) | not mapped yet (in scope since 2026-12-18) | `op solid.living_hinge` |
 | `SurfaceRebuild` | `surface.rebuild` (`net_edits.rs`) | not mapped yet (in scope since 2026-12-18) | `op surface.rebuild` |
+| `PartingDraft` | `solid.parting_draft` (`parting_draft.rs`) | not mapped yet (in scope since 2026-12-25) | `op solid.parting_draft` |
+| `SolidSweep` | `solid.solid_sweep` (`solid_sweep.rs`) | not mapped yet (in scope since 2026-12-25) | `op solid.solid_sweep` |
+| `EditFace` | `surface.edit_face` (`edit_face.rs`) | not mapped yet (in scope since 2026-12-25) | `op surface.edit_face` |
+| `SurfaceFromNet` | `surface.from_net` (`net_edits.rs`) | not mapped yet (in scope since 2026-12-25) | `op surface.from_net` |
+| `SurfaceInset` | `surface.inset` (`surface.rs`) | not mapped yet (in scope since 2026-12-25) | `op surface.inset` |
 
 Rules for every variant: the op entry's params are the command's params (never the variant's
 internal fields: `edge_refs`, `face_names`, `participants` are replay state in NuoCAD, derived
@@ -756,7 +767,7 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 The React UI is ported from `crates/ui-egui` (owner decision 2026-10-20, replacing the earlier rule that it is written from this map without reading egui code): structure, sizes, colours and interaction patterns are read from the egui source and re-implemented in `src/ui`, and this map stays the command source. Since 2026-12-21 the interface's styling, colours and typography follow T3 Code's stack and theme engine (`docs/plans/2026-12-21-t3-ui-stack-and-themes.md`, decision 1); the CAD colours start from upstream's tokens, with the viewport background and accents tuned to the active theme (decision 2). Commands the core does not implement yet are shown disabled with the reason in local development (`bun run dev`, where `SHOW_UNPORTED` in `src/ui/unported.ts` is true), highlighted as unported placeholders, and left out of every production build (`docs/deploy.md`, "Unported placeholders and visitor wording"). `bun scripts/gen-ui-assets.ts --repo <solidcraft> --rev <sha>` re-vendors the icons (those published under MIT OR Apache-2.0, §2.6) and regenerates the toolbar's command list, and `bun scripts/gen-theme-tokens.ts --repo <solidcraft> --rev <sha>` the theme tokens; both run on every pin move since the owner decided on 2026-12-07 to follow upstream's redesigned shell (`docs/plans/2026-12-07-shell-redesign.md`). **The registry columns** (`label`,
 `tab`, `panel`, `shortcut`, source line, params doc) are the generated table
-`generated/solidcraft-command-map.md` (1181 rows at `b01cd951`; the in-scope rows are the ones the ledger's scope
+`generated/solidcraft-command-map.md` (1247 rows at `0b976da3`; the in-scope rows are the ones the ledger's scope
 selects). Tabs and panels at the first pin (f9342aa8; the generated map has the current ones): SOLID 90 (ASSEMBLE 18, CONFIGURE 2, CONSTRUCT 19, CREATE 23,
 INSERT 3, INSPECT 3, MODIFY 20, POSITION 2), SKETCH 86 (CONSTRAINTS 15, CREATE 41, FINISH SKETCH 2,
 INSERT 5, INSPECT 9, MODIFY 11, PATTERN 3), SURFACE 20, SHEET METAL 9, PLASTIC 6, RENDER 2, MESH 1;

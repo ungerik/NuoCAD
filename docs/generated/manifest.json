@@ -1,22 +1,22 @@
 {
-  "sha": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
-  "rev": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
+  "sha": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
+  "rev": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
   "extractorVersion": 3,
-  "extractedAt": "2026-12-17T14:30:53Z",
+  "extractedAt": "2026-12-25T09:17:59Z",
   "cliPackage": "solidcraft-cli",
   "cli": "cargo build",
   "rustVersion": "1.98",
-  "commandCount": 1181,
-  "plannedCount": 45,
-  "sourceNullCount": 160,
-  "featureCount": 108,
+  "commandCount": 1247,
+  "plannedCount": 42,
+  "sourceNullCount": 169,
+  "featureCount": 115,
   "featuresFile": "crates/doc/src/document.rs",
   "featuresMd": "docs/features.md",
   "featuresMdRows": 1002,
   "sources": {
-    "crates/doc/src/document.rs": "d4d9090c806d6e80f88ac9dd1b23732a5cbec61bf59e1da0b671f728ddb588f0",
-    "Cargo.toml": "5b4ee057a0c155c44dbf2ddf634bb430486359eaa5bf28877a623438bf9fd4b3",
-    "Cargo.lock": "0a8ee6fbf63293004e7027fec3e8cb81beb411f2c0ebe09d1a4b36bb58962c57",
-    "solidcraft-cli commands": "8e6fa8df3e9e20530194564de1a9321759f59ff741d0d1c4619622fab1eaa291"
+    "crates/doc/src/document.rs": "b06f99a2986ff32d51e8a416dfeb60db592b4e4930cfb570d5897a332a23db60",
+    "Cargo.toml": "33300d337c3ea15f86798f7fb5c84698f5572c5789562bb42a2c5e81bdad0a3c",
+    "Cargo.lock": "c271f8fcb149db35048e3364c2a558375d345d2e808a43db443fb57a48de9a5e",
+    "solidcraft-cli commands": "6a2f460aa10de08ccf4a5640927821c9123e8e40d6507ca835555621940a7ecc"
   }
 }

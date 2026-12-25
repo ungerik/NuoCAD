@@ -7,10 +7,10 @@ import { describe, expect, it } from "vitest";
 import type { Vec2 } from "../src/kernel/types.js";
 import { PilotCadOps, type SketchView } from "../src/ops/cadops.js";
 import { MAX_ENTITIES } from "../src/sketch/model.js";
-import { MAX_SPLINE_POINTS } from "../src/sketch/curves.js";
+import { bsplineAt, MAX_SPLINE_POINTS } from "../src/sketch/curves.js";
 import { agentCall } from "./agent-call.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
-import { BINARY_DXF_BASE64, binaryDxfToText, dxfPairs, dxfSection, dxfSectionStart, dxfTextFromBytes, dxfUnitsScale, knottedPieces, readDxfDrawing, recordNumber, recordText } from "../src/sketch/dxfRead.js";
+import { BINARY_DXF_BASE64, binaryDxfToText, dxfPairs, dxfSection, dxfSectionStart, dxfTextFromBytes, dxfUnitNote, dxfUnitsScale, knottedPieces, readDxfDrawing, recordNumber, recordText } from "../src/sketch/dxfRead.js";
 import { DrawingError, MAX_DRAWING_CHARS, type DrawingGeom } from "../src/sketch/svg.js";
 import { DXF_LEAVES_PLANE } from "../src/sketch/drawing.js";
 import { dxfLeavesPlane } from "../src/sketch/dxf3d.js";
@@ -314,6 +314,47 @@ describe("the DXF reader (upstream dxf.rs)", () => {
   // drawn; why_new=upstream read_dxf's POINT and group 67.
   it("reads a POINT and leaves paper space out", () => {
     expect(shapes(entities("0~POINT~10~3~20~4~0~POINT~67~1~10~5~20~5~"))).toEqual([{ kind: "point", p: [3, 4] }]);
+  });
+});
+
+describe("a file's line ends, unit and left-out entities (upstream dxf.rs)", () => {
+  // An old Mac program ends each line with a carriage return alone (#36767).
+  it("reads lines that end in a carriage return alone (lines_that_end_in_a_carriage_return_alone_read_like_line_feeds)", () => {
+    const lf = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n1\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n10\n1\n20\n2\n40\n2\n0\nENDSEC\n0\nEOF\n";
+    const mac = lf.replace(/\n/g, "\r");
+    // Some tools add a line feed at the end of a file they copy.
+    for (const text of [lf, mac, `${mac}\n`, lf.replace(/\n/g, "\r\n")]) expect(shapes(read(text))).toEqual([{ kind: "circle", c: [25.4, 50.8], r: 50.8 }]);
+    const pairs = (text: string) => dxfPairs(text).map((p) => [p.code, p.value]);
+    // In a classic Mac file a carriage return and line feed is one line end, and an empty value before one is a value.
+    expect(pairs("0\rTEXT\r\n1\r\r\n0\rEOF\r")).toEqual([[0, "TEXT"], [1, ""], [0, "EOF"]]);
+    // In a file with line feeds a carriage return inside a value is part of the value.
+    expect(pairs("0\nTEXT\n1\na\rb\n0\nEOF\n")).toEqual([[0, "TEXT"], [1, "a\rb"], [0, "EOF"]]);
+    const spatial = "0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n0\n20\n0\n30\n0\n11\n1\n21\n2\n31\n3\n0\nENDSEC\n0\nEOF\n";
+    expect(dxfLeavesPlane(spatial.replace(/\n/g, "\r"))).toBe(true);
+  });
+
+  it("notes a unit code the reference does not list, and reads it as millimetres (a_unit_code_the_reference_does_not_list_is_noted_and_read_as_before)", () => {
+    const file = (header: string) => `0\nSECTION\n2\nHEADER\n${header}0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n0\n20\n0\n11\n2\n21\n0\n0\nENDSEC\n0\nEOF\n`;
+    const units = (code: string) => file(`9\n$INSUNITS\n70\n${code}\n`);
+    const note = (text: string) => dxfUnitNote(dxfPairs(text));
+    const plain = read(file(""));
+    for (const code of ["25", "-1", "1.0", "nan", "32768", "x"]) {
+      expect(read(units(code)), code).toEqual(plain);
+      expect(note(units(code)), code).toBe(`$INSUNITS ${code} is not a unit the DXF reference lists, so lengths are read as 1 mm per unit`);
+    }
+    for (const code of ["0", "1", "4", "6", "24"]) expect(note(units(code)), code).toBeNull();
+    // No unit, one with no value of its own, a long value shown short, and no DXF at all.
+    expect(note(file(""))).toBeNull();
+    expect(note(file("9\n$INSUNITS\n"))).toBeNull();
+    expect(note(units("7".repeat(60)))!.length).toBeLessThan(120);
+    expect(note("not a drawing")).toBeNull();
+  });
+
+  it("counts a block's attributes as left out, not the mark that ends them (a_blocks_attributes_are_left_out_without_the_mark_that_ends_them)", () => {
+    const attributes = "0\nINSERT\n2\nB\n66\n1\n10\n0\n20\n0\n0\nATTRIB\n1\nA\n0\nATTRIB\n1\nB\n0\nSEQEND\n";
+    expect(readDxfDrawing(tilde(`0~SECTION~2~ENTITIES~${attributes}0~HATCH~0~ENDSEC~0~EOF~`)).leftOut).toEqual([["ATTRIB", 2], ["HATCH", 1]]);
+    // A stray one is an entity this reader does not know.
+    expect(readDxfDrawing(tilde("0~SECTION~2~ENTITIES~0~HATCH~0~SEQEND~0~ENDSEC~0~EOF~")).leftOut).toEqual([["HATCH", 1], ["SEQEND", 1]]);
   });
 });
 
@@ -661,6 +702,93 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
   // Value: protects=a periodic SPLINE comes in as the same closed curve and closes into a profile; fails_when=its open
   // knots read as a clamped spline over all its points, or its pieces do not close; why_new=port of
   // a_periodic_spline_comes_in_closed_with_clamped_knots (#9355).
+  const LONG: readonly Vec2[] = Array.from({ length: 1200 }, (_, i) => [i, (i % 7) * 3] as const);
+  const splinesIn = (entities: string) => {
+    const { k, pos, r } = imported(entities);
+    return { r, splines: k.curves.flatMap((c) => (c.type === "spline" ? [{ pts: c.points.map(pos), control: c.control }] : [])) };
+  };
+
+  // It was thinned to 500 of its points over evenly spaced knots, which pulled the outline off its own curve (#32880).
+  it("splits an evenly spaced spline past the point cap along its own curve (a_spline_past_the_point_cap_comes_in_on_its_own_curve)", () => {
+    // 700 points are within the solver's limits as several splines; 1200 points are read the same way.
+    const whole = LONG.slice(0, 700), { splines, r } = splinesIn(splineDxf(8, 3, whole, [], []));
+    expect(r.warnings.join(" ")).not.toContain("thinned");
+    expect(splines.length).toBe(2);
+    // The pieces follow on along the curve of all the points: the first over the spans its points leave.
+    let from = 0;
+    for (const s of splines) {
+      expect(s.pts.length).toBeLessThanOrEqual(MAX_SPLINE_POINTS);
+      const spans = s.pts.length - 3;
+      for (let i = 0; i <= 60; i++) expect(dist(bsplineAt(s.pts, 3, i / 60), bsplineAt(whole, 3, (from + (spans * i) / 60) / 697))).toBeLessThan(1e-9);
+      from += spans;
+    }
+    expect(from).toBe(697);
+    // Weights without valid knots describe no curve, and broken ones neither: they are left out.
+    for (const weights of [LONG.map((_, i) => 1 + (i % 5)), [0, 0, 0]]) {
+      const { geometry, longSplines } = readDxfDrawing(dxfOf(splineDxf(8, 3, LONG, [], weights)));
+      expect([geometry.length, longSplines]).toEqual([3, 1]);
+    }
+    // Any degree is split so.
+    for (const degree of [1, 2, 5, 9]) {
+      let at = 0;
+      for (const g of readDxfDrawing(dxfOf(splineDxf(8, degree, LONG, [], []))).geometry) {
+        if (g.kind !== "spline") throw new Error(g.kind);
+        const spans = g.pts.length - degree;
+        for (let i = 0; i <= 20; i++) expect(dist(bsplineAt(g.pts, degree, i / 20), bsplineAt(LONG, degree, (at + (spans * i) / 20) / (1200 - degree)))).toBeLessThan(1e-9);
+        at += spans;
+      }
+      expect(at).toBe(1200 - degree);
+    }
+  });
+
+  it("draws a long spline through its fit points, and takes flat knots as none (a_long_spline_with_fit_points_uses_them_and_flat_knots_count_as_none)", () => {
+    const ctrl = Array.from({ length: 601 }, (_, i) => [i, i % 5] as const);
+    const even = [0, 0, 0, ...Array.from({ length: 599 }, (_, i) => i), 598, 598, 598];
+    const flat = Array.from({ length: 605 }, () => 0);
+    for (const knots of [even, [], flat]) {
+      const { splines } = splinesIn(`${splineDxf(8, 3, ctrl, knots, [])}11\n0\n21\n0\n11\n300\n21\n40\n11\n600\n21\n0\n`);
+      expect(splines.map((s) => [s.pts.length, s.control])).toEqual([[3, false]]);
+    }
+    expect(splinesIn(splineDxf(8, 3, ctrl, flat, [])).splines).toHaveLength(2);
+  });
+
+  it("thins a long spline whose weights are broken (valid_knots_with_broken_weights_come_in_thinned)", () => {
+    const n = 601, ctrl = Array.from({ length: n }, (_, i) => [i, i % 5] as const);
+    const knots = [0, 0, 0, ...Array.from({ length: n - 2 }, (_, i) => i), n - 3, n - 3, n - 3];
+    const good = ctrl.map(() => 1);
+    for (const weights of [good.slice(1), good.map((w, i) => (i === 17 ? 0 : w)), good.map((w, i) => (i === n - 1 ? -2 : w)), [...good, 1, 1, 1]]) {
+      const { splines } = splinesIn(splineDxf(8, 3, ctrl, knots, weights));
+      expect(splines).toHaveLength(1);
+      expect(splines[0]!.pts.length).toBeLessThanOrEqual(MAX_SPLINE_POINTS);
+    }
+    expect(splinesIn(splineDxf(8, 3, ctrl, knots, good)).splines).toHaveLength(2);
+  });
+
+  // An INSERT array of a block with a long spline passes the reader's work limit with the spline whole and not with it
+  // thinned; no spacing puts every copy on the same points, so the sketch takes them.
+  it("reads thinned what it can only read so, and says so (a_drawing_only_readable_thinned_is_read_thinned)", () => {
+    const knots = [0, 0, 0, ...Array.from({ length: 1198 }, (_, i) => i * (1 + i / 1e4)), ...Array.from({ length: 3 }, () => 1197 * 1.1197)];
+    const text = `0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\nB\n10\n0\n20\n0\n${splineDxf(8, 3, LONG, knots, [])}0\nENDBLK\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nINSERT\n2\nB\n10\n0\n20\n0\n70\n2000\n71\n1\n44\n0\n45\n0\n0\nENDSEC\n0\nEOF\n`;
+    const whole = refusal(() => readDxfDrawing(text));
+    expect(readDxfDrawing(text, true).geometry).toHaveLength(2000);
+    const ops = new PilotCadOps(kernel, solver);
+    must(boundsOf(ops, { text, format: "dxf" }));
+    const r = must(insertDxf(ops, { text }));
+    expect(r.warnings).toContain(`the drawing could not be read with its long SPLINEs kept whole (${whole}), so each SPLINE with more than 500 control points was thinned to 500, as before`);
+  });
+
+  // A sketch with no room for the pieces takes the spline as it did before, and the reply says why it was thinned.
+  it("adds a long spline thinned when the sketch does not take it whole", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const r = must(insertDxf(ops, { text: dxfOf(splineDxf(8, 3, LONG, [], [])) }));
+    expect(r.created!.curves).toHaveLength(1);
+    const said = r.warnings.filter((w) => w.includes("thinned"));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/^the drawing could not be added with its long SPLINEs kept whole \(.*\), so each SPLINE with more than 500 control points was thinned to 500, as before$/);
+    // Simplify's Auto counts what the insert would add: nothing to simplify, thinned.
+    expect(must(boundsOf(ops, { text: dxfOf(splineDxf(8, 3, LONG, [], [])), format: "dxf", fit: true }))).toMatchObject({ auto_simplify: 0 });
+  });
+
   it("closes a periodic spline (a_periodic_spline_comes_in_closed_with_clamped_knots)", () => {
     const ring: Vec2[] = Array.from({ length: 6 }, (_, i) => [20 * Math.cos((2 * Math.PI * i) / 6), 20 * Math.sin((2 * Math.PI * i) / 6)] as const);
     const ctrl = [...ring, ...ring.slice(0, 3)];
@@ -768,6 +896,29 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
   // Value: protects=a DXF has no pixels and no sheet, so `dpi` and `size_from: viewbox` are refused for it, in the insert
   // and in drawing_bounds; fails_when=either is taken; why_new=port of an_svg_is_read_at_the_dpi_it_was_drawn_at's DXF
   // line, and upstream insert's size_from refusal.
+  it("names the entity kinds and empty shapes it leaves out, and the unit it assumed (a_flat_dxf_import_names_the_entity_kinds_it_leaves_out, a_dxf_says_which_shapes_have_nothing_to_draw_and_which_unit_it_assumed)", () => {
+    const LINE = "0\nLINE\n10\n0\n20\n0\n11\n10\n21\n0\n", circle = (r: string) => `0\nCIRCLE\n10\n0\n20\n0\n40\n${r}\n`;
+    const said = (body: string, header = "") => {
+      const r = must(insertDxf(new PilotCadOps(kernel, solver), { text: `0\nSECTION\n2\nHEADER\n${header}0\nENDSEC\n${dxfOf(body)}` }));
+      expect(r.created!.curves).toHaveLength(1);
+      return r.warnings;
+    };
+    const kinds = (list: string) => `${list} entities are not read (a flat import takes lines, arcs, circles, polylines, ellipses, splines and points in model space)`;
+    expect(said(LINE)).toEqual([]);
+    expect(said(`0\nHATCH\n${LINE}0\nSOLID\n0\nHATCH\n`)).toEqual([kinds("2 HATCH and 1 SOLID")]);
+    expect(said(`0\nHATCH\n${LINE}0\nSOLID\n0\nDIMENSION\n${circle("0")}`, "9\n$INSUNITS\n70\n99\n")).toEqual([
+      kinds("1 DIMENSION, 1 HATCH and 1 SOLID"),
+      "$INSUNITS 99 is not a unit the DXF reference lists, so lengths are read as 1 mm per unit",
+      "1 circle(s) with no length or size to draw were left out",
+    ]);
+    // A circle beyond what a sketch holds has a size, so it is not counted with the one that has none.
+    expect(said(`${LINE}${circle("1e9")}${circle("0")}`)).toEqual([
+      "1 circle(s) with no length or size to draw were left out",
+      "1 circle(s) the sketch would not take (a size beyond its range) were left out",
+    ]);
+    expect(refused(insertDxf(new PilotCadOps(kernel, solver), { text: dxfOf("0\nHATCH\n") }), "BadParams").what).toContain("no entities NuoCAD reads");
+  });
+
   it("refuses dpi and a sheet for a DXF (an_svg_is_read_at_the_dpi_it_was_drawn_at)", () => {
     const ops = new PilotCadOps(kernel, solver);
     expect(refused(insertDxf(ops, { text: RECT_DXF, dpi: 72 }), "BadParams").what).toContain("DXF");

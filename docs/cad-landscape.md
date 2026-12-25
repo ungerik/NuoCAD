@@ -456,7 +456,7 @@ General-purpose desktop parametric CAD.
 ### solidcraft
 
 Pure-Rust parametric CAD for desktop, web and MCP
-([bherbruck/solidcraft](https://github.com/bherbruck/solidcraft)).
+([tangency-labs/solidcraft](https://github.com/tangency-labs/solidcraft)).
 
 - **Approach:**
   - B-rep on **truck** 0.6, with patched copies of truck-shapeops, -meshalgo and -stepio

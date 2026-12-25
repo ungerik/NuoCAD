@@ -149,7 +149,7 @@ export function extrudeSpan(p: Readonly<Record<string, unknown>>, operation: str
     if (a * b > 0) return { error: "not supported yet: a taper on two sides whose ends lie on one side of the start" };
     // The first side (`b`) leans by `taper`, the second (`a`) by `taper2`.
     const [below, above] = b > 0 || (b === 0 && a < 0) ? [taper2, taper] : [taper, taper2];
-    return { span: { type: "span", low: Math.min(a, b), high: Math.max(a, b), taper: [below, above] } };
+    return { span: { type: "span", low: Math.min(a, b), high: Math.max(a, b), taper: [below, above], ...(b < 0 ? { firstBelow: true as const } : {}) } };
   }
   if (taper !== 0) {
     let sign = !hasTo && negative ? -1 : 1;

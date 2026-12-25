@@ -202,6 +202,14 @@ describe("text parameters as typed", () => {
 });
 
 describe("number formatting", () => {
+  // Upstream a_number_that_rounds_to_zero_shows_no_minus_sign (#34212).
+  it("shows no minus sign on a number that rounds to zero", () => {
+    const shown = (value: number, decimals: number | null) => text(showNumber(valueOfKind("length", value), { kind: "number", decimals }));
+    expect([shown(-0.0004, null), shown(-0.0004, 0), shown(-0.0004, 2)]).toEqual(["0", "0", "0.00"]);
+    expect(text(showNumber(valueOfKind("angle", -0.001), { kind: "number", decimals: 1 }))).toBe("0.0");
+    expect([shown(-0.006, 2), shown(-0.4, 1)]).toEqual(["-0.01", "-0.4"]);
+  });
+
   it("writes decimals as Rust's {:.N} does: a tie rounds to the even digit (rustc oracle values)", () => {
     for (const [x, d, want] of [
       [0.125, 2, "0.12"], [0.0625, 3, "0.062"], [2.5, 0, "2"], [0.5, 0, "0"], [1.5, 0, "2"], [0.375, 2, "0.38"],

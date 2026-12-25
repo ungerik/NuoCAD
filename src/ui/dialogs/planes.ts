@@ -23,6 +23,9 @@ export interface OffsetPlaneState {
   /** The point the plane goes through; while one is picked the distance is not sent. */
   readonly through: PlanePick | null;
   readonly distance: string;
+  /** Reverse normal: the plane faces the other way, in the same place; absent for no, as in a track recorded before the
+   *  tick was there. */
+  readonly reverse?: boolean;
   readonly active: "base" | "through";
   /** The base, as JSON, whose origin the edited step's `centred` places (upstream keep_origin): with another base it goes. */
   readonly centredOn?: string;
@@ -41,6 +44,9 @@ export interface AnglePlaneState {
   readonly pivot: PlanePick | null;
   /** Through the axis: the plane is moved onto the axis first. */
   readonly throughAxis: boolean;
+  /** Reverse normal: the plane faces the other way, in the same place; absent for no, as in a track recorded before the
+   *  tick was there. */
+  readonly reverse?: boolean;
   readonly active: "base" | "axis" | "pivot";
   readonly editing?: string;
 }
@@ -61,7 +67,7 @@ export function offsetPlaneCall(d: OffsetPlaneState): OpCall | string {
   const offset = d.through ? null : valueOrExpr(d.distance, parseLength);
   if (!d.through && offset === null) return `Distance must be a length such as 10 or 10 mm${OR_EXPR}`;
   const moved = d.centredOn !== undefined && d.centredOn !== JSON.stringify(d.base.ref);
-  return planeCall("construct.plane.offset", d.editing, { base: d.base.ref, offset, through: d.through?.ref ?? null, ...(moved ? { centred: null } : {}) });
+  return planeCall("construct.plane.offset", d.editing, { base: d.base.ref, offset, through: d.through?.ref ?? null, reverse: d.reverse || null, ...(moved ? { centred: null } : {}) });
 }
 
 export function anglePlaneCall(d: AnglePlaneState): OpCall | string {
@@ -77,6 +83,7 @@ export function anglePlaneCall(d: AnglePlaneState): OpCall | string {
     pivot: d.directionOnly ? (d.pivot?.ref ?? null) : null,
     // Without a plane the new one goes through the axis anyway; with the direction only it cannot.
     through_axis: (d.base !== null && d.throughAxis && !d.directionOnly) || null,
+    reverse: d.reverse || null,
   });
 }
 
@@ -124,7 +131,7 @@ export function editPlaneDialog(step: string, command: string, p: Readonly<Recor
   const base = pick(p["base"], parsePlaneBase);
   if (command === "construct.plane.offset") {
     const through = pick(p["through"], parsePlanePoint);
-    return newOffsetPlane({ base, through, distance: fieldText(p["offset"], "mm", "0 mm"), active: through ? "through" : "base", ...(p["centred"] !== undefined ? { centredOn: JSON.stringify(p["base"]) } : {}), editing: step });
+    return newOffsetPlane({ base, through, distance: fieldText(p["offset"], "mm", "0 mm"), ...(p["reverse"] === true ? { reverse: true } : {}), active: through ? "through" : "base", ...(p["centred"] !== undefined ? { centredOn: JSON.stringify(p["base"]) } : {}), editing: step });
   }
   return newAnglePlane({
     base,
@@ -134,6 +141,7 @@ export function editPlaneDialog(step: string, command: string, p: Readonly<Recor
     pivot: pick(p["pivot"], parsePlanePoint),
     // A plane through its axis alone has the box on, for when a plane is picked; one measured from a plane shows its own.
     throughAxis: base === null || p["through_axis"] === true,
+    ...(p["reverse"] === true ? { reverse: true } : {}),
     active: "axis",
     editing: step,
   });

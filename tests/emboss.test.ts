@@ -191,11 +191,13 @@ describe("solid.emboss", () => {
     centerOf(tilted.ops, "Block").forEach((c, i) => expect(c).toBeCloseTo(centerOf(plain.ops, "Block")[i]!, 6));
   });
 
-  // Value: protects=upstream an_emboss_that_changes_nothing_says_so and an_emboss_apart_from_its_body_says_it_left_two_pieces:
-  // a deboss that misses says it changed nothing, an emboss apart from its target says the target is now in 2 pieces with
-  // no New Body hint; fails_when=the warnings are lost or take the extrude's wording; why_new=new command;
-  // seam=replay applyTool's emboss wording; no_claim=sheet metal (upstream's fixture is a flange, here a box).
-  it("warns when it changes nothing, and when it leaves a body in pieces", () => {
+  // Value: protects=upstream an_emboss_that_changes_nothing_says_so and #34369: a deboss that misses says it changed
+  // nothing; an emboss apart from its target is refused, also when it bridges two targets with a piece beside them, when
+  // made and when edited, while a design saved before the refusal keeps its two pieces and may still be edited;
+  // fails_when=the warning is lost, an emboss apart lands, or a saved one is lost; why_new=new command;
+  // seam=replay applyTool's emboss wording, embossApart, cadops trial; no_claim=sheet metal (upstream's fixture is a
+  // flange, here a box).
+  it("warns when it changes nothing, and refuses an emboss apart from its body", () => {
     const { ops } = blockLogo([10, 10], [20, 20], false);
     const below = label(ops, -5, [10, 10], [20, 20], "Below").feature;
     const missed = must(emboss(ops, { sketch: below, depth: 0.6, mode: "deboss" }));
@@ -208,13 +210,36 @@ describe("solid.emboss", () => {
     box(two, { p1: [20, 20], distance: 20, name: "A" });
     box(two, { p0: [40, 0], p1: [60, 20], distance: 20, name: "B" });
     const logo = label(two, 20, [45, 5], [55, 15], "Logo").feature;
-    const apart = must(emboss(two, { sketch: logo, depth: 1, targets: ["A"] }));
-    landed(apart);
-    const w = apart.warnings.join("\n");
-    expect(w).toContain("the joined piece doesn't touch `A`, so `A` is now in 2 separate pieces");
-    expect(w).not.toContain("New Body");
-    close(volumeOf(two, "A"), 8100);
-    close(volumeOf(two, "B"), 8000);
+    const a = two.getState().steps.find((s) => s.bodyName === "A")!.stepId;
+    const revision = two.revision;
+    expect(refused(emboss(two, { sketch: logo, depth: 1, targets: ["A"] }), "BadParams").what).toContain("the raised profile doesn't touch `A` and would leave it in 2 separate pieces; draw the profile over the body, or pick a target `face` to raise it onto");
+    expect(two.revision).toBe(revision);
+    const marks = must(two.sketch.create({ plane: { origin: [0, 0, 20], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Bridge" } as never, meta(two, "a bar and a square"))).feature;
+    must(two.sketch.rectangleTwoPoint({ p0: [10, 5], p1: [50, 15] }, meta(two, "over both")));
+    must(two.sketch.rectangleTwoPoint({ p0: [70, 5], p1: [80, 15] }, meta(two, "beyond B")));
+    must(two.sketch.finish({}, meta(two, "done")));
+    expect(refused(emboss(two, { sketch: marks, profiles: "all", depth: 1, targets: ["A", "B"] }), "BadParams").what).toContain("would leave it in 2 separate pieces");
+    // An edit that takes a good one off its body.
+    const good = must(emboss(two, { sketch: logo, depth: 1, targets: ["B"] }));
+    landed(good);
+    expect(refused(two.amend(good.feature, { targets: ["A"] }, meta(two, "onto A")), "BadParams").what).toContain("doesn't touch `A`");
+    // The same step as an older version logged it.
+    const old = two.entries().map(({ entry: e }) => (e.kind === "op" && e.stepId === good.feature ? { ...e, params: { ...e.params, targets: ["A"] }, decided: { ...e.decided, targets: [a] } } : e));
+    const saved = PilotCadOps.fromEntries(kernel, solver, old as never);
+    const kept = saved.getState().steps.find((s) => s.stepId === good.feature)!;
+    expect(kept.status).toBe("ok");
+    expect(kept.warning).toContain("the joined piece doesn't touch `A`, so `A` is now in 2 separate pieces");
+    expect(kept.warning).not.toContain("New Body");
+    close(volumeOf(saved, "A"), 8100);
+    close(volumeOf(saved, "B"), 8000);
+    landed(must(saved.amend(good.feature, { depth: 2 }, meta(saved, "higher"))));
+    // Refused again after its body was renamed, in the name it has now (renamedOutcome).
+    const b = two.getState().steps.find((x) => x.bodyName === "B")!.stepId;
+    const beside = label(two, 20, [70, 5], [80, 15], "Beside").feature;
+    expect(refused(two.amend(good.feature, { sketch: beside }, meta(two, "beside B")), "BadParams").what).toContain("doesn't touch `B`");
+    must(two.amend(b, { name: "Plate" }, meta(two, "rename B")));
+    expect(refused(two.amend(good.feature, { sketch: beside }, meta(two, "beside it still")), "BadParams").what).toContain("doesn't touch `Plate`");
+    close(volumeOf(saved, "A"), 8200);
     must(two.edit.undo(meta(two, "undo")));
     const sunk = must(emboss(two, { sketch: logo, depth: 1, mode: "deboss", targets: ["A"] }));
     expect(sunk.warnings.join("\n")).toContain("deboss changed nothing");
@@ -240,12 +265,8 @@ describe("solid.emboss", () => {
     const r = must(emboss(ops, { sketch: logo.feature, depth: 1, face: { step: block.feature, role: "top" } }));
     landed(r);
     close(volumeOf(ops, "Other"), 4000);
-    // An amend is not tried first (as an extrude's is not): moved onto Other's top, off the logo, the step fails with
-    // upstream's words and keeps the design as it was before it.
-    const off = must(ops.amend(r.feature, { face: { step: other.feature, role: "top" }, targets: ["Other"] }, meta(ops, "onto Other")));
-    expect(off.evaluation.status).toBe("failed");
-    expect(off.evaluation.error!.what).toContain("profile 1 of 1 lies off it");
-    must(ops.edit.undo(meta(ops, "undo")));
+    // An amend is tried first: moved onto Other's top, off the logo, it is refused with upstream's words.
+    expect(refused(ops.amend(r.feature, { face: { step: other.feature, role: "top" }, targets: ["Other"] }, meta(ops, "onto Other")), "BadParams").what).toContain("profile 1 of 1 lies off it");
     const later = box(ops, { p0: [0, 40], p1: [10, 50], distance: 5, name: "Later" }).extrude;
     expect(refused(ops.amend(r.feature, { face: { step: later.feature, role: "top" } }, meta(ops, "a later face")), "BadParams").context["pointer"]).toBe("/face");
   });
@@ -508,6 +529,43 @@ describe("solid.emboss round a cylinder wall", () => {
       landed(must(emboss(ops, { sketch: badge, depth: 1, ...(face ? { face: wall } : {}) })));
       close(volumeOf(ops, "Sleeve") - before, 210, 1e-5);
     }
+  });
+
+  // Value: protects=upstream an_emboss_from_across_the_axis_never_stacks_profiles_at_one_height (#37373) and #34035: a sketch
+  // square to the axis with profiles apart across the direction it loses is refused, offsets or not, while level ones, a
+  // single one and an upright plane still wrap; a sketch beside the wall's ends is told which way to face;
+  // fails_when=both land on one height, or a legal one is refused; why_new=built wrong before; seam=emboss.ts layOnWall;
+  // no_claim=a sketch leaning towards the axis.
+  it("refuses profiles that would all land at one height (upstream stacks_at_one_height)", () => {
+    const post = (plane: Record<string, unknown>, rects: [number, number, number, number][], extra: Record<string, unknown> = {}) => {
+      const ops = new PilotCadOps(kernel, solver);
+      const made = cylinder(ops, 25, 60, "Post");
+      const sketch = must(ops.sketch.create({ plane, name: "Marks" } as never, meta(ops, "marks"))).feature;
+      for (const [x0, y0, x1, y1] of rects) must(ops.sketch.rectangleTwoPoint({ p0: [x0, y0], p1: [x1, y1] }, meta(ops, "a mark")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      const before = volumeOf(ops, "Post");
+      const r = emboss(ops, { sketch, profiles: "all", depth: 1, face: { step: made.feature, role: "side:c1" }, ...extra });
+      return { ops, r, added: () => volumeOf(ops, "Post") - before };
+    };
+    const level = { origin: [0, 0, 30], x_dir: [1, 0, 0], y_dir: [0, 1, 0] };
+    const words = "this sketch plane is square to the cylinder's axis, so the profiles would all land at one height; draw them on a plane along the axis";
+    for (const rects of [[[-4, 5, 4, 11], [-4, -15, 4, -5]]] as [number, number, number, number][][]) {
+      expect(refused(post(level, rects).r, "BadParams").what).toContain(words);
+      expect(refused(post(level, rects, { offset_y: 9 }).r, "BadParams").what).toContain(words);
+      const upright = post({ origin: [0, -25, 30], x_dir: [1, 0, 0], y_dir: [0, 0, 1] }, [[-4, 5, 4, 11], [-4, -15, 4, -5]]);
+      landed(must(upright.r));
+      expect(upright.added()).toBeCloseTo(130.56, 2);
+    }
+    for (const rects of [[[-9, 5, -1, 11], [1, 5, 9, 11]], [[-4, 5, 4, 11]]] as [number, number, number, number][][]) {
+      const one = post(level, rects);
+      const r = must(one.r);
+      landed(r);
+      expect(r.warnings.join()).not.toContain("one height");
+      expect(one.added()).toBeGreaterThan(40 * rects.length);
+    }
+    const above = { ...level, origin: [0, 0, 90] };
+    expect(refused(post(above, [[-4, 5, 4, 11]]).r, "BadParams").what).toContain("the sketch plane must face the selected wall: parallel to the axis and outside it");
+    expect(refused(post(above, [[-90, 5, 90, 11]]).r, "BadParams").what).toContain("not fitting the selected target face");
   });
 
   // Value: protects=upstream cylinder_emboss_offsets_slide_the_wrap_round_and_along_the_wall and cylinder_auto_inference_

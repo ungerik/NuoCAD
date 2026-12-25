@@ -8,7 +8,7 @@ import { PilotCadOps, type OpResult, type SketchView } from "../src/ops/cadops.j
 import type { Vec2 } from "../src/kernel/types.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
-import { box, expectClose, kernel, meta, must, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 // offsetValueEdit as it is, watched: an amend that reaches it is a value edit (cadops amendDecision), one that does not
 // runs the step again.
@@ -406,6 +406,8 @@ describe("the Offset dialog's call (sketch_modify_ui.rs Mod::Offset build)", () 
     expect(offsetCall(d)).toEqual({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1"], distance: 2, flip: true, chain: false } });
     expect(offsetCall({ ...d, mode: "symmetric" })).toEqual({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1"], distance: 2, chain: false, symmetric: true } });
     expect(offsetCall({ ...d, mode: "two", flip: false, chain: true })).toEqual({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1"], distance: 2, distance2: 3 } });
+    // In Construction mode the call OK runs, which is the one previewed, makes construction copies (upstream #37265).
+    expect(offsetCall(d, true)).toMatchObject({ params: { curves: ["l1"], distance: 2, construction: true } });
     expect(offsetCall({ ...d, curves: [] })).toBe("Select the curves to offset first");
     expect(offsetCall({ ...d, distance: "0" })).toBe("Distance must not be zero");
     expect(offsetCall({ ...d, distance: "d1" })).toContain("expressions are not ported");
@@ -906,6 +908,38 @@ describe("a rounded convex outline's offset (offset_topology.rs)", () => {
     expect(view(ops).offsets![1]!.outputs).toEqual(inner.created!.curves);
     must(ops.undo(meta(ops, "back to 0.5")));
     expect(view(ops).offsets![1]!.outputs).toEqual(reserved);
+  });
+
+  // Value: protects=upstream offset_with_construction_makes_construction_curves_that_stay_after_a_distance_change
+  // (ff0fabc675, #29333): `construction` makes every copy construction, on both sides, so it adds no profile, and they
+  // stay so when the distance changes, a corner arc that comes back included; without it, and once an amend turns it off,
+  // they are normal; fails_when=a rebuilt copy turns normal and closes a region of its own; why_new=solidcraft port at
+  // 0b976da3; seam=none.
+  it("makes construction copies that stay construction when the offset is rebuilt", () => {
+    const { ops, rect } = rounded(1);
+    const areas = () => view(ops).profiles.length;
+    const made = () => view(ops).offsets!.flatMap((o) => o.outputs.map((id) => curveOf(view(ops), id).construction));
+    const o = must(ops.sketch.offset({ curves: [rect.created!.curves[0]!], distance: 1.4, side: [0, 0], construction: true }, meta(ops, "a guide 1.4 in")));
+    expect([made(), areas()]).toEqual([Array(4).fill(true), 1]);
+    must(ops.amend(o.feature, { distance: 0.5 }, meta(ops, "0.5 in: the corners come back")));
+    expect([made(), areas()]).toEqual([Array(8).fill(true), 1]);
+    // The outline stays normal (its ninth curve is the rounded rectangle's own construction diagonal).
+    expect(rect.created!.curves.slice(0, 8).some((id) => curveOf(view(ops), id).construction)).toBe(false);
+    must(ops.amend(o.feature, { construction: false }, meta(ops, "drawn plain")));
+    expect(made()).toEqual(Array(8).fill(false));
+    expect(areas()).toBe(2);
+    // Read back from the file, a corner arc still knows.
+    must(ops.amend(o.feature, { construction: true, distance: 1.4 }, meta(ops, "a guide again")));
+    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => JSON.parse(JSON.stringify(e.entry))));
+    must(again.amend(o.feature, { distance: 0.5 }, meta(again, "0.5 in")));
+    expect(view(again).offsets!.flatMap((x) => x.outputs.map((id) => curveOf(view(again), id).construction))).toEqual(Array(8).fill(true));
+
+    const both = open();
+    must(both.sketch.rectangleTwoPoint({ p0: [-10, -10], p1: [10, 10] }, meta(both, "a square")));
+    const two = must(both.sketch.offset({ curves: ["l1"], distance: 2, distance2: 3, construction: true }, meta(both, "both sides")));
+    expect(two.created!.curves).toHaveLength(8);
+    expect(two.created!.curves.every((id) => curveOf(view(both), id).construction)).toBe(true);
+    expect(view(both).profiles).toHaveLength(1);
   });
 
   it("refuses an offset that leaves no region, and releases the copy before a trim (b7368420c, #19109)", () => {
@@ -1727,5 +1761,29 @@ describe("a driving dimension on an offset's copy moves its source (an_offset_si
     const a = curveOf(v, arc.id) as { center: string; start: string }, b = curveOf(v, arcCopy!) as { center: string; start: string };
     expectClose(at(v, b.center), at(v, a.center), 1e-7);
     expect(dist(at(v, b.start), at(v, b.center))).toBeCloseTo(8, 7);
+  });
+});
+
+// Upstream #33532 (offset_names_owning_sketch_when_given_curve_ids_from_another_sketch) and #36329.
+describe("an id of another sketch", () => {
+  it("is refused by Offset and MidPoint with the sketches that have it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "BaseSketch" }, meta(ops, "the base")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 20] }, meta(ops, "a rectangle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch with no name")));
+    const offset = (curves: string[]) => refused(ops.sketch.offset({ curves, distance: 2 }, meta(ops, "offset")), "BadParams").what;
+    expect(offset(["l2", "l4", "l1"])).toContain("unknown curve `l2` in the sketch being edited (belongs to `BaseSketch`; edit that sketch or project the curve first)");
+    expect(offset(["l999"])).toMatch(/unknown curve `l999`$/);
+
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "l1 here too")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: "XY", name: "ThirdSketch" }, meta(ops, "a third")));
+    expect(offset(["l1"])).toContain("(found in `BaseSketch`, `Sketch2`; edit that sketch or project the curve first)");
+
+    must(ops.sketch.point({ point: [5, 5] }, meta(ops, "a point")));
+    const middle = (line: string) => refused(ops.sketch.constraintMidpoint({ a: "p1", b: line }, meta(ops, "to the middle")), "BadParams").what;
+    expect(middle("l3")).toContain("unknown sketch point or curve `l3`: it is not in the sketch being edited (belongs to `BaseSketch`; project the curve first)");
+    expect(middle("zz")).not.toContain("BaseSketch");
   });
 });

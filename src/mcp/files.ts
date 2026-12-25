@@ -139,6 +139,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     structured: null,
     error: { code: "BadParams", what, recovery: `name a file inside ${root}`, sideEffects: "none", context: { pointer, got } },
   });
+  const refuseReadOnly = (given: string) => refuse(`${given}: the file is read-only on disk, so it is not replaced; name another \`path\``, "/path", given);
   /** The path resolved inside root, or why not. `exists`: the file itself must exist (its links followed). */
   const inside = (given: string, pointer: string, exists: boolean): string | { structured: null; error: ErrorBase } => {
     const resolved = path.resolve(root, given);
@@ -176,8 +177,13 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     // Resolved here for the Also save as names, and again right before the write.
     const target = inside(given, "/path", false);
     if (typeof target !== "string") return target;
-    // The path resolved again after an await: a directory swapped meanwhile (for a link out of the root, say) is refused.
-    const moved = () => (inside(given, "/path", false) === target ? null : refuse(`${given}: its directory changed while the design was saved`, "/path", given));
+    if (readOnlyOnDisk(target)) return refuseReadOnly(given);
+    // The path looked at again after an await: a directory swapped meanwhile (for a link out of the root, say) is
+    // refused, and so is a file made read-only meanwhile.
+    const moved = () => {
+      if (inside(given, "/path", false) !== target) return refuse(`${given}: its directory changed while the design was saved`, "/path", given);
+      return readOnlyOnDisk(target) ? refuseReadOnly(given) : null;
+    };
     // The images the canvases show and the STEP and mesh files the imports read go beside the log: a bare log cannot
     // carry them.
     const assets = Object.entries(r.assets ?? {});
@@ -229,6 +235,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
             if (fs.existsSync(sibling) && fs.statSync(sibling).isDirectory()) throw new Error("a folder has that name");
             // The design opened from a file of that name (a project file may have any name): never replaced by an export.
             if (isOwnFile(sibling)) throw new Error("the open design's own file has that name");
+            if (readOnlyOnDisk(sibling)) throw new Error("the file of that name is read-only on disk");
             staged.push({ format: f.format, target: sibling, tmp: stage(sibling, f.bytes) });
           } catch (e) {
             failed.set(f.format, errorText(e));
@@ -321,6 +328,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     if (typeof target !== "string") return target;
     if (isOwnFile(target)) return refuse(`${given} is the design's own file: an export never takes its place`, "/path", given);
     if (fs.existsSync(target) && fs.statSync(target).isDirectory()) return refuse(`${given}: a folder has that name`, "/path", given);
+    if (readOnlyOnDisk(target)) return refuseReadOnly(given);
     writeAtomic(target, bytes);
     const rel = path.relative(root, target);
     const file = evidenceFile(rel, bytes);
@@ -364,6 +372,13 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
   };
 
   return { "file.save": save, "doc.open": open, ...Object.fromEntries(Object.keys(PATH_EXPORTS).map((id) => [id, exportTo(id)])) };
+}
+
+/** True for a file nobody may write (upstream's is_read_only_on_disk). A rename needs only the folder's permission, so
+ *  without this check writeAtomic would replace a file its owner locked. */
+function readOnlyOnDisk(target: string): boolean {
+  const at = fs.statSync(target, { throwIfNoEntry: false });
+  return at !== undefined && at.isFile() && (at.mode & 0o222) === 0;
 }
 
 /** Writes `bytes` beside `target` under a fresh name (created, never followed if something is there) and renames it

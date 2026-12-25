@@ -45,6 +45,39 @@ describe("inspect.interference", () => {
     expect(r.slowest.length).toBeLessThanOrEqual(8);
   });
 
+  // Upstream a_call_with_no_pair_says_nothing_was_checked (#34511), for both commands.
+  it("says nothing was checked when no pair is left to check", () => {
+    const one = new PilotCadOps(kernel, solver);
+    box(one, { name: "A" });
+    expect(interference(one)).toMatchObject({ count: 0, note: expect.stringContaining("nothing was checked for interference and `count: 0` does not mean the bodies are clear") });
+    expect(must(one.read("inspect.clearance", {}))).toMatchObject({ overlaps: [], near: [], note: expect.stringContaining("fewer than two solid bodies are in play") });
+    const { ops } = design();
+    for (const params of [{ bodies: ["A"] }, { bodies: ["A"], against: ["A"] }]) {
+      expect(interference(ops, params).note, JSON.stringify(params)).toContain("name a second body in `bodies`");
+      expect((must(ops.read("inspect.clearance", params)) as { note?: string }).note, JSON.stringify(params)).toContain("nothing was checked for overlap or clearance");
+    }
+    // Two bodies apart were compared: clear.
+    for (const params of [{}, { bodies: ["A", "Far"] }, { bodies: ["A"], against: "*" }]) expect(interference(ops, params).note, JSON.stringify(params)).toBeUndefined();
+    expect((must(ops.read("inspect.clearance", { bodies: ["A", "Far"] })) as { note?: string }).note).toBeUndefined();
+  });
+
+  // Upstream limit_lists_the_largest_overlaps_and_counts_the_rest (#34634).
+  it("limit lists the largest overlaps and counts the rest", () => {
+    const { ops } = design();
+    // D overlaps A by 10 × 30 × 20 and B by nothing; E overlaps Far by 2 × 10 × 20.
+    box(ops, { p0: [-10, 0], p1: [10, 30], name: "D" });
+    box(ops, { p0: [208, 0], p1: [230, 10], name: "E" });
+    const all = interference(ops);
+    expect([all.count, all.total_volume_mm3, all.omitted]).toEqual([3, undefined, undefined]);
+    for (const [limit, listed] of [[0, []], [1, [6000]], [2, [6000, 3000]], [9, [6000, 3000, 400]]] as const) {
+      const r = interference(ops, { limit });
+      expectClose(r.interferences.map((h) => h.volume_mm3), [...listed]);
+      expect([r.interferences.length, r.count, r.omitted]).toEqual([listed.length, 3, 3 - listed.length]);
+      expectClose(r.total_volume_mm3!, 9400);
+    }
+    for (const limit of [-1, 1.5]) expect(refused(ops.read("inspect.interference", { limit }), "BadParams").what).toContain("limit must be a whole number");
+  });
+
   // Value: protects=upstream's scope: `bodies` with `against` pairs only across the lists, "*" pairs `bodies` with every
   // other body, `exclude_pairs` leaves a pair out and counts it, and a reason is not kept (param_warnings says how to keep
   // it); fails_when=pairs inside one list are checked, "*" checks only `bodies` among themselves, or an excluded pair is

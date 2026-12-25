@@ -77,7 +77,7 @@ function regionMask(img: TraceImage, seed: readonly [number, number], tolerance:
   let m = book.get(key);
   if (!m) {
     if (book.size >= MAX_MASKS) book.clear();
-    m = { seed, mask: flood(img.rgb, img.w, img.h, seed, tolerance) };
+    m = { seed, mask: flood(img, seed, tolerance) };
     book.set(key, m);
   }
   return m;

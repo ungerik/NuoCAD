@@ -3,11 +3,11 @@
 
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { cancelSketch, start } from "../src/ui/actions.js";
+import { alignmentMenuItems, cancelSketch, start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, glyphLabelAt, sketchSelAt, startDimensionEdit, switchDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
-import { activeSketch, clickThroughBox, commitDimension, endTool, enterBoxes, setBox, toolEscape, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, clickThroughBox, commitDimension, endTool, enterBoxes, setBox, toolEscape, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toolPress, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { EMPTY_TRACKING, track, useTracking } from "../src/ui/sketch/tracking.js";
@@ -118,6 +118,10 @@ describe("a line's midpoint with no tool out", () => {
     expect(paramsOf(preselectionCall("sketch.constraint.horizontal_vertical", sel))).toEqual({ points: [{ midpoint: "l1" }, { midpoint: "l2" }] });
     expect(paramsOf(preselectionCall("sketch.constraint.horizontal_vertical", [sel[0]!, { kind: "skpoint", id: "l2.start" }]))).toEqual({ points: [{ midpoint: "l1" }, "l2.start"] });
     expect(preselectionCall("sketch.constraint.horizontal_vertical", [sel[0]!, sel[0]!])).toBeNull();
+    // Three or more, points and midpoints mixed, line up with the first (upstream #34264); a curve among them does not.
+    const three = [...sel, { kind: "skpoint" as const, id: "l1.end" }];
+    expect(paramsOf(preselectionCall("sketch.constraint.horizontal_vertical", three))).toEqual({ points: [{ midpoint: "l1" }, { midpoint: "l2" }, "l1.end"] });
+    expect(preselectionCall("sketch.constraint.horizontal_vertical", [...sel, { kind: "skcurve", id: "l1" }])).toBeNull();
     useStore.setState({ selection: sel });
     await start("sketch.constraint.horizontal_vertical");
     await useStore.getState().settled();
@@ -843,6 +847,49 @@ describe("starting a drawing tool", () => {
     await start("sketch.move");
     // Move opens its dialog with the selection as its Entities (sketch_modify_ui.rs start).
     expect(useStore.getState().dialog).toMatchObject({ kind: "sketchMove", entities: ["c1"] });
+  });
+});
+
+describe("a tool's click that drifts", () => {
+  // Value: protects=upstream #35907 (sketch_moving_click_tests.rs a_click_that_drifts_off_an_existing_point_still_takes_the_point,
+  // a_click_that_drifts_on_empty_space_lands_where_it_was_pressed): a click let go within 24 px of its press lands where
+  // the button went down, taking the point there; let go further it lands where it is let go; fails_when=the release
+  // decides, or a press that moved past the click threshold draws nothing (as NuoCAD's did); why_new=solidcraft port at
+  // 0b976da3; seam=toolPress, toolMove, toolClick as the viewport drives them.
+  it("lands where the button went down, a drag where it is let go", async () => {
+    const mods = { ctrl: true, alt: false, shift: false }; // Ctrl: no grid, so a few pixels are another place
+    const click = async (from: { x: number; y: number }, by: number, plain = false) => {
+      const m = plain ? { ...mods, ctrl: false } : mods;
+      toolMove(from.x, from.y, m);
+      toolPress(from.x, from.y);
+      toolMove(from.x + by, from.y + by, m);
+      await toolClick(from.x + by, from.y + by, by > 2, m);
+      await useStore.getState().settled();
+      return useTool.getState().pts[0];
+    };
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[-20, -10], [10, 15]], connect: false, infer: false } }, "a line");
+    for (const tool of ["sketch.line", "sketch.circle.center", "sketch.rectangle.two_point", "sketch.arc.three_point"]) {
+      const at = async (from: { x: number; y: number }, by: number, plain = false) => {
+        startTool(tool);
+        const p = await click(from, by, plain);
+        endTool();
+        return p;
+      };
+      for (const by of [2, 4, 10, 16]) expect(await at(screenOf([10, 15]), by, true), `${tool}, ${by} px off a point`).toMatchObject({ pos: [10, 15], ref: "l1.end" });
+      const empty = screenOf([-12, 12]);
+      for (const by of [2, 10]) expectClose([...(await at(empty, by))!.pos], [-12, 12], 1e-6);
+      const far = toSketch(activeSketch()!, empty.x + 40, empty.y + 40)!;
+      expectClose([...(await at(empty, 40))!.pos], [...far], 1e-6);
+    }
+    expect(activeSketch()!.curves).toHaveLength(1);
+    // A tool that takes geometry takes the curve the press was on.
+    startTool("sketch.trim");
+    const on = screenOf([-5, 2.5]);
+    toolPress(on.x, on.y);
+    await toolClick(on.x + 12, on.y - 12, true, mods);
+    expect(activeSketch()!.curves).toHaveLength(0);
+    endTool();
   });
 });
 
@@ -1798,5 +1845,34 @@ describe("fixes from the second package 7 /ship review", () => {
     await useStore.getState().settled();
     expect(activeSketch()).not.toBeNull();
     expect(drawingLineType()).toBe(0);
+  });
+});
+
+describe("the sketch context menu's Horizontal and Vertical rows", () => {
+  // Upstream context_menu_aligns_multiple_ordinary_and_mixed_points (#34264): the rows show for two or more points and
+  // midpoints, a constraint glyph among them changes nothing, each run is one step and the selection stays for the other
+  // axis.
+  it("line up the selected points in one step each", async () => {
+    const rt = await sketchOnXY();
+    for (const at of [[10, 10], [35, 25], [70, 50]] as const) await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [...at], connect: false } }, "a point");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[20, 40], [60, 60]], infer: false, connect: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.constraint.fix", params: { entity: "p1" } }, "the first held");
+    const points = ["p1", "p2", "p3"].map((id) => ({ kind: "skpoint" as const, id }));
+    const sel = [...points, { kind: "skmid" as const, id: "l1" }, { kind: "skcons" as const, id: activeSketch()!.constraints[0]!.id }];
+    expect(labels(alignmentMenuItems(sel))).toEqual(["Horizontal Constraint", "Vertical Constraint", "-"]);
+    expect(alignmentMenuItems(points.slice(0, 1))).toEqual([]);
+    expect(alignmentMenuItems([...points, { kind: "skcurve", id: "l1" }])).toEqual([]);
+    useStore.setState({ selection: sel });
+    for (const [i, axis] of [[0, 1], [1, 0]] as const) {
+      const steps = rt.ops.foldedSteps().length;
+      const row = alignmentMenuItems(useStore.getState().selection)[i] as { run: () => void };
+      row.run();
+      await useStore.getState().settled();
+      expect(rt.ops.foldedSteps()).toHaveLength(steps + 1);
+      expect(useStore.getState().selection).toEqual(sel);
+      const at = (id: string) => activeSketch()!.points.find((p) => p.id === id)!.pos[axis];
+      for (const id of ["p2", "p3"]) expect(at(id)).toBeCloseTo(at("p1"), 6);
+      expect((at("l1.start") + at("l1.end")) / 2).toBeCloseTo(at("p1"), 6);
+    }
   });
 });

@@ -189,6 +189,13 @@ describe("the Insert DXF dialog's state", () => {
     expect(moved.plan.points.length).toBe(direct.plan.points.length);
     moved.plan.points.forEach((q, i) => expect([q[0], q[1]]).toEqual([expect.closeTo(direct.plan.points[i]![0], 9), expect.closeTo(direct.plan.points[i]![1], 9)]));
     expect(moved.plan.curves.map((c) => c.kind)).toEqual(direct.plan.curves.map((c) => c.kind));
+    // A long SPLINE the sketch has no room for is previewed thinned with the warning the insert gives, scaled or not.
+    const long = dxf(0, "SECTION", 2, "ENTITIES", 0, "SPLINE", 70, 8, 71, 3, ...Array.from({ length: 1200 }, (_, i) => [10, i, 20, (i % 7) * 3]).flat(), 0, "ENDSEC", 0, "EOF");
+    const preview = placeCheck(planUnplaced({ text: long, simplify: 0 }, "dxf"), { text: long, simplify: 0, scale: 0.5 }, null), sent = checkInsert({ text: long, simplify: 0, scale: 0.5 }, null, "dxf");
+    if (!("plan" in preview) || !("plan" in sent)) throw new Error("both plan");
+    expect(preview.plan.curves).toHaveLength(1);
+    expect(preview.plan.warnings).toEqual(sent.plan.warnings);
+    expect(preview.plan.warnings.join()).toContain("was thinned to 500");
     // The SVG reader is not asked to read a DXF.
     expect("error" in planUnplaced({ text: curved })).toBe(true);
   });

@@ -318,18 +318,18 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
 
       {d.holeType === "counterbore" && (
         <>
-          <span className="lbl">CBore Dia</span>
+          <span className="lbl">Counterbore ⌀</span>
           <Input unstyled numeric aria-label="Counterbore Diameter" type="text" value={d.cbDiameter} onChange={(e) => s.patchDialog({ cbDiameter: e.target.value })} />
-          <span className="lbl">CBore Depth</span>
+          <span className="lbl">Counterbore Depth</span>
           <Input unstyled numeric aria-label="Counterbore Depth" type="text" value={d.cbDepth} onChange={(e) => s.patchDialog({ cbDepth: e.target.value })} />
         </>
       )}
 
       {d.holeType === "countersink" && (
         <>
-          <span className="lbl">CSink Dia</span>
+          <span className="lbl">Countersink ⌀</span>
           <Input unstyled numeric aria-label="Countersink Diameter" type="text" value={d.csDiameter} onChange={(e) => s.patchDialog({ csDiameter: e.target.value })} />
-          <span className="lbl">CSink Angle</span>
+          <span className="lbl">Countersink Angle</span>
           <Input unstyled numeric aria-label="Countersink Angle" type="text" value={d.csAngle} onChange={(e) => s.patchDialog({ csAngle: e.target.value })} />
           <span className="lbl">Head Clear.</span>
           <Input unstyled numeric aria-label="Head Clearance" type="text" placeholder="0 mm" value={d.headClearance} onChange={(e) => s.patchDialog({ headClearance: e.target.value })} />

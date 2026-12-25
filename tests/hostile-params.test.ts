@@ -294,9 +294,9 @@ describe("hostile params: construction planes on a block", () => {
   const top = () => ({ face: { step: ids.block, role: "top" } });
   const edge = () => ({ edge: { step: ids.block, role: "side:l1|top" } });
   const seeds: Record<string, () => Record<string, unknown>[]> = {
-    "construct.plane.offset": () => [{ base: top(), offset: 5, centred: false, name: "New" }, { base: "Shelf", through: { sketch: ids.sketch, point: "l2.start" } }, { base: { sketch: ids.sketch }, offset: 0 }],
+    "construct.plane.offset": () => [{ base: top(), offset: 5, centred: false, reverse: true, name: "New" }, { base: "Shelf", through: { sketch: ids.sketch, point: "l2.start" } }, { base: { sketch: ids.sketch }, offset: 0 }],
     "construct.plane.at_angle": () => [
-      { base: top(), axis: edge(), angle: 30, through_axis: true, name: "New" },
+      { base: top(), axis: edge(), angle: 30, through_axis: true, reverse: true, name: "New" },
       { base: ids.plane, axis: { origin: [0, 0, 5], dir: [0, 1, 1] }, angle: 30, direction_only: true, pivot: { sketch: ids.sketch, point: "l2.start" } },
       { axis: { sketch: ids.sketch, curve: "l1" }, angle: 30 },
     ],

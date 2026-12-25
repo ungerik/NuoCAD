@@ -402,3 +402,66 @@ describe("the tracer against upstream's run (oracle: canvas_sketch.rs with the i
     expect(tracePicture(dot, { kind: "own", center: [0, 0], width: 40, angle: 0, flip: false }, sharedTolerance([[0.5, -0.5]], 0))).toEqual({ error: expect.stringContaining("no outline found for that region") });
   });
 });
+
+// Upstream #37722, its canvas_sketch.rs cases: a 100 mm wide canvas of a square picture.
+describe("canvas.to_sketch of a picture with transparency", () => {
+  type Rgba = readonly [number, number, number, number];
+  const CLEAR: Rgba = [0, 0, 0, 0], WHITE: Rgba = [255, 255, 255, 255], BLACK: Rgba = [0, 0, 0, 255];
+  const painted = (size: number, colour: (x: number, y: number) => Rgba): PilotCadOps => {
+    const ops = fresh();
+    const path = must(ops.addAsset(encodePng(size, size, paint(size, size, colour)))).asset;
+    must(run(ops, "canvas.insert", { path, plane: "XY", width: 100 }));
+    return ops;
+  };
+  const between = (v: number, lo: number, hi: number) => v >= lo && v < hi;
+  const square = (x: number, y: number, half: number) => between(x, 100 - half, 100 + half) && between(y, 100 - half, 100 + half);
+  const oneOf = (ops: PilotCadOps, r: OpResult, want: number) => {
+    const a = areas(ops, r);
+    expect(a.length === 1 && within(a[0]!, want, 0.03), `${a} vs ${want}`).toBe(true);
+  };
+
+  it("a_drawing_of_any_colour_on_transparency_is_traced", () => {
+    // The larger picture is reduced to the working size first.
+    for (const size of [200, 1200]) {
+      for (const colour of [WHITE, [255, 255, 0, 255], [128, 128, 128, 255], BLACK] as const) {
+        const ops = painted(size, (x, y) => (between(x, size / 4, (size / 4) * 3) && between(y, size / 4, (size / 4) * 3) ? colour : CLEAR));
+        for (const params of [{}, { at: [0, 0] }]) {
+          const r = trace(ops, params);
+          expect(counts(r), `${size} ${colour}`).toEqual([1, 0]);
+          oneOf(ops, r, 2500);
+        }
+      }
+    }
+  });
+
+  it("a_dark_outline_with_a_white_fill_on_transparency_keeps_its_hole", () => {
+    expect(counts(trace(painted(200, (x, y) => (square(x, y, 40) ? WHITE : square(x, y, 50) ? BLACK : CLEAR)), {}))).toEqual([1, 1]);
+  });
+
+  it("dark_specks_do_not_hide_a_white_drawing_on_transparency", () => {
+    const ops = painted(200, (x, y) => (!square(x, y, 50) ? CLEAR : x % 20 === 5 && y % 20 === 5 ? BLACK : WHITE));
+    const r = trace(ops, {});
+    expect(counts(r)).toEqual([1, 0]);
+    oneOf(ops, r, 2500);
+  });
+
+  it("a_white_drawing_on_the_border_is_traced_not_the_transparency", () => {
+    const ops = painted(200, (x) => (x < 150 ? WHITE : CLEAR));
+    oneOf(ops, trace(ops, {}), 7500);
+  });
+
+  it("a_pick_on_transparency_finds_dark_faint_and_white_shapes", () => {
+    const small = painted(200, (x, y) => (square(x, y, 4) ? BLACK : CLEAR));
+    expect(counts(trace(small, { regions: [{ at: [0, 0], tolerance: 0 }], keep_small_contours: true }))).toEqual([1, 0]);
+    const faint = painted(200, (x, y) => (square(x, y, 50) ? [0, 0, 0, 20] : CLEAR));
+    oneOf(faint, trace(faint, { at: [0, 0], tolerance: 0 }), 2500);
+    const pair = painted(200, (x, y) => (!between(y, 70, 130) ? CLEAR : between(x, 20, 80) ? WHITE : between(x, 120, 180) ? BLACK : CLEAR));
+    for (const x of [-25, 25]) oneOf(pair, trace(pair, { at: [x, 0] }), 900);
+  });
+
+  it("a_blank_picture_has_no_outline", () => {
+    for (const colour of [CLEAR, WHITE, [255, 255, 255, 100]] as const) {
+      expect(refused(run(painted(200, () => colour), "canvas.to_sketch", {}), "BadParams").what).toContain("no outline found in the image");
+    }
+  });
+});

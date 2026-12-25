@@ -18,19 +18,20 @@ import { followPatternSeeds, placePattern, type SketchPattern } from "../sketch/
 import { applyPattern, isPatternEdit, PATTERN_KEYS, type PatternMade } from "./sketchpattern.js";
 import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, releaseOffsetsFollowing, type OffsetChain } from "../sketch/offset.js";
+import { collinearRefusal, fixedInTheWay } from "../sketch/refusal.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { anchorsOf, breakLink, followAnchors, followLink, linksOf, markReference, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
-import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type ReadRefs } from "./links.js";
+import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type LinkedRefs, type ReadRefs } from "./links.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
-import { edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
+import { arcLength, edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
 import { flipForNegative, flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import { ellipseAxisLines } from "../sketch/ellipse.js";
-import { addDrawing, planDrawing, planDrawingInsert } from "../sketch/drawing.js";
+import { addDrawing, planDrawing, planForSketch } from "../sketch/drawing.js";
 import { drawingInsertParams, formatOf, INSERT_DXF_KEYS, INSERT_SVG_KEYS } from "./svgops.js";
 import type { DrawingGeom } from "../sketch/svg.js";
 import {
@@ -110,6 +111,9 @@ export interface SketchEdit {
   readonly strict: boolean;
   /** The just-added constraint, when the command adds one, for the redundancy check. */
   readonly constraint?: string;
+  /** The degrees of freedom the edit takes away when none of the constraints it asks for is determined already (default
+   *  1): fewer, and `if_redundant: "refuse"` refuses it as it lands. */
+  readonly removes?: number;
   /** Upstream apply_in_order: the points held while the other entity moves, the first pick's as a rule (a MidPoint's
    *  line when its point was picked first, #5011); `holdSecond` is the way round tried next. */
   readonly holdFirst?: Hold;
@@ -148,6 +152,8 @@ export interface SketchEdit {
   readonly mintedPattern?: boolean;
   /** sketch.move `spatial`: the 3D curves it moved or made, the planar entities it promoted and the constraints it let go. */
   readonly spatial?: SpatialMoved;
+  /** sketch.project and sketch.intersect: the references left out. */
+  readonly linked?: LinkedRefs;
 }
 
 /** sketch.trim.path's reply (upstream TrimPathResult): `trimmed` names each curve cut back (or `deleted`, one nothing
@@ -187,16 +193,16 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.spline3d": ["points", "sketch"],
   "sketch.spline3d.control_point": ["points", "sketch"],
   "sketch.options": ["sketch_3d", "grid", "sketch"],
-  "sketch.constraint.horizontal_vertical": ["line", "points", "mode", "sketch"],
-  "sketch.constraint.coincident": ["a", "b", "sketch"],
-  "sketch.constraint.tangent": ["a", "b", "sketch"],
-  "sketch.constraint.equal": ["a", "b", "curves", "sketch"],
-  "sketch.constraint.parallel": ["a", "b", "sketch"],
-  "sketch.constraint.perpendicular": ["a", "b", "sketch"],
-  "sketch.constraint.concentric": ["a", "b", "sketch"],
-  "sketch.constraint.collinear": ["a", "b", "sketch"],
-  "sketch.constraint.curvature": ["a", "b", "sketch"],
-  "sketch.constraint.midpoint": ["point", "line", "a", "b", "sketch"],
+  "sketch.constraint.horizontal_vertical": ["line", "points", "mode", "if_redundant", "sketch"],
+  "sketch.constraint.coincident": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.tangent": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.equal": ["a", "b", "curves", "if_redundant", "sketch"],
+  "sketch.constraint.parallel": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.perpendicular": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.concentric": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.collinear": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.curvature": ["a", "b", "if_redundant", "sketch"],
+  "sketch.constraint.midpoint": ["point", "line", "a", "b", "if_redundant", "sketch"],
   "sketch.constraint.fix": ["entity", "entities", "fixed", "sketch"],
   "sketch.constraint.symmetry": ["a", "b", "line", "point", "sketch"],
   "sketch.constraint.polygon": ["lines", "sketch"],
@@ -224,7 +230,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.break_link": ["link", "entities", "sketch"],
   "sketch.pattern.rectangular": PATTERN_KEYS["sketch.pattern.rectangular"],
   "sketch.pattern.circular": PATTERN_KEYS["sketch.pattern.circular"],
-  "sketch.offset": ["curves", "distance", "side", "chain", "direction", "symmetric", "distance2", "flip", "instances", "param", "param2", "sketch"],
+  "sketch.offset": ["curves", "distance", "side", "chain", "direction", "symmetric", "distance2", "flip", "instances", "param", "param2", "construction", "sketch"],
   "sketch.insert_svg": INSERT_SVG_KEYS,
   "sketch.insert_dxf": INSERT_DXF_KEYS,
 } as const;
@@ -1188,15 +1194,22 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       if (mode !== undefined && mode !== "horizontal" && mode !== "vertical") throw new RangeError("mode must be horizontal or vertical");
       if (p["points"] !== undefined) {
         const pts = p["points"];
-        if (!Array.isArray(pts) || pts.length !== 2) throw new RangeError("points must be [a, b]");
-        // Both picks are checked before either midpoint is placed.
-        const ta = alignTarget(m, pts[0], "points[0]"), tb = alignTarget(m, pts[1], "points[1]");
-        if (("midpoint" in ta && "midpoint" in tb && ta.midpoint === tb.midpoint) || ("point" in ta && "point" in tb && ta.point === tb.point)) throw new RangeError("alignment needs two distinct point references");
-        const a = materialize(m, ta), b = materialize(m, tb);
-        if (a === b) throw new RangeError("alignment needs two distinct points");
+        if (!Array.isArray(pts) || pts.length < 2 || pts.length > MAX_ALIGN_POINTS) throw new RangeError(`points needs 2 to ${MAX_ALIGN_POINTS} distinct point references`);
+        // Every pick is checked before any midpoint is placed; a midpoint a point already holds is that point.
+        const targets = pts.map((v, i): AlignTarget => {
+          const t = alignTarget(m, v, `points[${i}]`);
+          const held = "midpoint" in t ? heldMidpoint(m, t.midpoint) : null;
+          return held !== null ? { point: held } : t;
+        });
+        if (new Set(targets.map((t) => ("point" in t ? `p:${t.point}` : `m:${t.midpoint}`))).size !== targets.length) throw new RangeError("alignment needs distinct points");
+        const [a, b, ...more] = targets.map((t) => materialize(m, t)) as [string, string, ...string[]];
+        // Each point lines up with the first, which stays, along the axis of the first pair (upstream #34264).
         const d = sub(pointById(m, b).pos, pointById(m, a).pos);
-        const horizontal = mode ? mode === "horizontal" : Math.abs(d[0]) >= Math.abs(d[1]);
-        return constrain(m, created, horizontal ? { kind: "horizontal_points", a, b } : { kind: "vertical_points", a, b }, [{ point: a }], { point: b });
+        const kind = (mode ? mode === "horizontal" : Math.abs(d[0]) >= Math.abs(d[1])) ? ("horizontal_points" as const) : ("vertical_points" as const);
+        if (!more.length) return constrain(m, created, { kind, a, b }, [{ point: a }], { point: b });
+        const rest = [b, ...more], ids = rest.map((q) => addConstraint(m, { kind, a, b: q }).id);
+        const others = rest.map((point): Ent => ({ point }));
+        return { created: created(), strict: true, constraint: ids[0]!, removes: ids.length, holdFirst: holdWhile(m, [{ point: a }], others), holdSecond: holdWhile(m, others, [{ point: a }]) };
       }
       const l = curveRef(m, p["line"], "line");
       const [a, b] = lineEnds(m, curveById(m, l));
@@ -1606,8 +1619,8 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     case "sketch.intersect":
     case "sketch.include_3d": {
       if (!read) throw new RangeError(`${command} reads the design: it runs in replay`);
-      linkEdit(command, p, m, read);
-      return { created: created(), strict: false };
+      const linked = linkEdit(command, p, m, read);
+      return { created: created(), strict: false, linked };
     }
     case "sketch.break_link": {
       // Upstream break_link: the link named, or the links of the curves and points named.
@@ -1644,7 +1657,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     case "sketch.insert_svg":
     case "sketch.insert_dxf": {
       // Upstream's insert (src/sketch/drawing.ts): geometry, not a constraint, so a sketch that does not solve keeps it.
-      addDrawing(m, planDrawingInsert(drawingInsertParams(p), formatOf(command)));
+      addDrawing(m, planForSketch(m, drawingInsertParams(p), formatOf(command)));
       return { created: created(), strict: false };
     }
   }
@@ -1668,7 +1681,7 @@ function applyTraced(p: Record<string, unknown>, m: SketchModel): SketchEdit {
   }
   const at = (c: readonly number[], i: number): Vec2 => [c[2 * i]!, c[2 * i + 1]!];
   const geom: DrawingGeom[] = curves.map((c) => (c.length === 4 ? { kind: "line", a: at(c, 0), b: at(c, 1), source: 0 } : { kind: "spline", pts: [0, 1, 2, 3].map((i) => at(c, i)), control: true, degree: 3, source: 0 }));
-  addDrawing(m, { ...planDrawing(geom, (q) => q, 1, join), fixed: false, warnings: [] });
+  addDrawing(m, { ...planDrawing(geom, (q) => q, 1, join), fixed: false, warnings: [], longSplines: 0 });
   return { created: createdBetween(before, m), strict: false };
 }
 
@@ -1689,7 +1702,7 @@ export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Sol
     const grabbed = entitiesOf(m, [str(p["entity"], "entity"), ...(others ?? [])]);
     refuseMovingCopies(m, grabbed.curves, grabbed.points);
   }
-  const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}) }, solve, redundant);
+  const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}), ...(p["whole"] === true ? { whole: true } : {}) }, solve, redundant);
   if (recorded) for (const [prefix, n] of countersOf(recorded)) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   // The snap's constraint lands before `created` is read, so the reply names it among what the step made.
   const add = recorded ? () => { for (const k of recorded.constraints) placeConstraint(m, structuredClone(k)); return undefined; } : snap ? () => applySketchEdit(snap.command, snap.params, m, solve).constraint : null;
@@ -1732,8 +1745,8 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
     if (was.status !== "ok") return undo("the sketch does not solve, so the snap's constraint was not added");
     const main = add();
     const report = solve(m);
-    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, before));
-    if (collapsed(before, m)) return undo(COLLAPSES);
+    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, before, m.constraints.find((k) => k.id === main)?.kind));
+    if (collapsed(before, m) || closedUp(before, m)) return undo(COLLAPSES);
     if (report.dof >= was.dof) return restore({});
     const old = new Set(before.constraints.map((k) => k.id));
     const constraints = m.constraints.filter((k) => !old.has(k.id)).map((k) => k.id);
@@ -1747,11 +1760,12 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
 }
 
 /** Why a constraint is refused for over-constraining the sketch: the constraints it conflicts with that the sketch had
- *  before the edit (`before`), not the ones the edit itself added (upstream settle: a polygon's own equals are no reason). */
-export function conflictsWith(conflicting: readonly string[], before: SketchModel): string {
+ *  before the edit (`before`), not the ones the edit itself added (upstream settle: a polygon's own equals are no reason),
+ *  and the curves Fix holds among them. A Collinear (`added`) says what keeps its lines apart. */
+export function conflictsWith(conflicting: readonly string[], before: SketchModel, added?: ConstraintKind): string {
   const had = new Set(before.constraints.map((k) => k.id));
   const others = conflicting.filter((c) => had.has(c));
-  return `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})`;
+  return collinearRefusal(before, added, others) ?? `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})${fixedInTheWay(before, others)}`;
 }
 
 /** Why an edit is refused that leaves a curve its drawing would have refused: an ellipse with no major axis (its major
@@ -1781,6 +1795,23 @@ export function collapsed(before: SketchModel, after: SketchModel): boolean {
   return before.curves.some((c) => {
     const b = size(before, c.id), a = size(after, c.id);
     return b !== null && a !== null && b > 1e-6 && a < b * 1e-3;
+  });
+}
+
+/** Did a solve close an arc up, both its ends on one point whatever its radius: longer than 1e-3 mm before and shorter
+ *  than 1e-5 after (upstream shrunk judges an arc by its radius and by its length, each against its own size, #35313)?
+ *  Asked of an edit as it lands, not of a recorded one, which keeps what it built. An arc whose sweep closed to nothing
+ *  can read as a whole turn, so the way round between its ends counts too. */
+export function closedUp(before: SketchModel, after: SketchModel): boolean {
+  const size = (m: SketchModel, id: string): number | null => {
+    const c = m.curves.find((x) => x.id === id);
+    if (c?.type !== "arc") return null;
+    const l = arcLength(m, c);
+    return Math.min(l, 2 * Math.PI * radiusOf(m, c) - l);
+  };
+  return before.curves.some((c) => {
+    const b = size(before, c.id), a = size(after, c.id);
+    return b !== null && a !== null && b > 1e-3 && a < 1e-5;
   });
 }
 
@@ -1868,6 +1899,8 @@ const MAX_LIST_CORNERS = 1000;
 
 /** The most curves one Equal over a list takes (upstream equal_curves). */
 export const MAX_EQUAL_CURVES = 200;
+/** The most points one sketch.constraint.horizontal_vertical lines up (upstream align_axes). */
+export const MAX_ALIGN_POINTS = 200;
 
 /** Upstream equal_curves (#4985): `curves` lists 2 to 200 lines or circles/arcs, each made equal to the first in one step.
  *  A pair already equal is not constrained twice; the solve moves as little as it can, so a dimensioned curve keeps its
@@ -1888,7 +1921,7 @@ function equalCurves(m: SketchModel, p: Record<string, unknown>, created: () => 
     const already = m.constraints.some((k) => k.kind.kind === "equal" && ((k.kind.a === first && k.kind.b === c) || (k.kind.a === c && k.kind.b === first)));
     if (!already) added.push(addConstraint(m, { kind: "equal", a: first, b: c }).id);
   }
-  return { created: created(), strict: true, ...(added.length ? { constraint: added[0]! } : {}) };
+  return { created: created(), strict: true, removes: rest.length, ...(added.length ? { constraint: added[0]! } : {}) };
 }
 
 /** The point a Tangent operand names when it names no curve (upstream tangent_end, #12092). */

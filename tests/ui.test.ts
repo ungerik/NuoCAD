@@ -439,12 +439,12 @@ describe("sketch tool logic", () => {
     expect(arcThrough([10, 0], [-10, 0], [0, -1e-7])).toBeNull();
   });
 
-  // Value: protects=dim_view.rs text forms ("12.50 mm", "R…", "Ø…", "30.0°", driven in brackets), a dimension's text at
+  // Value: protects=dim_view.rs text forms ("12.50 mm", "R…", "⌀…", "30.0°", driven in brackets), a dimension's text at
   // its stored position, and glyphs kept clear of each other and of dimension texts; fails_when=formats or the
   // placement rule drift; why_new=sketch annotations are new; seam=none.
   it("lays out dimensions and glyphs", () => {
     expect(dimensionText({ kind: "radius", curve: "c", value: 2.5 }, false)).toBe("R2.50 mm");
-    expect(dimensionText({ kind: "diameter", curve: "c", value: 6 }, true)).toBe("(Ø6.00 mm)");
+    expect(dimensionText({ kind: "diameter", curve: "c", value: 6 }, true)).toBe("(\u23006.00 mm)");
     expect(dimensionText({ kind: "angle", a: "l1", b: "l2", value: Math.PI / 6 }, false)).toBe("30.0°");
     const placedAt = { ...sketch, constraints: [{ ...sketch.constraints[1]!, textAt: [14, 5] as const }] };
     const d = layoutDimensions(placedAt, project, 0.1);
@@ -557,10 +557,10 @@ describe("command model", () => {
     expect(promoted("SOLID", "CREATE").map((c) => c.id)).toEqual(["sketch.create", "solid.extrude", "solid.revolve", "solid.sweep"]);
     expect(promoted("SKETCH", "CREATE").map((c) => c.id)).toContain("sketch.rectangle.two_point");
     expect(promoted("SKETCH", "FINISH SKETCH").map((c) => c.id)).toEqual(["sketch.finish", "sketch.cancel"]);
-    // The in-scope ids of the vendored registry at b01cd951, canvas.* (canvas.decal since 2026-12-14), the three
+    // The in-scope ids of the vendored registry at 0b976da3, canvas.* (canvas.decal since 2026-12-14), the three
     // assembly.intended_contact.* ids (2026-12-18) and appearance.* (2026-12-20) included, and NuoCAD's own
     // (src/ops/own-commands.ts).
-    expect(COMMANDS.length).toBe(564 + OWN_COMMANDS.length);
+    expect(COMMANDS.length).toBe(582 + OWN_COMMANDS.length);
   });
 
   // Value: protects=implemented commands with a ribbon place sit on a drawn panel (OLD_PLACES keeps Project, Intersect,
@@ -4980,8 +4980,8 @@ describe("the session track", () => {
     await mutated({ op: "sketch.finish", params: {} }, "done");
     await mutated({ op: "solid.extrude", params: { distance: 5 } }, "plate thickness");
     const sketch = useStore.getState().snapshot!.sketches[0]!.stepId;
-    // The person's own: the origin hidden, a body name hidden, nothing else.
-    const own = { hiddenBodies: new Set(["Elsewhere"]), showOrigin: false, hiddenProjected: new Set<string>(), hiddenGrid: new Set<string>(), sketchReport: null };
+    // The person's own: the origin hidden, a body hidden that the design does not hold now, nothing else.
+    const own = { hiddenBodies: new Set<string>(), hiddenMakers: new Set(["op-elsewhere"]), showOrigin: false, hiddenProjected: new Set<string>(), hiddenGrid: new Set<string>(), sketchReport: null };
     useStore.setState(own);
     recorder.start();
     const recorded = recorder.text("op-first")?.text;
@@ -5017,10 +5017,10 @@ describe("the session track", () => {
     expect([...useStore.getState().hiddenBodies]).toEqual(["Body1"]);
     await seek(1);
     expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
-    expect([...useStore.getState().hiddenBodies]).toEqual(["Elsewhere"]);
+    expect(useStore.getState()).toMatchObject({ hiddenBodies: new Set(), hiddenMakers: new Set(["op-elsewhere"]) });
     await stopReplay();
     expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
-    expect([...useStore.getState().hiddenBodies]).toEqual(["Elsewhere"]);
+    expect(useStore.getState()).toMatchObject({ hiddenBodies: new Set(), hiddenMakers: new Set(["op-elsewhere"]) });
     // Ended (Esc) while it begins: the start gives up, no replay stands, and the next replay still gives the person's back.
     const starting = startReplay();
     await stopReplay();
@@ -5032,7 +5032,7 @@ describe("the session track", () => {
     expect(useStore.getState().showOrigin).toBe(true);
     await stopReplay();
     expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
-    expect([...useStore.getState().hiddenBodies]).toEqual(["Elsewhere"]);
+    expect(useStore.getState()).toMatchObject({ hiddenBodies: new Set(), hiddenMakers: new Set(["op-elsewhere"]) });
     // The recorder kept no display event of the replay or of the settings coming back.
     const displays = (text?: string) => (text ?? "").split("\n").filter((l) => l.includes('"kind":"display"'));
     expect(displays(recorder.text("op-first")?.text)).toEqual(displays(recorded));
@@ -5366,10 +5366,10 @@ describe("replay edge cases found in review", () => {
 
   it("keeps a recorded Chamfer dialog of each type, and skips one it cannot draw", async () => {
     const { parseTrack, serializeTrack } = await import("../src/ui/track.js");
-    const dialog = { kind: "chamfer", edges: [{ body: "Box", index: 0, ref: { step: "E1", role: "a|b" }, label: "a|b" }], size: "equal", distance: "1 mm", distance2: "2 mm", angle: "45 deg", flip: false } as const;
+    const dialog = { kind: "chamfer", edges: [{ body: "Box", index: 0, ref: { step: "E1", role: "a|b" }, label: "a|b" }], size: "equal", distance: "1 mm", distance2: "2 mm", angle: "45 deg", flip: false, corner: "mitre" } as const;
     const ev = (d: object) => ({ rev: 1, t: 0, kind: "dialog", dialog: d });
-    const good = [ev(dialog), ev({ ...dialog, size: "two", flip: true }), ev({ ...dialog, size: "angle" }), ev({ ...dialog, edges: [], all: "E1" })];
-    const bad = [ev({ ...dialog, size: "round" }), ev({ ...dialog, distance2: 2 }), ev({ ...dialog, flip: "yes" }), ev({ ...dialog, edges: [{ label: 1 }] })];
+    const good = [ev(dialog), ev({ ...dialog, size: "two", flip: true }), ev({ ...dialog, size: "angle" }), ev({ ...dialog, edges: [], all: "E1", corner: "chamfer" })];
+    const bad = [ev({ ...dialog, size: "round" }), ev({ ...dialog, distance2: 2 }), ev({ ...dialog, flip: "yes" }), ev({ ...dialog, corner: "round" }), ev({ ...dialog, edges: [{ label: 1 }] })];
     const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-12-22T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [...good, ...bad] as never);
     const r = parseTrack(text, { first: "op-a", revision: 1 });
     expect(r.ok && r.events).toEqual(good);

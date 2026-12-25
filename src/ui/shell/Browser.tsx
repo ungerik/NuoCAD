@@ -394,7 +394,7 @@ export function Browser() {
         const view = (name: string, d: readonly [number, number, number] | null) => (
           <Row key={`view-${name}`}
             depth={depth + 2}
-            icon={name === "Home" ? "home" : "perspective"}
+            icon={name === "Home" ? "home" : `view_${name.toLowerCase()}`}
             label={name}
             title="Double-click to restore the view"
             onDoubleClick={() => camera.animateTo({ ...camera.get(), ...(d ? lookFrom(d, camera.get().yaw) : HOME) })}
@@ -887,7 +887,7 @@ export async function editFeature(step: string): Promise<void> {
   }
   if (params.command === "solid.fillet" || params.command === "solid.chamfer") {
     const p = params.params;
-    const size = params.command === "solid.fillet" ? ({ kind: "fillet", radius: fieldText(p["radius"], "mm") } as const) : ({ kind: "chamfer", ...chamferFields(p) } as const);
+    const size = params.command === "solid.fillet" ? ({ kind: "fillet", radius: fieldText(p["radius"], "mm") } as const) : ({ kind: "chamfer", ...chamferFields(p, params.flatCorners) } as const);
     // The edges as the step names them (picks it keeps keep what they mean), labelled with and found on the body by what
     // they mean now: the edge an index pick recorded, or the edge a rebind answering a pick names.
     const meant = params.picks as readonly EdgePick["ref"][] | undefined;

@@ -1,7 +1,7 @@
 {
   "enum": "FeatureKind",
   "file": "crates/doc/src/document.rs",
-  "line": 1358,
+  "line": 1543,
   "doc": "",
   "attrs": [
     {
@@ -199,6 +199,18 @@
           "serdeDefault": "Default::default"
         },
         {
+          "name": "target_features",
+          "type": "Vec<FeatureId>",
+          "doc": "Target features whose live created bodies take part in join/cut/intersect.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
           "name": "thin",
           "type": "Option<ThinWall>",
           "doc": "Thin: a wall along sketch curves instead of the profiles (which are then unused).",
@@ -271,6 +283,18 @@
         {
           "name": "targets",
           "type": "Vec<BodyName>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "target_features",
+          "type": "Vec<FeatureId>",
           "doc": "",
           "attrs": [
             {
@@ -383,7 +407,7 @@
         {
           "name": "faces",
           "type": "Vec<FacePick>",
-          "doc": "Faces whose current boundary edges are rounded on every replay. Empty in older designs.",
+          "doc": "Full round takes a side, the end to round and the opposite side, in order. Other styles round the faces' current boundary edges on every replay.",
           "attrs": [
             {
               "name": "serde",
@@ -402,14 +426,18 @@
         {
           "name": "radius",
           "type": "Expr",
-          "doc": "",
+          "doc": "A full round takes its radius from the current walls and has no size input.",
           "attrs": [
             {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"str::is_empty\""
+            },
+            {
               "name": "walk",
-              "args": "length = style.radius_label()"
+              "args": "length = style.radius_label(), when = !matches!(style, FilletStyle::FullRound)"
             }
           ],
-          "serdeDefault": null
+          "serdeDefault": "Default::default"
         },
         {
           "name": "body",
@@ -522,6 +550,18 @@
             }
           ],
           "serdeDefault": "FilletOverflow::missing"
+        },
+        {
+          "name": "saved_radii",
+          "type": "Vec<crate::SavedRadii>",
+          "doc": "The radii a fillet with `fit: reduce` was saved with by another version, each with what it rounded; it keeps them where it rounds the same ([`crate::SavedRadii`], `format/pending/fillet-saved-radii.rs`). Empty for a new fillet and one whose radius, fit or number of picks an edit changed: those get the largest radius that fits now.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -617,6 +657,42 @@
             }
           ],
           "serdeDefault": "yes"
+        },
+        {
+          "name": "measure",
+          "type": "ChamferMeasure",
+          "doc": "How the sizes are measured where chamfers saved before were built otherwise: `exact` (a knife edge, two faces tangent along it and folded back on each other, takes its distances along its faces from the edge, as any other edge does) or `as_before` (a knife edge by the ball). Every save writes it; a chamfer saved before has none and reads as `as_before` ([`ChamferMeasure::MISSING`], `format/pending/chamfer-measure.rs`), so it rebuilds as it was.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default = \"ChamferMeasure::missing\""
+            }
+          ],
+          "serdeDefault": "ChamferMeasure::missing"
+        },
+        {
+          "name": "corner",
+          "type": "ChamferCorner",
+          "doc": "How the chamfers close a corner where every edge meeting it is chamfered (#14244): `mitre`, the chamfer faces running on until they meet in a point, or `chamfer`, the corner cut off by a flat face through the points where the chamfers' edges cross. A chamfer saved without it, as every chamfer before the option, is mitred (`format/pending/chamfer-corner.rs`). Equal-distance chamfers only.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"ChamferCorner::is_mitre\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "overflow",
+          "type": "FilletOverflow",
+          "doc": "What a chamfer bigger than a face beside its edge does at that face's far edge: end on it (`keep_edges`) or cut past it (`roll_past`), #36390. A lone chamfer of equal distances only. A chamfer saved without it, as every chamfer before the option, reads as `roll_past` and rebuilds as it was (`format/pending/chamfer-overflow.rs`).",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default = \"FilletOverflow::chamfer_missing\", skip_serializing_if = \"FilletOverflow::is_roll_past\""
+            }
+          ],
+          "serdeDefault": "FilletOverflow::chamfer_missing"
         }
       ]
     },
@@ -1360,6 +1436,18 @@
           "serdeDefault": null
         },
         {
+          "name": "tool_features",
+          "type": "Vec<FeatureId>",
+          "doc": "Features whose live created bodies are dynamically resolved as tool bodies.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
           "name": "operation",
           "type": "Operation",
           "doc": "",
@@ -1553,6 +1641,30 @@
           "doc": "",
           "attrs": [],
           "serdeDefault": null
+        },
+        {
+          "name": "faces",
+          "type": "Vec<FacePick>",
+          "doc": "Copy what these picked faces of `faces_body` close in (a pocket, hole or boss), cutting or joining each copy into that body, instead of replaying features.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "faces_body",
+          "type": "Option<BodyName>",
+          "doc": "The body `faces` are on; `None`: the one nearest the first pick.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         },
         {
           "name": "bodies",
@@ -2168,6 +2280,18 @@
           "serdeDefault": "Default::default"
         },
         {
+          "name": "start_on_face",
+          "type": "bool",
+          "doc": "A modelled thread's groove starts on the frame the face's cylinder was built on (`solidcraft_kernel::cylinder_start_at`): round the axis on its y axis, and along the axis at the end its own axis starts from. The frame moves and turns with the part (#16875). Only on the side of a Cylinder or of an extruded sketch circle, where the document knows how far round the frame's circle starts; on any other face the groove starts on the world axes, as without this. Missing in older designs: their groove starts where the thread's axis crossed with world X (world Y for an axis near X) points, as it was made.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
           "name": "from",
           "type": "Option<Position>",
           "doc": "A point near the end of the face the thread starts at; `None`: the face's only free end (no material past it), or the end the pick at `face` lies near.",
@@ -2447,6 +2571,18 @@
           "serdeDefault": "Default::default"
         },
         {
+          "name": "target_features",
+          "type": "Vec<FeatureId>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
           "name": "rails",
           "type": "Vec<SweepRail>",
           "doc": "Guide rails (one or two) the loft follows between its sections.",
@@ -2517,6 +2653,42 @@
             }
           ],
           "serdeDefault": "loft_plain_continuity"
+        },
+        {
+          "name": "rails_leaning",
+          "type": "bool",
+          "doc": "Along three or more guide rails the walls lean beside a section that is not square to the loft, as designs saved before that was mended built them, so their result stays as it was (`format/pending/loft-rails-leaning.rs`). Off for a new loft, and after a redefine that changes what its shape is made from (its sections, rails, ends or connectors): the loft then meets every section and follows every rail.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "measured_spacing",
+          "type": "bool",
+          "doc": "The sections are spaced by points on them (#33625), as every loft made since is, so where the loft lies does not change its shape. Off in a loft saved before: through arcs, ellipses or conics it is spaced as it was then, so its shape stays as it was (`format/pending/loft-measured-spacing.rs`), whatever an edit changes: only a loft made anew has it.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "measured_ends",
+          "type": "bool",
+          "doc": "An end above g0 between two circles leaves at speeds measured between points on them (#38055), as in every loft made since, so about one axis the loft is round. Off in a loft saved before: its speeds are its control points', which crease it at the quarters, so its shape stays as it was (`format/pending/loft-measured-ends.rs`), whatever an edit changes: only a loft made anew has it.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -2666,6 +2838,18 @@
         {
           "name": "targets",
           "type": "Vec<BodyName>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "target_features",
+          "type": "Vec<FeatureId>",
           "doc": "",
           "attrs": [
             {
@@ -2855,6 +3039,18 @@
           "serdeDefault": null
         },
         {
+          "name": "tangent",
+          "type": "bool",
+          "doc": "Find the reflect lines on the picked rounds and fill out to the plane.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
           "name": "body",
           "type": "Option<BodyName>",
           "doc": "",
@@ -2862,6 +3058,88 @@
             {
               "name": "serde",
               "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        }
+      ]
+    },
+    {
+      "name": "PartingDraft",
+      "kind": "struct",
+      "doc": "Draft every wall of a body away from a parting plane, on both sides, with no face picking (#12626). Walls are planes along the plane's normal and cylinders and cones around it; planes across it and rounds whose axis lies in it (natural draft) are left alone; any other face is refused by name. A plane that misses the body is an error; one on a face of it (a flat-back pattern) drafts the whole body away from it. The faces are sorted on every rebuild.",
+      "attrs": [],
+      "fields": [
+        {
+          "name": "plane",
+          "type": "PlaneRef",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "angle",
+          "type": "Expr",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "walk",
+              "args": "angle = \"Angle\""
+            }
+          ],
+          "serdeDefault": null
+        },
+        {
+          "name": "method",
+          "type": "PartingMethod",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"PartingMethod::is_enlarge\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "split",
+          "type": "bool",
+          "doc": "Split the part into two bodies at the parting plane, one for each side, instead of one.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "normal",
+          "type": "Dir",
+          "doc": "The parting plane's normal when the feature was made. The sides are named after it (`pos`, `neg`), so a plane picked again from its other side does not swap them.",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "body",
+          "type": "Option<BodyName>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "exclude",
+          "type": "Vec<FacePick>",
+          "doc": "Faces left exactly as drawn (Keep undrafted: a cored bore, a machined face), picks on the body's faces. A kept face that is tangent to a drafted wall is refused.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
             }
           ],
           "serdeDefault": "Default::default"
@@ -2986,7 +3264,19 @@
         {
           "name": "tool_bodies",
           "type": "Vec<BodyName>",
-          "doc": "With `tool_sheet` `body`: more surface bodies that cut, each whole and as it is, after the tool's body (#13303). Each cuts the pieces it crosses.",
+          "doc": "With `tool_sheet` `body`: more bodies that cut, each whole and as it is, after the tool's body (#13303). Each cuts the pieces it crosses.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "tool_body_features",
+          "type": "Vec<FeatureId>",
+          "doc": "With `tool_sheet` `body`: upstream features whose live bodies cut alongside `tool` and `tool_bodies`, each whole and as it is.",
           "attrs": [
             {
               "name": "serde",
@@ -3069,6 +3359,18 @@
           "doc": "",
           "attrs": [],
           "serdeDefault": null
+        },
+        {
+          "name": "reverse",
+          "type": "bool",
+          "doc": "The axis points the other way from the way its definition gives it (#30164): what turns about it (a circular pattern, a plane at an angle) turns the other way. A revolve turns its own way, by its direction option, and stays as it was. Absent in older designs.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -3202,6 +3504,30 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "whole_curves",
+          "type": "bool",
+          "doc": "With `sketch`: each spline cuts flat faces as one edge where it can, not one per span. Off in designs saved before this, so that what is built on a span's edge or face still finds it; new splits turn it on, and an edit keeps what the split had.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "swept_through",
+          "type": "bool",
+          "doc": "With 3D curves and no `direction`: a closed curve lying on the faces cuts them everywhere its sweep meets them (the far side of a cylinder too), not along itself only. Only designs saved before that set it, so they rebuild as they were saved; new splits leave it off.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -3217,6 +3543,18 @@
           "doc": "",
           "attrs": [],
           "serdeDefault": null
+        },
+        {
+          "name": "body_features",
+          "type": "Vec<FeatureId>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         },
         {
           "name": "origin",
@@ -3266,6 +3604,18 @@
             {
               "name": "walk",
               "args": "unitless = [\"X scale\", \"Y scale\", \"Z scale\"]"
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "turn",
+          "type": "Option<crate::Mat>",
+          "doc": "With `factors`: the X, Y and Z they scale along, turned by this rotation, as a box's `turn`. `None` (as in older designs) scales along the component's own axes. Moving or pasting the bodies into a component placed turned sets it, so they keep their shape and their place in the world.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\", deserialize_with = \"read_box_turn\""
             }
           ],
           "serdeDefault": "Default::default"
@@ -3461,6 +3811,18 @@
           "serdeDefault": null
         },
         {
+          "name": "body_features",
+          "type": "Vec<FeatureId>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
           "name": "contents",
           "type": "bool",
           "doc": "Bound every body placed inside the feature's own component instead of `bodies`: its subcomponents' at any depth and each of their placements, where they stand in its frame. The box is that component's envelope: it moves with the component, and stands in for its contents where a check is asked to use envelopes.",
@@ -3601,6 +3963,185 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "target_features",
+          "type": "Vec<FeatureId>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        }
+      ]
+    },
+    {
+      "name": "SolidSweep",
+      "kind": "struct",
+      "doc": "A solid sweep: everything a tool body passes through as it is carried along a path of sketch curves, slid, turned about an axis or screwed along one (its swept volume), made a new body, joined or cut like other features: a cutter's groove, a thread cut by a form tool. The tool body itself is left as it is. The kernel builds it exactly or refuses by name (`solidcraft_kernel::swept_volume`, `swept_volume_along`); along a path, one that comes back within the tool's size of itself is refused, never built through itself.",
+      "attrs": [],
+      "fields": [
+        {
+          "name": "tool",
+          "type": "BodyName",
+          "doc": "The body carried.",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "motion",
+          "type": "SolidSweepMotion",
+          "doc": "How it is carried.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default"
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "path_sketch",
+          "type": "Option<SketchId>",
+          "doc": "Path: the sketch whose curves the tool's points follow, without turning.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "path",
+          "type": "Vec<String>",
+          "doc": "Path: the curves, end to end.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "axis",
+          "type": "DirExpr",
+          "doc": "Slide: the direction; turn and screw: the axis's direction. Unitless expressions, normalized when evaluated.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "with = \"point_expr\", default = \"z_axis_expr\""
+            },
+            {
+              "name": "walk",
+              "args": "direction"
+            }
+          ],
+          "serdeDefault": "z_axis_expr"
+        },
+        {
+          "name": "origin",
+          "type": "PointExpr",
+          "doc": "Turn and screw: a point on the axis.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "with = \"point_expr\", default = \"origin_point_expr\""
+            },
+            {
+              "name": "walk",
+              "args": "placement"
+            }
+          ],
+          "serdeDefault": "origin_point_expr"
+        },
+        {
+          "name": "distance",
+          "type": "Option<Expr>",
+          "doc": "Slide: how far.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            },
+            {
+              "name": "walk",
+              "args": "length = \"Distance\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "angle",
+          "type": "Option<Expr>",
+          "doc": "Turn and screw: the turn, right-handed about the axis.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            },
+            {
+              "name": "walk",
+              "args": "angle = \"Angle\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "pitch",
+          "type": "Option<Expr>",
+          "doc": "Screw: the rise along the axis per whole turn.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            },
+            {
+              "name": "walk",
+              "args": "length = \"Pitch\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "operation",
+          "type": "Operation",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default"
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "targets",
+          "type": "Vec<BodyName>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "target_features",
+          "type": "Vec<FeatureId>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -3616,6 +4157,18 @@
           "doc": "The route's id ([`crate::routes::CableRoute::id`]).",
           "attrs": [],
           "serdeDefault": null
+        },
+        {
+          "name": "corner_radius",
+          "type": "Option<f64>",
+          "doc": "The bend radius, in mm, at which the body rounds the corners a route without lengths turns at and does not round itself; smaller where a corner's arc does not fit its spans, with a warning. The route is not changed. `None` (older designs): such a corner is refused.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -3709,6 +4262,169 @@
           "type": "crate::gusset::Placement",
           "doc": "",
           "attrs": [],
+          "serdeDefault": null
+        }
+      ]
+    },
+    {
+      "name": "FrameJointPlate",
+      "kind": "struct",
+      "doc": "Plates over the frame members meeting at each joint (#21885), on the picked face's side (and under them with both sides), with packers under members that stop short of a plate.",
+      "attrs": [],
+      "fields": [
+        {
+          "name": "joints",
+          "type": "Vec<crate::joint_plate::Joint>",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "reach",
+          "type": "Expr",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "walk",
+              "args": "length = \"Reach\""
+            }
+          ],
+          "serdeDefault": null
+        },
+        {
+          "name": "fit_holes",
+          "type": "Option<u32>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "edges",
+          "type": "crate::joint_plate::Edges",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "thickness",
+          "type": "Expr",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "walk",
+              "args": "length = \"Thickness\""
+            }
+          ],
+          "serdeDefault": null
+        },
+        {
+          "name": "sides",
+          "type": "crate::joint_plate::Sides",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "cutback",
+          "type": "Expr",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "walk",
+              "args": "length = \"Corner Cut-back\""
+            }
+          ],
+          "serdeDefault": null
+        },
+        {
+          "name": "setback",
+          "type": "Expr",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "walk",
+              "args": "length = \"Edge Set-back\""
+            }
+          ],
+          "serdeDefault": null
+        },
+        {
+          "name": "lines",
+          "type": "crate::joint_plate::Lines",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "pattern",
+          "type": "crate::joint_plate::Pattern",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "hole_diameter",
+          "type": "Expr",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "walk",
+              "args": "length = \"Hole Diameter\""
+            }
+          ],
+          "serdeDefault": null
+        },
+        {
+          "name": "edge_distance",
+          "type": "Expr",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "walk",
+              "args": "length = \"Edge Distance\""
+            }
+          ],
+          "serdeDefault": null
+        },
+        {
+          "name": "pitch",
+          "type": "Expr",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "walk",
+              "args": "length = \"Pitch\""
+            }
+          ],
+          "serdeDefault": null
+        },
+        {
+          "name": "gauge",
+          "type": "Expr",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "walk",
+              "args": "length = \"Gauge\""
+            }
+          ],
+          "serdeDefault": null
+        },
+        {
+          "name": "end_clearance",
+          "type": "Expr",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "walk",
+              "args": "length = \"End Clearance\""
+            }
+          ],
           "serdeDefault": null
         }
       ]
@@ -3991,6 +4707,18 @@
           "name": "locate",
           "type": "Option<[f64; 2]>",
           "doc": "The profile point that sits on each line, [x, y] from the profile's own origin (`frame::Profile::origin`). Some: takes precedence over `anchor`; it stays on the line when the profile's size changes.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "offset",
+          "type": "Option<[f64; 2]>",
+          "doc": "How far the profile is moved from its `anchor`, [a, b] along its own axes as drawn (mirrored when the member is). Measured from the anchor at every rebuild, so the member keeps its place when the profile's size changes. `locate` goes before it.",
           "attrs": [
             {
               "name": "serde",
@@ -4443,6 +5171,18 @@
           "serdeDefault": "Default::default"
         },
         {
+          "name": "target_features",
+          "type": "Vec<FeatureId>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
           "name": "offset_x",
           "type": "Option<Expr>",
           "doc": "A shift of the picked profiles along the sketch's x before they are laid on the face (#20386); the sketch is not changed. `None`: no shift.",
@@ -4499,6 +5239,18 @@
       "attrs": [],
       "fields": [
         {
+          "name": "new_body",
+          "type": "bool",
+          "doc": "Keep fitted walls separate from the solids that limit them.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
           "name": "sketch",
           "type": "SketchId",
           "doc": "",
@@ -4536,6 +5288,34 @@
             {
               "name": "walk",
               "args": "length = \"Depth\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "draft",
+          "type": "Option<Expr>",
+          "doc": "Draft both wall faces. A positive angle narrows the wall along the pull.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            },
+            {
+              "name": "walk",
+              "args": "angle = \"Draft angle\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "pull",
+          "type": "Option<Dir>",
+          "doc": "The draft pull direction. By default the pull points back from the part toward the sketch.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
             }
           ],
           "serdeDefault": "Default::default"
@@ -4611,6 +5391,18 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "copies_keep_side",
+          "type": "bool",
+          "doc": "A mirrored or patterned copy of a one-sided wall along the normal grows to the side of the sketch the rib's own wall took, carried to the copy. Ribs saved before this decide again at each copy (#37240).",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -4660,6 +5452,18 @@
           "doc": "",
           "attrs": [],
           "serdeDefault": null
+        },
+        {
+          "name": "body_features",
+          "type": "Vec<FeatureId>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         },
         {
           "name": "from",
@@ -4761,8 +5565,8 @@
         },
         {
           "name": "axes",
-          "type": "Option<Vec<Dir>>",
-          "doc": "Point-to-point alignment: the directions the offset moves along (the chosen world X/Y/Z axes in the frame of the bodies being moved). `None`: all three axes, the offset in full.",
+          "type": "Option<AlignAxes>",
+          "doc": "Chosen world directions for a point move, or six source-local switches (translations then turns in X/Y/Z order) for matching complete frames.",
           "attrs": [
             {
               "name": "serde",
@@ -5225,6 +6029,18 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "target_features",
+          "type": "Vec<FeatureId>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -5369,6 +6185,18 @@
           "name": "targets",
           "type": "Vec<BodyName>",
           "doc": "The plate, as resolved when the feature was made.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "target_features",
+          "type": "Vec<FeatureId>",
+          "doc": "Upstream features whose live created bodies are targeted dynamically alongside `targets`.",
           "attrs": [
             {
               "name": "serde",
@@ -6443,6 +7271,18 @@
           "serdeDefault": "Default::default"
         },
         {
+          "name": "sizing",
+          "type": "Option<CoilSizing>",
+          "doc": "How the coil was sized when it was made (#31021): the dialog's mode, the height as typed and what it measures, so editing reopens it as it was made. The coil itself reads only `pitch` and `turns`. Absent in older designs.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
           "name": "operation",
           "type": "Operation",
           "doc": "",
@@ -6457,6 +7297,18 @@
         {
           "name": "targets",
           "type": "Vec<BodyName>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "target_features",
+          "type": "Vec<FeatureId>",
           "doc": "",
           "attrs": [
             {
@@ -7235,6 +8087,18 @@
             {
               "name": "serde",
               "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "side_as_before",
+          "type": "bool",
+          "doc": "A fold saved before folds kept their side, with no fixed point: until the design opens and settles `stays`, its side is decided as the builds that saved it decided it (on the base, the larger side of the base itself; see `SurfaceSheet::fold_side`), not by how much of the sheet is joined to either side.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
             }
           ],
           "serdeDefault": "Default::default"
@@ -8516,6 +9380,18 @@
           "serdeDefault": null
         },
         {
+          "name": "tool_features",
+          "type": "Vec<FeatureId>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
           "name": "planes",
           "type": "Vec<PlaneRef>",
           "doc": "Planes (origin or construction planes) that also bound the cells, each cutting space like an infinite plane: a cell lies on the side of it its point is on.",
@@ -8572,6 +9448,18 @@
           "doc": "",
           "attrs": [],
           "serdeDefault": null
+        },
+        {
+          "name": "body_features",
+          "type": "Vec<FeatureId>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -8613,6 +9501,18 @@
           "name": "profiles_3d",
           "type": "Vec<usize>",
           "doc": "Indices into the sketch's planar 3D loops (`sketch.inspect`'s `profiles_3d`): each is patched in the plane it lies in (#741).",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "loops_3d",
+          "type": "Vec<Loop3d>",
+          "doc": "What each of `profiles_3d` is bounded by, in the same order: the loop is found again by these curves on every evaluation, whatever its index has become (#36913). Empty in designs saved before, which go by the index until the patch is edited.",
           "attrs": [
             {
               "name": "serde",
@@ -8698,7 +9598,7 @@
     {
       "name": "Stitch",
       "kind": "struct",
-      "doc": "Surface bodies sewn along shared edges into the first one (a solid when they close).",
+      "doc": "Surface bodies sewn along shared edges into the first one (a solid when they close, unless `stays_surface`).",
       "attrs": [],
       "fields": [
         {
@@ -8707,6 +9607,18 @@
           "doc": "",
           "attrs": [],
           "serdeDefault": null
+        },
+        {
+          "name": "body_features",
+          "type": "Vec<FeatureId>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         },
         {
           "name": "tolerance",
@@ -8728,6 +9640,18 @@
           "name": "allow_open",
           "type": "bool",
           "doc": "Whether an open sheet is the intended result; does not change what gets sewn.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "stays_surface",
+          "type": "bool",
+          "doc": "A result whose shells close stays a closed surface body, to be trimmed and matched further, until a Stitch without it makes it a solid. Unset (and in designs saved before it), a result that closes is a solid.",
           "attrs": [
             {
               "name": "serde",
@@ -8762,6 +9686,18 @@
           "doc": "",
           "attrs": [],
           "serdeDefault": null
+        },
+        {
+          "name": "body_features",
+          "type": "Vec<FeatureId>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         },
         {
           "name": "thickness",
@@ -8821,6 +9757,18 @@
         {
           "name": "targets",
           "type": "Vec<BodyName>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "target_features",
+          "type": "Vec<FeatureId>",
           "doc": "",
           "attrs": [
             {
@@ -8909,7 +9857,7 @@
     {
       "name": "Unstitch",
       "kind": "struct",
-      "doc": "A body taken apart: each face at `faces` (every face when empty) its own surface body, the faces left one surface body under the body's name. A solid comes apart into surfaces.",
+      "doc": "A body taken apart: each face at `faces` (every face when empty) its own surface body, the faces left one surface body under the body's name. A solid comes apart into surfaces. With `edges` (and no `faces`), the body is opened along the edges at those points instead: each an open edge of every face it bounded, the faces one body unless the cuts separate them (each set cut off a surface body of its own). Designs saved before have none.",
       "attrs": [],
       "fields": [
         {
@@ -8921,6 +9869,18 @@
         },
         {
           "name": "faces",
+          "type": "Vec<Position>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "edges",
           "type": "Vec<Position>",
           "doc": "",
           "attrs": [
@@ -8963,7 +9923,7 @@
     {
       "name": "SurfaceUntrim",
       "kind": "struct",
-      "doc": "The face at `face` restored towards its surface: the inner loops at the `holes` points taken away (every one when `None`; none when empty), and with `outer` its outer boundary back at the surface's natural bounds (an analytic surface's: the face's own span). A new surface body; with `in_place`, a surface body's face is untrimmed where it is.",
+      "doc": "The face at `face` restored towards its surface: the inner loops at the `holes` points taken away (every one when `None`; none when empty), and with `outer` its outer boundary back at the surface's natural bounds (an analytic surface's: the face's own span; with `full` too, a surface of revolution grown to its full turn and poles where it closes). A new surface body; with `in_place`, a surface body's face is untrimmed where it is.",
       "attrs": [],
       "fields": [
         {
@@ -8994,6 +9954,18 @@
           "name": "outer",
           "type": "bool",
           "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "full",
+          "type": "bool",
+          "doc": "With `outer`: the outer boundary full (`outer: \"full\"`, #34053). Absent in features saved before, which restore the span.",
           "attrs": [
             {
               "name": "serde",
@@ -9336,6 +10308,18 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "edge_path_stays",
+          "type": "bool",
+          "doc": "`stays_surface` is followed along a body's edges (`path_body`) too (#36288). Sweeps saved before it say `stays_surface` there and made a solid of a result that closes all the same: without this they still do, so what is built on them keeps its result.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -9401,9 +10385,21 @@
           "serdeDefault": "Default::default"
         },
         {
+          "name": "centerline",
+          "type": "Option<SweepRail>",
+          "doc": "A centerline the walls follow between the sections, as a solid loft's does (#7754; `format/pending/surface-loft-centerline.rs`): the walls of the solid loft along it, without its two ends. None: the loft runs from section to section as it always did.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
           "name": "faced",
           "type": "bool",
-          "doc": "The walls through planar sketch sections face the side Surface Extrude's would at the first section: out of the region closed sections bound, as a solid loft's faces do, and along an open section's direction crossed with its sketch normal. New surface lofts save it; designs saved before it keep each wall along its skinned surface's normal.",
+          "doc": "The walls through planar sketch sections (and closed 3D sketch ones, in their mean planes) face the side Surface Extrude's would at the first section: out of the region closed sections bound, as a solid loft's faces do, and along an open section's direction crossed with its sketch normal. New surface lofts save it; designs saved before it keep each wall along its skinned surface's normal.",
           "attrs": [
             {
               "name": "serde",
@@ -9452,6 +10448,54 @@
           "name": "sampled_ends",
           "type": "bool",
           "doc": "Ends above g0 through planar sketch sections leave towards the next section's centre, sampled at stations (or, for one g1 end between two closed sections, along the centre connector), as designs saved before #20545's square ends built them, so their result stays as it was (`format/pending/surface-loft-square-ends.rs`). Off for a new surface loft, and for a redefine that changes the continuity: its ends are square to their sections' planes, exactly, as a solid loft's.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "sampled_sections",
+          "type": "bool",
+          "doc": "Sections on 3D sketch curves, with both ends g0 and no guide rails, are sampled at stations into one blended face, as designs saved before #32055 built them, so their result and what refers to its faces and edges stay as they were (`format/pending/surface-loft-sampled-sections.rs`). Off for a new surface loft and after any redefine: the loft then runs through the sections' own curves, exactly, as one with guide rails always did. Closed sections, which the blend never built, are lofted exactly whatever it says (#32025).",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "rails_leaning",
+          "type": "bool",
+          "doc": "Along three or more guide rails the walls lean beside a section that is not square to the loft, as designs saved before that was mended built them, so their result stays as it was (`format/pending/loft-rails-leaning.rs`). Off for a new loft, and after a redefine that changes what its shape is made from (its sections, rails, ends or connectors): the loft then meets every section and follows every rail.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "measured_spacing",
+          "type": "bool",
+          "doc": "The sections are spaced by points on them (#33625), as every loft made since is, so where the loft lies does not change its shape. Off in a loft saved before: through arcs, ellipses or conics it is spaced as it was then, so its shape stays as it was (`format/pending/loft-measured-spacing.rs`), whatever an edit changes: only a loft made anew has it.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "measured_ends",
+          "type": "bool",
+          "doc": "An end above g0 between two circles leaves at speeds measured between points on them (#38055), as in every loft made since, so about one axis the loft is round. Off in a loft saved before: its speeds are its control points', which crease it at the quarters, so its shape stays as it was (`format/pending/loft-measured-ends.rs`), whatever an edit changes: only a loft made anew has it.",
           "attrs": [
             {
               "name": "serde",
@@ -9535,6 +10579,18 @@
             {
               "name": "serde",
               "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "corners",
+          "type": "Option<solidcraft_kernel::OffsetCorners>",
+          "doc": "How picked faces that turn sharply across an edge they share move (#32027): as one sheet, each extended or trimmed to meet its neighbour, or each on its own, coming apart there. New features save it; `None`, a design saved before it, builds apart, as it always did.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
             }
           ],
           "serdeDefault": "Default::default"
@@ -9941,6 +10997,18 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "picks_on_bodies",
+          "type": "bool",
+          "doc": "Where its points are kept (#32918): set, each in the frame of the body it lies on (the edges and a plane in the sheet's, a face's point in the target's); unset, as designs saved before it keep them, all in the frame of the feature's component, from where the extension reads them into those frames.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -10027,6 +11095,57 @@
       ]
     },
     {
+      "name": "SurfaceTspline",
+      "kind": "struct",
+      "doc": "A sheet shaped by a grid of control points that can be refined square by square (`surface.tspline`, #446): a T-spline, saved whole ([`crate::tspline_surface`]).",
+      "attrs": [],
+      "fields": [
+        {
+          "name": "definition",
+          "type": "Box<crate::tspline_surface::Definition>",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "attached",
+          "type": "Vec<crate::tspline_surface::Attachment>",
+          "doc": "Sides of the cage tied to edge chains of other bodies or to sketch curves, at most one per side ([`crate::tspline_surface::Attachment`]). Saved only when there is one; a sheet without one is built as it always was.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "sewn",
+          "type": "Option<crate::tspline_surface::Sewn>",
+          "doc": "A fill sewn into the body of its rim (Join, [`crate::tspline_surface::Sewn`]). Saved only when sewn; a sheet without it is a body of its own, as it always was.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "start",
+          "type": "Option<crate::tspline_surface::Start>",
+          "doc": "How the cage started, when not as a flat grid ([`crate::tspline_surface::Start`]): a fill of an opening, its rim and each free point's offset from the start the rim gives. Saved only for a fill, so every other sheet saves exactly as before.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        }
+      ]
+    },
+    {
       "name": "SurfaceBoundary",
       "kind": "struct",
       "doc": "One surface patch through a network of two to four boundary curves of a sketch (`surface.boundary`, issue #763): the patch runs through the curves in loop order and leaves each boundary at its own `order` — a sketch curve's boundary is a plane, so G1 and up hold exactly — with `crown` shaping the middle without touching a boundary.",
@@ -10061,7 +11180,7 @@
         {
           "name": "crown",
           "type": "f64",
-          "doc": "How full the middle is: 0 the plain construction, up to 3 fuller, down to -0.9 flatter.",
+          "doc": "How full the middle is: 0 the plain construction, up to 3 fuller, down to -0.9 flatter. On a loop of three or four curves it makes a smooth dome, its highest point `crown` times the loop's size along the loop plane's normal, the edges kept (#34060). That normal is turned so its largest component is positive, as Patch's: on a sketch facing -z a positive crown still bulges towards +z.",
           "attrs": [
             {
               "name": "serde",
@@ -10312,6 +11431,81 @@
       ]
     },
     {
+      "name": "SurfaceFromNet",
+      "kind": "struct",
+      "doc": "A sheet body of one face on the B-spline surface `net` gives, over the surface's whole natural box (`surface.from_net`): the net as it was given, in the feature's component's frame. A polynomial net's knots and points are the face's exactly; a rational one's are the products `x·w` (one rounding each); unclamped knots are clamped first by knot insertion (no refit). The net is data, not expressions: it does not follow the design's parameters.",
+      "attrs": [],
+      "fields": [
+        {
+          "name": "net",
+          "type": "SharedNet",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        }
+      ]
+    },
+    {
+      "name": "EditFace",
+      "kind": "struct",
+      "doc": "The B-spline face at `face` of `body` edited in place (Edit Face, `surface.edit_face`): its surface displaced by `field`, an offset field over the face's normalised parameter box, added again every time the design is evaluated, so an upstream change to the face carries the edit with it (never baked). `made_on` is the face's net when the edit was made. A face whose net has changed since still takes the field where the field keeps its sides still; where it moves a side, or the face is gone, split, merged, reversed, trimmed or no longer a spline, the feature fails saying which. The body keeps its faces, edges and names.",
+      "attrs": [],
+      "fields": [
+        {
+          "name": "body",
+          "type": "BodyName",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "face",
+          "type": "FacePick",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "field",
+          "type": "EditField",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "made_on",
+          "type": "EditFaceBase",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "freeform",
+          "type": "bool",
+          "doc": "Convert to freeform was picked: an analytic face is edited on its exact NURBS form. Without it an analytic face is refused, never converted behind the user's back.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "driven",
+          "type": "Vec<DrivenMove>",
+          "doc": "The moves given as expressions, worked out again on every evaluation and added to `field`, which holds the moves given as numbers.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        }
+      ]
+    },
+    {
       "name": "SurfaceMorph",
       "kind": "struct",
       "doc": "Morph a solid or sheet body (or selected `faces` of it) by mapping a base reference surface (`base`, optional `base_face` pick) onto a target reference surface (`control`, optional `control_face` pick) (`surface.morph`).",
@@ -10475,7 +11669,7 @@
     {
       "name": "SurfaceTrim",
       "kind": "struct",
-      "doc": "A surface body trimmed by a plane, a complete bounded sheet (`tool_body`), a face of a body (`tool`, its surface extended), or sketch curves swept onto it (`curves`). A sheet keeps the connected region of `keep`; a plane or face keeps its side. With `keep_more`, it keeps the regions (pieces that hang together once cut) those points pick instead. With `with`, a mutual trim: `body` and `with` (either or both of several faces) cut each other, each by the other's surface extended where the other is one face or lies on one surface, else by the other's whole sheet as it is; `with` keeps what its `keep_with` points say, as `keep` does for `body`; `extend` extends one that stops short of the other to meet it, and `stitch` sews the two kept pieces into `body` (`with` is then gone).",
+      "doc": "A surface body trimmed by a plane, a complete bounded sheet or a solid (`tool_body`), a face of a body (`tool`, its surface extended), or sketch curves swept onto it (`curves`). A sheet keeps the connected region of `keep`; a plane or face keeps its side, and a solid every region on `keep`'s side of it, inside or outside. With `keep_more`, it keeps the regions (pieces that hang together once cut) those points pick instead (`keep` again there where a list of one point picks a region of a cut by a whole body). With `with`, a mutual trim: `body` and `with` (either or both of several faces) cut each other, each by the other's surface extended where the other is one face or lies on one surface, else by the other's whole sheet as it is; `with` keeps what its `keep_with` points say, as `keep` does for `body`; `extend` extends one that stops short of the other to meet it, and `stitch` sews the two kept pieces into `body` (`with` is then gone).",
       "attrs": [],
       "fields": [
         {
@@ -10507,7 +11701,7 @@
         {
           "name": "tool_body",
           "type": "Option<BodyName>",
-          "doc": "The complete bounded cutting sheet. Older designs use `tool` for one extended face.",
+          "doc": "The complete bounded cutting sheet, or the cutting solid. Older designs use `tool` for one extended face.",
           "attrs": [
             {
               "name": "serde",
@@ -10572,6 +11766,30 @@
           "serdeDefault": "Default::default"
         },
         {
+          "name": "with_more",
+          "type": "Vec<BodyName>",
+          "doc": "A mutual trim of three or more surfaces (#34049): the surfaces after `with`, each, like `body` and `with`, trimmed by every other.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "keep_with_more",
+          "type": "Vec<Vec<Position>>",
+          "doc": "What to keep of each of `with_more`, one list each, as `keep_with` says of `with`.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
           "name": "stitch",
           "type": "bool",
           "doc": "",
@@ -10594,6 +11812,40 @@
             }
           ],
           "serdeDefault": "Default::default"
+        }
+      ]
+    },
+    {
+      "name": "SurfaceInset",
+      "kind": "struct",
+      "doc": "A surface body trimmed back from its outline by `distance` measured along the face, the surface unchanged (#34969): what is left is the region of the face at least that far from every edge (an outline offset inwards, rounded where the face turns in), the regions `keep` points (in the body's own frame) lie in.",
+      "attrs": [],
+      "fields": [
+        {
+          "name": "body",
+          "type": "BodyName",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "distance",
+          "type": "Expr",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "walk",
+              "args": "length = \"Distance\""
+            }
+          ],
+          "serdeDefault": null
+        },
+        {
+          "name": "keep",
+          "type": "Vec<Position>",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
         }
       ]
     },
@@ -10634,7 +11886,7 @@
           "attrs": [
             {
               "name": "walk",
-              "args": "length = \"Radius\""
+              "args": "length = section.radius_label()"
             }
           ],
           "serdeDefault": null
@@ -10662,13 +11914,37 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "section",
+          "type": "SurfaceFilletType",
+          "doc": "The round's cross-section: circular (the default), by chord, or curvature-continuous.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"SurfaceFilletType::is_default\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "picks_on_bodies",
+          "type": "bool",
+          "doc": "Where `a` and `b` keep their points (#37978): set, each in the frame of the body it lies on; unset, as designs saved before it keep them, in the frame of the feature's component, and both are read in the first surface's frame, as those designs were built.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
     {
       "name": "SurfaceChamfer",
       "kind": "struct",
-      "doc": "A chamfer between two surface bodies (#769): as [`FeatureKind::SurfaceFillet`], the two surfaces cut each other where they meet and the seam between them is bevelled `distance` back along each surface, or `distance` along the first and `distance2` along the second, or `distance` along the first at `angle` to it. `flip` swaps which surface is the first (by default the one facing up most). `trim` says what is left of the two surfaces.",
+      "doc": "A chamfer between two surface bodies (#769): as [`FeatureKind::SurfaceFillet`], the two surfaces cut each other where they meet and the seam between them is bevelled `distance` back along each surface, or `distance` along the first and `distance2` along the second, or `distance` along the first at `angle` to it. `flip` swaps which surface is the first (by default the one facing up most: along the design's +Z when the chamfer was made, `up`). `trim` says what is left of the two surfaces.",
       "attrs": [],
       "fields": [
         {
@@ -10774,6 +12050,30 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "picks_on_bodies",
+          "type": "bool",
+          "doc": "As [`FeatureKind::SurfaceFillet`]'s.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "up",
+          "type": "Option<[f64; 3]>",
+          "doc": "With `distance2` or `angle`, the design's +Z when the chamfer was made (#38421), in the frame the two surfaces are cut in, that of [`crate::ModelState::seam_frame_body`], which it turns with ([`FeatureKind::turn_chamfer_up`]). Unset, that frame's own +Z: where its part was not tilted, and in designs saved before it, which chose by it.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -10789,6 +12089,18 @@
           "doc": "",
           "attrs": [],
           "serdeDefault": null
+        },
+        {
+          "name": "body_features",
+          "type": "Vec<FeatureId>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         },
         {
           "name": "translate",
@@ -10902,6 +12214,18 @@
             {
               "name": "serde",
               "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "follows_bodies",
+          "type": "Option<[f64; 3]>",
+          "doc": "Set when the turn is about the bodies' own centre: `origin` less the centre of their exact bounding box as the move was made, zero for a turn made at the centre. The turn then goes about that centre, where the earlier steps leave the bodies, plus this. `origin` is where it was when made. Older moves have none and turn about `origin` (`format/pending/move-follows-bodies.rs`).",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
             }
           ],
           "serdeDefault": "Default::default"
@@ -11162,11 +12486,58 @@
       ]
     }
   ],
-  "variantCount": 108,
+  "variantCount": 115,
   "types": {
+    "AlignAxes": {
+      "kind": "enum",
+      "line": 1441,
+      "doc": "A stored Align allows either world travel or source-local frame movement. Preserve the original array for world travel. Older readers cannot evaluate the frame form as a normal-only alignment, so they keep the feature unread.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk"
+        },
+        {
+          "name": "serde",
+          "args": "untagged"
+        }
+      ],
+      "variants": [
+        {
+          "name": "World",
+          "kind": "tuple",
+          "doc": "",
+          "attrs": [],
+          "fields": [
+            {
+              "name": "0",
+              "type": "Vec<Dir>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
+        },
+        {
+          "name": "Frame",
+          "kind": "struct",
+          "doc": "",
+          "attrs": [],
+          "fields": [
+            {
+              "name": "match_axes",
+              "type": "[bool; 6]",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
+        }
+      ]
+    },
     "AlignFrame": {
       "kind": "enum",
-      "line": 1290,
+      "line": 1450,
       "doc": "One side of an Align by frames (#6257): an origin and a z direction, found again from the geometry each time the design is evaluated, so the bodies follow it.",
       "attrs": [
         {
@@ -11242,7 +12613,7 @@
     },
     "AxisRef": {
       "kind": "enum",
-      "line": 1042,
+      "line": 1166,
       "doc": "Revolve axis.",
       "attrs": [
         {
@@ -11377,7 +12748,7 @@
     },
     "BlendSide": {
       "kind": "struct",
-      "line": 4740,
+      "line": 5557,
       "doc": "One end of a blend: a body and the points that pick the edges of its boundary chain. With two picks on the same edge the chain is that one edge; more pick a chain that runs on from pick to pick (the order of the picks does not matter).",
       "attrs": [
         {
@@ -11404,7 +12775,7 @@
     },
     "CapturedJoint": {
       "kind": "struct",
-      "line": 4387,
+      "line": 5017,
       "doc": "One non-rigid joint's captured DOF values inside [`FeatureKind::CapturePosition`].",
       "attrs": [
         {
@@ -11448,7 +12819,7 @@
     },
     "CapturedOccurrenceMove": {
       "kind": "struct",
-      "line": 4360,
+      "line": 4990,
       "doc": "One occurrence's captured position change inside [`FeatureKind::CapturePosition`].",
       "attrs": [
         {
@@ -11564,7 +12935,7 @@
     },
     "CellGridMode": {
       "kind": "enum",
-      "line": 461,
+      "line": 537,
       "doc": "What a cell grid does with its cells.",
       "attrs": [
         {
@@ -11598,9 +12969,76 @@
         }
       ]
     },
+    "ChamferCorner": {
+      "kind": "enum",
+      "line": 5177,
+      "doc": "How a Chamfer's chamfers close a corner where every edge meeting it is chamfered (#14244).",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize"
+        },
+        {
+          "name": "serde",
+          "args": "rename_all = \"snake_case\""
+        }
+      ],
+      "variants": [
+        {
+          "name": "Mitre",
+          "kind": "unit",
+          "doc": "The chamfer faces run on until they meet in a point. What a chamfer saved without the field reads as, and what a new chamfer gets until a maintainer decides the default.",
+          "attrs": [
+            {
+              "name": "default",
+              "args": ""
+            }
+          ],
+          "fields": []
+        },
+        {
+          "name": "Chamfer",
+          "kind": "unit",
+          "doc": "The corner itself is chamfered: cut off by a flat face through the points where the chamfers' edges cross (a triangle where three chamfers meet).",
+          "attrs": [],
+          "fields": []
+        }
+      ]
+    },
+    "ChamferMeasure": {
+      "kind": "enum",
+      "line": 5141,
+      "doc": "How a chamfer's sizes are measured where chamfers saved before were built otherwise.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize"
+        },
+        {
+          "name": "serde",
+          "args": "rename_all = \"snake_case\""
+        }
+      ],
+      "variants": [
+        {
+          "name": "Exact",
+          "kind": "unit",
+          "doc": "The sizes asked: at a knife edge (two faces tangent along it, folded back on each other) each distance is the straight line from the edge to its foot on its face, in the plane square to the edge, as on any other edge. What a new chamfer gets.",
+          "attrs": [],
+          "fields": []
+        },
+        {
+          "name": "AsBefore",
+          "kind": "unit",
+          "doc": "As chamfers were built before: at a knife edge, equal distances only, the chord between the contacts of the ball of radius the distance.",
+          "attrs": [],
+          "fields": []
+        }
+      ]
+    },
     "CircleOffset": {
       "kind": "struct",
-      "line": 5337,
+      "line": 6198,
       "doc": "How far a hole's centre (or a cylinder's base centre) sits from the centre of its reference circle (#18047), on the hole's face, square to the circle's axis, in the circle's frame ([`crate::hole_reference::circle_frame`]). Both 0 places it on the centre.",
       "attrs": [
         {
@@ -11637,7 +13075,7 @@
     },
     "CoilEndCut": {
       "kind": "enum",
-      "line": 5184,
+      "line": 6018,
       "doc": "Where a coil's wire ends: in a plane through the axis, or square to the wire.",
       "attrs": [
         {
@@ -11673,7 +13111,7 @@
     },
     "CoilSection": {
       "kind": "enum",
-      "line": 5172,
+      "line": 6006,
       "doc": "Coil cross-sections.",
       "attrs": [
         {
@@ -11714,9 +13152,58 @@
         }
       ]
     },
+    "CoilSizing": {
+      "kind": "struct",
+      "line": 6036,
+      "doc": "How a coil was sized when it was made: which two of revolutions, height and pitch the dialog took, the height as typed and what the height measures (#31021, #20674, #20736). Kept with the feature so editing reopens the coil as it was made; the built coil reads only `pitch` and `turns`. Its expressions are not inputs: they are what the dialog was given, and a walked height would name a parameter the coil does not take.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Debug, PartialEq, Serialize, Deserialize"
+        }
+      ],
+      "fields": [
+        {
+          "name": "size_by",
+          "type": "Option<String>",
+          "doc": "The dialog's Size by: `height_pitch` is height and pitch, `height_revolutions` is height and revolutions; absent is revolutions and pitch.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "height",
+          "type": "Option<Expr>",
+          "doc": "The height as typed, as an expression, before it worked out the turns; a parameter-driven height keeps its parameter here.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "height_measure",
+          "type": "Option<String>",
+          "doc": "What the height measures: absent or `center_line` is the helix's centre line, `overall` the coil end to end.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        }
+      ]
+    },
     "CombineConstraint": {
       "kind": "struct",
-      "line": 839,
+      "line": 944,
       "doc": "One rule of a Combine's placement (#23542): an assembly constraint between a reference on the tool (`tool`, the side that moves) and one on the target (`target`, which stays). The rule is kept as the joint `Constraint::fit` maps it to, and solved by the joint solver.",
       "attrs": [
         {
@@ -11799,7 +13286,7 @@
     },
     "CornerSetback": {
       "kind": "struct",
-      "line": 4401,
+      "line": 5031,
       "doc": "A fillet corner set back: the vertex at `vertex`, where every edge is rounded, has its corner patch start `distance` along each of its edges from the vertex, the rounds running whole up to their sections there. One distance for all of a corner's edges.",
       "attrs": [
         {
@@ -11831,7 +13318,7 @@
     },
     "CurveSide": {
       "kind": "enum",
-      "line": 335,
+      "line": 411,
       "doc": "The side of a sketch curve a region lies on: inside or outside a circle or arc (toward its centre or away from it), left or right of a line seen from its start to its end, or both sides, where the region's outline runs along the curve on one side and on the other (a ring a line cuts open).",
       "attrs": [
         {
@@ -11883,14 +13370,14 @@
     },
     "DirExpr": {
       "kind": "type",
-      "line": 5617,
+      "line": 6478,
       "doc": "A direction whose components are unitless expressions (`[\"0\", \"-sin(t)\", \"-cos(t)\"]`), so it turns as the parameters change. Saved as a [`PointExpr`] is; normalized when evaluated.",
       "attrs": [],
       "target": "[Expr; 3]"
     },
     "Direction": {
       "kind": "enum",
-      "line": 563,
+      "line": 639,
       "doc": "",
       "attrs": [
         {
@@ -11933,7 +13420,7 @@
     },
     "DomeShape": {
       "kind": "enum",
-      "line": 983,
+      "line": 1088,
       "doc": "A dome's meridian (#19532): a quarter ellipse (on a circle, a half ellipsoid of revolution), or the sphere through the rim and the apex (on a circle, a spherical cap).",
       "attrs": [
         {
@@ -11967,9 +13454,73 @@
         }
       ]
     },
+    "DrivenMove": {
+      "kind": "struct",
+      "line": 5288,
+      "doc": "Points of an Edit Face's field moved by a displacement given as expressions ([`FeatureKind::EditFace`]), so the edit follows the design's parameters.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk"
+        }
+      ],
+      "fields": [
+        {
+          "name": "by",
+          "type": "[Expr; 3]",
+          "doc": "The displacement along X, Y and Z of the body's frame.",
+          "attrs": [
+            {
+              "name": "walk",
+              "args": "length = [\"X offset\", \"Y offset\", \"Z offset\"]"
+            }
+          ],
+          "serdeDefault": null
+        },
+        {
+          "name": "points",
+          "type": "Vec<DrivenPoint>",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        }
+      ]
+    },
+    "DrivenPoint": {
+      "kind": "struct",
+      "line": 5298,
+      "doc": "A point a [`DrivenMove`] moves: its u and v index in the field's net and how much of the displacement it takes (left out: all of it).",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Copy, Debug, PartialEq, Serialize, Deserialize"
+        }
+      ],
+      "fields": [
+        {
+          "name": "at",
+          "type": "[u32; 2]",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "weight",
+          "type": "f64",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default = \"whole_weight\", skip_serializing_if = \"is_whole_weight\""
+            }
+          ],
+          "serdeDefault": "whole_weight"
+        }
+      ]
+    },
     "EdgeContinuity": {
       "kind": "struct",
-      "line": 4782,
+      "line": 5599,
       "doc": "One edge of a patch's loop (a point on it) and how the patch meets the face beside it.",
       "attrs": [
         {
@@ -11994,9 +13545,116 @@
         }
       ]
     },
+    "EditFaceBase": {
+      "kind": "struct",
+      "line": 5320,
+      "doc": "The face an Edit Face was made on: its net's degrees and point counts along u and v, and whether the face ran with its surface's normal (`None` where it was not read).",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize"
+        }
+      ],
+      "fields": [
+        {
+          "name": "degree",
+          "type": "NetCounts",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "count",
+          "type": "NetCounts",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "same_sense",
+          "type": "Option<bool>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        }
+      ]
+    },
+    "EditField": {
+      "kind": "struct",
+      "line": 5271,
+      "doc": "An Edit Face's offset field ([`FeatureKind::EditFace`]): a B-spline displacement over the face's normalised `[0, 1] x [0, 1]` parameter box, `degree` and `count` along u and v, the u and v `knots` on `[0, 1]`, and `count.u * count.v` displacement `vectors` (in mm, the body's frame) row by row, the u index first. A side whose rows are zero keeps its edge.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Debug, Default, PartialEq, Serialize, Deserialize"
+        }
+      ],
+      "fields": [
+        {
+          "name": "degree",
+          "type": "NetCounts",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "count",
+          "type": "NetCounts",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "knots",
+          "type": "EditKnots",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "vectors",
+          "type": "Vec<[f64; 3]>",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        }
+      ]
+    },
+    "EditKnots": {
+      "kind": "struct",
+      "line": 5280,
+      "doc": "An [`EditField`]'s knots along u and v, each on `[0, 1]`.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Debug, Default, PartialEq, Serialize, Deserialize"
+        }
+      ],
+      "fields": [
+        {
+          "name": "u",
+          "type": "Vec<f64>",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "v",
+          "type": "Vec<f64>",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        }
+      ]
+    },
     "EmbossFace": {
       "kind": "struct",
-      "line": 1071,
+      "line": 1195,
       "doc": "Persistent cylindrical Emboss selection, authored in the feature component frame.",
       "attrs": [
         {
@@ -12052,7 +13710,7 @@
     },
     "ExtendMode": {
       "kind": "enum",
-      "line": 4538,
+      "line": 5347,
       "doc": "How Extend continues a surface past its edges.",
       "attrs": [
         {
@@ -12080,7 +13738,7 @@
         {
           "name": "Tangent",
           "kind": "unit",
-          "doc": "A ruled run-off in the surface's tangent plane (G1).",
+          "doc": "A flat ruled run-off in the surface's tangent plane (G1): straight along the surface's tangent across the edge, never bending.",
           "attrs": [],
           "fields": []
         },
@@ -12102,7 +13760,7 @@
     },
     "ExtendTo": {
       "kind": "enum",
-      "line": 4587,
+      "line": 5397,
       "doc": "What Extend extends up to instead of a distance.",
       "attrs": [
         {
@@ -12178,7 +13836,7 @@
     },
     "Extent": {
       "kind": "struct",
-      "line": 660,
+      "line": 765,
       "doc": "Extent of an extrude.",
       "attrs": [
         {
@@ -12599,7 +14257,7 @@
     },
     "ExtrudeConvention": {
       "kind": "enum",
-      "line": 642,
+      "line": 747,
       "doc": "Symmetric distance semantics. Missing markers preserve existing designs' thickness.",
       "attrs": [
         {
@@ -12635,7 +14293,7 @@
     },
     "FaceAt": {
       "kind": "struct",
-      "line": 4731,
+      "line": 5548,
       "doc": "A face picked by a point on it, on a named body.",
       "attrs": [
         {
@@ -12662,7 +14320,7 @@
     },
     "FilletCorner": {
       "kind": "enum",
-      "line": 4410,
+      "line": 5040,
       "doc": "What fills the corner where three blended edges meet.",
       "attrs": [
         {
@@ -12698,7 +14356,7 @@
     },
     "FilletFit": {
       "kind": "enum",
-      "line": 4655,
+      "line": 5467,
       "doc": "A fillet radius too large for the geometry around its edges: refused (`Exact`, the default), reduced to the largest that works for all of them (`Reduce`), or tapered along each edge it doesn't fit to the room there, down to zero where a face closes to a point (`Taper`); a warning says what was done. `keep_edge`, which an earlier release wrote for a concave round taller than the wall it rises on, reads as `Exact`: the default fit now builds that round (ending on the wall's top edge, tangent to the floor only), so nothing else is saved for it.",
       "attrs": [
         {
@@ -12745,8 +14403,8 @@
     },
     "FilletOverflow": {
       "kind": "enum",
-      "line": 4451,
-      "doc": "What a lone constant round bigger than a face beside its edge does at that face's far edge (#30466): keep it, or roll past it on the face continued and swallow it.",
+      "line": 5082,
+      "doc": "What a lone constant round, or a lone chamfer of equal distances (#36390), bigger than a face beside its edge does at that face's far edge (#30466): keep it, or roll past it on the face continued and swallow it.",
       "attrs": [
         {
           "name": "derive",
@@ -12776,7 +14434,7 @@
     },
     "FilletStyle": {
       "kind": "enum",
-      "line": 4605,
+      "line": 5415,
       "doc": "How a fillet's size is given.",
       "attrs": [
         {
@@ -12799,6 +14457,13 @@
               "args": ""
             }
           ],
+          "fields": []
+        },
+        {
+          "name": "FullRound",
+          "kind": "unit",
+          "doc": "Replace a flat end with a round tangent to the end and both parallel sides.",
+          "attrs": [],
           "fields": []
         },
         {
@@ -12940,7 +14605,7 @@
     },
     "FilletTrim": {
       "kind": "enum",
-      "line": 596,
+      "line": 672,
       "doc": "What a Surface Fillet does with the two surfaces it rounds between (#769).",
       "attrs": [
         {
@@ -12983,7 +14648,7 @@
     },
     "FilletTurn": {
       "kind": "enum",
-      "line": 4430,
+      "line": 5060,
       "doc": "How two constant rounds of one radius turn round a sharp, straight, convex side edge square to both on a plane, such as the rounds along a boss's base at its upright edges.",
       "attrs": [
         {
@@ -13026,7 +14691,7 @@
     },
     "FlangeEdge": {
       "kind": "struct",
-      "line": 1193,
+      "line": 1317,
       "doc": "One edge of an edge flange feature: a point on the sheet's edge and, where given, this edge's own angle and height (expressions) in place of the feature's. In a design file an edge with neither is the point `[x, y, z]`, as every edge was before; one with its own values is `{\"point\": [x, y, z], \"angle\": \"…\", \"height\": \"…\"}`.",
       "attrs": [
         {
@@ -13075,9 +14740,65 @@
         }
       ]
     },
+    "FlangeRelief": {
+      "kind": "struct",
+      "line": 1367,
+      "doc": "The bend relief a segment asks for at the junction after it: a notch `width` across the junction, cut `depth` into the base past the deeper of the two bend lines, out to the nearer far edge (`sheet.flange`'s `segments[].relief`). The build refuses the feature when the notch cannot be cut where the segment stands; it never clamps one.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Debug, Default, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk"
+        },
+        {
+          "name": "serde",
+          "args": "deny_unknown_fields"
+        }
+      ],
+      "fields": [
+        {
+          "name": "shape",
+          "type": "String",
+          "doc": "`straight`, `rectangular`, `obround`, `tear` or `notch` (`sheet::JunctionShape`); a `round` is refused at a junction.",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "width",
+          "type": "Option<Expr>",
+          "doc": "How far across the junction the notch is (mm); the rule's `relief_width` where left out.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            },
+            {
+              "name": "walk",
+              "args": "length = \"Segment relief width\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "depth",
+          "type": "Option<Expr>",
+          "doc": "How far past the deeper bend line the notch reaches into the base (mm); the rule's `relief_depth` where left out.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            },
+            {
+              "name": "walk",
+              "args": "length = \"Segment relief depth\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        }
+      ]
+    },
     "FlangeSegment": {
       "kind": "struct",
-      "line": 1216,
+      "line": 1340,
       "doc": "One segment of an edge flange's edge: a stretch of the edge as fractions of the stretch the sheet still has (`from`, `to`, 0…1), with its own angle, height and side where given (the edge's, then the feature's, where left out). See `eval_more::segment_runs`.",
       "attrs": [
         {
@@ -13147,12 +14868,24 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "relief",
+          "type": "Option<FlangeRelief>",
+          "doc": "The relief this segment asks for where it ends, at the junction with the next stretch of the edge (`sheet`'s `JunctionRelief`). Left out: no relief, and the junction builds as designs had it before this field existed.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
     "FoldSide": {
       "kind": "enum",
-      "line": 1337,
+      "line": 1518,
       "doc": "The side of a fold's line that stays put: left or right of the line as drawn (from its first point to its second, or along its sketch line), seen from the sheet's surface (the oriented sheet's outward side). A fold decides it once, when it is made, and keeps it: every rebuild folds the other side, wherever the line has moved.",
       "attrs": [
         {
@@ -13183,7 +14916,7 @@
     },
     "Hardware": {
       "kind": "struct",
-      "line": 5311,
+      "line": 6172,
       "doc": "The press-in hardware a sheet metal hole is for (#17752), kept so that a drawing's hole callout or table can name it: its kind, its thread as written (`M3`), its length when it has one (a stud's or a standoff's) and the id of the part (`nut.m3`, see [`crate::hardware_catalog::HardwareSize::part`]) that a component can stand for it.",
       "attrs": [
         {
@@ -13233,7 +14966,7 @@
     },
     "HoleClearance": {
       "kind": "struct",
-      "line": 5299,
+      "line": 6160,
       "doc": "What a clearance hole was sized from (#17948), by the names the Hole window lists: the bolt size (`M4`, whatever way `solid.hole` was given it), the ISO 273 fit (`close`, `normal` or `loose`) and the standard of the screw head its counterbore or countersink was sized to (`ISO 4762`), if any. A tapped hole has none. The diameter and the recess the hole has are its own fields; these say only what they were made from.",
       "attrs": [
         {
@@ -13272,7 +15005,7 @@
     },
     "HoleKind": {
       "kind": "enum",
-      "line": 5232,
+      "line": 6093,
       "doc": "Hole shapes.",
       "attrs": [
         {
@@ -13449,7 +15182,7 @@
     },
     "HoleMeasure": {
       "kind": "enum",
-      "line": 5212,
+      "line": 6073,
       "doc": "Where a hole's depths (`depth`, a counterbore's `cb_depth`) are measured from (#21556).",
       "attrs": [
         {
@@ -13485,7 +15218,7 @@
     },
     "HoleReference": {
       "kind": "struct",
-      "line": 5325,
+      "line": 6186,
       "doc": "A Single hole's reference edge (#37): a point on a straight edge of the hole's face, and the distance of the hole's centre from that edge's line, in the face's plane. With `circle`, the edge is a circle or an arc instead (#18047): the centre goes on the circle's centre, moved by the offset, and `distance` is not used.",
       "attrs": [
         {
@@ -13529,7 +15262,7 @@
     },
     "HoleSeat": {
       "kind": "enum",
-      "line": 5277,
+      "line": 6138,
       "doc": "A seat on the far side of a hole (#17908), cut into the face the hole comes out of: the same shapes as a near-side counterbore or countersink, sized and measured from that face.",
       "attrs": [
         {
@@ -13610,7 +15343,7 @@
     },
     "LoftConnector": {
       "kind": "struct",
-      "line": 5108,
+      "line": 5935,
       "doc": "A connector of a loft (#16528): one point on every section, in the feature's section order, where the loft's walls join. The vertices between two connectors pair as the loft pairs them without connectors.",
       "attrs": [
         {
@@ -13625,12 +15358,24 @@
           "doc": "",
           "attrs": [],
           "serdeDefault": null
+        },
+        {
+          "name": "nearest",
+          "type": "bool",
+          "doc": "Each point is taken at the place of the section nearest it, whichever curve that is on, as designs saved before #36244 took it: where a section crosses itself that can be another curve than the one named, and a loft saved then keeps its shape (`format/pending/loft-connector-curve.rs`). An edit that leaves the connector and the sections as they were keeps it. Off for a connector given now, which is on the curve it names.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
     "LoftConnectorPoint": {
       "kind": "struct",
-      "line": 5119,
+      "line": 5953,
       "doc": "A loft connector's point on one section, following the design: on the sketch curve `curve` of the section (its id), at the fraction `at` of that curve's own parameter in its drawn direction (0 at its start, 1 at its end). A sketch curve's parameter runs piece by piece through the pieces it is drawn as (a spline's spans, an ellipse's quarters), each piece an equal share of it, and along each piece by the piece's own parameter. A section picked from a body's edges takes no connector yet.",
       "attrs": [
         {
@@ -13657,7 +15402,7 @@
     },
     "LoftEndLeave": {
       "kind": "struct",
-      "line": 5130,
+      "line": 5964,
       "doc": "How a loft leaves its first section or arrives at its last (#16528), against the loft without it: the direction it leaves in turned by `angle` (degrees, within 85 either way; positive from the section plane's normal towards the outside of the section) and its pull scaled by `strength` (above 0, below 3). Angle 0 and strength 1 is the loft without it, which a feature saves as no value.",
       "attrs": [
         {
@@ -13684,7 +15429,7 @@
     },
     "LoftSection": {
       "kind": "struct",
-      "line": 5074,
+      "line": 5894,
       "doc": "One loft section: profiles of a sketch.",
       "attrs": [
         {
@@ -13735,12 +15480,24 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "loop_3d",
+          "type": "Vec<String>",
+          "doc": "A flat loop of a 3D sketch instead of a profile (#32026): the ids of the curves of its outline, sorted, which find it among the sketch's planar 3D loops (`sketch.inspect`'s `profiles_3d`, picked there by index) however they are numbered; its outline and holes are the loop's exact curves in its own plane. `profiles` is then the empty index list. Designs saved before it have none.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
     "LoftTip": {
       "kind": "enum",
-      "line": 5057,
+      "line": 5877,
       "doc": "How a loft closes at a sketch point ([`LoftSection::point`]).",
       "attrs": [
         {
@@ -13774,9 +15531,83 @@
         }
       ]
     },
+    "Loop3d": {
+      "kind": "struct",
+      "line": 356,
+      "doc": "A planar 3D loop of a sketch by the curves of its outer boundary.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Debug, PartialEq, Eq, Serialize, Deserialize, solidcraft_derive::Walk"
+        },
+        {
+          "name": "serde",
+          "args": "deny_unknown_fields"
+        }
+      ],
+      "fields": [
+        {
+          "name": "sketch",
+          "type": "SketchId",
+          "doc": "The sketch and the index in `profiles_3d` these curves were saved for. A release that does not know the curves keeps them unread when it gives the patch another loop, or a loop of another sketch: they don't hold for that one.",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "index",
+          "type": "usize",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "curves",
+          "type": "Vec<String>",
+          "doc": "The boundary's curve ids, each once, sorted.",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "nth",
+          "type": "usize",
+          "doc": "Which one it is among the sketch's loops bounded by exactly these curves, in their order (a single curve that crosses itself bounds several).",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"is_zero_usize\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "exact",
+          "type": "bool",
+          "doc": "Another loop of the sketch was bounded by these curves too, by some of them alone, or by all of them and more, when they were saved: having them all, or only them, does not make a loop this one.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "last",
+          "type": "std::collections::BTreeMap<String, u64>",
+          "doc": "The highest number a curve of the sketch had when these were saved, by the letters before it (`w` → 4 for `w1` to `w4`): a curve numbered higher was drawn after.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::collections::BTreeMap::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        }
+      ]
+    },
     "MeshConvertMethod": {
       "kind": "enum",
-      "line": 442,
+      "line": 518,
       "doc": "How Convert Mesh finds a mesh's faces (`mesh.convert`'s `method`).",
       "attrs": [
         {
@@ -13812,7 +15643,7 @@
     },
     "MeshData": {
       "kind": "struct",
-      "line": 4843,
+      "line": 5660,
       "doc": "Triangles of one imported mesh body (millimetres). The arrays are shared by clones: every edit keeps the design as it was for undo, and a scanned part's triangles (hundreds of megabytes) are not copied for that.",
       "attrs": [
         {
@@ -13962,7 +15793,7 @@
     },
     "NetContinuity": {
       "kind": "enum",
-      "line": 4521,
+      "line": 5330,
       "doc": "What a face next to a rebuilt one keeps with it across their shared edge.",
       "attrs": [
         {
@@ -13998,7 +15829,7 @@
     },
     "NetCounts": {
       "kind": "struct",
-      "line": 4513,
+      "line": 5239,
       "doc": "A count in each direction of a surface's control net (a degree, a number of spans).",
       "attrs": [
         {
@@ -14023,9 +15854,87 @@
         }
       ]
     },
+    "NetData": {
+      "kind": "struct",
+      "line": 5250,
+      "doc": "A B-spline surface given as data, as Surface from Net saves it: `control_points[i][j]` the point (mm) of u index `i` and v index `j`, the degrees along u and v, the full knot vectors (`None`: clamped uniform, made by the kernel at each evaluation) and each point's weight for a rational surface. Saved as given, so the evaluation is a function of exactly what the user gave.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Debug, PartialEq, Serialize, Deserialize"
+        }
+      ],
+      "fields": [
+        {
+          "name": "degree",
+          "type": "NetCounts",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "knots",
+          "type": "Option<NetKnots>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "control_points",
+          "type": "Vec<Vec<Vec3>>",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "weights",
+          "type": "Option<Vec<Vec<f64>>>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        }
+      ]
+    },
+    "NetKnots": {
+      "kind": "struct",
+      "line": 5261,
+      "doc": "A net's full knot vectors along u and v.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Debug, PartialEq, Serialize, Deserialize"
+        }
+      ],
+      "fields": [
+        {
+          "name": "u",
+          "type": "Vec<f64>",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "v",
+          "type": "Vec<f64>",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        }
+      ]
+    },
     "NetworkCurve": {
       "kind": "struct",
-      "line": 4752,
+      "line": 5569,
       "doc": "One curve of a boundary surface's network ([`FeatureKind::SurfaceNetwork`]): a chain of a sketch's `curves` (planar or 3D, meeting end to end), a chain of `body`'s edges picked by points on them (`edges`), or a side collapsed to the point `point` (the apex of a three-sided patch). A chain of a surface's open edges may carry `continuity` with the face beside it (G0, the default, G1 or G2), and with G1 or G2 a tangent `strength`: a unit-less expression, a factor on the length of the surface's tangent across the curve (none: 1, the kernel's own length).",
       "attrs": [
         {
@@ -14126,7 +16035,7 @@
     },
     "ObjectRef": {
       "kind": "tuple-struct",
-      "line": 825,
+      "line": 930,
       "doc": "A To / From Object that is a construction plane or point, not a body face: see [`Extent::to_ref`].",
       "attrs": [
         {
@@ -14150,7 +16059,7 @@
     },
     "OffsetEdges": {
       "kind": "enum",
-      "line": 399,
+      "line": 475,
       "doc": "What a grown or shrunk body's convex edges become (Combine's cut offset).",
       "attrs": [
         {
@@ -14186,7 +16095,7 @@
     },
     "Operation": {
       "kind": "enum",
-      "line": 353,
+      "line": 429,
       "doc": "",
       "attrs": [
         {
@@ -14234,9 +16143,45 @@
         }
       ]
     },
+    "PartingMethod": {
+      "kind": "enum",
+      "line": 1105,
+      "doc": "How a Parting Draft drafts the walls.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize"
+        },
+        {
+          "name": "serde",
+          "args": "rename_all = \"snake_case\""
+        }
+      ],
+      "variants": [
+        {
+          "name": "Enlarge",
+          "kind": "unit",
+          "doc": "Enlarge at the parting line: both sides grow to one outline there, the taller side's height times the tangent of the angle; the taller side's far end keeps its size. Adds material.",
+          "attrs": [
+            {
+              "name": "default",
+              "args": ""
+            }
+          ],
+          "fields": []
+        },
+        {
+          "name": "Shrink",
+          "kind": "unit",
+          "doc": "Shrink at the far ends: the walls keep their size at the parting line and get smaller away from it. Removes material.",
+          "attrs": [],
+          "fields": []
+        }
+      ]
+    },
     "PatchContinuity": {
       "kind": "struct",
-      "line": 4773,
+      "line": 5590,
       "doc": "How a patch on a loop of edges meets the faces beside the loop: every edge with `all`, but the edges picked in `edges` with their own.",
       "attrs": [
         {
@@ -14273,7 +16218,7 @@
     },
     "PathEntry": {
       "kind": "enum",
-      "line": 893,
+      "line": 998,
       "doc": "One curve of a sweep's path: a curve of the feature's `path_sketch`, saved as its id alone, or a curve of another sketch, saved with that sketch (#16168). A path may join the curves of several sketches: each curve is taken where it is drawn, and the chain is put in order from whichever end the picks begin at.",
       "attrs": [
         {
@@ -14327,7 +16272,7 @@
     },
     "PatternAddress": {
       "kind": "enum",
-      "line": 5359,
+      "line": 6220,
       "doc": "",
       "attrs": [
         {
@@ -14374,7 +16319,7 @@
     },
     "PatternEnd": {
       "kind": "struct",
-      "line": 5346,
+      "line": 6207,
       "doc": "The end of a rectangular pattern direction. The offset is measured towards the seed.",
       "attrs": [
         {
@@ -14401,7 +16346,7 @@
     },
     "PatternKind": {
       "kind": "enum",
-      "line": 5432,
+      "line": 6293,
       "doc": "Pattern layouts.",
       "attrs": [
         {
@@ -15034,7 +16979,7 @@
     },
     "PatternMember": {
       "kind": "tuple-struct",
-      "line": 5369,
+      "line": 6230,
       "doc": "A copy's stable placement, source feature, and semantic source member. For body patterns the source feature is 0; the key stores the body and occurrence path.",
       "attrs": [
         {
@@ -15068,7 +17013,7 @@
     },
     "PatternMemberIdentity": {
       "kind": "enum",
-      "line": 5382,
+      "line": 6243,
       "doc": "Persistent source identity, independent of the current ordering of tools or bodies.",
       "attrs": [
         {
@@ -15158,7 +17103,7 @@
     },
     "PatternMemberKey": {
       "kind": "enum",
-      "line": 5374,
+      "line": 6235,
       "doc": "A numeric command selector is resolved once, before the feature is stored.",
       "attrs": [
         {
@@ -15205,7 +17150,7 @@
     },
     "PatternStep": {
       "kind": "tuple-struct",
-      "line": 5355,
+      "line": 6216,
       "doc": "A placement in a rectangular grid or along a row, followed by any nested pattern steps. Every step stores its source pattern feature ID (0 for the first step), and its two zero-based indices. A one-direction layout uses the first index.",
       "attrs": [
         {
@@ -15239,7 +17184,7 @@
     },
     "PickedPlacement": {
       "kind": "struct",
-      "line": 830,
+      "line": 935,
       "doc": "A component's placement relative to a feature's own component, as it was when the feature picked something in it ([`Extent::picked_placements`]).",
       "attrs": [
         {
@@ -15500,6 +17445,18 @@
                 }
               ],
               "serdeDefault": "Default::default"
+            },
+            {
+              "name": "along_line",
+              "type": "Option<bool>",
+              "doc": "`line` is a sketch line, and the plane turns about it the way it is drawn (`true`) or the other way (`false`): whichever it was made with, so the plane keeps its tilt as the line turns (#38476). Absent in older designs, where the way is read from the line's direction on each evaluation ([`crate::construct::canonical_dir`]) and changes as it passes 135°.",
+              "attrs": [
+                {
+                  "name": "serde",
+                  "args": "default, skip_serializing_if = \"Option::is_none\""
+                }
+              ],
+              "serdeDefault": "Default::default"
             }
           ]
         },
@@ -15667,7 +17624,7 @@
         {
           "name": "Tangent",
           "kind": "struct",
-          "doc": "Tangent to a face (cylinder, cone, sphere, torus) where the point `at` lies over it. With a `reference` (a plane or planar face), it touches where the face turns towards the reference instead, turned by `angle` about the face's axis, on the side of `at` (#8822).",
+          "doc": "Tangent to a face (cylinder, cone, sphere, torus) where the point `at` lies over it. With a `reference` (a plane or planar face), it touches where the face turns towards the reference instead, turned by `angle` about the face's axis, on the side of `at` (#8822). With a `point` (a construction point, sketch point or vertex, found again on each evaluation), it touches where that point is, on the face or a face joined smoothly to it, so it follows the point round a smooth side (#26900).",
           "attrs": [],
           "fields": [
             {
@@ -15699,6 +17656,18 @@
             {
               "name": "angle",
               "type": "Option<Expr>",
+              "doc": "",
+              "attrs": [
+                {
+                  "name": "serde",
+                  "args": "default, skip_serializing_if = \"Option::is_none\""
+                }
+              ],
+              "serdeDefault": "Default::default"
+            },
+            {
+              "name": "point",
+              "type": "Option<Box<GeoRef>>",
               "doc": "",
               "attrs": [
                 {
@@ -15941,7 +17910,7 @@
     },
     "PlatePick": {
       "kind": "struct",
-      "line": 499,
+      "line": 575,
       "doc": "A plate of a Tab and Slot feature: its body, and the point that picked it, when one did.",
       "attrs": [
         {
@@ -15985,14 +17954,14 @@
     },
     "PointExpr": {
       "kind": "type",
-      "line": 5608,
+      "line": 6469,
       "doc": "A point whose coordinates are length expressions (`[\"basin_width / 2\", \"10 mm\", \"0\"]`), so it follows parameter changes. Primitives are placed by one.",
       "attrs": [],
       "target": "[Expr; 3]"
     },
     "ProfileSel": {
       "kind": "enum",
-      "line": 282,
+      "line": 293,
       "doc": "Which closed profiles of a sketch a feature uses.",
       "attrs": [
         {
@@ -16009,6 +17978,20 @@
           "name": "All",
           "kind": "unit",
           "doc": "Every profile.",
+          "attrs": [],
+          "fields": []
+        },
+        {
+          "name": "DrawnMaterial",
+          "kind": "unit",
+          "doc": "What a solid feature takes when `profiles` is left out and the sketch has a loop inside another or a gap that crossing loops close off (`profile_refs::default_profile_selection`): every drawn profile, a loop inside another its hole, projected references neither adding to it nor cutting it (as for `All`). Worked out again from the sketch on every evaluation, so it follows an outline drawn again with new curves (#33362). Saved as `{\"type\": \"drawn_material\"}`; older designs saved the curves of the profiles it took. A gap is told apart from material by even-odd containment in each drawn loop, so what a self-crossing loop covers twice stays out, as 0.69.0 built it.",
+          "attrs": [],
+          "fields": []
+        },
+        {
+          "name": "DrawnMaterialFilled",
+          "kind": "unit",
+          "doc": "[`Self::DrawnMaterial`] that keeps what a self-crossing loop covers twice (nonzero winding, #31336): what a feature made or picked now saves. Saved as `{\"type\": \"drawn_material_filled\"}`.",
           "attrs": [],
           "fields": []
         },
@@ -16163,7 +18146,7 @@
     },
     "RailFit": {
       "kind": "enum",
-      "line": 965,
+      "line": 1070,
       "doc": "How a sweep's guide rails reshape its profile.",
       "attrs": [
         {
@@ -16199,7 +18182,7 @@
     },
     "RevolveConvention": {
       "kind": "enum",
-      "line": 633,
+      "line": 738,
       "doc": "Angular starts in older designs used the raw axis sign. New revolves measure starts along the same sketch-normal sweep direction as the kernel.",
       "attrs": [
         {
@@ -16235,7 +18218,7 @@
     },
     "RuledCorners": {
       "kind": "enum",
-      "line": 615,
+      "line": 720,
       "doc": "How a ruled surface's strips meet at sharp corners of its edge chain.",
       "attrs": [
         {
@@ -16271,7 +18254,7 @@
     },
     "RuledMode": {
       "kind": "enum",
-      "line": 575,
+      "line": 651,
       "doc": "The direction a ruled surface leaves its edges (`surface.ruled`).",
       "attrs": [
         {
@@ -16321,7 +18304,7 @@
     },
     "ScaleAbout": {
       "kind": "enum",
-      "line": 1031,
+      "line": 1155,
       "doc": "What a Scale grows its bodies about. Each evaluation finds the point again, so it follows the features before the Scale when they change.",
       "attrs": [
         {
@@ -16358,9 +18341,16 @@
         }
       ]
     },
+    "SharedNet": {
+      "kind": "type",
+      "line": 5315,
+      "doc": "A net shared by every copy of the design (undo states, previews): a net of 65 536 points is held once, as an Import's STEP text is.",
+      "attrs": [],
+      "target": "std::sync::Arc<NetData>"
+    },
     "SheetPick": {
       "kind": "enum",
-      "line": 518,
+      "line": 594,
       "doc": "A sheet metal input of a Tab and Slot feature, for the feature's sheet metal route: tabs placed by a shared sheet metal joint (or, later, on open edges). That route is not built yet: nothing writes one, and a feature that holds one skips it (`sheet_route_not_built`). The record has room for it now, so the sheet metal route needs no new format.",
       "attrs": [
         {
@@ -16404,7 +18394,7 @@
     },
     "SheetSection": {
       "kind": "struct",
-      "line": 5089,
+      "line": 5916,
       "doc": "A section of a surface loft: one chain from a sketch (one profile's boundary, or curves meeting end to end).",
       "attrs": [
         {
@@ -16476,7 +18466,7 @@
     },
     "SidedCurve": {
       "kind": "struct",
-      "line": 346,
+      "line": 422,
       "doc": "A curve of a profile's outer loop and the side of it the profile lies on.",
       "attrs": [
         {
@@ -16507,7 +18497,7 @@
     },
     "SketchPoints": {
       "kind": "struct",
-      "line": 4909,
+      "line": 5726,
       "doc": "Points of a sketch, by id.",
       "attrs": [
         {
@@ -16568,9 +18558,59 @@
         }
       ]
     },
+    "SolidSweepMotion": {
+      "kind": "enum",
+      "line": 6511,
+      "doc": "How a [`FeatureKind::SolidSweep`] carries its tool.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize"
+        },
+        {
+          "name": "serde",
+          "args": "rename_all = \"snake_case\""
+        }
+      ],
+      "variants": [
+        {
+          "name": "Path",
+          "kind": "unit",
+          "doc": "Along the curves of a sketch, without turning.",
+          "attrs": [
+            {
+              "name": "default",
+              "args": ""
+            }
+          ],
+          "fields": []
+        },
+        {
+          "name": "Slide",
+          "kind": "unit",
+          "doc": "In a straight line.",
+          "attrs": [],
+          "fields": []
+        },
+        {
+          "name": "Turn",
+          "kind": "unit",
+          "doc": "About an axis, up to a whole turn.",
+          "attrs": [],
+          "fields": []
+        },
+        {
+          "name": "Screw",
+          "kind": "unit",
+          "doc": "About an axis while rising along it.",
+          "attrs": [],
+          "fields": []
+        }
+      ]
+    },
     "SplitSheet": {
       "kind": "enum",
-      "line": 4713,
+      "line": 5530,
       "doc": "What of the tool body cuts in a Split Body by a face (#9305).",
       "attrs": [
         {
@@ -16611,9 +18651,52 @@
         }
       ]
     },
+    "SurfaceFilletType": {
+      "kind": "enum",
+      "line": 691,
+      "doc": "The cross-section of a Surface Fillet's round (#32435), as Fillet's `type` names it.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize"
+        },
+        {
+          "name": "serde",
+          "args": "rename_all = \"snake_case\""
+        }
+      ],
+      "variants": [
+        {
+          "name": "Constant",
+          "kind": "unit",
+          "doc": "A circular arc of the radius.",
+          "attrs": [
+            {
+              "name": "default",
+              "args": ""
+            }
+          ],
+          "fields": []
+        },
+        {
+          "name": "Chord",
+          "kind": "unit",
+          "doc": "A circular arc whose chord (the width across the round, between where it meets the two surfaces) is the radius value.",
+          "attrs": [],
+          "fields": []
+        },
+        {
+          "name": "Curvature",
+          "kind": "unit",
+          "doc": "Curvature-continuous (G2) with both surfaces, meeting them where a circular round of the radius would.",
+          "attrs": [],
+          "fields": []
+        }
+      ]
+    },
     "SweepOrientation": {
       "kind": "enum",
-      "line": 921,
+      "line": 1026,
       "doc": "How a swept profile turns as it follows its path.",
       "attrs": [
         {
@@ -16664,7 +18747,7 @@
     },
     "SweepRail": {
       "kind": "struct",
-      "line": 943,
+      "line": 1048,
       "doc": "A sweep's or a loft's guide rail: a chain of curves, followed from the end nearest the path's start (the loft's first section). Each curve is one of `sketch`, saved as its id alone, or of another sketch, saved with that sketch as a path's is (#15267): the pieces of one rail may be drawn in several sketches, as long as they meet end to end.",
       "attrs": [
         {
@@ -16691,7 +18774,7 @@
     },
     "TabSlotRelief": {
       "kind": "enum",
-      "line": 533,
+      "line": 609,
       "doc": "The router relief a Tab and Slot cuts at its joints' inside corners (relief design 3): the slots' four corners and, with `relief_tab_roots`, each tab's two roots on the tab plate. None (no `relief` saved) cuts a laser joint, as a design without one always was.",
       "attrs": [
         {
@@ -16728,7 +18811,7 @@
     },
     "ThinSide": {
       "kind": "enum",
-      "line": 1002,
+      "line": 1126,
       "doc": "Where a thin wall lies against its curves. A closed loop's inside is the area it encloses; an open chain's is the side it bends toward (a straight one's, the left of its first curve as drawn).",
       "attrs": [
         {
@@ -16778,7 +18861,7 @@
     },
     "ThinWall": {
       "kind": "struct",
-      "line": 861,
+      "line": 966,
       "doc": "Thin Extrude: a wall of constant thickness along sketch curves instead of the profiles.",
       "attrs": [
         {
@@ -16862,7 +18945,7 @@
     },
     "ThreadLimit": {
       "kind": "enum",
-      "line": 4564,
+      "line": 5374,
       "doc": "Where a thread runs up to instead of a length.",
       "attrs": [
         {
@@ -16909,7 +18992,7 @@
     },
     "ThreadRunout": {
       "kind": "enum",
-      "line": 4575,
+      "line": 5385,
       "doc": "A thread's runout length at one end: a length, or ISO 3508's standard (2.5 P) or short (1.25 P) runout.",
       "attrs": [
         {
@@ -16960,7 +19043,7 @@
     },
     "TrimCurves": {
       "kind": "struct",
-      "line": 4697,
+      "line": 5509,
       "doc": "Sketch curves a trim cuts with: chains of the curves `curves` (every curve of the sketch that is not construction geometry when empty) swept along `direction` (the sketch's normal when none) onto the surface, or with `face_normal` dropped square onto it.",
       "attrs": [
         {
@@ -17011,12 +19094,24 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "whole_curves",
+          "type": "bool",
+          "doc": "Each spline cuts a flat sheet as one edge where it can, not one per span. Off in designs saved before this, so that what is built on a span's edge or face still finds it; new trims turn it on, and an edit keeps what the trim had.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
     "WholeProfileBoundary": {
       "kind": "struct",
-      "line": 255,
+      "line": 266,
       "doc": "Complete source curves of an outer boundary and each of its holes. Unlike a span multiset, this identity is independent of adaptive spline subdivision.  A loop is a set of curves: `outer` is kept sorted, and `holes` sorted by their own ids, as the sketch's profiles produce them. Any start and either direction of the same loop is accepted and made canonical on load, so a design written by hand or by another writer still opens (#6499).",
       "attrs": [
         {
@@ -17044,6 +19139,7 @@
   },
   "externalTypes": [
     "Anchor",
+    "Attachment",
     "AxisDef",
     "BodyName",
     "CellShape",
@@ -17060,6 +19156,7 @@
     "DogboneStyle",
     "DotGrid",
     "DraftCorner",
+    "Edges",
     "End",
     "Expr",
     "FaceAnchor",
@@ -17070,7 +19167,9 @@
     "HardwareKind",
     "HingeClip",
     "Hole",
+    "Joint",
     "JointOrigin",
+    "Lines",
     "Mat",
     "Mating",
     "Member",
@@ -17078,6 +19177,8 @@
     "MemberPair",
     "MemberProfile",
     "MoveSpace",
+    "OffsetCorners",
+    "Pattern",
     "PatternAlignment",
     "PatternDistance",
     "Placement",
@@ -17090,13 +19191,17 @@
     "Position",
     "RawFeature",
     "RefinedWeldSeam",
+    "SavedRadii",
+    "Sewn",
     "SharedRecords",
+    "Sides",
     "Sketch",
     "SketchId",
     "SplineCorner",
     "SplineForm",
     "SplineMake",
     "SplineMaster",
+    "Start",
     "SteepFlank",
     "StepNode",
     "Support",
@@ -17111,5 +19216,5 @@
     "Vec2",
     "Vec3"
   ],
-  "sha": "b01cd9515700fedc2f2bc2051b472dc93859d65e"
+  "sha": "0b976da3bc2406ccde5b057f049805e1a13a8ab6"
 }

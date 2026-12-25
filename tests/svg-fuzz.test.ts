@@ -34,6 +34,7 @@ import type { ErrorCode, Result } from "../src/ops/errors.js";
 import { insertDrawingParamsError, drawingInsertParams } from "../src/ops/svgops.js";
 import { DEFAULT_TOLERANCE_MM, MAX_DPI, MIN_DPI, planSvgInsert } from "../src/sketch/drawing.js";
 import { DrawingError, readSvgDrawing, svgElements, svgNothingToImport, svgSheetAt, type DrawingGeom } from "../src/sketch/svg.js";
+import { curvePolyline } from "../src/sketch/geom.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { agentCall } from "./agent-call.js";
 import { kernel, meta, must, solver } from "./support.js";
@@ -189,9 +190,8 @@ function outcomeOf(r: Result<unknown>, ops: PilotCadOps): string {
   return JSON.stringify({ curves: v["curves"], texts: v["texts"], fixed: v["fixed"], info: v["info"], warnings: v["warnings"], created: v["created"], sketch: shapeOf(ops) });
 }
 
-/** The box of the curves `ids` of a sketch as drawn: lines by their ends, circles and arcs by their extent, ellipses by
- *  the square round their larger radius (as boundsOf), a control spline with one span along its curve, others by their
- *  points. */
+/** The box of the curves `ids` of a sketch as drawn: lines by their ends, circles and arcs by their extent, ellipses and
+ *  splines along their curve. */
 function extentOf(v: SketchView, ids: ReadonlySet<string>): [Vec2, Vec2] | null {
   const pos = new Map(v.points.map((p) => [p.id, p.pos]));
   const at = (id: string): Vec2 => pos.get(id) ?? [NaN, NaN];
@@ -223,25 +223,9 @@ function extentOf(v: SketchView, ids: ReadonlySet<string>): [Vec2, Vec2] | null 
         }
         break;
       }
-      case "ellipse": {
-        const o = at(c.center), m = at(c.major);
-        const r = Math.max(Math.hypot(m[0] - o[0], m[1] - o[1]), c.r);
-        add([o[0] - r, o[1] - r]), add([o[0] + r, o[1] + r]);
-        break;
-      }
-      case "spline": {
-        const pts = c.points.map(at);
-        if (c.control && pts.length === c.degree + 1) {
-          // One Bézier span: points along it (de Casteljau), which lie inside any box that holds the curve.
-          for (let i = 0; i <= 64; i++) {
-            let q = pts.map((p): Vec2 => [p[0], p[1]]);
-            const t = i / 64;
-            while (q.length > 1) q = q.slice(1).map((p, k): Vec2 => [q[k]![0] + (p[0] - q[k]![0]) * t, q[k]![1] + (p[1] - q[k]![1]) * t]);
-            add(q[0]!);
-          }
-        } else for (const p of pts) add(p);
-        break;
-      }
+      // Points along the curve as the sketch draws it, which lie inside any box that holds it.
+      case "ellipse":
+      case "spline": for (const p of curvePolyline(v, c)) add(p); break;
     }
   }
   return Number.isFinite(lo[0]) ? [lo, hi] : null;

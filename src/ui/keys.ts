@@ -2,7 +2,8 @@
 // S opens the S box at the pointer; Shift+R repeats the last tool or dialog; Esc finishes the tool, else cancels the
 // dialog, else clears the selection, and with "Double Esc finishes the sketch" on (off by default) a second Esc within
 // ESCAPE_TWICE_MS finishes the open sketch (a blank one, nothing left in it, is taken away instead); Enter edits the selected feature outside a sketch; command keys start their command; arrows turn the view 15° (Shift 90°), and held
-// past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once; an open menu keeps the arrows.
+// past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once; an open menu or a focused
+// window keeps the arrows.
 // Ctrl+A selects all (selectAll.ts); Esc first ends a nav-bar mode. Ctrl+S saves (Ctrl+Shift+S: Save As), Ctrl+O opens and Ctrl+N starts a new design, Ctrl+, opens Preferences, from a text field too, before the
 // browser saves or opens a page; leaving the page asks first while the design has changes its file does not hold.
 
@@ -34,7 +35,7 @@ import { view } from "./viewport/view";
 import { useNavMode } from "./viewport/NavBar";
 import { selectAll } from "./selectAll";
 import { standardView } from "./viewport/gestures";
-import { WINDOW_CLASS } from "./shell/focus";
+import { REPORT_CLASS, WINDOW_CLASS } from "./shell/focus";
 
 let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
 
@@ -65,11 +66,16 @@ export function stepKeyHold(now: number): boolean {
   return true;
 }
 
-/** Whether the view keys are not ours: a text field, the S box or a menu has the keyboard (view_keys_blocked). */
+/** Whether the view keys are not ours (view_keys_blocked): a text field, the S box, a menu or a modal window has the
+ *  keyboard, or a window beside the command dialog or anything in a dialog has the focus (upstream #33315). A window takes
+ *  the focus when it opens or is pressed, and a click in the view takes it away; the command dialog itself, focused as it
+ *  opens, leaves the view its keys. */
 function keysElsewhere(): boolean {
   const t = typeof document === "undefined" ? null : document.activeElement;
   const s = useStore.getState();
-  return Boolean(t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) || s.sbox !== null || s.menus > 0;
+  const field = Boolean(t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT"));
+  const inWindow = Boolean(t?.closest?.(`.${WINDOW_CLASS}, .${REPORT_CLASS}, .dialog :focus`));
+  return field || inWindow || s.sbox !== null || s.menus > 0 || anyModalOpen();
 }
 
 function startHold(key: string, shift: boolean, now: number): void {
@@ -138,8 +144,8 @@ export function installKeys(): () => void {
       return;
     }
     if (mod && e.key.startsWith("Arrow")) {
+      if (keysElsewhere()) return;
       e.preventDefault();
-      if (s.menus > 0) return;
       // A pan applies at once, as upstream's camera_motion does (orbit, pan and zoom are instant; view changes glide).
       const k = 0.1 * view.height;
       const dx = e.key === "ArrowLeft" ? -k : e.key === "ArrowRight" ? k : 0, dy = e.key === "ArrowUp" ? -k : e.key === "ArrowDown" ? k : 0;
@@ -239,10 +245,11 @@ export function installKeys(): () => void {
       case "ArrowRight":
       case "ArrowUp":
       case "ArrowDown": {
+        // An open menu or a window with the focus has the arrows.
+        if (keysElsewhere()) return;
         e.preventDefault();
-        // The browser's key repeat does nothing: a held arrow turns the view at its own rate (stepKeyHold). An open
-        // menu has the arrows (it takes Up and Down; Left and Right do nothing behind it).
-        if (e.repeat || s.menus > 0) return;
+        // The browser's key repeat does nothing: a held arrow turns the view at its own rate (stepKeyHold).
+        if (e.repeat) return;
         // A tap turns from where a step in flight is going, so taps add up in the one animation.
         // Upright, left and right turn about the up axis and up raises the eye; rolled, they follow the screen
         // (navigation.ts arrowTurn, view_navigation.rs turn).

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Result } from "../../ops/errors";
 import type { SketchInspected } from "../../sketch/inspect";
 import { Button } from "../components/ui/index.js";
+import { REPORT_CLASS, useDialogFocus } from "../shell/focus";
 import { useStore } from "../store";
 import { reportRows } from "./reportRows";
 
@@ -47,9 +48,11 @@ export function SketchReportWindow() {
       st.live = false;
     };
   }, [sketch, revision]);
+  const ref = useRef<HTMLDivElement>(null);
+  useDialogFocus(ref, sketch !== null);
   if (!sketch) return null;
   return (
-    <div className="dialog report-window" role="dialog" aria-label="Sketch Report" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+    <div ref={ref} className={`dialog ${REPORT_CLASS}`} tabIndex={-1} role="dialog" aria-label="Sketch Report" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="title">
         <Button variant="unstyled" size="unstyled" className="fold" aria-label={collapsed ? "Expand" : "Collapse"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</Button>
         <span>SKETCH REPORT</span>

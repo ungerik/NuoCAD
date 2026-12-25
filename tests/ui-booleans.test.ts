@@ -222,6 +222,31 @@ describe("the Join preview", () => {
 });
 
 describe("V on a Features row", () => {
+  // Value: protects=upstream #32615, #34155 (`a_new_body_does_not_take_a_deleted_bodys_hide_or_opacity`): a new body that
+  // takes a deleted body's name starts shown, Undo brings the deleted one back hidden, and a rename keeps the eye closed;
+  // fails_when=the eye is kept by body name; why_new=solidcraft port at 0b976da3; seam=store toggleBody, adopt.
+  it("does not hand a deleted body's hidden eye to a new body of its name", async () => {
+    await connected();
+    const s = () => useStore.getState();
+    const box = (center: number[]) => mutated({ op: "execute", id: "solid.box", params: { length: 5, width: 5, height: 5, center, name: "Case" } }, "a box");
+    const old = await box([0, 0, 0]);
+    const name = "Case";
+    s().toggleBody(name);
+    expect([...s().hiddenBodies]).toEqual([name]);
+    await mutated({ op: "retract", stepId: old.feature }, "delete it");
+    expect([...s().hiddenBodies]).toEqual([]);
+    await box([20, 0, 0]);
+    expect(names()).toEqual([name]);
+    expect([...s().hiddenBodies]).toEqual([]);
+    await mutated({ op: "undo" }, "undo the new box");
+    await mutated({ op: "undo" }, "undo the delete");
+    expect([...s().hiddenBodies]).toEqual([name]);
+    await mutated({ op: "amend", stepId: old.feature, params: { name: "Lid" } }, "rename it");
+    expect([...s().hiddenBodies]).toEqual(["Lid"]);
+    s().toggleBody("Lid");
+    expect([...s().hiddenBodies]).toEqual([]);
+  });
+
   // Value: protects=upstream dd4a40b25c (#31675, context_menu.rs toggle_visibility): V on a selected feature row hides
   // the bodies that feature made and shows them again, all hidden when any shows; a body a later feature rebuilt stands
   // for that feature, as upstream's; a sketch row is not a feature row here; fails_when=V on a feature row does nothing,

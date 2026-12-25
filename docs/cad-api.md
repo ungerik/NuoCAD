@@ -10,8 +10,8 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1181 commands at the pin)
-filtered by the ledger's `scope` block (565 ids), with the overlay on top. From it are derived:
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1247 commands at the pin)
+filtered by the ledger's `scope` block (582 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: twenty-seven in-scope namespaces in the catalogue (`sketch`,
@@ -260,7 +260,8 @@ and the import's edge checks keep one per triangle side) and places its objects 
 (`src/mesh/read/types.ts`); past these, and on a malformed file, `file.insert_mesh` refuses at `/path` with the reason.
 A construction plane (`construct.plane.offset` and `construct.plane.at_angle`, built 2026-12-22, upstream `b01cd951`;
 `src/ops/constructplane.ts`) is a plane at a distance from, or turned about an axis from, an origin plane, a construction
-plane or a flat face; `construct.plane.offset` also takes a sketch's plane. The step holds those references, so
+plane or a flat face; `construct.plane.offset` also takes a sketch's plane. Since 2026-12-25 `reverse: true` turns
+either plane to face the other way in the same place, its x axis kept. The step holds those references, so
 `sketch.create`'s and `sketch.redefine`'s `plane: "<step id or name>"` puts a sketch where the plane is now; the plane is recorded by its step id, so a rename leaves it alone. When the plane is gone, what names it
 is a conflict, answered by another construction plane or a flat face. `component.list` names a component's planes
 (`construction`).
@@ -311,11 +312,13 @@ tools rather than one tool per catalogue entry:
 - *(Legacy note: the overlay still keeps a unique `toolName` such as `sketch_rectangle_two_point` per entry from the
   earlier d1a design, used by `scripts/count-tool-tokens.ts` below to measure the counterfactual per-command token floor.)*
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-24 with `--dry-run`
-at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 203 params schemas (authored, code or registry), 362 of 565 fell
-back to a draft from the params doc (545 params were opaque and carry only a description; every draft
-validates as JSON Schema), 781,834 bytes of serialised tool definitions (767,853 earlier that day with 197 params
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-25 with `--dry-run`
+at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
++ 6 non-catalogue), 203 params schemas (authored, code or registry), 379 of 582 fell
+back to a draft from the params doc (684 params were opaque and carry only a description; every draft
+validates as JSON Schema), 828,167 bytes of serialised tool definitions (820,625 earlier that day, when the pin
+moved, before the ports from it changed params and descriptions; 781,834 on 2026-12-24 at `b01cd951`, before
+this pin's 17 new in-scope ids and its longer params docs; 767,853 earlier that day with 197 params
 schemas, before Compare Bodies, Shell and the basic solids; 739,579 on 2026-12-23 with 189 params
 schemas, before every command implemented by hand was described in full; 738,934 on 2026-12-22, before
 `solid.sweep`'s twist; 725,370 on 2026-12-21 with 182 params
@@ -354,7 +357,7 @@ reads' schemas were generated from their definitions; 211,669 on 2026-11-21, bef
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of
-JSON (the Nov 2026 size; proportionally higher at the current 782 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
+JSON (the Nov 2026 size; proportionally higher at the current 828 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
 **MCP-only tools, not catalogue rows** (`docs/plans/2026-12-18-agent-views.md`, "Ledger and upstream"; each follows
@@ -362,7 +365,9 @@ upstream at `b01cd951`):
 
 - `screenshot` (built 2026-12-20, V2; upstream's tool in `crates/mcp/src/tools.rs`): a picture as image content, upstream's
   params and reply fields (`source`, `width`, `height`, `bytes`, `renderer`, `warning`), 960 × 600 by default and
-  2048 pixels at most on the long side. Differs: angles in degrees; `source` is `"model"` (the agent's own canvas and
+  2048 pixels at most on the long side. A camera is given by its angles, or since 2026-12-25 by the point it looks from
+  (`eye`, with `target` and an optional `up`), also in `view.render` and `view.apply`. Differs: angles in degrees;
+  `source` is `"model"` (the agent's own canvas and
   camera, the default) or `"viewport"` (what the user sees, upstream's `"window"`); no `path`, the picture travels in
   the reply; `labels` tags bodies, faces, edges or sketch entities and answers a table of refs. In `src/mcp/view.ts`,
   answered by the tab (`src/ui/agent/view.ts`) or, in `nuocad-mcp` on a design of its own and in `nuocad-bridge`
@@ -513,7 +518,7 @@ constraints), so replay drags again from the sketch as it then stands, its reply
 (`dragged: {reached, at}`; 2026-11-15, `tests/drag.test.ts`) and, given `constraint` (the snap it let go on, upstream
 `sketch.drag_end`'s), what that snap added in the same step or why it was dropped with the drag kept (`dragged.snap`;
 2026-11-16), `sketch.extend` growing one line or arc (`curve`, `at`) or two curves until they meet (`curves`, `at` one
-point per curve), its reply naming the point at the stop (`moved`; 2026-11-17, `tests/sketch-modify.test.ts`), `sketch.trim.path` trimming every piece a path (`points`) crosses as one step that records no decision but the drawn curves it trimmed (`decided.trimmed`; curves an earlier Trim, Break, Extend, fillet, chamfer or rounded rectangle made are left out, as an earlier amend renumbers them), so a replay that would trim other drawn curves fails the step, its reply naming each trim, each removed piece and why crossings were passed over (`trimmed`, `removed`, `skipped`; `get_state` leaves the removed pieces out), and `sketch.break` at an end another curve meets separating the two (2026-11-18, `tests/sketch-modify.test.ts`), `sketch.pattern.rectangular` and `sketch.pattern.circular` making associative copies (500 instances at most) whose reply names the `pattern` and a circular pattern's `center` point, an expression string for a count, spacing or angle refused (`BadParams` naming the key; a pattern's values stay numbers, decision 49 of the extensions plan, 2026-12-20), a deleted or trimmed seed, copy or pattern relation ending the pattern and leaving the geometry, a pattern of one instance refused (a rectangular `count` × `count2` of 1, which upstream accepts and a recorded step still replays, or a circular `count` under 2), `sketch.move` of a copy without its seed refused (a copy moved with its seed goes along), and any change that would carry a copy past ±1,000,000 mm refused, naming the range (2026-11-18, review fixes 2026-11-21, `tests/sketch-pattern.test.ts`), `sketch.offset` making copies of a chain of lines and arcs (at most 500 curves), or of a circle, that follow their sources, each side driven by an `offset_distance` dimension and listed in the reply's `sides` (`sketch.toggle_driven` refuses that dimension: it always drives), an amend of `distance` or `distance2` moving the copies under their ids, and a source change or distance that would take a copy past ±1,000,000 mm refused; a trim that would take a whole offset source away is refused, and a trim along a path passes over that crossing (`skipped`) (2026-11-18, `tests/sketch-offset.test.ts`), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
+point per curve), its reply naming the point at the stop (`moved`; 2026-11-17, `tests/sketch-modify.test.ts`), `sketch.trim.path` trimming every piece a path (`points`) crosses as one step that records no decision but the drawn curves it trimmed (`decided.trimmed`; curves an earlier Trim, Break, Extend, fillet, chamfer or rounded rectangle made are left out, as an earlier amend renumbers them), so a replay that would trim other drawn curves fails the step, its reply naming each trim, each removed piece and why crossings were passed over (`trimmed`, `removed`, `skipped`; `get_state` leaves the removed pieces out), and `sketch.break` at an end another curve meets separating the two (2026-11-18, `tests/sketch-modify.test.ts`), `sketch.pattern.rectangular` and `sketch.pattern.circular` making associative copies (500 instances at most) whose reply names the `pattern` and a circular pattern's `center` point, an expression string for a count, spacing or angle refused (`BadParams` naming the key; a pattern's values stay numbers, decision 49 of the extensions plan, 2026-12-20), a deleted or trimmed seed, copy or pattern relation ending the pattern and leaving the geometry, a pattern of one instance refused (a rectangular `count` × `count2` of 1, which upstream accepts and a recorded step still replays, or a circular `count` of 0; since 2026-12-25 a circular `count` of 1 keeps the original alone, `tests/sessions/sketch-pattern-count-one`), `sketch.move` of a copy without its seed refused (a copy moved with its seed goes along), and any change that would carry a copy past ±1,000,000 mm refused, naming the range (2026-11-18, review fixes 2026-11-21, `tests/sketch-pattern.test.ts`), `sketch.offset` making copies of a chain of lines and arcs (at most 500 curves), or of a circle, that follow their sources, each side driven by an `offset_distance` dimension and listed in the reply's `sides` (`sketch.toggle_driven` refuses that dimension: it always drives), an amend of `distance` or `distance2` moving the copies under their ids, and a source change or distance that would take a copy past ±1,000,000 mm refused; a trim that would take a whole offset source away is refused, and a trim along a path passes over that crossing (`skipped`) (2026-11-18, `tests/sketch-offset.test.ts`), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
 waiting for that finish so they rebuild from it, and `sketch.cancel` in a session retracting the step that opened it
 (2026-11-16, `tests/sketch-edit.test.ts`), `sketch.toggle_driven` with `driven: false` and a `value` (mm, or degrees for
 an angle, or since 2026-12-20 an expression over the design's parameters; NuoCAD's, where upstream's dimension editor follows the switch with `parameters.change` in the same undo step)
@@ -532,6 +537,20 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
 
+- 2026-12-25, solidcraft `0b976da3` (following upstream #28499 and #33947; ledger row `parameters.change`): a
+  parameter change that a sketch cannot take is refused and every value stays as it was, also in a batch and an
+  import. A sketch cannot take a change that leaves its constraints in conflict, turns a length negative or shrinks a
+  curve to a point. Before, the change landed with a warning: the dimension that no longer fitted was left out, and a
+  negative length was drawn at its magnitude. Only a sketch whose own values the change moved refuses it. A solid step
+  that the change breaks, or a sketch broken by geometry it follows, still lands with its step failed. A saved design
+  with a sketch that is broken already opens and stays editable (`src/ops/sketchTakes.ts`,
+  `tests/parameters-refused.test.ts`).
+- 2026-12-25, solidcraft `0b976da3` (following upstream #35110 and #34854; ledger row `solid.chamfer`): where three
+  chamfers meet at a corner they run on to a point (`corner: "mitre"`, the default; `"miter"` is an alias), where the
+  corner was cut flat before. `corner: "chamfer"` cuts it flat, for chamfers of equal distances only. A new step records
+  the mitre in `decided.corner`; a saved step without it keeps its flat corners, also when it is amended, until
+  `corner` is set. A corner the kernel cannot run to a point stays flat with a warning (`src/ops/chamfer.ts`,
+  `tests/chamfer-corner.test.ts`).
 - 2026-12-23 (NuoCAD's own rule, stricter than solidcraft `b01cd951`, which guards Combine alone; the owner's decision,
   recorded in `docs/plans/2026-11-18-extensions-mesh-assemblies.md` under "Combine" instead of the ledger): a join that
   would take a body it uses up out of other placements of its component, or of a component that holds it, fails with the
@@ -632,7 +651,7 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   may not remove `fixed` or `value`; geometry steps report the sketch's solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 362 of 565 commands in the overlay;
+Draft until their units are ported: every `paramsSchema: null` entry (currently 379 of 582 commands in the overlay;
 203 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role

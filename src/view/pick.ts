@@ -6,6 +6,7 @@
 
 import type { PickHit } from "../mcp/view.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
+import { hiddenBehind } from "./cover.js";
 import type { Ray, Screen } from "./project.js";
 import { boundsRadius, type Bounds, type ViewScene } from "./scene.js";
 
@@ -90,17 +91,19 @@ export function pickRay(ray: Ray, s: ViewScene, bounds: Bounds | null, at: { scr
   const slack = 0.02 * boundsRadius(bounds);
   const bodies = snap.bodies.filter((b) => !s.hiddenBodies.has(b.name));
   let face: { body: string; index: number; point: Vec3; normal: Vec3; depth: number } | null = null;
+  let hides: (p: Vec3) => boolean = () => false;
   for (const b of bodies) {
     const mesh = s.meshes.get(b.meshId);
     if (!mesh || mesh.indices.length === 0) continue;
     const hit = rayMesh(r, mesh);
     if (hit && (!face || hit.t < face.depth)) {
       const nn = dot(hit.normal, r.dir) > 0 ? ([-hit.normal[0], -hit.normal[1], -hit.normal[2]] as Vec3) : hit.normal;
-      face = { body: b.name, index: faceOfTriangle(mesh, hit.tri), point: along(r, hit.t), normal: nn, depth: hit.t };
+      const index = faceOfTriangle(mesh, hit.tri);
+      face = { body: b.name, index, point: along(r, hit.t), normal: nn, depth: hit.t };
+      hides = hiddenBehind(r, hit.t, b.faces[index]?.flat, slack);
     }
   }
   const depthOf = (p: Vec3) => dot(sub(p, r.origin), r.dir);
-  const covered = (p: Vec3) => face !== null && depthOf(p) > face.depth + slack;
   const near = (px: number) => (at ? px : slack);
   let vertex: { body: string; index: number; d: number; point: Vec3 } | null = null;
   let edge: { body: string; index: number; d: number; point: Vec3 } | null = null;
@@ -111,7 +114,7 @@ export function pickRay(ray: Ray, s: ViewScene, bounds: Bounds | null, at: { scr
         const q = at.screen.toPixel(v.point);
         d = q ? Math.hypot(q.x - at.x, q.y - at.y) : Infinity;
       } else d = rayDistance(r, v.point);
-      if (d <= near(VERTEX_PX) && (!vertex || d < vertex.d) && !covered(v.point)) vertex = { body: b.name, index: k, d, point: v.point };
+      if (d <= near(VERTEX_PX) && (!vertex || d < vertex.d) && !hides(v.point)) vertex = { body: b.name, index: k, d, point: v.point };
     });
     const mesh = s.meshes.get(b.meshId);
     if (!mesh) continue;
@@ -126,7 +129,7 @@ export function pickRay(ray: Ray, s: ViewScene, bounds: Bounds | null, at: { scr
           if (!sa || !sc) continue;
           d = segDist2({ x: at.x, y: at.y }, sa, sc);
         } else d = rayDistance(r, p);
-        if (d <= near(EDGE_PX) && (!edge || d < edge.d) && !covered(p)) edge = { body: b.name, index: k, d, point: p };
+        if (d <= near(EDGE_PX) && (!edge || d < edge.d) && !hides(p)) edge = { body: b.name, index: k, d, point: p };
       }
     });
   }

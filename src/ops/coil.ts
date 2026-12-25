@@ -96,11 +96,23 @@ export function coilAxis(v: unknown): Vec3 | null {
 const depthOf = (section: CoilSection, size: number) => (section === "triangle" ? (size * Math.sqrt(3)) / 2 : size);
 const positionOf = (p: Readonly<Record<string, unknown>>) => (p["section_position"] === "inside" ? -1 : p["section_position"] === "outside" ? 1 : 0);
 
+/** The fields of params that passed coilParamsError which say again what others say: a height beside the turns and the
+ *  pitch. The step keeps the two, as upstream's does. */
+export const coilSaidTwice = (p: Readonly<Record<string, unknown>>): string[] =>
+  ["revolutions", "height", "pitch"].every((k) => p[k] !== undefined && p[k] !== null) ? ["height", ...(p["height_measure"] !== undefined ? ["height_measure"] : [])] : [];
+
 /** The turns and the pitch of a coil from the two of `revolutions`, `height` and `pitch` it gives. */
 function motionOf(p: Readonly<Record<string, unknown>>): { turns: number; pitch: number } | [string, string, unknown] {
   const { revolutions, height: typed, pitch } = p as { revolutions?: number; height?: number; pitch?: number };
   const given = [revolutions, typed, pitch].filter((v) => v !== undefined).length;
-  if (given !== 2) return [given === 3 ? "/height" : "/", "two of revolutions, height and pitch (they give the third)", given === 3 ? typed : undefined];
+  if (given < 2) return ["/", "two of revolutions, height and pitch (they give the third)", undefined];
+  if (given === 3) {
+    // All three may be given when they agree: the turns and the pitch build the coil (upstream #34380).
+    if (p["height_measure"] === "overall") return ["/height", "absent with revolutions, pitch and height_measure overall: the turns and the pitch give the height; give two of revolutions, height and pitch", typed];
+    const climbs = revolutions! * pitch!;
+    if (Math.abs(climbs - typed!) > 1e-6 * Math.max(Math.abs(typed!), Math.abs(climbs), 1e-9)) return ["/height", `${+climbs.toFixed(9)} mm, \`revolutions\` ${revolutions} times \`pitch\` ${pitch} mm, or absent (give two of \`revolutions\`, \`height\` and \`pitch\`)`, typed];
+    return { turns: revolutions!, pitch: pitch! };
+  }
   let height = typed;
   if (p["height_measure"] === "overall" && height !== undefined) {
     // End to end over the wire, less the wire itself: what the section's middle climbs.

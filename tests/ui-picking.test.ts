@@ -9,6 +9,15 @@ import type { SketchView } from "../src/ops/cadops.js";
 import { pickSketch } from "../src/sketch/geom.js";
 import { edgesNear, rayFace } from "../src/ui/viewport/pickMesh.js";
 import { faceGeometry } from "../src/ui/viewport/scene.js";
+import { hiddenBehind } from "../src/view/cover.js";
+import { pickRay } from "../src/view/pick.js";
+import { screenFor } from "../src/view/project.js";
+import { useStore, type Sel } from "../src/ui/store.js";
+import { camera } from "../src/ui/viewport/camera.js";
+import { pickAt } from "../src/ui/viewport/pick.js";
+import { syncCamera, toScreen, view as shown } from "../src/ui/viewport/view.js";
+import { DEFAULT_CAMERA, type OrbitCamera } from "../src/view/orbit.js";
+import { connected, mutated } from "./ui-support.js";
 
 type V3 = [number, number, number];
 
@@ -175,5 +184,71 @@ describe("a sketch kept as the camera last put it on screen", () => {
     expect(pickSketch(sk, ahead(0), 0, 10)).toEqual({ kind: "point", id: "b" });
     expect(pickSketch(sk, ahead(200), 0, 10)).toBeNull();
     expect(pickSketch(sk, ahead(200), 200, 10)).toEqual({ kind: "point", id: "b" });
+  });
+});
+
+// Upstream #38023 (cover.rs, select_other_tests.rs).
+describe("what the face under the pointer hides", () => {
+  const down = { origin: [0, 0, 100], dir: [0, 0, -1] } as const;
+
+  // cover.rs a_flat_cover_hides_what_is_within_the_slack_behind_it: a 28.5 mm panel, a slack of 66 mm.
+  it("is all that lies behind a flat face's plane, whichever way it faces", () => {
+    for (const normal of [[0, 0, 1], [0, 0, -1]] as const) {
+      const hides = hiddenBehind(down, 100, { origin: [0, 0, 0], normal }, 66);
+      expect([[0, 0, -28.5], [0, 0, -70], [3, 0, 0], [0, 0, 5]].map((p) => hides(p as V3))).toEqual([true, true, false, false]);
+    }
+    const curved = hiddenBehind(down, 100, undefined, 66);
+    expect([curved([0, 0, -28.5]), curved([0, 0, -70])]).toEqual([false, true]);
+  });
+
+  // cover.rs a_point_on_the_plane_of_a_sloped_cover_is_not_hidden.
+  it("is not a point on the plane of a sloped face", () => {
+    const hides = hiddenBehind(down, 100, { origin: [0, 0, 0], normal: [Math.SQRT1_2, 0, Math.SQRT1_2] }, 10);
+    expect([hides([3, 0, -3]), hides([0, 0, -3])]).toEqual([false, true]);
+  });
+
+  const box = (corner: V3, [length, width, height]: V3, name: string) => mutated({ op: "execute", id: "solid.box", params: { corner, length, width, height, name } }, name);
+  const look = (c: Partial<OrbitCamera>) => {
+    const boxes = useStore.getState().snapshot!.state.bodies.map((b) => b.measures.bbox);
+    shown.bounds = { min: [0, 1, 2].map((i) => Math.min(...boxes.map((b) => b.min[i]!))) as V3, max: [0, 1, 2].map((i) => Math.max(...boxes.map((b) => b.max[i]!))) as V3 };
+    camera.set({ ...DEFAULT_CAMERA, ...c });
+    syncCamera(camera.get());
+  };
+  /** What a click `dy` px below a world point takes, and what an agent is told of that pixel. */
+  const at = (world: V3, dy = 0) => {
+    const s = useStore.getState(), p = toScreen(world)!;
+    const click = pickAt(p.x, p.y + dy, { bodies: s.snapshot!.bodies, meshes: s.meshes, hidden: s.hiddenBodies, planeSize: 0, accept: new Set<Sel["kind"]>(["vertex", "edge", "face"]), planesXray: false });
+    const screen = screenFor(camera.get(), shown.width, shown.height), q = screen.toPixel(world)!;
+    return { click, told: pickRay(screen.rayAt(q.x, q.y + dy), s, shown.bounds, { screen, x: q.x, y: q.y + dy }) };
+  };
+
+  it("keeps a long body behind a thin panel out of a click and an agent's pick", async () => {
+    await connected();
+    await box([0, 0, 0], [28.5, 1200, 5600], "Panel");
+    await box([-145, 600, 45], [145, 45, 5510], "Long stud");
+    await box([-145, 300, 45], [145, 45, 1000], "Short stud");
+    for (const perspective of [false, true]) {
+      look({ yaw: -Math.PI / 2, pitch: 0, target: [0, 600, 2800], distance: 9000, perspective });
+      // The long stud's edge halfway up, its corner, and the short stud's edge.
+      for (const world of [[0, 600, 2800], [0, 600, 45], [0, 300, 600]] as V3[]) {
+        const { click, told } = at(world);
+        expect(click!.sel, `${perspective} ${world}`).toMatchObject({ body: "Panel" });
+        expect(click!.point.x).toBeCloseTo(28.5, 6);
+        expect(told!.body).toBe("Panel");
+        expect(told!.point[0]).toBeCloseTo(28.5, 6);
+      }
+    }
+  });
+
+  it("takes the far edge of a face seen steeply from a click inside the face", async () => {
+    await connected();
+    await box([-50, -50, -10], [100, 100, 10], "Plate");
+    for (const pitch of [0.3, 0.6, 1.2]) {
+      look({ yaw: -Math.PI / 2, pitch, target: [-50, 0, 0], distance: 60 });
+      const { click, told } = at([-50, 0, 0], 3);
+      expect(click!.sel.kind, `pitch ${pitch}`).toBe("edge");
+      expect([click!.point.x, click!.point.z]).toEqual([expect.closeTo(-50, 6), expect.closeTo(0, 6)]);
+      expect(told!.edge, `pitch ${pitch}`).toBeDefined();
+    }
   });
 });

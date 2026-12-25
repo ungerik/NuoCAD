@@ -1,0 +1,15 @@
+{
+  "description": "A hole with a diameter dimension dragged by its edge moves whole, a free one takes the radius (upstream #37854); the first drag is then amended to end further on.",
+  "calls": [
+    { "intent": "a disc's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the disc", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": "origin", "radius": 30 } } },
+    { "intent": "a hole", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [10, 0], "radius": 5 } } },
+    { "intent": "10 across", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$2.created.curves.0"], "value": 10 } } },
+    { "intent": "a hole of no set size", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [-15, 0], "radius": 2 } } },
+    { "intent": "the first hole by its edge", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$2.created.curves.0", "from": [15, 0], "to": [18, 4] } } },
+    { "intent": "the other by its edge", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$4.created.curves.0", "from": [-13, 0], "to": [-11, 0] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the disc with its holes, 3 thick", "call": { "op": "solid.extrude", "params": { "distance": 3 } } },
+    { "intent": "the first hole further out", "call": { "op": "amend", "stepId": "$5", "params": { "to": [20, 8] } } }
+  ]
+}

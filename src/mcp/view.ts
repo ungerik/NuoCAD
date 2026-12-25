@@ -18,6 +18,7 @@ import { defineResource, type Resource } from "./resources.js";
 import { defineTool, refusal, type Tool, type ToolResult, type Wrapper } from "./tool.js";
 import { isRecord } from "../util/json.js";
 import { errorText } from "../util/error.js";
+import { eyeAngles } from "../view/orbit.js";
 
 /** A camera as the view tools take and give it: where it looks, from which direction (degrees), how far (mm), and the
  *  perspective's vertical field of view (degrees; 0 or absent: parallel). Yaw 0 looks along +Y (the Front view). */
@@ -260,6 +261,43 @@ const bad = (what: string, pointer: string, got: unknown): ToolResult =>
 
 const unavailable = (what: string, recovery: string, sideEffects: ErrorBase["sideEffects"] = "none"): ToolResult => refusal({ code: "Unavailable", what, recovery, sideEffects, context: {} });
 
+/** The camera an argument gives, in one of upstream's two forms (view.apply's camera_form, #33683 at 0b976da3): by its
+ *  angles, or by the point it looks from (`eye`, with `target` and optionally the direction of the screen's up). Or the
+ *  refusal that says what is wrong. All four angle keys make it the angle form, whatever `eye` or `position` it also has. */
+function cameraRequest(c: unknown): ViewCamera | ToolResult {
+  if (!isRecord(c)) return bad(CAMERA_FORMS, "/camera", c);
+  const num = (k: string) => (typeof c[k] === "number" && Number.isFinite(c[k]) ? (c[k] as number) : undefined);
+  const vec = (k: string) => {
+    const v = c[k];
+    return Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x)) ? (v as [number, number, number]) : null;
+  };
+  const target = vec("target"), roll = num("roll"), fov = num("fov");
+  if (c["fov"] !== undefined && !(fov !== undefined && fov >= 0 && fov < 170)) return bad("camera.fov is the perspective's vertical angle in degrees, 0 (parallel) to 170", "/camera/fov", c["fov"]);
+  if (c["roll"] !== undefined && roll === undefined) return bad("camera.roll is a number of degrees", "/camera/roll", c["roll"]);
+  const lens = fov !== undefined ? { fov } : {};
+  const byAngles = ["target", "yaw", "pitch", "distance"].every((k) => c[k] !== undefined);
+  if (byAngles || c["eye"] === undefined) {
+    if (!byAngles && c["position"] !== undefined) return bad("camera.position is not read: give the point the camera looks from as eye, with target", "/camera/position", c["position"]);
+    const yaw = num("yaw"), pitch = num("pitch"), distance = num("distance");
+    if (!target || yaw === undefined || pitch === undefined || distance === undefined || !(distance > 0)) return bad(CAMERA_FORMS, "/camera", c);
+    if (c["up"] !== undefined) return bad("camera.up goes with eye: with yaw and pitch, roll turns the picture", "/camera/up", c["up"]);
+    return { target, yaw, pitch, distance, ...(roll !== undefined ? { roll } : {}), ...lens };
+  }
+  for (const k of ["yaw", "pitch", "distance"]) if (c[k] !== undefined) return bad(`camera.${k} is not read with eye: the eye and the target give the direction and the distance`, `/camera/${k}`, c[k]);
+  if (c["up"] !== undefined && c["roll"] !== undefined) return bad("give camera.up or camera.roll, not both", "/camera/roll", c["roll"]);
+  const from = vec("eye"), up = c["up"] === undefined ? null : vec("up");
+  if (!from) return bad("camera.eye is the point the camera looks from, [x, y, z] in mm", "/camera/eye", c["eye"]);
+  if (!target) return bad("camera.target is the point looked at, [x, y, z] in mm, and goes with eye", "/camera/target", c["target"]);
+  if (c["up"] !== undefined && !up) return bad("camera.up is a direction in the world, [x, y, z], that is up in the picture", "/camera/up", c["up"]);
+  const a = eyeAngles(from, target, up);
+  if ("refused" in a) return a.refused === "eye" ? bad("camera.eye must be away from camera.target", "/camera/eye", c["eye"]) : bad("camera.up must not be zero or point along the line from eye to target", "/camera/up", c["up"]);
+  const turn = roll ?? deg(a.roll);
+  return { target, yaw: deg(a.yaw), pitch: deg(a.pitch), distance: a.distance, ...(turn !== 0 ? { roll: turn } : {}), ...lens };
+}
+
+const deg = (radians: number) => (radians * 180) / Math.PI;
+const CAMERA_FORMS = "camera is {eye: [x, y, z], target: [x, y, z], up?, fov?} or {target, yaw, pitch, distance, roll?, fov?}: mm and degrees, distance above 0";
+
 /** The render request the arguments ask for, or the refusal that says what is wrong. */
 export function renderRequest(args: Record<string, unknown>, session: string | null): RenderRequest | ToolResult {
   const source = args["source"] ?? "model";
@@ -269,14 +307,9 @@ export function renderRequest(args: Record<string, unknown>, session: string | n
   if (view !== undefined && args["camera"] !== undefined) return bad("give view or camera, not both", "/camera", args["camera"]);
   let camera: ViewCamera | undefined;
   if (args["camera"] !== undefined) {
-    const c = args["camera"];
-    const num = (k: string) => (isRecord(c) && typeof c[k] === "number" && Number.isFinite(c[k]) ? (c[k] as number) : undefined);
-    const t = isRecord(c) ? c["target"] : undefined;
-    const target = Array.isArray(t) && t.length === 3 && t.every((x) => typeof x === "number" && Number.isFinite(x)) ? (t as [number, number, number]) : null;
-    const yaw = num("yaw"), pitch = num("pitch"), distance = num("distance"), roll = num("roll"), fov = num("fov");
-    if (!target || yaw === undefined || pitch === undefined || distance === undefined || !(distance > 0)) return bad("camera is {target: [x, y, z], yaw, pitch, distance, roll?, fov?}: mm and degrees, distance above 0", "/camera", c);
-    if (fov !== undefined && !(fov >= 0 && fov < 170)) return bad("camera.fov is the perspective's vertical angle in degrees, 0 (parallel) to 170", "/camera/fov", fov);
-    camera = { target, yaw, pitch, distance, ...(roll !== undefined ? { roll } : {}), ...(fov !== undefined ? { fov } : {}) };
+    const c = cameraRequest(args["camera"]);
+    if ("structured" in c) return c;
+    camera = c;
   }
   const side = (k: "width" | "height", d: number): number | ToolResult => {
     const v = args[k] ?? d;
@@ -322,13 +355,14 @@ export function renderResult(a: RenderAnswer): ToolResult {
   return { structured, text: lines.join("\n"), images: [{ mimeType: "image/png", data: a.png }] };
 }
 
+const POINT = { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 } as const;
 const SCREENSHOT_PROPERTIES = {
   view: { type: "string", enum: [...VIEW_NAMES], description: "Turn your camera to a standard view (fitted to the design), or fit it keeping its direction" },
   camera: {
     type: "object",
-    description: "Look from this camera instead: {target: [x, y, z] (mm), yaw, pitch, roll? (degrees; yaw 0 looks along +Y), distance (mm), fov? (degrees, 0 parallel)}; view.state gives the cameras",
-    properties: { target: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, yaw: { type: "number" }, pitch: { type: "number" }, roll: { type: "number" }, distance: { type: "number", exclusiveMinimum: 0 }, fov: { type: "number", minimum: 0 } },
-    required: ["target", "yaw", "pitch", "distance"],
+    description: "Look from this camera instead: {eye: [x, y, z], target: [x, y, z] (mm), up? (the world direction that is up in the picture, default +Z)}, or {target, yaw, pitch, distance (mm)} (degrees; yaw 0 looks along +Y, 90 along +X; pitch 90 is Top); roll? with either, not with up; fov? (degrees, 0 parallel). view.state gives the cameras",
+    properties: { eye: { ...POINT, description: "The point the camera looks from" }, target: POINT, up: POINT, yaw: { type: "number" }, pitch: { type: "number" }, roll: { type: "number" }, distance: { type: "number", exclusiveMinimum: 0 }, fov: { type: "number", minimum: 0 } },
+    required: ["target"],
   },
   source: { type: "string", enum: ["model", "viewport"], description: "model (default): your own canvas, from your own camera; viewport: exactly what the user sees now, overlays included" },
   width: { type: "integer", minimum: MIN_SIDE, maximum: MAX_SIDE, description: `Picture width in pixels (default ${DEFAULT_WIDTH})` },
@@ -564,7 +598,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
       },
     },
     { id: "view.render", does: "a picture, with the params screenshot takes", run: (p, ctx) => render(p, ctx) },
-    { id: "view.apply", does: "turns a camera to a standard view (fitted) or to a camera: {view | camera, target?, why?}", run: (p, ctx, e) => move("view.apply", p, ctx, e) },
+    { id: "view.apply", does: "turns a camera to a standard view (fitted) or to a camera (as screenshot takes it: eye and target, or angles): {view | camera, target?, why?}", run: (p, ctx, e) => move("view.apply", p, ctx, e) },
     { id: "view.fit", does: "frames entities, or the whole design: {refs?: [a body's name, {step, role} of a face, edge or corner, {sketch: step id}, {plane: step id or name}], target?, why?}", run: (p, ctx, e) => move("view.fit", p, ctx, e) },
     { id: "view.home", does: "Home: the iso view, fitted: {target?, why?}", run: (p, ctx, e) => move("view.home", p, ctx, e) },
     {

@@ -70,7 +70,7 @@ NuoCAD is built around three pillars:
 
 Rather than inventing an untested basic CAD surface from scratch, NuoCAD ports the command
 vocabulary, behavioural semantics, oracle test cases, and UI ergonomics of
-[SolidCraft](https://github.com/bherbruck/solidcraft) (MIT OR Apache-2.0) — **porting behaviour
+[SolidCraft](https://github.com/tangency-labs/solidcraft) (MIT OR Apache-2.0) — **porting behaviour
 and data, not Rust** — onto NuoCAD's TypeScript, OCCT, `planegcs`, and append-only-log stack.
 Upstream progress is tracked systematically against a commit-pinned ledger
 ([docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md)) with automated extraction, sync,
@@ -215,7 +215,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 
 - **Broader 3D solid modelling**: patterns, and construction axes and points. Of the surface commands,
   `surface.morph`, `surface.offset_curve` and `surface.midsurface` are not ported yet, with the reasons in
-  [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md).
+  [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md). `surface.edit_face`, `surface.from_net`,
+  `surface.inset` and `surface.rebuild` are not ported yet either and are listed in [TODOS.md](TODOS.md).
 - **Assemblies, part libraries & mesh primitives**: part libraries, linked designs with parameter values, and
   `MeshBody`/`MeshSurface` primitives alongside full
   extension packaging ([docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)).

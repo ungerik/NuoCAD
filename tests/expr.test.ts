@@ -7,6 +7,7 @@ import {
   cycles, definition, describe as describeValue, evaluate, evaluateAs, evaluateCount, evaluateParams, FUNCTIONS, isBareNumber,
   isLiteral, kindFromUnit, KINDS, kindOf, defaultUnit, paramEdges, paramNameProblem, references, renameReference, reservedKind,
   roundReported, toKind, unitInfo, unitProblem, UNITS, valueInUnit, valueOfKind, withoutFormulaMarker,
+  thousandsSeparator, typedProblem,
   type Kind, type Lookup, type ParamDef, type Value,
 } from "../src/ops/expr.js";
 
@@ -165,6 +166,54 @@ describe("evaluation", () => {
     expect(val("2' + 3\"", "length")).toBe(685.8);
     // A mark alone is its unit alone, as `in` is.
     expect(ev('"', "length")).toEqual(ev("in", "length"));
+  });
+
+  // Upstream a_thousands_separator_is_refused_not_read_as_another_number (#35009): evaluating reads them as before, and
+  // thousandsSeparator says what is wrong with them where a value is typed.
+  it("names a thousands separator, which evaluating reads as another number", () => {
+    for (const typed of ["1 000", "2 500", "12 345", "1 000 mm", "1\u00a0000", "1\u3000000", "width + 1 000", "max(1 000, 5)", "\uff12 500", "2 \uff15\uff10\uff10", "\uff11\uff12 345"]) {
+      const why = thousandsSeparator(typed);
+      expect(why, typed).toContain("multiplies");
+      expect(why, typed).toContain("write the digits without a space");
+    }
+    expect(thousandsSeparator("1 000")).toBe("`1 000` multiplies 1 by 000 (0); for 1000 write the digits without a space, and use `*` to multiply");
+    expect(thousandsSeparator("2 500")).toContain("`2 500` multiplies 2 by 500 (1000)");
+    expect(thousandsSeparator("2 500.5 mm")).toContain("for 2500.5");
+    expect(thousandsSeparator("1,000.5 mm")).toBe("bad number `1,000.5`: a number has one decimal mark, and no thousands separator");
+    for (const typed of ["1,234.5", "1e3.5", "2,5.5 mm"]) expect(thousandsSeparator(typed), typed).toContain("one decimal mark");
+    for (const [saved, worth] of [["1 000", 0], ["2 500", 1000], ["3 125", 375], ["1,000.5", 0.5]] as const) expect(val(saved, "unitless"), saved).toBe(worth);
+    // What was a product on purpose stays one.
+    for (const [typed, worth] of [["2 3", 6], ["10 5", 50], ["1 1000", 1000], ["1000 000", 0], ["2 * 500", 1000], ["1 / 000.5", 2], ["2 007/8", 2.875], ["1,000", 1], ["1.000", 1]] as const) {
+      expect(val(typed, "unitless"), typed).toBe(worth);
+      expect(thousandsSeparator(typed), typed).toBeNull();
+    }
+    expect(thousandsSeparator("1 $ 000")).toBeNull();
+    // The value's own text given again is not typed, also where a dimension recorded it turned over.
+    expect([typedProblem("1 100 mm", " 1 100 mm"), typedProblem("1 100 mm", "-(1 100 mm)")]).toEqual([null, null]);
+    expect(typedProblem("1 200 mm", "1 100 mm")).toContain("for 1200");
+  });
+
+  // Upstream inverse_trig_of_a_ratio_that_is_one_up_to_rounding_is_the_edge (#34237).
+  it("takes the edge for the inverse functions of a ratio that is one up to rounding", () => {
+    for (const [e, degrees] of [["asin(76.2 mm / 3 in)", 90], ["asin(3 in / 76.2 mm)", 90], ["asin(-76.2 mm / 3 in)", -90], ["acos(76.2 mm / 3 in)", 0], ["acos(3 in / 76.2 mm)", 0], ["acos(-76.2 mm / 3 in)", 180], ["acos(1.0000000000000002)", 0]] as const) expect(Math.abs(val(e, "angle") - degrees), e).toBeLessThan(1e-9);
+    expect(val("acosh(3 in / 76.2 mm)", "unitless")).toBe(0);
+    for (const e of ["asin(1.000000001)", "acos(-1.000000001)"]) expect(err(e, "angle")).toContain("needs a number between -1 and 1");
+    expect(err("acosh(0.999999999)", "unitless")).toContain("at least 1");
+    expect(val("acos(0.999999)", "angle")).toBeGreaterThan(0);
+  });
+
+  // Upstream a_comparison_operator_is_refused_with_the_functions_that_compare (#36391).
+  it("refuses a comparison operator with the functions that compare", () => {
+    for (const bad of ["if(width > 30 mm, 1, 2)", "width < 3 mm", "width >= 3 mm", "width <> 3 mm", "width == 40 mm", "==40", "!count", "width != 3 mm"]) {
+      const words = err(bad, "unitless").split(/[^a-zA-Z0-9]/);
+      for (const f of ["gt", "lt", "ge", "le", "eq", "ne", "if"]) {
+        expect(words, bad).toContain(f);
+        expect(FUNCTIONS.some(([n]) => n === f), f).toBe(true);
+      }
+    }
+    // Any other stray character, and a single `=`, keep the short refusal.
+    expect(err("1 $ 2", "unitless")).toMatch(/unexpected `\$`$/);
+    expect(err("2 = 3", "unitless")).toMatch(/unexpected `=`$/);
   });
 
   it("reads mixed numbers as one value", () => {

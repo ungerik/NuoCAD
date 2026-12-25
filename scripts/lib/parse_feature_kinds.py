@@ -84,7 +84,7 @@ def brace_delta(line):
 
 
 def parse_attr(line, lineno, path, strict=True):
-    m = ATTR_RE.match(line)
+    m = ATTR_RE.match(strip_comment(line))
     if not m:
         raise ParseError(f"{path}:{lineno}", f"malformed attribute {line.strip()!r}", "fix the attribute or extend KNOWN_ATTRS in scripts/lib/parse_feature_kinds.py")
     name, rest = m.group(1), m.group(2).strip()

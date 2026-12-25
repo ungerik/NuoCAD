@@ -568,9 +568,11 @@ export interface WallRing {
  * it, else along the axis) and at its height, its prism standing square to the wall there, and the ring every face of
  * that wall makes, between `depth` out (in, debossed) and a little the other way, as long as those faces reach along the
  * axis. A depth that does not stay below the radius, and a profile whose centroid or the corners of its box land off the
- * wall's faces, are refused (`emboss: ...`, upstream's words).
+ * wall's faces, are refused (`emboss: ...`, upstream's words). `stacked`: the sketch is square to the axis and the
+ * profiles lie apart across the direction that runs round the wall, which is lost, so all land at one height (upstream
+ * stacks_at_one_height, #37373).
  */
-export function layOnWall(surfaces: readonly FaceSurface[], face: number, at: Vec3, frame: Frame, profiles: readonly Profile[], depth: number, tol: number): { ring: WallRing; prisms: LaidPrism[] } {
+export function layOnWall(surfaces: readonly FaceSurface[], face: number, at: Vec3, frame: Frame, profiles: readonly Profile[], depth: number, tol: number): { ring: WallRing; prisms: LaidPrism[]; stacked: boolean } {
   const f = surfaces[face];
   if (f?.kind !== "cylinder") throw new RangeError("emboss: selected face is not a cylindrical wall");
   const d = Math.abs(depth);
@@ -605,6 +607,8 @@ export function layOnWall(surfaces: readonly FaceSurface[], face: number, at: Ve
   const onFaces = ([theta, height]: [number, number]) =>
     angles.some(([alo, ahi], i) => [theta - 2 * Math.PI, theta, theta + 2 * Math.PI].some((x) => x >= alo - eps && x <= ahi + eps) && height >= reach[i]![0] - eps && height <= reach[i]![1] + eps);
   const sign = (x: number) => (x >= 0 ? 1 : -1);
+  const across = Math.abs(kx) <= 1e-8 && Math.abs(ky) <= 1e-8;
+  const lost = profiles.map((profile) => { const c = regionCentroid(profile); return c[1] * tx - c[0] * ty; });
   const prisms = profiles.map((profile) => {
     const c = regionCentroid(profile);
     const [theta, height] = laid(c);
@@ -617,7 +621,12 @@ export function layOnWall(surfaces: readonly FaceSurface[], face: number, at: Ve
     // depth goes towards the axis, a point past the ring's inner circle misses the cap or floor.
     const reachTurn = convex === depth > 0 ? 1 : rIn / r;
     const lands = ([tt, h]: [number, number]) => Math.abs(tt - theta) <= reachTurn && onFaces([theta + Math.asin(Math.max(-1, Math.min(1, tt - theta))), h]);
-    if (!onFaces([theta, height]) || !corners.every((q) => lands(laid(q)))) throw new RangeError(`emboss: ${NOT_FITTING}`);
+    if (!onFaces([theta, height]) || !corners.every((q) => lands(laid(q)))) {
+      // Upstream #34035: a sketch square to the axis beside the wall's ends misses it however small it is.
+      const wide = corners.some((q) => Math.abs(laid(q)[0] - theta) > reachTurn);
+      if (across && !wide && reach.every(([zlo, zhi]) => z0 < zlo - eps || z0 > zhi + eps)) throw new RangeError("emboss: the sketch plane must face the selected wall: parallel to the axis and outside it");
+      throw new RangeError(`emboss: ${NOT_FITTING}`);
+    }
     const radial = addScaled(scaled(radial0, Math.cos(theta)), tangent0, Math.sin(theta));
     const tangent = addScaled(scaled(tangent0, Math.cos(theta)), radial0, -Math.sin(theta));
     const atC = addScaled(addScaled(o, a, height), radial, r);
@@ -626,7 +635,7 @@ export function layOnWall(surfaces: readonly FaceSurface[], face: number, at: Ve
     const pad = ringPad(r, rIn, regionHalfWidth(c, lo2, hi2, alongAxis), d + overlap, overlap);
     return { profile, frame: { origin, xDir: x, yDir: y, normal: cross(x, y) }, pad };
   });
-  return { ring, prisms };
+  return { ring, prisms, stacked: across && lost.some((x) => Math.abs(x - lost[0]!) > tol) };
 }
 
 /** The box round the profiles' outlines laid on a planned wall (upstream wall_sector's box): `x` round the wall along the

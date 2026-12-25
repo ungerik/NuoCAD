@@ -8,7 +8,7 @@
 // Where NuoCAD differs: the core reads no files, so `path` is refused and the file comes as `text` (a binary DXF as its
 // bytes in base64), and with no path to name the format by, `format` alone says it is a DXF.
 
-import { DrawingError, MAX_DRAWING_CHARS, svgSheetAt } from "../../sketch/svg.js";
+import { DrawingError, MAX_DRAWING_CHARS, svgSheetAt, type DrawingGeom } from "../../sketch/svg.js";
 import { fitSimplify, MAX_DPI, MIN_DPI, readDxfForInsert, readSvgForInsert } from "../../sketch/drawing.js";
 import { badParams, fail, ok } from "../errors.js";
 import { defineCommand } from "../registry.js";
@@ -77,7 +77,7 @@ export const sketchDrawingBounds = defineCommand({
   read: (p) => {
     const dxf = isDxf(p.format);
     const dpi = p.dpi ?? 96;
-    let drawn;
+    let drawn: { readonly geom: readonly DrawingGeom[]; readonly bounds: readonly [readonly [number, number], readonly [number, number]]; readonly longSplines?: number };
     try {
       drawn = dxf ? readDxfForInsert(p.text) : readSvgForInsert(p.text, dpi);
     } catch (e) {
@@ -88,7 +88,10 @@ export const sketchDrawingBounds = defineCommand({
     const boxOf = ([a, b]: readonly [readonly [number, number], readonly [number, number]]) => ({ min: [a[0], a[1]] as const, max: [b[0], b[1]] as const, width: b[0] - a[0], height: b[1] - a[1] });
     // Only an SVG names a sheet.
     const sheet = dxf ? null : svgSheetAt(p.text, dpi);
-    const auto = p.fit === true ? fitSimplify(drawn.geom, Math.max(hi[0] - lo[0], hi[1] - lo[1])) : null;
+    const span = Math.max(hi[0] - lo[0], hi[1] - lo[1]);
+    let auto = p.fit === true ? fitSimplify(drawn.geom, span) : null;
+    // A DXF whose long SPLINEs do not fit whole is inserted with them thinned (drawing.ts planForSketch).
+    if (p.fit === true && auto === null && drawn.longSplines) auto = fitSimplify(readDxfForInsert(p.text, true).geom, span);
     return ok({ ...boxOf(drawn.bounds), ...(sheet ? { sheet: boxOf(sheet) } : {}), edges: drawn.geom.length, ...(auto !== null ? { auto_simplify: auto } : {}) });
   },
 });

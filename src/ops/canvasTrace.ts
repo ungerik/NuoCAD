@@ -3,7 +3,8 @@
 //
 // Canvas to Sketch's tracer (docs/plans/2026-12-13-plan-scans.md, P5), pure: the canvas image decoded (src/image, the same
 // pixels in the worker, in Node and in tests), reduced to the working resolution (`resolution`, WORK_RES pixels by default,
-// never enlarged), the drawing told from the background (Otsu threshold; inverted when the border is dark) or the colour
+// never enlarged), the drawing told from the background (Otsu threshold; inverted when the border is dark; when nothing
+// shows on white, the transparent pixels are the background, whatever colour the drawing has) or the colour
 // regions joined to picked points (`at` with one `tolerance`, or `regions`, each point with its own; a 4-way flood fill),
 // its outlines found with interpolated marching squares, simplified (Douglas–Peucker), corners
 // sharpened where two straight spans meet, and written as lines for straight spans and G1 cubic Béziers for curved ones,
@@ -27,13 +28,14 @@ export const MAX_LOOPS = 2000;
 /** The largest image traced, in pixels (decoded as RGBA: 160 MB). */
 export const MAX_TRACE_PIXELS = 40_000_000;
 
-/** The picture at working size: its size, the ink (0 background … 1 drawing, row-major) and each pixel's colour on white
- *  paper (0-255 per channel, three a pixel). */
+/** The picture at working size: its size, the ink (0 background … 1 drawing, row-major), each pixel's colour on white
+ *  paper (0-255 per channel, three a pixel) and its opacity (0-255). */
 export interface TraceImage {
   readonly w: number;
   readonly h: number;
   readonly ink: Float64Array;
   readonly rgb: Float64Array;
+  readonly alpha: Float64Array;
 }
 
 /** Why a picture cannot be traced: upstream's refusals before decoding (its format, its declared size). */
@@ -68,10 +70,11 @@ export function reduceForTrace(decoded: Rgba8, resolution: number = WORK_RES): T
   const img = k < 1 ? resizeTriangle(decoded, w, h) : decoded;
   const px = img.rgba;
   const n = w * h;
-  const rgb = new Float64Array(n * 3);
+  const rgb = new Float64Array(n * 3), alpha = new Float64Array(n);
   const ink = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const r = px[i * 4]!, g = px[i * 4 + 1]!, b = px[i * 4 + 2]!, a = px[i * 4 + 3]! / 255;
+    alpha[i] = px[i * 4 + 3]!;
     // Transparent counts as white paper.
     rgb[i * 3] = r * a + 255 * (1 - a);
     rgb[i * 3 + 1] = g * a + 255 * (1 - a);
@@ -84,7 +87,14 @@ export function reduceForTrace(decoded: Rgba8, resolution: number = WORK_RES): T
   for (let x = 0; x < w; x++) (sum += ink[x]! + ink[(h - 1) * w + x]!), (count += 2);
   for (let y = 0; y < h; y++) (sum += ink[y * w]! + ink[y * w + w - 1]!), (count += 2);
   if (count && sum / count > 0.5) for (let i = 0; i < n; i++) ink[i] = 1 - ink[i]!;
-  return { w, h, ink, rgb };
+  return { w, h, ink, rgb, alpha };
+}
+
+/** Upstream `coverage`: how opaque each pixel is (0 … 1), when enough of the picture is transparent to be its background;
+ *  else null. */
+function coverage(img: TraceImage): Float64Array | null {
+  const clear = img.alpha.reduce((n, a) => (a / 255 < 0.5 ? n + 1 : n), 0);
+  return clear > 0 && clear >= OPTS.minArea * img.alpha.length ? img.alpha.map((a) => a / 255) : null;
 }
 
 /** Upstream `otsu`: the threshold that best splits drawing from background, taken halfway between both. */
@@ -116,15 +126,18 @@ export function otsu(ink: Float64Array): number {
 }
 
 /** Upstream `flood`: 1 for the pixels joined (4-way) to `seed` whose colour is within `tolerance` percent of the seed's,
- *  0 elsewhere. Iterative, one visit per pixel. */
-export function flood(rgb: Float64Array, w: number, h: number, seed: readonly [number, number], tolerance: number): Float64Array {
+ *  0 elsewhere. Iterative, one visit per pixel. Colours are compared on white paper and on black, and the larger
+ *  difference counts: a transparent pixel is like no visible colour. */
+export function flood({ rgb, alpha, w, h }: TraceImage, seed: readonly [number, number], tolerance: number): Float64Array {
   const mask = new Float64Array(w * h);
   const s = seed[1] * w + seed[0];
   if (!(s >= 0 && s < w * h)) return mask;
   const br = rgb[s * 3]!, bg = rgb[s * 3 + 1]!, bb = rgb[s * 3 + 2]!;
   // The largest colour distance is white to black: sqrt(3) * 255.
   const limit = (tolerance / 100) * Math.sqrt(3) * 255;
-  const near = (i: number) => Math.sqrt((rgb[i * 3]! - br) ** 2 + (rgb[i * 3 + 1]! - bg) ** 2 + (rgb[i * 3 + 2]! - bb) ** 2) <= limit;
+  // `paper` is how much more white paper shows through the seed than through this pixel.
+  const close = (i: number, paper: number) => Math.sqrt((rgb[i * 3]! - br + paper) ** 2 + (rgb[i * 3 + 1]! - bg + paper) ** 2 + (rgb[i * 3 + 2]! - bb + paper) ** 2) <= limit;
+  const near = (i: number) => close(i, 0) && close(i, alpha[i]! - alpha[s]!);
   const stack: number[] = [s];
   mask[s] = 1;
   while (stack.length) {
@@ -537,7 +550,7 @@ export function traceInk(img: TraceImage, pl: TracePlacement, regions: readonly 
   for (const { at, tolerance } of regions) {
     const seed = pixelOf(inv, w, h, at);
     if (!seed) return { error: "`at` is outside the canvas image" };
-    const f = flood(img.rgb, w, h, seed, tolerance);
+    const f = flood(img, seed, tolerance);
     for (let i = 0; i < mask.length; i++) if (f[i]! > mask[i]!) mask[i] = f[i]!;
   }
   let count = 0;
@@ -552,7 +565,10 @@ export function traceInk(img: TraceImage, pl: TracePlacement, regions: readonly 
 export function tracePicture(img: TraceImage, pl: TracePlacement, regions: readonly TraceRegion[] | null, keepSmall = false): Traced | { readonly error: string } {
   const picked = traceInk(img, pl, regions);
   if ("error" in picked) return picked;
-  const loops = traceLoops(picked.ink, img.w, img.h, picked.threshold, keepSmall);
+  let loops = traceLoops(picked.ink, img.w, img.h, picked.threshold, keepSmall);
+  // A drawing too light to show on white paper still stands out from transparent pixels (upstream #37722).
+  const cover = regions || loops.length ? null : coverage(img);
+  if (cover) loops = traceLoops(cover, img.w, img.h, otsu(cover), keepSmall);
   if (!loops.length) {
     return { error: regions ? "no outline found for that region (it is too small; raise the tolerance or pick a larger shape)" : "no outline found in the image (it needs a drawing that stands out from its background)" };
   }

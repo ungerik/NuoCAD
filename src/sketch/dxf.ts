@@ -2,12 +2,14 @@
 // By default every drawn (non-construction) curve as an R12 LINE, ARC or CIRCLE on layer 0, in millimetres. `units`
 // scales the geometry and names the unit ($INSUNITS); `layer` names the one layer; `layers: "roles"` puts outer
 // outlines on OUTLINE and holes on CUT. `join` writes the closed loops of every other nesting level's profiles (upstream
-// drawn_profiles, 834ee53b8f), each as one LWPOLYLINE with arc bulges (AutoCAD 2000, as LWPOLYLINE needs), and the
-// curves no profile uses as lines, arcs and circles beside them.
+// drawn_profiles, 834ee53b8f), each as one LWPOLYLINE with arc bulges (AutoCAD 2000, as LWPOLYLINE needs), and beside
+// them as lines, arcs and circles the curves no profile uses and the ends of the others that run on past an outline
+// (pastOutlines.ts).
 // NuoCAD's core writes no files: the text is returned and the app saves it.
 
 import type { Profile, ProfileLoop, Vec2 } from "../kernel/types.js";
 import { arcAngles, dist, pointById, type SketchModel } from "./model.js";
+import { pastOutlines, type PastPiece } from "./pastOutlines.js";
 import { findProfiles } from "./profiles.js";
 import { freePolyline } from "./profiles-freeform.js";
 import { ellipseCurve } from "./ellipse.js";
@@ -86,6 +88,13 @@ function curveEntities(m: SketchModel, k: number, layerOf: (id: string) => strin
     }
   }
   return out;
+}
+
+/** A curve's end that runs on past the outlines (pastOutlines), as LINE and ARC. */
+function pieceEntities(p: PastPiece, k: number, layer: string): Entity[] {
+  if (p.kind === "line") return [{ layer, shape: { kind: "line", a: scaled(p.a, k), b: scaled(p.b, k) } }];
+  if (p.kind === "arc") return [{ layer, shape: { kind: "arc", c: scaled(p.c, k), r: p.r * k, a0: deg(p.a0), a1: deg(p.a1) } }];
+  return p.pts.slice(1).map((b, i) => ({ layer, shape: { kind: "line", a: scaled(p.pts[i]!, k), b: scaled(b, k) } }));
 }
 
 /** A closed loop as one LWPOLYLINE: each arc as its bulge (the tangent of a quarter of its sweep), an arc past a half
@@ -201,13 +210,15 @@ export function sketchDxf(m: SketchModel, opts: DxfOptions = {}): DxfExport {
   const entities: Entity[] = [];
   // Every other nesting level, each drawn profile's outline and its holes (upstream drawn_profiles, 834ee53b8f): a part
   // standing in a hole is cut out, as the same curve is without `join`.
-  for (const { profile: p, inHole } of drawnProfiles(profiles)) {
+  const drawn = drawnProfiles(profiles);
+  for (const { profile: p, inHole } of drawn) {
     entities.push({ layer: roles ? (inHole ? "CUT" : "OUTLINE") : base, shape: loopPolyline(p.outer, k) });
     for (const h of p.holes) entities.push({ layer: roles ? "CUT" : base, shape: loopPolyline(h, k) });
   }
-  // The curves no profile uses at all, as LINE, ARC and CIRCLE. A curve some piece of which bounds a profile is written
-  // only as those pieces, in the loops: the rest of it (a line running on past a corner) is left out, as upstream's
-  // export_dxf leaves it.
+  // A curve some piece of which bounds a profile is in the loops as those pieces only: the rest of it, a line running on
+  // past a corner, is written beside them.
+  for (const piece of pastOutlines(m, drawn.map((d) => d.profile), new Set([...outlineIds, ...cutIds]))) entities.push(...pieceEntities(piece, k, base));
+  // The curves no profile uses at all, as LINE, ARC and CIRCLE.
   entities.push(...curveEntities(m, k, (id) => (outlineIds.has(id) || cutIds.has(id) ? null : base)));
   const names = new Set<string>(roles ? ["OUTLINE", "CUT"] : []);
   for (const e of entities) names.add(e.layer);
