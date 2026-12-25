@@ -302,16 +302,99 @@ describe("sketch.export_dxf", () => {
     expect(must(ops.sketch.exportDxf({ sketch: s.feature })).entities).toBe(4);
   });
 
-  // Value: protects=a joined export writes a curve partly used by a profile as its loop pieces only, the rest left out
-  // as upstream leaves it (pinned, and said in the comment); fails_when=the joined export starts writing (or
-  // duplicating) the overhang without a decision; why_new=/ship review round 2 (Red Team #2); seam=none; no_claim=none.
-  it("leaves a joined curve's overhang out, as upstream does", () => {
-    const over = open();
-    must(over.sketch.line({ points: [[0, 0], [15, 0]], infer: false }, meta(over, "a bottom running on past the corner")));
-    must(over.sketch.line({ points: [[10, 0], [10, 10], [0, 10], [0, 0]], infer: false }, meta(over, "the other sides")));
-    const es = entities(must(over.sketch.exportDxf({ join: true })).dxf);
-    expect(es.map((e) => e.kind)).toEqual(["LWPOLYLINE"]);
-    expect(Math.abs(lwArea(es[0]!))).toBeCloseTo(100, 6);
+  /** The length of an entity: a LINE's, an ARC's, an LWPOLYLINE's sides with their bulges. */
+  const lengthOf = (e: { kind: string; groups: [number, string][] }): number => {
+    if (e.kind === "LINE") return Math.hypot(all(e, 11)[0]! - all(e, 10)[0]!, all(e, 21)[0]! - all(e, 20)[0]!);
+    if (e.kind === "CIRCLE") return 2 * Math.PI * all(e, 40)[0]!;
+    if (e.kind === "ARC") return ((((all(e, 51)[0]! - all(e, 50)[0]!) % 360) + 360) % 360) * (Math.PI / 180) * all(e, 40)[0]!;
+    const verts: { p: [number, number]; b: number }[] = [];
+    for (const [c, v] of e.groups) {
+      if (c === 10) verts.push({ p: [Number(v), 0], b: 0 });
+      else if (c === 20) verts.at(-1)!.p[1] = Number(v);
+      else if (c === 42) verts.at(-1)!.b = Number(v);
+    }
+    return verts.reduce((sum, { p, b }, i) => {
+      const q = verts[(i + 1) % verts.length]!.p, chord = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      const sweep = 4 * Math.atan(Math.abs(b));
+      return sum + (b ? (chord / (2 * Math.sin(sweep / 2))) * sweep : chord);
+    }, 0);
+  };
+  const lengths = (es: ReturnType<typeof entities>, loops: boolean) => es.filter((e) => (e.kind === "LWPOLYLINE") === loops).reduce((s, e) => s + lengthOf(e), 0);
+
+  // Upstream export_keeps_the_ends_that_run_past_an_outline (#34007): the loops hold only the pieces that bound a region,
+  // so the ends that run on are written beside them.
+  it("keeps the ends of lines and arcs that run past an outline", () => {
+    const line = (ops: PilotCadOps, a: [number, number], b: [number, number]) => must(ops.sketch.line({ points: [a, b], infer: false, connect: false }, meta(ops, "a line")));
+    const rectangle = (ops: PilotCadOps) => must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 20] }, meta(ops, "a rectangle")));
+    const cases: { draw: (ops: PilotCadOps) => void; loops: number; past: number }[] = [
+      // A line through the rectangle, 5 mm out below and 10 mm above, and three quarters of a circle about a point of the
+      // top side, whose last quarter ends inside. Each part draws the line between them, and the half disc its half turn.
+      {
+        draw: (ops) => {
+          rectangle(ops), line(ops, [5, -5], [5, 30]);
+          must(ops.sketch.arcCenterPoint({ center: [25, 20], start: [25, 12], end: [17, 20] }, meta(ops, "three quarters")));
+        },
+        loops: NaN, past: 15,
+      },
+      // Four lines crossing 2 mm before their ends.
+      { draw: (ops) => (line(ops, [-2, 0], [42, 0]), line(ops, [40, -2], [40, 22]), line(ops, [42, 20], [-2, 20]), line(ops, [0, 22], [0, -2])), loops: 120, past: 16 },
+      // Nothing runs on: a line from side to side.
+      { draw: (ops) => (rectangle(ops), line(ops, [10, 0], [10, 20])), loops: 160, past: 0 },
+      // A side running on past its corner.
+      {
+        draw: (ops) => {
+          must(ops.sketch.line({ points: [[0, 0], [15, 0]], infer: false }, meta(ops, "a bottom running on past the corner")));
+          must(ops.sketch.line({ points: [[10, 0], [10, 10], [0, 10], [0, 0]], infer: false }, meta(ops, "the other sides")));
+        },
+        loops: 40, past: 5,
+      },
+    ];
+    for (const [i, { draw, loops, past }] of cases.entries()) {
+      const ops = open();
+      draw(ops);
+      for (const [opts, k] of [[{ join: true }, 1], [{ join: true, layers: "roles" }, 1], [{ join: true, units: "in" }, 1 / 25.4]] as const) {
+        const es = entities(must(ops.sketch.exportDxf(opts)).dxf);
+        if (!Number.isNaN(loops)) expect(lengths(es, true), `case ${i}`).toBeCloseTo(loops * k, 6);
+        // The first case's arc runs on too where it is no region's edge: what the loops leave of its 12π.
+        const arc = i === 0 ? 4 * Math.PI : 0;
+        expect(lengths(es, false), `case ${i}`).toBeCloseTo((past + arc) * k, 6);
+      }
+    }
+  });
+
+  // Upstream export_keeps_the_ends_of_splines_and_conics_that_run_past_an_outline (#34116): the ends as LINEs along the
+  // spline, as a loose spline is written.
+  it("keeps the ends of splines that run past an outline", () => {
+    const outside = ([x, y]: readonly number[]) => x! < -1e-6 || x! > 40 + 1e-6 || y! < -1e-6 || y! > 20 + 1e-6;
+    const fit = (points: [number, number][]) => (ops: PilotCadOps) => must(ops.sketch.splineFitPoint({ points }, meta(ops, "a spline")));
+    for (const [draw, ends] of [
+      [fit([[10, -10], [15, 10], [30, 30]]), [[10, -10], [30, 30]]],
+      [(ops: PilotCadOps) => must(ops.sketch.splineControlPoint({ points: [[10, -10], [12, 12], [28, 8], [30, 30]] }, meta(ops, "a control spline"))), [[10, -10], [30, 30]]],
+      [fit([[0, 5], [20, 12], [40, 5]]), []],
+    ] as const) {
+      const ops = open();
+      must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 20] }, meta(ops, "a rectangle")));
+      draw(ops);
+      const es = entities(must(ops.sketch.exportDxf({ join: true })).dxf);
+      const pts = es.filter((e) => e.kind === "LINE").flatMap((e) => [[all(e, 10)[0]!, all(e, 20)[0]!], [all(e, 11)[0]!, all(e, 21)[0]!]]);
+      expect(pts.length > 0).toBe(ends.length > 0);
+      for (const end of ends) expect(Math.min(...pts.map((p) => Math.hypot(p[0]! - end[0]!, p[1]! - end[1]!)))).toBeLessThan(1e-9);
+      // Every point written lies outside the rectangle or on its sides, where the spline crosses them.
+      expect(pts.every((p) => outside(p) || Math.min(Math.abs(p[0]!), Math.abs(p[0]! - 40), Math.abs(p[1]!), Math.abs(p[1]! - 20)) < 1e-6)).toBe(true);
+    }
+  });
+
+  // Upstream export_draws_a_closed_spline_once (#34116).
+  it("draws a spline that ends where it starts once, and one that crosses itself with both its ends", () => {
+    const closed = open();
+    must(closed.sketch.splineControlPoint({ points: [[0, 0], [30, 30], [-30, 30], [0, 0]] }, meta(closed, "a drop")));
+    expect(entities(must(closed.sketch.exportDxf({ join: true })).dxf).map((e) => e.kind)).toEqual(["LWPOLYLINE"]);
+    const loop = open();
+    must(loop.sketch.splineControlPoint({ points: [[-10, 0], [30, 30], [-30, 30], [10, 0]] }, meta(loop, "a loop with two tails")));
+    const es = entities(must(loop.sketch.exportDxf({ join: true })).dxf);
+    expect(es.filter((e) => e.kind === "LWPOLYLINE")).toHaveLength(1);
+    const pts = es.filter((e) => e.kind === "LINE").flatMap((e) => [[all(e, 10)[0]!, all(e, 20)[0]!], [all(e, 11)[0]!, all(e, 21)[0]!]]);
+    for (const end of [[-10, 0], [10, 0]]) expect(Math.min(...pts.map((p) => Math.hypot(p[0]! - end[0]!, p[1]! - end[1]!)))).toBeLessThan(1e-9);
   });
 
   // Value: protects=upstream export_keeps_every_outline_of_nested_and_crossing_profiles (834ee53b8f): a joined export

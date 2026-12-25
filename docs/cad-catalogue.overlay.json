@@ -24853,7 +24853,7 @@
           "join": {
             "type": "boolean",
             "x-kind": "flag",
-            "description": "write each profile's closed loops as one LWPOLYLINE with arc bulges instead of separate curves"
+            "description": "write each profile's closed loops as one LWPOLYLINE with arc bulges instead of separate curves, the ends that run on past a loop beside it"
           },
           "path": {
             "anyOf": [
