@@ -324,7 +324,8 @@ tools rather than one tool per catalogue entry:
 at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
 + 6 non-catalogue), 207 params schemas (authored, code or registry), 375 of 582 fell
 back to a draft from the params doc (676 params were opaque and carry only a description; every draft
-validates as JSON Schema), 837,027 bytes of serialised tool definitions (828,167 earlier that day with 203 params
+validates as JSON Schema), 843,127 bytes of serialised tool definitions (837,027 earlier that day, before `target_features`,
+`tool_features` and `body_features`; 828,167 before that with 203 params
 schemas, before Split Body, the full round, `inspect.distance_to_body`, `inspect.parameter_variants` and `inspect.parameter_sweep`; 820,625 before that, when the pin
 moved, before the ports from it changed params and descriptions; 781,834 on 2026-12-24 at `b01cd951`, before
 this pin's 17 new in-scope ids and its longer params docs; 767,853 earlier that day with 197 params
@@ -366,7 +367,7 @@ reads' schemas were generated from their definitions; 211,669 on 2026-11-21, bef
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of
-JSON (the Nov 2026 size; proportionally higher at the current 837 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
+JSON (the Nov 2026 size; proportionally higher at the current 843 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
 **MCP-only tools, not catalogue rows** (`docs/plans/2026-12-18-agent-views.md`, "Ledger and upstream"; each follows

@@ -1318,7 +1318,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **3D sketch drawing tools** (8): #33800 #30614 #33351 #34811 #36154 #36365 #37463 #37467
 - **Solid patterns** (8): #34130 #32536 #36359 #37668 #37868 #34452 #35549 #34930
 - **Parts library and part generators** (7): #33977 #33488 #33271 #33243 #31313 #32590 #35298
-- **Section and surface analysis** (6): #34915 #36406 #37502 #39459 #32714 #33131
+- **Section and surface analysis** (6): #34915 #36406 #37502 #39459 #32714 #33131. `inspect.distance_to_body` (#33131) landed 2026-12-25, for agents.
 - **Draft** (5): #30385 #31696 #32671 #36563 #35393
 - **Loft and rib** (5): #36036 #36339 #33026 #36499 #36503
 - **Move/Copy types and handles (Point to Point, following the bodies, several components)** (5): #35643 #35569 #32227 #37543 #34493
