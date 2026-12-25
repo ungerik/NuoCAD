@@ -565,6 +565,9 @@ function ch(cs: Chars, i: number): string | undefined {
   return i >= 0 ? cs[i]?.[1] : undefined;
 }
 
+/** Follows the refusal of a comparison operator (`<`, `>`, `!`, `==`). */
+const COMPARE_HINT = ": compare with functions, gt(a, b), lt, ge, le, eq or ne (1 when true, else 0), and choose with if(condition, then, else)";
+
 function lexSpans(s: string): Span[] {
   if (utf8Length(s) > MAX_LEN) fail("expression too long");
   const cs = charsOf(s);
@@ -685,7 +688,10 @@ function lexSpans(s: string): Span[] {
       out.push([{ t: "op", c }, at(i), at(i + 1)]);
       i += 1;
     } else {
-      fail(`unexpected \`${c}\``);
+      // Comparisons are functions here, not operators: name them, or `if(n > 0, …)` reads as if expressions could not
+      // choose at all.
+      const compares = c === "<" || c === ">" || c === "!" || (c === "=" && (ch(cs, i + 1) === "=" || ch(cs, i - 1) === "="));
+      fail(`unexpected \`${c}\`${compares ? COMPARE_HINT : ""}`);
     }
   }
   return out;
@@ -1144,6 +1150,13 @@ function call(f: string, args: readonly Value[], d: Defaults): Value {
       const a = degrees(one());
       const n = quarterTurns(a);
       return num(n !== null ? [1, 0, -1, 0][remEuclid(n, 4)] ?? 0 : Math.cos(a * RAD_PER_DEG));
+/** `x`, or 1 or -1 when it is one of them up to rounding (4 ulps, as quarterTurns counts): a ratio of equal lengths
+ *  written in two units (`76.2 mm / 3 in`) comes out an ulp or two off 1, and `asin` or `acos` of it was refused as
+ *  outside -1 to 1, or gave an angle of 1e-6 degrees for 0. */
+function snapToOne(x: number): number {
+  return Math.abs(Math.abs(x) - 1) <= 4 * Number.EPSILON ? Math.sign(x) : x;
+}
+
     }
     case "tan": {
       const a = degrees(one());
@@ -1201,7 +1214,7 @@ function call(f: string, args: readonly Value[], d: Defaults): Value {
     case "tanh": return num(Math.tanh(plain(one())));
     case "asinh": return num(Math.asinh(plain(one())));
     case "acosh": {
-      const x = plain(one());
+      const x = snapToOne(plain(one()));
       if (!(x >= 1)) fail("`acosh` needs a number of at least 1");
       return num(Math.acosh(x));
     }
@@ -1213,7 +1226,7 @@ function call(f: string, args: readonly Value[], d: Defaults): Value {
     case "ln":
     case "log":
     case "log10": {
-      const x = plain(one());
+      const x = snapToOne(plain(one()));
       if (x <= 0) fail(`\`${f}\` needs a positive number`);
       return num(f === "ln" ? Math.log(x) : Math.log10(x));
     }
