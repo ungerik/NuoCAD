@@ -6162,7 +6162,8 @@ export class Replayer {
    * ended on those bodies' faces as a body of its own. The walls are built in the sketch's component against every body, each
    * where the placements put it. Faces: `side:<curve>` along a curve in the sketch's plane, `side:<curve>:left` and
    * `:right` beside it along the normal, `top` and `bottom` square to the normal, `side:<curve> start edge` and
-   * `side:<curve> end edge` at the ends, by the way the curve there was drawn, and `side:far edge` along the far side.
+   * `side:<curve> end edge` at the ends, and `side:<curve> far edge` along the far side (`left edge` and `right edge` of a
+   * symmetric wall), each by the way the curve there was drawn.
    */
   private walls(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;

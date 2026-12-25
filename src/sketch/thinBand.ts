@@ -256,8 +256,9 @@ function carriersMeet(a: Piece, b: Piece, mitre: Vec2): [number, number, Vec2] |
   return ok ? [Math.max(u, 1), Math.min(w, 0), x] : null;
 }
 
-/** A piece of a side with the source it is an offset of; `offset` false: a mitre's leg or the line across a sharp corner. */
-interface SidePiece { readonly piece: Piece; readonly of: number; readonly offset: boolean }
+/** A piece of a side with the source it is an offset of; `leg` for a mitre's leg or the line across a sharp corner: at
+ *  which end of the source, as the chain runs it. */
+interface SidePiece { readonly piece: Piece; readonly of: number; readonly leg?: "first" | "last" }
 interface Side { readonly pieces: readonly SidePiece[]; /** Whether a free-form run is cut short at a corner. */ readonly cutFree: boolean }
 
 /** The side of a chain's wall `d` to its left, from each piece's offset; null when its runs do not make one. */
@@ -313,10 +314,10 @@ function sidePath(chain: readonly Source[], closed: boolean, runs: readonly (rea
       let piece = extended(s, k === 0 ? head.t : 0, k === last ? tail.t : 1);
       if (k === 0 && head.to) piece = withStart(piece, head.to);
       if (k === last && tail.to) piece = withEnd(piece, tail.to);
-      return { piece, of: i, offset: true };
+      return { piece, of: i };
     });
-    const leg = (piece: Piece): SidePiece => ({ piece, of: i, offset: false });
-    return [...(head.leg ? [leg(head.leg)] : []), ...own, ...(tail.leg ? [leg(tail.leg)] : [])];
+    const leg = (piece: Piece, at: "first" | "last"): SidePiece => ({ piece, of: i, leg: at });
+    return [...(head.leg ? [leg(head.leg, "first")] : []), ...own, ...(tail.leg ? [leg(tail.leg, "last")] : [])];
   });
   const pieces = made.map((m) => m.map((s) => s.piece));
   // The runs still in the side, and where two that follow each other are cut. A run the cuts at its two ends leave nothing
@@ -399,7 +400,7 @@ function keepsDistance(chain: readonly Source[], sides: readonly Side[], half: n
   const least = half - 10 * FIT_TOL;
   if (least > 0) {
     for (const s of sides.flatMap((x) => x.pieces)) {
-      if (!s.offset) continue;
+      if (s.leg) continue;
       for (const t of [0.1, 0.3, 0.5, 0.7, 0.9]) {
         const p = point(s.piece, t);
         for (const l of lines) {
@@ -449,8 +450,8 @@ function apartFromItself(loops: readonly (readonly Piece[])[], gap: number, most
 /** A side's pieces as profile segments: the pieces of one curve's offset one after another make one segment. */
 function segmentsOf(side: Side, chain: readonly Source[], onLeft: boolean): ProfileSegment[] {
   const out: ProfileSegment[] = [];
-  for (const { piece, of, offset } of side.pieces) {
-    const src = chain[of]!, name = `${src.id}:${onLeft !== src.back ? "left" : "right"}`, curveId = offset ? name : `${name} mitre`, last = out.at(-1);
+  for (const { piece, of, leg } of side.pieces) {
+    const src = chain[of]!, name = `${src.id}:${onLeft !== src.back ? "left" : "right"}`, corner = leg && chain[leg === "last" ? of + 1 : of - 1]?.id !== src.id, curveId = corner ? mitreName(name, src.back, leg === "last") : name, last = out.at(-1);
     if (piece.kind === "line") out.push({ kind: "line", from: piece.a, to: piece.b, curveId });
     else if (piece.kind === "arc") {
       if (Math.abs(piece.sweep) > TAU - 1e-12) out.push({ kind: "circle", center: piece.c, r: piece.r, curveId, ...(piece.sweep < 0 ? { cw: true } : {}) });
@@ -485,15 +486,28 @@ export interface Band {
 /** The name of a wall's end: of the curve it lies on, and which end of that it is as the curve was drawn, so a curve added
  *  to the chain, which may turn it round, gives no other end this one's name. `last` for the end of a chain that ends with
  *  the curve, else the start of one that starts with it; `back` when the chain runs the curve against its drawing. */
-export const endName = (curveId: string, back: boolean, last: boolean): string => `${curveId} ${last === back ? "start" : "end"} edge`;
+export const endName = (curveId: string, back: boolean, last: boolean): string => `${curveId} ${endOfCurve(back, last)} edge`;
+/** Which end of a curve as it was drawn the chain has first, or `last`. */
+export const endOfCurve = (back: boolean, last: boolean): "start" | "end" => (last === back ? "start" : "end");
+/** The name of the part of a mitre beside the `side` of a curve (`l1:left`), by the end of the curve it is at. */
+const mitreName = (side: string, back: boolean, last: boolean): string => `${side} ${endOfCurve(back, last)} mitre`;
+/** Whether the first and the last end of a chain are cuts through a curve, which are no ends of it. */
+type Seams = readonly [boolean, boolean];
+const NO_SEAMS: Seams = [false, false];
+/** The names of a chain's two ends, `<curve> seam` where that is a cut. */
+const endsOf = (first: { readonly id: string; readonly back: boolean }, last: { readonly id: string; readonly back: boolean }, seams: Seams): readonly [string, string] => [
+  seams[0] ? `${first.id} seam` : endName(first.id, first.back, false),
+  seams[1] ? `${last.id} seam` : endName(last.id, last.back, true),
+];
 
 /** The wall `half` to each side of a chain of curves, for each of `halves`; `turned` says which curves the chain runs
  *  against the way they were drawn, so that left and right are the curve's own. Null when the chain's own two sides make
  *  no clean outline (a wall that crosses itself or is thicker than a curve bends). */
-export function thinBand(chain: readonly ProfileSegment[], turned: readonly boolean[], halves: readonly number[]): Band | null {
+export function thinBand(chain: readonly ProfileSegment[], turned: readonly boolean[], halves: readonly number[], seams = NO_SEAMS): Band | null {
   const from = sources(chain, turned);
   if (!from.length) return null;
   const closed = dist(startOf(from[0]!.piece), endOf(from.at(-1)!.piece)) <= MERGE_TOL;
+  const [startsAt, endsAt] = endsOf(from[0]!, from.at(-1)!, seams);
   let runs: Piece[][][];
   try {
     runs = from.map((s) => offsets(s.piece, halves.flatMap((h) => [h, -h])));
@@ -516,7 +530,7 @@ export function thinBand(chain: readonly ProfileSegment[], turned: readonly bool
       profiles.push({ outer: { segments: outer }, holes: [{ segments: [...hole].reverse().map(reversedSegment) }], area: areaOf(outer) - areaOf(hole) });
     } else {
       const end = (a: Vec2, b: Vec2, curveId: string): ProfileSegment => ({ kind: "line", from: a, to: b, curveId });
-      const loop = [...ls, end(endPoint(ls.at(-1)!), endPoint(rs.at(-1)!), endName(from.at(-1)!.id, from.at(-1)!.back, true)), ...[...rs].reverse().map(reversedSegment), end(startPoint(rs[0]!), startPoint(ls[0]!), endName(from[0]!.id, from[0]!.back, false))];
+      const loop = [...ls, end(endPoint(ls.at(-1)!), endPoint(rs.at(-1)!), endsAt), ...[...rs].reverse().map(reversedSegment), end(startPoint(rs[0]!), startPoint(ls[0]!), startsAt)];
       const outer = counterClockwise(loop), area = areaOf(outer);
       if (!(area > 1e-10) || !clean(from, [l, r], half, [outer.flatMap(flat)])) return null;
       profiles.push({ outer: { segments: outer }, holes: [], area });
@@ -528,7 +542,7 @@ export function thinBand(chain: readonly ProfileSegment[], turned: readonly bool
 /** The same wall as parts that overlap, for a chain whose wall crosses itself or is thicker than an arc bends: a band
  *  along every curve, and a mitre over the outer side of every corner. Each part for each of `halves`, as thinBand's
  *  profiles. Null when a free-form curve bends tighter than the wall is thick. */
-export function bandParts(chain: readonly ProfileSegment[], turned: readonly boolean[], halves: readonly number[]): Profile[][] | null {
+export function bandParts(chain: readonly ProfileSegment[], turned: readonly boolean[], halves: readonly number[], seams = NO_SEAMS): Profile[][] | null {
   const from = sources(chain, turned), parts: Profile[][] = [];
   const closed = dist(startOf(from[0]!.piece), endOf(from.at(-1)!.piece)) <= MERGE_TOL;
   const polygon = (points: Vec2[], names: string[]): Profile => {
@@ -537,7 +551,11 @@ export function bandParts(chain: readonly ProfileSegment[], turned: readonly boo
   };
   for (const [k, s] of chain.entries()) {
     // The curve whole, or, where its own wall crosses itself, piece by piece.
-    const whole = thinBand([s], [turned[k]!], halves), pieces = whole ? [whole] : sources([s], [turned[k]!]).map((x) => (s.kind === "bezier" ? thinBand([chainSegment(x)], [x.back], halves) : sector(x, halves)));
+    const ends: Seams = [k > 0 ? chain[k - 1]!.curveId === s.curveId : seams[0], k + 1 < chain.length ? chain[k + 1]!.curveId === s.curveId : seams[1]];
+    const whole = thinBand([s], [turned[k]!], halves, ends), pieces = whole ? [whole] : sources([s], [turned[k]!]).map((x, i, all) => {
+      const cut: Seams = [i > 0 || ends[0], i + 1 < all.length || ends[1]];
+      return s.kind === "bezier" ? thinBand([chainSegment(x)], [x.back], halves, cut) : sector(x, halves, cut);
+    });
     for (const band of pieces) {
       if (!band) return null;
       parts.push([...band.profiles]);
@@ -549,11 +567,14 @@ export function bandParts(chain: readonly ProfileSegment[], turned: readonly boo
     const v = endOf(s.piece), ta = unit(at(s.piece, 1)[1]), tb = unit(at(next.piece, 0)[1]), turn = crossed(ta, tb);
     if (Math.abs(turn) <= 1e-7) continue;
     const side = -Math.sign(turn), [a, b] = [s, next].map((x) => `${x.id}:${side > 0 !== x.back ? "left" : "right"}`) as [string, string];
+    // A line's side runs on along the mitre; a curve's own side ends where the curve does. A turn within one curve is no end
+    // of it.
+    const legs = from[k + 1]?.id === s.id ? [a, b] as const : [mitreName(a, s.back, true), mitreName(b, next.back, false)] as const, beside = [s.piece.kind === "line" ? a : legs[0], next.piece.kind === "line" ? b : legs[1]] as const;
     // A mitre grows with the thickness, so it is one part at every thickness.
     parts.push(halves.map((half) => {
       const pa = add(v, left(ta), side * half), pb = add(v, left(tb), side * half);
       const mitre = add(pa, ta, crossed(sub(pb, pa), tb) / turn), sharp = dist(mitre, v) > MITRE_LIMIT * half;
-      return sharp ? polygon([v, pa, pb], ["corner", `${a} mitre`, "corner"]) : polygon([v, pa, mitre, pb], ["corner", a, b, "corner"]);
+      return sharp ? polygon([v, pa, pb], ["corner", legs[0], "corner"]) : polygon([v, pa, mitre, pb], ["corner", ...beside, "corner"]);
     }));
   }
   return parts;
@@ -575,14 +596,17 @@ export function chordParts(chords: readonly ProfileSegment[], turned: readonly b
   if (n < 2) return null;
   // Round a closed chain the last stretch runs on over the first chord.
   const of = (i: number) => i % n, end = closed ? n : n - 1, out: Profile[] = [];
+  // Whether chord `i` runs on from the one before as the same curve: the start of a stretch there is no end of that curve.
+  const runsOn = (i: number) => (i > 0 || closed) && chords[of(i)]!.curveId === chords[of(i + n - 1)]!.curveId;
+  const seams = (i: number, j: number): Seams => [runsOn(i), j + 1 < n || closed ? runsOn(j + 1) : false];
   const stretch = (i: number, j: number) => {
     const at = Array.from({ length: j - i + 1 }, (_, k) => of(i + k));
-    return at.length < n ? thinBand(at.map((k) => chords[k]!), at.map((k) => turned[k]!), [half])?.profiles : undefined;
+    return at.length < n ? thinBand(at.map((k) => chords[k]!), at.map((k) => turned[k]!), [half], seams(i, j))?.profiles : undefined;
   };
   for (let i = 0; i < end; ) {
     let j = i + 1, found = stretch(i, j);
     if (!found) {
-      const two = bandParts([chords[i]!, chords[of(j)]!], [turned[i]!, turned[of(j)]!], [half]);
+      const two = bandParts([chords[i]!, chords[of(j)]!], [turned[i]!, turned[of(j)]!], [half], seams(i, j));
       if (!two) return null;
       out.push(...two.map((p) => p[0]!));
       i = j;
@@ -602,15 +626,16 @@ export function chordParts(chords: readonly ProfileSegment[], turned: readonly b
 
 /** The band along an arc whose centre the wall reaches: the whole sector out to its other side. Null when it does not
  *  reach it at every thickness. */
-function sector(s: Source, halves: readonly number[]): Pick<Band, "profiles"> | null {
+function sector(s: Source, halves: readonly number[], seams: Seams): Pick<Band, "profiles"> | null {
   if (s.piece.kind !== "arc") return null;
   const { c, r, start, sweep } = s.piece, name = `${s.id}:${sweep > 0 !== s.back ? "right" : "left"}`;
   if (halves.some((h) => r - h > 1e-6)) return null;
+  const [startsAt, endsAt] = endsOf(s, s, seams);
   return {
     profiles: halves.map((half): Profile => {
       const R = r + half, on = (t: number): Vec2 => [c[0] + R * Math.cos(start + sweep * t), c[1] + R * Math.sin(start + sweep * t)];
       if (Math.abs(sweep) > TAU - 1e-12) return { outer: { segments: [{ kind: "circle", center: c, r: R, curveId: name }] }, holes: [], area: Math.PI * R * R };
-      const outer = counterClockwise([{ kind: "arc", from: on(0), to: on(1), center: c, mid: on(0.5), ccw: sweep > 0, curveId: name }, { kind: "line", from: on(1), to: c, curveId: endName(s.id, s.back, true) }, { kind: "line", from: c, to: on(0), curveId: endName(s.id, s.back, false) }]);
+      const outer = counterClockwise([{ kind: "arc", from: on(0), to: on(1), center: c, mid: on(0.5), ccw: sweep > 0, curveId: name }, { kind: "line", from: on(1), to: c, curveId: endsAt }, { kind: "line", from: c, to: on(0), curveId: startsAt }]);
       return { outer: { segments: outer }, holes: [], area: Math.abs(areaOf(outer)) };
     }),
   };

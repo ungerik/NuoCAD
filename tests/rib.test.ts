@@ -697,6 +697,121 @@ describe("the names of a rib's ends", () => {
       }
     }
   });
+
+  /** The names of a rib's own faces, with where the middle of each is; and a round on one of its edges that a later change
+   *  of the rib either leaves where it is or loses. */
+  function rounded(ops: PilotCadOps, params: RibParams | Omit<RibParams, "curves">, beside: string) {
+    const { feature } = must(rib(ops, params));
+    const topology = () => ops.getState().steps.find((x) => x.stepId === feature)!.topology!;
+    const own = (role: string) => role.split("|").map((r) => r.split(`${feature}:`).at(-1)!).sort().join("|");
+    const at = (name: string) => topology().faces.filter((f) => own(f.role) === name).map((f) => f.center);
+    const role = topology().edges.map((e) => e.role).find((r) => own(r) === [beside, "top"].sort().join("|"))!;
+    expect(role, topology().edges.map((e) => own(e.role)).join(", ")).toBeDefined();
+    const round = must(ops.solid.fillet({ edges: [{ step: feature, role }], radius: 0.3 }, meta(ops, "a round"))).feature;
+    return { at, amend: (change: Partial<RibParams>) => must(ops.amend(feature, change, meta(ops, "another rib"))), held: () => ops.getState().steps.find((x) => x.stepId === round)!.status === "ok", names: () => topology().faces.map((f) => own(f.role)) };
+  }
+
+  it("a wall both ways across its sketch has a left and a right edge, as the curve was drawn", () => {
+    const post = () => {
+      const ops = design();
+      block(ops, 5, 40, 60);
+      sketch(ops, xz(20), () => {
+        line(ops, [15, 30], [5, 30]);
+        line(ops, [15, 30], [30, 30]);
+      });
+      return ops;
+    };
+    // l1 runs toward −x, so its left is below. With l2 the chain runs the other way, and l1 against it.
+    const r = rounded(post(), { curves: ["l1"], thickness: 2, symmetric: true, depth: 4 }, "side:l1 left edge");
+    const z = (name: string) => r.at(name).map((c) => Math.round(c[2]));
+    expect([z("side:l1 left edge"), z("side:l1 right edge")]).toEqual([[26], [34]]);
+    for (const change of [{ curves: ["l1", "l2"] }, { curves: ["l2", "l1"] }, { curves: ["l1"], flip: true }]) {
+      r.amend(change);
+      expect(r.held()).toBe(z("side:l1 left edge").length === 1);
+      for (const [name, there] of [["side:l1 left edge", 26], ["side:l1 right edge", 34]] as const) for (const found of z(name)) expect(found).toBe(there);
+    }
+    // Flipped alone it is the same wall.
+    expect(r.held()).toBe(true);
+  });
+
+  it("a far side that the wall's curves reach at different depths is named by the curve each piece lies across from", () => {
+    const ops = design();
+    block(ops, 60, 40, 5);
+    sketch(ops, xz(20), () => {
+      line(ops, [10, 40], [30, 40]);
+      line(ops, [30, 40], [40, 50]);
+      line(ops, [10, 40], [0, 50]);
+    });
+    const r = rounded(ops, { curves: ["l1"], thickness: 2, depth: 6 }, "side:l1 far edge");
+    const [before] = r.at("side:l1 far edge");
+    expect(before![2]).toBeCloseTo(34, 6);
+    for (const curves of [["l1", "l2"], ["l3", "l1"], ["l3", "l1", "l2"]]) {
+      r.amend({ curves });
+      const found = r.at("side:l1 far edge");
+      expect(found.length).toBeLessThan(2);
+      // Lengthwise l1's own stretch: the wall grows square to the line from the chain's one end to the other.
+      for (const c of found) expect(Math.abs(c[2] - 34)).toBeLessThan(1);
+      expect(r.names().filter((n) => n.startsWith("side:far") || n.startsWith("side:back"))).toEqual([]);
+    }
+  });
+
+  it("the straight run-on from each end of an arc has its own name", () => {
+    const ops = design();
+    block(ops, 60, 40, 5);
+    must(ops.solid.box({ length: 5, width: 40, height: 40, corner: [0, 0, 0], operation: "join" }, meta(ops, "a wall")));
+    must(ops.solid.box({ length: 5, width: 40, height: 40, corner: [55, 0, 0], operation: "join" }, meta(ops, "the other wall")));
+    sketch(ops, xz(20), () => {
+      run(ops, "sketch.arc.three_point", { start: [15, 20], end: [45, 20], through: [30, 26] });
+      line(ops, [15, 20], [10, 24]);
+    });
+    const [arc, l] = ops.sketches()[0]!.curves.map((c) => c.id) as [string, string];
+    const start = rounded(ops, { curves: [arc], thickness: 2, extend: true }, `side:${arc} start run-on`);
+    expect(start.at(`side:${arc} start run-on`)[0]![0]).toBeLessThan(15);
+    const [before] = start.at(`side:${arc} end run-on`);
+    expect(before![0]).toBeGreaterThan(45);
+    // The line runs on instead of the arc's start: that round has lost its edge, and does not go to the other end.
+    start.amend({ curves: [arc, l] });
+    expect(start.at(`side:${arc} start run-on`)).toEqual([]);
+    expect(start.held()).toBe(false);
+    expectClose(start.at(`side:${arc} end run-on`)[0]!, before!, 1e-3);
+  });
+
+  it("the mitres at both ends of a curve have names of their own", () => {
+    const ops = design();
+    block(ops, 80, 50, 5);
+    sketch(ops, xy(15), () => {
+      line(ops, [40, 26], [10, 20]);
+      line(ops, [10, 20], [70, 20]);
+      line(ops, [70, 20], [46, 25]);
+      line(ops, [40, 26], [40, 40]);
+    });
+    const r = rounded(ops, { curves: ["l1", "l2", "l3"], thickness: 2, direction: "normal" }, "side:l2:right end mitre");
+    const x = () => r.at("side:l2:right end mitre").map((c) => c[0]);
+    expect(x()[0]).toBeGreaterThan(65);
+    r.amend({ curves: ["l1", "l2", "l3", "l4"] });
+    expect(r.held()).toBe(x().length === 1);
+    for (const at of x()) expect(at).toBeGreaterThan(65);
+    for (const [at] of r.at("side:l2:right start mitre")) expect(at).toBeLessThan(15);
+  });
+
+  it("a wall of overlapping stretches gives a curve's end name to that end alone", () => {
+    const ops = design();
+    block(ops, 60, 40, 5);
+    sketch(ops, xy(15), () => {
+      run(ops, "sketch.arc.three_point", { start: [20, 20], end: [23, 20], through: [21.5, 21.5] });
+      line(ops, [20, 20], [20, 8]);
+    });
+    const [arc, l] = ops.sketches()[0]!.curves.map((c) => c.id) as [string, string];
+    const r = rounded(ops, { curves: [arc, l], thickness: 4, direction: "normal", whole_curves: false }, `side:${arc} end edge`);
+    const [before] = r.at(`side:${arc} end edge`);
+    r.amend({ curves: [arc] });
+    // The wall is thicker than the arc's radius, so its end sticks out on the other side of the arc too: two pieces of one
+    // flat face, along the line from the arc's end to its centre (21.5, 20). No cut between two stretches has its name.
+    const ends = r.names().filter((n) => n.startsWith(`side:${arc} end edge`)).flatMap(r.at);
+    expect(ends).toHaveLength(2);
+    for (const [, y] of ends) expect(Math.abs(y - 20)).toBeLessThan(0.2);
+    expect(ends.some((c) => Math.abs(c[0] - before![0]) < 0.1)).toBe(true);
+  });
 });
 
 describe("solid.rib beside split bodies and steps taken whole", () => {

@@ -15,7 +15,7 @@ import { TriangleTree } from "../mesh/compare.js";
 import { loopPolyline, signedArea } from "../sketch/profiles.js";
 import { curveSegments, reversedSegment } from "../sketch/sheets.js";
 import type { SketchModel } from "../sketch/model.js";
-import { bandParts, chordParts, crossesItself, endName, thinBand, type Band } from "../sketch/thinBand.js";
+import { bandParts, chordParts, crossesItself, endName, endOfCurve, thinBand, type Band } from "../sketch/thinBand.js";
 
 /** Curve ends this close join in a chain (upstream chain_order's and sample_chain's 1e-5). */
 const JOINED_MM = 1e-5;
@@ -387,11 +387,12 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
   // An end of the curves often lies exactly on a wall, where the material's inside is ambiguous: it is looked for from just
   // inside the curve.
   const nudge = (len / samples) * 0.01;
-  type Run = { q: Vec2; h: number }[];
+  /** The curves' points with how far along them each lies and how far the wall runs from it. */
+  type Run = { q: Vec2; at: number; h: number }[];
   const runSide = (d: Vec2): Run | null => {
     const wall: Run = [];
     for (const [i, q] of along.entries()) {
-      const tip = i === 0 || i === samples;
+      const here = (len * i) / samples, tip = i === 0 || i === samples;
       const from = i === 0 ? pointAlong(pts, nudge) : i === samples ? pointAlong(pts, len - nudge) : q;
       let h = across(from, d);
       if (h === null) return null;
@@ -413,11 +414,11 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
         if (Math.abs(hHi - hLo) > 0.5 * Math.abs(h - before.h)) {
           // At the end of the found interval that lies in the wall, where the run is the shorter one: between them, a gap as
           // wide as what is left of the interval would stay open along the wall.
-          const at = lerp(before.q, q, hHi < hLo ? hi : lo);
-          wall.push({ q: at, h: hLo }, { q: at, h: hHi });
+          const m = hHi < hLo ? hi : lo, jump = { q: lerp(before.q, q, m), at: before.at + (here - before.at) * m };
+          wall.push({ ...jump, h: hLo }, { ...jump, h: hHi });
         }
       }
-      wall.push({ q, h });
+      wall.push({ q, at: here, h });
     }
     return wall;
   };
@@ -435,10 +436,28 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
     if (crossesItself(profile)) throw new RangeError("the rib's outline would cross itself: its curves turn back across the way it grows; use curves that do not turn back, or one rib for each stretch");
     return { profiles: [profile], low: -t / 2, high: t / 2, neutral: world(lerp(drawn[0], drawn[1], 0.5)), narrows, probes: [] };
   };
-  const reached = (run: Run, d: Vec2) => straightened(run.map(({ q, h }) => plus(q, d, h)), tol);
+  const owner = ownersAlong(chain, pts);
+  /** The side of the wall that the curves' points reach, each piece named by the curve it lies across from: pieces named
+   *  by where they lie would hand one's name to another when a curve is added. */
+  const reached = (run: Run, d: Vec2, name: (curve: string) => string): ProfileSegment[] => {
+    const from = new Map<Vec2, number>(), points = run.map(({ q, at, h }) => {
+      const p = plus(q, d, h);
+      from.set(p, at);
+      return p;
+    });
+    const kept = straightened(points, tol);
+    return kept.slice(1).map((p, i) => line(kept[i]!, p, name(owner((from.get(kept[i]!)! + from.get(p)!) / 2))));
+  };
+  const backward = (segments: readonly ProfileSegment[]) => [...segments].reverse().map(reversedSegment);
   if (toward && back) {
-    const near = reached(toward, n), far = reached(back, scale2(n, -1)).reverse();
-    return shape([...chords(near, "far edge"), line(near.at(-1)!, far[0]!, ends.end), ...chords(far, "back edge"), line(far.at(-1)!, near[0]!, ends.start)]);
+    // Which side the wall looks for its body on first turns with the curves and `flip`: a side is the left or the right of
+    // its curve as that was drawn.
+    const beside = (d: Vec2) => (curve: string) => {
+      const own = chain.pieces.filter((s) => s.curveId === curve), way = minus(endOf(own.at(-1)!), startOf(own[0]!)), left = way[0] * d[1] - way[1] * d[0] >= 0;
+      return `${curve} ${left !== chain.turned[chain.pieces.indexOf(own[0]!)]! ? "left" : "right"} edge`;
+    };
+    const near = reached(toward, n, beside(n)), far = backward(reached(back, scale2(n, -1), beside(scale2(n, -1))));
+    return shape([...near, line(endOf(near.at(-1)!), startOf(far[0]!), ends.end), ...far, line(endOf(far.at(-1)!), startOf(near[0]!), ends.start)]);
   }
   // The wall's end is straight across the plane. Where the curves end on a wall of the part that is not square to them, that
   // leaves a wedge of air: the end's edge follows the part's wall down instead (upstream #31260).
@@ -460,15 +479,15 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
   const [w0, w1] = [wall[0]!, wall.at(-1)!];
   const fill0 = fill(w0.q, w0.h, unit2(minus(along[0]!, along[1]!)) ?? scale2(chord, -1)), fill1 = fill(w1.q, w1.h, unit2(minus(along.at(-1)!, along.at(-2)!)) ?? chord);
   const edge1 = straightened([w1.q, ...fill1, plus(w1.q, side, w1.h)], tol), edge0 = straightened([plus(w0.q, side, w0.h), ...[...fill0].reverse(), w0.q], tol);
+  const farEdge = (curve: string) => `${curve} far edge`;
   if (o.wholeCurves) {
     const near = [...chain.pieces];
-    runOn(near, first, last, tol);
+    runOn(near, chain.turned, first, last, tol);
     const level = wall.every(({ h }) => Math.abs(h - w0.h) <= tol);
     // The far side: the curves moved across by the one distance, else the reached points.
-    const far = level ? [...near].reverse().map((s) => reversedSegment(shifted(s, scale2(side, w0.h), `${s.curveId} far edge`))) : chords(reached(wall, side).reverse(), "far edge");
+    const far = level ? [...near].reverse().map((s) => reversedSegment(shifted(s, scale2(side, w0.h), farEdge(s.curveId)))) : backward(reached(wall, side, farEdge));
     return shape([...near, ...chords(edge1, ends.end), ...far, ...chords(edge0, ends.start)]);
   }
-  const owner = ownersAlong(chain, pts);
   const near = wall.map(({ q }) => q).filter((q, i, all) => i === 0 || apart(q, all[i - 1]!) > tol);
   let run = 0;
   const top = near.slice(1).map((q, i) => {
@@ -476,23 +495,23 @@ export function wallInPlane(chain: RibChain, frame: Frame, material: RibMaterial
     run += l;
     return line(near[i]!, q, owner(run - l / 2));
   });
-  return shape([...top, ...chords(edge1, ends.end), ...chords(reached(wall, side).reverse(), "far edge"), ...chords(edge0, ends.start)]);
+  return shape([...top, ...chords(edge1, ends.end), ...backward(reached(wall, side, farEdge)), ...chords(edge0, ends.start)]);
 }
 
 const scale2 = (a: Vec2, s: number): Vec2 => [a[0] * s, a[1] * s];
 
 /** The chain's pieces with the straight run-ons to `first` and `last`: a line runs on itself, any other curve is followed by
- *  a line of its own. */
-function runOn(near: ProfileSegment[], first: Vec2, last: Vec2, tol: number): void {
-  const [a, b] = [near[0]!, near.at(-1)!];
+ *  a line of its own, named by the end of the curve it is at. */
+function runOn(near: ProfileSegment[], turned: readonly boolean[], first: Vec2, last: Vec2, tol: number): void {
+  const [a, b] = [near[0]!, near.at(-1)!], name = (s: ProfileSegment, back: boolean, last: boolean) => `${s.curveId} ${endOfCurve(back, last)} run-on`;
   if (apart(first, startOf(a)) > tol) {
     if (a.kind === "line") near[0] = { ...a, from: first };
-    else near.unshift(line(first, startOf(a), `${a.curveId} run-on`));
+    else near.unshift(line(first, startOf(a), name(a, turned[0]!, false)));
   }
   if (apart(last, endOf(b)) > tol) {
     const end = near.at(-1)!;
     if (end.kind === "line") near[near.length - 1] = { ...end, to: last };
-    else near.push(line(endOf(b), last, `${b.curveId} run-on`));
+    else near.push(line(endOf(b), last, name(b, turned.at(-1)!, true)));
   }
 }
 

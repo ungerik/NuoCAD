@@ -243,10 +243,13 @@ the groove leaves keeps its role. A cosmetic thread changes no geometry: `get_st
 on the body that has its wall now: when a body is joined to another, its threads are listed on that one (2026-12-25).
 
 A rib (`solid.rib`, 2026-12-25) in its sketch's plane names the wall's flat faces `top` and `bottom` and the edge along
-the curves `side:<curve id>`; with a depth, the far edge is `side:<curve id> far edge`. Along the sketch's normal the wall's
-two sides are `side:<curve id>:left` and `side:<curve id>:right`, and the face at the sketch `top`. An end of the wall is
-`side:<curve id> start edge` or `side:<curve id> end edge`, by the curve it lies on and the way that curve was drawn, so it
-keeps its name when a curve is added at the other end. Joined to a part they are `<makerStep>:<ribStep>:<role>`. Its curves may be listed in any order.
+the curves `side:<curve id>`; with a depth, the far edge is `side:<curve id> far edge`, and a symmetric wall has
+`side:<curve id> left edge` and `side:<curve id> right edge` instead. Along the sketch's normal the wall's two sides are
+`side:<curve id>:left` and `side:<curve id>:right`, and the face at the sketch `top`. An end of the wall is
+`side:<curve id> start edge` or `side:<curve id> end edge`, by the curve it lies on. With `extend`, what an arc or a
+spline is run on by is `side:<curve id> start run-on` or `end run-on`, and the point of a mitre beside one is
+`side:<curve id>:left start mitre` and so on. Left, right, start and end are the curve's own, by the way it was drawn, so a
+face keeps its name when the wall is flipped or a curve is added, or is reported lost. Joined to a part they are `<makerStep>:<ribStep>:<role>`. Its curves may be listed in any order.
 
 A move (`solid.move`, 2026-12-22) keeps the names of what it moves: `{step: <the extrude>, role: "top"}` still finds the
 face where it now is, and so does `{step: <the move>, role: "top"}`; a move of several bodies names each one's faces by its

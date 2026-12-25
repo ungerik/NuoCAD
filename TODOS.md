@@ -1778,6 +1778,16 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     of the five were nearly right without the check).
   - A blank `draft` is refused, where upstream takes it as none; a blank `depth` is taken. The catalogue's schema for
     `draft` would have to allow it.
+  - With `whole_curves: false` (how upstream's older designs are built) a wall along the normal that is thicker than an
+    arc's radius shows the arc's end as two pieces of one flat face, `side:<curve> end edge` and `#2`, numbered by where
+    they lie: a round on one can go to the other when a curve is added. To see it: an arc (20, 20) to (23, 20) through
+    (21.5, 21.5), a line (20, 20) to (20, 8), thickness 4, a round on `side:a1 end edge|top`, then take the line out.
+  - A 5 mm wall along a spline that bends at about 1 mm radius takes 19 s to build, a 10 mm one 29 s.
+  - `extend` on a line that meets the part's wall at a slant leaves an open wedge beside that wall (656 of 681 mm² in one
+    case), as upstream does.
+  - A wall that reaches an arc's centre leaves out a small half-disc there (19.24 of about 19.63 mm²).
+  - Not tested: `extend` from a spline's end, the face names of wall pieces kept behind a thin plate, and a closed ring
+    along the normal with `whole_curves: false`.
 - **Why:** Ribs along open chains, the ordinary ones, are not affected.
 - **Effort:** S for the ring, the others only when asked for. **Depends on:** nothing.
 
