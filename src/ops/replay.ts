@@ -97,7 +97,7 @@ import { foldingBend, runsIntoItself, twistWallsError } from "../kernel/twist.js
 import { builtPastClosing } from "../kernel/taperclose.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
 import { ribParamsError, WALL_COMMANDS, wallSpec } from "./rib.js";
-import { buildWalls } from "./ribWalls.js";
+import { buildWalls, wallPieces } from "./ribWalls.js";
 import { isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnError, turnOf } from "./primitives.js";
 import { planThread, sideOf, sizedWall, startOnFace, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
 import { counterboreTooDeep, holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ResolvedHoleSizing, type ThreadInfo } from "./hole.js";
@@ -327,7 +327,7 @@ interface Outcome {
   readonly threads?: readonly ThreadInfo[];
   /** Removed bodies whose material another one holds now, by their makers: a join's, or an intersect's tools. Their
    *  threads go to it. */
-  readonly absorbed?: { readonly into: string; readonly makers: readonly string[] };
+  readonly absorbed?: readonly { readonly into: string; readonly makers: readonly string[] }[];
   /** StepResult.radiusApplied. */
   readonly radiusApplied?: number;
   /** An import's: what the file paints the body it made with (appearance.ts ImportedPaint). */
@@ -3254,7 +3254,7 @@ export class Replayer {
             primary: target.name,
             ...(warnings.length ? { warning: warnings.join("; ") } : {}),
             // Upstream keeps the threads of a tool that is used up, under its old name. A cut leaves only the tool's outside.
-            ...(keep || operation === "cut" ? {} : { absorbed: { into: target.maker, makers: toolBodies.map((t) => t.maker) } }),
+            ...(keep || operation === "cut" ? {} : { absorbed: [{ into: target.maker, makers: toolBodies.map((t) => t.maker) }] }),
             ...(operation === "intersect" ? {} : { applied: [{ kind: "tool" as const, label: step.stepId, component: target.component, op: operation, on: [target.maker], tools: toolBodies.map((t) => this.roledIn(ctx, t, target.component)) }] }),
           };
         });
@@ -5421,8 +5421,11 @@ export class Replayer {
     const stepComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
     const settle = (outcome: Outcome): { topology?: Topology; bodies?: StepResult["bodies"] } => {
       if (outcome.absorbed && ctx.threads.length) {
-        const byMaker = new Map([...ctx.bodies.values()].map((b) => [b.maker, b])), into = byMaker.get(outcome.absorbed.into);
-        for (const from of outcome.absorbed.makers.flatMap((m) => byMaker.get(m) ?? [])) if (into) this.giveThreads(ctx, from, into);
+        const byMaker = new Map([...ctx.bodies.values()].map((b) => [b.maker, b]));
+        for (const a of outcome.absorbed) {
+          const into = byMaker.get(a.into);
+          for (const from of a.makers.flatMap((m) => byMaker.get(m) ?? [])) if (into) this.giveThreads(ctx, from, into);
+        }
       }
       for (const c of outcome.changes) {
         const prev = ctx.bodies.get(c.name);
@@ -5828,7 +5831,7 @@ export class Replayer {
         changes: [{ name: first.name, maker: first.maker, body: made.body, topology: made.topology }, ...others.map((t) => ({ name: t.name, maker: t.maker, body: null }))],
         primary: first.name,
         ...(warnings.length ? { warning: warnings.join("; ") } : {}),
-        ...(others.length ? { absorbed: { into: first.maker, makers: others.map((t) => t.maker) } } : {}),
+        ...(others.length ? { absorbed: [{ into: first.maker, makers: others.map((t) => t.maker) }] } : {}),
         ...(alone ? { landRefusal: alone } : {}),
         ...applied,
       };
@@ -6163,12 +6166,13 @@ export class Replayer {
    * where the placements put it. Faces: `side:<curve>` along a curve in the sketch's plane, `side:<curve>:left` and
    * `:right` beside it along the normal, `top` and `bottom` square to the normal, `side:<curve> start edge` and
    * `side:<curve> end edge` at the ends, and `side:<curve> left edge` or `right edge` along the far side, each by the
-   * way the curve there was drawn; on a rib of its own, the part's face with a curve after it where that cuts it (byCurves).
+   * way the curve there was drawn; on a rib or a web of its own, the part's face with a curve after it where that cuts it
+   * (byCurves). A web's flat faces have their wall's curve after them too, `top@<curve>`.
    */
   private walls(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;
     const base = { stepId: step.stepId, command: step.command };
-    const wrong = ribParamsError(p);
+    const wrong = ribParamsError(step.command, p);
     if (wrong) return stepFailed(base, `${wrong[0]}: ${wrong[1]}`);
     const target = ctx.sketches.get(String(p["sketch"]));
     if (!target) return noSketch();
@@ -6205,7 +6209,58 @@ export class Replayer {
       }));
     }
     const key = hash([...shape, "join", scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, target.component, scope.targets)]);
-    return followedIn(listed, curves, this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, "join", tool(), scope, undefined, target.component)));
+    return followedIn(listed, curves, this.buildBodies(step, ctx, key, scopeNames(scope), () => this.joinWalls(ctx, step, tool(), scope, target.component)));
+  }
+
+  /** Walls joined to the solids they touch. Upstream joins a web's walls one by one, so each goes to the solids it touches
+   *  itself or through a wall it crosses: walls on two parts leave them two bodies, a wall across both makes them one.
+   *  Walls that touch no solid go to the first, as any join's do, which says so. */
+  private joinWalls(ctx: Ctx, step: FoldedStep, walls: { body: Body; topology: Topology }, scope: BoolScope, frame: string): Outcome {
+    const seen = this.seenFrom(ctx, frame, scope.targets).map((t) => t.seen.body);
+    const groups: { pieces: (typeof walls)[]; on: Set<number> }[] = [], loose: (typeof walls)[] = [];
+    for (const piece of step.command === "solid.web" ? wallPieces(this.kernel, walls) : []) {
+      const on = new Set(seen.flatMap((b, i) => (this.kernel.meets(b, piece.body) ? [i] : [])));
+      if (!on.size) {
+        loose.push(piece);
+        continue;
+      }
+      // Groups this piece links become one with it.
+      const linked = groups.filter((g) => [...g.on].some((i) => on.has(i)));
+      for (const g of linked) groups.splice(groups.indexOf(g), 1);
+      groups.push({ pieces: [...linked.flatMap((g) => g.pieces), piece], on: new Set([...linked.flatMap((g) => [...g.on]), ...on]) });
+    }
+    if (groups.length + (loose.length ? 1 : 0) < 2) return this.applyTool(ctx, step, "join", walls, scope, undefined, frame);
+    const one = (pieces: (typeof walls)[]) => {
+      if (pieces.length === 1) return pieces[0]!;
+      const [first, ...rest] = pieces.map((w): RoledBody => ({ body: w.body, faceRoles: w.topology.faces.map((f) => f.role) })) as [RoledBody, ...RoledBody[]];
+      const made = this.kernel.boolean("join", first, rest);
+      return { body: made.body!, topology: made.topology };
+    };
+    const outcomes = groups.map((g) => this.applyTool(ctx, step, "join", one(g.pieces), { ...scope, targets: scope.targets.filter((_, i) => g.on.has(i)) }, undefined, frame));
+    const changes = new Map(outcomes.flatMap((o) => o.changes).map((c) => [c.maker, c]));
+    // A group whose walls all lie inside their part adds nothing to it, which is worth saying only of the whole web.
+    const adds = (o: Outcome) => o.changes.length > 1 || !this.sameVolume(scope.targets.find((t) => t.maker === o.changes[0]!.maker)!.body, o.changes[0]!.body!);
+    const quiet = loose.length > 0 || outcomes.some(adds);
+    const applied = outcomes.flatMap((o) => o.applied ?? []);
+    const warnings = outcomes.flatMap((o) => (o.warning && (!quiet || adds(o)) ? [o.warning] : []));
+    if (loose.length) {
+      const first = scope.targets[0]!, now = changes.get(first.maker);
+      if (now?.body && now.topology) ctx.topologyOf.set(now.body, now.topology);
+      const last = this.applyTool(ctx, step, "join", one(loose), { ...scope, targets: [now?.body ? { ...first, body: now.body } : first] }, undefined, frame);
+      for (const c of last.changes) changes.set(c.maker, c);
+      if (last.warning) warnings.push(last.warning);
+      applied.push(...(last.applied ?? []));
+    }
+    // In the order of the bodies, the first of them the step's own.
+    const ordered = scope.targets.flatMap((t) => changes.get(t.maker) ?? []);
+    return {
+      changes: ordered,
+      primary: ordered.find((c) => c.body)!.name,
+      ...(warnings.length ? { warning: warnings.join("; ") } : {}),
+      absorbed: outcomes.flatMap((o) => o.absorbed ?? []),
+      // A pattern repeats each group by itself, so its copies leave the parts apart too, on any of the step's targets.
+      applied: applied.map((a) => ({ ...a, on: appliedOn(ctx, step, scope) })),
+    };
   }
 
   /** Every body, in any component, as it stands at the step's place, in the order their makers come in the log. */

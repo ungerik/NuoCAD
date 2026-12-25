@@ -5,7 +5,7 @@
 //
 // Per call, at the revision before it lands (the revision a person's events carry while they work towards that step):
 // its caption (`say`); the tool, when it changes (a sketch command's own id, none outside a sketch); the dialog the step
-// is made in (Create Sketch, Extrude, Fillet, Combine, Pipe, Sweep, Rib, Offset Plane, Plane at Angle, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), closed
+// is made in (Create Sketch, Extrude, Fillet, Combine, Pipe, Sweep, Rib, Web, Offset Plane, Plane at Angle, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), closed
 // again once the step landed; a click at every point the call places, in model coordinates on the sketch's plane; and a
 // click at every face, edge or body it picks in the model (picksOf), where a person would point at it.
 
@@ -125,7 +125,7 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
     case "execute": {
       if (call.id === "solid.pipe" || call.id === "solid.sweep") return pathDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>, snap);
       if (call.id === "solid.coil") return coilDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>, undefined, undefined, snap);
-      if (call.id === "solid.rib") return ribDialogFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>);
+      if (call.id === "solid.rib" || call.id === "solid.web") return ribDialogFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>);
       if (isPrimitive(call.id)) return primitiveDialogFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["targets"]) ? call.params["targets"].map(String) : undefined);
       if (call.id === "solid.thread") return threadDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>);
       if (call.id === "solid.split_body") return splitBodyFromParams(null, (call.params ?? {}) as Record<string, unknown>);
@@ -354,8 +354,8 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       // The faces a shell opens, or the body it hollows without an opening.
       if (call.id === "solid.shell") for (const f of Array.isArray(p["faces"]) && p["faces"].length ? p["faces"].map((face) => at({ face })) : [named(p["body"])]) out.push(f);
       if (call.id === "solid.coil" || isPrimitive(call.id)) for (const t of Array.isArray(p["targets"]) ? p["targets"] : []) out.push(named(t));
-      // The curves a rib stands along, each at its middle.
-      if (call.id === "solid.rib") {
+      // The curves a rib or a web stands along, each at its middle.
+      if (call.id === "solid.rib" || call.id === "solid.web") {
         const sk = sketchOf(before, p["sketch"]);
         for (const c of Array.isArray(p["curves"]) ? p["curves"] : []) out.push(sk ? curveMiddle(sk, String(c)) : null);
       }

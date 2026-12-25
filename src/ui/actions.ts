@@ -48,7 +48,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.rib", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.rib", "solid.web", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -213,9 +213,10 @@ export function disabledReason(id: string): string | null {
       const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
       return hasSk || state.activeSketch ? null : id === "solid.pipe" ? "there is no finished sketch with a path for the pipe" : "there is no finished sketch with a profile and a path to sweep";
     }
-    case "solid.rib": {
+    case "solid.rib":
+    case "solid.web": {
       const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
-      return hasSk || state.activeSketch ? null : "there is no finished sketch with a curve for the rib";
+      return hasSk || state.activeSketch ? null : `there is no finished sketch with a curve for the ${id === "solid.rib" ? "rib" : "web"}`;
     }
     case "solid.thread":
       return s.snapshot?.bodies.length ? null : "no body to thread yet";
@@ -449,7 +450,8 @@ export async function start(id: string): Promise<void> {
       s.openDialog({ kind: "sweep", sketch: null, profiles: [], path: [], orientation: "perpendicular", ...(join ? { operation: "join" as const } : {}) });
       return;
     }
-    case "solid.rib": {
+    case "solid.rib":
+    case "solid.web": {
       // The curves selected in the open sketch, if any, are its Curves (upstream preselects only what is selected).
       // Not a 3D curve: walls stand along planar ones only, so a click could not take it out again.
       const snap = useStore.getState().snapshot, sketch = snap?.state.activeSketch;

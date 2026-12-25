@@ -255,6 +255,13 @@ body of its own, the face has the name of the part's face with a curve after it:
 an end of a wall along the normal, else `@<curve id>`, such as the foot's `<step>:+z@l1` (of several curves over it, the one
 drawn first). A wall in several pieces names their flat faces the same way, `top@l1`. Joined to a part they are `<makerStep>:<ribStep>:<role>`. Its curves may be listed in any order.
 
+A web (`solid.web`, 2026-12-25) is several such walls in one step, one along each of its curves, and names every face as a
+rib's, always with its wall's curve: also the flat faces, `top@<curve id>` and `bottom@<curve id>`. So a wall added or
+taken away leaves the names of the walls it doesn't touch alone. Where walls cross, their flat faces are one, named after
+the first of them in `curves`; a face another wall cuts in two is numbered `#2`. Each wall joins the bodies it touches,
+itself or through a wall it crosses: walls on two parts leave them two bodies, and walls that touch no part go to the first
+one with a warning. With operation new all the walls are one body, also where they don't touch.
+
 A move (`solid.move`, 2026-12-22) keeps the names of what it moves: `{step: <the extrude>, role: "top"}` still finds the
 face where it now is, and so does `{step: <the move>, role: "top"}`; a move of several bodies names each one's faces by its
 maker, `{step: <the move>, role: "<makerStep>:top"}`. A body keeps the form it had when the move landed, also when an
@@ -346,10 +353,10 @@ tools rather than one tool per catalogue entry:
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-25 with `--dry-run`
 at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
-+ 6 non-catalogue), 210 params schemas (authored, code or registry), 372 of 582 fell
-back to a draft from the params doc (648 params were opaque and carry only a description; every draft
-validates as JSON Schema), 851,702 bytes of serialised tool definitions (849,999 earlier that day with 209 params
-schemas, before `solid.rib`; 843,127 before `solid.pattern.rectangular` and `solid.pattern.circular`; 837,027 before that, before `target_features`,
++ 6 non-catalogue), 211 params schemas (authored, code or registry), 371 of 582 fell
+back to a draft from the params doc (641 params were opaque and carry only a description; every draft
+validates as JSON Schema), 853,671 bytes of serialised tool definitions (849,999 earlier that day with 209 params
+schemas, before `solid.rib` and `solid.web`; 843,127 before `solid.pattern.rectangular` and `solid.pattern.circular`; 837,027 before that, before `target_features`,
 `tool_features` and `body_features`; 828,167 before that with 203 params
 schemas, before Split Body, the full round, `inspect.distance_to_body`, `inspect.parameter_variants` and `inspect.parameter_sweep`; 820,625 before that, when the pin
 moved, before the ports from it changed params and descriptions; 781,834 on 2026-12-24 at `b01cd951`, before
@@ -392,7 +399,7 @@ reads' schemas were generated from their definitions; 211,669 on 2026-11-21, bef
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of
-JSON (the Nov 2026 size; proportionally higher at the current 850 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
+JSON (the Nov 2026 size; proportionally higher at the current 854 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
 **MCP-only tools, not catalogue rows** (`docs/plans/2026-12-18-agent-views.md`, "Ledger and upstream"; each follows
@@ -478,7 +485,7 @@ upstream at `b01cd951`):
   point on each, optionally with the first body shifted; 2026-12-18), signedDistances (how far points lie from a closed
   solid's skin, negative inside its material, with the closest point and its face; 2026-12-25), the optional memoryBytes
   (what the kernel's memory takes now, of OCCT's 4 GB: past 3 GB, `inspect.parameter_variants` and
-  `inspect.parameter_sweep` stop with `KernelFailed` if it grew during the call; 2026-12-25), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20), screwSweep (a closed section carried by a screw motion, which `solid.coil` and modelled threads build on; 2026-12-22), triangles (a body's own triangles in double precision), where (whether a point is in, on or outside a body) and draftFaces (chosen faces leaned about a plane; all three for `solid.rib`, 2026-12-25) and revolve
+  `inspect.parameter_sweep` stop with `KernelFailed` if it grew during the call; 2026-12-25), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20), screwSweep (a closed section carried by a screw motion, which `solid.coil` and modelled threads build on; 2026-12-22), triangles (a body's own triangles in double precision), where (whether a point is in, on or outside a body) and draftFaces (chosen faces leaned about a plane; all three for `solid.rib` and `solid.web`, 2026-12-25) and revolve
 (a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface
 bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
 for a surface body), and readStep and writeStep (a STEP file's solids and surface bodies read, bodies written as named

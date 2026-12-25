@@ -1217,7 +1217,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
-  table lists all 400 units once each: 368 commands and 32 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 397 units once each: 366 commands and 31 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1240,7 +1240,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Split a face | `solid.split_face`, `SplitFace` (feature) | 2 | — (`solid.split_body` landed 2026-12-25) | — |
 | Direct face edits | `solid.offset_face`, `OffsetFace` (feature), `solid.replace_face`, `ReplaceFace` (feature), `solid.transform_face`, `TransformFace` (feature), `solid.press_pull`, `face.delete`, `DeleteFace` (feature) | 9 | — | — |
 | Scale | `solid.scale`, `Scale` (feature) | 2 | — | — |
-| Web | `solid.web` (the walls it needs came with `solid.rib` on 2026-12-25) | 1 | — | — |
 | Dome | `solid.dome`, `Dome` (feature) | 2 | — | — |
 | Boundary fill | `solid.boundary_fill`, `BoundaryFill` (feature) | 2 | — | — |
 | Bounding solid | `solid.bounding_solid`, `BoundingSolid` (feature) | 2 | — | — |
@@ -1627,7 +1626,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Sketcher UI package (7):** the sketch-tool commits among the 1,465 UI commits since `ui.baseline`: triaged and
     ported 2026-11-18 (#28); what remains is in "Sketch-tool UI commits triaged at 578451de" above.
 - **Not ported, outside the sketch work:** type-level params changes on in-scope units nobody has ported yet, read
-  when each is ported: `solid.web` (`extend?`; `solid.rib` came with it on 2026-12-25), `doc.open` (`reader?`), `file.insert_step` (`reader?`, `rigid_members?`; `flatten` landed 2026-12-20),
+  when each is ported: `doc.open` (`reader?`), `file.insert_step` (`reader?`, `rigid_members?`; `flatten` landed 2026-12-20),
   `inspect.section` (`add?`, `folder`, `planes`, `remove`, `replace?`), `view.save` (`up?`); reworded docs of
   `model.faces`.
 - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`;
@@ -1756,8 +1755,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     sheet from before a move of it: two sheets A and B, a move of A, one of B, a thicken of A, then the moves amended to B
     and to A, then an edit of an earlier sketch: the wall misses the second move. The latter needs a version in the file
     or a migration, since it changes what designs saved before build; a move by steps waits (`reads` there).
-  - **New functionality worth a plan of its own:** Solid Sweep (#33511), Web with a
-    draft angle (#36499; Rib came on 2026-12-25), STEP files stored as triangles (#36700), Helix
+  - **New functionality worth a plan of its own:** Solid Sweep (#33511), STEP files stored as triangles (#36700), Helix
     (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** S to M per bullet, the new functionality M to L each. **Priority:** P2 unless a bullet says otherwise.
@@ -2226,6 +2224,36 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Cons:** Lowering the cap (to about 1,500) changes what agents may send; rebuilding planegcs with `ALLOW_MEMORY_GROWTH` means owning a WASM build.
 - **Context:** /ship re-run review 2026-10-21 (performance, D1 item 13, deferred). Options: lower `MAX_ENTITIES`; refuse an edit past a measured solver capacity with a clear error; rebuild or replace planegcs with memory growth; memoise aborts that are deterministic for the same input (an OOM) and retry only transient ones.
 - **Effort:** human S / CC S (cap or check), human M / CC M (WASM rebuild). **Priority:** P2. **Depends on:** nothing.
+
+## P2 — The surface area of a body with a spline wall is off
+
+- **What:** `inspect.measure`'s `area_mm2` of a body with an extruded spline face, by up to 2 % seen. `surfaceArea` in
+  `src/kernel/replicad.ts` integrates such faces by OCCT's fixed order. Volumes are right.
+- **Reproduce:** extrude by 15 the profile of a fit point spline through (5, 12), (12, 18), (20, 13), (28, 19), (35, 15)
+  closed by lines to (5, 0) and (35, 0): 2395.24 mm² measured, 2393.42 by its triangles at 0.0005 mm. "spline and line"
+  in `tests/fixtures/web-grids.json`: 4006.24 measured, 4013.92 upstream, 4013.85 by the triangles.
+- **How:** an extruded face with its natural bounds is its curve's length times its height; others knot span by knot
+  span. Found with `solid.web` (2026-12-25), older than it.
+
+## P3 — Web: what the 2026-12-25 port left
+
+- **A pattern's copy of a web or a rib is the same walls moved.** Upstream builds each copy again against the part where it
+  stands (#4593), so its copy reaches a floor that lies lower there. To see it: a box 40 × 30 × 6 with one 40 × 30 × 3
+  joined beside it, a wall 2 thick from 15 up along the normal on the first, a rectangular pattern of it 40 along x: the
+  copy ends 2 above the lower floor, and the step warns that a piece doesn't touch the body. `Applied`'s `again` in
+  `src/ops/replay.ts` is the place; `copies_keep_side`, refused by name, would then say which side a copy grows to.
+- **What:** a mirror of the step itself: NuoCAD's mirror copies bodies. With `whole_curves: false` a wall along a spline
+  keeps some flat faces apart that upstream merges (174 for 164, the same solid).
+- **Names that still go:** where walls cross, their one top is named after the first of them in `curves`: take that wall
+  out, and a step on the top asks for its face again. And with `whole_curves: false`, a wall in the sketch's plane of its
+  own whose depth stops short of the part keeps its short flat sides apart while it is the only one, and merges them once
+  the web has a second wall, which renames them. To see it: a plate 80 × 60 × 3, a sketch at y = 30 with the lines
+  (10, 10)–(30, 10) and (50, 10)–(70, 10), a web on the first, thickness 2, depth 4, a chamfer on an edge between
+  `top@l1` and a `side:l1#n`, then the second line added: the chamfer asks for its edge. Neither moves a step silently.
+- **Otherwise than upstream, on purpose:** walls that find no part in the design are one body, not one each, because a
+  step makes one body; a join whose walls all lie inside the part says that it adds nothing.
+- **Context:** `docs/cad-api.md` (the paragraph on `solid.web`), `tests/fixtures/web-grids.json` (111 grids with
+  upstream's volumes, areas and face counts).
 
 ## P3 — Fuse several profiles at once
 

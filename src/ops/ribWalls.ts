@@ -30,6 +30,8 @@ export interface RibSpec {
   /** Degrees each side leans; 0 for upright sides. */
   readonly draft: number;
   readonly pull?: Vec3;
+  /** Whether every face is named by its wall's curve, as a web's are: its walls come and go one by one. */
+  readonly byCurve: boolean;
   /** Whether the walls end on the part's faces, as a body of their own does, rather than a little inside it. */
   readonly fitted: boolean;
 }
@@ -68,7 +70,7 @@ export function buildWalls(kernel: GeometryKernel, spec: RibSpec, model: SketchM
     const shape = normal ? wallAlongNormal(chain, frame, material, options) : wallInPlane(chain, frame, material, { ...options, extend: spec.extend });
     const wall = drafted(kernel, spec, shape, frame, normal);
     const pieces = shape.probes.length ? keptPieces(kernel, wall, solids, shape.probes) : [wall];
-    return pieces.map((w) => byCurves(spec.fitted ? fitted(kernel, w, solids, ids) : w, chain, model, frame, normal, pieces.length > 1));
+    return pieces.map((w) => byCurves(spec.fitted ? fitted(kernel, w, solids, ids) : w, chain, model, frame, normal, spec.byCurve || pieces.length > 1));
   });
   return united(kernel, walls);
 }
@@ -79,6 +81,12 @@ function united(kernel: GeometryKernel, parts: readonly Tool[]): Tool {
   const made = kernel.boolean("join", first, rest);
   if (!made.body) throw new KernelFailure("boolean", "the rib made no solid", `${parts.length} walls`);
   return { body: made.body, topology: made.topology };
+}
+
+/** The walls apart: each piece of `walls` that no other touches, with the names its faces have there. */
+export function wallPieces(kernel: GeometryKernel, walls: Tool): Tool[] {
+  const lumps = kernel.lumps(walls.body);
+  return lumps.length < 2 ? [walls] : lumps.map((body) => ({ body, topology: named(kernel.topology(body), walls.topology) }));
 }
 
 /** A wall cut by every solid in turn, so it ends on their faces. */

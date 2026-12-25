@@ -57,12 +57,13 @@ export function pullOf(v: unknown): Vec3 | null {
 }
 
 /** What is wrong with a rib's or a web's params, by the checks that need no document: [pointer, expected, got]. */
-export function ribParamsError(p: Readonly<Record<string, unknown>>): [string, string, unknown] | null {
+export function ribParamsError(command: string, p: Readonly<Record<string, unknown>>): [string, string, unknown] | null {
   const flag = (k: string): [string, string, unknown] | null => (p[k] === undefined || typeof p[k] === "boolean" ? null : [`/${k}`, "true or false", p[k]]);
   const number = (k: string): boolean => typeof p[k] === "number" && Number.isFinite(p[k]) && Math.abs(p[k]) <= MODEL_RANGE_MM;
   const curves = p["curves"];
   if (!Array.isArray(curves) || !curves.length || curves.length > MAX_CHAIN_CURVES || !curves.every((c) => typeof c === "string" && c.length > 0)) return ["/curves", `a list of 1…${MAX_CHAIN_CURVES} sketch curve ids`, curves];
-  if (new Set(curves).size !== curves.length) return ["/curves", "each curve once", curves];
+  // A chain runs along a curve once; a web takes one listed twice as one wall, as upstream does.
+  if (command !== "solid.web" && new Set(curves).size !== curves.length) return ["/curves", "each curve once", curves];
   if (!number("thickness") || (p["thickness"] as number) < MIN_LENGTH_MM) return ["/thickness", `the wall's thickness: a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm, or an expression (the rib thickness must be positive)`, p["thickness"]];
   if (p["depth"] !== undefined && (!number("depth") || (p["depth"] as number) < MIN_LENGTH_MM)) return ["/depth", `a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm, an expression, or absent to run to the next face (the rib depth must be positive)`, p["depth"]];
   if (p["direction"] !== undefined && p["direction"] !== "in_plane" && p["direction"] !== "normal") return ["/direction", "in_plane (across the sketch's plane) or normal (along the sketch's normal)", p["direction"]];
@@ -79,7 +80,7 @@ export function ribParamsError(p: Readonly<Record<string, unknown>>): [string, s
 export function wallSpec(command: string, p: Readonly<Record<string, unknown>>, curves: readonly string[]): RibSpec {
   const pull = pullOf(p["pull"]);
   return {
-    walls: command === "solid.web" ? curves.map((c) => [c]) : [curves],
+    walls: command === "solid.web" ? [...new Set(curves)].map((c) => [c]) : [curves],
     direction: p["direction"] === "normal" ? "normal" : "in_plane",
     thickness: p["thickness"] as number,
     ...(p["depth"] !== undefined ? { depth: p["depth"] as number } : {}),
@@ -89,6 +90,7 @@ export function wallSpec(command: string, p: Readonly<Record<string, unknown>>, 
     wholeCurves: p["whole_curves"] !== false,
     draft: (p["draft"] as number | undefined) ?? 0,
     ...(pull ? { pull } : {}),
+    byCurve: command === "solid.web",
     fitted: p["operation"] === "new",
   };
 }

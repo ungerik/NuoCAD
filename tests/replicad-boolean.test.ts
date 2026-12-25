@@ -26,7 +26,33 @@ const failure = (f: () => unknown): KernelFailure => {
   throw new Error("expected a KernelFailure");
 };
 
+/** A wall 1 mm thick along `from`–`to` in a tray, from half a millimetre in its floor (z = 3) up to z = 15. */
+const wall = (id: string, [ax, ay]: Vec2, [bx, by]: Vec2): RoledBody => {
+  const along = Math.hypot(bx - ax, by - ay), x = ((by - ay) / along) * 0.5, y = ((ax - bx) / along) * 0.5;
+  const c: Vec2[] = [[ax + x, ay + y], [bx + x, by + y], [bx - x, by - y], [ax - x, ay - y]];
+  const outline: Profile[] = [{ outer: { segments: c.map((from, i) => ({ kind: "line" as const, from, to: c[(i + 1) % 4]!, curveId: `l${i + 1}` })) }, holes: [], area: along }];
+  return named(id, kernel.extrude(outline, { ...XY, origin: [0, 0, 2.5] }, up(12.5)));
+};
+
 describe("the kernel boolean", () => {
+  // The numbers are those of upstream's solid.web for this grid ("a waffle of 4 by 5" in tests/fixtures/web-grids.json).
+  it("joins a grid of walls that cross at one height in one call, every edge named by its two faces", () => {
+    const tray = kernel.boolean("cut", named("T", kernel.extrude(rect(0, 0, 60, 40), XY, up(20))), [named("I", kernel.extrude(rect(3, 3, 54, 34), { ...XY, origin: [0, 0, 3] }, up(20)))]);
+    const walls = [
+      ...[1, 2, 3, 4].map((i) => wall(`x${i}`, [3, 6.8 * i + 3], [57, 6.8 * i + 3])),
+      ...[1, 2, 3, 4, 5].map((i) => wall(`y${i}`, [9 * i + 3, 3], [9 * i + 3, 37])),
+    ];
+    const r = kernel.boolean("join", { body: tray.body!, faceRoles: tray.topology.faces.map((f) => f.role) }, walls);
+    const m = kernel.measure(r.body!);
+    expectClose(m.volume_mm3, 21180, 1e-9);
+    expectClose(m.area_mm2, 19880, 1e-9);
+    expect([m.faces, r.pieces]).toEqual([139, 1]);
+    const { edges, vertices } = r.topology;
+    expect(edges).toHaveLength(m.edges);
+    expect(edges.filter((e) => /^(edge|open):/.test(e.role))).toEqual([]);
+    expect(new Set([...edges, ...vertices!].map((x) => x.role)).size).toBe(edges.length + vertices!.length);
+  });
+
   // Value: protects=a join measures as upstream's oracle case 13-combine-join (box 40x40x20 + cylinder r12 h40 at (40,20):
   // analytic volume, area, centre of mass, bbox, 9 faces), so flush faces are merged as upstream's flush join merges them;
   // fails_when=SimplifyResult is dropped (the coplanar bottoms stay two faces: 10) or the fuse is wrong; why_new=the
