@@ -3269,11 +3269,11 @@ export class PilotCadOps implements CadOps {
     const at = (pointer: string) => (stepId === undefined ? pointer : `/params${pointer}`);
     const long = overlong(fields);
     if (long) return fail(badParams(who, at(long.pointer), `an expression of at most ${MAX_EXPRESSION_BYTES} bytes`, long.text));
-    const typed = definitionsIn(id, base ? { ...base, ...p } : p).filter((d) => Object.hasOwn(p, d.pointer.split("/")[1]!));
-    const again = typed.find((d, i) => typed.findIndex((x) => x.name === d.name) < i);
     // An amend may give a value its recorded text again (`base` holds the numbers it comes to).
     const misread = mistyped(fields, stepId === undefined ? undefined : (this.rawFolded ?? this.folded).steps.find((s) => s.stepId === stepId)?.params);
     if (misread) return fail(badParams(who, at(misread.field.pointer), misreadWords(misread), misread.field.text));
+    const typed = definitionsIn(id, base ? { ...base, ...p } : p).filter((d) => Object.hasOwn(p, d.pointer.split("/")[1]!));
+    const again = typed.find((d, i) => typed.findIndex((x) => x.name === d.name) < i);
     if (again) return fail(badParams(who, at(again.pointer), `one definition of \`${again.name}\` per call`, `${again.name} = ${again.expression}`));
     const defs = this.draft ? [] : typed;
     // The design's own parameter where it has this very definition: it is read by its name, with its unit.
@@ -5330,10 +5330,10 @@ export class PilotCadOps implements CadOps {
     // A read's numbers take an expression over the design's parameters too (decision 49), read as the numbers they come
     // to now. The parameters' own reads and expr.evaluate take expressions as text, which this leaves alone.
     if (params !== null && typeof params === "object" && !Array.isArray(params) && registryTakesExpressions(def)) {
-      const evaluated = evaluateStep(id, params as Record<string, unknown>, this.paramLookup(), () => def.params as ObjectSchema<unknown>);
-      if (!evaluated.ok) return fail(badParams(id, evaluated.pointer, `a number or an expression that evaluates (\`${evaluated.text}\`: ${evaluated.error})`, evaluated.text));
       const misread = mistyped(exprFields(id, params as Record<string, unknown>, () => def.params as ObjectSchema<unknown>));
       if (misread) return fail(badParams(id, misread.field.pointer, misreadWords(misread), misread.field.text));
+      const evaluated = evaluateStep(id, params as Record<string, unknown>, this.paramLookup(), () => def.params as ObjectSchema<unknown>);
+      if (!evaluated.ok) return fail(badParams(id, evaluated.pointer, `a number or an expression that evaluates (\`${evaluated.text}\`: ${evaluated.error})`, evaluated.text));
       params = evaluated.params;
     }
     const bad = validate(id, def.params, params) ?? def.check?.(params);
@@ -6376,17 +6376,17 @@ export class PilotCadOps implements CadOps {
       }
       if (e.status === "skipped") return { error: disabled(command, e.reason ?? "a step it reads did not build", "an amend or retract of that step") };
       if (solves && e.sketch?.solver === "error") return { error: sketchRefused(command, "the solver aborted while solving the typed values") };
+      const landRefusal = this.draft.state.steps.find((s) => s.stepId === stepId)?.landRefusal;
+      // A body step of a design saved before the refusal, which holds what it refuses already, may still be edited
+      // (upstream refuse_emboss_apart).
+      const held = !isSketchEdit(command) && this.state.steps.find((s) => s.stepId === stepId)?.landRefusal !== undefined;
+      if (landRefusal && !held) return { error: sketchRefused(command, landRefusal) };
       // A drag that moves nothing is refused as it lands, rather than logged as a step that changes nothing; on replay
       // (an earlier amend made it still) it stays an ordinary step (sketch/drag.ts Dragged.still).
       if (r.value.dragged?.still) return { error: sketchRefused(command, r.value.dragged.still) };
       return { decided: this.draft.state.decided.get(stepId), model: sketch === undefined ? undefined : this.draft.state.sketches.get(sketch)?.model };
     } finally {
       this.draft = outer;
-      const landRefusal = this.draft.state.steps.find((s) => s.stepId === stepId)?.landRefusal;
-      // A body step of a design saved before the refusal, which holds what it refuses already, may still be edited
-      // (upstream refuse_emboss_apart).
-      const held = !isSketchEdit(command) && this.state.steps.find((s) => s.stepId === stepId)?.landRefusal !== undefined;
-      if (landRefusal && !held) return { error: sketchRefused(command, landRefusal) };
     }
   }
 
@@ -6667,10 +6667,10 @@ export class PilotCadOps implements CadOps {
     const fields = exprFields(def.id, values, extensionSchema);
     const long = overlong(fields);
     if (long) return fail(badParams(who, `${prefix}${long.pointer}`, `an expression of at most ${MAX_EXPRESSION_BYTES} bytes`, long.text));
-    const r = evaluateStep(def.id, values, this.paramLookup(), extensionSchema);
-    return r.ok ? ok(r.params) : fail(badParams(who, `${prefix}${r.pointer}`, `a number or an expression that evaluates (\`${r.text}\`: ${r.error})`, r.text));
     const misread = mistyped(fields, saved);
     if (misread) return fail(badParams(who, `${prefix}${misread.field.pointer}`, misreadWords(misread), misread.field.text));
+    const r = evaluateStep(def.id, values, this.paramLookup(), extensionSchema);
+    return r.ok ? ok(r.params) : fail(badParams(who, `${prefix}${r.pointer}`, `a number or an expression that evaluates (\`${r.text}\`: ${r.error})`, r.text));
   }
 
   /** An amend of an extension step: its new values built, the steps it owns changed by difference by local name (a
@@ -10544,6 +10544,9 @@ function textsIn(v: unknown): string[] {
   return [];
 }
 
+/** What a value refused by `mistyped` must be, with the reason (a number typed with a thousands separator). */
+const misreadWords = (m: { readonly field: ExprField; readonly error: string }): string => `a number without a thousands separator (\`${m.field.text}\`: ${m.error})`;
+
 /** An expression a call sent: where, its text, and what it came to. */
 interface ExprText {
   readonly pointer: string;
@@ -10556,9 +10559,6 @@ interface ExprText {
  *  value the call recorded otherwise is left alone; one it recorded negated (a dimension's value signed as the side it
  *  kept) keeps the text negated, without the `=` a formula may start with. That makes it longer and one level deeper: past
  *  what an expression may be, it is refused, as the design would not open again. */
-/** What a value refused by `mistyped` must be, with the reason (a number typed with a thousands separator). */
-const misreadWords = (m: { readonly field: ExprField; readonly error: string }): string => `a number without a thousands separator (\`${m.field.text}\`: ${m.error})`;
-
 function withTexts(entry: Entry, x: { readonly command: string; readonly stepId: string | undefined; readonly fields: readonly ExprText[] }, lookup: Lookup): Entry | { readonly error: ErrorBase } {
   const mine = x.stepId === undefined ? entry.kind === "op" && entry.command === x.command : entry.kind === "amend" && entry.stepId === x.stepId;
   if (!mine || !("params" in entry)) return entry;
