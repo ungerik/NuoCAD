@@ -18,6 +18,7 @@ import { followPatternSeeds, placePattern, type SketchPattern } from "../sketch/
 import { applyPattern, isPatternEdit, PATTERN_KEYS, type PatternMade } from "./sketchpattern.js";
 import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, releaseOffsetsFollowing, type OffsetChain } from "../sketch/offset.js";
+import { collinearRefusal, fixedInTheWay } from "../sketch/refusal.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { anchorsOf, breakLink, followAnchors, followLink, linksOf, markReference, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
@@ -1744,7 +1745,7 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
     if (was.status !== "ok") return undo("the sketch does not solve, so the snap's constraint was not added");
     const main = add();
     const report = solve(m);
-    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, before));
+    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, before, m.constraints.find((k) => k.id === main)?.kind));
     if (collapsed(before, m) || closedUp(before, m)) return undo(COLLAPSES);
     if (report.dof >= was.dof) return restore({});
     const old = new Set(before.constraints.map((k) => k.id));
@@ -1759,11 +1760,12 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
 }
 
 /** Why a constraint is refused for over-constraining the sketch: the constraints it conflicts with that the sketch had
- *  before the edit (`before`), not the ones the edit itself added (upstream settle: a polygon's own equals are no reason). */
-export function conflictsWith(conflicting: readonly string[], before: SketchModel): string {
+ *  before the edit (`before`), not the ones the edit itself added (upstream settle: a polygon's own equals are no reason),
+ *  and the curves Fix holds among them. A Collinear (`added`) says what keeps its lines apart. */
+export function conflictsWith(conflicting: readonly string[], before: SketchModel, added?: ConstraintKind): string {
   const had = new Set(before.constraints.map((k) => k.id));
   const others = conflicting.filter((c) => had.has(c));
-  return `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})`;
+  return collinearRefusal(before, added, others) ?? `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})${fixedInTheWay(before, others)}`;
 }
 
 /** Why an edit is refused that leaves a curve its drawing would have refused: an ellipse with no major axis (its major

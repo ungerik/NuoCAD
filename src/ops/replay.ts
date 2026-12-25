@@ -56,6 +56,7 @@ import { buildPlane, edgeAxis, isPlaneCommand, lineInFrame, originAt, outlinePoi
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, reversedSegment, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
+import { collinearRefusal } from "../sketch/refusal.js";
 import { chainPath, fromProfileOnClosedPath, pathCurves, sweepOrientationOf, type PathCurve } from "./spacePath.js";
 import { wireById } from "../sketch/wire.js";
 import { pieceStart, pieceTangent } from "../kernel/spacePath.js";
@@ -3573,7 +3574,7 @@ export class Replayer {
     }
     const added = edit.constraint ? target.model.constraints.find((c) => c.id === edit.constraint) : undefined;
     // A constraint satisfied only by shrinking a curve to nothing (two parallel lines made perpendicular) is a conflict.
-    if (edit.strict && report.status === "ok" && collapsed(before, target.model)) return failed(COLLAPSES);
+    if (edit.strict && report.status === "ok" && collapsed(before, target.model)) return failed(collinearRefusal(before, added?.kind, []) ?? COLLAPSES);
     if (edit.strict) {
       // Upstream `redundancy`: a constraint that removes no degree of freedom is redundant (measured against the last
       // solve that held); a dimension the sketch already determines may not drive it. One the sketch determines with
@@ -3596,7 +3597,7 @@ export class Replayer {
         }
       } else if (conflicts) {
         // The rows name what the message names: the constraints the sketch had before this edit.
-        return failed(report.reason ?? conflictsWith(report.conflicting, before), undefined, report.conflicting.filter((c) => before.constraints.some((k) => k.id === c)));
+        return failed(report.reason ?? conflictsWith(report.conflicting, before, added?.kind), undefined, report.conflicting.filter((c) => before.constraints.some((k) => k.id === c)));
       } else if (redundant && dimension) {
         return failed("that dimension is already determined by other constraints; add it as a driven (reference) dimension with driven: true", "determined");
       }

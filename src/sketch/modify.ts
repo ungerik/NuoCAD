@@ -974,7 +974,7 @@ function trySolve(solve: Solve, m: SketchModel, options: SolveOptions): SketchMo
 }
 
 /** A curve type as a refusal names it. */
-const CURVE_NAMES: Readonly<Record<SketchCurve["type"], string>> = { line: "a line", circle: "a circle", arc: "an arc", spline: "a spline", ellipse: "an ellipse" };
+export const CURVE_NAMES: Readonly<Record<SketchCurve["type"], string>> = { line: "a line", circle: "a circle", arc: "an arc", spline: "a spline", ellipse: "an ellipse" };
 
 /** A corner of two lines: the lines, the point they share, and their far ends (upstream corner). */
 interface Corner {
