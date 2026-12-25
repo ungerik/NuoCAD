@@ -1,7 +1,7 @@
 // What a dialog's fields become: the op call its OK runs (and its live preview replays), or the reason it cannot
 // run yet. Ported from ui-egui dialogs.rs apply_commands (extrude :3852-3956, fillet :3973-4038).
 
-import type { OpCall } from "../../runtime/protocol";
+import type { BodyView, OpCall } from "../../runtime/protocol";
 import { parseAngle, parseLength, valueOrExpr } from "../sketch/snap";
 import type { Dialog, ExtrudeTo } from "../store";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
@@ -137,6 +137,14 @@ export const NO_SHOWN_BODY = "No shown body to change: show one";
 export function shownScope(bodies: readonly { readonly name: string }[], hidden: ReadonlySet<string>): string[] | null {
   if (bodies.every((b) => !hidden.has(b.name))) return null;
   return bodies.filter((b) => !hidden.has(b.name)).map((b) => b.name);
+}
+
+/** The hidden bodies a previewed Join takes in, in the design's order: those the preview changes, or no longer has
+ *  because another body took them in (dialogs_targets.rs hidden_joined_note, upstream #28521). Nothing in the view tells
+ *  that a Join with no Target Bodies reaches them too. */
+export function hiddenJoined(committed: readonly BodyView[], preview: readonly BodyView[], hidden: ReadonlySet<string>): string[] {
+  const now = new Map(preview.map((b) => [b.name, b.meshId]));
+  return committed.filter((b) => hidden.has(b.name) && b.placement === undefined && now.get(b.name) !== b.meshId).map((b) => b.name);
 }
 
 /** The Emboss dialog's call (dialogs.rs Kind::Emboss apply): the profiles as Extrude sends them, the depth, the mode, the

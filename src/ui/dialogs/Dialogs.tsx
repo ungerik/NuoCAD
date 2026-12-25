@@ -12,7 +12,7 @@ import { Button, Input } from "../components/ui/index.js";
 import { designNow, previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
 import { ROOT_COMPONENT } from "../../log/document";
-import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, offsetCall, pipeCall, shownScope, sweepCall } from "./calls";
+import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, hiddenJoined, offsetCall, pipeCall, shownScope, sweepCall } from "./calls";
 import { grooveWidth, toolSection, type EngraveTool } from "../../ops/engrave";
 import { featureList } from "../shell/features";
 import { SHOW_UNPORTED, unported } from "../unported";
@@ -233,6 +233,11 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
     if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
   };
   const ok = useApply(call, () => void apply());
+  // Said once the preview of these very fields is in, and only for a new Join: an edit's preview has the later steps'
+  // changes in it too.
+  const answered = useStore((x) => x.preview);
+  const hidden = useStore((x) => x.hiddenBodies);
+  const alsoJoins = operation === "join" && !d.editing && ok.current && answered ? hiddenJoined(s.snapshot?.bodies ?? [], answered.snapshot.bodies, hidden) : [];
   return (
     <Frame title={d.editing ? "EDIT EXTRUDE" : "EXTRUDE"} ok={ok}>
       <span className="lbl">Profiles</span>
@@ -334,6 +339,7 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
             onClear={() => s.patchDialog({ targets: [] })}
             onActivate={() => s.patchDialog({ pickTargets: true, pickTo: false })}
           />
+          {alsoJoins.length > 0 && <span className="hint full warn" role="status">{`Also joins hidden bodies: ${alsoJoins.join(", ")}`}</span>}
         </>
       )}
       <span className="lbl">Taper Angle</span>

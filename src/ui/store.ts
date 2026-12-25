@@ -750,6 +750,28 @@ export function hiddenNames(bodies: readonly BodyView[], makers: ReadonlySet<str
   return names.size === before.size && [...names].every((n) => before.has(n)) ? before : names;
 }
 
+/** The makers of the hidden bodies to show again in `next`: those a Join just took a shown body into. A Join keeps the
+ *  name of the first body it meets, a hidden one too, and the body worked on would vanish from the view with it
+ *  (crates/engine/src/cmd/features.rs show_joined, upstream #28521). A hidden body that only gained the step's own
+ *  material stays hidden. A joined body reaches as far as each body in it, so its box says which it can hold. */
+function shownByJoin(prev: Snapshot, next: Snapshot, hidden: ReadonlySet<string>): string[] {
+  if (!hidden.size) return [];
+  const own = (snap: Snapshot) => snap.bodies.filter((b) => b.placement === undefined);
+  const box = (snap: Snapshot, name: string) => snap.state.bodies.find((b) => b.name === name)?.measures.bbox;
+  const left = new Set(next.bodies.map((b) => b.maker));
+  const taken = own(prev).filter((b) => !hidden.has(b.maker) && !left.has(b.maker)).flatMap((b) => box(prev, b.name) ?? []);
+  if (!taken.length) return [];
+  const was = new Map(own(prev).map((b) => [b.maker, b.meshId]));
+  const EPS = 1e-6;
+  return own(next).flatMap((b) => {
+    if (!hidden.has(b.maker) || !was.has(b.maker) || was.get(b.maker) === b.meshId) return [];
+    const step = next.steps.find((s) => s.stepId === b.step);
+    if ((step?.params["operation"] ?? (step?.command === "solid.combine" ? "join" : null)) !== "join") return [];
+    const at = box(next, b.name);
+    return at && taken.some((t) => [0, 1, 2].every((i) => at.min[i]! <= t.min[i]! + EPS && at.max[i]! >= t.max[i]! - EPS)) ? [b.maker] : [];
+  });
+}
+
 /** The dialogs of commands upstream enables only in a sketch (`enabled(in_sketch)`): Move/Copy, Offset, Rectangular and
  *  Circular Pattern, Intersect. */
 const SKETCH_ONLY_DIALOGS: ReadonlySet<string> = new Set(["sketchMove", "offset", "sketchPattern", "intersect"]);
@@ -798,6 +820,9 @@ export const useStore = create<AppState>()((set, get) => {
     const orphaned = SKETCH_ONLY_DIALOGS.has(get().dialog?.kind ?? "") && (snap.state.activeSketch === null || snap.state.activeSketch !== wasOpen);
     const followed = followRenames(get().dialog, dialogBodies, get().snapshot, snap);
     dialogBodies = followed.held;
+    const from = get().snapshot;
+    const shown = from && !get().replay && from.document === snap.document ? shownByJoin(from, snap, get().hiddenMakers) : [];
+    if (shown.length) set((s) => ({ hiddenMakers: new Set([...s.hiddenMakers].filter((m) => !shown.includes(m))) }));
     set((s) => ({
       snapshot: snap,
       hiddenBodies: hiddenNames(snap.bodies, s.hiddenMakers, s.hiddenBodies),
