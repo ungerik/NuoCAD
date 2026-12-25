@@ -107,12 +107,22 @@ describe("the Rib dialog", () => {
 
   it("leaves out a 3D curve selected with them, which a click could not take out", async () => {
     const sketch = await bracket();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 15], [15, 5]], construction: true } }, "a construction line");
     await mutated({ op: "sketch.edit", command: "sketch.options", params: { sketch_3d: true } }, "3D drawing");
     await mutated({ op: "sketch.edit", command: "sketch.line3d", params: { points: [[0, 0, 0], [10, 10, 10]] } }, "a 3D line");
     const wire = useStore.getState().snapshot!.sketches.find((k) => k.stepId === sketch)!.wires![0]!.id;
     useStore.setState({ selection: [{ kind: "skcurve", id: "l1" }, { kind: "skcurve", id: wire }] });
     await start("solid.rib");
     expect(dialog().path).toEqual([{ sketch, curve: "l1" }]);
+    // Nor does a click take the 3D line in, which a pipe's path may have; a construction line, which a pipe's path may
+    // not have, carries a rib.
+    const click = (d: Parameters<typeof pathCurveAt>[0], p: [number, number, number]) => {
+      const on = toScreen(p)!;
+      return pathCurveAt(d, useStore.getState().snapshot!.sketches, on.x, on.y);
+    };
+    const pipe = { kind: "pipe", path: [] } as unknown as Parameters<typeof pathCurveAt>[0];
+    expect([click(pipe, [5, 5, 5]), click(dialog(), [5, 5, 5])]).toEqual([{ sketch, curve: wire }, null]);
+    expect([click(pipe, [7, 10, 13]), click(dialog(), [7, 10, 13])]).toEqual([null, { sketch, curve: "l2" }]);
   });
 
   // Upstream's rib_draft_and_pull_survive_opening_the_feature_editor (extrude_edit_tests.rs).

@@ -7,6 +7,7 @@ import { PilotCadOps } from "../src/ops/cadops.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import type { RibParams } from "../src/ops/rib.js";
 import { RibMaterial } from "../src/ops/ribOutline.js";
+import { stlBinary } from "../src/ops/stl.js";
 import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
 type P2 = [number, number];
@@ -106,6 +107,67 @@ describe("solid.rib in the sketch's plane", () => {
     const e = refused(rib(ops, { thickness: 4, flip: true }), "BadParams");
     expect(e.what).toContain("the rib curves do not face a body (give a depth)");
     expect(ops.entries()).toHaveLength(steps);
+  });
+
+  it("refuses a body of its own that the part swallows whole, and params that say nothing buildable", () => {
+    const ops = design();
+    block(ops, 40, 20, 10, [0, 0, 0], "Block");
+    // 3 mm deep from the middle of the block's height: cut back to the block's faces nothing is left of it.
+    sketch(ops, xy(5), () => line(ops, [5, 10], [35, 10]));
+    const steps = ops.entries().length;
+    const buried = { thickness: 2, direction: "normal", depth: 3, operation: "new" } as const;
+    expect(refused(rib(ops, buried), "BadParams").what).toContain("the wall along `l1` lies entirely inside the part after trimming to Block");
+    for (const [wrong, why] of [
+      [{ curves: ["l1", "l1"] }, "each curve once"],
+      [{ curves: [] }, "/curves"],
+      [{ thickness: 0 }, "the rib thickness must be positive"],
+      [{ depth: 0 }, "the rib depth must be positive"],
+      [{ body_name: "Fin" }, "give the new body's name as name"],
+    ] as const) expect(refused(ops.execute("solid.rib", { curves: ["l1"], ...buried, ...wrong }, meta(ops, "a wrong rib")), "BadParams").what).toContain(why);
+    expect(ops.entries()).toHaveLength(steps);
+  });
+
+  it("stands on a mesh body, and passes through an open surface", () => {
+    const scanned = design();
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => [i & 1 ? 40 : 0, i & 2 ? 40 : 0, i & 4 ? 5 : 0]);
+    const sides = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].flatMap(([a, b, c, d]) => [a!, b!, c!, a!, c!, d!]);
+    const { asset } = must(scanned.addAsset(stlBinary([{ positions: Float64Array.from(corners), indices: Uint32Array.from(sides) } as never], "Scan").bytes));
+    run(scanned, "file.insert_mesh", { path: asset, name: "Scan", units: "mm", gap: 0 });
+    sketch(scanned, xz(20, 15), () => line(scanned, [10, 0], [30, 0]));
+    must(rib(scanned, { thickness: 2, name: "Fin" }));
+    // There is no solid to join: a body of its own, from the line a little way into the 5 mm high mesh.
+    const { min, max } = bodies(scanned).find((b) => b.name === "Fin")!.measures.bbox;
+    expectClose([min[0], min[1], ...max], [10, 19, 30, 21, 15]);
+    expect(min[2]).toBeGreaterThan(0);
+    expect(min[2]).toBeLessThan(5);
+
+    // A square tube of surfaces, open at both ends, lies between the line and the block.
+    const ops = design();
+    block(ops, 40, 40, 5);
+    const outline = sketch(ops, xz(0, 8), () => run(ops, "sketch.line", { points: [[5, 0], [35, 0], [35, 4], [5, 4]], closed: true }));
+    run(ops, "surface.extrude", { sketch: outline, curves: ["l1", "l2", "l3", "l4"], distance: 40, direction: "negative", name: "Tube" });
+    expectClose(bodies(ops).find((b) => b.name === "Tube")!.measures.bbox.max, [35, 40, 12]);
+    sketch(ops, xz(20, 15), () => line(ops, [10, 0], [30, 0]));
+    must(rib(ops, { thickness: 2 }));
+    expect(bodies(ops).find((b) => b.name === "Base")!.measures.volume_mm3).toBeCloseTo(8000 + 20 * 2 * 10, 5);
+  });
+
+  // The plates along the normal are upstream's normal_wall_between_plates.
+  it("goes to the other body with flip", () => {
+    const volumes = (flip: boolean, normal: boolean) => {
+      const ops = design();
+      block(ops, 100, 40, 5, [-50, -20, -15], "Low");
+      block(ops, 100, 40, 5, [-50, -20, normal ? 10 : 20], "High");
+      sketch(ops, normal ? xy(0) : xz(0), () => line(ops, [10, 0], [30, 0]));
+      must(rib(ops, { thickness: 2, flip, ...(normal ? { direction: "normal" as const } : {}) }));
+      return bodies(ops).map((b) => b.measures.volume_mm3!);
+    };
+    // Along the normal both plates are 10 away, and the wall goes with it; in the plane it goes to the nearer one, 10
+    // below the line, and flipped to the one 20 above.
+    expectClose(volumes(false, true), [20000, 20400]);
+    expectClose(volumes(true, true), [20400, 20000]);
+    expectClose(volumes(false, false), [20400, 20000]);
+    expectClose(volumes(true, false), [20000, 20800]);
   });
 
   it("leans its sides by a draft angle, thinner along the pull", () => {
@@ -480,6 +542,53 @@ describe("what follows a rib", () => {
     must(ops.amend(drew, { points: [[35, 1], [35, 39]] }, meta(ops, "5 mm along")));
     expectClose(at(ops), [34, 36]);
     expectClose(at(reopened(ops)), [34, 36]);
+  });
+
+  it("follows later edits of its sketch and of the part's: a Break, a curve deleted, a base finished again", () => {
+    const ops = design();
+    const base = sketch(ops, xy(0), () => run(ops, "sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 40] }));
+    must(ops.solid.extrude({ sketch: base, distance: 5, name: "Base" }, meta(ops, "a block")));
+    const edge = sketch(ops, xy(15), () => {
+      line(ops, [10, 20], [30, 20]);
+      run(ops, "sketch.line", { points: [[20, 15], [20, 25]], construction: true });
+    });
+    const { feature } = must(rib(ops, { sketch: edge, thickness: 2, direction: "normal" }));
+    const edit = (sketch: string, change: () => void) => {
+      must(ops.sketch.edit({ sketch }, meta(ops, "open it again")));
+      change();
+      must(ops.sketch.finish({}, meta(ops, "done again")));
+    };
+    const curves = () => ops.foldedSteps().find((s) => s.stepId === feature)!.params["curves"] as string[];
+    // 20 long, 10 high.
+    expect(volume(ops)).toBeCloseTo(8400, 5);
+    // The block now waits for a finish that comes after the rib, and the rib for the block.
+    edit(base, () => run(ops, "sketch.line", { points: [[5, 5], [10, 5]], construction: true }));
+    expect(volume(ops)).toBeCloseTo(8400, 5);
+
+    // Both halves of the broken line carry the wall. Edit Rib's OK sends them back as shown, which keeps following the
+    // Break: once that is taken back the one line carries the whole wall again.
+    edit(edge, () => run(ops, "sketch.break", { curve: "l1", at: [15, 20] }));
+    expect(volume(ops)).toBeCloseTo(8400, 5);
+    const halves = curves();
+    expect(halves).toHaveLength(2);
+    must(ops.amend(feature, { curves: halves, thickness: 3 }, meta(ops, "OK with the curves shown")));
+    expect(volume(ops)).toBeCloseTo(8600, 5);
+    const cut = ops.getState().steps.find((s) => s.command === "sketch.break")!.stepId;
+    must(ops.retract(cut, meta(ops, "take the Break back")));
+    expect(curves()).toEqual(["l1"]);
+    expect(volume(ops)).toBeCloseTo(8600, 5);
+    must(ops.undo(meta(ops, "the Break again")));
+    // An edit that names one half leaves the other out.
+    must(ops.amend(feature, { curves: ["l1"] }, meta(ops, "only the first half")));
+    expect(volume(ops)).toBeCloseTo(8300, 5);
+
+    // Its curve gone, the rib says so and the block stands; an edit takes a curve the sketch has, and no other.
+    edit(edge, () => must(ops.sketch.delete({ entities: ["l1"] }, meta(ops, "the first half goes"))));
+    expect(ops.getState().steps.find((s) => s.stepId === feature)).toMatchObject({ status: "failed", error: "curve l1 is not in the sketch any more" });
+    expect(volume(ops)).toBeCloseTo(8000, 5);
+    expect(refused(ops.amend(feature, { curves: ["l9"] }, meta(ops, "no such curve")), "BadParams").what).toContain("a curve of sketch");
+    must(ops.amend(feature, { curves: halves.slice(1) }, meta(ops, "the half that is left")));
+    expect(volume(ops)).toBeCloseTo(8300, 5);
   });
 });
 
