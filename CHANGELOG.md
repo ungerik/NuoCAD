@@ -10,7 +10,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 - **`solid.pipe` refuses a bend tighter than its radius**, on arcs, splines and paths in space, with a wall and without, as
   a new body, a join, a cut or an intersection, in the words of `solid.sweep`: where the bend is, its radius and how far the
-  pipe reaches. Such a pipe passes through itself: a hollow one crashed the geometry kernel, so that every later step
+  pipe reaches. Such a pipe passes through itself. A hollow one crashed the geometry kernel, so that every later step
   failed until a restart, and a solid one, or one a little too wide, landed with a wrong volume. A path without corners that
   comes back into the pipe is refused too. Upstream builds the true shape on an arc; that is not ported (TODOS.md).
 - **`solid.pipe` and `solid.sweep` have the right shape round every sharp corner**, built as upstream builds it: each
@@ -19,9 +19,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   at an arc or a spline all work; the first two landed with a wrong volume and no word of it (18,096 mm³ for 33,386 in one
   case), the third was refused, the last had no mitre. Along 240 random routes 237 pipes have upstream's volume; one lands
   where upstream fails, two are refused. A path that turns back on itself, and a section its corners leave nothing of, are
-  refused. A corner inside one curve is mitred too: a spline that ends where it starts, or a drawing's spline of straight
-  pieces, along which a pipe was refused. Where part of a corner's plane stays open, that face is called `mitre`. A sweep
-  held toward a direction gets these corners only where that direction is square to the plane of its path (TODOS.md).
+  refused. A spline that ends where it starts, and a drawing's spline of straight pieces, get their corners too; a pipe
+  along one was refused. Where part of a corner's plane stays open, that face is called `mitre`. A sweep held toward a
+  direction gets these corners only where that direction is square to the plane of its path (TODOS.md).
 - **No boolean can crash the kernel this way any more:** the result of every join, cut and intersection is checked before
   its faces are merged, also inside extrude, revolve, loft, emboss, thicken and Convert Mesh. One the kernel could not
   resolve is an ordinary refusal.

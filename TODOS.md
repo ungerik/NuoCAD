@@ -1639,7 +1639,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     1,514.64, which is what perpendicular gives), and its corners are still OCCT's own: too short a leg has a wrong volume,
     and a direction slanted to a flat path with corners is refused. Mending it changes saved shapes, so it needs a marker.
   - **A sweep refused for its path** is still built first; a pipe is not, since reading the volume of a folded one may not
-    end (stopped after 40 s).
+    end (stopped after 40 s). A pipe folded by a later change of its path is built, because it keeps its body with a
+    warning: tighten a bend under a pipe to see it. The 15 folded shapes tried all came back; the next one need not.
+  - **A hollow sweep whose bore the kernel cannot cut** is refused in its general words about bodies that meet, without a
+    word of the path's corners: the cut comes after the fallback that joins the stretches (1 of about 670 random ones).
   - **Sketch:** Fillet and Chamfer on a corner of a rounded outline's offset (#34725) and at the end of an offset line
     (#36142); saying which lines a fillet used up (#36174, #36464; both run again on replay, so they need a marker); a
     whole circle moved off the plane (#35526); the T-junction half of #35217 (#28556); `canvas.edit` `height` with
