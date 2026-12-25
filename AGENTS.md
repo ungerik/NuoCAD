@@ -49,7 +49,7 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 
 - `bun install --frozen-lockfile` once (network), then `scripts/test.sh --all`: type check, vitest, app and desktop release builds, doc checks, fixtures; no cargo, no network.
 - Lanes: `bun run check` (tsc), `bun run test` (vitest, `tests/**/*.test.ts`), `scripts/test.sh --docs`, `scripts/test.sh --fixtures`, and optional `scripts/test.sh --bench` (BenchCAD STEP-comparison cases, run for changes to `src/kernel/` or `src/ops/replay.ts`).
-- CI (`.github/workflows/checks.yml`) runs `--all` as five jobs: four shares of vitest (`scripts/test.sh --vitest --shard <i>/4`, `tests/shards.ts`) and the rest (`--no-vitest`). A failing share runs the same way locally.
+- CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest (`scripts/test.sh --vitest --shard <i>/6`, `tests/shards.ts`) and the rest (`--no-vitest`). A failing share runs the same way locally.
 - Speed: `node --import tsx scripts/bench.ts` (editing, distances, opening, the pointer) and, on a build,
   `scripts/bench-startup.ts` (first paint to first solid). Compare only runs made side by side on one machine; a faster
   way must give the same answers (the golden sessions, and the old code beside the new one on recorded sketches).
