@@ -427,6 +427,8 @@ from the UI, which §17 relies on.
    licence badge links a missing `LICENSE` file (`README.md:37`).
 7. Repository URLs disagree: `Cargo.toml:13` and the git remote say `bherbruck/solidcraft`;
    README badges and `CONTRIBUTING.md:351` say `tangency-labs/solidcraft`.
+   (Settled: the repository moved to `tangency-labs/solidcraft`, and the old address redirects there; checked
+   2026-12-25. Upstream's `Cargo.toml` still names the old one.)
 8. `cargo xtask i18n --add-missing` writes keys as `cmd.<dotted id>` (`xtask/src/i18n.rs:179`)
    while every existing key uses underscores (`assets/locales/en.json:325,609`); unconfirmed by
    running it.

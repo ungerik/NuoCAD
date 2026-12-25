@@ -10,6 +10,10 @@ Written against solidcraft `f9342aa8b6346716f67b43a993e9026d3084142e` (2026-10-1
 receipts `path:line` and every count "at the pin" in this guide refer to that commit. The current
 pin is the ledger's `pin`; `CHANGELOG.md` records each move.
 
+Upstream's repository is https://github.com/tangency-labs/solidcraft; it was `bherbruck/solidcraft` before, and
+GitHub redirects that address, so an older checkout still fetches. To switch one:
+`git remote set-url origin git@github.com:tangency-labs/solidcraft.git`.
+
 ## 0. First ten minutes
 
 Three commands, from a clean checkout (bun ≥ 1.3, python3 ≥ 3.11, jq ≥ 1.7; cargo only for the
