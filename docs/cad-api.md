@@ -191,7 +191,8 @@ result face the role of the operand face it came from, qualified by the maker st
 (`<makerStep>:<role>`; an extrude's own faces `<makerStep>:<extrudeStep>:<role>`), and names edges and corners from
 those roles (the guide, §6). A fillet (2026-12-13) keeps the roles of the faces it trims and names each round after
 the edge it replaced, `<filletStep>:blend(<edgeRole>)`, and a corner patch after its corner,
-`<filletStep>:blend(<cornerRole>)` (upstream `F<feature>:blend(<edge>)`); what is left of a round on top of an island
+`<filletStep>:blend(<cornerRole>)` (upstream `F<feature>:blend(<edge>)`); a full round (2026-12-25) is named after the
+end face it replaced, `<filletStep>:blend(<endRole>)`; what is left of a round on top of an island
 in a pocket is named after the faces of the island and the pocket that it ends at too,
 `<filletStep>:blend(<edgeRole>)@<faceRole>+<faceRole>` (2026-12-24), and so is each piece where the round cuts a face of
 a pocket in several, `<faceRole>@<faceRole>+<faceRole>`; pieces that end at the same faces hold a number by position
@@ -449,7 +450,7 @@ and meshToSolid (a closed mesh body as a solid of flat faces; 2026-12-20), and f
 (2026-12-20) the surface tools stitch, unstitch, reverseFaces, offsetFaces (a surface body's faces), patchRegions,
 patchEdges, trim, untrim, extend, ruled, blend, boundaryLoop, boundaryNetwork, surfaceCorner (surface fillet and
 chamfer), matchSurface and fairFaces, and revolveProfiles, revolveSheet, sweepSheet, loftProfiles and
-loftSheet (`loft`, `draft` and `split` remain in draft `spec/cad-api.ts` only). Lengths are in mm; the command API
+loftSheet (`loft` and `draft` remain in draft `spec/cad-api.ts` only). Lengths are in mm; the command API
   takes angles in degrees, while internal `GeometryKernel` methods take radians or degrees as typed in `src/kernel/types.ts`
   and adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`).
 - `SketchSolver` (`src/sketch/solver.ts`): `solve`, optional `determined` and `freedoms`, with `SolveReport { status, dof, redundant, conflicting,
