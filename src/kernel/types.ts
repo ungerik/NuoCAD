@@ -346,12 +346,13 @@ export interface PatchEdge {
  *  chains swept along `along` through the surface (the sketch's normal by default). */
 export type TrimTool =
   | { readonly kind: "plane"; readonly origin: Vec3; readonly normal: Vec3 }
-  | { readonly kind: "sheet"; readonly body: Body }
+  | { readonly kind: "sheet"; readonly body: Body; readonly sides?: boolean }
   | { readonly kind: "surface"; readonly body: Body; readonly face: number }
   | { readonly kind: "curves"; readonly chains: readonly SegmentChain[]; readonly frame: Frame; readonly along: Vec3 };
 
-/** What a trim keeps (upstream TrimKeep): with one point, the side of the cut it lies on (for a plane every piece on that
- *  side, connected or not; for any other tool the piece it lies on); with several, the pieces they lie on. */
+/** What a trim keeps (upstream TrimKeep): with one point, the side of the cut it lies on (for a plane, and for a body that
+ *  closes, a solid or a closed surface, given with `sides`, every piece on that side, connected or not, the point anywhere
+ *  on it; for any other tool the piece it lies on); with several, the pieces they lie on. */
 export type TrimKeep = { readonly side: Vec3 } | { readonly regions: readonly Vec3[] };
 
 /** How an extension continues a surface past an edge (upstream ExtendMode): `natural` the surface itself, `tangent` along

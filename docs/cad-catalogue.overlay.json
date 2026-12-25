@@ -43035,7 +43035,7 @@
       "supportedVariants": [
         "body (the surface body to trim) and keep: [x, y, z] on the side to keep, or a list of points on the regions to keep",
         "plane: XY, XZ, YZ or {origin, normal}",
-        "tool: {body} (a whole cutting sheet or solid) or a face {step, role} (its surface extended)",
+        "tool: {body} (a whole cutting sheet or solid) or a face {step, role} (its surface extended); by a solid, or a surface that closes, one point to keep means its inside or its outside, every piece there, and a list the pieces its points lie on",
         "curves: {sketch, curves?, direction?} (sketch curves swept along the sketch's normal or [x, y, z]; absent curves: every drawn curve, the outline of the sketch's face only when it is all there is)",
         "with: another surface body, keep_with on its side to keep (the two trim each other), stitch (sew the two kept parts into one body)"
       ],
@@ -43219,7 +43219,7 @@
                 }
               }
             ],
-            "description": "a point on the side to keep, or points on each region to keep (never on the cut)"
+            "description": "a point on the side to keep (by a solid or a surface that closes: anywhere inside or outside it), or points on each region to keep (never on the cut)"
           },
           "with": {
             "type": "string",

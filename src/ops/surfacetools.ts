@@ -41,6 +41,13 @@ export function patchDecision(params: Record<string, unknown>): { loop_fill: tru
  *  loses them, as when it was recorded. */
 export const MATCH_KEEPS_CUTS = { keeps_cuts: true } as const;
 
+/** What a trim by a whole body records beside its bodies: that one point to keep means a side of a tool that closes, its
+ *  inside or its outside, `keeps_side` (upstream #36279). A step without it keeps the piece its point lies on. */
+export function trimDecision(params: Record<string, unknown>): { keeps_side?: true } {
+  const tool = trimTool(params["tool"]);
+  return tool && "body" in tool ? { keeps_side: true } : {};
+}
+
 /** Upstream MAX_FILL_POINTS: the points a patch passes through. */
 export const MAX_PATCH_POINTS = 64;
 /** Upstream crown_param's range. */
@@ -314,7 +321,7 @@ export function cuttingPlane(v: unknown, range = Infinity): { origin: Vec3; norm
 
 const PLANE_WORDS = "XY, XZ, YZ or {origin: [x, y, z], normal: [x, y, z]} (construction planes are not ported yet)";
 
-/** A trim's tool: `{body}` (a whole cutting sheet) or a face `{step, role}` (its surface extended). */
+/** A trim's tool: `{body}` (a whole cutting sheet or solid) or a face `{step, role}` (its surface extended). */
 export function trimTool(v: unknown): { body: string } | { face: EntityRef } | null {
   if (v !== null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 1 && typeof (v as { body?: unknown }).body === "string" && (v as { body: string }).body.length > 0) return { body: (v as { body: string }).body };
   const face = parseFaceRef(v);
@@ -357,7 +364,7 @@ export function surfaceEditParamsError(id: string, p: Record<string, unknown>, l
       const tools = ["plane", "tool", "curves"].filter(given);
       if (tools.length !== 1) return [tools.length ? `/${tools[1]}` : "/plane", "one of `plane`, `tool`, `curves` or `with`", tools.length ? p[tools[1]!] : undefined];
       if (given("plane") && !cuttingPlane(p["plane"], limits.range)) return ["/plane", PLANE_WORDS, p["plane"]];
-      if (given("tool") && !trimTool(p["tool"])) return ["/tool", "{body: name} (a whole cutting sheet) or a face {step, role} (its surface extended)", p["tool"]];
+      if (given("tool") && !trimTool(p["tool"])) return ["/tool", "{body: name} (a whole cutting sheet or solid) or a face {step, role} (its surface extended)", p["tool"]];
       if (given("curves")) {
         const c = p["curves"];
         if (c === null || typeof c !== "object" || Array.isArray(c)) return ["/curves", "{sketch, curves?, direction?}", c];

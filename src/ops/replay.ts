@@ -2673,6 +2673,7 @@ export class Replayer {
         }
         let tool: TrimTool;
         let toolKey: unknown;
+        let picked = false;
         if (p["plane"] !== undefined) {
           const plane = cuttingPlane(p["plane"]);
           if (!plane) return fail("plane must be XY, XZ, YZ or {origin, normal}");
@@ -2684,9 +2685,12 @@ export class Replayer {
           if ("body" in t) {
             const cutter = bodyOf(step.decided?.["tool"], t.body, "tool");
             if ("result" in cutter) return cutter;
-            if (cutter.maker === body.maker) return fail("the cutting sheet must be another body");
-            tool = { kind: "sheet", body: cutter.body };
-            toolKey = [cutter.maker, ctx.stepHash.get(cutter.step) ?? ""];
+            if (cutter.maker === body.maker) return fail("the cutting body must be another body");
+            // By a body that closes, one point keeps its side and a list, of one point too, the pieces it picks.
+            const sides = step.decided?.["keeps_side"] === true;
+            tool = { kind: "sheet", body: cutter.body, sides };
+            picked = sides && Array.isArray((p["keep"] as unknown[])[0]);
+            toolKey = [cutter.maker, ctx.stepHash.get(cutter.step) ?? "", sides, picked];
           } else {
             const face = this.faceOnBody(step, folded, ctx, t.face, bodyOf);
             if ("retracted" in face) {
@@ -2719,7 +2723,7 @@ export class Replayer {
           toolKey = [ids, along, ctx.stepHash.get(target.stepId) ?? ""];
         }
         const key = hash([step.stepId, keep, toolKey, body.maker, ctx.stepHash.get(body.step) ?? ""]);
-        return this.buildBody(step, ctx, key, body.name, body.maker, () => this.kernel.trim(named(body), tool, keepOf(keep)));
+        return this.buildBody(step, ctx, key, body.name, body.maker, () => this.kernel.trim(named(body), tool, picked ? { regions: keep } : keepOf(keep)));
       }
       case "surface.untrim": {
         const faceRef = parseFaceRef(p["face"]);

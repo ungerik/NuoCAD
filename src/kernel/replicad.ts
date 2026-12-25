@@ -1949,7 +1949,11 @@ export class ReplicadKernel implements GeometryKernel {
       const tol = pickTolerance(size);
       const cutter = trimCutter(tool, shape, temps, summary);
       const cut = splitBy(shape.wrapped as unknown as Occ, cutter, temps, "trim", summary);
-      if (cut.faces.length === cut.sourceFaces.length) throw new KernelFailure("trim", `the ${toolWord(tool)} does not cut the surface`, summary);
+      // A body that closes parts space into its inside and its outside (upstream #36279). Its faces are the cut: OCCT counts
+      // a point inside a solid as on it.
+      const inside = tool.kind === "sheet" && tool.sides ? insideTest(cutter, temps) : null;
+      if (cut.faces.length === cut.sourceFaces.length) throw new KernelFailure("trim", `the ${inside ? "cutting solid" : toolWord(tool)} does not cut the surface`, summary);
+      const wall = inside ? compoundOf(explore(cutter, "TopAbs_FACE"), temps) : cutter;
       const pieceOf = cut.pieces;
       const kept = new Set<number>();
       if ("side" in keep && tool.kind === "plane") {
@@ -1960,9 +1964,15 @@ export class ReplicadKernel implements GeometryKernel {
           const at = dot(sub(insidePoint(cast(f as never) as unknown as ReplicadFace), tool.origin), n);
           if (Math.sign(at) === Math.sign(side)) kept.add(pieceOf[k]!);
         });
+      } else if ("side" in keep && inside) {
+        if (pointDistance(wall, keep.side) < tol) throw new KernelFailure("trim", `pick inside or outside the cutting solid, not on its boundary (${pointText(keep.side)} lies on it)`, summary);
+        const side = inside(keep.side);
+        cut.faces.forEach((f, k) => {
+          if (inside(insidePoint(cast(f as never) as unknown as ReplicadFace)) === side) kept.add(pieceOf[k]!);
+        });
       } else {
         for (const p of picks) {
-          if (pointDistance(cutter, p) < tol) throw new KernelFailure("trim", `pick inside the region to keep, not on the cut (${pointText(p)} lies on it)`, summary);
+          if (pointDistance(wall, p) < tol) throw new KernelFailure("trim", `pick inside the region to keep, not on the cut (${pointText(p)} lies on it)`, summary);
           const k = nearestFace(cut.faces, p, tol);
           if (k < 0) throw new KernelFailure("trim", `${pointText(p)} lies on no piece of the surface`, summary);
           kept.add(pieceOf[k]!);
@@ -11717,6 +11727,21 @@ function pickTolerance(size: number): number {
 
 function pointText(p: Vec3): string {
   return `[${p.map((x) => Number(x.toFixed(6))).join(", ")}]`;
+}
+
+/** Whether a point lies inside `body`, a solid or a surface that closes; null when it is neither. */
+function insideTest(body: Occ, temps: Occ[]): ((p: Vec3) => boolean) | null {
+  const solids = explore(body, "TopAbs_SOLID");
+  temps.push(...solids);
+  if (!solids.length) {
+    const open = freeEdgeShapes(body);
+    freeAll(open);
+    if (open.length) return null;
+    const shells = explore(body, "TopAbs_SHELL");
+    solids.push(...shells.map(solidOfShell));
+    temps.push(...shells, ...solids);
+  }
+  return solids.length ? (p) => insideAny(solids, p) : null;
 }
 
 function toolWord(tool: TrimTool): string {

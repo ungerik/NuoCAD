@@ -64,7 +64,7 @@ import { POSITIONAL_ROLE, roleParts } from "./roles.js";
 import { extentOf, isPlaneCommand, parsePlaneAxis, parsePlanePoint, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchPointAt, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
-import { MATCH_KEEPS_CUTS, namesFaces, patchDecision, recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimTool } from "./surfacetools.js";
+import { MATCH_KEEPS_CUTS, namesFaces, patchDecision, recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimDecision, trimTool } from "./surfacetools.js";
 import { cornerSide, networkEntries, surfaceShapeParamsError } from "./surfaceshape.js";
 import { chamferSize, type SolidChamferParams } from "./chamfer.js";
 import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
@@ -2338,7 +2338,7 @@ export class PilotCadOps implements CadOps {
           if ("body" in t) {
             const cutter = this.targetsError(id, "/tool/body", [t.body]);
             if (cutter) return fail({ ...cutter, context: { ...cutter.context, pointer: "/tool/body" } });
-            if (t.body === params.body) return fail(badParams(id, "/tool/body", "another body: the cutting sheet must be another body", t.body));
+            if (t.body === params.body) return fail(badParams(id, "/tool/body", "another body: the cutting body must be another body", t.body));
             p["tool"] = { body: t.body };
           } else {
             const face = this.surfaceRefs(id, "/tool", "face", [t.face]);
@@ -2353,7 +2353,7 @@ export class PilotCadOps implements CadOps {
           if (unknown) return fail({ ...unknown, context: { ...unknown.context, pointer: `/curves${String(unknown.context?.["pointer"] ?? "")}` } });
           p["curves"] = { ...params.curves };
         }
-        return this.landTried(id, p, meta, this.surfaceBodiesDecision(id, p));
+        return this.landTried(id, p, meta, { ...this.surfaceBodiesDecision(id, p), ...trimDecision(p) });
       }),
     /**
      * Upstream surface.untrim: face `face` ({step, role}) with holes taken away (`holes`: "all", the default, or an edge
@@ -8117,8 +8117,9 @@ export class PilotCadOps implements CadOps {
         return changed("body") ? this.surfaceBodiesDecision(step.command, merged) : step.decided;
       case "surface.trim":
       case "surface.extend": {
-        const keys = step.command === "surface.trim" ? ["body", "with", "tool"] : ["up_to"];
-        if (!keys.some(changed)) return step.decided;
+        const trim = step.command === "surface.trim";
+        const keys = trim ? ["body", "with", "tool"] : ["up_to"];
+        if (!keys.some(changed)) return trim && changed("keep") ? { ...step.decided, ...trimDecision(merged) } : step.decided;
         // Names the step held keep their makers (a rename since); a name changed is read now.
         const held = new Map<string, string>();
         for (const k of keys) {
@@ -8127,7 +8128,8 @@ export class PilotCadOps implements CadOps {
           const maker = step.decided?.[k];
           if (name !== undefined && typeof maker === "string" && !changed(k)) held.set(name, maker);
         }
-        return this.surfaceBodiesDecision(step.command, merged, held);
+        const makers = this.surfaceBodiesDecision(step.command, merged, held);
+        return trim ? { ...makers, ...trimDecision(merged) } : makers;
       }
       case "surface.match": {
         if (!["body", "target", "faces", "edges"].some(changed)) return step.decided;

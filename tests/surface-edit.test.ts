@@ -9,6 +9,7 @@ import type { EntityRef } from "../src/log/document.js";
 import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
 type P3 = [number, number, number];
+type Vec3 = [number, number, number];
 type P2 = [number, number];
 
 const measures = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
@@ -165,6 +166,86 @@ describe("surface.trim", () => {
     expect(refused(ops.surface.trim({ body: "Floor", keep: [7, 5, 0] }, meta(ops, "no tool")), "BadParams")).toBeDefined();
     expect(refused(ops.surface.trim({ body: "Floor", with: "Wall", keep: [7, 6, 0], keep_with: [0, 6, 6], extend: true }, meta(ops, "extend")), "BadParams").what).toMatch(/not supported yet/);
     expect(ops.entries().length).toBe(head);
+  });
+});
+
+/** The can of radius 10 and height 20 from z = 0 a full Surface Revolve makes: a surface that closes on itself. */
+function can(ops: PilotCadOps, name: string): void {
+  must(ops.sketch.create({ plane: "XZ", name: `${name} sketch` }, meta(ops, "half the can")));
+  const half = must(ops.sketch.line({ points: [[0, 0], [10, 0], [10, -20], [0, -20]] }, meta(ops, "bottom, wall and top")));
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  must(ops.surface.revolve({ curves: [...half.created!.curves!], axis: "Z", name }, meta(ops, name)));
+}
+
+// Upstream crates/engine/src/cmd/surface.rs (#36279, issue #34048), its sheets on z = 0 and its bodies about it.
+describe("surface.trim by a body that closes", () => {
+  it("keeps the inside or the outside of a solid, or the pieces a list picks", () => {
+    // Upstream trim_by_a_solid_keeps_its_inside_or_outside: a 20 mm cube across a 40 × 40 sheet.
+    for (const [keep, want] of [
+      [[10, 10, 0], 400],
+      [[-5, -5, 0], 1200],
+      // Above the cube is outside it.
+      [[10, 10, 21], 1200],
+      [[[10, 10, 0]], 400],
+    ] as [Vec3 | Vec3[], number][]) {
+      const ops = new PilotCadOps(kernel, solver);
+      sheet(ops, "Sheet", [-10, -10], [30, 30]);
+      box(ops, "Cube", [0, 0], [20, 20]);
+      must(ops.surface.trim({ body: "Sheet", tool: { body: "Cube" }, keep } as never, meta(ops, "trimmed by the cube")));
+      expectClose(area(ops, "Sheet"), want, 1e-9);
+      expectClose(area(reopened(ops), "Sheet"), want, 1e-9);
+      expect(must(ops.inspect.measure({ body: "Cube" })).bodies[0]!.measures.volume_mm3).toBeCloseTo(4000, 6);
+    }
+  });
+
+  it("keeps every piece on the point's side, where a trim saved before keeps the one the point is on", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    // The block's middle 10 of the sheet's 30 lie inside it, with a piece left on either side.
+    sheet(ops, "Sheet", [0, 0], [30, 10]);
+    box(ops, "Block", [10, -5], [20, 15]);
+    const trim = must(ops.surface.trim({ body: "Sheet", tool: { body: "Block" }, keep: [5, 5, 0] }, meta(ops, "outside the block")));
+    expectClose(area(ops, "Sheet"), 200, 1e-9);
+    const old = reopened(ops, { edit: (text) => text.replace(/,"keeps_side":true/g, "") });
+    expectClose(area(old, "Sheet"), 100, 1e-9);
+    // Edited, it takes the meaning a new trim has; a list keeps the pieces its points are on in both.
+    must(old.amend(trim.feature, { keep: [25, 5, 0] }, meta(old, "the other end")));
+    expectClose(area(old, "Sheet"), 200, 1e-9);
+    must(old.amend(trim.feature, { keep: [[25, 5, 0]] }, meta(old, "the other piece alone")));
+    expectClose(area(old, "Sheet"), 100, 1e-9);
+  });
+
+  it("takes a surface that closes on itself for a solid, as the tool and as what is cut", () => {
+    // Upstream trim_by_a_closed_surface_keeps_its_inside_or_outside.
+    for (const [keep, want] of [[[0, 0, 0], 100 * Math.PI], [[15, 15, 0], 1600 - 100 * Math.PI]] as [Vec3, number][]) {
+      const ops = new PilotCadOps(kernel, solver);
+      can(ops, "Can");
+      sheet(ops, "Sheet", [-20, -20], [20, 20]);
+      // The can stands on the sheet: moved down, the sheet crosses its wall.
+      must(ops.solid.move({ bodies: ["Can"], translate: [0, 0, -8] } as never, meta(ops, "down 8")));
+      must(ops.surface.trim({ body: "Sheet", tool: { body: "Can" }, keep }, meta(ops, "trimmed by the can")));
+      expectClose(area(ops, "Sheet"), want, 1e-9);
+    }
+    // Upstream trim_by_a_solid_cuts_a_closed_revolved_surface: the block's inside holds the can below z = 5.
+    for (const [keep, want] of [[[0, 0, 0], 100 + 2 * 10 * 5], [[0, 0, 20], 100 + 2 * 10 * 15]] as [Vec3, number][]) {
+      const ops = new PilotCadOps(kernel, solver);
+      can(ops, "Can");
+      box(ops, "Block", [-15, -15], [15, 15]);
+      must(ops.surface.trim({ body: "Can", tool: { body: "Block" }, keep }, meta(ops, "trimmed by the block")));
+      expectClose(area(ops, "Can"), want * Math.PI, 1e-9);
+    }
+  });
+
+  it("refuses what it cannot tell", () => {
+    // Upstream trim_by_a_solid_refuses_what_it_cannot_tell.
+    const ops = new PilotCadOps(kernel, solver);
+    sheet(ops, "Sheet", [-10, -10], [30, 30]);
+    sheet(ops, "Within", [5, 5], [15, 15]);
+    box(ops, "Cube", [0, 0], [20, 20]);
+    const no = (p: { body: string; tool: { body: string }; keep: Vec3 }) => refused(ops.surface.trim(p, meta(ops, "no")), "BadParams").what;
+    expect(no({ body: "Sheet", tool: { body: "Cube" }, keep: [0, 10, 0] })).toMatch(/pick inside or outside the cutting solid, not on its boundary/);
+    expect(no({ body: "Within", tool: { body: "Cube" }, keep: [10, 10, 0] })).toMatch(/the cutting solid does not cut the surface/);
+    expect(no({ body: "Sheet", tool: { body: "Sheet" }, keep: [10, 10, 0] })).toMatch(/the cutting body must be another body/);
+    expect(no({ body: "Cube", tool: { body: "Sheet" }, keep: [10, 10, 0] })).toMatch(/must be a surface body.*Cube is closed already/);
   });
 });
 
