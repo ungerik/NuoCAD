@@ -21,7 +21,7 @@ import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopi
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { anchorsOf, breakLink, followAnchors, followLink, linksOf, markReference, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
-import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type ReadRefs } from "./links.js";
+import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type LinkedRefs, type ReadRefs } from "./links.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
@@ -148,6 +148,8 @@ export interface SketchEdit {
   readonly mintedPattern?: boolean;
   /** sketch.move `spatial`: the 3D curves it moved or made, the planar entities it promoted and the constraints it let go. */
   readonly spatial?: SpatialMoved;
+  /** sketch.project and sketch.intersect: the references left out. */
+  readonly linked?: LinkedRefs;
 }
 
 /** sketch.trim.path's reply (upstream TrimPathResult): `trimmed` names each curve cut back (or `deleted`, one nothing
@@ -1606,8 +1608,8 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     case "sketch.intersect":
     case "sketch.include_3d": {
       if (!read) throw new RangeError(`${command} reads the design: it runs in replay`);
-      linkEdit(command, p, m, read);
-      return { created: created(), strict: false };
+      const linked = linkEdit(command, p, m, read);
+      return { created: created(), strict: false, linked };
     }
     case "sketch.break_link": {
       // Upstream break_link: the link named, or the links of the curves and points named.

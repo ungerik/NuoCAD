@@ -166,6 +166,10 @@ export interface OpResult extends ParameterReply {
   readonly promoted?: readonly string[];
   readonly released?: readonly { readonly id: string; readonly kind: string }[];
   readonly removed_constraints?: number;
+  /** sketch.project and sketch.intersect (upstream ProjectResult): the references left out because the sketch shows them
+   *  already, and the planes left out because they are parallel to the sketch and have no line on it. */
+  readonly already_projected?: readonly string[];
+  readonly projects_to_nothing?: readonly string[];
   /** sketch.pattern.*: the pattern made or edited (its id names it in a later edit), and a circular pattern's centre point
    *  (upstream PatternResult). */
   readonly pattern?: string;
@@ -10126,6 +10130,8 @@ export class PilotCadOps implements CadOps {
       ...(step?.sketch?.merged ? { merged: step.sketch.merged } : {}),
       // A world move (sketch.move `spatial`): what it promoted to 3D curves and the planar constraints it let go.
       ...(step?.sketch?.spatial ? { promoted: [...step.sketch.spatial.promoted], released: structuredClone([...step.sketch.spatial.released]), removed_constraints: step.sketch.spatial.released.length } : {}),
+      ...(step?.sketch?.linked?.present.length ? { already_projected: [...step.sketch.linked.present] } : {}),
+      ...(step?.sketch?.linked?.noTrace.length ? { projects_to_nothing: [...step.sketch.linked.noTrace] } : {}),
       ...(step?.sketch?.pattern ? { pattern: step.sketch.pattern.pattern, ...(step.sketch.pattern.center ? { center: step.sketch.pattern.center } : {}) } : {}),
       // A trim along a path's removed pieces are its reply only: the steps leave them out (ReplayState.removed).
       ...(step?.sketch?.trimmedPath ? { ...structuredClone(step.sketch.trimmedPath), removed: structuredClone(state.removed.get(feature) ?? []) } : {}),

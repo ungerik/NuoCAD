@@ -357,19 +357,33 @@ export function geometryPresent(m: SketchModel, geom: readonly LinkGeom[], kind:
   }
   if (!lay.curves.length && !lay.lone.length) return false;
   if (!points && (!lay.curves.length || lay.lone.length)) return false;
+  if (!lay.curves.every((c) => linkedCurveOn(m, lay, c) !== undefined)) return false;
+  const onCurves = new Set(m.curves.filter(isLinkedCurve).flatMap(curvePoints));
+  return lay.lone.every((i) => m.points.some((p) => p.link !== undefined && !onCurves.has(p.id) && dist(lay.pts[i]!, p.pos) <= MERGE_TOL));
+}
+
+/** The first linked curve lying on `c` of `lay` (upstream linked_curve_on). */
+function linkedCurveOn(m: SketchModel, lay: Layout, c: LCurve): SketchCurve | undefined {
   const at = (id: string) => m.points.find((p) => p.id === id)?.pos;
   const near = (i: number, q: Vec2 | undefined) => q !== undefined && dist(lay.pts[i]!, q) <= MERGE_TOL;
-  const linked = m.curves.filter(isLinkedCurve);
-  const present = (c: LCurve) =>
-    linked.some((k) => {
-      if (c.kind === "line" && k.type === "line") return (near(c.a, at(k.start)) && near(c.b, at(k.end))) || (near(c.a, at(k.end)) && near(c.b, at(k.start)));
-      if (c.kind === "circle" && k.type === "circle") return near(c.c, at(k.center)) && Math.abs(c.r - k.r) <= MERGE_TOL;
-      if (c.kind === "arc" && k.type === "arc") return near(c.c, at(k.center)) && near(c.a, at(k.start)) && near(c.b, at(k.end));
-      return false;
-    });
-  if (!lay.curves.every(present)) return false;
-  const onCurves = new Set(linked.flatMap(curvePoints));
-  return lay.lone.every((i) => m.points.some((p) => p.link !== undefined && !onCurves.has(p.id) && near(i, p.pos)));
+  return m.curves.filter(isLinkedCurve).find((k) => {
+    if (c.kind === "line" && k.type === "line") return (near(c.a, at(k.start)) && near(c.b, at(k.end))) || (near(c.a, at(k.end)) && near(c.b, at(k.start)));
+    if (c.kind === "circle" && k.type === "circle") return near(c.c, at(k.center)) && Math.abs(c.r - k.r) <= MERGE_TOL;
+    if (c.kind === "arc" && k.type === "arc") return near(c.c, at(k.center)) && near(c.a, at(k.start)) && near(c.b, at(k.end));
+    return false;
+  });
+}
+
+/** Upstream links_showing: the links whose curves already show the curves of `geom`, each once in the order first met, so
+ *  a refusal can say where the geometry is. Points on their own name no link. */
+export function linksShowing(m: SketchModel, geom: readonly LinkGeom[], kind: LinkKind): string[] {
+  let lay: Layout;
+  try {
+    lay = layout(geom, kind);
+  } catch {
+    return [];
+  }
+  return [...new Set(lay.curves.flatMap((c) => linkedCurveOn(m, lay, c)?.link ?? []))];
 }
 
 /** A link's curve as layout terms over its own points (indices into `points`). */

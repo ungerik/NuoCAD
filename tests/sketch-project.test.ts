@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps, type OpResult, type SketchView } from "../src/ops/cadops.js";
 import type { GeometryKernel } from "../src/kernel/types.js";
 import type { ErrorBase } from "../src/ops/errors.js";
-import { box, expectClose, kernel, kernelReads, meta, must, refused, solver } from "./support.js";
+import { box, expectClose, kernel, kernelReads, meta, must, refused, reopened, solver } from "./support.js";
 
 /** The open (or named) sketch as the UI draws it. */
 function view(ops: PilotCadOps, id?: string): SketchView {
@@ -246,10 +246,43 @@ describe("sketch.project", () => {
     const edge = { edge: { step: extrude.feature, role: "side:l1|top" } };
     must(ops.sketch.project({ refs: [edge] }, meta(ops, "front edge")));
     const e = refused(ops.sketch.project({ refs: [edge] }, meta(ops, "again")), "BadParams");
-    expect(e.what).toContain("already projected");
+    // It says which projected reference holds the line (upstream #34661).
+    expect(e.what).toContain(`already projected into this sketch: edge side:l1|top of step ${extrude.feature} (in this sketch as projected reference j1 from edge side:l1|top of step ${extrude.feature})`);
     const r = must(ops.sketch.project({ refs: [edge, "origin"] }, meta(ops, "again, and the origin")));
     expect(r.created!.curves).toEqual([]);
     expect(r.created!.points).toHaveLength(1);
+    expect(r.already_projected).toEqual([`edge side:l1|top of step ${extrude.feature}`]);
+  });
+
+  // Upstream projecting_what_the_face_sketch_already_shows_adds_no_second_copy (#34661): an edge a face's outline brought
+  // in is named by the face's reference, not its own.
+  it("names the face's reference when an edge of its outline is projected again", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.project({ refs: [{ face: { step: extrude.feature, role: "top" } }] }, meta(ops, "the top")));
+    const e = refused(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l1|top" } }] }, meta(ops, "its front edge")), "BadParams");
+    expect(e.what).toContain(`(in this sketch as projected reference j1 from face top of step ${extrude.feature})`);
+  });
+
+  // Upstream the_sketchs_own_plane_picked_with_a_face_leaves_the_face_projected (#34453): the sketch's own plane has no
+  // line on itself; the face beside it still projects its four edges and the reply names the plane.
+  it("leaves out a plane parallel to the sketch picked with a face", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const top = { face: { step: extrude.feature, role: "top" } };
+    const alone = refused(ops.sketch.project({ refs: [{ plane: "XY" }] }, meta(ops, "its own plane")), "BadParams");
+    expect(alone.what).toContain("projects to nothing on this sketch plane");
+    const r = must(ops.sketch.project({ refs: [{ plane: "XY" }, top] }, meta(ops, "the plane and the top")));
+    expect(r.created!.curves).toHaveLength(4);
+    expect(r.projects_to_nothing).toEqual(["XY plane"]);
+    expect(r.already_projected).toBeUndefined();
+    // Opened again, the step gives the same four edges, still linked to the face.
+    const again = reopened(ops);
+    expect(view(again).curves).toEqual(view(ops).curves);
+    const none = refused(ops.sketch.project({ refs: [{ plane: "XY" }, top] }, meta(ops, "nothing new")), "BadParams");
+    expect(none.what).toContain("already projected");
   });
 });
 
