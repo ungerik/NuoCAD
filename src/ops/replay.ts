@@ -6163,7 +6163,8 @@ export class Replayer {
    * where the placements put it. Faces: `side:<curve>` along a curve in the sketch's plane, `side:<curve>:left` and
    * `:right` beside it along the normal, `top` and `bottom` square to the normal, `side:<curve> start edge` and
    * `side:<curve> end edge` at the ends, and `side:<curve> far edge` along the far side (`left edge` and `right edge` of a
-   * symmetric wall), each by the way the curve there was drawn.
+   * symmetric wall), each by the way the curve there was drawn; on a rib of its own, the part's face where that cuts it
+   * (endedOnPart).
    */
   private walls(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;

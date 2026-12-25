@@ -184,6 +184,18 @@ export function ribChain(model: SketchModel, ids: readonly string[]): RibChain {
   return { pieces, turned: pieces.map((s) => !asDrawn.has(s)), points, of, length };
 }
 
+/** The curve of the chain nearest `p`, and toward which end of it, as it was drawn, a direction there points. */
+export function chainAt({ points, of, pieces, turned }: RibChain, p: Vec2): { readonly curve: string; readonly facing: (d: Vec2) => "start" | "end" } {
+  let best = 0, least = Infinity;
+  of.forEach((_, i) => {
+    const a = points[i]!, u = minus(points[i + 1]!, a), l = u[0] * u[0] + u[1] * u[1], w = minus(p, a);
+    const d = apart(p, plus(a, u, l > 0 ? Math.max(0, Math.min(1, (w[0] * u[0] + w[1] * u[1]) / l)) : 0));
+    if (d < least - 1e-9) (least = d), (best = i);
+  });
+  const k = of[best]!, way = minus(points[best + 1]!, points[best]!);
+  return { curve: pieces[k]!.curveId, facing: (d) => endOfCurve(turned[k]!, d[0] * way[0] + d[1] * way[1] > 0) };
+}
+
 /** The names of the faces at the chain's two ends (endName). */
 const endNames = ({ pieces, turned }: RibChain): { readonly start: string; readonly end: string } => ({ start: endName(pieces[0]!.curveId, turned[0]!, false), end: endName(pieces.at(-1)!.curveId, turned.at(-1)!, true) });
 

@@ -812,6 +812,84 @@ describe("the names of a rib's ends", () => {
     for (const [, y] of ends) expect(Math.abs(y - 20)).toBeLessThan(0.2);
     expect(ends.some((c) => Math.abs(c[0] - before![0]) < 0.1)).toBe(true);
   });
+
+  /** The step of a rib of its own, and a round on the upright edge of its body nearest `near`: where the rounds of the part
+   *  meet it may only stay or be reported lost. */
+  function cutEnds(ops: PilotCadOps, params: RibParams, near: P3) {
+    const { feature } = must(rib(ops, { ...params, operation: "new", name: "Fin" }));
+    const topology = () => ops.getState().steps.find((x) => x.stepId === feature)!.topology!;
+    const far = (p: readonly number[]) => Math.hypot(p[0]! - near[0], p[1]! - near[1], p[2]! - near[2]);
+    const role = [...topology().edges].sort((a, b) => far(a.midpoint) - far(b.midpoint))[0]!.role;
+    const place = () => topology().edges.filter((e) => e.role === role).map((e) => e.midpoint);
+    const before = place()[0]!;
+    expect(far(before)).toBeLessThan(1e-6);
+    const round = must(ops.solid.fillet({ edges: [{ step: feature, role }], radius: 0.3 }, meta(ops, "a round"))).feature;
+    /** After a change: whether the round is there; when it is, at the edge it was made on. */
+    const after = (change: Partial<RibParams>) => {
+      must(ops.amend(feature, change, meta(ops, "another rib")));
+      const held = ops.getState().steps.find((x) => x.stepId === round)!.status === "ok";
+      expect(held).toBe(place().length === 1);
+      if (held) expectClose(place()[0]!, before);
+      return held;
+    };
+    return { role, after, names: () => topology().faces.map((f) => f.role) };
+  }
+
+  it("a rib of its own whose two ends meet the same wall of the part tells them apart", () => {
+    const tray = () => {
+      const ops = design();
+      block(ops, 80, 60, 20);
+      must(ops.solid.box({ length: 70, width: 50, height: 20, corner: [5, 5, 3], operation: "cut", targets: ["Base"] }, meta(ops, "a pocket")));
+      // A U whose legs l1 and l3 run into the wall at y = 5.
+      sketch(ops, xy(12), () => {
+        line(ops, [20, 2], [20, 30]);
+        line(ops, [20, 30], [60, 30]);
+        line(ops, [60, 30], [60, 2]);
+      });
+      return ops;
+    };
+    const all: RibParams = { curves: ["l1", "l2", "l3"], thickness: 2, direction: "normal" };
+    // At the end of l3, the edge beside the wall at x = 61. Without l1 it stays, without l3 it is lost.
+    const last = cutEnds(tray(), all, [61, 5, 7.5]);
+    expect(last.role).toContain("@l3 end");
+    expect(last.names().filter((n) => n.includes("@l1 start"))).toHaveLength(1);
+    expect(last.after({ curves: ["l3", "l2"] })).toBe(true);
+    expect(last.after({ curves: ["l1", "l2"] })).toBe(false);
+    // The same from the other end, whose face came first by its place.
+    const first = cutEnds(tray(), all, [21, 5, 7.5]);
+    expect(first.after({ curves: ["l1", "l2"] })).toBe(true);
+    expect(first.after({ curves: ["l2", "l3"] })).toBe(false);
+  });
+
+  it("and so does a line across a round tube, and a wall with two feet on one floor", () => {
+    const ops = design();
+    const rings = sketch(ops, xy(0), () => {
+      run(ops, "sketch.circle.center", { center: [0, 0], diameter: 60 });
+      run(ops, "sketch.circle.center", { center: [0, 0], diameter: 50 });
+    });
+    must(ops.solid.extrude({ sketch: rings, distance: 20, name: "Tube" }, meta(ops, "a tube")));
+    sketch(ops, xy(12), () => {
+      line(ops, [-27, 0], [0, 0]);
+      line(ops, [0, 0], [27, 0]);
+      line(ops, [0, 0], [0, 27]);
+    });
+    const y = Math.sqrt(25 * 25 - 1);
+    const across = cutEnds(ops, { curves: ["l1", "l2"], thickness: 2, direction: "normal", depth: 6 }, [y, 1, 15]);
+    expect(across.role).toContain("@l2 end");
+    expect(across.after({ curves: ["l1", "l3"] })).toBe(false);
+    expect(across.after({ curves: ["l3", "l2"] })).toBe(true);
+
+    const floor = design();
+    block(floor, 60, 40, 5);
+    // An arch 4 mm high over its curves' lower side, in the sketch's plane; both legs end in the floor.
+    sketch(floor, xz(20), () => {
+      line(floor, [10, 4], [20, 30]);
+      line(floor, [20, 30], [40, 30]);
+      line(floor, [40, 30], [50, 4]);
+    });
+    const arch = must(rib(floor, { curves: ["l1", "l2", "l3"], thickness: 2, direction: "in_plane", depth: 4, operation: "new", name: "Arch" }));
+    expect(arch.faces!.map((f) => f.role).filter((r) => r.includes(":+z")).map((r) => r.split("@")[1])).toEqual(["l1", "l3"]);
+  });
 });
 
 describe("solid.rib beside split bodies and steps taken whole", () => {

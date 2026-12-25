@@ -249,7 +249,9 @@ the curves `side:<curve id>`; with a depth, the far edge is `side:<curve id> far
 `side:<curve id> start edge` or `side:<curve id> end edge`, by the curve it lies on. With `extend`, what an arc or a
 spline is run on by is `side:<curve id> start run-on` or `end run-on`, and the point of a mitre beside one is
 `side:<curve id>:left start mitre` and so on. Left, right, start and end are the curve's own, by the way it was drawn, so a
-face keeps its name when the wall is flipped or a curve is added, or is reported lost. Joined to a part they are `<makerStep>:<ribStep>:<role>`. Its curves may be listed in any order.
+face keeps its name when the wall is flipped or a curve is added, or is reported lost. Where the part cuts a rib that is a
+body of its own, the face has the name of the part's face: with `@<curve id> start` or `@<curve id> end` after it at an end
+of a wall along the normal, and with `@<curve id>` where the wall stands on one face more than once. Joined to a part they are `<makerStep>:<ribStep>:<role>`. Its curves may be listed in any order.
 
 A move (`solid.move`, 2026-12-22) keeps the names of what it moves: `{step: <the extrude>, role: "top"}` still finds the
 face where it now is, and so does `{step: <the move>, role: "top"}`; a move of several bodies names each one's faces by its

@@ -12,7 +12,8 @@ import { isMeshBody } from "../kernel/meshbody.js";
 import { KernelFailure } from "../kernel/types.js";
 import { loopPolyline } from "../sketch/profiles.js";
 import type { SketchModel } from "../sketch/model.js";
-import { ribChain, RibMaterial, wallAlongNormal, wallInPlane, type RibWallShape } from "./ribOutline.js";
+import { chainAt, ribChain, RibMaterial, wallAlongNormal, wallInPlane, type RibChain, type RibWallShape } from "./ribOutline.js";
+import { roleParts } from "./roles.js";
 
 /** What a rib's or a web's step says, in numbers. */
 export interface RibSpec {
@@ -67,7 +68,7 @@ export function buildWalls(kernel: GeometryKernel, spec: RibSpec, model: SketchM
     const wall = drafted(kernel, spec, shape, frame, normal);
     if (!spec.fitted) return shape.probes.length ? keptPieces(kernel, wall, solids, shape.probes) : [wall];
     const fits = shape.probes.length ? keptPieces(kernel, wall, solids, shape.probes) : [wall];
-    return fits.map((w) => fitted(kernel, w, solids, ids));
+    return fits.map((w) => endedOnPart(fitted(kernel, w, solids, ids), chain, frame, normal));
   });
   return united(kernel, walls);
 }
@@ -90,6 +91,42 @@ function fitted(kernel: GeometryKernel, wall: Tool, solids: readonly RibSupport[
     out = { body: made.body, topology: made.topology };
   }
   return out;
+}
+
+/** A fitted wall with the faces it has from the part told apart by its curves. One that cuts across a wall along the
+ *  sketch's normal is an end of it, `<step>:-y@<curve> start` or `end`, by the way that curve was drawn. Of the others, such
+ *  as the foot, those that share a name have the nearest curve after it, `<step>:+z@<curve>`. Numbered by where they lie, one
+ *  would have another's name after a curve is added or taken out. */
+function endedOnPart(wall: Tool, chain: RibChain, frame: Frame, normal: boolean): Tool {
+  const { faces, edges, vertices } = wall.topology;
+  const from = faces.filter((f) => !/^(side:|(top|bottom)(#|$))/.test(f.role)).map((f) => {
+    const on = (v: Vec3): Vec2 => [dot(v, frame.xDir), dot(v, frame.yDir)], name = f.of ?? f.role, near = chainAt(chain, on(sub(f.center, frame.origin)));
+    const out = on(f.normal), across = normal && Math.hypot(...out) > 0.5;
+    return { f, name, curve: near.curve, end: across ? near.facing(out) : null };
+  });
+  if (!from.length) return wall;
+  const feet = from.filter((x) => !x.end).map((x) => x.name), role = new Map<string, string>(), used = new Set<string>();
+  // Those that still share a name keep the order of their numbers.
+  for (const { f, name, curve, end } of [...from].sort((a, b) => Number(a.f.of !== undefined) - Number(b.f.of !== undefined) || a.f.role.length - b.f.role.length || (a.f.role < b.f.role ? -1 : 1))) {
+    const base = end ? `${name}@${curve} ${end}` : feet.filter((n) => n === name).length > 1 ? `${name}@${curve}` : name;
+    let own = base;
+    for (let n = 2; used.has(own); n++) own = `${base}#${n}`;
+    used.add(own), role.set(f.role, own);
+  }
+  const names = (r: string) => roleParts(r).map((x) => role.get(x) ?? x).sort().join("|");
+  // An edge or a corner that is numbered itself keeps its number, whatever its faces are called.
+  const through = <T extends { readonly role: string; readonly of?: string }>(x: T): T => (x.of !== undefined && x.role.startsWith(x.of) ? { ...x, role: names(x.of) + x.role.slice(x.of.length), of: names(x.of) } : { ...x, role: names(x.role) });
+  return {
+    body: wall.body,
+    topology: {
+      faces: faces.map((f) => {
+        const own = role.get(f.role), { of: _, ...rest } = f;
+        return own === undefined ? f : { ...rest, role: own, ...(/#\d+$/.test(own) && used.has(own.replace(/#\d+$/, "")) ? { of: own.replace(/#\d+$/, "") } : {}) };
+      }),
+      edges: edges.map(through),
+      ...(vertices ? { vertices: vertices.map(through) } : {}),
+    },
+  };
 }
 
 /** The parts of a wall along the sketch's normal that reach the material from the sketch, where the bodies cut it into
