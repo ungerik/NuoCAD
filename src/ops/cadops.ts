@@ -5801,9 +5801,8 @@ export class PilotCadOps implements CadOps {
             if ("error" in tried) return fail(tried.error);
           }
         }
-        // A sweep with a twist too, which not every profile and path can take, and one that loses it: the shape changes.
-        const twisted = step.command === "solid.sweep" && (params["twist"] ?? step.params["twist"] ?? null) !== null;
-        if (step.command === "solid.emboss" || step.command === "solid.hole" || step.command === "solid.coil" || PRIMITIVES.has(step.command) || step.command === "solid.thread" || step.command === "solid.shell" || twisted) {
+        // Tried first too: features that not every profile, path or body can take.
+        if (step.command === "solid.emboss" || step.command === "solid.hole" || step.command === "solid.coil" || PRIMITIVES.has(step.command) || step.command === "solid.thread" || step.command === "solid.shell" || step.command === "solid.sweep") {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }

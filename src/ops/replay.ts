@@ -86,7 +86,7 @@ import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, m
 import type { TriMesh } from "../mesh/trimesh.js";
 import { meshAssetFormat } from "./assets.js";
 import { sectionCurves } from "../kernel/helix.js";
-import { twistWallsError } from "../kernel/twist.js";
+import { foldingBend, runsIntoItself, twistWallsError } from "../kernel/twist.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
 import { isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnError, turnOf } from "./primitives.js";
 import { planThread, sizedWall, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
@@ -5224,7 +5224,7 @@ export class Replayer {
     const recorded = step.decided?.["profiles"] ?? p["profiles"];
     const pathKey = [...used.values()].map((sk) => [sk.stepId, ctx.stepHash.get(sk.stepId) ?? "", sk.frame, sk.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, sk.component), ...framesKey(frames(sk.component), worldBack)]);
     const shape = [step.stepId, recorded ?? "all", ctx.stepHash.get(target.stepId) ?? "", profileFrame, followed, orientation, pathKey, ...(twist ? [twist] : [])];
-    const tool = (): { body: Body; topology: Topology } => {
+    const tool = (): { body: Body; topology: Topology; refused?: string } => {
       const profiles = selectProfiles(target.model, recorded, foundApart(step));
       if (!profiles.length) throw new RangeError(`sketch ${target.stepId} has no profile to sweep`);
       const start = toWorld(profileFrame, regionCentroid(profiles[0]!));
@@ -5237,13 +5237,16 @@ export class Replayer {
       const tooMany = twistWallsError(profiles.flatMap((prof) => [prof.outer, ...prof.holes].map((l) => sectionCurves(l).length)), pieces.length, twist, operation);
       if (tooMany) throw new RangeError(tooMany);
       const sweep = (turn: number) => profiles.map((prof) => this.kernel.sweepPath({ frame: profileFrame, outer: prof.outer, holes: prof.holes }, { pieces }, orientation as SweepOrientation, turn));
-      const swept = sweep(twist);
-      if (swept.length === 1) return swept[0]!;
+      // A twisted sweep that crosses itself is refused by the kernel (twistCrosses).
+      const refused = twist ? null : sweepFlaw(pieces, orientation as SweepOrientation, profileFrame, profiles);
+      const flaw = refused ? { refused } : {};
+      const swept = saying(refused, () => sweep(twist));
+      if (swept.length === 1) return { ...swept[0]!, ...flaw };
       const roled = (xs: typeof swept): RoledBody[] => xs.map((x) => ({ body: x.body, faceRoles: rolesOf(x.topology) }));
       const [first, ...rest] = twist ? keepNames(this.kernel, roled(swept), () => roled(sweep(0))) : roled(swept);
-      const joined = this.kernel.boolean("join", first!, rest);
+      const joined = saying(refused, () => this.kernel.boolean("join", first!, rest));
       if (!joined.body) throw new RangeError("the swept profiles leave no body");
-      return { body: joined.body, topology: joined.topology };
+      return { body: joined.body, topology: joined.topology, ...flaw };
     };
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
     if (scope && "result" in scope) return shown(scope);
@@ -5254,7 +5257,10 @@ export class Replayer {
       return shown(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
     }
     const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets), ...leftKey(ctx, scope)]);
-    return shown(this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope)));
+    return shown(this.buildBodies(step, ctx, key, scopeNames(scope), () => {
+      const made = tool(), outcome = saying(made.refused, () => this.applyTool(ctx, step, operation as BooleanOperation, made, scope));
+      return made.refused ? refusedAsItLands(outcome, made.refused) : outcome;
+    }));
   }
 
   private engrave(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
@@ -8070,6 +8076,32 @@ function tooTight(path: PlanarPath, loops: readonly SegmentChain[], frame: Frame
   }
   const bend = tightBend(path.segments.map((segment) => ({ curveId: segment.curveId, segment })), reach);
   if (bend) throw new RangeError(`path curve ${bend.curveId} bends tighter (radius ${bend.radius.toFixed(3)} mm) than the profile reaches from the path (${reach.toFixed(3)} mm): the sweep would cross itself`);
+}
+
+/** Why a sweep of `profiles` on `frame` along `pieces` is no solid, or null: a bend of the path tighter than a profile
+ *  reaches towards its inside, or a path that comes back into the sweep (upstream folding_refusal, #39597, and
+ *  RUNS_INTO_ITSELF, #34650). OCCT builds either as a body it calls valid, or fails a boolean with it. */
+function sweepFlaw(pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, profiles: readonly Profile[]): string | null {
+  for (const p of profiles) {
+    const loops = [p.outer, ...p.holes], bend = foldingBend(pieces, orientation, frame, loops);
+    if (bend) {
+      const here = `the profile reaches too far into a bend in the path: at (${bend.at.map(mm).join(", ")}) the path's radius is ${mm(bend.radius)} mm`;
+      if (Math.abs(bend.allowed - bend.radius) <= 1e-6 * bend.radius) return `${here} and the profile reaches ${mm(bend.reach)} mm towards the inside of the bend: keep it within the radius there, or widen the bend`;
+      if (bend.reach > 1e-6 && bend.allowed > 0) return `${here} and the profile, tilted to the path as it is, reaches ${mm(bend.reach)} mm towards the inside of the bend, measured square to the path, where it may reach ${mm(bend.allowed)} mm: keep it within that, or widen the bend`;
+      return `${here} and the profile, tilted to the path as it is, folds back through itself there: draw it square to the path, or widen the bend`;
+    }
+    if (runsIntoItself(pieces, orientation, frame, loops)) return "the sweep runs into itself: its walls cross where the path comes back past them";
+  }
+  return null;
+}
+
+/** What `make` makes; where it fails and `why` says what is wrong with its input, that is the error. */
+function saying<T>(why: string | null | undefined, make: () => T): T {
+  try {
+    return make();
+  } catch (e) {
+    throw why ? new RangeError(why) : e;
+  }
 }
 
 /** A surface loft's section as one chain (upstream surface_loft sections): its curves chained, its picked profile's
