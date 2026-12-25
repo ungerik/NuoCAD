@@ -119,6 +119,139 @@ describe("surface.patch and surface.stitch", () => {
   });
 });
 
+/** A 40 mm high prism over the outline `draw` draws on XY, its top cut by a cylinder of radius 60 lying along Y with its
+ *  axis at z = 70: the step of the cut and its rim's edges. The rim's height is 70 - √(3600 - x²). */
+function cup(draw: (ops: PilotCadOps) => unknown): { ops: PilotCadOps; rim: EntityRef[] } {
+  const ops = new PilotCadOps(kernel, solver);
+  must(ops.sketch.create({ plane: "XY", name: "S" }, meta(ops, "the outline's sketch")));
+  draw(ops);
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  must(ops.solid.extrude({ distance: 40, name: "Cup" }, meta(ops, "a prism")));
+  const cut = must(ops.solid.cylinder({ radius: 60, height: 200, base: [0, -100, 70], axis: "Y", operation: "cut", targets: ["Cup"] }, meta(ops, "a hollow top")));
+  const rim = step(ops, cut.feature).topology!.edges.filter((e) => e.midpoint[2] > 9.9 && /\|.*side/.test(e.role) && !e.role.split("|").every((r) => r.includes("side:l")));
+  return { ops, rim: rim.map((e) => ({ step: cut.feature, role: e.role })) };
+}
+const roundCup = () => cup((ops) => must(ops.sketch.circleCenter({ center: [0, 0], radius: 25 }, meta(ops, "a circle"))));
+const squareCup = () => cup((ops) => must(ops.sketch.rectangleTwoPoint({ p0: [-20, -20], p1: [20, 20] }, meta(ops, "a square"))));
+
+describe("surface.patch on a curved rim", () => {
+  // The least-bending fill's middle lies at the rim's mean height, by its symmetry, and the crown's rise is highest there:
+  // crown × the loop's size, 50√2. OCCT's filling, used before, left the rim by millimetres on its one edge.
+  it("fills a rim of one edge between the edge, crowned by one smooth rise (upstream #32372, #37997)", () => {
+    const { ops, rim } = roundCup();
+    expect(rim).toHaveLength(1);
+    must(ops.surface.patch({ edges: rim, name: "Cap" }, meta(ops, "the plain cap")));
+    const cap = measures(ops, "Cap");
+    const high = 70 - Math.sqrt(3600 - 625);
+    expectClose([...cap.bbox.min, ...cap.bbox.max], [-25, -25, 10, 25, 25, high], 1e-3);
+    expect(cap.edges).toBe(1);
+    // More than the flat disc under it, less than the cylinder's piece over that disc (2009.161 mm²).
+    expect(cap.area_mm2).toBeGreaterThan(625 * Math.PI);
+    expect(cap.area_mm2).toBeLessThan(2009.161);
+    const n = 720, mean = Array.from({ length: n }, (_, k) => 70 - Math.sqrt(3600 - (25 * Math.cos((2 * Math.PI * k) / n)) ** 2)).reduce((a, z) => a + z / n, 0);
+    must(ops.surface.patch({ edges: rim, crown: 0.12, name: "Dome" }, meta(ops, "crowned")));
+    expectClose(measures(ops, "Dome").bbox.max[2], mean + 0.12 * 50 * Math.SQRT2, 1e-3);
+    must(ops.surface.patch({ edges: rim, crown: -0.12, name: "Dish" }, meta(ops, "hollowed")));
+    expectClose(measures(ops, "Dish").bbox.min[2], mean - 0.12 * 50 * Math.SQRT2, 1e-3);
+    // Each keeps the rim's own edge, so the dome closes the cup its hollow top is taken off. Over the disc the plain fill
+    // is as high as the rim on average, and the dome H (1 - r²/R²)² a third of H more.
+    const hollow = step(ops, rim[0]!.step).topology!.faces.find((f) => f.center[2] > 5 && f.center[2] < 19 && Math.abs(f.normal[2]) > 0.5)!;
+    must(ops.surface.unstitch({ body: "Cup", faces: [{ step: rim[0]!.step, role: hollow.role }], name: "Top" }, meta(ops, "the top off")));
+    must(ops.surface.stitch({ bodies: ["Cup", "Dome"] }, meta(ops, "the dome on")));
+    expectClose(measures(ops, "Cup").volume_mm3, 625 * Math.PI * (mean + (0.12 * 50 * Math.SQRT2) / 3), 2e-4);
+  });
+
+  // Two arcs of radius 25 that meet in points at (0, ±20).
+  it("fills a rim of two edges, plain and crowned, without leaving it", () => {
+    const { ops, rim } = cup((ops) => {
+      must(ops.sketch.arcThreePoint({ start: [0, -20], through: [10, 0], end: [0, 20] }, meta(ops, "one side")));
+      must(ops.sketch.arcThreePoint({ start: [0, 20], through: [-10, 0], end: [0, -20] }, meta(ops, "the other")));
+    });
+    expect(rim).toHaveLength(2);
+    must(ops.surface.patch({ edges: rim, name: "Leaf" }, meta(ops, "a leaf")));
+    const leaf = measures(ops, "Leaf"), high = 70 - Math.sqrt(3500);
+    expectClose([...leaf.bbox.min, ...leaf.bbox.max], [-10, -20, 10, 10, 20, high], 1e-3);
+    // The outline is two segments of a circle of radius 25, each less a triangle: 2 (25² asin(20/25) - 20 · 15).
+    const flat = 2 * (625 * Math.asin(0.8) - 300);
+    expect(leaf.area_mm2).toBeGreaterThan(flat);
+    expect(leaf.area_mm2).toBeLessThan(1.01 * flat);
+    must(ops.surface.patch({ edges: rim, crown: 0.1, name: "Bud" }, meta(ops, "a crowned leaf")));
+    const top = measures(ops, "Bud").bbox.max[2] - 0.1 * Math.hypot(20, 40);
+    expect(top).toBeGreaterThan(10);
+    expect(top).toBeLessThan(high);
+  });
+
+  it("passes a round rim's fill through its points", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "S" }, meta(ops, "a sketch")));
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 15 }, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const wall = must(ops.surface.extrude({ distance: 20, name: "Wall" }, meta(ops, "a round wall"))).feature;
+    must(ops.surface.patch({ edges: edgesOf(ops, wall, "top"), points: [[0, 0, 26]], name: "Dome" }, meta(ops, "a dome through its top")));
+    const m = measures(ops, "Dome");
+    expect(m.edges).toBe(1);
+    expectClose([...m.bbox.min, ...m.bbox.max], [-15, -15, 20, 15, 15, 26], 1e-3);
+  });
+
+  // Upstream round_holes_in_a_curved_sheet_are_filled_tangent_to_it: the sheet is a cylinder of radius
+  // R = (50² + rise²) / (2 rise), so the piece cut out of it has the area ∬ R / √(R² - x²) over the hole.
+  it("fills round holes in a curved sheet, tangent to it", () => {
+    for (const [rise, centre, a, b] of [[3.555, -3.769, 16.581, 16.581], [2.421, 0, 8.757, 3.027], [3.745, 4.601, 31.448, 31.448], [1.725, 0, 25.519, 10.991]] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      const radius = (2500 + rise * rise) / (2 * rise);
+      must(ops.sketch.create({ plane: { origin: [0, 50, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] }, name: "P" }, meta(ops, "the sheet's sketch")));
+      const arc = must(ops.sketch.arcThreePoint({ start: [-50, rise], through: [0, 0], end: [50, rise] }, meta(ops, "an arc"))).created!.curves![0]!;
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      must(ops.surface.extrude({ curves: [arc], distance: 100, name: "Sheet" }, meta(ops, "the sheet")));
+      const cutter = must(ops.sketch.create({ plane: "XY", name: "Cut" }, meta(ops, "the hole's sketch"))).feature;
+      const hole = a === b
+        ? must(ops.sketch.circleCenter({ center: [centre, 0], radius: a }, meta(ops, "a circle")))
+        : must(ops.sketch.ellipse({ center: [centre, 0], major: [centre + a, 0], minor_radius: b, axes: false }, meta(ops, "an ellipse")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      const height = (x: number) => radius - Math.sqrt(radius * radius - x * x);
+      const cut = must(ops.surface.trim({ body: "Sheet", curves: { sketch: cutter, curves: [hole.created!.curves![0]!] }, keep: [49, 0, height(49)] }, meta(ops, "the hole")));
+      const rim = step(ops, cut.feature).topology!.edges.filter((e) => Math.abs(e.midpoint[0]) < 49 && Math.abs(e.midpoint[1]) < 49);
+      must(ops.surface.patch({ edges: rim.map((e) => ({ step: cut.feature, role: e.role })), continuity: "g1", name: "Fill" }, meta(ops, "the hole filled")));
+      let area = 0;
+      for (let i = 0; i < 2000; i++) {
+        const t = Math.PI * ((i + 0.5) / 2000 - 0.5), x = centre + a * Math.sin(t);
+        area += (2 * a * b * Math.cos(t) ** 2 * radius * Math.PI) / 2000 / Math.sqrt(radius * radius - x * x);
+      }
+      const m = measures(ops, "Fill");
+      expectClose(m.area_mm2, area, 2e-4);
+      expectClose([m.bbox.min[2], m.bbox.max[2]], [Math.abs(centre) > a ? height(Math.abs(centre) - a) : 0, height(Math.abs(centre) + a)], 1e-2);
+    }
+  });
+
+  // A crown saved before was a bump over the loop's box, 16 s(1 - s) t(1 - t): such a step keeps it, and one that is
+  // edited takes the smooth rise.
+  it("keeps the crown of a patch saved before the smooth rise, until the patch is edited", () => {
+    const { ops, rim } = squareCup();
+    expect(rim).toHaveLength(4);
+    const made = must(ops.surface.patch({ edges: rim, crown: 0.1, name: "Cover" }, meta(ops, "a crowned cover")));
+    const now = measures(ops, "Cover");
+    const n = 40 * Math.SQRT2;
+    const old = reopened(ops, { edit: (text) => text.replace(/,?"decided":\{"loop_fill":true\}/, "") });
+    const before = measures(old, "Cover");
+    expect(Math.abs(before.area_mm2 - now.area_mm2)).toBeGreaterThan(1);
+    expectClose(before.area_mm2, 1652.72478623, 1e-9);
+    // The rise's top is crown × the loop's size over the plain fill's middle, which lies between the rim's heights.
+    expect(now.bbox.max[2]).toBeGreaterThan(10 + 0.1 * n);
+    expect(now.bbox.max[2]).toBeLessThan(70 - Math.sqrt(3200) + 0.1 * n);
+    must(old.amend(made.feature, { crown: 0.1000001 }, meta(old, "the crown again")));
+    expectClose(measures(old, "Cover").area_mm2, now.area_mm2, 1e-5);
+    must(old.amend(made.feature, { name: "Top" }, meta(old, "another name")));
+    expectClose(measures(old, "Top").area_mm2, now.area_mm2, 1e-5);
+  });
+
+  // Tangent to the cup's upright wall no height field is, and OCCT's filling rises to z = 38 between its points for a
+  // crown of 7 mm.
+  it("refuses a fill that runs wild, saying how far", () => {
+    const { ops, rim } = roundCup();
+    expect(refused(ops.surface.patch({ edges: rim, continuity: "g1", crown: 0.1 }, meta(ops, "crowned")), "BadParams").what).toMatch(/the fill runs [\d.]+ mm past where it should end: patch the opening in parts, or change the continuity or the crown/);
+  });
+});
+
 describe("surface.stitch with stays_surface", () => {
   /** The tube, its two ends patched and all three stitched, the result kept a surface or not. */
   const cube = (stays_surface?: boolean) => {

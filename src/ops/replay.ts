@@ -2635,8 +2635,9 @@ export class Replayer {
         }
         const name = newName();
         if (typeof name !== "string") return name;
-        const key = hash([step.stepId, edges, points, crown, name, sources.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
-        return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.patchEdges(sources.map(named), edges, points, crown));
+        const asSaved = step.decided?.["loop_fill"] !== true;
+        const key = hash([step.stepId, edges, points, crown, asSaved, name, sources.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
+        return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.patchEdges(sources.map(named), edges, points, crown, asSaved));
       }
       case "surface.trim": {
         const body = bodyOf(step.decided?.["body"], p["body"], "body");

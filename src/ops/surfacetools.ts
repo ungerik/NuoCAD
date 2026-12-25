@@ -29,6 +29,13 @@ export const MAX_EXTENSION_MM = 1_000_000;
 /** The modes an extension takes (upstream ExtendMode). */
 export const EXTEND_MODES: readonly ExtendMode[] = ["natural", "tangent", "curvature", "law"];
 
+/** What a patch on a loop of edges records: that it fills the loop as one opening, `loop_fill` (upstream #32372, #37997:
+ *  a loop of fewer than three corners filled as a ring, a crown one smooth rise of the loop's shape). A step without it
+ *  keeps its shape; a rim of one edge, which came out wrong, is filled the new way in every step. */
+export function patchDecision(params: Record<string, unknown>): { loop_fill: true } | undefined {
+  return Array.isArray(params["edges"]) ? { loop_fill: true } : undefined;
+}
+
 /** Upstream MAX_FILL_POINTS: the points a patch passes through. */
 export const MAX_PATCH_POINTS = 64;
 /** Upstream crown_param's range. */

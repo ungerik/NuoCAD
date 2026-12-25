@@ -1,5 +1,5 @@
 {
-  "description": "What solidcraft at 0b976da3 changed in the surface tools (docs/plans/2026-12-07-surfaces.md): a tube and its two ends stitched into a closed surface body that stays a surface, thickened into a hollow box, then made a solid by a stitch of its own; a floor and a narrower wall trimmed by each other and sewn, the longer cut split where the wall ends; a law strip standing square to the floor (90 degrees; 91 is refused). A network of four lines running past their crossings, bounded between them.",
+  "description": "What solidcraft at 0b976da3 changed in the surface tools (docs/plans/2026-12-07-surfaces.md): a tube and its two ends stitched into a closed surface body that stays a surface, thickened into a hollow box, then made a solid by a stitch of its own; a floor and a narrower wall trimmed by each other and sewn, the longer cut split where the wall ends; a law strip standing square to the floor (90 degrees; 91 is refused). A network of four lines running past their crossings, bounded between them. A round post hollowed on top, its rim of one edge capped plain and with a crown, the crowned cap sewn on in place of the hollow.",
   "calls": [
     {"intent": "a sketch for Square", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Square"}}},
     {"intent": "a 10 mm square", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [10, 10]}}},
@@ -33,6 +33,17 @@
     {"intent": "and the last, drawn backwards", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[70, 15], [70, -5]]}}},
     {"intent": "done with the sketch", "call": {"op": "sketch.finish", "params": {}}},
     {"intent": "a network of four lines that run past their crossings", "call": {"op": "execute", "id": "surface.boundary", "params": {"u": ["$26.created.curves.0", "$27.created.curves.0"], "v": ["$28.created.curves.0", "$29.created.curves.0"], "name": "Net"}}},
-    {"intent": "bounded between the crossings", "read": "inspect.measure", "params": {"body": "Net"}, "expect": {"bodies": [{"name": "Net", "measures": {"faces": 1, "edges": 4}}]}}
+    {"intent": "bounded between the crossings", "read": "inspect.measure", "params": {"body": "Net"}, "expect": {"bodies": [{"name": "Net", "measures": {"faces": 1, "edges": 4}}]}},
+    {"intent": "a sketch for Round", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Round"}}},
+    {"intent": "a disc", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 40], "radius": 15}}},
+    {"intent": "done with the sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a round post", "call": {"op": "execute", "id": "solid.extrude", "params": {"distance": 20, "name": "Post"}}},
+    {"intent": "its top hollowed by a cylinder lying across it", "call": {"op": "execute", "id": "solid.cylinder", "params": {"radius": 36, "height": 80, "base": [0, 0, 46], "axis": "Y", "operation": "cut", "targets": ["Post"]}}},
+    {"intent": "a cap on the round rim, one edge", "call": {"op": "execute", "id": "surface.patch", "params": {"edges": [{"step": "$37", "role": "$37.edges.0.role"}], "name": "Cover"}}},
+    {"intent": "one face on one edge, no wider than the post", "read": "inspect.measure", "params": {"body": "Cover"}, "expect": {"bodies": [{"name": "Cover", "measures": {"faces": 1, "edges": 1}}]}},
+    {"intent": "a crowned one", "call": {"op": "execute", "id": "surface.patch", "params": {"edges": [{"step": "$37", "role": "$37.edges.0.role"}], "crown": 0.1, "name": "Crown"}}},
+    {"intent": "the hollow top taken off", "call": {"op": "execute", "id": "surface.unstitch", "params": {"body": "Post", "faces": [{"step": "$37", "role": "$37.faces.2.role"}], "name": "Hollow"}}},
+    {"intent": "the crowned cap sewn on in its place", "call": {"op": "execute", "id": "surface.stitch", "params": {"bodies": ["Post", "Crown"]}}},
+    {"intent": "a solid post with a domed top", "read": "inspect.measure", "params": {"body": "Post"}, "expect": {"bodies": [{"name": "Post", "measures": {"closed": true, "faces": 3}}]}}
   ]
 }

@@ -52,6 +52,7 @@ import { planarFacets } from "../mesh/facets.js";
 import { meshStepText } from "../mesh/step.js";
 import { firstFaces } from "./chamferSides.js";
 import { combinedReport, FairError, fairNet, fairOptionsError, type FairOptions, type FairReport } from "./fair.js";
+import { heightFill, loopRise, rimCorners, type RimPoint } from "./heightFill.js";
 import {
   KernelFailure,
   MAX_TAPER_DEG,
@@ -1796,7 +1797,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number): { body: Body; topology: Topology } {
+  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number, asSaved = false): { body: Body; topology: Topology } {
     refuseIfTrapped("patchEdges");
     const summary = `${edges.length} edges, ${points.length} points, crown ${crown}`;
     if (!edges.length) throw new KernelFailure("patchEdges", "no edge to patch", summary);
@@ -1821,14 +1822,22 @@ export class ReplicadKernel implements GeometryKernel {
       // A loop in one plane, met at g0 with no points, is that plane exactly (upstream: whatever the crown).
       const flat = found.every((f) => f.continuity === "g0") && !points.length ? planarFill(loop.map((i) => found[i]!.edge), temps) : null;
       let faceShape: Occ;
+      // A rim of one edge has no sides to span between, and a crown is one rise of the loop's own shape: both are a height
+      // field over the loop's plane, where the loop has one.
+      const chain = loop.map((i) => found[i]!);
+      const rim = asSaved && found.length > 1 ? [] : rimOf(chain);
+      const ring = found.length === 1 || (!asSaved && rimCorners(rim) < 3);
+      const field = !flat && (ring || (crown !== 0 && !asSaved)) ? heightFace(chain, rim, points, crown, temps) : null;
       if (flat) faceShape = flat;
+      else if (field) faceShape = field;
       else {
         // The crowned fill passes through the plain one's points moved by the bump instead of `points` (upstream moves the
         // whole fitted surface, the points with it: only the loop stays where it is).
+        const sides = ring ? found.flatMap((f) => inPieces(f, Math.ceil(4 / found.length), temps, summary)) : found;
         const fill = (crowned: readonly Vec3[] | null): Occ => {
           const mk = new o.BRepOffsetAPI_MakeFilling(3, 15, 2, false, 1e-5, 1e-4, 1e-2, 0.1, 8, 9);
           temps.push(mk);
-          for (const f of found) {
+          for (const f of sides) {
             const e = o.TopoDS.Edge(f.edge);
             temps.push(e);
             if (f.continuity === "g0") mk.Add(e, o.GeomAbs_Shape.GeomAbs_C0, true);
@@ -1852,7 +1861,21 @@ export class ReplicadKernel implements GeometryKernel {
           return shape;
         };
         faceShape = fill(null);
-        if (crown !== 0) faceShape = fill(crownPoints(faceShape, found.map((f) => f.samples), crown));
+        // OCCT's filling says nothing when it runs wild between its sides and points: no fill reaches far past its loop,
+        // and a crowned one no further past the plain one than the crown lifts it.
+        const samples = chain.flatMap((f) => f.samples), size = extentOf(samples);
+        const tame = (within: readonly Vec3[], past: number): Vec3[] => {
+          if (asSaved) return [];
+          const reach = reachOf(faceShape);
+          const far = Math.max(...[0, 1, 2].map((k) => Math.max(Math.min(...within.map((p) => p[k]!)) - reach[0][k]!, reach[1][k]! - Math.max(...within.map((p) => p[k]!)))));
+          if (far > past) throw new KernelFailure("patchEdges", `the fill runs ${+far.toPrecision(3)} mm past where it should end: patch the opening in parts, or change the continuity or the crown`, summary);
+          return reach;
+        };
+        const plainReach = tame([...samples, ...points], 0.5 * size);
+        if (crown !== 0) {
+          faceShape = fill(crownPoints(faceShape, found.map((f) => f.samples), crown, asSaved ? null : loopRise(rim.map((r) => r.at))));
+          tame([...samples, ...plainReach], (1.1 * Math.abs(crown) + 0.02) * size);
+        }
       }
       const asFaces = explore(faceShape, "TopAbs_FACE");
       temps.push(...asFaces);
@@ -11309,11 +11332,121 @@ function chainedEdges(edges: readonly Occ[]): Occ[] {
   return order.map((k) => edges[k]!);
 }
 
+/** Points round a loop of edges given end to end, dense enough to fill between, with the normals of the faces beside it
+ *  where they are to be met. */
+function rimOf(chain: readonly { edge: Occ; face: Occ; continuity: PatchContinuity; ends: [Vec3, Vec3] }[]): RimPoint[] {
+  const count = Math.max(32, Math.ceil(192 / chain.length));
+  let end = chain.length > 1 ? chain[0]!.ends.reduce((m, p) => (sharedEnd(p, chain[1]!.ends) < sharedEnd(m, chain[1]!.ends) ? m : p)) : chain[0]!.ends[0];
+  return chain.flatMap(({ edge, face, continuity, ends }, side) => {
+    const e = cast(edge as never) as unknown as ReplicadEdge, f = cast(face as never) as unknown as ReplicadFace;
+    try {
+      const forward = dist(ends[0], end) <= dist(ends[1], end);
+      end = forward ? ends[1] : ends[0];
+      return Array.from({ length: count }, (_, k): RimPoint => {
+        const at = tuple(e.pointAt(forward ? k / count : 1 - k / count));
+        return { at, normal: continuity === "g0" ? null : tuple(f.normalAt([...at])), side };
+      });
+    } finally {
+      free(e, f);
+    }
+  });
+}
+
+const sharedEnd = (p: Vec3, ends: readonly Vec3[]) => Math.min(...ends.map((q) => dist(p, q)));
+
+/** The diagonal of the points' box. */
+function extentOf(points: readonly Vec3[]): number {
+  return Math.hypot(...[0, 1, 2].map((k) => Math.max(...points.map((p) => p[k]!)) - Math.min(...points.map((p) => p[k]!))));
+}
+
+/** The corners of a shape's box. */
+function reachOf(shape: Occ): [Vec3, Vec3] {
+  const s = cast(shape as never) as unknown as Shape3D, box = s.boundingBox;
+  try {
+    return box.bounds.map(tuple) as [Vec3, Vec3];
+  } finally {
+    box.delete();
+    free(s);
+  }
+}
+
+/** The furthest off its loop, and off the faces beside it (rad), a height field may lie. */
+const FIELD_GAP_MM = 1e-3;
+const FIELD_LEAN = (0.5 * Math.PI) / 180;
+
+/** The loop of `chain`'s edges filled by a height field over its plane (heightFill.ts) and trimmed to the edges, or null
+ *  where none meets them closely. */
+function heightFace(chain: readonly { edge: Occ; continuity: PatchContinuity }[], rim: readonly RimPoint[], points: readonly Vec3[], crown: number, temps: Occ[]): Occ | null {
+  if (chain.some((f) => f.continuity !== "g0" && f.continuity !== "g1")) return null;
+  const fill = heightFill(rim, points, crown);
+  if (!fill || fill.gap > FIELD_GAP_MM || fill.lean > FIELD_LEAN) return null;
+  const o = occ() as unknown as OcScrew, all = occ();
+  const keep = <T>(x: T): T => (temps.push(x as unknown as Occ), x);
+  const [rows, cols] = [fill.poles.length, fill.poles[0]!.length];
+  const net = keep(new o.NCollection_Array2_gp_Pnt(1, rows, 1, cols));
+  fill.poles.forEach((row, i) => row.forEach((p, j) => {
+    const q = new o.gp_Pnt(p[0], p[1], p[2]);
+    net.SetValue(i + 1, j + 1, q);
+    q.delete();
+  }));
+  const [uk, vk] = fill.knots.map((knots) => {
+    const a = keep(new o.NCollection_Array1_double(1, knots.length));
+    knots.forEach((x, i) => a.SetValue(i + 1, x));
+    return a;
+  });
+  const [um, vm] = fill.knots.map((knots) => {
+    const a = keep(new o.NCollection_Array1_int(1, knots.length));
+    knots.forEach((_, i) => a.SetValue(i + 1, i === 0 || i === knots.length - 1 ? fill.degree + 1 : 1));
+    return a;
+  });
+  const surface = keep(new o.Geom_BSplineSurface(net, uk, vk, um, vm, fill.degree, fill.degree, false, false));
+  // Edges of its own: fixing the face sets their tolerance, and the body's stay as they are.
+  const wire = keep(new all.BRepBuilderAPI_MakeWire());
+  for (const { edge } of chain) {
+    const held = all.BRep_Tool.Curve(keep(all.TopoDS.Edge(edge)), 0, 0) as unknown as { returnValue: Occ; First: number; Last: number };
+    wire.Add(keep(keep(new all.BRepBuilderAPI_MakeEdge(keep(held.returnValue), held.First, held.Last)).Edge()));
+  }
+  if (!wire.IsDone()) return null;
+  // The loop bounds the inside only one way round, and MakeFace can't tell which: its edges have no parameters on the
+  // surface yet. The other way round the checker refuses the face.
+  const round = keep(wire.Wire());
+  for (const w of [round, keep(all.TopoDS.Wire(keep(round.Reversed())))]) {
+    const mk = keep(new all.BRepBuilderAPI_MakeFace(surface, w, false));
+    if (!mk.IsDone()) return null;
+    const fix = keep(new all.ShapeFix_Face(keep(mk.Face())));
+    const range = keep(new all.Message_ProgressRange());
+    fix.Perform(range);
+    const face = keep(fix.Face());
+    if (keep(new all.BRepCheck_Analyzer(face, true)).IsValid()) return face;
+  }
+  return null;
+}
+
+/** A side of a loop to fill, cut into `count` pieces of equal length in its parameter, each on its own piece of the face
+ *  beside it (upstream fills a loop of fewer than three corners as a ring; OCCT's filling builds its first surface from
+ *  the sides and runs wild on fewer than four). */
+function inPieces<S extends { edge: Occ; face: Occ }>(side: S, count: number, temps: Occ[], summary: string): S[] {
+  const o = occ();
+  const e = cast(side.edge as never) as unknown as ReplicadEdge;
+  const at = Array.from({ length: count - 1 }, (_, k) => tuple(e.pointAt((k + 1) / count)));
+  free(e);
+  const cutters = at.map((p) => {
+    const q = new o.gp_Pnt(p[0], p[1], p[2]), mk = new o.BRepBuilderAPI_MakeVertex(q), v = mk.Vertex();
+    temps.push(q, mk, v);
+    return v;
+  });
+  const cut = splitBy(side.face, compoundOf(cutters, temps), temps, "patchEdges", summary);
+  const images = cut.sourceEdges.find((x) => x.edge.IsSame(side.edge))?.images ?? [];
+  if (cut.faces.length !== 1 || images.length !== count) throw new KernelFailure("patchEdges", "the loop's edge could not be cut into sides to fill between", `${summary}: ${images.length} pieces`);
+  return images.map((edge) => ({ ...side, edge, face: cut.faces[0]! }));
+}
+
 /** Points a crowned fill passes through (upstream fill_loop's crown): on a 5 × 5 grid over the loop's box in the plane
  *  square to the plain fill's normal (`s`, `t` the box's coordinates scaled to 0…1, `size` its diagonal), the plain fill's
  *  point there moved along that normal by crown × size × 16 s(1−s) t(1−t), which is nothing on the box's boundary. A grid
- *  point off the face (outside the loop) is left out. OCCT's filling then passes through them, the loop held. */
-function crownPoints(plain: Occ, loops: readonly (readonly Vec3[])[], crown: number): Vec3[] {
+ *  point off the face (outside the loop) is left out. OCCT's filling then passes through them, the loop held. With `rise`
+ *  (the loop's own, heightFill.ts) the move is crown × size × that instead of the box's bump. */
+function crownPoints(plain: Occ, loops: readonly (readonly Vec3[])[], crown: number, rise: ((p: Vec3) => number) | null = null): Vec3[] {
   const f = cast(plain as never) as unknown as ReplicadFace;
   try {
     const all = loops.flat();
@@ -11341,7 +11474,9 @@ function crownPoints(plain: Occ, loops: readonly (readonly Vec3[])[], crown: num
         const found = new FaceFinder().containsPoint([...q]).find(f.clone() as never) as unknown[];
         const on = found.length > 0;
         free(...found);
-        if (on) out.push(add(q, n, crown * size * 16 * s * (1 - s) * t * (1 - t)));
+        // Multiplied in this order: OCCT's filling turns a last digit of a point into another approximation, and a step
+        // recorded before keeps the digits of its shape.
+        if (on) out.push(add(q, n, rise ? crown * size * rise(q) : crown * size * 16 * s * (1 - s) * t * (1 - t)));
       }
     }
     if (!out.length) throw new KernelFailure("patchEdges", "not supported yet: crowning a patch whose loop the fill cannot keep clear", `crown ${crown}`);

@@ -657,10 +657,13 @@ export interface GeometryKernel {
   /** A closed loop of edges filled with one face (upstream patch_edges): the loop's edges are found on `sources` (the
    *  named body first, then the other surface bodies the loop may run across) by a point on each; the face is the plane
    *  where the loop lies in one, else a smooth surface (OCCT BRepOffsetAPI_MakeFilling) meeting each face beside the loop
-   *  as `edges` ask, through `points`, with `crown` (−0.9…3: the middle made fuller by crown × the loop's size × 16 s(1−s)
-   *  t(1−t) over the loop's box, as upstream's fill_loop; OCCT's filling is made to pass through those points). The face
-   *  is `patch`; its edges `patch|<role of the edge filled>`. */
-  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number): { body: Body; topology: Topology };
+   *  as `edges` ask, through `points`, with `crown` (−0.9…3: the middle made fuller by crown × the loop's size, in one
+   *  smooth rise of the loop's own shape, level along it). A loop of fewer than three corners, and a crowned one, is a
+   *  height field over the loop's plane where it has one (heightFill.ts). `asSaved` is the fill before upstream #37997,
+   *  for a step recorded then: a crown of 16 s(1−s) t(1−t) over the loop's box, a loop of few corners left to OCCT
+   *  unless it is one edge, and a fill that runs wild kept. The face is `patch`; its edges `patch|<role of the edge
+   *  filled>`. */
+  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number, asSaved?: boolean): { body: Body; topology: Topology };
   /** A surface body cut by `tool` and only what `keep` picks kept (upstream trim_keep). The cut must cross the body; a
    *  point to keep must lie on it, off the cut. Each piece keeps the role of the face it was cut from (`#2`… for a
    *  second piece of one face, in position order); an edge along the cut is `trim:<face>`, the others keep their roles.

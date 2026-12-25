@@ -41179,10 +41179,10 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "edges: [{step, role}] (a closed loop of edges, end to end: one face on them, the exact plane where the loop is planar and g0, else a smooth fill)",
+        "edges: [{step, role}] (a closed loop of any number of edges, end to end, one round edge too: one face on them, the exact plane where the loop is planar and g0, else a smooth fill; a fill that runs wild is refused with how far)",
         "continuity: g0|g1, or [{edge, g}] (the rest g0), or {all, edges}; g2 along a face is refused by name (not supported yet: this OCCT build's filling holds no curvature along a face's edge)",
         "points: [[x, y, z]] (up to 64 the fill passes through)",
-        "crown (−0.9…3: the middle made fuller by crown × the loop's size, along the loop's normal turned to its largest component positive)",
+        "crown (−0.9…3: the middle made fuller by crown × the loop's size, along the loop's normal turned to its largest component positive, in one smooth rise of the loop's own shape, level along it)",
         "sketch and profiles (flat patches of a sketch's regions, holes kept; default every profile)",
         "name (default the next free BodyN)"
       ],
