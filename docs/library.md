@@ -237,7 +237,7 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
 ```
 
 - **The tools:** `read` (read-only commands), `execute` (mutating ones), `batch` (several mutations as one change,
-  all or none; `"$0"` names what step 0 made, `"$0.created.curves.1"` a value of its result; one undo takes it back),
+  all or none; `"$0"` names what step 0 made, `"$0.created.curves.1"` a value of its result, `"$0~3:top"` the top of a pattern's third copy; one undo takes it back),
   `list_commands`, `describe_command`, `get_state`, `get_history` (the log's entries, each with its unit and whether it
   is on the design's path), `get_operation` (whether a change sent with an `operationId` landed), `amend`, `retract`,
   `resolve`, and `file` and `external` (below). A mutation carries `intent` and `expected_revision`, and optionally an

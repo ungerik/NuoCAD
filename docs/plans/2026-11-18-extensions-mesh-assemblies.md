@@ -4,7 +4,7 @@ Written 2026-11-18 from the code of PR #14 (construction replay), merged into `m
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
-`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, P1 (parameters and expressions) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, A2 (references across components, decisions 61 to 63) built 2026-12-20 with its frame mapping and the STEP case, the rest not built.
+`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, P1 (parameters and expressions) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, A2 (references across components, decisions 61 to 63) built 2026-12-20 with its frame mapping and the STEP case, K5 (solid patterns) built 2026-12-25, the rest not built.
 A3 (linked files: linked STEP files A3a, linked designs A3b) planned 2026-12-20 (decisions 54 to 57); A3a built 2026-12-20 ("A3a as built"), A3b planned in full 2026-12-20 (decisions 64 to 67, decided the same day), not built.
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
@@ -1662,8 +1662,8 @@ are P1's acceptance.
 49. **Which values take an expression:** every number in a registry command's params (extension steps,
     `file.insert_step`, the registry's reads), and the hand-written tools' main fields: the extrude's distances and
     tapers, a fillet's radius, a hole's sizes and depths, a thickness, a surface extrude's distance, and a sketch
-    dimension's value. Sketch coordinates, patterns, emboss and engrave offsets and canvas values stay numbers for
-    now.
+    dimension's value. Sketch coordinates, sketch patterns, emboss and engrave offsets and canvas values stay numbers for
+    now (solid patterns, step K5, take expressions).
 50. **UI in P1:** the Parameters dialog (name, expression, value, unit, comment, favourite, groups), value boxes that take
     an expression, and a definition typed into any such box (`width = 80`, upstream #2916 and #4071), which makes the
     user parameter and leaves the box reading `width`.

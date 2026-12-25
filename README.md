@@ -139,7 +139,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   design's user and text parameters (`parameters.*` and `expr.evaluate`: add, change, rename, delete, groups,
   favourites, import and export as text), each change a log step that replay applies before any other step, so a
   change re-evaluates every step that reads it; expressions with units and functions, or a definition such as
-  `w = 80`, in the extrude's, fillet's, chamfer's, shell's, hole's, coil's, thread's, basic solid's, move's, thicken's, construction
+  `w = 80`, in the extrude's, fillet's, chamfer's, shell's, hole's, coil's, thread's, basic solid's, move's, solid pattern's, thicken's, construction
   plane's and sketch dimension's values, in extension steps and in the registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
   Change Parameters, File › Change Parameters…). `inspect.parameter_variants` tries named sets of
   values in a copy of the design and says what volume and how many bodies each gives and what breaks;
@@ -219,7 +219,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 
 Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 
-- **Broader 3D solid modelling**: patterns, and construction axes and points. Of the surface commands,
+- **Broader 3D solid modelling**: patterns along a path, and construction axes and points. Of the surface commands,
   `surface.morph`, `surface.offset_curve` and `surface.midsurface` are not ported yet, with the reasons in
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md). `surface.edit_face`, `surface.from_net`,
   `surface.inset` and `surface.rebuild` are not ported yet either and are listed in [TODOS.md](TODOS.md).
