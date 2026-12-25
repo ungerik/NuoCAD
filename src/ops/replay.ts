@@ -39,6 +39,7 @@ import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, read
 import { faceFrame, facePlanePath, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { chamferSize } from "./chamfer.js";
 import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
+import { fullRoundError, isFullRound } from "./fullRound.js";
 import { blendContinuity, blendSeams, boundaryContinuity, CORNER_TRIMS, cornerSide, networkEntries, ruledMode } from "./surfaceshape.js";
 import { shellOptions } from "./shell.js";
 import { CROWN_MAX, CROWN_MIN, cuttingPlane, extendUpTo, keepPoints, OFFSET_TOLERANCE, parseEdgeRefs, parseFaceRefs, patchContinuity, patchPoints, namesFaces, SURFACE_MODIFIERS, SURFACE_TOOLS, surfaceRefList, surfaceToolRefs, trimTool } from "./surfacetools.js";
@@ -175,6 +176,8 @@ export interface StepResult {
   readonly followed?: readonly (string | { readonly sketch: string; readonly curve: string })[];
   /** Tapped solid.hole and solid.thread: the threads this step records, cosmetic or modelled. Absent without one. */
   readonly threads?: readonly ThreadInfo[];
+  /** solid.fillet's full round: the radius the two sides gave it (upstream radius_applied). */
+  readonly radiusApplied?: number;
   /** solid.shell: the maker of the body it hollows and the step that had last changed that body, which names the body's
    *  faces as they stood before it (also of a shell that failed); `prefixed`: the roles it names with the maker's id before
    *  them (`<maker>:top` for `top`), as a boolean leaves them. */
@@ -311,8 +314,22 @@ interface Outcome {
    *  warning (StepResult.landRefusal). */
   readonly landRefusal?: string;
   readonly threads?: readonly ThreadInfo[];
+  /** StepResult.radiusApplied. */
+  readonly radiusApplied?: number;
   /** An import's: what the file paints the body it made with (appearance.ts ImportedPaint). */
   readonly paint?: ImportedPaint;
+}
+
+/** A face a step names, on the body `on` of the step it is named on: its number there, a point inside it, and that body's
+ *  maker and name (pickedFaces). `what` names it in a message. */
+interface PickedFaceAt {
+  readonly at: Vec3;
+  readonly maker: string;
+  readonly name: string;
+  readonly role: string;
+  readonly on: Body;
+  readonly index: number;
+  readonly what: string;
 }
 
 interface Memo {
@@ -1188,6 +1205,11 @@ export class Replayer {
       }
       case "solid.fillet":
       case "solid.chamfer": {
+        if (isFullRound(step.command, p)) {
+          // As a shell: the steps whose faces it names, and the bodies as they stand at its place.
+          const own = surfaceRefList(step).map(({ ref }) => resolvedStep(step, folded, ref));
+          return withComp([...own, ...bodyStepsBefore(step, folded)]);
+        }
         const edgeSteps = (parseFilletEdges(p["edges"])?.refs ?? []).map((ref) => {
           const res = folded.resolutions.get(conflictKey(step.stepId, ref));
           return res && "rebind" in res ? res.rebind.step : ref.step;
@@ -2380,6 +2402,7 @@ export class Replayer {
         return this.surfaceTool(step, folded, ctx, ownComp);
       case "solid.fillet":
       case "solid.chamfer": {
+        if (isFullRound(step.command, p)) return this.fullRound(step, folded, ctx);
         const chamfer = step.command === "solid.chamfer" ? chamferSize(p, step.decided) : null;
         if (chamfer && !chamfer.ok) return stepFailed(base, `${chamfer.pointer.slice(1)} must be ${chamfer.expected}`);
         const radius = p["radius"];
@@ -4324,6 +4347,7 @@ export class Replayer {
       ...(outcome.warning ? { warning: outcome.warning } : {}),
       ...(outcome.landRefusal ? { landRefusal: outcome.landRefusal } : {}),
       ...(outcome.threads?.length ? { threads: outcome.threads } : {}),
+      ...(outcome.radiusApplied !== undefined ? { radiusApplied: outcome.radiusApplied } : {}),
       memoHit,
     });
     const memoKey = key;
@@ -5129,16 +5153,9 @@ export class Replayer {
     const failed = (error: string) => stepFailed(base, error);
     const read = shellOptions(p);
     if (!read.ok) return failed(`${read.pointer.slice(1)} must be ${read.expected}`);
-    const located: { at: Vec3; maker: string; name: string; role: string; on: Body; index: number; what: string }[] = [];
-    for (const ref of read.faces) {
-      const face = this.locateFace(step, ref, folded, ctx);
-      if ("retracted" in face) {
-        ctx.onPath.delete(step.stepId);
-        return stepRetracted(base);
-      }
-      if ("result" in face) return face;
-      located.push({ at: face.at, maker: face.part.maker, name: face.part.name, role: face.info.role, on: face.part.body, index: face.info.index - face.part.faceOffset, what: `face ${face.info.role} of step ${face.ref.step}` });
-    }
+    const found = this.pickedFaces(step, read.faces, folded, ctx);
+    if ("result" in found) return found;
+    const { located } = found;
     const first = located[0];
     const other = located.find((f) => f.maker !== first!.maker);
     if (other) return failed(`the picked faces are on more than one body (${first!.name} and ${other.name}): shell one body at a time`);
@@ -5149,35 +5166,11 @@ export class Replayer {
     if (first && first.maker !== body.maker) return failed(`${first.what} is on body ${first.name}, not ${body.name}: the faces must be on one body`);
     if (body.component !== readerOf(ctx, step)) return failed(`body ${body.name} belongs to another component; cross-component references wait for step A2`);
     const topology = ctx.topologyOf.get(body.body) ?? this.kernel.topology(body.body), prefix = `${body.maker}:`;
-    /** A role without the maker's id before it and without the numbers of its pieces. */
-    const line = (role: string) => (role.startsWith(prefix) ? role.slice(prefix.length) : role).replace(/(#\d+)+$/, "");
     const opened = new Set<number>();
     for (const f of located) {
-      if (f.on === body.body) {
-        opened.add(f.index);
-        continue;
-      }
-      let k = this.facesHolding(body.body, f.at);
-      // A hole made since may have its edge just there: of the faces that meet at it, the one in the picked face's plane.
-      const surface = k.length > 1 ? this.reads.faceSurfaces(f.on)[f.index] : undefined;
-      if (surface?.kind === "plane") {
-        const now = this.reads.faceSurfaces(body.body);
-        k = k.filter((i) => { const x = now[i]; return x?.kind === "plane" && dot(x.normal, surface.normal) > 1 - 1e-9; });
-      }
-      // A face that is gone, found again as the only one level with it, may be another, as the second of two bosses.
-      if (!this.reads.facesAt(f.on, f.at, 1e-5).includes(f.index)) return failed(`${f.what} is no longer on ${body.name}, which has another face level with it: name the face to open`);
-      // What is left of the face: those of its name that lie on it, or it on them where it grew. Cut apart since, it is no
-      // longer one to open, and its middle does not say which piece is meant. What a later step put just there instead, as
-      // a post level with the face round it, is another face.
-      const left = topology.faces.filter((x) => {
-        if (line(x.role) !== line(f.role)) return false;
-        const inside = k.length === 1 && k[0] === x.index ? null : this.reads.faceInside(body.body, x.index);
-        return !inside || this.reads.facesAt(f.on, inside, 1e-5).includes(f.index);
-      });
-      if (left.length > 1) return failed(`${f.what} is in ${left.length} pieces on ${body.name}: name those to open as step ${body.step} does (${left.map((x) => x.role).join(", ")})`);
-      if (left.length === 1) k = [left[0]!.index];
-      if (k.length !== 1) return failed(`${f.what} is not one face of ${body.name} as it stands`);
-      opened.add(k[0]!);
+      const k = this.pickedFaceNow(f, body, topology, "open");
+      if (typeof k === "string") return failed(k);
+      opened.add(k);
     }
     const open = [...opened];
     const { options } = read;
@@ -5192,6 +5185,82 @@ export class Replayer {
       };
     });
     return { result: { ...result, shelled: { maker: body.maker, before: body.step, prefixed } } };
+  }
+
+  /** The faces a shell or a full round names, as the steps they are named on left them, or why the step stops there: a
+   *  reference that names none is a conflict, one answered by a retract takes the step off the path. */
+  private pickedFaces(step: FoldedStep, refs: readonly EntityRef[], folded: Folded, ctx: Ctx): { located: PickedFaceAt[] } | { result: StepResult } {
+    const located: PickedFaceAt[] = [];
+    for (const ref of refs) {
+      const face = this.locateFace(step, ref, folded, ctx);
+      if ("retracted" in face) {
+        ctx.onPath.delete(step.stepId);
+        return stepRetracted({ stepId: step.stepId, command: step.command });
+      }
+      if ("result" in face) return face;
+      located.push({ at: face.at, maker: face.part.maker, name: face.part.name, role: face.info.role, on: face.part.body, index: face.info.index - face.part.faceOffset, what: `face ${face.info.role} of step ${face.ref.step}` });
+    }
+    return { located };
+  }
+
+  /** Which face of `body`, as it stands with `topology`, the picked face `f` is now, or why none is: it is gone, or a later
+   *  step cut it apart. `toDo` says in the message what the step does with it. */
+  private pickedFaceNow(f: PickedFaceAt, body: ResolvedBody, topology: Topology, toDo: string): number | string {
+    if (f.on === body.body) return f.index;
+    const prefix = `${body.maker}:`;
+    /** A role without the maker's id before it and without the numbers of its pieces. */
+    const line = (role: string) => (role.startsWith(prefix) ? role.slice(prefix.length) : role).replace(/(#\d+)+$/, "");
+    let k = this.facesHolding(body.body, f.at);
+    // A hole made since may have its edge just there: of the faces that meet at it, the one in the picked face's plane.
+    const surface = k.length > 1 ? this.reads.faceSurfaces(f.on)[f.index] : undefined;
+    if (surface?.kind === "plane") {
+      const now = this.reads.faceSurfaces(body.body);
+      k = k.filter((i) => { const x = now[i]; return x?.kind === "plane" && dot(x.normal, surface.normal) > 1 - 1e-9; });
+    }
+    // A face that is gone, found again as the only one level with it, may be another, as the second of two bosses.
+    if (!this.reads.facesAt(f.on, f.at, 1e-5).includes(f.index)) return `${f.what} is no longer on ${body.name}, which has another face level with it: name the face to ${toDo}`;
+    // What is left of the face: those of its name that lie on it, or it on them where it grew. Cut apart since, it is no
+    // longer one to name, and its middle does not say which piece is meant. What a later step put just there instead, as
+    // a post level with the face round it, is another face.
+    const left = topology.faces.filter((x) => {
+      if (line(x.role) !== line(f.role)) return false;
+      const inside = k.length === 1 && k[0] === x.index ? null : this.reads.faceInside(body.body, x.index);
+      return !inside || this.reads.facesAt(f.on, inside, 1e-5).includes(f.index);
+    });
+    if (left.length > 1) return `${f.what} is in ${left.length} pieces on ${body.name}: name ${toDo === "open" ? "those" : "the one"} to ${toDo} as step ${body.step} does (${left.map((x) => x.role).join(", ")})`;
+    if (left.length === 1) k = [left[0]!.index];
+    return k.length === 1 ? k[0]! : `${f.what} is not one face of ${body.name} as it stands`;
+  }
+
+  /**
+   * solid.fillet's full round (upstream eval_full_round.rs at 0b976da3): the second of the three faces named made one half
+   * round between the other two, whose distance sets its radius anew on every replay. The body keeps its name and its other
+   * faces their roles; the round is `<step>:blend(<the end's role>)`.
+   */
+  private fullRound(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } {
+    const failed = (error: string) => stepFailed({ stepId: step.stepId, command: step.command }, error);
+    const bad = fullRoundError(step.params);
+    if (bad) return failed(`${bad.pointer.slice(1)} must be ${bad.expected}`);
+    const found = this.pickedFaces(step, step.params["faces"] as EntityRef[], folded, ctx);
+    if ("result" in found) return found;
+    const { located } = found, first = located[0]!;
+    const other = located.find((f) => f.maker !== first.maker);
+    if (other) return failed(`a full round takes three faces of one solid, and these are on ${first.name} and ${other.name}`);
+    const body = this.namedBody(ctx, first.maker, first.name, step.stepId);
+    if ("error" in body) return failed(`body: ${body.error}`);
+    if (body.component !== readerOf(ctx, step)) return failed(`body ${body.name} belongs to another component; cross-component references wait for step A2`);
+    const topology = ctx.topologyOf.get(body.body) ?? this.kernel.topology(body.body);
+    const at: number[] = [];
+    for (const f of located) {
+      const k = this.pickedFaceNow(f, body, topology, "round");
+      if (typeof k === "string") return failed(k);
+      at.push(k);
+    }
+    const key = hash([step.stepId, "full_round", at, body.maker, ctx.stepHash.get(body.step) ?? ""]);
+    return this.buildBodies(step, ctx, key, [body.name], () => {
+      const made = this.kernel.fullRound(body.body, at as [number, number, number], { topology, blend: (role) => `${step.stepId}:blend(${role})` });
+      return { changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }], primary: body.name, radiusApplied: made.radius };
+    });
   }
 
   /** `target` with the grooves of modelled threads cut into its walls, each wall set to its thread's size first (it keeps
@@ -7233,6 +7302,7 @@ function renamedOutcome(o: Outcome, from: readonly string[], to: readonly string
     ...(o.warning !== undefined ? { warning: text(o.warning) } : {}),
     ...(o.landRefusal !== undefined ? { landRefusal: text(o.landRefusal) } : {}),
     ...(o.threads ? { threads: o.threads.map((t) => ({ ...t, body: r(t.body) })) } : {}),
+    ...(o.radiusApplied !== undefined ? { radiusApplied: o.radiusApplied } : {}),
     ...(o.paint ? { paint: o.paint } : {}),
   };
 }
@@ -7298,7 +7368,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
     closure.add(id);
     const s = byId.get(id);
     if (!s) continue;
-    if (EDGE_BLENDS.has(s.command)) {
+    if (EDGE_BLENDS.has(s.command) && !isFullRound(s.command, s.params)) {
       for (const r of parseFilletEdges(s.params["edges"])?.refs ?? []) {
         const res = folded.resolutions.get(conflictKey(s.stepId, r));
         queue.push(res && "rebind" in res ? res.rebind.step : r.step);
@@ -7311,7 +7381,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
       if (typeof t === "string") queue.push(t);
     } else if (MOTION_COMMANDS.has(s.command)) {
       if (Array.isArray(s.decided?.["bodies"])) for (const t of s.decided["bodies"] as unknown[]) if (typeof t === "string") queue.push(t);
-    } else if (namesFaces(s.command)) {
+    } else if (namesFaces(s.command, s.params)) {
       for (const t of surfaceToolMakers(s)) queue.push(t);
       for (const { ref: r } of surfaceRefList(s)) {
         const res = folded.resolutions.get(conflictKey(s.stepId, r));

@@ -188,7 +188,7 @@ function pickInput(): PickInput | null {
     s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() ? ["plane", "cplane", "face"]
     : isPlaneDialog(s.dialog) ? [...ACCEPTS[s.dialog.active]]
     : canvasChoosesPlane() ? (s.dialog?.kind === "insertCanvas" && s.dialog.decal ? ["face"] : ["plane", "face"])
-    : s.dialog?.kind === "fillet" || s.dialog?.kind === "chamfer" ? ["edge"]
+    : s.dialog?.kind === "fillet" || s.dialog?.kind === "chamfer" ? [s.dialog.kind === "fillet" && s.dialog.type === "full_round" ? "face" : "edge"]
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
     : s.dialog?.kind === "emboss" || s.dialog?.kind === "engrave" ? (s.dialog.pickFace ? ["face"] : [])
@@ -264,6 +264,15 @@ function clickPick(p: Pick | null, toggle: boolean): void {
       if (!face) return s.say(meshFaceRefusal("Redefine Sketch Plane", p.sel.body) ?? "Redefine Sketch Plane: this face has no stable reference yet (it was not made by an extrude)", true);
       s.patchDialog({ plane: { face: face.ref }, planeLabel: face.label });
     }
+    return;
+  }
+  if (d?.kind === "fillet" && d.type === "full_round") {
+    if (p?.sel.kind !== "face") return;
+    const sel = p.sel, face = faceRef(sel.body, sel.index);
+    if (!face) return s.say(meshFaceRefusal("Fillet", sel.body) ?? "Fillet: this face has no stable reference yet (its step does not name it by a role)", true);
+    if (face.ref.step === d.editing) return s.say("Fillet: this face was made by the step being edited", true);
+    const faces = d.faces ?? [], same = (f: EdgePick) => picksEdge(f, face.ref);
+    s.patchDialog({ faces: faces.some(same) ? faces.filter((f) => !same(f)) : [...faces, { body: sel.body, index: sel.index, ref: face.ref, label: face.label }] });
     return;
   }
   if (d?.kind === "fillet" || d?.kind === "chamfer") {
@@ -626,6 +635,12 @@ export function Viewport() {
     if (dialog?.kind === "shell") return [...pickedBodies(dialog), ...bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (dialog.faces.some((f) => picksFace(f, b.name, x.ref, maker)) ? [{ kind: "face" as const, body: b.name, index: k }] : [])))];
     if (dialog?.kind !== "fillet" && dialog?.kind !== "chamfer") return [];
     const out: Sel[] = [];
+    if (dialog.kind === "fillet" && dialog.type === "full_round") {
+      for (const { view: b } of bodies) b.faces.forEach((x, k) => {
+        if (x.ref && dialog.faces?.some((f) => picksEdge(f, x.ref!))) out.push({ kind: "face", body: b.name, index: k });
+      });
+      return out;
+    }
     for (const { view: b } of bodies) {
       b.edges.forEach((e, k) => {
         if (e.ref && dialog.edges.some((p) => picksEdge(p, e.ref!))) out.push({ kind: "edge", body: b.name, index: k });

@@ -366,6 +366,10 @@ export type Dialog =
       readonly kind: "fillet";
       readonly edges: readonly EdgePick[];
       readonly radius: string;
+      /** Type (dialogs_dense.rs FILLET_TYPES): Constant radius when absent, or Full round, which takes `faces` (a side, the
+       *  end to round, the parallel side) in place of the edges and the radius. */
+      readonly type?: "constant" | "full_round";
+      readonly faces?: readonly EdgePick[];
       readonly editing?: string;
       /** Edit Fillet of an {all: <step>} fillet: the step whose body's edges it rounds (`edges` is then empty: the set is
        *  every edge of the body when the fillet runs, which no list names). OK sends {all} back while the selection is left

@@ -577,6 +577,12 @@ export interface GeometryKernel {
    *  drop a boss or fill a hole, or runs into another part of the body or another round. A round OCCT gives up on fails
    *  with OCCT's own error, which names no edge. */
   fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology };
+  /** The end faces[1] of a solid made one half round between its parallel sides faces[0] and faces[2] (indices; upstream
+   *  full_round), and the round's radius, half the distance between them. The end is flat with four straight edges, and may
+   *  slope between the sides; its two other neighbours are flat and square to the edges taken away. The round takes
+   *  `names.blend(<the end's role>)`, every other face keeps its role; a hole the round runs over stays, open on it. A
+   *  KernelFailure for other faces, a surface body, and where the round would not take the whole end or leave both sides. */
+  fullRound(body: Body, faces: readonly [number, number, number], names?: FilletNames): { body: Body; topology: Topology; radius: number };
   /** A flat bevel on the edges whose midpoints are given and on each one's whole tangent chain (every edge that takes one
    *  when `edgeMidpoints` is "all"). Faces are named as a fillet's are, each edge of a chain giving its bevel its own
    *  name. Midpoint `i` is of an edge of `namedOn[i]`, the body as an earlier step made it (default: `body`): what is left

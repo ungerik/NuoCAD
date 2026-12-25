@@ -28,6 +28,7 @@ import { featureFolder, sketchNames } from "./features";
 import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/profiles";
 import type { Vec2 } from "../../kernel/types";
 import { parseFilletEdges } from "../../ops/edgeRefs";
+import { isFullRound } from "../../ops/fullRound";
 import { pickBody } from "../dialogs/bodyPicks";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
 import { isUnmet } from "../../ops/requirements";
@@ -883,6 +884,12 @@ export async function editFeature(step: string): Promise<void> {
       // "all" goes back as "all" until the selection is changed (calls.ts extrudeCall).
       ...(p["profiles"] === "all" ? { all: true as const } : {}),
     });
+    return;
+  }
+  if (isFullRound(params.command, params.params)) {
+    // Its faces as a shell's: by what the step names, found on the body by what a rebind answering one names.
+    const { faces } = shellDialogFromParams(step, params.params, params);
+    s.openDialog({ kind: "fillet", type: "full_round", edges: [], radius: "2 mm", faces, editing: step });
     return;
   }
   if (params.command === "solid.fillet" || params.command === "solid.chamfer") {

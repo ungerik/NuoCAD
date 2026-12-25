@@ -434,7 +434,8 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   would lose a boss or run a round through something else fails, naming the edge. What is left of a round on top of an
   island in a pocket, and each piece of a pocket's face the round cuts in several, adds the faces it ends at to its name,
   `<role>@<faceRole>+<faceRole>`; where several pieces end at the same faces it is `<role>@face:<k>`, which references
-  refuse (2026-12-24). **A chamfer** (2026-12-22;
+  refuse (2026-12-24). **A full round** (2026-12-25; `GeometryKernel.fullRound`) names its half round
+  `<filletStep>:blend(<endRole>)` after the end it took the place of; every other face keeps its role. **A chamfer** (2026-12-22;
   `GeometryKernel.chamfer`, `BRepFilletAPI_MakeChamfer`) names its bevels and corner patches the same way (since
   2026-12-25 three bevels at a corner run to a point by default and leave no patch; `corner: chamfer` cuts one), and gives
   every edge of a picked edge's tangent chain a bevel named after that edge. **A shell** (2026-12-23;
@@ -633,7 +634,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Sketch` | `sketch.create` … `sketch.finish`, `sketch.project`, `sketch.include_3d`, `sketch.intersect` (`sketch.rs`, `sketch_project.rs`, `edit.rs`) | none (solver) | `op sketch.create` plus child ops per entity command; solved at `sketch.finish` |
 | `Extrude` | `solid.extrude`, `solid.press_pull` (`features.rs`, `edit.rs`) | `extrude`, `extrude_tapered` (`extrude`), `boolean` for join/cut/intersect | `op solid.extrude {sketch, distance, extent, direction, through_all, to, to_offset, distance2, through_all2, taper, taper2, operation, targets}` |
 | `Revolve` | `solid.revolve` (`features.rs`) | `revolve`, `revolve_whole` (`revolveProfiles`: OCCT's `BRepPrimAPI_MakeRevol`, the axis read again on every replay) + `boolean` for join/cut/intersect | `op solid.revolve {sketch, profiles, axis, angle, angle2, direction: symmetric \| positive, to, operation, targets, touching, name}` (surfaces plan, slice T3) |
-| `Fillet` | `solid.fillet` (`features.rs`) | `fillet`, `fillet_max`, `fillet_each` (`fillet`) | `op solid.fillet {edges: refs, radius, type}` |
+| `Fillet` | `solid.fillet` (`features.rs`) | `fillet`, `fillet_max`, `fillet_each` (`fillet`) | `op solid.fillet {edges: refs, radius, type}`, or `{type: full_round, faces: [side, end, side]}` (2026-12-25; `fullRound`, built directly since OCCT's fillet gives up at exactly half the width) |
 | `Chamfer` | `solid.chamfer` (`features.rs`) | `chamfer` (`chamfer`) | `op solid.chamfer {edges: refs, distance, distance2 \| angle, flip, corner: mitre \| chamfer}`; `corner` since 2026-12-25; the first face (`distance`'s) faces up most (+Z), once per tangent chain, and the first by role where both lean alike (`src/kernel/chamferSides.ts`) |
 | `Box` | `solid.box` (`features.rs`) | `box_solid` (`primitive`) + `boolean` | `op solid.box {length, width, height, corner \| center, operation, targets, touching, name}` (2026-12-23); face roles `+x`, `-x`, `+y`, `-y`, `+z`, `-z`; upstream's `turn` is `decided.turn`, written by Paste New |
 | `Cylinder` | `solid.cylinder` (`features.rs`) | `cylinder` (`primitive`) + `boolean` | `op solid.cylinder {radius \| diameter, height, base, axis, operation, targets, touching, name}` (2026-12-23; `references` refused); face roles `side`, `bottom`, `top` |

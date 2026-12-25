@@ -105,6 +105,7 @@ export function dialogOf(call: OpCall): Dialog | null {
     }
     case "solid.fillet": {
       const p = call.params;
+      if (p.type === "full_round") return { kind: "fillet", type: "full_round", edges: [], radius: "", faces: p.faces.map((ref, i) => ({ body: "", index: i, ref, label: `Face ${i + 1}` })) };
       if (!Array.isArray(p.edges)) return { kind: "fillet", edges: [], radius: `${p.radius} mm`, all: p.edges.all };
       return { kind: "fillet", edges: p.edges.map((ref, i) => ({ body: "", index: i, ref, label: `Edge ${i + 1}` })), radius: `${p.radius} mm` };
     }
@@ -359,6 +360,7 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
     }
     case "solid.fillet":
       for (const e of Array.isArray(p["edges"]) ? p["edges"] : []) out.push(at(e));
+      for (const face of Array.isArray(p["faces"]) ? p["faces"] : []) out.push(at({ face }));
       break;
     case "solid.combine":
       out.push(named(p["target"]));

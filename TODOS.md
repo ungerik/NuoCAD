@@ -814,8 +814,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
       - A hole or boss across the seam of a round face (OCCT starts a cylinder's face at +X, so a hole along X in a pin's side
         is one): its opening is no closed line inside the face, so it is not found to be cut again. A quarter turn further
         the same hole is kept.
-      - A hole or boss the round's end line only crosses or touches, a full round, and a radius equal to a face's width: OCCT
-        mostly gives up (`StdFail_NotDone`), as before. Some of the holes it does round, with the end line bent round the
+      - A hole or boss the round's end line only crosses or touches, and a radius equal to a face's width: OCCT mostly
+        gives up (`StdFail_NotDone`), as before; two rounds that meet in a full round are `type: full_round` since 2026-12-25. Some of the holes it does round, with the end line bent round the
         hole's rim in several pieces, where upstream rolls on past the hole; that shape is as it was before the checks.
       - A hole whose floor meets the round in a single point is refused by the new checks.
       - A round-bottomed dimple that reaches only a little past the round, up to some tenths of a mm depending on how the
@@ -1683,7 +1683,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     hide that body again, as visibility is not part of undo.
   - **Agent views (the agent-views plan):** `isolate`, `hide` and `opacity` for one screenshot (#34022), `transparent`
     (#33939), and the agent cursor that fades after 60 s without use (#34425).
-  - **New functionality worth a plan of its own:** patterns of picked faces (#32536), a full-round fillet (#36400), Split
+  - **New functionality worth a plan of its own:** patterns of picked faces (#32536), Split
     Body (#38585, #30697), Solid Sweep (#33511), body lists that follow a step (#23780), Rib and Web with a draft angle
     (#36499), comparing two saved designs (#35710), `inspect.distance_to_body` (#33131), `inspect.parameter_variants`,
     STEP files stored as triangles (#36700), Helix (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).

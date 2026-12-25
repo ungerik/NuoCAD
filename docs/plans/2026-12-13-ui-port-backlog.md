@@ -1333,7 +1333,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **Browser folder eyes, folder menus, Expand All** (3): #33941 #36327 #33066
 - **Custom shortcuts** (3): #33187 #35786 #35628. NuoCAD's keys are fixed, so its menus' fixed key texts are right except for the Mac names (PORT 36430).
 - **Stepping values with keys or wheel** (3): #32261 #34753 #36484. follow-ups of backlog item a49698ee3d, still open.
-- **Fillet options** (3): #36398 #36400 #34261
+- **Fillet options** (3): #36398 #36400 #34261. Full round (#36400) landed 2026-12-25.
 - **Pen input** (2): #29291 #33358
 - **Opening other formats with File > Open, files dropped on the window** (2): #34535 #22733. NuoCAD has no drop handler; SVG comes in through Insert SVG only.
 - **Slicer hand-off** (2): #35893 #33921

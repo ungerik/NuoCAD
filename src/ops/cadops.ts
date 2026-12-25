@@ -69,6 +69,7 @@ import { MATCH_KEEPS_CUTS, namesFaces, patchDecision, recordedContinuity, SURFAC
 import { cornerSide, networkEntries, surfaceShapeParamsError } from "./surfaceshape.js";
 import { chamferSize, MITRED, type SolidChamferParams } from "./chamfer.js";
 import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
+import { FILLET_KEYS, fullRoundError, isFullRound, type SolidFilletParams } from "./fullRound.js";
 import { canonical } from "../util/json.js";
 import { patternParamsError } from "./sketchpattern.js";
 import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
@@ -239,6 +240,8 @@ export interface OpResult extends ParameterReply {
   readonly part?: { readonly component: string; readonly metadata: Readonly<Record<string, unknown>>; readonly properties: Readonly<Record<string, string>>; readonly changed_properties: readonly string[] };
   /** solid.hole and solid.thread: the threads this step records, cosmetic or modelled, if any. */
   readonly threads?: readonly ThreadInfo[];
+  /** solid.fillet's full round: the radius its two sides gave it. */
+  readonly radius_applied?: number;
   /** appearance.assign and .paste (upstream AppearanceAssignResult): the targets and the look they got (null: cleared);
    *  appearance.replace (upstream AppearanceReplaceResult): how many overrides it rewrote. */
   readonly appearance?: { readonly bodies: readonly string[]; readonly faces: readonly { readonly body: string; readonly point: Vec3 }[]; readonly components: readonly string[]; readonly appearance: Look | null } | { readonly count: number };
@@ -974,7 +977,7 @@ const KEYS = {
   "sketch.inspect": ["sketch"],
   "sketch.solve": ["sketch"],
   "solid.extrude": ["sketch", "distance", "extent", "direction", "through_all", "to", "to_offset", "distance2", "through_all2", "taper", "taper2", "profiles", "name", "operation", "targets", "touching", "all_bodies_touched"],
-  "solid.fillet": ["edges", "radius"],
+  "solid.fillet": FILLET_KEYS,
   "solid.chamfer": ["edges", "distance", "distance2", "angle", "flip", "tangent_chain", "corner"],
   "solid.combine": ["target", "tools", "operation", "keep_tools"],
   "solid.remove": ["bodies"],
@@ -1726,11 +1729,21 @@ export class PilotCadOps implements CadOps {
         for (const k of ["operation", "targets", "touching"] as const) if (params[k] !== undefined) p[k] = params[k];
         return this.landTried(id, p, meta, withSectionProfiles(composeDecided(undefined, this.targetsDecision(p)), this.loftDecision(p)));
       }),
-    fillet: (params: { edges: EntityRef[] | { all: string }; radius: Expr }, meta: Meta): Result<OpResult> =>
+    /**
+     * Upstream solid.fillet: `edges` of one solid rounded by one `radius`, or with `type: "full_round"` the three `faces`
+     * side, end, side of which the end becomes one half round (fullRound.ts). A full round is tried first, as upstream
+     * refuses faces it cannot round between.
+     */
+    fillet: (params: SolidFilletParams, meta: Meta): Result<OpResult> =>
       this.mutate("solid.fillet", params, meta, () => this.expressed("solid.fillet", params, meta, (params, meta) => {
         const bad = paramsError("solid.fillet", params);
         if (bad) return fail(bad);
         if (this.state.openSketch) return fail(disabled("solid.fillet", "a sketch is being edited", "sketch.finish"));
+        if (params.type === "full_round") {
+          const faces = this.surfaceRefs("solid.fillet", "/faces", "face", params.faces);
+          if (!faces.ok) return faces;
+          return this.landTried("solid.fillet", { type: params.type, faces: faces.value.refs }, meta, undefined);
+        }
         const refused = this.filletRefsError("solid.fillet", params.edges);
         if (refused) return fail(refused);
         return this.appendOp("solid.fillet", { edges: params.edges, radius: params.radius }, meta, this.mintStep(), this.filletDecision(params.edges));
@@ -5443,7 +5456,7 @@ export class PilotCadOps implements CadOps {
       case "construct.plane.offset": return this.construct.planeOffset(params as unknown as PlaneOffsetParams, meta);
       case "construct.plane.at_angle": return this.construct.planeAtAngle(params as unknown as PlaneAtAngleParams, meta);
       case "solid.extrude": return this.solid.extrude(params as { sketch?: string; distance: number }, meta);
-      case "solid.fillet": return this.solid.fillet(params as { edges: EntityRef[]; radius: number }, meta);
+      case "solid.fillet": return this.solid.fillet(params as unknown as SolidFilletParams, meta);
       case "solid.chamfer": return this.solid.chamfer(params as unknown as SolidChamferParams, meta);
       case "solid.combine": return this.solid.combine(params as { target: string; tools: string[] }, meta);
       case "solid.remove": return this.solid.remove(params as { bodies: string[] }, meta);
@@ -5721,7 +5734,7 @@ export class PilotCadOps implements CadOps {
         const twice = isPrimitive(target.value.command) ? primitiveSaidTwice(target.value.command, { ...base, ...params }) : target.value.command === "solid.coil" ? coilSaidTwice({ ...base, ...params }) : [];
         if (twice.length) params = { ...params, ...Object.fromEntries(twice.map((k) => [k, null])) };
         // A surface tool's faces or edges are recorded by role, as the call records them.
-        if (namesFaces(target.value.command)) params = this.surfaceRefsByRole(target.value.command, stepId, params);
+        if (namesFaces(target.value.command, { ...base, ...params })) params = this.surfaceRefsByRole(target.value.command, stepId, params);
         // A revolve's axis edge or face and its To face too, checked as the call checks them.
         if (REVOLVES.has(target.value.command) && ("axis" in params || "to" in params)) {
           const sent: Record<string, unknown> = {};
@@ -5827,7 +5840,7 @@ export class PilotCadOps implements CadOps {
           }
         }
         // Tried first too: features that not every profile, path or body can take.
-        if (step.command === "solid.emboss" || step.command === "solid.hole" || step.command === "solid.coil" || PRIMITIVES.has(step.command) || step.command === "solid.thread" || step.command === "solid.shell" || step.command === "solid.sweep" || step.command === "solid.pipe") {
+        if (step.command === "solid.emboss" || step.command === "solid.hole" || step.command === "solid.coil" || PRIMITIVES.has(step.command) || step.command === "solid.thread" || step.command === "solid.shell" || step.command === "solid.sweep" || step.command === "solid.pipe" || isFullRound(step.command, { ...step.params, ...params })) {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
@@ -5899,7 +5912,7 @@ export class PilotCadOps implements CadOps {
       // A surface tool names faces (an unstitch, a reverse, an offset) or edges (a patch).
       const revolveKind = owner && REVOLVES.has(owner.command) ? revolveRefList(owner.params).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind : undefined;
       const motionKind = owner ? motionRefs(owner.command, owner.params).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind : undefined;
-      const surfaceKind = revolveKind ?? motionKind ?? (owner && namesFaces(owner.command) ? (surfaceRefList(owner).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind ?? (owner.command === "surface.patch" || owner.command === "surface.extend" ? "edge" : "face")) : undefined);
+      const surfaceKind = revolveKind ?? motionKind ?? (owner && namesFaces(owner.command, owner.params) ? (surfaceRefList(owner).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind ?? (owner.command === "surface.patch" || owner.command === "surface.extend" ? "edge" : "face")) : undefined);
       const kind = onFace || onLook || onCanvas ? "face" : onTo ? ("face" in toObject ? "face" : "vertex") : surfaceKind ?? (owner ? referenceKind(owner, c.ref) : "edge");
       const bodyRef = kind === "body" || parseFilletEdges(owner?.params["edges"])?.all === true; // a body, or an {all: <step>} fillet
       if (!isRetractChoice(choice) && !isRebindChoice(choice, bodyRef)) {
@@ -5980,8 +5993,9 @@ export class PilotCadOps implements CadOps {
       // A rebind of a projection or of a sketch's face is tried first, as Redefine Sketch Plane is: one the step cannot
       // build on (a curved face for a sketch, a source that projects to nothing) is refused, not logged as a failed step.
       // So is a fillet's or chamfer's to a body that is a surface where the step stands (a later step may close or open it).
-      const blend = owner !== undefined && EDGE_BLENDS.has(owner.command);
-      if ("rebind" in choice && (linked || onFace || onTo || motionKind || blend || owner?.command === "solid.shell")) {
+      const fullRound = isFullRound(owner?.command ?? "", owner?.params);
+      const blend = owner !== undefined && EDGE_BLENDS.has(owner.command) && !fullRound;
+      if ("rebind" in choice && (linked || onFace || onTo || motionKind || blend || fullRound || owner?.command === "solid.shell")) {
         const outer = this.draft;
         this.draft = { state: this.state };
         try {
@@ -8511,7 +8525,7 @@ export class PilotCadOps implements CadOps {
   /** The faces an amend of a shell sends as they are looked up: one a rebind of this shell answers is the face that names,
    *  so that a kept face whose own step no longer has it is not refused. Other steps' lists stay as they are. */
   private shellFacesMeant(step: FoldedStep, faces: readonly unknown[]): readonly unknown[] {
-    return (step.command === "solid.shell" && reboundRefs(step.stepId, faces as EntityRef[], this.folded.resolutions)) || faces;
+    return ((step.command === "solid.shell" || isFullRound(step.command, step.params)) && reboundRefs(step.stepId, faces as EntityRef[], this.folded.resolutions)) || faces;
   }
 
   /** An amend's faces and edges of a surface tool recorded by role, as the call records them. A face of a shell that a
@@ -9349,7 +9363,7 @@ export class PilotCadOps implements CadOps {
     if (IMPORT_COMMANDS.has(command) && typeof params["name"] === "string" && params["name"] !== current["name"] && this.importNamesHeld(stepId).has(params["name"])) {
       return badParams("amend", "/name", "a name no other body uses", params["name"]);
     }
-    if (namesFaces(command)) {
+    if (namesFaces(command, merged)) {
       const refused = this.surfaceAmendError(command, stepId, params, current, merged, stepComp);
       if (refused) return refused;
     }
@@ -9359,7 +9373,7 @@ export class PilotCadOps implements CadOps {
     if (command === "sketch.toggle_driven" && params["driven"] === null) return badParams("amend", "/driven", "true or false: a driven switch records the value it set", null);
     // Edges sent back as they are (Edit Fillet always sends them) were checked when they landed; a rebind may answer them.
     // Changed edges are checked by what they mean: a pick the step already had by its rebind or its recorded edge.
-    if (EDGE_BLENDS.has(command) && "edges" in params && canonical(params["edges"] ?? null) !== canonical(current["edges"] ?? null)) {
+    if (EDGE_BLENDS.has(command) && !isFullRound(command, merged) && "edges" in params && canonical(params["edges"] ?? null) !== canonical(current["edges"] ?? null)) {
       const parsed = parseFilletEdges(params["edges"]);
       // The cap first: the meaning of each pick is looked up for every pick sent.
       if (parsed && parsed.refs.length > MAX_FILLET_REFS) return badParams("amend", "/edges", `at most ${MAX_FILLET_REFS} references`, `${parsed.refs.length} references`);
@@ -9395,7 +9409,7 @@ export class PilotCadOps implements CadOps {
       const s = byId.get(id);
       if (!s) continue;
       if (typeof s.params["sketch"] === "string") todo.push(s.params["sketch"]);
-      for (const ref of parseFilletEdges(s.params["edges"])?.refs ?? []) {
+      for (const ref of [...(parseFilletEdges(s.params["edges"])?.refs ?? []), ...(isFullRound(s.command, s.params) ? surfaceRefList(s).map((x) => x.ref) : [])]) {
         const res = this.folded.resolutions.get(conflictKey(id, ref));
         todo.push(res && "rebind" in res ? res.rebind.step : ref.step);
       }
@@ -10250,6 +10264,7 @@ export class PilotCadOps implements CadOps {
       ...(op?.command === "sketch.offset" && step?.status === "ok" && created ? { sides: offsetSides(sketchDecision(op) ?? { constraints: [] }, created.curves) } : {}),
       ...((op?.command === "sketch.insert_svg" || op?.command === "sketch.insert_dxf") && step?.status === "ok" && created ? insertDrawingReply(op.params, created, step.sketch?.report) : {}),
       ...(step?.threads?.length ? { threads: structuredClone([...step.threads]) } : {}),
+      ...(step?.radiusApplied !== undefined ? { radius_applied: step.radiusApplied } : {}),
       ...(step?.componentResult?.kind === "create" ? { component: step.componentResult.component, name: step.componentResult.name, parent: step.componentResult.parent } : {}),
       ...(step?.componentResult?.kind === "rename" ? { component: step.componentResult.component, name: step.componentResult.name } : {}),
       ...(step?.componentResult?.kind === "delete" ? { deleted: [...step.componentResult.deleted], features: [...step.componentResult.features], ...(step.componentResult.kept.length ? { kept: [...step.componentResult.kept], users: [...step.componentResult.users] } : {}) } : {}),
@@ -10774,6 +10789,11 @@ function samePlace(a: unknown, b: unknown): boolean {
 
 /** What a command's params must be, independent of the document's state (typed calls and amends share it). */
 function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
+  if (isFullRound(id, params)) {
+    // Before the keys the command takes: a full round refuses more of upstream's, each in its own words.
+    const wrong = fullRoundError(params as Record<string, unknown>);
+    return wrong && badParams(id, wrong.pointer, wrong.expected, brief(wrong.value));
+  }
   const shape = shapeError(id, params);
   if (shape) return shape;
   const p = params as Record<string, unknown>;
@@ -10988,6 +11008,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       return null;
     }
     case "solid.fillet":
+      if (p["type"] !== undefined && p["type"] !== "constant") return badParams(id, "/type", "constant (the default: edges and one radius) or full_round (three faces); chord, two_distance, variable, spline and curvature are not ported", p["type"]);
+      if (p["faces"] !== undefined) return badParams(id, "/faces", "absent: faces are a full round's (type full_round); name the edges to round", p["faces"]);
       return positiveLength(id, p, "radius") ?? (parseFilletEdges(p["edges"]) ? null : badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", p["edges"]));
     case "solid.chamfer": {
       const long = positiveLength(id, p, "distance") ?? (p["distance2"] === undefined ? null : positiveLength(id, p, "distance2"));
@@ -11727,7 +11749,7 @@ function oneOf(id: string, params: object, key: string, values: readonly string[
  *  when they have the shape replay applies (a log written by hand may carry anything); with `resolutions`, a fillet's
  *  pick a rebind answers stands for the rebound edge. A shell records none: its faces, where a rebind answers one. */
 export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]): unknown[] | undefined {
-  if (s.command === "solid.shell") return resolutions && reboundRefs(s.stepId, surfaceRefList(s).map(({ ref }) => ref), resolutions);
+  if (s.command === "solid.shell" || isFullRound(s.command, s.params)) return resolutions && reboundRefs(s.stepId, surfaceRefList(s).map(({ ref }) => ref), resolutions);
   const regions = s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.sweep" || s.command === "solid.coil" || s.command === "surface.extrude" || REVOLVES.has(s.command) || SWEEPS.has(s.command);
   const picks = regions ? s.decided?.["profiles"] : EDGE_BLENDS.has(s.command) ? s.decided?.["edges"] : undefined;
   const refs = EDGE_BLENDS.has(s.command) ? parseFilletEdges(s.params["edges"]) : null;

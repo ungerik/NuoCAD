@@ -4,6 +4,19 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: full-round fillet (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.
+
+- **Full round** (upstream #36400): `solid.fillet` with `type: "full_round"` and `faces: [side, end, side]` makes the end
+  between two flat parallel sides one half round. There is no radius to give: it is half the distance between the sides,
+  the reply says it (`radius_applied`), and it follows the sides when an edit moves them. The end may slope; a hole beside
+  the round or under it stays. The Fillet dialog has it under **Type**, beside "Constant radius", and an edit changes one
+  into the other. Refused, with what is wrong: sides that are not flat and parallel, an end that does not lie between them
+  or is too short for the half round, and a radius beside it.
+- OCCT rounds both edges of an end at 2.9999999 mm of a 6 mm bar and gives up at 3 mm, exactly half, so the round is built
+  directly: a face tangent to all three, its two corners cut away.
+
 ## Unreleased: pipes and sweeps round tight corners and bends (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.

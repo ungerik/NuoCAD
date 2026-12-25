@@ -34899,14 +34899,16 @@
       "toolName": "solid_fillet",
       "method": "ops.solid.fillet",
       "namespace": "solid",
-      "summary": "Rounds edges of one solid body by one radius (mm), each with the edges that run smoothly on from it.",
+      "summary": "Rounds edges of one solid body by one radius (mm), each with the edges that run smoothly on from it, or makes the end between two parallel sides one half round (type full_round).",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
         "edges: [{step, role}] (references by role)",
         "edges: {all: <step>}",
         "radius (number, mm)",
-        "type: constant (implicit)",
+        "type: full_round with faces [side, end, side]: the end becomes a half round tangent to all three, its radius half the distance between the sides; the reply's radius_applied says it (upstream #36400)",
+        "the round follows the sides when an edit moves them; its face is <step>:blend(<end role>)",
+        "type: constant (the default), edges by one radius",
         "a round over a hole or pocket: the hole stays, open on the round; one that lies wholly in the material the round takes goes with it",
         "radius: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
@@ -34922,10 +34924,11 @@
         "turn: mitre|swept",
         "body (a pick's body; picks are references here)",
         "edge_radii (a radius per picked edge in one fillet, upstream #18732; one radius for every edge here)",
-        "faces (round every boundary edge of the picked faces, upstream 81312ef6cd)",
+        "faces with a constant radius (round every boundary edge of the picked faces, upstream 81312ef6cd)",
         "overflow: keep_edges|roll_past (upstream #30567: new fillets keep the edge past a short face; OCCT fails there, so NuoCAD refuses what upstream builds)",
-        "full_round (three faces, no radius; upstream #36400 at 0b976da3bc24)",
-        "between_faces (the edges two faces share; upstream #36398 at 0b976da3bc24)"
+        "between_faces (the edges two faces share; upstream #36398 at 0b976da3bc24)",
+        "full_round with sides that are not flat and parallel, with an end that is not flat, does not lie between them or is too short for the half round, and with faces as points or {body, index} picks",
+        "full_round together with edges or radius (upstream refuses them too)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -34933,11 +34936,15 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "edges",
-          "radius"
-        ],
         "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "constant",
+              "full_round"
+            ],
+            "description": "constant (the default): one radius along the picked edges; full_round: the end between two parallel sides becomes one half round, with no radius to give"
+          },
           "edges": {
             "oneOf": [
               {
@@ -34993,7 +35000,7 @@
                 }
               }
             ],
-            "description": "the edges to round, all of one solid body: a list of references, each edge once, or {all: <step>} for every edge of the body that step left. A reference is {step, role}: the step whose result holds the edge and the edge's name there, as get_state lists them; {step, index} takes it by its zero-based place instead. Points and {body, index} picks are refused"
+            "description": "with a constant radius: the edges to round, all of one solid body: a list of references, each edge once, or {all: <step>} for every edge of the body that step left. A reference is {step, role}: the step whose result holds the edge and the edge's name there, as get_state lists them; {step, index} takes it by its zero-based place instead. Points and {body, index} picks are refused"
           },
           "radius": {
             "anyOf": [
@@ -35010,9 +35017,91 @@
                 "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
               }
             ],
-            "description": "mm"
+            "description": "with a constant radius: mm"
+          },
+          "faces": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "required": [
+                "step"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "step": {
+                  "type": "string"
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "role": {
+                  "type": "string"
+                }
+              },
+              "oneOf": [
+                {
+                  "required": [
+                    "step",
+                    "role"
+                  ]
+                },
+                {
+                  "required": [
+                    "step",
+                    "index"
+                  ]
+                }
+              ]
+            },
+            "description": "with type full_round: three flat faces of one solid body in order, a side, the end to round and the parallel side. A reference is {step, role}: the step whose result holds the face and the face's name there, as get_state lists them; {step, index} takes it by its zero-based place instead"
           }
-        }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "edges",
+              "radius"
+            ],
+            "not": {
+              "required": [
+                "faces"
+              ]
+            },
+            "properties": {
+              "type": {
+                "const": "constant"
+              }
+            }
+          },
+          {
+            "required": [
+              "type",
+              "faces"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "edges"
+                  ]
+                },
+                {
+                  "required": [
+                    "radius"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "type": {
+                "const": "full_round"
+              }
+            }
+          }
+        ]
       },
       "resultSchema": {
         "type": "object",
@@ -35020,7 +35109,13 @@
           "feature",
           "changed_bodies",
           "evaluation"
-        ]
+        ],
+        "properties": {
+          "radius_applied": {
+            "type": "number",
+            "description": "of a full round: the radius it got, mm"
+          }
+        }
       },
       "authored": true
     },

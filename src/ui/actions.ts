@@ -387,7 +387,9 @@ export async function start(id: string): Promise<void> {
     case "solid.fillet": {
       if (sketching && !(await finishSketch())) return;
       const edges = preselectedEdges();
-      s.openDialog({ kind: "fillet", edges, radius: "2 mm" }, true);
+      // Selected faces wait for Type's Full round, which takes them.
+      const { faces } = shellPreselection(s.selection, s.snapshot?.bodies ?? []);
+      s.openDialog({ kind: "fillet", edges, radius: "2 mm", ...(faces.length ? { faces } : {}) }, true);
       return;
     }
     case "solid.chamfer": {

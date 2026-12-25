@@ -32,7 +32,6 @@ export const DEVELOPER_WORDING = {
   otherUnits: "Units other than mm are not ported to NuoCAD yet",
   startOffsets: "start offsets are not ported to NuoCAD yet",
   combineNewComponent: "Combine New Component is not ported yet (use component.from_bodies)",
-  radiusTypes: "Chord Length, Variable, Spline and Curvature are not ported to NuoCAD yet",
   tangentChains: "tangent chains are not ported to NuoCAD yet",
   stackedOffsets: "offsets stacked one behind another are not ported to NuoCAD yet",
   /** The end of the Measure dialog's Items hint. */

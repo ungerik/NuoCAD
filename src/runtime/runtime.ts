@@ -7,7 +7,7 @@ import { isMeshBody } from "../kernel/meshbody.js";
 import { bodySteps, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type PlaneView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
-import { ROOT_COMPONENT, type Entry } from "../log/document.js";
+import { ROOT_COMPONENT, type EntityRef, type Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { onRegistered } from "../ops/commands/index.js";
@@ -545,7 +545,7 @@ export function growCall(e: Entry, fraction: number): Extract<OpCall, { op: "sol
   if (e.kind !== "op") return null;
   const p = e.params as Record<string, unknown>;
   if (e.command === "solid.extrude" && typeof p["distance"] === "number") return { op: "solid.extrude", params: { ...(p as Extract<OpCall, { op: "solid.extrude" }>["params"]), distance: p["distance"] * fraction } };
-  if (e.command === "solid.fillet" && typeof p["radius"] === "number") return { op: "solid.fillet", params: { ...(p as Extract<OpCall, { op: "solid.fillet" }>["params"]), radius: p["radius"] * fraction } };
+  if (e.command === "solid.fillet" && typeof p["radius"] === "number") return { op: "solid.fillet", params: { ...(p as { edges: EntityRef[] }), radius: p["radius"] * fraction } };
   if (e.command === "solid.chamfer" && typeof p["distance"] === "number" && (p["distance2"] === undefined || typeof p["distance2"] === "number"))
     return { op: "execute", id: "solid.chamfer", params: { ...p, distance: p["distance"] * fraction, ...(typeof p["distance2"] === "number" ? { distance2: p["distance2"] * fraction } : {}) } };
   return null;

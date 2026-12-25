@@ -431,7 +431,7 @@ upstream at `b01cd951`):
 
 ## 7. Seams
 
-- `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, fillet, chamfer, shell,
+- `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, fillet, a full round, chamfer, shell,
   offsetFaces, transform, section, measure, tessellate, topology, lumps, and the reads reference
   geometry, emboss and face tracking need (edgeCurve, faceInside, faceGeometry, faceSurfaces, facesShare, faceStays,
   facesAmong, facesAt, faceNormal, faceSlab, wrap, silhouette), and meets (whether two bodies touch

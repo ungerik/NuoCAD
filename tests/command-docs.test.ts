@@ -213,6 +213,23 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    id: "solid.fillet",
+    design: () => {
+      const { ops, step, edge } = boxed();
+      const edges = [edge("side:l1")];
+      const faces = ["side:l1", "side:l2", "side:l3"].map((role) => ({ step, role }));
+      const full = { type: "full_round", faces };
+      return {
+        ops,
+        takes: [{ edges, radius: 2 }, { type: "constant", edges: { all: step }, radius: "4 / 2" }, full],
+        refuses: [
+          { edges }, { radius: 2 }, { type: "constant", faces }, { faces }, { edges, radius: 2, faces }, { edges, radius: 2, type: "chord" },
+          { type: "full_round" }, { ...full, radius: 2 }, { ...full, edges }, { type: "full_round", faces: faces.slice(1) }, { type: "full_round", faces: [...faces, { step, role: "top" }] }, { type: "full_round", faces: [[20, 0, 5], [40, 15, 5], [20, 30, 5]] },
+        ],
+      };
+    },
+  },
+  {
     id: "solid.move",
     design: () => {
       const { ops, edge } = boxed();

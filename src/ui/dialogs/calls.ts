@@ -584,14 +584,24 @@ export function sameRegions(a: readonly ProfilePick[], b: readonly ProfilePick[]
   return ka.length === kb.length && ka.every((k, i) => k === kb[i]);
 }
 
+/** What a full round asks for (upstream ui.fillet_full_round_tip). */
+export const FULL_ROUND_TIP = "Pick three flat faces on one solid. Start with a side, then pick the end to round and the parallel side. The sides set the radius.";
+
 export function filletCall(d: Extract<Dialog, { kind: "fillet" }>): OpCall | string {
+  if (d.type === "full_round") {
+    if (d.faces?.length !== 3) return FULL_ROUND_TIP;
+    const params = { type: "full_round" as const, faces: d.faces.map((f) => f.ref) };
+    // An edit may turn a round of edges into one: what that took goes.
+    return d.editing ? { op: "amend", stepId: d.editing, params: { ...params, edges: null, radius: null } } : { op: "solid.fillet", params };
+  }
   const radius = valueOrExpr(d.radius, parseLength);
   if (radius === null || (typeof radius === "number" && radius <= 0)) return `Radius must be a positive length such as 2 or 2 mm${OR_EXPR}`;
   // An {all} fillet's edges left alone go back as {all}: it keeps rounding every edge of its body.
   if (d.editing && d.all !== undefined) return { op: "amend", stepId: d.editing, params: { edges: { all: d.all }, radius } };
   if (!d.edges.length) return "select edges first";
   const edges = d.edges.map((e) => e.ref);
-  if (d.editing) return { op: "amend", stepId: d.editing, params: { edges, radius } };
+  // An edit that turned a full round into a round of edges.
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { ...(d.faces ? { type: null, faces: null } : {}), edges, radius } };
   // The protocol's fillet radius is typed a number; the core takes an expression's text there too (exprFields.ts).
   return { op: "solid.fillet", params: { edges, radius } };
 }

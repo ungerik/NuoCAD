@@ -121,6 +121,7 @@ export function dialogFields(d: Dialog): [string, string][] {
     case "mirrorBodies":
       return [["Bodies", d.bodies.join(", ") || "none"], ["Mirror Plane", d.plane?.label ?? "none"], ["Operation", d.combine ? "Join" : "New Body"]];
     case "fillet":
+      if (d.type === "full_round") return [["Type", "Full round"], ["Faces", d.faces?.map((f) => f.label).join(", ") || "none"]];
       return [["Radius", d.radius], ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"]];
     case "chamfer":
       return [
@@ -463,7 +464,8 @@ function dialogShapeOk(d: unknown): boolean {
       return bodyNamesOk(d["bodies"]) && (d["plane"] === null || (obj(d["plane"]) && str(d["plane"]["label"]))) && typeof d["combine"] === "boolean" && (d["decidedFor"] === undefined || str(d["decidedFor"]))
         && (d["active"] === "bodies" || d["active"] === "plane") && (d["editing"] === undefined || str(d["editing"]));
     case "fillet":
-      return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
+      return str(d["radius"]) && (d["type"] === undefined || d["type"] === "constant" || d["type"] === "full_round")
+        && [d["edges"], d["faces"] ?? []].every((picks) => list(picks) && (picks as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200));
     case "chamfer":
       return (d["size"] === "equal" || d["size"] === "two" || d["size"] === "angle")
         && str(d["distance"]) && str(d["distance2"]) && str(d["angle"]) && typeof d["flip"] === "boolean" && (d["corner"] === undefined || d["corner"] === "mitre" || d["corner"] === "chamfer")
