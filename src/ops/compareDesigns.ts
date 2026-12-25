@@ -240,8 +240,8 @@ function compareSteps(a: Side, b: Side): { said: StepsCompared; ids: ReadonlySet
 }
 
 /** For each step of a design, the ones it is built from: the steps its params and decisions name, a sketch's edits, the
- *  steps that define the parameters its expressions read, and all that built the bodies it used up. The other bodies it
- *  changed (a cut across two) are not behind it. */
+ *  steps that define the parameters its expressions read, and all that built the bodies it used up or is a piece of. The
+ *  other bodies it changed (a cut across two) are not behind it. */
 function sourcesOf(side: Side): (step: string) => ReadonlySet<string> {
   const edits = new Map<string, string[]>(), defining = new Map<string, string[]>();
   const add = (map: Map<string, string[]>, key: string, step: string) => map.set(key, [...(map.get(key) ?? []), step]);
@@ -264,11 +264,17 @@ function sourcesOf(side: Side): (step: string) => ReadonlySet<string> {
     const out = new Set<string>(edits.get(step) ?? []);
     const s = side.steps.get(step);
     for (const text of s ? texts([s.params, s.decided], []) : []) {
-      if (side.steps.has(text)) out.add(text);
+      // A split records its further pieces, which are made from it and not it from them.
+      if (side.steps.has(text) && !(s!.command === "solid.split_body" && side.steps.get(text)!.command === "solid.split_piece")) out.add(text);
       if (defining.size) for (const word of text.match(/[\p{L}_][\p{L}\p{N}_.]*/gu) ?? []) for (const d of defining.get(word) ?? []) out.add(d);
     }
     for (const maker of others.get(step) ?? []) out.delete(maker);
     for (const maker of used.get(step) ?? []) for (const e of side.design.state.history.get(maker)!) out.add(e.by);
+    // A piece of a split: what built the body until it was split.
+    if (s?.command === "solid.split_piece") {
+      const built = side.design.state.history.get(side.design.state.copied.get(step) ?? "") ?? [];
+      for (const e of built.slice(0, built.findIndex((e) => e.by === s.params["split"]) + 1)) out.add(e.by);
+    }
     known.set(step, out);
     return out;
   };
@@ -379,11 +385,22 @@ export function compareDesigns(designA: DesignState, designB: DesignState, repla
     }
   };
   const nameIn = (side: Side, maker: string) => side.bodies.find((w) => w.maker === maker)?.name;
+  /** The body of B that a piece of A's split is part of, where B does not have that split. */
+  const unsplit = (piece: string): string[] => {
+    for (let maker = piece, s = a.steps.get(maker); s?.command === "solid.split_piece" && !b.steps.has(s.params["split"] as string); s = a.steps.get(maker)) {
+      const source = a.design.state.copied.get(maker);
+      if (source === undefined) break;
+      const name = nameIn(b, source);
+      if (name !== undefined) return [name];
+      maker = source;
+    }
+    return [];
+  };
   const sameStep = (maker: string) => a.calls.has(maker) && a.calls.get(maker) === b.calls.get(maker);
   for (const x of leftA) {
     o.tick();
     const gone = sameStep(x.maker) ? usedUp(b, x.maker) : null;
-    rows.push({ ...blank, body: x.name, change: "removed", name_a: x.name, volume_a: volume(x), removed_by: gone?.by ?? null, into: gone?.into ?? [], steps: behind(x, null) });
+    rows.push({ ...blank, body: x.name, change: "removed", name_a: x.name, volume_a: volume(x), removed_by: gone?.by ?? null, into: gone?.into ?? unsplit(x.maker), steps: behind(x, null) });
     whole("a", x, "removed");
   }
   for (const y of leftB) {

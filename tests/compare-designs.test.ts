@@ -251,9 +251,86 @@ describe("two states of one design", () => {
     expect(image!.from).toEqual(["Plate"]);
     expect(gone).toMatchObject({ removed_by: { step: join, command: "solid.combine" }, into: ["Plate"] });
     expect(plate!.steps).toEqual([join]);
+    // A copy changes with what it was made from.
+    const copied = ops.getState().revision, plateStep = ops.getState().steps[0]!.stepId;
+    must(ops.amend(plateStep, { length: 50 }, meta(ops, "longer")));
+    expect(read(ops, { a: { revision: copied } }).bodies.find((b) => b.body === "Image")).toMatchObject({ change: "changed", steps: [plateStep] });
     // The other way round, the boss comes out of the plate.
     const back = read(ops, { a: {}, b: { revision: before } });
     expect(back.bodies.filter((b) => b.change === "added")).toMatchObject([{ body: "Boss", from: ["Plate"] }]);
+  });
+
+  it("knows the pieces of a split body, there and back", () => {
+    const ops = boxes(["Bar", [0, 0, 0], [30, 10, 10]]);
+    const whole = ops.getState().revision;
+    const at = (x: number) => ({ origin: [x, 0, 0], normal: [1, 0, 0] });
+    const split = run(ops, "solid.split_body", { body: "Bar", trim_planes: [at(10), at(20)] }).feature!;
+    const piece = (name: string) => ops.getState().steps.find((s) => s.bodyName === name && s.command === "solid.split_piece")!.stepId;
+    const [one, two] = [piece("Bar (1)"), piece("Bar (2)")];
+    const forth = read(ops, { a: { revision: whole }, evidence: true });
+    expect(changes(forth)).toEqual([["Bar (1)", "added"], ["Bar (2)", "added"], ["Bar", "changed"]]);
+    // Each piece came with the split and its own step, not with the step of another piece.
+    expect(forth.bodies).toMatchObject([
+      { from: ["Bar"], steps: [split, one] },
+      { from: ["Bar"], steps: [split, two] },
+      { matched_by: "step", from: [], steps: [split] },
+    ]);
+    expectClose(forth.bodies.map((b) => b.volume_b!), [1000, 1000, 1000]);
+    expectClose(forth.bodies[2]!.volume_a, 3000);
+    // The other way round the pieces are part of the bar, which no step used them up for.
+    const back = read(ops, { a: {}, b: { revision: whole } });
+    expect(changes(back)).toEqual([["Bar (1)", "removed"], ["Bar (2)", "removed"], ["Bar", "changed"]]);
+    expect(back.bodies).toMatchObject([{ into: ["Bar"], removed_by: null }, { into: ["Bar"], removed_by: null }, { into: [] }]);
+
+    // A piece split again: its piece is part of the bar too, where neither split is.
+    run(ops, "solid.split_body", { body: "Bar (2)", plane: { origin: [0, 5, 0], normal: [0, 1, 0] }, body_name: "Tip" });
+    const tip = (r: CompareDesignsResult) => r.bodies.find((b) => b.body === "Tip")!;
+    expect(tip(read(ops, { a: {}, b: { revision: whole } })).into).toEqual(["Bar"]);
+    expect(tip(read(ops, { a: {}, b: { revision: forth.b.revision! } })).into).toEqual(["Bar (2)"]);
+  });
+
+  it("follows the pieces of a split whose cuts, shape and names change", () => {
+    const ops = design();
+    const bar = block(ops, "Bar", [0, 0, 0], [30, 10, 10]);
+    const at = (x: number) => ({ origin: [x, 0, 0], normal: [1, 0, 0] });
+    const split = run(ops, "solid.split_body", { body: "Bar", trim_planes: [at(10), at(20)] }).feature!;
+    const since = (change: () => void) => {
+      const before = ops.getState().revision;
+      change();
+      return read(ops, { a: { revision: before }, evidence: true });
+    };
+    const amend = (step: string, params: Record<string, unknown>) => must(ops.amend(step, params, meta(ops, "edit")));
+    const volumes = (r: CompareDesignsResult) => r.bodies.flatMap((b) => [b.volume_a ?? 0, b.volume_b ?? 0]);
+
+    // One cut moved: the pieces beside it changed, and the third did not.
+    const moved = since(() => amend(split, { trim_planes: [at(12), at(20)] }));
+    expect(moved.counts).toMatchObject({ added: 0, removed: 0, changed: 2, unchanged: 1 });
+    for (const b of moved.bodies) expect(b).toMatchObject({ matched_by: "step", steps: b.change === "changed" ? [split] : [] });
+    expect(moved.pieces!.map((p) => p.side).sort()).toEqual(["a", "a", "b", "b"]);
+
+    // Renamed and taller: known by its step still.
+    const lid = ops.getState().steps.find((s) => s.bodyName === "Bar (2)")!.stepId;
+    const taller = since(() => (amend(bar, { height: 15 }), amend(lid, { name: "Lid" })));
+    expect(changes(taller)).toEqual([["Bar", "changed"], ["Bar (1)", "changed"], ["Bar (2) → Lid", "changed"]]);
+    expect(taller.bodies.map((b) => [b.matched_by, b.steps])).toEqual([["step", [bar]], ["step", [bar]], ["step", [bar, lid]]]);
+    for (const [k, v] of volumes(taller).entries()) if (k % 2) expectClose(v, volumes(taller)[k - 1]! * 1.5);
+
+    // What is done to the bar after the split is no reason for its pieces.
+    const drilled = since(() => (run(ops, "solid.cylinder", { diameter: 2, height: 40, base: [25, 5, -1], operation: "cut", targets: ["Bar"] }), amend(bar, { height: 10 })));
+    expect(drilled.bodies.find((b) => b.body === "Bar")!.steps).toHaveLength(2);
+    expect(drilled.bodies.filter((b) => b.body !== "Bar").map((b) => b.steps)).toEqual([[bar], [bar]]);
+    amend(bar, { height: 15 });
+
+    // One cut less: a piece went, but the split is still there, so nothing is said about where it went.
+    const fewer = since(() => amend(split, { trim_planes: [at(12)] }));
+    expect(fewer.counts).toMatchObject({ added: 0, removed: 1, changed: 1, unchanged: 1 });
+    expect(fewer.bodies[0]).toMatchObject({ change: "removed", removed_by: null, into: [] });
+
+    // A piece joined back on is used up by that step.
+    const join = since(() => run(ops, "solid.combine", { target: "Bar", tools: ["Lid"], operation: "join" }));
+    expect(changes(join)).toEqual([["Lid", "removed"], ["Bar", "changed"]]);
+    expect(join.bodies[0]).toMatchObject({ removed_by: { command: "solid.combine" }, into: ["Bar"] });
+    expectClose(join.bodies[1]!.volume_b, 4500 - 15 * Math.PI, 1e-4);
   });
 
   it("tells a deleted body from a new one with its name", () => {

@@ -15,6 +15,7 @@ comparison of two saved designs is a function of its engine with no command yet.
   the second side added and red for what it no longer has.
 - **Bodies are known by the step that made them**, so a renamed body stays the same body and a new one is not taken for a
   deleted one of its name. A body joined into another says which step did it and where it went; a copy says of what.
+  So does each piece of a split body, and compared the other way round it says which body it is part of.
   Designs made apart are paired as upstream pairs them: by name, then by volume, area, size and place.
 - **The steps that differ** are listed with their old and new values, and each changed body names those it is built from.
 - **Unchanged** means the surfaces lie within `tolerance` of each other, 0.01 mm unless given, as in Compare Bodies

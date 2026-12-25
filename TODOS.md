@@ -1059,8 +1059,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     into the replay.
   - **Long values.** A step's old and new values are shown as JSON text cut at 200 characters.
 - **Watch:** upstream's open pull request #37339 adds `solidcraft-cli compare`; when it or a command lands, take over its
-  id and words where they differ. Two bodies made by Split Body are told by the step that split them; add a test once that
-  command is ported.
+  id and words where they differ.
 - **Effort:** S each, the exact faces M. **Priority:** P3. **Depends on:** nothing.
 
 ## DONE (2026-12-24, v0.10.0) — A named face can be taken for another after a later step (2026-12-23)

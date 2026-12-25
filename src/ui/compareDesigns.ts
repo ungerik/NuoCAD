@@ -106,7 +106,7 @@ function bodyRow(x: Body, steps: Steps | null): DesignRow {
     ...(x.matched_by === "shape" ? ["taken for one body by its shape"] : x.matched_by === "name" ? ["taken for one body by its name"] : []),
     ...(x.moved ? ["its component moved"] : []),
     ...(x.from.length ? [`made from ${x.from.join(", ")}`] : []),
-    ...(x.removed_by ? [`used up by ${commandLabel(x.removed_by.command)}${x.into.length ? `, now in ${x.into.join(", ")}` : ""}`] : []),
+    ...(x.removed_by ? [`used up by ${commandLabel(x.removed_by.command)}${x.into.length ? `, now in ${x.into.join(", ")}` : ""}`] : x.into.length ? [`part of ${x.into.join(", ")}, which is not split`] : []),
     ...(x.deviation_mm !== null && x.change === "changed" ? [`surfaces up to ${Number(x.deviation_mm.toPrecision(4))} mm apart`] : []),
     ...(why.length ? ["", ...why.slice(0, 8), ...(why.length > 8 ? [`and ${why.length - 8} more steps`] : [])] : []),
   ];

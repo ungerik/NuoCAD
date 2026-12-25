@@ -32,6 +32,9 @@ what it also answers.
 - **Joined and split bodies.** A body the other design's history used up in a later step is `removed`, with that step
   (`removed_by`) and the bodies the step made or changed (`into`); it is not paired by name or shape with something else. A
   body made from another one (a copy, a piece) is `added` with `from`.
+  A piece of `solid.split_body` is a body of its own step: `added` with `from` the body it was split off; the other way
+  round, where the split is not there, `removed` with `into` the body it is part of. Its `steps` name what built that body
+  up to the split, and not what was done to it, or to another piece, afterwards.
 - **Unchanged** means no sampled place of either surface is further than `tolerance` from the other (default 0.01 mm, that
   of `inspect.compare`). Upstream's 0.1 % would call a 0.4 mm shift on a 400 mm plate unchanged. A pair that shares its
   recorded steps is the same kernel body and is not measured. A pair that cannot be compared is `not_compared`, never
