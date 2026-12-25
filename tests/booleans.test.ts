@@ -220,6 +220,84 @@ describe("solid.extrude join, cut and intersect", () => {
     close(volumes(ops)["A"]!, BOX - 10 * 10 * 5);
   });
 
+  // Upstream a_join_wholly_inside_the_body_says_it_adds_no_material (#34754): `Base` is a 10 mm cube at the origin and the
+  // material a 4 mm square or cube, inside it or standing 3 mm out of its top.
+  it.each(["solid.box", "solid.cylinder", "solid.extrude", "solid.combine"])("says that a %s wholly inside the body adds no material", (command) => {
+    for (const inside of [true, false]) {
+      const ops = new PilotCadOps(kernel, solver);
+      const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+      run("solid.box", { length: 10, width: 10, height: 10, name: "Base" });
+      const z = inside ? 3 : 7;
+      let params: Record<string, unknown>;
+      if (command === "solid.box") params = { corner: [3, 3, z], length: 4, width: 4, height: 4, operation: "join" };
+      else if (command === "solid.cylinder") params = { base: [5, 5, z], radius: 2, height: 4, operation: "join" };
+      else if (command === "solid.extrude") {
+        must(ops.sketch.create({ plane: { origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a square")));
+        must(ops.sketch.rectangleTwoPoint({ p0: [3, 3], p1: [7, 7] }, meta(ops, "a square")));
+        must(ops.sketch.finish({}, meta(ops, "done")));
+        params = { distance: 4, operation: "join" };
+      } else {
+        run("solid.box", { corner: [3, 3, z], length: 4, width: 4, height: 4, name: "Tool" });
+        params = { target: "Base", tools: ["Tool"], operation: "join", keep_tools: true };
+      }
+      const said = run(command, params).warnings;
+      const check = command === "solid.extrude" ? "check where its profile lies, the direction and the distance" : "check where it lies, the direction and the size";
+      expect(said).toEqual(inside ? [`the join adds no material: what it builds lies inside \`Base\` already; ${check}`] : []);
+      if (inside) close(volumes(ops)["Base"]!, 1000);
+      else expect(volumes(ops)["Base"]!).toBeGreaterThan(1000);
+    }
+  });
+
+  // An extrude pushed down from the body's own top shares faces with it, and still adds nothing (upstream
+  // inward_face_joins_preserve_the_existing_box).
+  it("says that a join pushed into the face it starts on adds no material", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const plate = box(ops, { p1: [40, 40], distance: 20, name: "Plate" }).extrude;
+    must(ops.sketch.create({ plane: { face: { step: plate.feature, role: "top" } } }, meta(ops, "on the top")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "at its corner")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const r = must(ops.solid.extrude({ distance: 5, direction: "negative", operation: "join" }, meta(ops, "the wrong way")));
+    expect(r.warnings).toEqual(["the join adds no material: what it builds lies inside `Plate` already; check where its profile lies, the direction and the distance"]);
+  });
+
+  // Upstream a_combine_cut_that_takes_the_whole_target_says_so (#34736), and note_cut_removed for an extrude, a basic solid
+  // and a hole wider than the part (#10702).
+  it("says which bodies a cut takes away whole", () => {
+    for (const keep_tools of [false, true]) {
+      const ops = new PilotCadOps(kernel, solver);
+      must(ops.execute("solid.box", { corner: [2, 2, 2], length: 4, width: 4, height: 4, name: "Small" }, meta(ops, "small")));
+      must(ops.execute("solid.box", { length: 10, width: 10, height: 10, name: "Big" }, meta(ops, "big")));
+      const r = must(ops.solid.combine({ target: "Small", tools: ["Big"], operation: "cut", keep_tools }, meta(ops, "cut all of it")));
+      expect(r.warnings).toEqual(["the cut removes all of `Small`"]);
+      expect(Object.keys(volumes(ops))).toEqual(keep_tools ? ["Big"] : []);
+    }
+    const { ops } = twoBodies([100, 20]);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "over B and a part of A")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [30, 0], p1: [120, 40] }, meta(ops, "over B and a part of A")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const cut = must(ops.solid.extrude({ distance: 50, operation: "cut" }, meta(ops, "cut both")));
+    expect(cut.warnings).toEqual(["the cut removes all of `B`"]);
+    const box2 = must(ops.execute("solid.box", { corner: [-1, -1, -1], length: 50, width: 50, height: 50, operation: "cut" }, meta(ops, "cut the rest")));
+    expect(box2.warnings).toEqual(["the cut removes all of `A`"]);
+  });
+
+  // Upstream extruding_a_profile_with_no_area_warns (#34705), its 70 mm triangle as the solver would leave it.
+  it("warns of a profile with next to no area, and not of a thin strip or a real triangle", () => {
+    const warned = (draw: (ops: PilotCadOps) => void, params: Record<string, unknown> = {}) => {
+      const ops = new PilotCadOps(kernel, solver);
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+      draw(ops);
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      return must(ops.execute("solid.extrude", { distance: 10, name: "A", ...params }, meta(ops, "extrude"))).warnings.filter((w) => w.includes("next to no area"));
+    };
+    const triangle = (tip: [number, number]) => (ops: PilotCadOps) => void must(ops.sketch.line({ points: [[0, 0], [70, 0], tip], closed: true }, meta(ops, "a triangle")));
+    const NOTE = "A profile of the sketch has next to no area (its sides lie almost on a line), so the extrude makes only a sliver of it. Check the sketch's dimensions: the two shorter sides of a triangle must add up to more than the longest side.";
+    expect(warned(triangle([40, 0.0004]))).toEqual([NOTE]);
+    for (const profiles of ["all", [0]]) expect(warned(triangle([40, 0.0004]), { profiles })).toEqual([NOTE]);
+    expect(warned(triangle([40, 5]))).toEqual([]);
+    expect(warned((ops) => void must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [1000, 0.01] }, meta(ops, "a strip"))))).toEqual([]);
+  });
+
   // Value: protects=a join of several targets joins those the tool meets into the first and removes the others (upstream
   // apply_traced_with), and a join that leaves pieces warns that NuoCAD keeps them as one body; fails_when=a met target
   // stays apart, or the pieces pass without a word; why_new=new operation; seam=replay applyTool, StepResult.warning;

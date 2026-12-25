@@ -2034,10 +2034,13 @@ export class Replayer {
         // the crossing and names the sketch and the feature as they are called now.
         const noted = (built: { result: StepResult }): { result: StepResult } => {
           if (built.result.status !== "ok") return built;
+          // Upstream append_extrude_advice (#34705): a profile whose sides lie almost on a line makes only a sliver.
+          const flat = this.profiles(target).profiles.some(isFlatProfile) && selectProfiles(target.model, recorded).some(isFlatProfile);
           const loops = this.crossings(target);
           // Every profile: "all", or the default rule where nothing nests (upstream stores All then).
-          if (!loops.length || !(recorded === undefined || recorded === "all" || (nested && nestedMaterial(takenProfiles(target.model, this.profiles(target))) === null))) return built;
-          const notes = loops.map((l) => crossingNote(sketchNameOf(ctx, folded, target.stepId), extrudeNameOf(folded, step.stepId), "extrudes", l));
+          const all = loops.length > 0 && (recorded === undefined || recorded === "all" || (nested && nestedMaterial(takenProfiles(target.model, this.profiles(target))) === null));
+          const notes = [...(flat ? [FLAT_PROFILE_NOTE] : []), ...(all ? loops.map((l) => crossingNote(sketchNameOf(ctx, folded, target.stepId), extrudeNameOf(folded, step.stepId), "extrudes", l)) : [])];
+          if (!notes.length) return built;
           return { result: { ...built.result, warning: [built.result.warning, ...notes].filter(Boolean).join("; ") } };
         };
         // A join with nothing to join makes a new body, as a new extrude does.
@@ -2049,8 +2052,8 @@ export class Replayer {
           if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
           return noted(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
         }
-        const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, ownComp, scope.targets)]);
-        return noted(this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named)));
+        const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, ownComp, scope.targets), ...leftKey(ctx, scope)]);
+        return noted(this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope)));
       }
       case "solid.combine": {
         const operation = p["operation"] ?? "join";
@@ -2094,6 +2097,9 @@ export class Replayer {
             ...(made.pieces > 1 ? [piecesWarning(target.name, made.pieces)] : []),
             // Upstream warn_empty_cut (c59170af69, #29774): a cut that leaves the target as it was says so.
             ...(operation === "cut" && made.body && this.sameVolume(target.body, made.body) ? [`the cut removes no material; check that the tool bodies overlap \`${target.name}\``] : []),
+            // Upstream #34736 and #34754: a cut that takes the whole target, and a join whose tools lie inside it, say so.
+            ...(operation === "cut" && !made.body ? [`the cut removes all of \`${target.name}\``] : []),
+            ...(operation === "join" && made.body && this.sameVolume(target.body, made.body) ? [joinAddsNothing(target.name, "check where it lies, the direction and the size")] : []),
           ];
           return {
             changes: [{ name: target.name, maker: target.maker, body: made.body, ...(made.body ? { topology: made.topology } : {}) }, ...(keep ? [] : toolBodies.map((t) => ({ name: t.name, maker: t.maker, body: null })))],
@@ -2325,8 +2331,8 @@ export class Replayer {
             return sheetRel ? { body: this.kernel.transform(solid.body, sheetRel), topology: movedTopology(solid.topology, sheetRel) } : solid;
           });
         }
-        const key = hash([...shape, operation, scope.named, scope.targets.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""]), ...crossKeys(ctx, sourceComp, scope.targets)]);
-        return this.buildBodies(step, ctx, key, scope.targets.map((b) => b.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named, undefined, sourceComp));
+        const key = hash([...shape, operation, scope.named, scope.targets.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""]), ...crossKeys(ctx, sourceComp, scope.targets), ...leftKey(ctx, scope)]);
+        return this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope, undefined, sourceComp));
       }
       case "surface.stitch":
       case "surface.unstitch":
@@ -3055,8 +3061,8 @@ export class Replayer {
       if (holder) return fail(`body name ${name} is already used by step ${holder.step}`);
       return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
     }
-    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets)]);
-    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets), ...leftKey(ctx, scope)]);
+    return this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope));
   }
 
   /**
@@ -3164,8 +3170,8 @@ export class Replayer {
       if (holder) return fail(`body name ${name} is already used by step ${holder.step}`);
       return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
     }
-    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets)]);
-    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets), ...leftKey(ctx, scope)]);
+    return this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope));
   }
 
   /** A sketch a sweep's path or a loft's section is drawn in: on the path, finished, in the step's component. */
@@ -4272,7 +4278,7 @@ export class Replayer {
    *  and a thicken leaves its own surface (made by step `source`) alone unless it names it. Any other surface body is
    *  refused, naming it: a join, cut or intersect needs a solid. A cut or intersect with no body before it fails; a join
    *  left with none makes a new body. */
-  private boolScope(step: FoldedStep, folded: Folded, ctx: Ctx, operation: BooleanOperation, source?: string): { targets: ResolvedBody[]; named: boolean } | { result: StepResult } {
+  private boolScope(step: FoldedStep, folded: Folded, ctx: Ctx, operation: BooleanOperation, source?: string): BoolScope | { result: StepResult } {
     const fail = (error: string) => stepFailed(step, error);
     const scope = this.extrudeScope(step, folded, ctx, operation);
     if ("result" in scope) return scope;
@@ -4281,7 +4287,7 @@ export class Replayer {
     const targets = this.solidScope(scope.targets, named, operation, source);
     if (typeof targets === "string") return fail(targets);
     if (!targets.length && operation === "intersect") return fail("there is no body to cut or intersect");
-    return { targets, named };
+    return { targets, named, left: operation === "cut" ? meshesLeft(scope.targets, targets) : [] };
   }
 
   /** `targets` less the surface bodies a boolean that `named` them or not leaves alone (boolScope; an emboss's and an
@@ -4310,6 +4316,13 @@ export class Replayer {
     if (!isMeshBody(target)) return this.kernel.meets(target, tool);
     const a = this.measure(target).bbox, b = this.measure(tool).bbox;
     return [0, 1, 2].every((k) => a.min[k]! <= b.max[k]! + MIN_LENGTH_MM && b.min[k]! <= a.max[k]! + MIN_LENGTH_MM);
+  }
+
+  /** Upstream mesh_left_alone (#36141): what a cut that names no body and removes nothing says of the first mesh body it
+   *  left alone whose box one of `tools` comes into. */
+  private meshNear(scope: BoolScope, tools: readonly Body[]): string | null {
+    const mesh = scope.left?.find((b) => tools.some((t) => this.toolMeets(b.body, t)));
+    return mesh ? `it comes near a mesh, which it leaves alone: \`${mesh.name}\` is a mesh body, and a cut needs a solid: use Convert Mesh to make it a solid first` : null;
   }
 
   /** The bodies a join, cut or intersect extrude applies to (upstream extrude_from): the targets it recorded or names;
@@ -4527,7 +4540,8 @@ export class Replayer {
    *  tool's faces are named `<body maker>:<extrude step>:<role>` on each body they land on (upstream `F<feature>:<role>`,
    *  with the body: a cut across two bodies names each pocket's faces apart), so no face of the result takes the name of
    *  one of the body's own faces. */
-  private applyTool(ctx: Ctx, step: FoldedStep, operation: BooleanOperation, tool: { body: Body; topology: Topology }, targets: readonly ResolvedBody[], named: boolean, emboss?: "emboss" | "deboss" | "engrave", toolFrame: string = readerOf(ctx, step)): Outcome {
+  private applyTool(ctx: Ctx, step: FoldedStep, operation: BooleanOperation, tool: { body: Body; topology: Topology }, scope: BoolScope, emboss?: "emboss" | "deboss" | "engrave", toolFrame: string = readerOf(ctx, step)): Outcome {
+    const { targets, named } = scope;
     const thicken = step.command === "surface.thicken";
     // The tool is built in component `toolFrame`'s coordinates (the step's own unless the caller says): a target of
     // another component gets it moved into its own (A2, upstream ToolFrames::install), where the placements put it.
@@ -4550,11 +4564,17 @@ export class Replayer {
       const made = this.kernel.boolean("join", this.roled(ctx, first), [toolOn(first), ...others.map((t) => this.roledIn(ctx, t, first.component))]);
       // Upstream note_join_apart (#4434): a join that meets nothing still joins, to the first target as a separate piece.
       const apart = !met.length && made.pieces > 1;
+      // Upstream #34754: a join whose material lies inside the body already changes nothing, and says so.
+      const nothing = met.length > 0 && !others.length && made.body !== null && this.sameVolume(first.body, made.body);
+      const warnings = [
+        // An emboss has no operation to pick, so no New Body to point to (upstream note_join_apart's hint).
+        ...(apart ? [`the joined piece doesn't touch \`${first.name}\`, so \`${first.name}\` is now in ${made.pieces} separate pieces${emboss ? "" : " (New Body makes it a body of its own)"}`] : made.pieces > 1 ? [piecesWarning(first.name, made.pieces)] : []),
+        ...(nothing ? [emboss === "emboss" ? embossChangedNothing(emboss) : joinAddsNothing(first.name, isPrimitive(step.command) || thicken ? "check where it lies, the direction and the size" : "check where its profile lies, the direction and the distance")] : []),
+      ];
       return {
         changes: [{ name: first.name, maker: first.maker, body: made.body, topology: made.topology }, ...others.map((t) => ({ name: t.name, maker: t.maker, body: null }))],
         primary: first.name,
-        // An emboss has no operation to pick, so no New Body to point to (upstream note_join_apart's hint).
-        ...(apart ? { warning: `the joined piece doesn't touch \`${first.name}\`, so \`${first.name}\` is now in ${made.pieces} separate pieces${emboss ? "" : " (New Body makes it a body of its own)"}` } : made.pieces > 1 ? { warning: piecesWarning(first.name, made.pieces) } : {}),
+        ...(warnings.length ? { warning: warnings.join("; ") } : {}),
       };
     }
     const changes: Outcome["changes"][number][] = [];
@@ -4574,7 +4594,14 @@ export class Replayer {
     const kept = (c: Outcome["changes"][number]) => c.body !== null && this.sameVolume(targets.find((t) => t.maker === c.maker)!.body, c.body);
     // Upstream #10940: a deboss whose tool lies clear of the body says so in its own words; a thicken's says what
     // upstream's warn_empty_cut says for it (fa54c63e77, #30117).
-    if (operation === "cut" && changes.every(kept)) warnings.push(emboss === "engrave" ? "the engrave removes no material; check where its curves lie, which side of the face the sketch is on, and the targets" : emboss ? `the ${emboss} changed nothing; check where its profile lies, which side of the face the sketch is on, and the depth` : thicken ? "the cut removes no material; check that the thickened surface overlaps a body" : "the cut removes no material; check where its profile lies, the direction and the distance");
+    if (operation === "cut" && changes.every(kept)) {
+      warnings.push(emboss === "engrave" ? "the engrave removes no material; check where its curves lie, which side of the face the sketch is on, and the targets" : emboss ? embossChangedNothing(emboss) : thicken ? "the cut removes no material; check that the thickened surface overlaps a body" : "the cut removes no material; check where its profile lies, the direction and the distance");
+      const mesh = this.meshNear(scope, [toolIn(targets[0]!)]);
+      if (mesh) warnings.push(mesh);
+    }
+    // Upstream note_cut_removed: a cut that covers a whole body takes it out of the design, almost never what a cut means.
+    const gone = operation === "cut" ? changes.filter((c) => !c.body) : [];
+    if (gone.length) warnings.push(`the ${emboss ?? "cut"} removes all of ${backticked(gone)}`);
     const primary = changes.find((c) => c.body)?.name;
     return { changes, ...(primary ? { primary } : {}), ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
   }
@@ -4654,7 +4681,7 @@ export class Replayer {
         return this.homed(this.wrapOnWall(ctx, step, wrap.body, target.frame, placed, wrap.plan, depth, deboss), back);
       }
       const tool = this.kernel.extrude(placed, target.frame, { type: "distance", distance: depth, direction: deboss ? "negative" : "positive" });
-      return this.applyTool(ctx, step, deboss ? "cut" : "join", tool, scope.targets, scope.named, deboss ? "deboss" : "emboss", target.component);
+      return this.applyTool(ctx, step, deboss ? "cut" : "join", tool, scope, deboss ? "deboss" : "emboss", target.component);
     });
   }
 
@@ -4799,8 +4826,8 @@ export class Replayer {
       if (holder) return failed(`body name ${name} is already used by step ${holder.step}`);
       return shown(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
     }
-    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets)]);
-    return shown(this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named)));
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets), ...leftKey(ctx, scope)]);
+    return shown(this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope)));
   }
 
   /**
@@ -4853,8 +4880,8 @@ export class Replayer {
       // A body of its own whatever the operation says, so its walls are limited as a new one's: the memo holds it by shape.
       return this.buildBody(step, ctx, hash(shape), name, step.stepId, () => tool("new"));
     }
-    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets)]);
-    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(operation), scope.targets, scope.named));
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets), ...leftKey(ctx, scope)]);
+    return this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(operation), scope));
   }
 
   /**
@@ -4883,8 +4910,8 @@ export class Replayer {
       if (holder) return stepFailed(step, `body name ${name} is already used by step ${holder.step}`);
       return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
     }
-    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets)]);
-    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets), ...leftKey(ctx, scope)]);
+    return this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope));
   }
 
   /**
@@ -5161,8 +5188,8 @@ export class Replayer {
       if (holder) return failed(`body name ${name} is already used by step ${holder.step}`);
       return shown(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
     }
-    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets)]);
-    return shown(this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named)));
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets), ...leftKey(ctx, scope)]);
+    return shown(this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope)));
   }
 
   private engrave(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
@@ -5263,7 +5290,7 @@ export class Replayer {
       }
       if (tool.depth >= below - 1e-9) throw new RangeError(`the tool cuts ${mm(tool.depth)} mm deep, through \`${t.name}\`, which is ${mm(Math.max(0, below))} mm thick below the face: an engrave cuts a groove into a body, not through it; make the depth less than ${mm(Math.max(0, below))} mm`);
     }
-    return this.applyTool(ctx, step, "cut", made, targets, named, "engrave", toolFrame);
+    return this.applyTool(ctx, step, "cut", made, { targets, named }, "engrave", toolFrame);
   }
 
   /**
@@ -5287,7 +5314,7 @@ export class Replayer {
     const flip = p["flip"] === true;
     const fromPosition = p["from_position"] === true;
 
-    let scope: { targets: ResolvedBody[]; named: boolean };
+    let scope: BoolScope;
     const all = this.extrudeScope(step, folded, ctx, "cut", false);
     if ("result" in all) return all;
     if (!all.named && useSketch) {
@@ -5295,11 +5322,11 @@ export class Replayer {
       const raw = faceBody ? [faceBody] : all.targets;
       const solids = this.solidScope(raw, Boolean(faceBody), "cut");
       if (typeof solids === "string") return failed(solids);
-      scope = { targets: solids, named: Boolean(faceBody) };
+      scope = { targets: solids, named: Boolean(faceBody), left: meshesLeft(raw, solids) };
     } else {
       const solids = this.solidScope(all.targets, all.named, "cut");
       if (typeof solids === "string") return failed(solids);
-      scope = { targets: solids, named: all.named };
+      scope = { targets: solids, named: all.named, left: meshesLeft(all.targets, solids) };
     }
     if (!scope.targets.length) return failed("there is no body to drill: the design has no body before this step");
 
@@ -5438,9 +5465,10 @@ export class Replayer {
       scope.named,
       scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]),
       ...crossKeys(ctx, toolComp, scope.targets),
+      ...leftKey(ctx, scope),
     ]);
 
-    const res = this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => {
+    const res = this.buildBodies(step, ctx, key, scopeNames(scope), () => {
       // Overall scale of the bodies in scope for run-on & through-all reach.
       let maxDiag = 1;
       for (const t of viewed) {
@@ -5710,7 +5738,12 @@ export class Replayer {
       const kept = (c: Outcome["changes"][number]) => c.body !== null && this.sameVolume(scope.targets.find((t) => t.maker === c.maker)!.body, c.body);
       if (changes.every(kept)) {
         warnings.push("the hole removes no material; check where its position lies, the direction and the depth");
+        const mesh = this.meshNear(scope, spotData.map((sd) => sd.body));
+        if (mesh) warnings.push(mesh);
       }
+      // Upstream #10702: a hole wider than the part takes all of it away, almost never what a hole means.
+      const gone = changes.filter((c) => !c.body);
+      if (gone.length) warnings.push(`the hole removes all of ${backticked(gone)}`);
       const primary = changes.find((c) => c.body)?.name;
       return {
         changes,
@@ -6133,7 +6166,7 @@ export class Replayer {
     if (!made.body) throw new KernelFailure("boolean", "a profile would leave nothing of the body", "solid.emboss");
     const warnings = [
       ...(made.pieces > 1 ? [piecesWarning(body.name, made.pieces)] : []),
-      ...(this.sameVolume(body.body, made.body) ? [`the ${deboss ? "deboss" : "emboss"} changed nothing; check where its profile lies, which side of the face the sketch is on, and the depth`] : []),
+      ...(this.sameVolume(body.body, made.body) ? [embossChangedNothing(deboss ? "deboss" : "emboss")] : []),
     ];
     return { changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }], primary: body.name, ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
   }
@@ -7378,6 +7411,10 @@ function staticSubtree(folded: Folded, target: string, before: FoldedStep): Set<
 /** A body a step names, as it stands on this pass. */
 type ResolvedBody = { readonly name: string; readonly body: Body; readonly step: string; readonly maker: string; readonly component: string };
 
+/** What a join, cut or intersect works on (boolScope): the bodies, whether the step names them, and the mesh bodies an
+ *  unnamed cut leaves alone. */
+type BoolScope = { readonly targets: readonly ResolvedBody[]; readonly named: boolean; readonly left?: readonly ResolvedBody[] };
+
 /** Whether a face role is one a boolean already qualified with its body's maker: it starts with a step id of the log and a
  *  colon (`<maker>:top`; a log written by hand may give its steps short ids). */
 function qualified(ctx: Ctx, role: string): boolean {
@@ -7444,6 +7481,19 @@ function keepNames(kernel: GeometryKernel, twisted: readonly RoledBody[], plain:
   const used = new Set(names.values());
   const own = (role: string) => { let name = role; for (let n = 2; used.has(name); n++) name = `${role}#${n}`; used.add(name); return name; };
   return twisted.map((p, k) => ({ ...p, faceRoles: p.faceRoles.map((r) => names.get(tag(k, r)) ?? own(r)) }));
+}
+
+function embossChangedNothing(what: "emboss" | "deboss"): string {
+  return `the ${what} changed nothing; check where its profile lies, which side of the face the sketch is on, and the depth`;
+}
+
+/** Upstream join_adds_nothing_note (#34754): `check` says what to look at. */
+function joinAddsNothing(name: string, check: string): string {
+  return `the join adds no material: what it builds lies inside \`${name}\` already; ${check}`;
+}
+
+function backticked(bodies: readonly { readonly name: string }[]): string {
+  return bodies.map((b) => `\`${b.name}\``).join(", ");
 }
 
 function piecesWarning(name: string, pieces: number): string {
@@ -7523,6 +7573,17 @@ export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
   const twice = picked.findIndex((p, i) => picked.indexOf(p) !== i);
   if (twice >= 0) throw new RangeError(`profiles[${twice}] picks profile ${found.profiles.indexOf(picked[twice]!)} again`);
   return picked;
+}
+
+const FLAT_PROFILE_NOTE = "A profile of the sketch has next to no area (its sides lie almost on a line), so the extrude makes only a sliver of it. Check the sketch's dimensions: the two shorter sides of a triangle must add up to more than the longest side.";
+
+/** Whether a profile's sides lie on a line but for what the solver's tolerance leaves (upstream is_flat_profile,
+ *  FLAT_PROFILE_LIMIT): such a sliver's width goes with the square root of its length, so its area squared with the
+ *  length cubed. A strip of 1000 by 0.01 mm is not flat. */
+function isFlatProfile(p: Profile): boolean {
+  const outline = loopPolyline(p.outer);
+  const length = outline.reduce((sum, a, i) => sum + Math.hypot(a[0] - outline[(i + 1) % outline.length]![0], a[1] - outline[(i + 1) % outline.length]![1]), 0);
+  return length > 0 && p.area * p.area <= 1.2e-10 * length ** 3;
 }
 
 /** Top-level feature commands (those that appear as items in the timeline, browser Features/Sketches folders, and
@@ -8275,6 +8336,21 @@ function placementKey(m: Mat34): number[] {
     const r = Math.round(v / (i % 4 === 3 ? 1e-6 : 1e-9));
     return r === 0 ? 0 : r;
   });
+}
+
+/** The mesh bodies of `scope` a cut leaves alone (solidScope). */
+function meshesLeft(scope: readonly ResolvedBody[], targets: readonly ResolvedBody[]): ResolvedBody[] {
+  return scope.filter((b) => isMeshBody(b.body) && !targets.includes(b));
+}
+
+/** What a step's memo key adds for the mesh bodies its cut leaves alone: its warning names one it comes near. */
+function leftKey(ctx: Ctx, scope: BoolScope): unknown[] {
+  return scope.left?.length ? [["left", scope.left.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]] : [];
+}
+
+/** The bodies a boolean's warnings may name, for the names its memo keeps (renamedOutcome). */
+function scopeNames(scope: BoolScope): string[] {
+  return [...scope.targets, ...(scope.left ?? [])].map((b) => b.name);
 }
 
 /** What a step's memo key adds for the bodies it works on in other components than `from` (the frame its tool is built

@@ -206,6 +206,28 @@ describe("file.insert_mesh", () => {
     expect(cut([0, 0], [40, 30], "a pocket through the scan")).toContain("Scan is a mesh body, and a cut needs a solid: use Convert Mesh");
   });
 
+  // Upstream automatic_cut_that_meets_only_the_mesh_says_it_needs_a_solid (#36141): with a solid beside the mesh, a cut or
+  // hole that removes nothing says that it left the mesh it comes near alone, under the name the mesh has now.
+  it("says that a cut which removes nothing left the mesh beside the solid alone", () => {
+    const { ops, asset } = withAsset(cubeStl(10));
+    const scan = must(ops.execute("file.insert_mesh", { path: asset, name: "Scan", units: "mm", gap: 0 }, meta(ops, "the scan")));
+    must(ops.execute("component.activate", { component: scan.component }, meta(ops, "work in the import")));
+    must(ops.execute("solid.box", { corner: [20, 0, 0], length: 20, width: 20, height: 10, name: "Block" }, meta(ops, "a block")));
+    const near = "it comes near a mesh, which it leaves alone: `Scan` is a mesh body, and a cut needs a solid: use Convert Mesh to make it a solid first";
+    const cut = (p0: [number, number], p1: [number, number]) => {
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+      must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "the outline")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      return must(ops.solid.extrude({ distance: 15, operation: "cut" }, meta(ops, "a cut"))).warnings;
+    };
+    const none = "the cut removes no material; check where its profile lies, the direction and the distance";
+    expect(cut([2, 2], [8, 8]).join("; ")).toBe(`${none}; ${near}`);
+    expect(cut([60, 2], [68, 8])).toEqual([none]);
+    // Through both: the solid is cut and nothing more is said.
+    expect(cut([5, 5], [30, 15])).toEqual([]);
+    expect(bodies(ops)).toEqual([["Scan", 1000], ["Block", 3000]]);
+  });
+
   // Value: protects=a shell that names no body takes the component's one solid, a mesh body beside it not counted;
   // fails_when=the closed mesh makes the choice ambiguous; why_new=review fix; seam=solidsOf.
   it("leaves a mesh body out when a shell without a body looks for the component's one solid", () => {
