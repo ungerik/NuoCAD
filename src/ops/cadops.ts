@@ -2000,7 +2000,7 @@ export class PilotCadOps implements CadOps {
         const face = this.surfaceRefs(id, "/face", "face", [params.face], undefined, true);
         if (!face.ok) return face;
         const p: Record<string, unknown> = { ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)), face: face.value.refs[0], ...(params.from !== undefined ? { from: threadPoint(params.from) } : {}) };
-        return this.landTried(id, p, meta, undefined);
+        return this.landTried(id, p, meta, params.modeled === true && params.start_on_face === undefined ? { start_on_face: true } : undefined);
       })),
     /**
      * Upstream solid.shell: a solid hollowed out, its walls `thickness` thick, the faces in `faces` opened (none: a closed
@@ -8080,6 +8080,11 @@ export class PilotCadOps implements CadOps {
         const profiles = merged["sketch"] === undefined ? undefined : changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         return composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
       }
+      case "solid.thread":
+        // A groove cut before threads turned with the part keeps its start on the world axes; one first cut by this edit
+        // starts as a new one does.
+        if (merged["modeled"] !== true || merged["start_on_face"] !== undefined) return undefined;
+        return step.params["modeled"] !== true || changed("start_on_face") ? { start_on_face: true } : step.decided;
       case "solid.box":
       case "solid.cylinder":
       case "solid.sphere":

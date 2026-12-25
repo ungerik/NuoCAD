@@ -90,7 +90,7 @@ import { sectionCurves } from "../kernel/helix.js";
 import { foldingBend, runsIntoItself, twistWallsError } from "../kernel/twist.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
 import { isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnError, turnOf } from "./primitives.js";
-import { planThread, sizedWall, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
+import { planThread, sideOf, sizedWall, startOnFace, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
 import { counterboreTooDeep, holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 
 /** Who a step result is for. */
@@ -5031,7 +5031,8 @@ export class Replayer {
     const rel = given ? relativeFrame(ctx, body.component, readerOf(ctx, step)) : null;
     const from = given && rel ? applyPoint(rel, given) : given;
     const modeled = p["modeled"] === true, starts = typeof p["starts"] === "number" ? p["starts"] : 1;
-    const key = hash([step.stepId, ["designation", "series", "class", "hand", "extent", "length", "offset", "to_bottom"].map((k) => p[k] ?? null), starts, modeled, from, located.ref, located.at, body.maker, ctx.stepHash.get(body.step) ?? ""]);
+    const onFace = modeled && (p["start_on_face"] ?? step.decided?.["start_on_face"]) === true;
+    const key = hash([step.stepId, ["designation", "series", "class", "hand", "extent", "length", "offset", "to_bottom"].map((k) => p[k] ?? null), starts, modeled, ...(onFace ? ["start_on_face"] : []), from, located.ref, located.at, body.maker, ctx.stepHash.get(body.step) ?? ""]);
     return this.buildBodies(step, ctx, key, [body.name], () => {
       const surfaces = this.reads.faceSurfaces(body.body);
       const index = this.reads.facesAt(body.body, located.at).find((k) => surfaces[k]?.kind === "cylinder");
@@ -5069,7 +5070,12 @@ export class Replayer {
       };
       if (!modeled) return { changes: [], threads: [info] };
       const own = this.roled(ctx, body);
-      const made = this.cutThreads(own, [{ wall, groove, plan, role: own.faceRoles[index]!, designation: on.thread.designation, starts, hand: on.hand, own: (r) => `${body.maker}:${step.stepId}:${r}` }]);
+      // Known for a Cylinder's side and an extruded sketch circle's (upstream face_seam); another wall, as an imported or
+      // a revolved one, keeps the start on the world axes.
+      const side = onFace ? sideOf(own.faceRoles[index]!, body.maker) : null, maker = side && folded.steps.find((s) => s.stepId === side.step);
+      const known = maker && (side.curve === undefined ? maker.command === "solid.cylinder" : maker.command === "solid.extrude" && ctx.sketches.get(String(maker.params["sketch"]))?.model.curves.find((c) => c.id === side.curve)?.type === "circle");
+      const across = known ? startOnFace(surfaces[index]!) : undefined;
+      const made = this.cutThreads(own, [{ wall: across ? { ...wall, across } : wall, groove, plan, role: own.faceRoles[index]!, designation: on.thread.designation, starts, hand: on.hand, own: (r) => `${body.maker}:${step.stepId}:${r}` }]);
       return {
         changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }],
         primary: body.name,

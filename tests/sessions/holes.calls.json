@@ -1,5 +1,5 @@
 {
-  "description": "Holes (K4 of extensions-mesh-assemblies, upstream solid.hole at b01cd951): a 100 x 50 x 20 mounting plate; a blind 118 deg drilled hole; an ISO 273 M5 normal clearance hole with an ISO 4762 socket-head counterbore; an M4 close clearance hole with an ISO 10642 countersunk head; a cosmetic M8-6H blind tapped hole (tabulated tap drill, thread recorded and not modelled), amended to M10, undone and redone; a face sketch placing two through-all counterbores at standalone points; refusals for a class on a modeled thread, an unknown key and a counterbore deeper than the plate; body rename keeping cosmetic thread tracking.",
+  "description": "Holes (K4 of extensions-mesh-assemblies, upstream solid.hole at b01cd951): a 100 x 50 x 20 mounting plate; a blind 118 deg drilled hole; an ISO 273 M5 normal clearance hole with an ISO 4762 socket-head counterbore; an M4 close clearance hole with an ISO 10642 countersunk head; a cosmetic M8-6H blind tapped hole (tabulated tap drill, thread recorded and not modelled), amended to M10, undone and redone; a face sketch placing two through-all counterbores at standalone points; refusals for a class on a modeled thread, an unknown key and a counterbore narrower than its hole; body rename keeping cosmetic thread tracking.",
   "calls": [
     { "intent": "the plate sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "100 x 50 outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [100, 50] } } },
@@ -19,7 +19,7 @@
     { "intent": "through-all counterbores at both sketch points", "call": { "op": "execute", "id": "solid.hole", "params": { "sketch": "$11", "diameter": 5, "type": "counterbore", "cb_diameter": 9, "cb_depth": 4 } } },
     { "intent": "refuse a class on a modeled thread", "refused": "BadParams", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [15, 10, 20], "thread": "M6", "thread_class": "6H", "modeled": true, "depth": 10 } } },
     { "intent": "refuse unknown key", "refused": "BadParams", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [15, 10, 20], "diameter": 5, "dpeth": 8 } } },
-    { "intent": "refuse through-all counterbore deeper than plate", "refused": "BadParams", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [15, 10, 20], "diameter": 5, "type": "counterbore", "cb_diameter": 10, "cb_depth": 22 } } },
+    { "intent": "refuse counterbore narrower than its hole", "refused": "BadParams", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [15, 10, 20], "diameter": 5, "type": "counterbore", "cb_diameter": 4, "cb_depth": 5 } } },
     { "intent": "rename plate", "call": { "op": "amend", "stepId": "$3", "params": { "name": "MountingPlate" } } }
   ]
 }

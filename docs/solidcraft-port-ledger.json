@@ -5044,7 +5044,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: one round wall of a shaft or a hole; designation, series, class, hand, 1 to 8 starts, extent full or length, offset, from; cosmetic (recorded as state.threads) or modeled, to_bottom; the size that fits the wall when none is given; series ISO metric coarse and fine, UNC, UNF, G, Rp. Not ported (refused by name, TODOS.md): faces, up_to, ease_out, tip and chamfers, hand both, steep_flank, clearance, a class on a modelled thread, taper and trapezoidal series; 0b976da3bc24: adapt: groove starts on the part's own frame, start_on_face recorded (#29831); tip end (#33146) and saved custom sizes (#33389) not ported"
+      "notes": "b01cd9515700: one round wall of a shaft or a hole; designation, series, class, hand, 1 to 8 starts, extent full or length, offset, from; cosmetic (recorded as state.threads) or modeled, to_bottom; the size that fits the wall when none is given; series ISO metric coarse and fine, UNC, UNF, G, Rp. Not ported (refused by name, TODOS.md): faces, up_to, ease_out, tip and chamfers, hand both, steep_flank, clearance, a class on a modelled thread, taper and trapezoidal series; 0b976da3bc24: adapt: groove starts on the part's own frame, start_on_face recorded (#29831); tip end (#33146) and saved custom sizes (#33389) not ported; 0b976da3bc24: At 0b976da3: `start_on_face` (#29831), recorded in the step's `decided`; a step without it keeps the start on the world axes. The frame is the one the kernel built the wall on, which for a sketch circle off the XY plane need not start on the sketch's x axis as upstream's does."
     },
     {
       "id": "solid.torus",
@@ -6944,7 +6944,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: eval_thread.rs as src/ops/threadcut.ts: the wall brought to the thread size (a hole bored to the minor diameter, a shaft turned to the major), the ISO 68-1 or ISO 228-1 groove cut, trimmed at a shoulder; at most 100 turns, counted once a start; roles root, lower, upper; 0b976da3bc24: adapt: start_on_face recorded, threads without it keep the world start (#29831); tip end (#33146) not ported"
+      "notes": "b01cd9515700: eval_thread.rs as src/ops/threadcut.ts: the wall brought to the thread size (a hole bored to the minor diameter, a shaft turned to the major), the ISO 68-1 or ISO 228-1 groove cut, trimmed at a shoulder; at most 100 turns, counted once a start; roles root, lower, upper; 0b976da3bc24: adapt: start_on_face recorded, threads without it keep the world start (#29831); tip end (#33146) not ported; 0b976da3bc24: At 0b976da3: start_on_face (#29831)."
     },
     {
       "id": "Torus",
