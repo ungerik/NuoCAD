@@ -36,9 +36,16 @@ export interface CopyCheck {
   readonly identity: (maker: string) => string | undefined;
 }
 
-/** Upstream's limit on the work of the geometry check (cc 2022): triangles × probes × containment rays charged before
- *  any probe runs, over the whole copy. */
-export const COPY_CHECK_WORK = 50_000_000;
+/** Upstream's limit on the work of the geometry check: triangles × probes × containment rays charged before any probe
+ *  runs, for each copied body on its own. It was 50 million over the whole copy, which refused a component for the number
+ *  of its ordinary bodies (seven small spheres); per body it stops only one whose meshes are too fine to check (#33003). */
+export const COPY_CHECK_WORK = 200_000_000;
+
+/** What checking one copied body costs at most: 27 probes, up to six replacements each, against the triangles of both
+ *  meshes for the distance and the three containment rays (upstream proof_work). */
+export function copyCheckWork(trianglesA: number, trianglesB: number): number {
+  return (trianglesA + trianglesB) * 27 * 7 * 4;
+}
 
 /** A copied step that did not build (upstream "copied feature failed", cc 1963): the refusal, or null when it built (or
  *  was retracted, which a copy of a retracted step is). `what` says which step of the copy it is. */
@@ -81,13 +88,12 @@ export function copyRefusal(c: CopyCheck, reads: CopyReads): string | null {
     if (n.step !== b.step || n.component !== b.component) return `copy would modify a source body; external destructive dependencies are not supported: ${name}`;
   }
   const byMaker = new Map(actual.map(([, b]) => [b.maker, b.body]));
-  const budget = { work: 0 };
   for (const [name, b] of expected) {
     const holder = c.identity(b.maker);
     if (holder === undefined) return `body ${name} has no clone identity`;
     const copy = byMaker.get(holder);
     if (!copy) return `copy did not reproduce body ${name}`;
-    const differs = bodyDiffers(b.body, copy, reads, budget);
+    const differs = bodyDiffers(b.body, copy, reads);
     if (differs === "work") return "geometry verification exceeds copy work limit";
     if (differs !== null) return differs === "geometry" ? `copy geometry differs for body ${name}` : `copy geometry of body ${name} cannot be checked: ${differs.error}`;
   }
@@ -96,10 +102,9 @@ export function copyRefusal(c: CopyCheck, reads: CopyReads): string | null {
 
 /**
  * Whether `copy` differs from `original` (upstream cc 2008-2052), each in its own frame: null when it reproduces it,
- * `geometry` when a measure or a probe differs, `work` when meshing both passes the budget's share of COPY_CHECK_WORK
- * (`budget.work` counts up over a copy's bodies), or the reason a body could not be meshed for its probes.
+ * `geometry` when a measure or a probe differs, `work` when probing both meshes would take more than COPY_CHECK_WORK, or the reason a body could not be meshed for its probes.
  */
-export function bodyDiffers(original: Body, copy: Body, reads: CopyReads, budget: { work: number }): null | "geometry" | "work" | { readonly error: string } {
+export function bodyDiffers(original: Body, copy: Body, reads: CopyReads): null | "geometry" | "work" | { readonly error: string } {
   if (copy === original) return null;
   const ma = reads.measure(original), mb = reads.measure(copy);
   if (!sameMeasures(ma, mb)) return "geometry";
@@ -113,10 +118,7 @@ export function bodyDiffers(original: Body, copy: Body, reads: CopyReads, budget
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
-  // Charged before any probe runs (cc 2020): the 27 probes, six replacements each, their triangle distances and the
-  // three containment rays.
-  budget.work += (meshA.count + meshB.count) * 27 * 7 * 4;
-  if (budget.work > COPY_CHECK_WORK) return "work";
+  if (copyCheckWork(meshA.count, meshB.count) > COPY_CHECK_WORK) return "work"; // before any probe runs
   return probesMatch(meshA, meshB, ma.bbox, tolA, tolB) ? null : "geometry";
 }
 
