@@ -29,6 +29,10 @@ All through `read`; each answer names the revision it measured.
   missed. `inspect.parameter_sweep` says what breaks, without volumes, for one parameter over a range. A value that a
   parameter or a sketch cannot take comes back with an `error` instead of a list of failed steps. Use them before you
   change a parameter or say that a design works at every size.
+- `inspect.compare_designs`: which bodies were added, removed or changed between two designs, and which steps differ.
+  `a: {revision: 12}` compares the design as it was then with how it is now, so it shows what your own edits did: note the
+  revision before you start (`get_state`). With `nuocad-mcp`, `{file: "old.nuocad"}` names a design file below its folder.
+  A body is known by the step that made it, so a renamed one is not reported as removed and added.
 - A `screenshot` with `labels: "bodies"` shows which bodies are where and which are hidden from that side.
   `isolate`, `hide` and `opacity` show some bodies alone, leave some out or fade them for that one picture, so you can
   check what lies inside or behind; the design and what the user sees stay as they are.

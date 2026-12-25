@@ -10,6 +10,7 @@ import { MIN_LENGTH_MM } from "../kernel/types.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { REQUIREMENT_PARAMS } from "./requirement-params.js";
 import { toJsonSchema } from "./schema.js";
+import { COMPARE_DESIGNS_SUMMARY } from "./compare-designs-params.js";
 
 export interface OwnCommand {
   readonly id: string;
@@ -22,8 +23,9 @@ export interface OwnCommand {
   readonly after: string;
   /** One sentence, as describe_command shows it. */
   readonly summary: string;
-  /** JSON Schema 2020-12 of the params; cadops.ts paramsError is what checks them. */
-  readonly paramsSchema: Readonly<Record<string, unknown>>;
+  /** JSON Schema 2020-12 of the params; cadops.ts paramsError is what checks them. Absent for a command of the registry:
+   *  its definition has them. */
+  readonly paramsSchema?: Readonly<Record<string, unknown>>;
 }
 
 const length = (description: string, min = MIN_LENGTH_MM) => ({ type: "number", minimum: min, maximum: MODEL_RANGE_MM, description });
@@ -203,6 +205,17 @@ export const OWN_COMMANDS: readonly OwnCommand[] = [
       required: ["path", "mesh", "gap"],
       additionalProperties: false,
     },
+  },
+  // Comparing two designs (docs/plans/2026-12-25-compare-designs.md): a registry read, so its summary and params come from
+  // its definition (src/ops/commands/inspect.compare_designs.ts). Upstream has it in its engine only, with no command.
+  {
+    id: "inspect.compare_designs",
+    label: "Compare Designs",
+    tab: "SOLID",
+    panel: "INSPECT",
+    icon: "compare_designs",
+    after: "inspect.compare",
+    summary: COMPARE_DESIGNS_SUMMARY,
   },
 ];
 

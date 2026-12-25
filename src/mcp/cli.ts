@@ -22,7 +22,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { assetsOf, readDesignFile, type Project } from "../project/container.js";
-import { FILE_INSTRUCTIONS, nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";
+import { FILE_INSTRUCTIONS, nodeDesignReader, nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";
 import { linkHandlers } from "./links.js";
 import { loadCadRuntime } from "../runtime/load.js";
 import { toolContext } from "./context.js";
@@ -162,6 +162,8 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     const images = nodeImageReader({ root });
     // A file.insert_mesh names a mesh file by its path, read there too.
     const meshFiles = nodeMeshReader({ root });
+    // An inspect.compare_designs names design files by their paths, read there too.
+    const designFiles = nodeDesignReader({ root });
     return {
       name: "nuocad",
       version,
@@ -169,7 +171,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       // Files are read and written in the design file's directory (else the working directory), and nowhere else.
       // In auto mode the list names the tab's tools and view resources too (ui, pending, cancel, running,
       // nuocad://selection), so a move changes no name.
-      tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images, stepFiles, meshFiles, linkFiles }), ...views, ...(auto ? [...uiTools(null), ...localLongCallTools()] : [])],
+      tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images, stepFiles, meshFiles, designFiles, linkFiles }), ...views, ...(auto ? [...uiTools(null), ...localLongCallTools()] : [])],
       // The live 3D view's HTML (V11) beside the design's resources, when show_design is served.
       resources: [...nuocadResources({ ...(commands ? { commands } : {}), files }), ...(liveView ? [viewerResource()] : []), ...(auto ? viewResources(viewEndpoint) : [])],
       instructions: [defaultInstructions(), ...(saves ? [FILE_INSTRUCTIONS] : []), ...(views.length ? [liveView ? HEADLESS_VIEW_INSTRUCTIONS : HEADLESS_CANVAS_INSTRUCTIONS] : [])].join("\n"),

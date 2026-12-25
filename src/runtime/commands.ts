@@ -37,7 +37,7 @@ const DOCS: ReadonlyMap<string, CommandDoc> = new Map(Object.entries(commandDocs
 /** A hand-written command's description. Every implemented command has one (tests/command-docs.test.ts). */
 function docOf(id: string): CommandDoc | undefined {
   const own = OWN_BY_ID.get(id);
-  return own ? { summary: own.summary, params: own.paramsSchema, result: null, supported: [], rejected: [] } : DOCS.get(id);
+  return own?.paramsSchema ? { summary: own.summary, params: own.paramsSchema, result: null, supported: [], rejected: [] } : DOCS.get(id);
 }
 
 function summaryOf(id: string): CommandSummary | null {

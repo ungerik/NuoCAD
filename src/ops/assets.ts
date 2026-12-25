@@ -10,7 +10,7 @@
 import { badParams, type ErrorBase, type Result } from "./errors.js";
 import { sha256Bytes } from "../util/sha256.js";
 import { canvasImage, type ImageFormat } from "./canvas.js";
-import { baseParts, fileRefusal, PROJECT_BOUNDS, partsRefusal, partZipBytes, partZipBytesAtMost, zipFramingBytes, type ProjectBounds } from "../project/container.js";
+import { baseParts, fileRefusal, isDesignFile, MAX_PART_BYTES, PROJECT_BOUNDS, partsRefusal, partZipBytes, partZipBytesAtMost, zipFramingBytes, type ProjectBounds } from "../project/container.js";
 import { sniffMeshFormat, type MeshFormat } from "../mesh/import.js";
 
 /** An asset's name as the project file stores it (container.ts reads and hash-checks it). */
@@ -40,9 +40,19 @@ export interface MeshAsset {
   readonly bytes: number;
 }
 
-/** An asset as asset.add answers: an image (a canvas's), a STEP file (file.insert_step's) or a mesh file
- *  (file.insert_mesh's). */
-export type Asset = ImageAsset | StepAsset | MeshAsset;
+/** What a design file's asset is: its name and its size in bytes. */
+export interface DesignAsset {
+  readonly asset: string;
+  readonly format: "nuocad";
+  readonly bytes: number;
+}
+
+/** An asset as asset.add answers: an image (a canvas's), a STEP file (file.insert_step's), a mesh file
+ *  (file.insert_mesh's) or a design file (inspect.compare_designs's). */
+export type Asset = ImageAsset | StepAsset | MeshAsset | DesignAsset;
+
+/** A design file's asset name: `assets/<sha256>.nuocad`. It is in the store for a read only; no step names one. */
+export const DESIGN_ASSET = /^assets\/[0-9a-f]{64}\.nuocad$/;
 
 /** The largest mesh file the design takes as an asset, as for a STEP file. */
 export const MAX_MESH_BYTES = 256 * 1024 * 1024;
@@ -110,8 +120,10 @@ export class AssetStore {
    *  asset, anything else refused as a canvas image. `kept` names the assets a save keeps now (the ones the log names)
    *  and `log` is the log a save writes: a file a save of them, of the files other adds hold for a step not yet landed,
    *  and of it would refuse (saveRefusal) is refused and not kept. Each add is counted until the caller lets it go
-   *  (release). */
+   *  (release). A design file (isDesignFile) is a design asset, put in for a read: no save writes it, so it is held to
+   *  the size of a design file alone. */
   add(bytes: unknown, kept: Iterable<string> = [], log = ""): Result<Asset> {
+    if (bytes instanceof Uint8Array && isDesignFile(bytes)) return this.addDesign(bytes);
     const before = this.held.size;
     const mesh = bytes instanceof Uint8Array && !isStepFile(bytes) && !isImageFile(bytes) ? sniffMeshFormat(bytes) : null;
     const r: Result<Asset> = bytes instanceof Uint8Array && isStepFile(bytes) ? this.addStep(bytes) : mesh ? this.addMesh(bytes, mesh) : this.addImage(bytes);
@@ -132,7 +144,7 @@ export class AssetStore {
     zipSize(): number;
   } {
     const base = baseParts(log);
-    const names = [...new Set([...kept, ...this.adds.keys(), ...(typeof asset === "string" ? [asset] : asset)])].filter((n) => this.held.has(n)).sort();
+    const names = [...new Set([...kept, ...[...this.adds.keys()].filter((n) => !DESIGN_ASSET.test(n)), ...(typeof asset === "string" ? [asset] : asset)])].filter((n) => this.held.has(n)).sort();
     const parts: (readonly [string, number])[] = [...base.map(([n, b]) => [n, b.length] as const), ...names.map((n) => [n, this.held.get(n)!.length] as const)];
     const framing = zipFramingBytes(parts.map(([n]) => n));
     const maxZip = parts.reduce((sum, [, bytes]) => sum + partZipBytesAtMost(bytes), framing);
@@ -225,6 +237,20 @@ export class AssetStore {
     return { ok: true, value: { asset, format, bytes: bytes.length } };
   }
 
+  /** A design file's bytes in, its size capped: its name. What it holds is read when a comparison names it. */
+  private addDesign(bytes: Uint8Array): Result<DesignAsset> {
+    if (bytes.length > MAX_PART_BYTES) return { ok: false, error: imageRefused(`the design file has ${bytes.length} bytes, more than the ${MAX_PART_BYTES} one may be`) };
+    const asset = `assets/${sha256Bytes(bytes)}.nuocad`;
+    if (!this.held.has(asset)) this.held.set(asset, copyOf(bytes));
+    this.adds.set(asset, (this.adds.get(asset) ?? 0) + 1);
+    return { ok: true, value: { asset, format: "nuocad", bytes: bytes.length } };
+  }
+
+  /** A design asset's bytes as the store holds them (not a copy: the caller only reads them), or undefined. */
+  designBytes(name: string): Uint8Array | undefined {
+    return DESIGN_ASSET.test(name) ? this.held.get(name) : undefined;
+  }
+
   /** A mesh asset's bytes as the store holds them (not a copy: the caller only reads them), or undefined. */
   meshBytes(name: string): Uint8Array | undefined {
     return MESH_ASSET.test(name) ? this.held.get(name) : undefined;
@@ -305,7 +331,7 @@ export class AssetStore {
 }
 
 function imageRefused(why: string): ErrorBase {
-  return { code: "BadParams", what: `asset.add: ${why}`, recovery: "give another image, STEP file or mesh file; nothing was changed", sideEffects: "none", context: { id: "asset.add", pointer: "/bytes", reason: why } };
+  return { code: "BadParams", what: `asset.add: ${why}`, recovery: "give another image, STEP file, mesh file or design file; nothing was changed", sideEffects: "none", context: { id: "asset.add", pointer: "/bytes", reason: why } };
 }
 
 /** The bytes in an array of their own: a Node Buffer's slice() is a view of the caller's memory, so the caller changing

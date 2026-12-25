@@ -197,6 +197,7 @@ describe("read(id, params)", () => {
         "inspect.silhouette",
         "inspect.compare_picture",
         "inspect.compare",
+        "inspect.compare_designs",
       ].includes(d.id)) must(empty);
     }
   });

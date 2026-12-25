@@ -25,6 +25,7 @@ import { requirementList } from "./requirement.list.js";
 import { exprEvaluate, parametersComplete, parametersExport, parametersGraph, parametersList, parametersUsers } from "./parameters.js";
 import { intendedContactList } from "./assembly.intended_contact.list.js";
 import { inspectCompare } from "./inspect.compare.js";
+import { inspectCompareDesigns } from "./inspect.compare_designs.js";
 import { inspectComparePicture } from "./inspect.compare_picture.js";
 import { inspectMeasure } from "./inspect.measure.js";
 import { inspectParameterSweep, inspectParameterVariants } from "./inspect.parameter_sweep.js";
@@ -83,6 +84,7 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   inspectSilhouette,
   inspectComparePicture,
   inspectCompare,
+  inspectCompareDesigns,
   inspectParameterSweep,
   inspectParameterVariants,
   sketchPicture,

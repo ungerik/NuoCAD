@@ -102,6 +102,16 @@ export function sessionsOf(project: Project): Map<string, string> {
   return out;
 }
 
+/** Whether `bytes` look like a design file, told from the other files a design takes in: a zip with a project's manifest
+ *  and log (a 3MF is a zip too), or text whose first line is a log's header. */
+export function isDesignFile(bytes: Uint8Array): boolean {
+  if (isZip(bytes)) {
+    const dir = centralDirectory(bytes);
+    return !("code" in dir) && dir.some((e) => e.name === MANIFEST) && dir.some((e) => e.name === LOG);
+  }
+  return /^\s*\{\s*"kind"\s*:\s*"header"/.test(new TextDecoder().decode(bytes.subarray(0, 200)));
+}
+
 /** A design file read: its project and whether it was one (a zip), or why it was refused. */
 export type DesignRead = { ok: true; project: Project; zip: boolean } | { ok: false; code: ProjectCode; what: string };
 
