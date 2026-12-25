@@ -289,3 +289,139 @@ describe("the exact pieces of 3D splines", () => {
     expect(spans[1]![3]).toEqual(fit[2]);
   });
 });
+
+// OCCT builds a tube that passes through itself and calls it valid. Cutting the bore out of one crashed the kernel for
+// every later step (60 mm wide with a 1.5 mm wall on a bend of 15 mm), or left most of the bore's material in (32 mm).
+describe("solid.pipe refuses what crosses itself", () => {
+  type Bend = (ops: PilotCadOps) => string[];
+  /** Up 40, a half circle of radius 15 and down 40: 80 + 15π long. */
+  const arch: Bend = (ops) => {
+    must(ops.sketch.line3d({ points: [[0, 0, 0], [0, 0, 40]] }, meta(ops, "up")));
+    must(ops.sketch.arc3d({ start: [0, 0, 40], through: [15, 0, 55], end: [30, 0, 40] }, meta(ops, "over")));
+    must(ops.sketch.line3d({ points: [[30, 0, 40], [30, 0, 0]] }, meta(ops, "down")));
+    return ["w1", "w2", "w3"];
+  };
+  const length = 80 + 15 * Math.PI;
+  const lines = (...points: [number, number, number][]): Bend => (ops) => {
+    must(ops.sketch.line3d({ points }, meta(ops, "the legs")));
+    return points.slice(1).map((_, i) => `w${i + 1}`);
+  };
+  /** A route in a 3D sketch, and a pipe along it. */
+  const piped = (route: Bend, params: Record<string, unknown>, before?: (ops: PilotCadOps) => unknown) => {
+    const ops = new PilotCadOps(kernel, solver);
+    before?.(ops);
+    let path: string[] = [];
+    sketch3d(ops, () => (path = route(ops)));
+    return { ops, r: ops.solid.pipe({ path_sketch: "Route", path, ...params } as never, meta(ops, "the pipe")) };
+  };
+  const why = (route: Bend, params: Record<string, unknown>, before?: (ops: PilotCadOps) => unknown) => {
+    const { ops, r } = piped(route, params, before);
+    expect(ops.getState().steps.some((s) => s.command === "solid.pipe")).toBe(false);
+    return refused(r, "BadParams").what;
+  };
+  const section = (diameter: number, wall = diameter / 2) => Math.PI * ((diameter / 2) ** 2 - (diameter / 2 - wall) ** 2);
+  const bend = (reach: number) => `the profile reaches too far into a bend in the path: at (0, 0, 40) the path's radius is 15 mm and the profile reaches ${reach} mm towards the inside of the bend: keep it within the radius there, or widen the bend`;
+
+  it("on an arc tighter than its radius, with and without a wall, and builds up to the arc's radius", () => {
+    for (const [diameter, wall] of [[60, 1.5], [32, 1.5], [60, undefined], [30.001, 1.5]] as const) expect(why(arch, { diameter, wall })).toContain(bend(+(diameter / 2).toPrecision(6)));
+    for (const [diameter, wall] of [[20, 1.5], [30, 1.5], [30, undefined]] as const) {
+      const { ops, r } = piped(arch, { diameter, wall });
+      must(r);
+      expect(rel(measured(ops, "Body1").volume_mm3!, section(diameter, wall) * length)).toBeLessThan(1e-6);
+    }
+  });
+
+  it("says the same for a join, a cut and an intersect, and leaves the body as it was", () => {
+    const plate = (ops: PilotCadOps) => box(ops, { p1: [60, 60], distance: 20, name: "Plate" });
+    for (const operation of ["join", "cut", "intersect"]) {
+      for (const wall of [1.5, undefined]) {
+        const { ops, r } = piped(arch, { diameter: 60, wall, operation }, plate);
+        expect(refused(r, "BadParams").what).toContain(bend(30));
+        expectClose(measured(ops, "Plate").volume_mm3!, 60 * 60 * 20, 1e-6);
+      }
+    }
+  });
+
+  it("on a spline in the plane and in space", () => {
+    // y = (x − 10)²/10 − 10, radius 5 at its lowest point.
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path")));
+    const c = must(ops.sketch.splineControlPoint({ points: [[0, 0], [10, -20], [20, 0]] } as never, meta(ops, "a parabola"))).created!.curves!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    for (const wall of [{ wall: 1 }, {}]) expect(refused(ops.solid.pipe({ path_sketch: "Path", path: c, diameter: 12, ...wall }, meta(ops, "too wide")), "BadParams").what).toContain("at (10, -10, 0) the path's radius is 5 mm and the profile reaches 6 mm");
+    must(ops.solid.pipe({ path_sketch: "Path", path: c, diameter: 9.9 }, meta(ops, "just inside")));
+    const twisted: Bend = (o) => (must(o.sketch.spline3dControlPoint({ points: [[0, 0, 0], [0, 0, 20], [20, 0, 20], [20, 20, 20]] }, meta(o, "a bend in space"))), ["w1"]);
+    expect(why(twisted, { diameter: 40, wall: 2 })).toContain("the profile reaches too far into a bend in the path");
+    must(piped(twisted, { diameter: 6, wall: 1 }).r);
+  });
+
+  it("where a smooth path comes back into the pipe, however thin its wall", () => {
+    const k = 30 * Math.SQRT1_2;
+    const loop = (back: number): Bend => (ops) => {
+      must(ops.sketch.line3d({ points: [[0, 0, 0], [0, 0, 60]] }, meta(ops, "up")));
+      must(ops.sketch.arc3d({ start: [0, 0, 60], through: [30 + k, 0, 60 + k], end: [30, 0, 30] }, meta(ops, "round")));
+      must(ops.sketch.line3d({ points: [[30, 0, 30], [back, 0, 30]] }, meta(ops, "back")));
+      return ["w1", "w2", "w3"];
+    };
+    for (const wall of [undefined, 1.5, 0.02]) expect(why(loop(-60), { diameter: 10, wall })).toContain("the sweep runs into itself: its walls cross where the path comes back past them");
+    must(piped(loop(6), { diameter: 10, wall: 1.5 }).r);
+  });
+
+  // A mitre takes radius × tan(half the turn) of each leg on the inside of the turn. Where a leg is shorter, the wall runs
+  // backwards there: such pipes landed with a wrong volume, a negative one now and then.
+  it("round a corner that takes more of a leg than it has", () => {
+    // A right angle takes the radius of either leg.
+    expect(why(lines([0, 0, 0], [0, 0, 40], [40, 0, 40]), { diameter: 90, wall: 1.5 })).toContain("the pipe is too wide for a corner of its path: the corner at (0, 0, 40) takes 45 mm of a line that is 40 mm long: make the pipe thinner, or the line longer");
+    // Two turns the same way take from the same side of the line between them, two opposite ones from either side.
+    const u = lines([0, 0, 0], [0, 0, 40], [20, 0, 40], [20, 0, 0]), z = lines([0, 0, 0], [0, 0, 40], [20, 0, 40], [20, 0, 80]);
+    expect(why(u, { diameter: 24, wall: 2 })).toContain("the pipe is too wide for two corners of its path: the corners at (0, 0, 40) and (20, 0, 40) take 24 mm of a line that is 20 mm long");
+    for (const [route, diameter, long] of [[u, 19.9, 100], [z, 38, 100], [lines([0, 0, 0], [0, 0, 40], [40, 0, 40]), 79, 80]] as const) {
+      const { ops, r } = piped(route, { diameter, wall: 1.5 });
+      must(r);
+      expect(rel(measured(ops, "Body1").volume_mm3!, section(diameter, 1.5) * long)).toBeLessThan(1e-6);
+    }
+    // Two turns square to each other: 14.14 of the 20 at 20 mm wide, though they add up to 20.
+    const { ops, r } = piped(lines([0, 0, 0], [0, 0, 40], [20, 0, 40], [20, 40, 40]), { diameter: 27, wall: 1.5 });
+    must(r);
+    expect(rel(measured(ops, "Body1").volume_mm3!, section(27, 1.5) * 100)).toBeLessThan(1e-6);
+    expect(why(lines([0, 0, 0], [0, 0, 40], [20, 0, 40], [20, 40, 40]), { diameter: 29, wall: 1.5 })).toContain("too wide for two corners");
+    // The corner where a closed path starts counts too.
+    const ring = lines([0, 0, 0], [20, 0, 0], [20, 60, 0], [0, 60, 0], [0, 0, 0]);
+    expect(why(ring, { diameter: 24, wall: 2 })).toContain("the corners at (0, 0, 0) and (20, 0, 0) take 24 mm");
+    must(piped(ring, { diameter: 19, wall: 2 }).r);
+  });
+
+  it("when it is edited so, and keeps the pipe as it was", () => {
+    const { ops, r } = piped(arch, { diameter: 20, wall: 1.5 });
+    const step = must(r).feature!, entries = ops.entries().length;
+    expect(refused(ops.amend(step, { diameter: 60 }, meta(ops, "wider")), "BadParams").what).toContain(bend(30));
+    expect(ops.entries().length).toBe(entries);
+    expect(rel(measured(ops, "Body1").volume_mm3!, section(20, 1.5) * length)).toBeLessThan(1e-6);
+  });
+
+  it("but opens a design saved with one: its body stays with a warning, or the step fails and the kernel lives on", () => {
+    const { ops, r } = piped(arch, { diameter: 20, wall: 1.5 });
+    const step = must(r).feature!;
+    must(ops.solid.pipe({ path_sketch: "Route", path: ["w1"], diameter: 4, name: "Rod" }, meta(ops, "a step after it")));
+    const saved = (diameter: number, wall: number | undefined) => {
+      const old = ops.entries().map((e) => e.entry).map((e) => (e.kind === "op" && e.stepId === step ? { ...e, params: { ...e.params, diameter, wall } } : e));
+      const opened = PilotCadOps.fromEntries(kernel, solver, JSON.parse(JSON.stringify(old)));
+      expectClose(measured(opened, "Rod").volume_mm3!, 160 * Math.PI, 1e-6);
+      return { opened, pipe: opened.getState().steps.find((s) => s.stepId === step)! };
+    };
+    // Solid, and hollow with a bore that OCCT mostly leaves in.
+    for (const [diameter, wall, volume] of [[60, undefined, 900 * Math.PI * length], [32, 1.5, 102_094]] as const) {
+      const { opened, pipe } = saved(diameter, wall);
+      expect(pipe.status).toBe("ok");
+      expect(pipe.warning).toContain(bend(diameter / 2));
+      expect(rel(measured(opened, "Body1").volume_mm3!, volume)).toBeLessThan(1e-3);
+      // It may be edited, to a size that fits or not.
+      must(opened.amend(step, { diameter: 31 }, meta(opened, "another size")));
+      must(opened.amend(step, { diameter: 20 }, meta(opened, "a size that fits")));
+      expect(opened.getState().steps.find((s) => s.stepId === step)!.warning).toBeUndefined();
+    }
+    const { pipe } = saved(60, 1.5);
+    expect(pipe.status).toBe("failed");
+    expect(pipe.error).toContain(bend(30));
+  });
+});

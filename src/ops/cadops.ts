@@ -5826,7 +5826,7 @@ export class PilotCadOps implements CadOps {
           }
         }
         // Tried first too: features that not every profile, path or body can take.
-        if (step.command === "solid.emboss" || step.command === "solid.hole" || step.command === "solid.coil" || PRIMITIVES.has(step.command) || step.command === "solid.thread" || step.command === "solid.shell" || step.command === "solid.sweep") {
+        if (step.command === "solid.emboss" || step.command === "solid.hole" || step.command === "solid.coil" || PRIMITIVES.has(step.command) || step.command === "solid.thread" || step.command === "solid.shell" || step.command === "solid.sweep" || step.command === "solid.pipe") {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
@@ -6400,7 +6400,10 @@ export class PilotCadOps implements CadOps {
    *  An amended dimension's free side starts from `start` there. */
   private trial(command: string, append: () => Result<OpResult>, stepId: string, solves = false, sketch?: string, start?: DimensionStart): Tried {
     const outer = this.draft;
-    this.draft = { state: this.state, ...(start ? { start: { stepId, start } } : {}) };
+    // A body step of a design saved before the refusal, which holds what it refuses already, may still be edited
+    // (upstream refuse_emboss_apart).
+    const held = !isSketchEdit(command) && this.state.steps.find((s) => s.stepId === stepId)?.landRefusal !== undefined;
+    this.draft = { state: this.state, start: { stepId, ...(start ? { start } : {}), ...(held ? {} : { landing: true as const }) } };
     try {
       const r = append();
       if (!r.ok) return { error: r.error };
@@ -6428,9 +6431,6 @@ export class PilotCadOps implements CadOps {
       if (e.status === "skipped") return { error: disabled(command, e.reason ?? "a step it reads did not build", "an amend or retract of that step") };
       if (solves && e.sketch?.solver === "error") return { error: sketchRefused(command, "the solver aborted while solving the typed values") };
       const landRefusal = this.draft.state.steps.find((s) => s.stepId === stepId)?.landRefusal;
-      // A body step of a design saved before the refusal, which holds what it refuses already, may still be edited
-      // (upstream refuse_emboss_apart).
-      const held = !isSketchEdit(command) && this.state.steps.find((s) => s.stepId === stepId)?.landRefusal !== undefined;
       if (landRefusal && !held) return { error: sketchRefused(command, landRefusal) };
       // A drag that moves nothing is refused as it lands, rather than logged as a step that changes nothing; on replay
       // (an earlier amend made it still) it stays an ordinary step (sketch/drag.ts Dragged.still).

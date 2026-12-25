@@ -4,6 +4,22 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: a pipe too wide for its path is refused (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.
+
+- **`solid.pipe` refuses a bend tighter than its radius**, on arcs, splines and paths in space, with a wall and without, as
+  a new body, a join, a cut or an intersection, in the words of `solid.sweep`: where the bend is, its radius and how far the
+  pipe reaches. Such a pipe passes through itself: a hollow one crashed the geometry kernel, so that every later step
+  failed until a restart, and a solid one, or one a little too wide, landed with a wrong volume. A path that comes back into the pipe is
+  refused too, and so is a sharp corner that takes more of a leg than the leg has, naming the corner and both lengths.
+  Upstream builds the true shape on an arc; that is not ported (TODOS.md).
+- **No boolean can crash the kernel this way any more:** the result of every join, cut and intersection is checked before
+  its faces are merged, also inside extrude, revolve, loft, emboss and thicken. One the kernel could not resolve is an
+  ordinary refusal.
+- **Saved designs** with such a pipe still open and keep its body, with the reason as a warning. Where building it crashed,
+  the step fails with the reason and the rest of the design builds. Such a pipe can still be edited.
+
 ## Unreleased: the tests over seven jobs in CI (2026-12-25)
 
 - **CI runs vitest in six shares instead of four** (`.github/workflows/checks.yml`), beside the job for everything else. The

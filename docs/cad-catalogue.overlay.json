@@ -36833,6 +36833,7 @@
       ],
       "rejectedModes": [
         "diameter or wall as an expression string (numbers only)",
+        "a bend tighter than the pipe's radius, a leg shorter than the mitres of its corners take (radius times the tangent of half the turn, from either end), or a path without corners that comes back into the pipe: it would cross itself (a saved step keeps what it built, with a warning, or fails where the kernel cannot build it; upstream builds the true shape on an arc)",
         "path_body / path_edges (a path of body edges)",
         "{sketch, curve} path entries (upstream refuses them for a pipe too)",
         "keep_removed",

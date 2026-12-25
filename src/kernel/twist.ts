@@ -14,7 +14,7 @@ import { insidePolygon } from "../geom/polygon.js";
 import { add, cross, dot, len3, scale, sub, unit } from "../geom/vec3.js";
 import type { Vec2, Vec3 } from "../geom/types.js";
 import { quinticPoles, sectionCurves, sectionPolygon, type Jet, type SectionCurve } from "./helix.js";
-import { pieceStart, pieceTangent } from "./spacePath.js";
+import { pieceEnd, pieceStart, pieceTangent } from "./spacePath.js";
 import type { Frame, ProfileLoop, SpacePiece, SweepOrientation } from "./types.js";
 
 const TAU = 2 * Math.PI;
@@ -675,6 +675,13 @@ function outlinePoints(loops: readonly ProfileLoop[]): Vec2[][] {
   }));
 }
 
+/** The least and the most of a value linear in the plane over a circle, from its values at the centre and at the ends of two
+ *  radii square to each other. */
+function circleSpan([centre, x, y]: readonly number[]): [number, number] {
+  const far = Math.hypot(x! - centre!, y! - centre!);
+  return [centre! - far, centre! + far];
+}
+
 /**
  * The bend of the path at which a section swept along it, turning with it, folds back through itself, the worst of them
  * (upstream cad-geom path.rs folding_bend, #39597, which reads free-form bends only). A point of the section carried at
@@ -713,11 +720,14 @@ export function foldingBend(pieces: readonly SpacePiece[], orientation: SweepOri
   const through = dot(n, t0);
   if (Math.abs(through) < 1e-6) return null;
   const lean: Vec2 = [dot(n, axes[0]) / through, dot(n, axes[1]) / through];
-  const points = outlinePoints(loops.slice(0, 1))[0]!.map((q) => {
+  const offsets = (q: Vec2) => {
     const d = sub(add(add(start.origin, start.xDir, q[0]), start.yDir, q[1]), from.p), along = dot(d, t0);
     const o: Vec2 = [dot(d, axes[0]), dot(d, axes[1])];
     return { o, folds: [o[0] - along * lean[0], o[1] - along * lean[1]] as const };
-  });
+  };
+  // A circle by its centre and two of its radii, exactly: both offsets are linear in the section.
+  const only = loops[0]!.segments[0]!, round = only.kind === "circle" ? { center: only.center, r: only.r } : null;
+  const points = (round ? ([[0, 0], [round.r, 0], [0, round.r]] as const).map(([x, y]): Vec2 => [round.center[0] + x, round.center[1] + y]) : outlinePoints(loops.slice(0, 1))[0]!).map(offsets);
   // The motion of a path in space is worked out in steps, so a bend that only just folds is let through.
   const slack = flat ? 1e-6 : 1e-3;
   let worst: (FoldingBend & { far: number }) | null = null;
@@ -725,14 +735,48 @@ export function foldingBend(pieces: readonly SpacePiece[], orientation: SweepOri
     const curve = len3(s.k);
     if (!(curve > 1e-12)) continue;
     const inward: Vec2 = [dot(s.k, s.axes[0]) / curve, dot(s.k, s.axes[1]) / curve];
-    let most = -Infinity, least = Infinity, reach = -Infinity;
-    for (const { o, folds } of points) {
-      const x = folds[0] * inward[0] + folds[1] * inward[1];
-      most = Math.max(most, x), least = Math.min(least, x), reach = Math.max(reach, o[0] * inward[0] + o[1] * inward[1]);
-    }
+    const folds = points.map((p) => p.folds[0] * inward[0] + p.folds[1] * inward[1]), across = points.map((p) => p.o[0] * inward[0] + p.o[1] * inward[1]);
+    const [least, most] = round ? circleSpan(folds) : [Math.min(...folds), Math.max(...folds)], reach = round ? circleSpan(across)[1] : Math.max(...across);
     const far = curve * most;
     if (far > 1 + slack && curve * least < 1 && (!worst || far > worst.far * (1 + 1e-9))) worst = { far, at: s.p, radius: 1 / curve, reach, allowed: reach / curve / most };
   }
+  return worst;
+}
+
+/** A line of a path that is shorter than its corners take of it. */
+export interface FoldingCorner {
+  /** The corners at its ends: one, or two. */
+  readonly at: readonly Vec3[];
+  readonly length: number;
+  /** How much of the line the mitres take where they take most, on one side of the pipe. */
+  readonly taken: number;
+}
+
+/**
+ * The line of the path that a pipe of `radius` has no room on, the worst of them, or null. A corner between two lines is
+ * mitred, which takes radius × tan(half the turn) of each line on the inside of the turn, and as much less as the pipe's
+ * wall lies further out: a wall that has less than nothing left runs backwards, and the pipe folds through itself. Two
+ * corners of one line take from the same side of it or from different ones, as they turn. A corner at a curve, which the
+ * kernel does not mitre (mitredOrTransformed), decides nothing.
+ */
+export function foldingCorner(pieces: readonly SpacePiece[], radius: number): FoldingCorner | null {
+  const joints = pieces.map((p, i) => ({ before: p, after: pieces[i + 1] ?? pieces[0]! }));
+  const last = joints.at(-1)!, closed = pieces.length > 1 && len3(sub(pieceEnd(last.before), pieceStart(last.after))) < 1e-6;
+  /** What the corner of a joint takes of the line that runs along `on` at a pipe of radius 1, towards the inside of the turn. */
+  const taken = (joint: (typeof joints)[number] | undefined, on: Vec3): Vec3 => {
+    if (!joint) return [0, 0, 0];
+    const a = pieceTangent(joint.before, 1), b = pieceTangent(joint.after, 0), c = dot(a, b), inside = sub(b, a);
+    // The inside of the turn square to the line, tan(half the turn) long: |inside − on·(inside·on)| is the turn's sine.
+    return scale(add(inside, on, -dot(inside, on)), 1 / (1 + c));
+  };
+  if (joints.some((j, i) => (closed || i < joints.length - 1) && (j.before.kind !== "line" || j.after.kind !== "line") && len3(cross(pieceTangent(j.before, 1), pieceTangent(j.after, 0))) > 1e-6)) return null;
+  let worst: FoldingCorner | null = null;
+  pieces.forEach((p, i) => {
+    if (p.kind !== "line") return;
+    const on = pieceTangent(p, 0), start = joints[i - 1] ?? (closed ? last : undefined), end = closed || i < pieces.length - 1 ? joints[i] : undefined;
+    const from = taken(start, on), to = taken(end, on), most = radius * len3(add(from, to)), length = len3(sub(p.to, p.from));
+    if (most > length * (1 + 1e-9) && (!worst || most / length > worst.taken / worst.length)) worst = { at: [...(len3(from) > 1e-9 ? [p.from] : []), ...(len3(to) > 1e-9 ? [p.to] : [])], length, taken: most };
+  });
   return worst;
 }
 

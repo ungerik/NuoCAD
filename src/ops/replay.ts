@@ -87,7 +87,7 @@ import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, m
 import type { TriMesh } from "../mesh/trimesh.js";
 import { meshAssetFormat } from "./assets.js";
 import { sectionCurves } from "../kernel/helix.js";
-import { foldingBend, runsIntoItself, twistWallsError } from "../kernel/twist.js";
+import { foldingBend, foldingCorner, runsIntoItself, twistWallsError } from "../kernel/twist.js";
 import { builtPastClosing } from "../kernel/taperclose.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
 import { isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnError, turnOf } from "./primitives.js";
@@ -333,10 +333,14 @@ interface Memo {
   gen: number;
 }
 
-/** Where the free side of an amended dimension starts from in a trial run (cadops.ts trial), for the step it decides afresh. */
+/** What a trial run (cadops.ts trial) knows of the step it tries. */
 export interface TrialStart {
   readonly stepId: string;
-  readonly start: DimensionStart;
+  /** Where the free side of an amended dimension starts from, for the step it decides afresh. */
+  readonly start?: DimensionStart;
+  /** The step lands or is edited now, and holds nothing yet that would refuse it: a pipe whose path rules it out is refused
+   *  before the kernel builds it, as reading the volume of what it builds may never end. */
+  readonly landing?: true;
 }
 
 interface Ctx {
@@ -4876,7 +4880,9 @@ export class Replayer {
    * Upstream solid.pipe (crates/doc/src/eval.rs at b01cd951, the Pipe tool and pipe_region): a circle of `diameter`, with
    * a hole `wall` thick when given, swept along the path's curves (planar curves and 3D wires of `path_sketch`, chained
    * end to end by chainPath), square to the path where it starts. Faces `start` and `end` (an open path's caps), `side`
-   * (the outside) and `inner` (a hollow pipe's bore). New body, or applied to the targets as an extrude's tool is.
+   * (the outside) and `inner` (a hollow pipe's bore). New body, or applied to the targets as an extrude's tool is. A bend
+   * tighter than the pipe's radius, or a path that comes back into the pipe, is refused as a sweep's is (sweepFlaw);
+   * upstream builds the true shape round an arc (TODOS.md).
    */
   private pipe(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } {
     const p = step.params;
@@ -4916,7 +4922,12 @@ export class Replayer {
     const yDir: Vec3 = [tangent[1] * xDir[2] - tangent[2] * xDir[1], tangent[2] * xDir[0] - tangent[0] * xDir[2], tangent[0] * xDir[1] - tangent[1] * xDir[0]];
     const ring = (radius: number, curveId: string) => ({ segments: [{ kind: "circle" as const, center: [0, 0] as Vec2, r: radius, curveId }] });
     const section = { frame: { origin: start, xDir, yDir, normal: tangent }, outer: ring(r, "side"), holes: wall !== null ? [ring(r - wall, "inner")] : [], wallRole: (c: string) => c };
-    const tool = () => this.kernel.sweepPath(section, { pieces }, "perpendicular");
+    const tool = (): { body: Body; topology: Topology; refused?: string } => {
+      // The whole tube, bore and all: its walls cross where two tubes do, however thin they are.
+      const refused = sweepFlaw(pieces, "perpendicular", section.frame, [{ outer: section.outer, holes: [] }]) ?? cornerFlaw(pieces, r);
+      if (refused && ctx.trialStart?.landing && ctx.trialStart.stepId === step.stepId) throw new RangeError(refused);
+      return { ...saying(refused, () => this.kernel.sweepPath(section, { pieces }, "perpendicular")), ...(refused ? { refused } : {}) };
+    };
     const shape = [step.stepId, diameter, wall, ids, ctx.stepHash.get(target.stepId) ?? "", target.frame, place, ...framesKey(pathRel, worldBack)];
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
     if (scope && "result" in scope) return shown(scope);
@@ -4927,7 +4938,10 @@ export class Replayer {
       return shown(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
     }
     const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets), ...leftKey(ctx, scope)]);
-    return shown(this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope)));
+    return shown(this.buildBodies(step, ctx, key, scopeNames(scope), () => {
+      const made = tool(), outcome = saying(made.refused, () => this.applyTool(ctx, step, operation as BooleanOperation, made, scope));
+      return made.refused ? refusedAsItLands(outcome, made.refused) : outcome;
+    }));
   }
 
   /**
@@ -8161,7 +8175,7 @@ function wallWithoutWidth(path: PlanarPath, chains: readonly SegmentChain[], fra
 /** Why a sweep of `profiles` on `frame` along `pieces` is no solid, or null: a bend of the path tighter than a profile
  *  reaches towards its inside, or a path that comes back into the sweep (upstream folding_refusal, #39597, and
  *  RUNS_INTO_ITSELF, #34650). OCCT builds either as a body it calls valid, or fails a boolean with it. */
-function sweepFlaw(pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, profiles: readonly Profile[]): string | null {
+function sweepFlaw(pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, profiles: readonly Pick<Profile, "outer" | "holes">[]): string | null {
   for (const p of profiles) {
     const loops = [p.outer, ...p.holes], bend = foldingBend(pieces, orientation, frame, loops);
     if (bend) {
@@ -8173,6 +8187,14 @@ function sweepFlaw(pieces: readonly SpacePiece[], orientation: SweepOrientation,
     if (runsIntoItself(pieces, orientation, frame, loops)) return "the sweep runs into itself: its walls cross where the path comes back past them";
   }
   return null;
+}
+
+/** Why a pipe of `radius` does not fit round the corners of its path, or null (foldingCorner). */
+function cornerFlaw(pieces: readonly SpacePiece[], radius: number): string | null {
+  const corner = foldingCorner(pieces, radius);
+  if (!corner) return null;
+  const at = corner.at.map((p) => `(${p.map(mm).join(", ")})`), two = at.length > 1;
+  return `the pipe is too wide for ${two ? "two corners" : "a corner"} of its path: the ${two ? "corners" : "corner"} at ${at.join(" and ")} ${two ? "take" : "takes"} ${mm(corner.taken)} mm of a line that is ${mm(corner.length)} mm long: make the pipe thinner, or the line longer`;
 }
 
 /** What `make` makes; where it fails and `why` says what is wrong with its input, that is the error. */

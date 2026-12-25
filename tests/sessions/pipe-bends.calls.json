@@ -1,0 +1,24 @@
+{
+  "description": "Pipes that do not fit round their path: on a 15 mm bend a 60 mm and a 32 mm tube with a 1.5 mm wall and a solid 60 mm rod are refused (the first crashed the geometry kernel), a 30 mm one lands, an edit back to 60 mm and a 60 mm cut are refused; the bend tightened under a tube, which fails with the reason, and undone; two sharp corners 20 mm apart refuse a 24 mm tube and take a 16 mm one.",
+  "calls": [
+    {"intent": "the route's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Route"}}},
+    {"intent": "along and up", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 0], [60, 0], [60, 60]]}}},
+    {"intent": "a 15 mm bend", "call": {"op": "sketch.edit", "command": "sketch.fillet", "params": {"a": "$1.created.curves.0", "b": "$1.created.curves.1", "radius": 15}}},
+    {"intent": "finish the route", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a 60 mm tube with a 1.5 mm wall, wider than the bend allows", "refused": "BadParams", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "Route", "path": ["$1.created.curves.0", "$2.created.curves.0", "$1.created.curves.1"], "diameter": 60, "wall": 1.5}}},
+    {"intent": "a 32 mm one", "refused": "BadParams", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "Route", "path": ["$1.created.curves.0", "$2.created.curves.0", "$1.created.curves.1"], "diameter": 32, "wall": 1.5}}},
+    {"intent": "a solid 60 mm rod", "refused": "BadParams", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "Route", "path": ["$1.created.curves.0", "$2.created.curves.0", "$1.created.curves.1"], "diameter": 60}}},
+    {"intent": "30 mm, as wide as the bend allows", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "Route", "path": ["$1.created.curves.0", "$2.created.curves.0", "$1.created.curves.1"], "diameter": 30, "wall": 1.5, "name": "Tube"}}},
+    {"intent": "edited too wide", "refused": "BadParams", "call": {"op": "amend", "stepId": "$7", "params": {"diameter": 60}}},
+    {"intent": "20 mm", "call": {"op": "amend", "stepId": "$7", "params": {"diameter": 20}}},
+    {"intent": "a 60 mm cut through it, too wide as well", "refused": "BadParams", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "Route", "path": ["$1.created.curves.0", "$2.created.curves.0", "$1.created.curves.1"], "diameter": 60, "operation": "cut", "targets": ["Tube"]}}},
+    {"intent": "the bend tightened to 8 mm under the tube", "call": {"op": "amend", "stepId": "$2", "params": {"radius": 8}}},
+    {"intent": "and back", "call": {"op": "undo"}},
+    {"intent": "a route with sharp corners", "call": {"op": "sketch.create", "params": {"plane": "XZ", "name": "Steps"}}},
+    {"intent": "two corners 20 mm apart", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[100, 0], [100, 40], [120, 40], [120, 0]]}}},
+    {"intent": "finish the steps", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a 24 mm tube, whose corners take more than those 20 mm", "refused": "BadParams", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "Steps", "path": ["$14.created.curves.0", "$14.created.curves.1", "$14.created.curves.2"], "diameter": 24, "wall": 2}}},
+    {"intent": "16 mm fits", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "Steps", "path": ["$14.created.curves.0", "$14.created.curves.1", "$14.created.curves.2"], "diameter": 16, "wall": 2, "name": "Staple"}}},
+    {"read": "inspect.measure", "params": {"body": "Staple"}, "intent": "what it holds"}
+  ]
+}
