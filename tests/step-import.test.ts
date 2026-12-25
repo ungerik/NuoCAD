@@ -301,13 +301,13 @@ describe("file.insert_step", () => {
   // Value: protects=what a file holds beside its solids and shells (here a wireframe's edge) is left out and said so,
   // each Import step warning and the import's reply saying it once; fails_when=the loose edge is dropped silently, or
   // the reply repeats one warning per body; why_new=the pre-landing review's fix (1dc896f2) had no test;
-  // seam=ReplicadKernel.readStep's leftOut, the replayer's file.import_body warning, extensionStep's warnings;
-  // no_claim=loose faces (counted the same way).
+  // seam=ReplicadKernel.readStep's leftOut, stepNotes (a loose edge of a curve set is a free curve, #37884), the
+  // replayer's file.import_body warning, extensionStep's warnings; no_claim=loose faces (counted by leftOut).
   it("says once that it left out the file's loose edges", () => {
     const { ops, asset } = withAsset(withWireframe(twoBoxesStep()));
     const r = must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the file with its sketch")));
     expect(bodies(ops)).toEqual([["Box", 24000], ["Peg", 2000]]);
-    expect(r.warnings.filter((w) => w.includes("loose faces and edges"))).toEqual(["the STEP file also holds 1 loose faces and edges in no solid or shell; they were left out"]);
+    expect(r.warnings.filter((w) => w.includes("free curve") || w.includes("loose faces and edges"))).toEqual(["the STEP file: 1 free curve(s) not imported: curves that belong to no face or edge can't be imported yet"]);
   });
 
   // Value: protects=an imported body takes the name of the solid it was made of: the file's entity numbers and OCCT's

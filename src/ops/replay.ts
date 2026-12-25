@@ -68,6 +68,7 @@ import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearanc
 import { canonical } from "../util/json.js";
 import { readStepText, stepPaints, stepPartProperties, type StepPaint, type StepProduct as StepFileProduct, type StepText } from "./step.js";
 import { readStepAssembly, stepAssemblyPlan, type StepPlan } from "./stepAssembly.js";
+import { stepNotes } from "./stepNotes.js";
 import { heldRefs, parseSources, type PickedFace, type PickedPlace, type PickedPlaces, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../geom/frame.js";
@@ -422,10 +423,10 @@ interface Ctx {
 
 /** What the replayer read of a STEP asset: the kernel's bodies, the names in its text (read once with it), each body's
  *  colours (`paints`, by the kernel's order), how many solids the text names that the kernel did not bring (OCCT drops a
- *  solid it cannot read without a word), and its
- *  product tree with the plan an import brings it in by (stepAssemblyPlan): null for a file that places no product in
+ *  solid it cannot read without a word), what else its text says was guessed or left out (stepNotes), and its product
+ *  tree with the plan an import brings it in by (stepAssemblyPlan): null for a file that places no product in
  *  another, `{error}` when the tree cannot be followed or disagrees with the kernel's bodies (the import comes in flat). */
-export type StepFileRead = StepRead & { readonly missing: number; readonly text: StepText; readonly paints: readonly (StepPaint | null)[]; readonly plan: StepPlan | { readonly error: string } | null };
+export type StepFileRead = StepRead & { readonly missing: number; readonly text: StepText; readonly notes: readonly string[]; readonly paints: readonly (StepPaint | null)[]; readonly plan: StepPlan | { readonly error: string } | null };
 
 /** The measures kept per body for its places (measurePlaced): a part placed this often in one design is read in full
  *  without measuring it again; a place moved since falls out last-read first. */
@@ -545,16 +546,19 @@ export class Replayer {
       // file's styles (their texts would keep the whole decoded file alive).
       const paints = stepPaints(full, shapes.shapes.map((x) => ({ entity: x.entity, faceCount: x.topology.faces.length })));
       const { styling: _styling, ...text } = full;
+      const notes = stepNotes(bytes);
       // The product tree, in the file frame (where the kernel's placements are the file's): the plan an import follows.
       let plan: StepFileRead["plan"] = null;
       if (frame === "file") {
         const tree = readStepAssembly(bytes);
         plan = tree && !("error" in tree) ? stepAssemblyPlan(tree, shapes.shapes.map((x) => x.entity), shapes.shapes.map((x) => x.location)) : tree;
       }
-      read = { ...shapes, text, paints, plan, missing: Math.max(0, text.solidNames.length - shapes.shapes.filter((x) => x.solid).length) };
+      // The free curves OCCT made edges of are said by name, not counted again among the loose ones.
+      read = { ...shapes, leftOut: shapes.leftOut === notes.curves ? 0 : shapes.leftOut, text, paints, plan, notes: notes.notes, missing: Math.max(0, text.solidNames.length - shapes.shapes.filter((x) => x.solid).length) };
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
-      read = { error: `the STEP file cannot be read: ${e.detail}` };
+      const why = stepNotes(bytes).nothing;
+      read = { error: `the STEP file cannot be read: ${e.detail}${why ? ` (${why})` : ""}` };
     }
     this.stepReads.set(key, read);
     while (this.stepReads.size > STEP_READS_LIMIT) this.stepReads.delete(this.stepReads.keys().next().value!);
@@ -2175,6 +2179,7 @@ export class Replayer {
             ...(read.missing > 0 ? [`the STEP file names ${read.missing} more solids than OCCT could read; they were left out`] : []),
             ...(frame === "file" && !flatOnPurpose && read.plan && "error" in read.plan ? [`the STEP file's assembly tree could not be followed (${read.plan.error}): it came in flat, a body per placement`] : []),
           ];
+            ...read.notes.map((n) => `the STEP file: ${n}`),
           const warning = warnings.length ? warnings.join("; ") : undefined;
           // The file's colours for the body and its faces (extensions plan AP3), each face by the role this step gives it.
           const painted = read.paints[k - 1] ?? null;

@@ -228,8 +228,8 @@ export function readStepAssembly(bytes: Uint8Array): StepAssembly | { readonly e
 }
 
 /** One instance, as types with their arguments (a complex instance holds several). */
-type Instance = [string, Value[]][];
-type Value = number | string | { readonly ref: number } | null | Value[];
+export type Instance = [string, Value[]][];
+export type Value = number | string | { readonly ref: number } | null | Value[];
 
 const STRUCTURE = new Set([
   "PRODUCT",
@@ -244,11 +244,11 @@ const STRUCTURE = new Set([
   "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION",
   "ITEM_DEFINED_TRANSFORMATION",
 ]);
-const SOLIDS = new Set(["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "SHELL_BASED_SURFACE_MODEL"]);
+export const SOLIDS = new Set(["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "SHELL_BASED_SURFACE_MODEL"]);
 
 /** Calls `visit` for each instance of the DATA section whose head `want` takes (a simple instance's type, or "(" for a
  *  complex one), parsed. Strings and comments are skipped as the standard has them; linear in the text. */
-function scan(text: string, want: (id: number, head: string, body: () => string) => boolean, visit: (id: number, inst: Instance) => void): void {
+export function scan(text: string, want: (id: number, head: string, body: () => string) => boolean, visit: (id: number, inst: Instance) => void): void {
   const n = text.length;
   let i = text.search(/\bDATA\s*;/);
   if (i < 0) return;
@@ -396,9 +396,9 @@ class Parser {
   }
 }
 
-const ref = (v: Value | undefined): number | null => (v !== null && typeof v === "object" && !Array.isArray(v) ? v.ref : null);
-const refs = (v: Value | undefined): number[] => (Array.isArray(v) ? v.map(ref).filter((x): x is number => x !== null) : []);
-const str = (v: Value | undefined): string => (typeof v === "string" ? v : "");
+export const ref = (v: Value | undefined): number | null => (v !== null && typeof v === "object" && !Array.isArray(v) ? v.ref : null);
+export const refs = (v: Value | undefined): number[] => (Array.isArray(v) ? v.map(ref).filter((x): x is number => x !== null) : []);
+export const str = (v: Value | undefined): string => (typeof v === "string" ? v : "");
 function setRef(map: Map<number, number>, id: number, v: Value | undefined): void {
   const r = ref(v);
   if (r !== null) map.set(id, r);
