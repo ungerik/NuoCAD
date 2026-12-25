@@ -2252,7 +2252,7 @@ export class Replayer {
         const current = ctx.bodies.get(name);
         if (!current || current.maker !== maker) return stepFailed(base, `body ${name} is gone (step ${ctx.consumed.get(name) ?? "?"} removed it)`);
         if (current.component !== ownComp) return stepFailed(base, "activate the mesh body's component before converting it");
-        if (!isMeshBody(current.body)) return stepFailed(base, `${name} is no mesh body: select a mesh body`);
+        if (!isMeshBody(current.body)) return stepFailed(base, `\`${name}\` is already ${this.isSurface(current.body) ? "a surface" : "a solid"} body: there is nothing to convert`);
         const key = hash([step.stepId, tolerance, maker, ctx.stepHash.get(current.step) ?? made.hash]);
         return this.buildBody(step, ctx, key, name, maker, () => this.kernel.meshToSolid(current.body, tolerance));
       }

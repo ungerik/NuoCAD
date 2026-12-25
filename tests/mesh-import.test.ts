@@ -397,6 +397,31 @@ describe("mesh.convert", () => {
     expect(ops.getState().steps.at(-1)!.status).toBe("ok");
   });
 
+  // Upstream mesh_convert.rs convert_of_a_body_that_is_not_a_mesh_names_it_and_what_it_is (#34170): a converted body keeps
+  // the mesh body's name, so a second convert must not read as if the pick was not taken; a full turn that closes stays
+  // a surface body.
+  it("says what a body that is no mesh is", () => {
+    const { ops, asset } = withAsset(cubeStl(10, [5, 5, 5]));
+    const scan = must(ops.execute("file.insert_mesh", { path: asset, name: "Mesh", units: "mm", gap: 0 }, meta(ops, "the scan")));
+    must(ops.execute("component.activate", { component: scan.component }, meta(ops, "work in the import")));
+    must(ops.execute("mesh.convert", { body: "Mesh" }, meta(ops, "make it a solid")));
+    box(ops, { name: "Block" });
+    const sketch = (plane: "XY" | "XZ", at: number) => {
+      must(ops.execute("sketch.create", { plane }, meta(ops, "a profile")));
+      must(ops.execute("sketch.rectangle.two_point", { p0: [at, 0], p1: [at + 10, 10] }, meta(ops, "a square")));
+      must(ops.execute("sketch.finish", {}, meta(ops, "done")));
+    };
+    sketch("XY", 100);
+    must(ops.execute("surface.patch", { profiles: [0], name: "Sheet" }, meta(ops, "a flat sheet")));
+    sketch("XZ", 200);
+    must(ops.execute("surface.revolve", { axis: "Z", name: "Ring" }, meta(ops, "a full turn of a closed profile")));
+    const steps = ops.getState().steps.length;
+    for (const [body, what] of [["Mesh", "a solid"], ["Block", "a solid"], ["Sheet", "a surface"], ["Ring", "a surface"]] as const) {
+      expect(refused(ops.execute("mesh.convert", { body }, meta(ops, "convert it")), "BadParams").what).toContain(`\`${body}\` is already ${what} body, there is nothing to convert`);
+    }
+    expect(ops.getState().steps).toHaveLength(steps);
+  });
+
   // Value: protects=an amend of a mesh.convert's `body` binds the step to the other mesh body's maker (cadops amend
   // decision, replay convertBinding): the body named becomes the solid and the one it converted before is a mesh body
   // again; fails_when=the amend keeps the old recorded binding, so the first body stays the solid, or both convert;

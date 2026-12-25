@@ -2566,7 +2566,7 @@ export class PilotCadOps implements CadOps {
         const name = params["body"] as string;
         const held = this.state.bodies.get(name);
         if (!held) return fail(badParams(id, "/body", `a mesh body of the design (no body \`${name}\`)`, name));
-        if (!isMeshBody(held.body)) return fail(badParams(id, "/body", "a mesh body: select a mesh body", name));
+        if (!isMeshBody(held.body)) return fail(badParams(id, "/body", `a mesh body: \`${name}\` is already ${this.replayer.measure(held.body).closed ? "a solid" : "a surface"} body, there is nothing to convert`, name));
         if (held.component !== this._activeComponent) {
           const comp = this.state.components.get(held.component)?.name ?? held.component;
           return fail(disabled(id, `the mesh body is in component '${comp}': activate component '${comp}' first`, "component.activate"));
