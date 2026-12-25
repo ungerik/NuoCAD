@@ -148,7 +148,7 @@ const EPS = 1e-6;
 const MODELLING_RANGE_MM = 1e7;
 
 let ocReady: Promise<void> | null = null;
-let oc: { getExceptionMessage?: (e: unknown) => unknown } | null = null;
+let oc: { getExceptionMessage?: (e: unknown) => unknown; wasmMemory?: WebAssembly.Memory } | null = null;
 
 /** How the OCCT module finds its .wasm: where it is (`locateFile`), or the module itself, compiled already or still
  *  compiling (`module`), so a worker can fetch it before this file's own code has loaded. */
@@ -1044,6 +1044,10 @@ interface OcProps {
 }
 
 export class ReplicadKernel implements GeometryKernel {
+  memoryBytes(): number {
+    return oc?.wasmMemory?.buffer.byteLength ?? 0;
+  }
+
   extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
     try {
       return this.extruded(profiles, frame, extent);

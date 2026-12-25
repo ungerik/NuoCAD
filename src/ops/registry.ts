@@ -38,6 +38,9 @@ export interface ReadContext {
   /** What the design becomes with some of its parameters set to other expressions (`changes` as parameters.change takes
    *  it), rebuilt in a copy: the design, its log and its undo stay as they are. `ms`: how long the rebuild took. */
   readonly withParameters: (changes: Readonly<Record<string, number | string>>) => { readonly ms: number; readonly built: Result<ReplayState> };
+  /** Whether what this read built has brought the kernel near the end of its memory. The shapes of its copies are freed
+   *  only after the read has answered, so it stops there: past the end, nothing builds until the app starts again. */
+  readonly shortOfMemory: () => boolean;
   /** The design's assets (the images its canvases name), by asset name. */
   readonly assets: Pick<AssetStore, "get">;
   readonly replayer: Pick<

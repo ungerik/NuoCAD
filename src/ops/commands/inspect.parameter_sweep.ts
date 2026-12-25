@@ -15,7 +15,7 @@
 // - Steps and sketches are named by their step ids, as everywhere here, with the timeline's name beside them.
 
 import { KernelFailure } from "../../kernel/types.js";
-import { badParams, fail, ok, type Result } from "../errors.js";
+import { badParams, fail, kernelFailed, ok, type Result } from "../errors.js";
 import { componentInstances } from "../occurrences.js";
 import { hasParameter, isParameterCommand } from "../parameters.js";
 import { featureNamesOf, type ReplayState } from "../replay.js";
@@ -107,7 +107,9 @@ function degreesBetween(a: readonly number[], b: readonly number[]): number {
 }
 
 /** What changed from `base` (the design as it is) to `at` (at one set of values). */
-function compare(base: Look, at: Look, nameOf: (step: string) => string): Changes {
+function compare(base: Look, at: Look, names: (step: string) => string | undefined): Changes {
+  // A step an extension generates at these values alone is in no timeline: it goes by its command.
+  const nameOf = (id: string) => names(id) ?? at.state.steps.find((s) => s.stepId === id)?.command ?? id;
   const failed = [...at.errors].filter(([id]) => !base.errors.has(id)).map(([feature, error]) => ({ feature, name: nameOf(feature), error }));
   const warned = [...at.warnings].filter(([id, w]) => base.warnings.get(id) !== w).map(([feature, warning]) => ({ feature, name: nameOf(feature), warning }));
   const sketches_flipped: Changes["sketches_flipped"] = [], sketches_failed: Changes["sketches_failed"] = [];
@@ -150,10 +152,14 @@ function measured(state: ReplayState, replayer: ReadContext["replayer"]): Metric
 }
 
 /** The design's names for its steps, as the timeline has them; a step without a row there by its command. */
-function stepNames(doc: ReadContext): (step: string) => string {
+function stepNames(doc: ReadContext): (step: string) => string | undefined {
   const names = featureNamesOf(doc.folded, doc.state.deletedSteps);
-  return (id) => names.get(id) ?? doc.folded.steps.find((s) => s.stepId === id)?.command ?? id;
+  return (id) => names.get(id) ?? doc.folded.steps.find((s) => s.stepId === id)?.command;
 }
+
+/** The refusal when the kernel runs short of memory after `done` of `all` candidates. */
+const outOfMemory = (id: string, done: number, all: number, what: string) =>
+  fail(kernelFailed(id, `the geometry kernel ran short of memory after ${done} of ${all} ${what}`, `try fewer ${what} a call, about ${Math.max(1, Math.floor(done / 2))}: the memory is free again some time after each`));
 
 const unknownParameter = (id: string, pointer: string, name: string) => badParams(id, pointer, `a parameter of the design (no parameter \`${name}\`: parameters.list shows them)`, name);
 const tenth = (ms: number) => Math.round(ms * 10) / 10;
@@ -210,7 +216,7 @@ export const inspectParameterVariants = defineCommand({
       if (unknown !== undefined) return fail(unknownParameter(VARIANTS, `/variants/${i}/set`, unknown));
     }
     const base = lookAt(doc.state), nameOf = stepNames(doc);
-    const results = p.variants.map((v): ParameterVariantsResult["results"][number] => {
+    const tryOne = (v: ParameterVariantsParams["variants"][number]): ParameterVariantsResult["results"][number] => {
       const { ms, built } = doc.withParameters(v.set);
       const head = { name: v.name, ms: tenth(ms) };
       if (!built.ok) return { ...head, ok: false, error: built.error.what };
@@ -218,7 +224,12 @@ export const inspectParameterVariants = defineCommand({
       if (regressed(diagnostics)) return { ...head, ok: false, diagnostics };
       const m = measured(built.value, doc.replayer);
       return { ...head, ok: m.unmeasured_bodies === 0 && diagnostics.requirements.length === 0, diagnostics, metrics: m };
-    });
+    };
+    const results: ParameterVariantsResult["results"][number][] = [];
+    for (const v of p.variants) {
+      if (doc.shortOfMemory()) return outOfMemory(VARIANTS, results.length, p.variants.length, "variants");
+      results.push(tryOne(v));
+    }
     return ok({ baseline: measured(doc.state, doc.replayer), results });
   },
 });
@@ -288,7 +299,7 @@ export const inspectParameterSweep = defineCommand({
     const values = p.values ?? Array.from({ length: steps + 1 }, (_, i) => p.from! + ((p.to! - p.from!) * i) / steps);
     const base = lookAt(doc.state), nameOf = stepNames(doc);
     const summary = { values: values.length, ok: 0, slowest_ms: 0, failed: 0, sketches_flipped: 0, sketches_failed: 0, requirements: 0 };
-    const results = values.map((v): ParameterSweepResult["results"][number] => {
+    const tryOne = (v: number | string): ParameterSweepResult["results"][number] => {
       const { ms, built } = doc.withParameters({ [p.parameter]: v });
       const head = { value: v, ms: tenth(ms) };
       summary.slowest_ms = Math.max(summary.slowest_ms, head.ms);
@@ -298,7 +309,12 @@ export const inspectParameterSweep = defineCommand({
       const holds = !regressed(c) && c.requirements.length === 0;
       if (holds) summary.ok++;
       return { ...head, ok: holds, ...c };
-    });
+    };
+    const results: ParameterSweepResult["results"][number][] = [];
+    for (const v of values) {
+      if (doc.shortOfMemory()) return outOfMemory(SWEEP, results.length, values.length, "values");
+      results.push(tryOne(v));
+    }
     return ok({ parameter: p.parameter, results, summary });
   },
 });

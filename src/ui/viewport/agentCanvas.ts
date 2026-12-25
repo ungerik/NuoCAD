@@ -14,13 +14,13 @@ import { useEffect } from "react";
 import * as THREE from "three";
 import { back, type OrbitCamera } from "./camera";
 import { lineResolution, setLineResolution } from "./lines";
-import { AGENT_VIEW_AXES, AGENT_VIEW_GRID, bodyForPicture, withViewDir } from "./scene";
-import { cameraFor, view } from "./view";
+import { AGENT_VIEW_AXES, AGENT_VIEW_GRID, bodyForPicture, withViewDir, type DrawnOn } from "./scene";
+import { cameraFor, holding, view } from "./view";
 import { useViewSettings } from "./viewSettings";
 import { useStore } from "../store";
 import type { DisplayTessellation } from "../../kernel/types";
 import { entityPixels, layeredPixels, type EntityPixels, type IdKind } from "../../view/labels";
-import type { PictureLooks, ViewScene } from "../../view/scene";
+import { sceneBounds, type PictureLooks, type ViewScene } from "../../view/scene";
 import { textWidth } from "../../view/font";
 
 interface Host {
@@ -101,17 +101,27 @@ const placementOf = (x: THREE.Object3D) => (x.userData["placement"] as number | 
 
 /** Makes the viewport's scene show the bodies `s` does, as it does, until `restore` puts it back: the bodies it leaves out
  *  or fades are switched off, and those it fades or the user hid drawn for it. A body only an open dialog's preview has
- *  stays, unless others are isolated, and one the preview takes away stays away. `faded`: the objects of the faded ones. */
+ *  stays, unless others are isolated, and one the preview takes away stays away. What lies on bodies left out (DrawnOn)
+ *  goes with them. `faded`: the objects of the faded ones. */
 function showAs(scene: THREE.Scene, s: ViewScene, picture: PictureLooks): { readonly faded: ReadonlySet<THREE.Object3D>; readonly restore: () => void } {
   const asked = new Map((s.snapshot?.bodies ?? []).map((b) => [placeKey(b.name, b.placement ?? 0), b]));
   const without = new Set([...picture.without].map((b) => placeKey(b.name, b.placement ?? 0)));
   const off: THREE.Object3D[] = [], there = new Set<string>(), fading = new Set<string>();
   const hidden = useStore.getState().hiddenBodies;
+  const isLeftOut = (key: string) => !asked.has(key) && (picture.isolated || without.has(key));
   scene.traverse((x) => {
+    if (!x.visible) return;
+    const { on, tint } = x.userData as Partial<DrawnOn>;
+    if (on) {
+      const keys = on.map((b) => placeKey(b.body, b.placement));
+      const isFaded = (key: string) => picture.faded.has(asked.get(key)!);
+      if (keys.every((key) => isLeftOut(key) || (tint && isFaded(key)))) off.push(x);
+      return;
+    }
     const name = x.userData["body"];
-    if (!x.visible || typeof name !== "string") return;
+    if (typeof name !== "string") return;
     const key = placeKey(name, placementOf(x)), b = asked.get(key);
-    if (b ? picture.faded.has(b) : picture.isolated || without.has(key)) {
+    if (b ? picture.faded.has(b) : isLeftOut(key)) {
       off.push(x);
       if (b) fading.add(key);
     } else if (b) there.add(key);
@@ -147,7 +157,9 @@ function showAs(scene: THREE.Scene, s: ViewScene, picture: PictureLooks): { read
 /** The scene drawn from `c` at width × height, and, when asked, each entity's visible pixels. */
 export function drawModel(c: OrbitCamera, o: ModelOptions): { canvas: HTMLCanvasElement; pixels: EntityPixels[] | null } {
   const { gl, scene } = need();
-  const cam = cameraFor(c, o.width, o.height);
+  // The view's near and far planes leave out the bodies the user hid, which a picture that isolates them shows.
+  const box = o.shown?.picture ? sceneBounds(o.shown) : null;
+  const cam = cameraFor(c, o.width, o.height, box ? holding(view.bounds, [box.min, box.max]) : view.bounds);
   const size = gl.getSize(new THREE.Vector2());
   const dpr = gl.getPixelRatio();
   const res = lineResolution();

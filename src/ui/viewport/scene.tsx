@@ -48,6 +48,14 @@ export function withViewDir<T>(dir: readonly [number, number, number], draw: () 
 export const AGENT_VIEW_GRID = "grid";
 export const AGENT_VIEW_AXES = "axes";
 
+/** `userData` of what is drawn on bodies apart from their own objects (an agent's marks, a decal): the bodies it lies on,
+ *  so a picture that leaves them all out leaves it out too. `tint`: it covers their faces, and goes with one that is
+ *  faded as well, which it would show solid. */
+export interface DrawnOn {
+  readonly on: readonly { readonly body: string; readonly placement: number }[];
+  readonly tint?: true;
+}
+
 function untrack(m: THREE.Material): void {
   shaded.delete(m as THREE.ShaderMaterial);
   m.dispose();

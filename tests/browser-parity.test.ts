@@ -165,6 +165,52 @@ describe.skipIf(!CHROME)("the tab's picture and the software renderer's", () => 
     expect([r.whole.corner[3], r.alone.corner[3], r.alone.pin[3]]).toEqual([255, 0, 255]);
   });
 
+  it("leaves a highlight on a body out with the body, and its tint where the body is faded", async () => {
+    const asked = { hidden: request("right", "none", noPin), alone: request("right", "none", { isolate: { names: ["Plate"], paths: [] } }), faded: request("right", "none", fadedPin), whole: request("right", "none") };
+    const r = await page.evaluate<Record<"plain" | "marked" | "after", Record<keyof typeof asked, number>>>(`(async () => {
+      const { tabViewEndpoint } = await import("/agent/view.ts");
+      const view = tabViewEndpoint();
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const look = async () => {
+        const out = {};
+        for (const [k, r] of Object.entries(${JSON.stringify(asked)})) out[k] = (await view.render(r)).png.reduce((a, b) => (a * 31 + b) >>> 0, 0);
+        return out;
+      };
+      const plain = await look();
+      await view.highlight(["Pin"], null);
+      await frame();
+      const marked = await look();
+      await view.highlight(null, null);
+      await frame();
+      return { plain, marked, after: await look() };
+    })()`);
+    expect(r.marked.whole, "the highlight shows where the pin does").not.toBe(r.plain.whole);
+    expect({ ...r.marked, whole: 0 }).toEqual({ ...r.plain, whole: 0 });
+    expect(r.after).toEqual(r.plain);
+  });
+
+  it("does not cut an isolated body off at the planes that hold what the user sees", async () => {
+    // Close up along the plate's length, from a target 45 mm behind it: with the plate hidden the user sees a speck there,
+    // and planes round that alone end short of the plate.
+    const shot: RenderRequest = { session: null, source: "model", camera: { target: [-45, 15, 6], yaw: 270, pitch: 0, distance: 10 }, width: W, height: H, labels: "none", grid: false, axes: false, transparent: true, shown: { isolate: { names: ["Plate"], paths: [] } } };
+    const middle = await page.evaluate<number>(`(async () => {
+      const { tabViewEndpoint } = await import("/agent/view.ts");
+      const { view } = await import("/viewport/view.ts");
+      const bounds = view.bounds;
+      view.bounds = { min: [-45, 15, 6], max: [-45, 15, 6] };
+      try {
+        const { png } = await tabViewEndpoint().render(${JSON.stringify(shot)});
+        const image = await createImageBitmap(new Blob([png], { type: "image/png" }));
+        const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d");
+        ctx.drawImage(image, 0, 0);
+        return ctx.getImageData(image.width >> 1, image.height >> 1, 1, 1).data[3];
+      } finally {
+        view.bounds = bounds;
+      }
+    })()`);
+    expect(middle, "the plate is drawn").toBe(255);
+  });
+
   // Last: it opens another design in the tab.
   it("draws each place of a component by itself, and shows a body the user hid when it is isolated", async () => {
     await open(placedLog(), 3);

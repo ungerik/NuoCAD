@@ -6929,13 +6929,15 @@ export class Replayer {
   }
 
   /** `run`, whose replays are of another design than the open one (a copy with other parameter values), with the memo put
-   *  back after it: theirs would push the open design's results out, and its next change would build them all again. */
+   *  back after it: theirs would push the open design's results out, and its next change would build them all again. So is
+   *  where the assets are read (useAssets), which would hold on to the copy and every body in it. */
   aside<T>(run: () => T): T {
-    const kept = new Map(this.memo);
+    const kept = new Map(this.memo), assetBytes = this.assetBytes;
     try {
       return run();
     } finally {
       this.memo = kept;
+      this.assetBytes = assetBytes;
     }
   }
 

@@ -14,7 +14,7 @@ import { curvePolyline } from "../../sketch/geom";
 import { camera } from "./camera";
 import { useOriginSize } from "./ConstructionPlanes";
 import { disposeLine, lineSegments } from "./lines";
-import { edgePositions, FacesTint, toWorld } from "./scene";
+import { edgePositions, FacesTint, toWorld, type DrawnOn } from "./scene";
 import { toScreen } from "./view";
 
 /** Everything the marks name now (a ref that names nothing now draws nothing). */
@@ -69,7 +69,6 @@ export function AgentMarks3D() {
   const snapshot = useStore((s) => s.snapshot);
   const meshes = useStore((s) => s.meshes);
   if (!found.length || !snapshot) return null;
-  const meshOf = (body: string): DisplayTessellation | undefined => meshes.get(snapshot.bodies.find((b) => b.name === body)?.meshId ?? "");
   return (
     <>
       {found.map((f, i) => {
@@ -87,15 +86,18 @@ export function AgentMarks3D() {
         if (f.kind === "cplane") {
           return <PlaneOutline key={key} plane={f} />;
         }
+        const b = snapshot.bodies.find((x) => x.name === f.body);
+        if (!b) return null;
+        const on: DrawnOn = { on: [{ body: b.name, placement: b.placement ?? 0 }] };
         if (f.kind === "vertex") {
-          const v = snapshot.bodies.find((b) => b.name === f.body)?.vertices?.[f.index];
-          return v ? <Dots key={key} points={[v.point]} /> : null;
+          const v = b.vertices?.[f.index];
+          return v ? <group key={key} userData={on}><Dots points={[v.point]} /></group> : null;
         }
-        const mesh = meshOf(f.body);
+        const mesh: DisplayTessellation | undefined = meshes.get(b.meshId);
         if (!mesh) return null;
-        if (f.kind === "edge") return <Lines key={key} positions={edgePositions(mesh, f.index)} />;
+        if (f.kind === "edge") return <group key={key} userData={on}><Lines positions={edgePositions(mesh, f.index)} /></group>;
         const faces = f.kind === "face" ? [f.index] : mesh.faces.map((_, k) => k);
-        return <FacesTint key={key} mesh={mesh} faces={faces} color={FIXED.agent} />;
+        return <group key={key} userData={{ ...on, tint: true }}><FacesTint mesh={mesh} faces={faces} color={FIXED.agent} /></group>;
       })}
     </>
   );

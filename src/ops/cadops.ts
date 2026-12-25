@@ -1323,6 +1323,9 @@ function withOwnSketches(state: ReplayState): ReplayState {
   };
 }
 
+/** ReadContext.shortOfMemory: 3 of the 4 GB OCCT's module can have, which leaves room for the largest rebuild. */
+const KERNEL_MEMORY_FULL = 3 * 2 ** 30;
+
 export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
@@ -5371,7 +5374,12 @@ export class PilotCadOps implements CadOps {
     const bad = validate(id, def.params, params) ?? def.check?.(params);
     if (bad) return fail(bad);
     const state = def.extension ? withOwnSketches(this.state) : this.state;
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates(), withParameters: (changes) => {
+    const memoryBefore = this.kernel.memoryBytes?.() ?? 0;
+    const shortOfMemory = () => {
+      const now = this.kernel.memoryBytes?.() ?? 0;
+      return now > KERNEL_MEMORY_FULL && now > memoryBefore;
+    };
+    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates(), shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
