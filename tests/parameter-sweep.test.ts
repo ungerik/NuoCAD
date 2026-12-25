@@ -116,6 +116,20 @@ describe("inspect.parameter_variants", () => {
     expect(variants(ops, [{ name: "Tighter", set: { apart: 0.25 } }]).results[0]).toMatchObject({ ok: true, diagnostics: { requirements: [] } });
   });
 
+  it("counts a component's bodies once for each of its places", () => {
+    // Upstream measures the design as the world shows it (cmd/inspect.rs world_state): a leg placed twice is two legs.
+    const ops = fresh();
+    run(ops, "parameters.add", { name: "tall", expression: "30 mm" });
+    run(ops, "solid.box", { length: 100, width: 10, height: 5, name: "Top" });
+    run(ops, "component.create", { name: "Leg" });
+    run(ops, "solid.box", { length: 10, width: 10, height: "tall", name: "Post" });
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "occurrence.copy", { component: "Leg", translate: [90, 0, 0] });
+    const r = variants(ops, [{ name: "Taller", set: { tall: 40 } }]);
+    expect(r.baseline).toEqual({ bodies: 3, open_bodies_skipped: 0, unmeasured_bodies: 0, volume_mm3: expect.closeTo(5000 + 2 * 3000, 6) as number });
+    expect(r.results[0]!.metrics).toEqual({ bodies: 3, open_bodies_skipped: 0, unmeasured_bodies: 0, volume_mm3: expect.closeTo(5000 + 2 * 4000, 6) as number });
+  });
+
   it("starts each candidate from the open design while a sketch is open in it, and in a component", () => {
     const ops = fresh();
     run(ops, "parameters.add", { name: "w", expression: "10" });

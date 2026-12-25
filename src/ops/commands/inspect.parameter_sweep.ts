@@ -16,6 +16,7 @@
 
 import { KernelFailure } from "../../kernel/types.js";
 import { badParams, fail, ok, type Result } from "../errors.js";
+import { componentInstances } from "../occurrences.js";
 import { hasParameter, isParameterCommand } from "../parameters.js";
 import { featureNamesOf, type ReplayState } from "../replay.js";
 import { defineCommand, type ReadContext } from "../registry.js";
@@ -74,10 +75,10 @@ const changes = object(
 type Changes = Infer<typeof changes>;
 
 const metrics = object({
-  bodies: integer(),
+  bodies: integer("a component's bodies once for each of its places"),
   open_bodies_skipped: integer("open surface bodies, which enclose no volume"),
   unmeasured_bodies: integer("bodies the kernel could not measure: they are not in the volume"),
-  volume_mm3: number("the closed bodies' volume together"),
+  volume_mm3: number("the closed bodies' volume together, at every place"),
 });
 type Metrics = Infer<typeof metrics>;
 
@@ -126,20 +127,26 @@ function compare(base: Look, at: Look, nameOf: (step: string) => string): Change
 /** Whether something no longer builds, or builds the other way round (upstream has_regressions). */
 const regressed = (c: Changes) => c.failed.length + c.sketches_flipped.length + c.sketches_failed.length > 0;
 
+/** The bodies as the world shows them (worldBodies), a component's once for each of its places. A place changes neither
+ *  whether a body is closed nor its volume, so each is measured where it was built. */
 function measured(state: ReplayState, replayer: ReadContext["replayer"]): Metrics {
-  let open = 0, unmeasured = 0, volume = 0;
-  for (const { body } of state.bodies.values()) {
+  const instances = componentInstances(state.occurrences);
+  let bodies = 0, open = 0, unmeasured = 0, volume = 0;
+  for (const { body, component } of state.bodies.values()) {
+    // A body of a component placed nowhere is drawn where it is built.
+    const places = instances.get(component)?.length ?? 1;
+    bodies += places;
     try {
       const m = replayer.measure(body);
-      if (!m.closed) open++;
-      else if (m.volume_mm3 === null || !Number.isFinite(m.volume_mm3)) unmeasured++;
-      else volume += m.volume_mm3;
+      if (!m.closed) open += places;
+      else if (m.volume_mm3 === null || !Number.isFinite(m.volume_mm3)) unmeasured += places;
+      else volume += places * m.volume_mm3;
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
-      unmeasured++;
+      unmeasured += places;
     }
   }
-  return { bodies: state.bodies.size, open_bodies_skipped: open, unmeasured_bodies: unmeasured, volume_mm3: volume };
+  return { bodies, open_bodies_skipped: open, unmeasured_bodies: unmeasured, volume_mm3: volume };
 }
 
 /** The design's names for its steps, as the timeline has them; a step without a row there by its command. */

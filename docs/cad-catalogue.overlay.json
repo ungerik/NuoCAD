@@ -15952,7 +15952,8 @@
             "properties": {
               "bodies": {
                 "type": "integer",
-                "x-kind": "integer"
+                "x-kind": "integer",
+                "description": "a component's bodies once for each of its places"
               },
               "open_bodies_skipped": {
                 "type": "integer",
@@ -15967,7 +15968,7 @@
               "volume_mm3": {
                 "type": "number",
                 "x-kind": "number",
-                "description": "the closed bodies' volume together"
+                "description": "the closed bodies' volume together, at every place"
               }
             },
             "required": [
@@ -16196,7 +16197,8 @@
                   "properties": {
                     "bodies": {
                       "type": "integer",
-                      "x-kind": "integer"
+                      "x-kind": "integer",
+                      "description": "a component's bodies once for each of its places"
                     },
                     "open_bodies_skipped": {
                       "type": "integer",
@@ -16211,7 +16213,7 @@
                     "volume_mm3": {
                       "type": "number",
                       "x-kind": "number",
-                      "description": "the closed bodies' volume together"
+                      "description": "the closed bodies' volume together, at every place"
                     }
                   },
                   "required": [
