@@ -969,6 +969,20 @@ describe("solid.rib beside split bodies and steps taken whole", () => {
     expect(volume(reopened(ops))).toBeCloseTo(8300, 6);
   });
 
+  it("is copied by a pattern of features along a bracket", () => {
+    const ops = design();
+    block(ops, 40, 60, 5);
+    must(ops.solid.box({ length: 5, width: 60, height: 40, operation: "join", corner: [0, 0, 0] }, meta(ops, "a wall")));
+    const before = volume(ops);
+    sketch(ops, xz(10), () => line(ops, [5, 25], [25, 5]));
+    const r = must(rib(ops, { thickness: 4 }));
+    const one = volume(ops) - before;
+    expect(one).toBeCloseTo(800, 6);
+    run(ops, "solid.pattern.rectangular", { features: [r.feature], dir1: [0, 1, 0], count1: 3, spacing1: 20 });
+    expect(volume(ops)).toBeCloseTo(before + 3 * one, 5);
+    expect(volume(reopened(ops))).toBeCloseTo(before + 3 * one, 5);
+  });
+
   it("is taken by its step in a combine", () => {
     const ops = bracket();
     const r = must(rib(ops, { thickness: 4, operation: "new", name: "Brace" }));
