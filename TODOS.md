@@ -542,10 +542,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   sends any direction), upstream's automatic switching between New Body and Join while the dialog is open, Tangent
   Chain, and double-clicking a curve to pick its whole chain. A path of model edges
   (`path_body`, `path_edges`), `keep_removed`, `new_component` and `participants`. The sweep's body face profile
-  (`face`), `scale`, guide rails and `whole_curves`. A section drawn slanted to its
-  path along more than two pieces is refused: OCCT's RightCorner mitres leave an invalid solid there, and upstream
-  assembles its own mitres. The fixed `direction` orientation is OCCT's binormal mode, which differs from upstream's
-  only for a path that runs partly along the direction.
+  (`face`), `scale`, guide rails and `whole_curves`. Toward a direction that is not square to the plane of its path, a
+  section drawn slanted to a path of more than two pieces with corners is refused: OCCT's RightCorner mitres leave an
+  invalid solid there, and upstream assembles its own mitres (as NuoCAD does since 2026-12-25 where the section turns
+  with the path). The fixed `direction` orientation is OCCT's binormal mode, which differs from upstream's only for a
+  path that runs partly along the direction.
 - **Done 2026-12-23: `twist` on `solid.sweep`** (`src/kernel/twist.ts`), with the dialog's Twist field. **Left:**
   - A twist along a path with corners is refused (but for `orientation: "parallel"`); upstream mitres the twisted walls at
     the corner. It needs each wall carried on to the mitre plane and cut there. A round profile about the path, which no
@@ -567,12 +568,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     added up over the pieces of a path).
   - Round a closed path the profile has to come back side for side, as upstream's `closing_offset` has it: a square with one
     side drawn in two pieces is refused at a quarter turn.
-  - A sweep without a twist whose path has corners and runs into itself makes a solid that counts the crossing twice; a
-    smooth path is refused since 2026-12-25 (`runsIntoItself`, #34650). It needs a section carried round a mitre.
+  - A sweep whose section does not turn with a path that has corners gets a wrong volume and no warning where the path
+    comes back: kept parallel along lines up from (0, 0, 0) to (20, 0, 20) and (0, 0, 30) and down to (20, 0, −5), a 4 mm
+    square has −80 mm³. One that turns with its path is joined where it crosses itself since 2026-12-25, and refused where
+    a stretch without corners does (`runsIntoItself`, #34650).
   - A path that starts in the profile's plane and comes back through it at the profile: the twisted sweep takes the
     profile for the section at the start, beside the path, as upstream's `at_path_start` does; the untwisted one takes it
     where the path meets it.
-  - `measure` of a plain sweep round a single circle takes about 9 s (not the twisted one's); not looked into.
 - **Open from the pre-landing review (2026-12-20):** the volume of a body is integrated at a fixed order when any face is
   a rational B-spline (the pipe's walls, where adaptive integration takes about 10 s a face), so a body that also has
   non-rational trimmed B-spline faces (an emboss joined to a sweep, a STEP import) is measured less closely there:
@@ -1627,11 +1629,31 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   0b976da3") took the fixes to what NuoCAD has. What is left:
   - **Owner decides:**
     - What a two-distance chamfer's first distance is measured from in a tilted component (#38474).
-  - **`solid.pipe` on a bend tighter than its radius (P1):** a hollow one crashes the geometry kernel, and one with a thin
-    wall or none lands with a wrong volume (found 2026-12-23, checked again on this branch). `sweepFlaw`
-    (`src/ops/replay.ts`) refuses such a bend for `solid.sweep`; `solid.pipe` does not call it yet. Checking each cut
-    before `SimplifyResult` ends the crash for any command. Upstream refuses it on a spline (#38478) and builds the true
-    shape on an arc.
+  - **`solid.pipe` on an arc tighter than its radius** is refused; upstream builds the true shape there (39,473 mm³ for
+    60 mm wide with a 1.5 mm wall round a half circle of 15 mm between 40 mm legs, 325,894 mm³ without the wall). A
+    prototype that joins the legs to the bend's own solid built a valid one at 12 sizes, with upstream's volume at the three
+    compared. On a spline upstream refuses it too (#38478).
+  - **A pipe or sweep round a very sharp corner** (155° and 159° in the two found) is refused now and then where upstream builds it: OCCT
+    leaves the joined parts in two pieces, or invalid (2 of 240 random routes, e.g. a 16.3 mm pipe on a leg of 5.7 mm, an
+    arc at 159° to it and a line).
+  - **A square sweep along a spline in space, then round a corner**, has the right volume and up to 8 extra `mitre` faces
+    of at most 0.013 mm² at the corner: its walls there are B-spline surfaces about 2.5 µm off the next leg's (a 4 mm square
+    along the cubic (0, 0, 0), (0, 0, 20), (20, 0, 30), (20, 20, 40) and on to (20, 60, 40)). They get in the way of a fillet
+    on that corner's edges.
+  - **`solid.sweep` toward a direction** leans the section where the path runs partly along the direction, on smooth paths
+    too (a 6 mm square along an arc of XZ from (0, 0) through (8.787, 21.213) to (25, 29.5), toward X: 1,062 mm³, upstream
+    1,514.64, which is what perpendicular gives), and its corners are still OCCT's own: too short a leg has a wrong volume,
+    and a direction slanted to a flat path with corners is refused. Mending it changes saved shapes, so it needs a marker.
+  - **A sweep refused for its path** is still built first; a pipe is not, since reading the volume of a folded one may not
+    end (stopped after 40 s). A pipe folded by a later change of its path is built, because it keeps its body with a
+    warning: tighten a bend under a pipe to see it. The 15 folded shapes tried all came back; the next one need not.
+  - **A hollow sweep whose bore the kernel cannot cut** is refused in its general words about bodies that meet, without a
+    word of the path's corners: the cut comes after the fallback that joins the stretches (1 of about 670 random ones).
+  - **OCCT's own corner between two straight legs**, kept where nothing speaks against it (`mitresHold`), now and then
+    makes a solid of the wrong volume that it calls valid, for a section a little off square (1 of 473 random ones, before
+    2026-12-25 too): a disc of radius 0.985 mm on a plane 0.2° off square, along (0, 0) to (14.7, 0) and on 10 mm at a corner
+    of 100°, has 71.23 mm³ instead of 75.29 with the plane leaning away from the turn, the right volume leaning into it. The
+    section's area as seen along the path times the path's length would tell, and `mitredSolid` could take over.
   - **Sketch:** Fillet and Chamfer on a corner of a rounded outline's offset (#34725) and at the end of an offset line
     (#36142); saying which lines a fillet used up (#36174, #36464; both run again on replay, so they need a marker); a
     whole circle moved off the plane (#35526); the T-junction half of #35217 (#28556); `canvas.edit` `height` with
@@ -1648,8 +1670,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     a little off the file's (upstream does the same). Common in SVGs; keeping the handle as a point of its own mends it.
   - **Solids:** an emboss that reaches the end or side of a cylinder wall (#34408, #34921, #37716); a round that opens a
     closed cavity (#34856); more than 1,000 picked edges (#35430, #35919: measure OCCT first); the apex of a profile that
-    a taper closes (#37645); a tapered circle within about 5% of its tip is refused, as OCCT cannot build it; a sweep
-    that runs into itself round a path with corners is not found.
+    a taper closes (#37645); a tapered circle within about 5% of its tip is refused, as OCCT cannot build it.
   - **Surfaces:** Fillet and Chamfer where one surface ends inside the other, or the seam crosses several faces (#36238,
     #36170); Match on a closed target chain; Trim that keeps the nearest piece for a point on none; Patch about a centre
     for upright walls on round rims. Extending a free curve's surface in natural mode goes farther than the distance (10 mm

@@ -6,10 +6,9 @@
 // chained end to end. A path with any 3D wire in it chains greedily within 1e-3 mm from its first free end; an
 // all-planar one keeps the order it was listed in (chain_order) and chains within 1e-5 mm.
 
-import { splitRationalBezier } from "../geom/bezier.js";
 import { framePoint, frameDir, toWorld } from "../geom/frame.js";
 import { cross } from "../geom/vec3.js";
-import { dist3, pieceEnd, pieceFrom, pieceLength, piecePoint, pieceStart, pieceTo, reversePiece } from "../kernel/spacePath.js";
+import { dist3, pieceEnd, pieceFrom, pieceLength, piecePoint, pieceStart, pieceTo, reversePiece, splitPiece } from "../kernel/spacePath.js";
 import type { Frame, ProfileSegment, SpacePiece, SweepOrientation, Vec3 } from "../kernel/types.js";
 import { MODEL_RANGE_MM, type SketchModel } from "../sketch/model.js";
 import { wireById, type SketchWire } from "../sketch/wire.js";
@@ -316,23 +315,6 @@ function closestParam(p: SpacePiece, q: Vec3): number {
     else lo = a;
   }
   return (lo + hi) / 2;
-}
-
-/** A piece split at `t` into the part before and the part after, each exactly on the curve. */
-function splitPiece(p: SpacePiece, t: number): [SpacePiece, SpacePiece] {
-  if (p.kind === "line") {
-    const at = piecePoint(p, t);
-    return [{ ...p, to: at }, { ...p, from: at }];
-  }
-  if (p.kind === "arc") {
-    const a = p.start + (p.end - p.start) * t;
-    return [{ ...p, end: a }, { ...p, start: a }];
-  }
-  const { left, right } = splitRationalBezier(p.points, p.weights, t);
-  return [
-    { kind: "bezier", ...left, curveId: p.curveId },
-    { kind: "bezier", ...right, curveId: p.curveId },
-  ];
 }
 
 /** A sweep's `orientation` as recorded (upstream sweep_orientation): "perpendicular" or "parallel" (any case), or a

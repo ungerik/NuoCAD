@@ -48,13 +48,14 @@ import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstrain
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, meshReadingOf, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, foundApart, onPathOf, parameterValues, parseVec3Param, profileDecision, profileSketches, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, surfaceToolMakers, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
 import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
+import { hasCorner } from "../kernel/mitre.js";
 import { MAX_TWIST_DEG } from "../kernel/twist.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, coilSaidTwice, movedCoil, type CoilParams } from "./coil.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 import { SHELL_KEYS, SHELL_REFUSED_KEYS, shellOptions, type SolidShellParams } from "./shell.js";
 import { THREAD_KEYS, THREAD_REFUSED_KEYS, threadParamsError, threadPoint, type ThreadParams } from "./threadcut.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
-import { MAX_PATH_CURVES, sweepOrientationParam } from "./spacePath.js";
+import { MAX_PATH_CURVES, pathCurves, sweepOrientationParam } from "./spacePath.js";
 import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
@@ -1951,7 +1952,7 @@ export class PilotCadOps implements CadOps {
         if (params.wall !== undefined) p["wall"] = params.wall;
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
-        return this.commitSolidTool(id, p, meta, composeDecided(undefined, this.targetsDecision(p)));
+        return this.commitSolidTool(id, p, meta, this.withMitres(composeDecided(undefined, this.targetsDecision(p)), p));
       }),
     /**
      * Upstream solid.coil: a round, square or triangular section wound about an axis (`base`, `axis`), its middle on a
@@ -2072,7 +2073,7 @@ export class PilotCadOps implements CadOps {
         if (params.twist !== undefined) p["twist"] = params.twist;
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
-        return this.commitSolidTool(id, p, meta, composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p)));
+        return this.commitSolidTool(id, p, meta, this.withMitres(composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p)), p));
       })),
   };
 
@@ -5826,7 +5827,7 @@ export class PilotCadOps implements CadOps {
           }
         }
         // Tried first too: features that not every profile, path or body can take.
-        if (step.command === "solid.emboss" || step.command === "solid.hole" || step.command === "solid.coil" || PRIMITIVES.has(step.command) || step.command === "solid.thread" || step.command === "solid.shell" || step.command === "solid.sweep") {
+        if (step.command === "solid.emboss" || step.command === "solid.hole" || step.command === "solid.coil" || PRIMITIVES.has(step.command) || step.command === "solid.thread" || step.command === "solid.shell" || step.command === "solid.sweep" || step.command === "solid.pipe") {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
@@ -6400,7 +6401,10 @@ export class PilotCadOps implements CadOps {
    *  An amended dimension's free side starts from `start` there. */
   private trial(command: string, append: () => Result<OpResult>, stepId: string, solves = false, sketch?: string, start?: DimensionStart): Tried {
     const outer = this.draft;
-    this.draft = { state: this.state, ...(start ? { start: { stepId, start } } : {}) };
+    // A body step of a design saved before the refusal, which holds what it refuses already, may still be edited
+    // (upstream refuse_emboss_apart).
+    const held = !isSketchEdit(command) && this.state.steps.find((s) => s.stepId === stepId)?.landRefusal !== undefined;
+    this.draft = { state: this.state, start: { stepId, ...(start ? { start } : {}), ...(held ? {} : { landing: true as const }) } };
     try {
       const r = append();
       if (!r.ok) return { error: r.error };
@@ -6428,9 +6432,6 @@ export class PilotCadOps implements CadOps {
       if (e.status === "skipped") return { error: disabled(command, e.reason ?? "a step it reads did not build", "an amend or retract of that step") };
       if (solves && e.sketch?.solver === "error") return { error: sketchRefused(command, "the solver aborted while solving the typed values") };
       const landRefusal = this.draft.state.steps.find((s) => s.stepId === stepId)?.landRefusal;
-      // A body step of a design saved before the refusal, which holds what it refuses already, may still be edited
-      // (upstream refuse_emboss_apart).
-      const held = !isSketchEdit(command) && this.state.steps.find((s) => s.stepId === stepId)?.landRefusal !== undefined;
       if (landRefusal && !held) return { error: sketchRefused(command, landRefusal) };
       // A drag that moves nothing is refused as it lands, rather than logged as a step that changes nothing; on replay
       // (an earlier amend made it still) it stays an ordinary step (sketch/drag.ts Dragged.still).
@@ -7900,6 +7901,23 @@ export class PilotCadOps implements CadOps {
     return { name };
   }
 
+  /** What a pipe or a sweep records along several curves, or along one with a corner in it: that the corners of its path are
+   *  upstream's mitres, `mitred` (smlib_sweeps.rs cornered). A step without it keeps the shape it was saved with
+   *  (GeometryKernel.sweepPath `asSaved`). */
+  private withMitres(decided: Decided | undefined, params: Record<string, unknown>): Decided | undefined {
+    const path: unknown = params["path"];
+    if (!Array.isArray(path) || (path.length < 2 && !this.cornerIn(params["path_sketch"], path[0]))) return decided;
+    return { ...(decided ?? {}), mitred: true };
+  }
+
+  /** Whether one curve of a path (a curve id of `home`, or {sketch, curve}) turns a corner: a spline that comes back to its
+   *  start there, or a drawing's spline of straight pieces. */
+  private cornerIn(home: unknown, entry: unknown): boolean {
+    const { sketch, curve } = typeof entry === "object" && entry !== null ? (entry as { sketch?: unknown; curve?: unknown }) : { sketch: home, curve: entry };
+    const sk = this.state.sketches.get(String(sketch)), read = sk && pathCurves(sk.model, sk.frame, null, [String(curve)]);
+    return Array.isArray(read) && read.some((c) => c.pieces.length > 0 && hasCorner(c.pieces));
+  }
+
   /** Trial-then-append helper shared by `solid.pipe`, `solid.sweep`, `solid.coil` and the basic solids. */
   private commitSolidTool(id: "solid.pipe" | "solid.sweep" | "solid.coil" | PrimitiveCommand, p: Record<string, unknown>, meta: Meta, decided: Decided | undefined): Result<OpResult> {
     const stepId = this.mintStep();
@@ -8045,6 +8063,8 @@ export class PilotCadOps implements CadOps {
     const changed = (key: string) => key in params && (canonical(meaning(params[key], key)) !== canonical(meaning(step.params[key], key)) || (key === "targets" && afresh));
     // The makers the step recorded for the targets it names.
     const kept = keptMakers(step.params["targets"], recordedTargets(step));
+    /** The corners of a pipe or a sweep: an edit of more than its name builds them as a new one's (withMitres). */
+    const mitres = (decided: Decided | undefined) => (step.decided?.["mitred"] === true || Object.keys(params).some((k) => k !== "name" && changed(k)) ? this.withMitres(decided, merged) : decided);
     switch (step.command) {
       case "construct.plane.offset":
       case "construct.plane.at_angle":
@@ -8103,7 +8123,7 @@ export class PilotCadOps implements CadOps {
       }
       case "solid.pipe": {
         const decided = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
-        return withSplitsSeen(decided, this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
+        return withSplitsSeen(mitres(decided), this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
       }
       case "solid.coil": {
         const profiles = merged["sketch"] === undefined ? undefined : changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
@@ -8125,7 +8145,7 @@ export class PilotCadOps implements CadOps {
       case "solid.sweep": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         const decided = composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
-        return withSplitsSeen(decided, this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
+        return withSplitsSeen(mitres(decided), this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
       }
       case "mesh.convert": {
         const held = changed("body") ? this.state.bodies.get(String(merged["body"])) : undefined;

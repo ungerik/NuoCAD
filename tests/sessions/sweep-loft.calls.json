@@ -58,7 +58,7 @@
     {"intent": "back into the path sketch", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$3"}}},
     {"intent": "the bend's end pulled in: the bend changes, the straight stays", "call": {"op": "sketch.edit", "command": "sketch.drag", "params": {"entity": "$5.created.points.1", "to": [17.07, 2.93]}}},
     {"intent": "done with the path", "call": {"op": "sketch.finish", "params": {}}},
-    {"intent": "the elbow follows the path", "read": "inspect.measure", "params": {"body": "Elbow"}, "expect": {"bodies": [{"name": "Elbow", "measures": {"closed": true, "faces": 4}}]}},
+    {"intent": "the elbow follows the path, whose bend no longer runs on from the straight: a mitre there, a sliver of it bare", "read": "inspect.measure", "params": {"body": "Elbow"}, "expect": {"bodies": [{"name": "Elbow", "measures": {"closed": true, "faces": 5}}]}},
     {"intent": "the elbow renamed", "call": {"op": "amend", "stepId": "$7", "params": {"name": "Bend"}}},
     {"intent": "the bend keeps its shape", "read": "inspect.measure", "params": {"body": "Bend"}, "expect": {"bodies": [{"name": "Bend", "measures": {"closed": true}}]}}
   ]

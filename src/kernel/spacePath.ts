@@ -5,7 +5,7 @@
 // way. Plain arithmetic, no OCCT: the path resolver (src/ops/spacePath.ts) chains with it and the kernel checks a
 // sweep's path with it. Arc angles on SpacePiece are degrees; trig converts to radians inside this boundary.
 
-import { bezierPoint } from "../geom/bezier.js";
+import { bezierPoint, splitRationalBezier } from "../geom/bezier.js";
 import { add as addv, dist3, len3, scale as mul, sub as sub3, unit3 } from "../geom/vec3.js";
 import type { SpacePiece, Vec3 } from "./types.js";
 
@@ -74,6 +74,23 @@ export function pieceTo(p: SpacePiece, at: Vec3): SpacePiece {
   if (p.kind === "line") return { ...p, to: at };
   if (p.kind === "bezier") return { ...p, points: [...p.points.slice(0, -1), at] };
   return p;
+}
+
+/** A piece split at `t` into the part before and the part after, each exactly on the curve. */
+export function splitPiece(p: SpacePiece, t: number): [SpacePiece, SpacePiece] {
+  if (p.kind === "line") {
+    const at = piecePoint(p, t);
+    return [{ ...p, to: at }, { ...p, from: at }];
+  }
+  if (p.kind === "arc") {
+    const a = p.start + (p.end - p.start) * t;
+    return [{ ...p, end: a }, { ...p, start: a }];
+  }
+  const { left, right } = splitRationalBezier(p.points, p.weights, t);
+  return [
+    { kind: "bezier", ...left, curveId: p.curveId },
+    { kind: "bezier", ...right, curveId: p.curveId },
+  ];
 }
 
 /** Points along a piece: its ends and `n` − 1 between them, evenly in its parameter. */

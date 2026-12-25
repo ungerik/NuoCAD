@@ -87,6 +87,7 @@ import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, m
 import type { TriMesh } from "../mesh/trimesh.js";
 import { meshAssetFormat } from "./assets.js";
 import { sectionCurves } from "../kernel/helix.js";
+import { mitredPath, mitresHold } from "../kernel/mitre.js";
 import { foldingBend, runsIntoItself, twistWallsError } from "../kernel/twist.js";
 import { builtPastClosing } from "../kernel/taperclose.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
@@ -333,10 +334,14 @@ interface Memo {
   gen: number;
 }
 
-/** Where the free side of an amended dimension starts from in a trial run (cadops.ts trial), for the step it decides afresh. */
+/** What a trial run (cadops.ts trial) knows of the step it tries. */
 export interface TrialStart {
   readonly stepId: string;
-  readonly start: DimensionStart;
+  /** Where the free side of an amended dimension starts from, for the step it decides afresh. */
+  readonly start?: DimensionStart;
+  /** The step lands or is edited now, and holds nothing yet that would refuse it: a pipe whose path rules it out is refused
+   *  before the kernel builds it, as reading the volume of what it builds may never end. */
+  readonly landing?: true;
 }
 
 interface Ctx {
@@ -4263,11 +4268,10 @@ export class Replayer {
 
   /** A step that produces a body: memo hit, or build through the kernel; either way the body becomes `name`'s current shape.
    *  `maker` is the body's identity: the step itself for a new body, the body's maker for a step that changes it. */
-  private buildBody(step: FoldedStep, ctx: Ctx, key: string, name: string, maker: string, build: () => { body: Body; topology: Topology; refused?: string; warning?: string }): { result: StepResult } {
+  private buildBody(step: FoldedStep, ctx: Ctx, key: string, name: string, maker: string, build: () => SweptTool): { result: StepResult } {
     return this.buildBodies(step, ctx, key, [name], () => {
-      const { body, topology, refused, warning } = build();
-      const made: Outcome = { changes: [{ name, maker, body, topology }], primary: name, ...(warning ? { warning } : {}) };
-      return refused ? refusedAsItLands(made, refused) : made;
+      const made = build();
+      return withFlaws({ changes: [{ name, maker, body: made.body, topology: made.topology }], primary: name }, made);
     });
   }
 
@@ -4876,7 +4880,9 @@ export class Replayer {
    * Upstream solid.pipe (crates/doc/src/eval.rs at b01cd951, the Pipe tool and pipe_region): a circle of `diameter`, with
    * a hole `wall` thick when given, swept along the path's curves (planar curves and 3D wires of `path_sketch`, chained
    * end to end by chainPath), square to the path where it starts. Faces `start` and `end` (an open path's caps), `side`
-   * (the outside) and `inner` (a hollow pipe's bore). New body, or applied to the targets as an extrude's tool is.
+   * (the outside) and `inner` (a hollow pipe's bore). New body, or applied to the targets as an extrude's tool is. A bend
+   * tighter than the pipe's radius, or a path that comes back into the pipe, is refused as a sweep's is (sweepFlaw);
+   * upstream builds the true shape round an arc (TODOS.md).
    */
   private pipe(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } {
     const p = step.params;
@@ -4916,10 +4922,20 @@ export class Replayer {
     const yDir: Vec3 = [tangent[1] * xDir[2] - tangent[2] * xDir[1], tangent[2] * xDir[0] - tangent[0] * xDir[2], tangent[0] * xDir[1] - tangent[1] * xDir[0]];
     const ring = (radius: number, curveId: string) => ({ segments: [{ kind: "circle" as const, center: [0, 0] as Vec2, r: radius, curveId }] });
     const section = { frame: { origin: start, xDir, yDir, normal: tangent }, outer: ring(r, "side"), holes: wall !== null ? [ring(r - wall, "inner")] : [], wallRole: (c: string) => c };
-    const tool = () => this.kernel.sweepPath(section, { pieces }, "perpendicular");
-    const shape = [step.stepId, diameter, wall, ids, ctx.stepHash.get(target.stepId) ?? "", target.frame, place, ...framesKey(pathRel, worldBack)];
+    const asSaved = step.decided?.["mitred"] !== true;
+    // The whole tube, bore and all: its walls cross where two tubes do, however thin they are.
+    const outline = [{ outer: section.outer, holes: [] }], flaw = () => sweepFlaw(pieces, "perpendicular", section.frame, outline);
+    const tool = (): SweptTool => {
+      const refused = flaw();
+      const warning = asSaved ? cornersOff(pieces, "perpendicular", section.frame, outline, "pipe") : null;
+      return { ...saying(refused, () => this.kernel.sweepPath(section, { pieces }, "perpendicular", 0, asSaved)), ...(refused ? { refused } : {}), ...(warning ? { warning } : {}) };
+    };
+    const shape = [step.stepId, diameter, wall, ids, ctx.stepHash.get(target.stepId) ?? "", target.frame, place, ...framesKey(pathRel, worldBack), ...(asSaved ? [] : ["mitred"])];
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
     if (scope && "result" in scope) return shown(scope);
+    // Before the memo: a change of the path that folds the pipe later builds it with a warning, as opening the design does.
+    const refused = ctx.trialStart?.landing && ctx.trialStart.stepId === step.stepId ? flaw() : null;
+    if (refused) return failed(refused);
     if (!scope || (operation === "join" && !scope.targets.length)) {
       const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
       const holder = ctx.bodies.get(name);
@@ -4927,7 +4943,10 @@ export class Replayer {
       return shown(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
     }
     const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets), ...leftKey(ctx, scope)]);
-    return shown(this.buildBodies(step, ctx, key, scopeNames(scope), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope)));
+    return shown(this.buildBodies(step, ctx, key, scopeNames(scope), () => {
+      const made = tool(), outcome = saying(made.refused, () => this.applyTool(ctx, step, operation as BooleanOperation, made, scope));
+      return withFlaws(outcome, made);
+    }));
   }
 
   /**
@@ -5264,8 +5283,9 @@ export class Replayer {
     }
     const recorded = step.decided?.["profiles"] ?? p["profiles"];
     const pathKey = [...used.values()].map((sk) => [sk.stepId, ctx.stepHash.get(sk.stepId) ?? "", sk.frame, sk.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, sk.component), ...framesKey(frames(sk.component), worldBack)]);
-    const shape = [step.stepId, recorded ?? "all", ctx.stepHash.get(target.stepId) ?? "", profileFrame, followed, orientation, pathKey, ...(twist ? [twist] : [])];
-    const tool = (): { body: Body; topology: Topology; refused?: string } => {
+    const asSaved = step.decided?.["mitred"] !== true;
+    const shape = [step.stepId, recorded ?? "all", ctx.stepHash.get(target.stepId) ?? "", profileFrame, followed, orientation, pathKey, ...(twist ? [twist] : []), ...(asSaved ? [] : ["mitred"])];
+    const tool = (): SweptTool => {
       const profiles = selectProfiles(target.model, recorded, foundApart(step));
       if (!profiles.length) throw new RangeError(`sketch ${target.stepId} has no profile to sweep`);
       const start = toWorld(profileFrame, regionCentroid(profiles[0]!));
@@ -5277,10 +5297,11 @@ export class Replayer {
       const pieces = onePlane ? fromProfileOnClosedPath(chained, profileFrame, start) : chained;
       const tooMany = twistWallsError(profiles.flatMap((prof) => [prof.outer, ...prof.holes].map((l) => sectionCurves(l).length)), pieces.length, twist, operation);
       if (tooMany) throw new RangeError(tooMany);
-      const sweep = (turn: number) => profiles.map((prof) => this.kernel.sweepPath({ frame: profileFrame, outer: prof.outer, holes: prof.holes }, { pieces }, orientation as SweepOrientation, turn));
+      const sweep = (turn: number) => profiles.map((prof) => this.kernel.sweepPath({ frame: profileFrame, outer: prof.outer, holes: prof.holes }, { pieces }, orientation as SweepOrientation, turn, asSaved));
       // A twisted sweep that crosses itself is refused by the kernel (twistCrosses).
       const refused = twist ? null : sweepFlaw(pieces, orientation as SweepOrientation, profileFrame, profiles);
-      const flaw = refused ? { refused } : {};
+      const warning = asSaved && !twist ? cornersOff(pieces, orientation as SweepOrientation, profileFrame, profiles, "sweep") : null;
+      const flaw = { ...(refused ? { refused } : {}), ...(warning ? { warning } : {}) };
       const swept = saying(refused, () => sweep(twist));
       if (swept.length === 1) return { ...swept[0]!, ...flaw };
       const roled = (xs: typeof swept): RoledBody[] => xs.map((x) => ({ body: x.body, faceRoles: rolesOf(x.topology) }));
@@ -5300,7 +5321,7 @@ export class Replayer {
     const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets), ...leftKey(ctx, scope)]);
     return shown(this.buildBodies(step, ctx, key, scopeNames(scope), () => {
       const made = tool(), outcome = saying(made.refused, () => this.applyTool(ctx, step, operation as BooleanOperation, made, scope));
-      return made.refused ? refusedAsItLands(outcome, made.refused) : outcome;
+      return withFlaws(outcome, made);
     }));
   }
 
@@ -7639,6 +7660,15 @@ function refusedAsItLands(made: Outcome, why: string): Outcome {
   return { ...made, warning: [made.warning, why].filter(Boolean).join("; "), landRefusal: made.landRefusal ?? why };
 }
 
+/** A body a step made or a tool it applies: `refused` says why no new step may be this one, `warning` what to know of it. */
+type SweptTool = { body: Body; topology: Topology; refused?: string; warning?: string };
+
+/** An outcome with what its tool says of itself. */
+function withFlaws(made: Outcome, { refused, warning }: Pick<SweptTool, "refused" | "warning">): Outcome {
+  const noted = warning ? { ...made, warning: [made.warning, warning].filter(Boolean).join("; ") } : made;
+  return refused ? refusedAsItLands(noted, refused) : noted;
+}
+
 function embossChangedNothing(what: "emboss" | "deboss"): string {
   return `the ${what} changed nothing; check where its profile lies, which side of the face the sketch is on, and the depth`;
 }
@@ -8160,19 +8190,32 @@ function wallWithoutWidth(path: PlanarPath, chains: readonly SegmentChain[], fra
 
 /** Why a sweep of `profiles` on `frame` along `pieces` is no solid, or null: a bend of the path tighter than a profile
  *  reaches towards its inside, or a path that comes back into the sweep (upstream folding_refusal, #39597, and
- *  RUNS_INTO_ITSELF, #34650). OCCT builds either as a body it calls valid, or fails a boolean with it. */
-function sweepFlaw(pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, profiles: readonly Profile[]): string | null {
+ *  RUNS_INTO_ITSELF, #34650). OCCT builds either as a body it calls valid, or fails a boolean with it. Between the corners
+ *  of a path each stretch is looked at on its own: stretches that meet or cross are joined (mitredPath). */
+function sweepFlaw(pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, profiles: readonly Pick<Profile, "outer" | "holes">[]): string | null {
   for (const p of profiles) {
-    const loops = [p.outer, ...p.holes], bend = foldingBend(pieces, orientation, frame, loops);
+    const loops = [p.outer, ...p.holes], corners = mitredPath(pieces, orientation, frame, loops);
+    const runs = corners && typeof corners === "object" ? corners.runs.map((r) => ({ pieces: r.pieces, frame: r.poses[0]! })) : [{ pieces, frame }];
+    const bend = runs.map((r) => foldingBend(r.pieces, orientation, r.frame, loops)).reduce((a, b) => (!a || (b && b.reach / b.allowed > a.reach / a.allowed) ? b : a), null);
     if (bend) {
       const here = `the profile reaches too far into a bend in the path: at (${bend.at.map(mm).join(", ")}) the path's radius is ${mm(bend.radius)} mm`;
       if (Math.abs(bend.allowed - bend.radius) <= 1e-6 * bend.radius) return `${here} and the profile reaches ${mm(bend.reach)} mm towards the inside of the bend: keep it within the radius there, or widen the bend`;
       if (bend.reach > 1e-6 && bend.allowed > 0) return `${here} and the profile, tilted to the path as it is, reaches ${mm(bend.reach)} mm towards the inside of the bend, measured square to the path, where it may reach ${mm(bend.allowed)} mm: keep it within that, or widen the bend`;
       return `${here} and the profile, tilted to the path as it is, folds back through itself there: draw it square to the path, or widen the bend`;
     }
-    if (runsIntoItself(pieces, orientation, frame, loops)) return "the sweep runs into itself: its walls cross where the path comes back past them";
+    if (runs.some((r) => runsIntoItself(r.pieces, orientation, r.frame, loops))) return "the sweep runs into itself: its walls cross where the path comes back past them";
   }
   return null;
+}
+
+/** What a pipe or a sweep saved before upstream's corners were ported says, where the kernel's own were wrong and its body
+ *  is kept as it was (`decided.mitred`, cadops withMitres), or null. */
+function cornersOff(pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, profiles: readonly Pick<Profile, "outer" | "holes">[], what: "pipe" | "sweep"): string | null {
+  const off = profiles.some((p) => {
+    const corners = mitredPath(pieces, orientation, frame, [p.outer, ...p.holes]);
+    return corners !== null && typeof corners === "object" && !mitresHold(corners, p.outer);
+  });
+  return off ? `this body is kept as it was saved: at the sharp corners of its path it has not the shape a new ${what} gets, and its volume is off; edit the ${what} to build it again` : null;
 }
 
 /** What `make` makes; where it fails and `why` says what is wrong with its input, that is the error. */

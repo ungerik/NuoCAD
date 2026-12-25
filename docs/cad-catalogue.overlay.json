@@ -36833,6 +36833,8 @@
       ],
       "rejectedModes": [
         "diameter or wall as an expression string (numbers only)",
+        "a bend tighter than the pipe's radius, or a stretch between two corners that comes back into the pipe: it would cross itself (a saved step keeps what it built, with a warning, or fails where the kernel cannot build it; upstream builds the true shape on an arc)",
+        "a path that turns back on itself at a corner",
         "path_body / path_edges (a path of body edges)",
         "{sketch, curve} path entries (upstream refuses them for a pipe too)",
         "keep_removed",
@@ -37016,7 +37018,7 @@
         }
       },
       "authored": true,
-      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet, mitred corners); a hollow pipe's bore is cut from its outside. Faces: start and end (an open path's caps), side (the outside), inner (the bore)."
+      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet, mitred corners); a hollow pipe's bore is cut from its outside. Where its mitres would be wrong (a leg shorter than they take, legs that meet beside a corner, a corner at an arc or spline) each stretch between two corners is swept alone, cut to the planes that halve its corners and joined, as upstream does; a step saved before that keeps its body. Faces: start and end (an open path's caps), side (the outside), inner (the bore), mitre (a part of a corner's plane that no other stretch covers)."
     },
     "solid.press_pull": {
       "canonicalId": "solid.press_pull",
@@ -38122,13 +38124,14 @@
         "path_body / path_edges (a path of body edges)",
         "scale (an end scale)",
         "a twist along a path with corners (unless orientation is parallel), of a circle about the path too: round the corner with a tangent arc; one along a closed path that does not bring the profile back onto itself; one so tight that the sweep crosses itself; more than 800 walls times turns, or 400 with holes, of several profiles, or joined to, cut from or intersected with a body (OCCT's boolean cannot be stopped once it runs)",
-        "a profile that reaches further towards the inside of a bend than the bend's radius, or a path without corners that comes back into the sweep: it would cross itself (a saved step keeps what it built, with a warning)",
+        "a profile that reaches further towards the inside of a bend than the bend's radius, or a stretch between two corners that comes back into the sweep: it would cross itself (a saved step keeps what it built, with a warning)",
+        "a path that turns back on itself at a corner, or one whose corners leave nothing of the profile along one of its lines",
         "rails / rail_fit (guide rails)",
         "whole_curves (face merging along one spline: NuoCAD keeps a wall per profile piece)",
         "keep_removed",
         "operation: new_component, component_name, new_component",
         "all_bodies_touched, body_name, body_names, participants",
-        "a section drawn slanted to its path along more than two path pieces (OCCT cannot mitre it; upstream assembles its own mitres)",
+        "held toward a direction that is not square to the plane of its path: a section drawn slanted to a path of more than two pieces with corners (OCCT cannot mitre it; upstream assembles its own mitres)",
         "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)",
         "target_features (every body of a feature; upstream #23780 at 0b976da3bc24)"
       ],
@@ -38466,7 +38469,7 @@
         }
       },
       "authored": true,
-      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet for perpendicular, a fixed trihedron for parallel, binormal mode for a direction; mitred corners); several profiles are fused. Faces as an extrude's: start and end (an open path's caps), side:<curve> for each profile piece's wall."
+      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet for perpendicular, a fixed trihedron for parallel, binormal mode for a direction; mitred corners, as solid.pipe's); several profiles are fused. Faces as an extrude's: start and end (an open path's caps), side:<curve> for each profile piece's wall; mitre as solid.pipe's."
     },
     "solid.tab_slot": {
       "canonicalId": "solid.tab_slot",
