@@ -2060,11 +2060,11 @@
       "id": "inspect.distance_to_body",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:72",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.distance_to_body.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: ported (#33131). Differs: `face` is {step, role}, null where no name leads to that face alone (upstream refuses the call); points within NuoCAD's modelling range (1e6 mm; upstream 1e9); no param_warnings (unknown keys are refused)."
     },
     {
       "id": "inspect.draft",

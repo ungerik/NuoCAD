@@ -50,6 +50,7 @@ export interface ReadContext {
     | "meshSolid"
     | "solveSketch"
     | "distanceBetween"
+    | "signedDistances"
     | "overlapOf"
     | "overlapMesh"
     | "compareBodies"

@@ -30,7 +30,7 @@ import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, me
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type FaceDescriptor, type FaceInfo, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -6478,6 +6478,12 @@ export class Replayer {
    *  of bodies, as bodies are immutable. A KernelFailure when the kernel cannot measure it. */
   distanceBetween(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[]): BodyDistance {
     return this.pairRead(a, b, `distance\u0000${JSON.stringify([aFaces ?? null, bFaces ?? null])}`, () => this.kernel.distance(a, b, aFaces, bFaces));
+  }
+
+  /** Where points lie to a closed solid's skin (inspect.distance_to_body), negative inside. A KernelFailure when the kernel
+   *  cannot measure it. */
+  signedDistances(body: Body, points: readonly Vec3[]): PointToSkin[] {
+    return this.kernel.signedDistances(body, points);
   }
 
   /** The volume two closed bodies share (their intersection, measured): its volume, surface area, bounding box and centre

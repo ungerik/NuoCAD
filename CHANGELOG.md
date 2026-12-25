@@ -4,6 +4,15 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: agents check their designs (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin. Checks an agent runs without changing
+the design.
+
+- **`inspect.distance_to_body`** (#33131): how far 1 to 256 points lie from a solid's skin, negative inside its material,
+  with the closest point of the skin and the face there. It measures the exact faces, takes a component's further places
+  by their world names, and tells inside from outside right next to the skin too.
+
 ## Unreleased: ports from 0b976da3 (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin. Fixes and small additions to what

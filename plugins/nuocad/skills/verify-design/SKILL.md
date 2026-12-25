@@ -17,6 +17,8 @@ All through `read`; each answer names the revision it measured.
   closest points and the faces there), and each body's nearest neighbours. `pairs: [["A", "B"]]` limits it to pairs.
 - `inspect.interference`: the volume two bodies share.
 - `inspect.gap`: the gap between two bodies, or chosen faces of them, optionally `along` a direction.
+- `inspect.distance_to_body`: how far 1 to 256 points lie from a solid's skin, negative inside its material, with the
+  closest point and the face there: a wall's thickness at a spot, or whether a screw's path stays clear.
 - `inspect.measure`: volume, area and bounding box of a body.
 - `inspect.compare`: how body `b` differs from body `a` where the two stand: volume, area, the largest distance between
   their surfaces, and each place where only one has material. Use it to check a changed part against its original, or a

@@ -14258,12 +14258,145 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "body (a closed exact body by name; a further place of a component's body by its world name, \"Block (Bracket:2)\")",
+        "points (1 to 256 [x, y, z] in mm, in the design's space)"
+      ],
+      "rejectedModes": [
+        "mesh bodies and open surface bodies (no exact inside)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 18664,
+            "x-kind": "text",
+            "description": "a closed exact body, by name (a further place of a component's body by its world name, \"Block (Bracket:2)\")"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "minItems": 3,
+              "maxItems": 3,
+              "items": false,
+              "x-kind": "point3",
+              "description": "[x, y, z] in the design's space, in mm"
+            },
+            "minItems": 1,
+            "maxItems": 256,
+            "x-kind": "array",
+            "description": "the points to measure from"
+          }
+        },
+        "required": [
+          "body",
+          "points"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the body measured to"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "distance_mm": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "how far the point is from the body's skin: negative inside the material, 0 on the skin, positive outside (in a hole or a cavity too)"
+                },
+                "closest": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3",
+                  "description": "the point of the skin closest to it"
+                },
+                "face": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        "role": {
+                          "type": "string",
+                          "x-kind": "text"
+                        }
+                      },
+                      "required": [
+                        "step",
+                        "role"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "the face at the closest point; null when no name leads to it alone"
+                }
+              },
+              "required": [
+                "distance_mm",
+                "closest",
+                "face"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "one entry a point, in the order given"
+          }
+        },
+        "required": [
+          "body",
+          "results"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.draft": {
       "canonicalId": "inspect.draft",

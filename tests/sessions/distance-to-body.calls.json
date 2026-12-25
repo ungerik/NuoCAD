@@ -1,0 +1,17 @@
+{
+  "description": "The signed distance from points to a solid (inspect.distance_to_body, upstream #33131) with upstream's values: a 20 mm block with an 8 mm bore, points in its material (1 mm deep), in the bore (1 mm clear), on the bore's wall (0), above its rim and off a corner (5 mm); the bore widened by an amend, the same points again (0 where it was in the material); a part placed twice, measured at its second place. Refused: a body that does not exist, no points.",
+  "calls": [
+    { "intent": "the block", "call": { "op": "execute", "id": "solid.box", "params": { "length": 20, "width": 20, "height": 20, "name": "Block" } } },
+    { "intent": "its bore", "call": { "op": "execute", "id": "solid.cylinder", "params": { "radius": 4, "height": 20, "base": [10, 10, 0], "operation": "cut", "targets": ["Block"] } } },
+    { "intent": "in the material, in the bore, on its wall, over its rim, off a corner", "read": "inspect.distance_to_body", "params": { "body": "Block", "points": [[10, 15, 10], [10, 13, 10], [10, 14, 10], [10, 11, 24], [23, 24, 10]] }, "tolerance": 1e-8, "expect": { "body": "Block", "results": [{ "distance_mm": -1, "closest": [10, 14, 10] }, { "distance_mm": 1, "closest": [10, 14, 10] }, { "distance_mm": 0, "closest": [10, 14, 10] }, { "distance_mm": 5, "closest": [10, 14, 20] }, { "distance_mm": 5, "closest": [20, 20, 10] }] } },
+    { "intent": "a wider bore", "call": { "op": "amend", "stepId": "$1", "params": { "radius": 5 } } },
+    { "intent": "the first point is on its wall now, the second 2 mm clear", "read": "inspect.distance_to_body", "params": { "body": "Block", "points": [[10, 15, 10], [10, 13, 10]] }, "tolerance": 1e-8, "expect": { "results": [{ "distance_mm": 0 }, { "distance_mm": 2, "closest": [10, 15, 10] }] } },
+    { "intent": "a part", "call": { "op": "execute", "id": "component.create", "params": { "name": "Part" } } },
+    { "intent": "its body", "call": { "op": "execute", "id": "solid.box", "params": { "length": 10, "width": 20, "height": 30, "name": "Box" } } },
+    { "intent": "back to the design", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+    { "intent": "a second one, 40 mm along x", "call": { "op": "execute", "id": "occurrence.copy", "params": { "component": "Part", "translate": [40, 0, 0] } } },
+    { "intent": "outside and inside the second place", "read": "inspect.distance_to_body", "params": { "body": "Box (Part:2)", "points": [[37, 6, 6], [44, 6, 6]] }, "tolerance": 1e-8, "expect": { "body": "Box (Part:2)", "results": [{ "distance_mm": 3, "closest": [40, 6, 6] }, { "distance_mm": -4, "closest": [40, 6, 6] }] } },
+    { "intent": "a body that is not there", "read": "inspect.distance_to_body", "params": { "body": "Lid", "points": [[0, 0, 0]] }, "refused": "UnresolvedReference" },
+    { "intent": "no points", "read": "inspect.distance_to_body", "params": { "body": "Block", "points": [] }, "refused": "BadParams" }
+  ]
+}

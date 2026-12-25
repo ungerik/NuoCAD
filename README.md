@@ -159,6 +159,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 - **Clearance, interference and requirements** (`src/ops/clearance.ts`, `src/ops/requirements.ts`,
   [docs/plans/2026-12-16-clearance-requirements.md](docs/plans/2026-12-16-clearance-requirements.md)):
   `inspect.clearance`, `inspect.interference` and NuoCAD's directional `inspect.gap`, measured on the exact faces;
+  `inspect.distance_to_body`, how far points lie from a solid's skin, negative inside it;
   `inspect.compare`, where and by how much two bodies differ (SOLID › INSPECT › Compare Bodies);
   upstream's intended contacts; requirements in the log (`requirement.clearance`, `requirement.no_overlap`,
   `requirement.rationale`) checked again on every replay, never loosened without a reason; and the Interference dialog

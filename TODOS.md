@@ -1153,7 +1153,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
-  table lists all 408 units once each: 374 commands and 34 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 407 units once each: 373 commands and 34 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1222,7 +1222,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Section views | `inspect.section`, `inspect.section.save`, `inspect.section.show`, `inspect.section.list`, `inspect.section.rename`, `inspect.section.delete`, `inspect.section.measure` | 7 | — | — |
 | Surface quality | `inspect.continuity`, `inspect.control_net`, `inspect.control_net_check`, `inspect.curvature_comb`, `inspect.curvature_map`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map`, `inspect.surface_types`, `inspect.face_kernel_info`, `inspect.minimum_radius` | 11 | — | — |
 | Manufacturability | `inspect.accessibility`, `inspect.draft`, `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.thickness`, `inspect.holes`, `inspect.hole_stacks` | 8 | — | — |
-| Mass and point queries | `inspect.center_of_mass`, `inspect.classify_points`, `inspect.analysis`, `inspect.distance_to_body`, `inspect.terminals` | 5 | — | — |
+| Mass and point queries | `inspect.center_of_mass`, `inspect.classify_points`, `inspect.analysis`, `inspect.terminals` | 4 | — | — |
 | Assembly checks | `inspect.free_occurrences`, `inspect.where_used`, `inspect.colored_components`, `inspect.sweep_clearance`, `inspect.tolerance_stack` | 5 | — | — |
 | Design studies | `inspect.parameter_sweep`, `inspect.parameter_variants` | 2 | — | — |
 | Model queries | `model.body_features`, `model.control_net`, `model.edges`, `model.faces`, `model.mesh`, `model.select` | 6 | — | — |
@@ -1664,7 +1664,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     (#33939), and the agent cursor that fades after 60 s without use (#34425).
   - **New functionality worth a plan of its own:** patterns of picked faces (#32536), a full-round fillet (#36400), Split
     Body (#38585, #30697), Solid Sweep (#33511), body lists that follow a step (#23780), Rib and Web with a draft angle
-    (#36499), comparing two saved designs (#35710), `inspect.distance_to_body` (#33131), `inspect.parameter_variants`,
+    (#36499), comparing two saved designs (#35710), `inspect.parameter_variants`,
     STEP files stored as triangles (#36700), Helix (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** S to M per bullet, the new functionality M to L each. **Priority:** P2 unless a bullet says otherwise.

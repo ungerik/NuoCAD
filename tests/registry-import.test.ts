@@ -29,6 +29,7 @@ describe("the command definitions", () => {
       "document.metadata",
       "inspect.clearance",
       "inspect.gap",
+      "inspect.distance_to_body",
       "inspect.interference",
       "requirement.list",
       "assembly.intended_contact.list",
