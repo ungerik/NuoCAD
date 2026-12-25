@@ -17,6 +17,10 @@ the design.
   over and the requirements that are missed. **`inspect.parameter_sweep`** does the same for one parameter at up to 200
   values. The design, its undo and its redo stay as they are. Mass and joints, which upstream reports too, wait for
   materials and joints.
+- **`screenshot` shows bodies differently for one picture**: `isolate`, `hide` and `opacity` (#34022) take body names and
+  occurrence paths, and leave the design and what the user sees alone; labels and `view.pick` follow the picture.
+  `transparent` (#33939) leaves the background out. Pictures drawn without the app now dim the edges behind a see-through
+  face, as the app does.
 
 ## Unreleased: ports from 0b976da3 (2026-12-25)
 

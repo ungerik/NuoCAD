@@ -1659,8 +1659,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     missing entity crashes the OCCT module (NuoCAD's own, found 2026-12-25).
   - **App:** the other rows of the UI backlog plan's "Triaged at 0b976da3". Undoing a join into a hidden body does not
     hide that body again, as visibility is not part of undo.
-  - **Agent views (the agent-views plan):** `isolate`, `hide` and `opacity` for one screenshot (#34022), `transparent`
-    (#33939), and the agent cursor that fades after 60 s without use (#34425).
+  - **Agent views (the agent-views plan):** the agent cursor that fades after 60 s without use (#34425).
   - **New functionality worth a plan of its own:** patterns of picked faces (#32536), a full-round fillet (#36400), Split
     Body (#38585, #30697), Solid Sweep (#33511), body lists that follow a step (#23780), Rib and Web with a draft angle
     (#36499), comparing two saved designs (#35710), STEP files stored as triangles (#36700), Helix (#33821), Inset

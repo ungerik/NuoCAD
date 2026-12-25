@@ -8,7 +8,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { recordCalls } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import type { LabelKind, RenderAnswer, RenderRequest } from "../src/mcp/view.js";
+import type { LabelKind, PictureShown, RenderAnswer, RenderRequest } from "../src/mcp/view.js";
 import { headlessViewEndpoint } from "../src/view/headless.js";
 import { findChrome, launchAppInChrome, type Page } from "./browser/chrome.js";
 import { kernel, solver } from "./support.js";
@@ -85,11 +85,18 @@ describe.skipIf(!CHROME)("the tab's picture and the software renderer's", () => 
     return { labelled: a.labelled, unlabelled: a.unlabelled, hidden: a.hidden };
   }
 
-  const request = (view: "iso" | "top" | "front", labels: LabelKind): RenderRequest => ({ session: null, source: "model", view, width: W, height: H, labels, grid: false, axes: false });
+  const request = (view: "iso" | "top" | "front" | "right", labels: LabelKind | "none", shown?: PictureShown): RenderRequest => ({ session: null, source: "model", view, width: W, height: H, labels, grid: false, axes: false, ...(shown ? { shown } : {}) });
+  // From the right the pin stands in front of the plate.
+  const fadedPin: PictureShown = { opacity: [{ percent: 25, bodies: ["Pin"], paths: [] }] };
+  const noPin: PictureShown = { hide: { names: ["Pin"], paths: [] } };
+  const pinAlone: PictureShown = { isolate: { names: ["Pin"], paths: [] } };
 
-  for (const [view, labels] of [["iso", "bodies"], ["iso", "faces"], ["iso", "edges"], ["top", "sketch"], ["front", "faces"]] as const) {
-    it(`labels the same ${labels} from ${view}, within 2 px`, async () => {
-      const [t, h] = await Promise.all([tab(request(view, labels)), headless(request(view, labels))]);
+  for (const [view, labels, shown, how = ""] of [
+    ["iso", "bodies"], ["iso", "faces"], ["iso", "edges"], ["top", "sketch"], ["front", "faces"],
+    ["right", "bodies", fadedPin, " with the pin faded"], ["right", "faces", fadedPin, " with the pin faded"], ["right", "faces", noPin, " without the pin"], ["iso", "edges", pinAlone, " of the pin alone"],
+  ] as readonly (readonly ["iso" | "top" | "front" | "right", LabelKind, PictureShown?, string?])[]) {
+    it(`labels the same ${labels} from ${view}${how}, within 2 px`, async () => {
+      const [t, h] = await Promise.all([tab(request(view, labels, shown)), headless(request(view, labels, shown))]);
       // The same tags on the same entities. Bigger entities claim room first, and two of about one size may be written
       // in either order (the renderers count their pixels a little apart), so the tables are compared by tag.
       const byTag = (a: Labels) => [...a.labelled].sort((x, y) => x.label.localeCompare(y.label));
@@ -104,4 +111,31 @@ describe.skipIf(!CHROME)("the tab's picture and the software renderer's", () => 
       });
     });
   }
+
+  it("fades, hides and isolates in the agent's picture alone, and leaves the background clear when asked", async () => {
+    const asked = { whole: request("right", "none"), faded: request("right", "none", fadedPin), hidden: request("right", "none", noPin), alone: { ...request("right", "none", pinAlone), transparent: true } };
+    const r = await page.evaluate<Record<"user" | "after" | "hidden" | "faded" | "alone" | "whole", { corner: number[]; pin: number[]; sum: number }>>(`(async () => {
+      const { tabViewEndpoint } = await import("/agent/view.ts");
+      const look = async (r) => {
+        const { png } = await tabViewEndpoint().render(r);
+        const image = await createImageBitmap(new Blob([png], { type: "image/png" }));
+        const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d");
+        ctx.drawImage(image, 0, 0);
+        const px = ctx.getImageData(0, 0, image.width, image.height).data;
+        const at = (x, y) => [...px.slice(4 * (y * image.width + x), 4 * (y * image.width + x) + 4)];
+        // A checksum of every pixel, in which their order counts.
+        let sum = 0;
+        for (let i = 0; i < px.length; i++) sum = (sum * 31 + px[i]) >>> 0;
+        return { corner: at(2, 2), pin: at(image.width >> 1, image.height >> 1), sum };
+      };
+      const user = { session: null, source: "viewport", width: ${W}, height: ${H}, labels: "none", grid: true, axes: true };
+      const out = { user: await look(user) };
+      for (const [k, r] of Object.entries(${JSON.stringify(asked)})) out[k] = await look(r);
+      return { ...out, after: await look(user) };
+    })()`);
+    expect(r.after.sum, "the user's view").toBe(r.user.sum);
+    // The pin stands in the middle: drawn, see-through and left out are three different colours there.
+    expect(new Set([r.whole, r.faded, r.hidden].map((x) => x.pin.join())).size).toBe(3);
+    expect([r.whole.corner[3], r.alone.corner[3], r.alone.pin[3]]).toEqual([255, 0, 255]);
+  });
 });

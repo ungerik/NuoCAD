@@ -88,9 +88,9 @@ export function drawnPlanes(planes: readonly PlaneView[], size: number, bodies: 
   });
 }
 
-/** `planes` of a scene as drawnPlanes sizes them. */
-export function planesInScene(planes: readonly PlaneView[], size: number, s: Pick<ViewScene, "snapshot" | "meshes">): DrawnPlane[] {
-  return drawnPlanes(planes, size, s.snapshot?.bodies ?? [], (id) => s.meshes.get(id));
+/** `planes` of a scene as drawnPlanes sizes them, round the bodies one picture leaves out too. */
+export function planesInScene(planes: readonly PlaneView[], size: number, s: Pick<ViewScene, "snapshot" | "meshes" | "picture">): DrawnPlane[] {
+  return drawnPlanes(planes, size, [...(s.snapshot?.bodies ?? []), ...(s.picture?.without ?? [])], (id) => s.meshes.get(id));
 }
 
 /** Where a ray meets the plane's rectangle, as a distance along it (in lengths of `dir`), or null when it misses. */

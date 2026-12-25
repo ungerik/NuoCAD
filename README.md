@@ -186,7 +186,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   works in the open tab through `nuocad-bridge` (Preferences › Compute & MCP › MCP & Agent access), or in the desktop app's window
   with no bridge (its own listener, the same Agent access), and before a tab links on a
   design of the bridge's own; `screenshot` and `view` give
-  it pictures from its own camera with labelled bodies, faces, edges and sketch entities, picks, highlights and the
+  it pictures from its own camera with labelled bodies, faces, edges and sketch entities and with bodies left out or faded in one picture, picks, highlights and the
   user's selection; `show_design` puts a live 3D view of the design in the chat of a client that shows MCP Apps, which
   follows every change, shows the agent's highlights and tells the agent what the user clicks; `sketch.picture` draws one sketch plane at a known scale and `inspect.compare_picture` scores the
   model's outline against a reference picture; `nuocad-mcp` draws the same pictures in software without a browser, and started with no design

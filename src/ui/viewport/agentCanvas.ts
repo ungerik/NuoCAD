@@ -14,10 +14,13 @@ import { useEffect } from "react";
 import * as THREE from "three";
 import { back, type OrbitCamera } from "./camera";
 import { lineResolution, setLineResolution } from "./lines";
-import { AGENT_VIEW_AXES, AGENT_VIEW_GRID, withViewDir } from "./scene";
+import { AGENT_VIEW_AXES, AGENT_VIEW_GRID, bodyForPicture, withViewDir } from "./scene";
 import { cameraFor, view } from "./view";
+import { useViewSettings } from "./viewSettings";
+import { useStore } from "../store";
 import type { DisplayTessellation } from "../../kernel/types";
-import { entityPixels, type EntityPixels, type IdKind } from "../../view/labels";
+import { entityPixels, layeredPixels, type EntityPixels, type IdKind } from "../../view/labels";
+import type { PictureLooks, ViewScene } from "../../view/scene";
 import { textWidth } from "../../view/font";
 
 interface Host {
@@ -75,6 +78,8 @@ function canvas2d(w: number, h: number): { canvas: HTMLCanvasElement; ctx: Canva
   return { canvas, ctx };
 }
 
+type MeshOf = (body: string, placement: number) => DisplayTessellation | undefined;
+
 export interface ModelOptions {
   readonly width: number;
   readonly height: number;
@@ -82,8 +87,61 @@ export interface ModelOptions {
   readonly axes: boolean;
   /** Count each entity's visible pixels (the labels' pass), or not. */
   readonly ids: IdKind | null;
-  /** A body's display mesh: the faces' and edges' passes draw from it. */
-  readonly meshOf?: (body: string) => DisplayTessellation | undefined;
+  /** No background: clear pixels around the scene. */
+  readonly transparent?: boolean;
+  /** The bodies the picture shows, when it shows others than the viewport or fades some (view/shown.ts). */
+  readonly shown?: ViewScene;
+  /** A body's display mesh where it stands (BodyView.placement): the faces' and edges' passes draw from it. */
+  readonly meshOf?: MeshOf;
+}
+
+const placeKey = (body: string, placement: number) => `${placement} ${body}`;
+/** Which of its component's places a body's object stands in. */
+const placementOf = (x: THREE.Object3D) => (x.userData["placement"] as number | undefined) ?? 0;
+
+/** Makes the viewport's scene show the bodies `s` does, as it does, until `restore` puts it back: the bodies it leaves out
+ *  or fades are switched off, and those it fades or the user hid drawn for it. A body only an open dialog's preview has
+ *  stays, unless others are isolated, and one the preview takes away stays away. `faded`: the objects of the faded ones. */
+function showAs(scene: THREE.Scene, s: ViewScene, picture: PictureLooks): { readonly faded: ReadonlySet<THREE.Object3D>; readonly restore: () => void } {
+  const asked = new Map((s.snapshot?.bodies ?? []).map((b) => [placeKey(b.name, b.placement ?? 0), b]));
+  const without = new Set([...picture.without].map((b) => placeKey(b.name, b.placement ?? 0)));
+  const off: THREE.Object3D[] = [], there = new Set<string>(), fading = new Set<string>();
+  const hidden = useStore.getState().hiddenBodies;
+  scene.traverse((x) => {
+    const name = x.userData["body"];
+    if (!x.visible || typeof name !== "string") return;
+    const key = placeKey(name, placementOf(x)), b = asked.get(key);
+    if (b ? picture.faded.has(b) : picture.isolated || without.has(key)) {
+      off.push(x);
+      if (b) fading.add(key);
+    } else if (b) there.add(key);
+  });
+  const own: { readonly object: THREE.Object3D; readonly free: () => void }[] = [];
+  const faded = new Set<THREE.Object3D>();
+  const restore = () => {
+    for (const x of off) x.visible = true;
+    for (const o of own) {
+      scene.remove(o.object);
+      o.free();
+    }
+  };
+  try {
+    const style = useViewSettings.getState().visualStyle;
+    for (const [key, b] of asked) {
+      const mesh = there.has(key) || !(fading.has(key) || hidden.has(b.name)) ? undefined : s.meshes.get(b.meshId);
+      if (!mesh) continue;
+      const opacity = picture.faded.get(b) ?? 1;
+      const o = bodyForPicture(b, mesh, opacity, style);
+      own.push(o);
+      if (opacity < 1) faded.add(o.object);
+      scene.add(o.object);
+    }
+  } catch (e) {
+    restore();
+    throw e;
+  }
+  for (const x of off) x.visible = false;
+  return { faded, restore };
 }
 
 /** The scene drawn from `c` at width × height, and, when asked, each entity's visible pixels. */
@@ -98,17 +156,19 @@ export function drawModel(c: OrbitCamera, o: ModelOptions): { canvas: HTMLCanvas
     const k = x.userData["agentView"];
     if (x.visible && ((k === AGENT_VIEW_GRID && !o.grid) || (k === AGENT_VIEW_AXES && !o.axes))) off.push(x);
   });
+  const shown = o.shown?.picture ? showAs(scene, o.shown, o.shown.picture) : null;
   for (const x of off) x.visible = false;
   try {
     gl.setSize(o.width, o.height, false);
     setLineResolution(o.width * dpr, o.height * dpr);
     withViewDir(back(c), () => gl.render(scene, cam));
     const { canvas, ctx } = canvas2d(o.width, o.height);
-    paintBackground(ctx, viewportElement(gl), o.width, o.height);
+    if (!o.transparent) paintBackground(ctx, viewportElement(gl), o.width, o.height);
     ctx.drawImage(gl.domElement, 0, 0, gl.domElement.width, gl.domElement.height, 0, 0, o.width, o.height);
-    return { canvas, pixels: o.ids ? idPass(gl, scene, cam, o.width, o.height, o.ids, o.meshOf ?? (() => undefined)) : null };
+    return { canvas, pixels: o.ids ? visiblePixels(gl, scene, cam, o.width, o.height, o.ids, o.meshOf ?? (() => undefined), shown?.faded ?? new Set()) : null };
   } finally {
     for (const x of off) x.visible = true;
+    shown?.restore();
     gl.setSize(size.x, size.y, false);
     setLineResolution(res.w, res.h);
     // The user's frame again, before the browser shows the canvas.
@@ -132,10 +192,27 @@ function idGeometry(positions: number[], ids: number[]): THREE.BufferGeometry {
   return g;
 }
 
-/** The visible pixels of each body, face or edge from `cam`: the entities drawn flat, entity k in id colour k, into a
+/** A body's object in the scene. */
+interface Drawn {
+  readonly name: string;
+  readonly geometry: THREE.BufferGeometry;
+  readonly object: THREE.Object3D;
+}
+
+/** The visible pixels of each body, face or edge the scene shows from `cam`, a `faded` one covering nothing. */
+function visiblePixels(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, w: number, h: number, kind: IdKind, meshOf: MeshOf, faded: ReadonlySet<THREE.Object3D>): EntityPixels[] {
+  const bodies: Drawn[] = [];
+  scene.traverseVisible((object) => {
+    const name = object.userData["body"], geometry = object.userData["geometry"];
+    if (typeof name === "string" && geometry instanceof THREE.BufferGeometry) bodies.push({ name, geometry, object });
+  });
+  return layeredPixels(bodies, (b) => faded.has(b.object), (counted, covering) => idPass(gl, counted, covering, cam, w, h, kind, meshOf));
+}
+
+/** The visible pixels of each body, face or edge of `bodies` from `cam`: the entities drawn flat, entity k in id colour k, into a
  *  render target read back. Faces of the edges' pass are drawn into depth only, pushed back, so an edge in front shows
- *  and one behind a face does not. A label goes on the entity's pixel nearest the middle of its pixels. */
-function idPass(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, w: number, h: number, kind: IdKind, meshOf: (body: string) => DisplayTessellation | undefined): EntityPixels[] {
+ *  and one behind a face does not; the `covering` bodies are drawn so in every pass. A label goes on the entity's pixel nearest the middle of its pixels. */
+function idPass(gl: THREE.WebGLRenderer, bodies: readonly Drawn[], covering: readonly Drawn[], cam: THREE.Camera, w: number, h: number, kind: IdKind, meshOf: MeshOf): EntityPixels[] {
   const keys: { body: string; index?: number }[] = [];
   const ids = new THREE.Scene();
   const geometries: THREE.BufferGeometry[] = [];
@@ -147,9 +224,14 @@ function idPass(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, 
     o.matrix.copy(x.matrixWorld);
     ids.add(o);
   };
-  scene.traverseVisible((x) => {
-    const name = x.userData["body"], geometry = x.userData["geometry"];
-    if (typeof name !== "string" || !(geometry instanceof THREE.BufferGeometry)) return;
+  // Before the counted ones, so the depth they leave is there; not pushed back, as those are drawn at their own depth.
+  const covers = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
+  for (const b of covering) {
+    const m = new THREE.Mesh(b.geometry, kind === "edges" ? depthOnly : covers);
+    m.renderOrder = -1;
+    place(m, b.object);
+  }
+  bodies.forEach(({ name, geometry, object: x }) => {
     if (kind === "bodies") {
       keys.push({ body: name });
       // A copy: disposing a geometry that shared the body's buffers would take them from the user's frame.
@@ -161,7 +243,7 @@ function idPass(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, 
       place(new THREE.Mesh(g, material), x);
       return;
     }
-    const mesh = meshOf(name);
+    const mesh = meshOf(name, placementOf(x));
     if (!mesh) return;
     const P = mesh.positions;
     if (kind === "faces") {
@@ -197,6 +279,7 @@ function idPass(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, 
   if (!keys.length) {
     material.dispose();
     depthOnly.dispose();
+    covers.dispose();
     return [];
   }
   const target = new THREE.WebGLRenderTarget(w, h);
@@ -216,6 +299,7 @@ function idPass(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, 
     target.dispose();
     material.dispose();
     depthOnly.dispose();
+    covers.dispose();
     for (const g of geometries) g.dispose();
   }
   // Rows come bottom first: y below is from the top.

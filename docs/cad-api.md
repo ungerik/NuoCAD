@@ -369,7 +369,11 @@ upstream at `b01cd951`):
   (`eye`, with `target` and an optional `up`), also in `view.render` and `view.apply`. Differs: angles in degrees;
   `source` is `"model"` (the agent's own canvas and
   camera, the default) or `"viewport"` (what the user sees, upstream's `"window"`); no `path`, the picture travels in
-  the reply; `labels` tags bodies, faces, edges or sketch entities and answers a table of refs. In `src/mcp/view.ts`,
+  the reply; `labels` tags bodies, faces, edges or sketch entities and answers a table of refs. `isolate`, `hide` and `opacity`
+  (upstream #34022, built 2026-12-25) show some bodies alone, leave some out or fade them for that one picture, and
+  `transparent: true` (#33939) leaves the background out; not with `labels`, and none of the four with `source: "viewport"`. Differs: a body's
+  own name means every place its component stands in (upstream: the first), and `hide` takes no sketches, planes or
+  origin. In `src/mcp/view.ts`,
   answered by the tab (`src/ui/agent/view.ts`) or, in `nuocad-mcp` on a design of its own and in `nuocad-bridge`
   while no tab is linked, drawn in software (`src/view/headless.ts`).
 - `selection.get` (built 2026-12-20, V3; upstream's command in `crates/engine/src/cmd/selection.rs`, a ledger row now

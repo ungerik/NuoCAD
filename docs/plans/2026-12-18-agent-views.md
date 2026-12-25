@@ -724,6 +724,25 @@ handlers (it has no design folder), so `file` answers `Unavailable` there. `nuoc
 2 s, not before every call. With `--commands` or `--tools`, `nuocad-mcp` stays headless: the tab's list is not
 filtered, and the names would change on the move.
 
+**Bodies shown differently in one picture, built 2026-12-25** (upstream #34022 and #33939, read at
+`0b976da3bc2406ccde5b057f049805e1a13a8ab6`):
+- **`isolate`, `hide` and `opacity`** of `screenshot` and `view.render`, applied in that order: some bodies alone (those
+  the user hid too), some left out, some drawn at 0 to 100 percent. They take body names and occurrence paths. A
+  body's percentage multiplies with those of the places it stands in and with its appearance's own opacity. The design,
+  the user's view and the user's hidden bodies stay as they are, and a standard view still fits the whole design.
+- **One derived scene** (`src/view/shown.ts`) that the tab and the software renderer draw, label and pick, so the
+  answers are the same in both (`tests/browser-parity.test.ts`, `tests/screenshot-shown.test.ts`). What shows through a
+  faded body counts as seen and is labelled; a body the picture leaves out is not listed as `hidden`. `view.pick` in the
+  last picture follows what that picture showed.
+- **`transparent: true`**: clear pixels where nothing is drawn, worked out from the picture over black and over white.
+  Refused together with `labels`.
+
+Departures from upstream: a body's own name means every place its component stands in, as the user's Hide and the labels
+do (upstream: its first place); one place is named by its world name, `Block (Bracket:2)`, or by its path. `hide` takes
+no sketches, planes or origin: `grid: false` and `axes: false` leave those two out. A pick still meets a faded body
+first: hide it to pick what is behind. `source: "viewport"` refuses all four, since it is what the user sees. The debug
+window's Look offers none of them.
+
 ## V11: the live 3D view in the chat (added 2026-12-23)
 
 Asked by the owner on 2026-12-23 (the threads "MCP Apps for agent integration" and "Live previews in chat"): build the

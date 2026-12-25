@@ -27,6 +27,8 @@ export function labelAnswer(kind: LabelKind | "none", s: ViewScene, pixels: read
   const seen = new Map((kind === "bodies" ? (pixels ?? []) : []).map((p) => [p.body, p.count]));
   const hidden: LabelAnswer["hidden"] = [];
   for (const b of s.snapshot?.state.bodies ?? []) {
+    // What the picture was asked to leave out is no news to who asked (upstream omits it too).
+    if (s.picture?.leftOut.has(b.name)) continue;
     if (s.hiddenBodies.has(b.name)) hidden.push({ body: b.name, why: "hidden by the user" });
     else if (kind === "bodies" && (seen.get(b.name) ?? 0) < MIN_PIXELS) hidden.push({ body: b.name, why: "covered" });
   }

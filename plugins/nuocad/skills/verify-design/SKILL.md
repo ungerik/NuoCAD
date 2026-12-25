@@ -29,6 +29,8 @@ All through `read`; each answer names the revision it measured.
   missed. `inspect.parameter_sweep` does the same for one parameter over a range. Use them before you change a parameter
   or say that a design works at every size.
 - A `screenshot` with `labels: "bodies"` shows which bodies are where and which are hidden from that side.
+  `isolate`, `hide` and `opacity` show some bodies alone, leave some out or fade them for that one picture, so you can
+  check what lies inside or behind; the design and what the user sees stay as they are.
 
 ## Record what must stay true
 
