@@ -1002,12 +1002,12 @@ export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: st
     // drawn line and a drawn arc: that corner is the line's and the arc's (corners.ts roundCorner).
     const arcThere = m.curves.some((c) => c.type === "arc" && !c.construction && here(c));
     const sides = at.length === 2 && !arcThere ? at : at.filter((l) => !l.construction);
-    if (sides.length !== 2) throw new RangeError("the corner must join exactly two lines (or give the two lines as a and b)");
+    if (sides.length !== 2) throw new RangeError(`the corner must join exactly two lines (or give the two lines as a and b)${whatMeets(m, q)}`);
     [la, lb] = [sides[0]!.id, sides[1]!.id];
   } else {
     if (p.a === undefined || p.b === undefined) throw new RangeError("give the corner's point, or its two lines as a and b");
     [la, lb] = [p.a, p.b];
-    if (la === lb) throw new RangeError("choose two distinct lines");
+    checkCornerCurves(m, p);
   }
   const A = curveById(m, la), B = curveById(m, lb);
   if (A.type !== "line" || B.type !== "line") {
@@ -1033,6 +1033,53 @@ export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: st
   }
   const a2 = curveById(m, la) as typeof A, b2 = curveById(m, lb) as typeof B;
   return { la, lb, c: shared, fa: a2.start === shared ? a2.end : a2.start, fb: b2.start === shared ? b2.end : b2.start };
+}
+
+/** How near (mm) two ends lie to be at one place, and an end to a curve to lie on it: where profiles let an end touch
+ *  (upstream END_TOL). A solved sketch leaves ends that touch a few millionths of a millimetre apart. */
+export const END_TOL = 1e-5;
+
+/** A corner given as `a` and `b` names two curves of the sketch, and two different ones (upstream check_corner_curves). */
+export function checkCornerCurves(m: SketchModel, p: { point?: string; a?: string; b?: string }): void {
+  if (p.point !== undefined) return;
+  for (const id of [p.a, p.b]) if (id !== undefined && !m.curves.some((c) => c.id === id)) throw new RangeError(`unknown curve \`${id}\``);
+  if (p.a !== undefined && p.a === p.b) throw new RangeError("`a` and `b` must be two different curves");
+}
+
+/** What a refused corner `q` joins where the sketch looks right, to follow the refusal (upstream what_meets, #37297): the
+ *  curves of more than two, with one that lies on another and so cannot be seen, or the only one, with the ends that touch
+ *  it without being tied to it. Empty where neither is so. */
+function whatMeets(m: SketchModel, q: string): string {
+  const NAMED = 6;
+  const groups = coincidentGroups(m), root = (x: string) => groups.get(x) ?? x;
+  const names = (cs: readonly SketchCurve[]) => cs.slice(0, NAMED).map((c) => `\`${c.id}\``).join(", ") + (cs.length > NAMED ? ", …" : "");
+  const drawn = m.curves.filter((c) => !c.construction && endsOf(c).length);
+  const at = drawn.filter((c) => endsOf(c).some((e) => root(e) === root(q)));
+  const what = at.every((c) => c.type === "line") ? "lines" : "curves";
+  if (at.length > 2) {
+    // A line from the corner whose far end is on another line there lies on it.
+    const lines = at.slice(0, 50).flatMap((c) => (c.type === "line" ? [{ id: c.id, near: pointById(m, c.start).pos, far: pointById(m, c.end).pos, out: root(c.start) === root(q) }] : []));
+    const onIt = ({ near, far }: (typeof lines)[number], p: Vec2) => {
+      const d: Vec2 = [far[0] - near[0], far[1] - near[1]], l2 = d[0] ** 2 + d[1] ** 2;
+      const t = l2 > 0 ? Math.min(Math.max(((p[0] - near[0]) * d[0] + (p[1] - near[1]) * d[1]) / l2, 0), 1) : 0;
+      return dist(p, [near[0] + d[0] * t, near[1] + d[1] * t]) <= END_TOL;
+    };
+    let hidden = "";
+    for (const l of lines) {
+      const under = lines.find((o) => o.id !== l.id && onIt(o, l.out ? l.far : l.near));
+      if (under) {
+        hidden = `; \`${l.id}\` lies on \`${under.id}\``;
+        break;
+      }
+    }
+    return `; ${at.length} ${what} meet at \`${q}\`: ${names(at)}${hidden}`;
+  }
+  if (at.length !== 1) return "";
+  const here = pointById(m, q).pos;
+  const loose = drawn.filter((c) => c !== at[0] && c.link === undefined && endsOf(c).some((e) => dist(pointById(m, e).pos, here) <= END_TOL));
+  if (!loose.length) return "";
+  const [end, are] = loose.length === 1 ? ["ends", "isn't"] : ["end", "aren't"];
+  return `; only ${names(at)} ends at \`${q}\`: ${names(loose)} ${end} at the same place but ${are} tied to it (add a Coincident constraint first)`;
 }
 
 function resolvePointOf(m: SketchModel, ref: string): string {

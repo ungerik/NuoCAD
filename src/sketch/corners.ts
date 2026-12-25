@@ -7,7 +7,7 @@
 // 6e83f1dac2, f8c263a280, read at b01cd951).
 
 import type { Vec2 } from "../kernel/types.js";
-import { cornerOf, filletCorner, keepCorner, replaceCurve, weldPoint } from "./modify.js";
+import { checkCornerCurves, cornerOf, END_TOL, filletCorner, keepCorner, replaceCurve, weldPoint } from "./modify.js";
 import { intersectionsWithin, onBounded, paramOf, shapeOf, type Shape } from "./shape.js";
 import { prunePatterns } from "./pattern.js";
 import { addArc, addConstraint, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, dist, endsOf, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
@@ -57,10 +57,6 @@ export function weldCorner(m: SketchModel, p: CornerPick): void {
     weldPoint(m, partner, at);
   }
 }
-
-/** How near (mm) an end of each line may lie to be one corner: where profiles let an end touch (upstream END_TOL). A
- *  solved sketch leaves ends that touch a few millionths of a millimetre apart. */
-const END_TOL = 1e-5;
 
 /** The nearest ends of two lines made one point when they lie within END_TOL (upstream #35217, its case 0), so a corner
  *  whose ends are held by other geometry is rounded all the same: the edges move by no more than that. The origin or a
@@ -226,6 +222,7 @@ export function roundCorner(m: SketchModel, p: CornerPick, r: number, opened?: O
 /** The checks and joins before a fillet or chamfer cuts a corner (upstream prepare_corner); again on a corner already
  *  prepared, they change nothing. */
 export function prepareCorner(m: SketchModel, p: CornerPick): void {
+  checkCornerCurves(m, p);
   weldCorner(m, p);
   meetLines(m, p);
 }

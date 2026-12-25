@@ -418,3 +418,65 @@ describe("weldCorner", () => {
     expect(kinds).toEqual([JSON.stringify({ kind: "point_on_curve", point: l.end, curve: wall.id })]);
   });
 });
+
+// Upstream #37297 and #35437: the sketches and the wording of its sketch_modify_tests.rs and sketch_corner_tests.rs.
+describe("a refused corner of sketch.fillet and the chamfers says why", () => {
+  const cuts = (ops: PilotCadOps) => [
+    (corner: object) => ops.sketch.fillet({ ...corner, radius: 2 } as Parameters<typeof ops.sketch.fillet>[0], meta(ops, "round it")),
+    (corner: object) => ops.sketch.chamferEqualDistance({ ...corner, distance: 2 } as Parameters<typeof ops.sketch.chamferEqualDistance>[0], meta(ops, "cut it")),
+  ];
+
+  it("a_fillet_refusal_names_the_lines_at_the_corner_and_the_hidden_one", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [30, 0], [30, 20]], infer: false }, meta(ops, "a corner on the right")));
+    must(ops.sketch.line({ points: ["l1.start", [0, 20]], infer: false }, meta(ops, "the left side")));
+    must(ops.sketch.line({ points: ["l1.start", [12, 0]], infer: false }, meta(ops, "a line over the first")));
+    const before = ops.getState().revision;
+    for (const cut of cuts(ops)) {
+      const e = refused(cut({ point: "l1.start" }), "BadParams").what;
+      expect(e).toContain("exactly two lines");
+      expect(e).toContain("3 lines meet at `l1.start`: `l1`, `l3`, `l4`; `l4` lies on `l1`");
+    }
+    expect(refused(cuts(ops)[0]!({ points: ["l1.end", "l1.start"] }), "BadParams").what).toContain("3 lines meet at `l1.start`");
+    expect(ops.getState().revision).toBe(before);
+    must(ops.sketch.delete({ entities: ["l4"] }, meta(ops, "without the hidden line")));
+    must(cuts(ops)[0]!({ point: "l1.start" }));
+
+    // Three lines that all show: none is said to lie on another.
+    const three = open();
+    must(three.sketch.line({ points: [[0, 0], [50, 0], [50, 30]], infer: false }, meta(three, "a corner")));
+    must(three.sketch.line({ points: ["l1.end", [80, 0]], infer: false }, meta(three, "straight on")));
+    const e = refused(cuts(three)[0]!({ point: "l1.end" }), "BadParams").what;
+    expect(e).toContain("3 lines meet at");
+    expect(e).not.toContain("lies on");
+  });
+
+  it("a_fillet_refusal_names_the_end_that_is_not_tied_to_the_corner", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [20, 0]], infer: false, connect: false }, meta(ops, "one side")));
+    must(ops.sketch.line({ points: [[0, 0], [0, 20]], infer: false, connect: false }, meta(ops, "the other, not tied to it")));
+    for (const cut of cuts(ops)) {
+      const e = refused(cut({ point: "l1.start" }), "BadParams").what;
+      expect(e).toContain("only `l1` ends at `l1.start`: `l2` ends at the same place but isn't tied to it (add a Coincident constraint first)");
+    }
+    // What the refusal says to do rounds the corner.
+    must(ops.sketch.constraintCoincident({ a: "l1.start", b: "l2.start" }, meta(ops, "tied")));
+    must(cuts(ops)[0]!({ point: "l1.start" }));
+  });
+
+  it("a_corner_given_by_a_missing_or_repeated_curve_says_so", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a square")));
+    const before = ops.getState().revision;
+    for (const cut of cuts(ops)) {
+      for (const corner of [{ a: "l1", b: "l99" }, { a: "l99", b: "l2" }, { points: [{ a: "l1", b: "l2" }, { a: "l3", b: "l99" }] }]) {
+        expect(refused(cut(corner), "BadParams").what).toContain("unknown curve `l99`");
+      }
+      const e = refused(cut({ a: "l1", b: "l1" }), "BadParams").what;
+      expect(e).toContain("two different curves");
+      expect(e).not.toContain("parallel");
+    }
+    expect(ops.getState().revision).toBe(before);
+    must(cuts(ops)[0]!({ a: "l1", b: "l2" }));
+  });
+});
