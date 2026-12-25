@@ -14,7 +14,9 @@ import { nuocadTools } from "../src/mcp/tools.js";
 import { loadCadRuntime } from "../src/runtime/load.js";
 import { serializeLog } from "../src/log/file.js";
 import { newProject, writeProject } from "../src/project/container.js";
+import { KernelFailure } from "../src/kernel/types.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
+import { Replayer } from "../src/ops/replay.js";
 import { inspectCompareDesigns, TIME_LIMIT, type CompareDesignsResult } from "../src/ops/commands/inspect.compare_designs.js";
 import { validate } from "../src/ops/schema.js";
 import { PLATE, registerFixture } from "./extension-fixture.js";
@@ -406,6 +408,46 @@ describe("two states of one design", () => {
     expectClose(moved!.deviation_mm, 7, 1e-4);
   });
 
+  it("lists each place of a component by itself, with the step that placed it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    run(ops, "component.create", { name: "Part" });
+    block(ops, "Block", [0, 0, 0], [10, 10, 10]);
+    const before = ops.getState().revision;
+    const copy = run(ops, "occurrence.copy", { occurrence: "Part:1", translate: [40, 0, 0] }).feature!;
+    const forth = read(ops, { a: { revision: before }, evidence: true });
+    expect(forth.counts).toMatchObject({ added: 1, removed: 0, changed: 0, unchanged: 1 });
+    expect(forth.bodies[0]).toMatchObject({ change: "added", steps: [copy] });
+    expect(forth.pieces).toHaveLength(1);
+    // The second place, not the first: from x = 40 on.
+    expectClose(Math.min(...forth.pieces![0]!.mesh.positions.filter((_, k) => k % 3 === 0)), 40, 1e-6);
+    const back = read(ops, { a: {}, b: { revision: before } });
+    expect(back.counts).toMatchObject({ added: 0, removed: 1, changed: 0, unchanged: 1 });
+    expect(back.bodies[0]).toMatchObject({ change: "removed", steps: [copy], removed_by: null });
+  });
+
+  it("says that a body could not be compared, and compares the others", () => {
+    const ops = boxes(["A", [0, 0, 0], [10, 10, 10]], ["B", [50, 0, 0], [10, 10, 10]]);
+    const before = ops.getState().revision, [a, b] = ops.getState().steps.map((s) => s.stepId);
+    must(ops.amend(a!, { height: 12 }, meta(ops, "taller")));
+    must(ops.amend(b!, { height: 14 }, meta(ops, "taller")));
+    // The kernel gives up on the first pair.
+    const fails = vi.spyOn(Replayer.prototype, "compareBodies").mockImplementationOnce(() => {
+      throw new KernelFailure("compare", "a shape it cannot sample", "give a larger `spacing`");
+    });
+    try {
+      const r = read(ops, { a: { revision: before } });
+      expect(r.counts).toEqual({ added: 0, removed: 0, changed: 1, not_compared: 1, unchanged: 0 });
+      const [changed, failed] = [r.bodies.find((x) => x.change === "changed")!, r.bodies.find((x) => x.change === "not_compared")!];
+      expect(failed).toMatchObject({ deviation_mm: null, steps: [failed.body === "A" ? a : b] });
+      expectClose(changed.volume_b, changed.body === "A" ? 1200 : 1400);
+      expect(r.warnings).toHaveLength(1);
+      expect(r.warnings[0]).toContain(`body "${failed.body}" can't be compared: `);
+      expect(r.verdict).not.toContain("no change");
+    } finally {
+      fails.mockRestore();
+    }
+  });
+
   it("compares a saved file with the design it was saved from, which it leaves as it was", () => {
     const ops = cube("Body 1");
     const asset = given(ops, file(ops));
@@ -483,6 +525,11 @@ describe("nuocad-mcp", () => {
         expect((await ask({ a: {}, b: {}, [pointer]: { file: name } })).error.context.pointer).toBe(`/params/${pointer}/file`);
       }
       expect((await ask({ a: { file: "old.nuocad" } }, nuocadTools())).error.what).toContain("`revision`");
+      // The second file is refused: the first, read already, goes again.
+      drops.length = 0;
+      expect((await ask({ a: { file: "old.nuocad" }, b: { file: "missing.nuocad" } })).error.context.pointer).toBe("/params/b/file");
+      expect(drops).toHaveLength(1);
+      expect(await ctx.request({ kind: "asset", name: drops[0]! })).toMatchObject({ ok: false });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -444,10 +444,12 @@ export function compareDesigns(designA: DesignState, designB: DesignState, repla
     return [];
   };
   const sameStep = (maker: string) => a.calls.has(maker) && a.calls.get(maker) === b.calls.get(maker);
+  /** One of several places of a body the other design has too: what places it is why it is there. */
+  const elsewhere = (w: WorldBody, other: Side) => sameStep(w.maker) && nameIn(other, w.maker) !== undefined;
   for (const x of leftA) {
     o.tick();
     const gone = sameStep(x.maker) ? usedUp(b, x.maker) : null;
-    rows.push({ ...blank, body: x.name, change: "removed", name_a: x.name, volume_a: volume(x), removed_by: gone?.by ?? null, into: gone?.into ?? unsplit(x.maker), steps: behind(x, null) });
+    rows.push({ ...blank, body: x.name, change: "removed", name_a: x.name, volume_a: volume(x), removed_by: gone?.by ?? null, into: gone?.into ?? unsplit(x.maker), steps: behind(x, null, elsewhere(x, b)) });
     whole("a", x, "removed");
   }
   for (const y of leftB) {
@@ -455,7 +457,7 @@ export function compareDesigns(designA: DesignState, designB: DesignState, repla
     // Version A had used it up in a later step, so it came out of what that step made; or a step of B made it of others.
     const into = sameStep(y.maker) ? (usedUp(a, y.maker)?.into ?? []) : [];
     const from = into.length ? into : madeFrom(b.design.state, y.maker).flatMap((m) => nameIn(a, m) ?? nameIn(b, m) ?? []);
-    rows.push({ ...blank, body: y.name, change: "added", name_b: y.name, volume_b: volume(y), from: [...new Set(from)], steps: behind(null, y) });
+    rows.push({ ...blank, body: y.name, change: "added", name_b: y.name, volume_b: volume(y), from: [...new Set(from)], steps: behind(null, y, elsewhere(y, a)) });
     whole("b", y, "added");
   }
   rows.sort((p, q) => ORDER.indexOf(p.change) - ORDER.indexOf(q.change) || (p.body < q.body ? -1 : p.body > q.body ? 1 : 0));

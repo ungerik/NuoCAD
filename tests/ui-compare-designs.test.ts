@@ -134,6 +134,78 @@ describe("Compare Designs dialog", () => {
     expect(dialog().b.from).toBe("revision");
   });
 
+  it("shows no answer to what is no longer asked, and says why it cannot compute", async () => {
+    await connected();
+    await box("A", 10);
+    await start("inspect.compare_designs");
+    act(() => useStore.getState().patchDialog({ a: { from: "revision", revision: 0 } }));
+    const host = await mounted();
+    const compute = () => [...host.querySelectorAll("button")].find((b) => /^(Compute|Comparing)/.test(b.textContent!))!;
+    // The tolerance changes while the comparison runs.
+    act(() => compute().click());
+    expect(compute().disabled).toBe(true);
+    act(() => useStore.getState().patchDialog({ tolerance: "0.5" }));
+    await until(() => !compute().disabled);
+    expect(host.querySelector('[role="status"]')).toBeNull();
+    expect(useStore.getState().overlay).toBeNull();
+    await act(async () => compute().click());
+    await until(() => host.querySelector('[role="status"]') !== null);
+    expect(host.querySelector('[role="status"]')!.textContent).toContain("1 added");
+    act(() => useStore.getState().patchDialog({ tolerance: "0" }));
+    await act(async () => compute().click());
+    await until(() => useStore.getState().dialogError !== null);
+    expect(host.querySelector('[role="status"]')).toBeNull();
+    expect(compute().disabled).toBe(false);
+  });
+
+  it("lets a picked file go when another choice replaces it, or when it comes after the dialog closed", async () => {
+    await connected();
+    await box("A", 10);
+    const log = await useStore.getState().fetchLog();
+    if (!log.ok) throw new Error(log.error.what);
+    const bytes = writeProject(newProject(log.log));
+    const held = async (asset: string) => (await useStore.getState().read("inspect.compare_designs", { a: { file: asset } })).ok;
+    let answer: (() => void) | null = null;
+    setFileIO({ pick: async () => ({ name: "sent.nuocad", bytes, handle: null }) } as unknown as FileIO);
+    const added: string[] = [], { addAsset } = useStore.getState();
+    useStore.setState({ addAsset: async (...a: Parameters<typeof addAsset>) => {
+      const r = await addAsset(...a);
+      if (r.ok) added.push(r.value.asset);
+      return r;
+    } });
+    try {
+      await start("inspect.compare_designs");
+      const host = await mounted();
+      const choose = async (from: string) => act(async () => {
+        const first = host.querySelector<HTMLSelectElement>('select[aria-label="First"]')!;
+        first.value = from;
+        first.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await choose("file");
+      await until(() => dialog().a.from === "file");
+      const asset = added[0]!;
+      expect(await held(asset)).toBe(true);
+      await choose("now");
+      expect(dialog().a).toEqual({ from: "now" });
+      await until(() => true);
+      expect(await held(asset)).toBe(false);
+      // The picker is still open as the dialog closes.
+      const opened = new Promise<void>((r) => (answer = r));
+      setFileIO({ pick: async () => (await opened, { name: "sent.nuocad", bytes, handle: null }) } as unknown as FileIO);
+      await choose("file");
+      act(() => root!.unmount());
+      root = null;
+      answer!();
+      for (let k = 0; k < 100 && added.length < 2; k++) await new Promise((r) => setTimeout(r, 20));
+      expect(added).toHaveLength(2);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(await held(added[1]!)).toBe(false);
+    } finally {
+      useStore.setState({ addAsset });
+      setFileIO(null);
+    }
+  });
+
   it("compares with a picked file, and lets it go when it closes", async () => {
     await connected();
     await box("A", 10);
