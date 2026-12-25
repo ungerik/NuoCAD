@@ -9,6 +9,7 @@ import type { OpResult } from "../src/ops/cadops.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 import fs from "node:fs";
 import { COMMAND_IDS } from "../src/ops/cadops.js";
+import { REGISTRY } from "../src/ops/commands/index.js";
 import { OWN_COMMANDS } from "../src/ops/own-commands.js";
 import { describeCommand } from "../src/runtime/commands.js";
 
@@ -305,13 +306,15 @@ describe("NuoCAD's own commands", () => {
     const upstream = fs.readFileSync("docs/generated/solidcraft-commands.json", "utf8");
     const allowed = fs.readFileSync("scripts/port-docs-allowlist.txt", "utf8").split("\n").map((l) => l.split(" ")[0]);
     for (const c of OWN_COMMANDS) {
-      expect(COMMAND_IDS.has(c.id)).toBe(true);
+      // By hand (cadops.ts KEYS), or a read of the registry.
+      expect(COMMAND_IDS.has(c.id) || REGISTRY.get(c.id)?.own).toBe(true);
       expect(overlay.entries[c.id]).toBeUndefined();
       expect(upstream).not.toContain(`"${c.id}"`);
       expect(allowed).toContain(c.id);
       const d = describeCommand(c.id);
       expect(d.ok && d.value.summary).toBe(c.summary);
-      expect(d.ok && d.value.params).toEqual(c.paramsSchema);
+      if (c.paramsSchema) expect(d.ok && d.value.params).toEqual(c.paramsSchema);
+      else expect(REGISTRY.has(c.id)).toBe(true);
     }
   });
 });

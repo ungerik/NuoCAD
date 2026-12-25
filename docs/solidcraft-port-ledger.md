@@ -14,6 +14,7 @@ Included ids: 4; prefix rules: `sketch.`, `solid.`, `surface.`, `face.`, `body.`
 
 - `crates/engine/src/cmd`
 - `crates/engine/src/lib.rs`
+- `crates/engine/src/version_compare.rs`
 - `crates/doc/src/document.rs`
 - `crates/doc/src/eval.rs`
 - `crates/doc/src/format.rs`

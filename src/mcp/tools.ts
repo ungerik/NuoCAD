@@ -63,6 +63,11 @@ export const MESH_PATH_COMMANDS: ReadonlySet<string> = new Set(["file.insert_mes
  *  the design's assets for the read and let go again after it, and the file's name becomes `name` when the call gives
  *  none, as upstream names the STEP file's product after its file. */
 export const STL_INPUT_COMMANDS: ReadonlySet<string> = new Set(["file.stl_to_step"]);
+/** The reads whose sides `a` and `b` may each name a design file (inspect.compare_designs): a file path in `file` is read
+ *  (options.designFiles) into the design's assets for the read and let go again after it. */
+export const DESIGN_SIDE_COMMANDS: ReadonlySet<string> = new Set(["inspect.compare_designs"]);
+/** A design file's asset name, as src/ops/assets.ts DESIGN_ASSET has it. */
+const DESIGN_ASSET_PATH = /^assets\/[0-9a-f]{64}\.nuocad$/;
 /** The commands whose `path` names a STEP file (file.insert_step): a file path given there is read (options.stepFiles),
  *  and the file's name becomes the import's `name` when the call gives none, as upstream names it after the file. */
 export const STEP_PATH_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step"]);
@@ -106,6 +111,9 @@ export interface NuocadToolsOptions {
   /** Reads the mesh file a file.insert_mesh names by a file path (nodeMeshReader in files.ts), as `images` reads a canvas
    *  image. Without it, `path` must name a mesh asset already in the design. */
   readonly meshFiles?: ImageReader;
+  /** Reads the design files an inspect.compare_designs names by file paths (nodeDesignReader in files.ts), for the read
+   *  only. Without it, a side names a state of the open design by its `revision`. */
+  readonly designFiles?: ImageReader;
   /** Looks for linked STEP files (nodeLinkFiles in files.ts; step A3a): component.links then answers whether each is
    *  found and changed, and why not. The file tool's component.update_links and component.relink are `files` handlers
    *  (linkHandlers in links.ts). */
@@ -247,6 +255,28 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
   const dropAssets = async (ctx: ToolContext, names: readonly string[]): Promise<void> => {
     for (const name of names) await ctx.request({ kind: "asset.drop", name });
   };
+  /** The params with each side's design file (DESIGN_SIDE_COMMANDS) put in as an asset; `added` names those to let go. */
+  const withDesignFiles = async (ctx: ToolContext, id: unknown, params: Record<string, unknown>): Promise<Result<{ params: Record<string, unknown>; added: string[] }>> => {
+    const added: string[] = [], out = { ...params };
+    if (typeof id !== "string" || !DESIGN_SIDE_COMMANDS.has(id)) return { ok: true, value: { params, added } };
+    for (const side of ["a", "b"]) {
+      const at = out[side], file = isRecord(at) ? at["file"] : undefined, pointer = `/params/${side}/file`;
+      if (!isRecord(at) || typeof file !== "string" || !file || DESIGN_ASSET_PATH.test(file)) continue;
+      const refuse = async (error: ErrorBase) => {
+        await dropAssets(ctx, added);
+        return { ok: false as const, error: { ...error, context: { ...error.context, pointer } } };
+      };
+      if (!options.designFiles) return refuse(badParams(nameOf("read"), pointer, "absent here, where no files are read: name a state of the open design by its `revision` (get_history lists them), or open the file's design with nuocad-mcp", file));
+      const read = await options.designFiles(file);
+      if ("error" in read) return refuse(read.error);
+      const r = await ctx.request({ kind: "asset.add", bytes: read.bytes });
+      if (r.kind !== "asset.added") return refuse(r.kind === "failed" ? r.error : badParams(nameOf("read"), pointer, "a design file the runtime takes", file));
+      if (r.ok) added.push(r.asset.asset);
+      if (!r.ok || r.asset.format !== "nuocad") return refuse(badParams(nameOf("read"), pointer, "a NuoCAD design file (.nuocad, or a .jsonl log)", file));
+      out[side] = { ...at, file: r.asset.asset };
+    }
+    return { ok: true, value: { params: out, added } };
+  };
   const mutation = async (ctx: ToolContext, call: OpCall, meta: ToolMeta, added: readonly string[] = []): Promise<ToolResult> => {
     const r = await ctx.mutate(call, meta);
     if (!r.ok) await dropAssets(ctx, added);
@@ -321,12 +351,15 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         const pointer = STL_INPUT_COMMANDS.has(args["id"] as string) ? "/params/input" : "/params/reference";
         const withAsset = await withImageAsset(ctx, args["id"], params.value, pointer);
         if (!withAsset.ok) return refusal(withAsset.error);
+        const withDesigns = await withDesignFiles(ctx, args["id"], withAsset.value.params);
+        if (!withDesigns.ok) return refusal(withDesigns.error);
         try {
-          const r = await ctx.read(args["id"] as string, withAsset.value.params);
+          const r = await ctx.read(args["id"] as string, withDesigns.value.params);
           // The host says what it finds of each linked file (step A3a), as upstream's component.links does.
           if (r.ok && args["id"] === "component.links" && options.linkFiles) return withImages({ ...r.value, value: { links: withLinkStates((r.value.value as { links?: LinkEntry[] }).links ?? [], options.linkFiles) } });
           return r.ok ? withImages(r.value) : refusal(r.error);
         } finally {
+          for (const name of withDesigns.value.added) await ctx.request({ kind: "asset.drop", name, afterRead: true });
           if (withAsset.value.added) await ctx.request({ kind: "asset.drop", name: withAsset.value.added, afterRead: true });
         }
       },

@@ -438,6 +438,12 @@ export function nodeMeshReader(options: { readonly root: string }): ImageReader 
   return nodeFileReader(options.root, MAX_MESH_BYTES, "a mesh file", (size) => `the file has ${size} bytes, more than the ${MAX_MESH_BYTES} a design keeps`, "give a smaller mesh file; nothing was changed");
 }
 
+/** Reads a design file (.nuocad, or a .jsonl log) for inspect.compare_designs, confined to `root` as the file handlers are
+ *  (nuocadTools' `designFiles`): the server puts its bytes in for the read and lets them go after it. */
+export function nodeDesignReader(options: { readonly root: string }): ImageReader {
+  return nodeFileReader(options.root, MAX_PART_BYTES, "a design file", (size) => `the file has ${size} bytes, more than the ${MAX_PART_BYTES} a design file may be`, "give a smaller design file; nothing was changed");
+}
+
 /** Reads a file inside `root` (symbolic links followed) of at most `max` bytes. */
 function nodeFileReader(rootDir: string, max: number, what: string, tooBig: (size: number) => string, smaller: string, projectDir?: string | null | (() => string | null)): ImageReader {
   const root = fs.realpathSync(rootDir);

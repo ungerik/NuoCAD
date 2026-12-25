@@ -17,6 +17,7 @@ import type { StepText } from "./step.js";
 import type { MeshFormat, MeshImportOptions, MeshUnit } from "../mesh/import.js";
 import type { MeshKind } from "../mesh/trimesh.js";
 import type { AssetStore } from "./assets.js";
+import type { DesignStates } from "./designState.js";
 
 export type Effects = "read-only" | "mutating" | "file-io" | "external";
 
@@ -42,6 +43,9 @@ export interface ReadContext {
    *  only after the read has answered, so it stops there: past the end, nothing builds until the app starts again. Asked
    *  before each copy, since it counts from the first time it is asked. */
   readonly shortOfMemory: () => boolean;
+  /** Another state of the design, or a design file's, built beside this one (inspect.compare_designs): `pointer` is the
+   *  param that names it, `label` what refusals call it. */
+  readonly designAt: ReturnType<DesignStates["reader"]>;
   /** The design's assets (the images its canvases name), by asset name. */
   readonly assets: Pick<AssetStore, "get">;
   readonly replayer: Pick<

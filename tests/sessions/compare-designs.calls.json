@@ -1,0 +1,25 @@
+{
+  "description": "Compare Designs (inspect.compare_designs) over the states of one design: four blocks, compared with themselves; then the boss joined to the plate, the plate made longer, the spare removed, the lid copied and renamed; the first version compared with the last, each body known by the step that made it, and the other way round; a tolerance as large as the change; an undo and its redo; a revision the design never had, a file by its path and a tolerance of 0 refused.",
+  "calls": [
+    {"intent": "a plate", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [0, 0, 0], "length": 40, "width": 30, "height": 10, "name": "Plate"}}},
+    {"intent": "a boss on it, a body of its own", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [10, 10, 10], "length": 10, "width": 10, "height": 5, "name": "Boss"}}},
+    {"intent": "a spare block", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [100, 0, 0], "length": 5, "width": 5, "height": 5, "name": "Spare"}}},
+    {"intent": "a lid", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [0, 50, 0], "length": 40, "width": 30, "height": 2, "name": "Lid"}}},
+    {"intent": "the first version with itself", "read": "inspect.compare_designs", "params": {"a": {"revision": 4}, "b": {}}, "expect": {"verdict": "no change: 4 bodies are the same (tolerance 0.0100 mm)", "counts": {"added": 0, "removed": 0, "changed": 0, "not_compared": 0, "unchanged": 4}}},
+    {"intent": "the boss joined to the plate", "call": {"op": "execute", "id": "solid.combine", "params": {"target": "Plate", "tools": ["Boss"], "operation": "join"}}},
+    {"intent": "a longer plate", "call": {"op": "amend", "stepId": "$0", "params": {"corner": [0, 0, 0], "length": 50, "width": 30, "height": 10, "name": "Plate"}}},
+    {"intent": "the spare block away", "call": {"op": "execute", "id": "solid.remove", "params": {"bodies": ["Spare"]}}},
+    {"intent": "a copy of the lid", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Lid"], "translate": [60, 0, 0], "copy": true, "name": "Second Lid"}}},
+    {"intent": "the lid renamed", "call": {"op": "amend", "stepId": "$3", "params": {"corner": [0, 50, 0], "length": 40, "width": 30, "height": 2, "name": "Cover"}}},
+    {"intent": "what became of the first version: the boss is in the plate, the spare is gone, the lid only has another name", "read": "inspect.compare_designs", "params": {"a": {"revision": 4}}, "tolerance": 1e-06, "expect": {"verdict": "1 added, 2 removed, 1 changed; 1 unchanged (tolerance 0.0100 mm)", "a": {"revision": 4, "bodies": 4}, "b": {"revision": 9, "bodies": 3}, "bodies": [{"body": "Second Lid", "change": "added", "volume_a": null, "volume_b": 2400, "from": ["Lid"]}, {"body": "Boss", "change": "removed", "volume_a": 500, "volume_b": null, "into": ["Plate"]}, {"body": "Spare", "change": "removed", "volume_a": 125, "volume_b": null, "into": []}, {"body": "Plate", "change": "changed", "volume_a": 12000, "volume_b": 15500, "matched_by": "step", "deviation_mm": 10}, {"body": "Lid → Cover", "change": "unchanged", "volume_a": 2400, "volume_b": 2400, "matched_by": "step"}], "limited": false, "warnings": []}},
+    {"intent": "the other way round, added is removed", "read": "inspect.compare_designs", "params": {"a": {}, "b": {"revision": 4}}, "expect": {"counts": {"added": 2, "removed": 1, "changed": 1, "not_compared": 0, "unchanged": 1}}},
+    {"intent": "within 10 mm the longer plate is the same", "read": "inspect.compare_designs", "params": {"a": {"revision": 4}, "tolerance": 10}, "expect": {"counts": {"added": 1, "removed": 2, "changed": 0, "not_compared": 0, "unchanged": 2}}},
+    {"intent": "the new name taken back", "call": {"op": "undo"}},
+    {"intent": "only the name differed", "read": "inspect.compare_designs", "params": {"a": {"revision": 9}}, "expect": {"verdict": "no change: 3 bodies are the same (tolerance 0.0100 mm)"}},
+    {"intent": "a revision the design never had", "read": "inspect.compare_designs", "params": {"a": {"revision": 99}}, "refused": "BadParams"},
+    {"intent": "a file, which a design with no server to read it cannot take", "read": "inspect.compare_designs", "params": {"a": {"file": "old.nuocad"}}, "refused": "BadParams"},
+    {"intent": "no tolerance at all", "read": "inspect.compare_designs", "params": {"a": {"revision": 4}, "tolerance": 0}, "refused": "BadParams"},
+    {"intent": "the new name again", "call": {"op": "redo"}},
+    {"intent": "undone and redone, it is the state it was", "read": "inspect.compare_designs", "params": {"a": {"revision": 9}}, "expect": {"b": {"revision": 11}, "counts": {"added": 0, "removed": 0, "changed": 0, "not_compared": 0, "unchanged": 3}, "steps": {"added": [], "removed": [], "changed": []}}}
+  ]
+}

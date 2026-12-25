@@ -4,6 +4,23 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Compare Designs (2026-12-25)
+
+**solidcraft commit:** `5961549b18a79fff4998c2c76256fa1725186794` (upstream #35710, before the ledger pin `0b976da3bc2406ccde5b057f049805e1a13a8ab6`), whose
+comparison of two saved designs is a function of its engine with no command yet.
+
+- **Which bodies were added, removed or changed between two designs:** `inspect.compare_designs`, and SOLID › INSPECT ›
+  Compare Designs. A side is a design file, an earlier revision of one, an earlier revision of the open design, or the
+  open design now. The dialog lists the bodies with their volumes and draws what differs over the design, green for what
+  the second side added and red for what it no longer has.
+- **Bodies are known by the step that made them**, so a renamed body stays the same body and a new one is not taken for a
+  deleted one of its name. A body joined into another says which step did it and where it went; a copy says of what.
+  Designs made apart are paired as upstream pairs them: by name, then by volume, area, size and place.
+- **The steps that differ** are listed with their old and new values, and each changed body names those it is built from.
+- **Unchanged** means the surfaces lie within `tolerance` of each other, 0.01 mm unless given, as in Compare Bodies
+  (upstream: 0.1 % of the size).
+- `nuocad-mcp` reads a design file named by its path below its folder; the open design never keeps it.
+
 ## Unreleased: body lists that follow a step (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin; #23780

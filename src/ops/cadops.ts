@@ -26,6 +26,7 @@ import type { SketchPictureParams, SketchPictureResult } from "./commands/sketch
 import type { ParameterSweepParams, ParameterSweepResult, ParameterVariantsParams, ParameterVariantsResult } from "./commands/inspect.parameter_sweep.js";
 import type { SilhouetteParams, SilhouetteResult } from "./commands/inspect.silhouette.js";
 import type { CompareParams, CompareResult } from "./commands/inspect.compare.js";
+import type { CompareDesignsParams, CompareDesignsResult } from "./commands/inspect.compare_designs.js";
 import type { ComparePictureParams, ComparedPicture } from "./commands/inspect.compare_picture.js";
 import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
 import type { ExportStepParams, ExportedStep } from "./commands/file.export_step.js";
@@ -60,6 +61,7 @@ import { keptPieces, recordedPieces, SPLIT_BODY_KEYS, SPLIT_PIECE_KEYS, SPLIT_RE
 import { THREAD_KEYS, THREAD_REFUSED_KEYS, threadParamsError, threadPoint, type ThreadParams } from "./threadcut.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { MAX_PATH_CURVES, pathCurves, sweepOrientationParam } from "./spacePath.js";
+import { DesignStates } from "./designState.js";
 import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
@@ -819,6 +821,8 @@ export interface CadOps {
     comparePicture(params: ComparePictureParams): Result<ComparedPicture>;
     /** inspect.compare, a read (src/ops/commands/inspect.compare.ts): where two bodies differ, and by how much. */
     compare(params?: CompareParams): Result<CompareResult>;
+    /** inspect.compare_designs, a read (src/ops/commands/inspect.compare_designs.ts): which bodies two designs, or two states of one, differ in. */
+    compareDesigns(params: CompareDesignsParams): Result<CompareDesignsResult>;
     /** inspect.parameter_sweep, a read (src/ops/commands/inspect.parameter_sweep.ts): the design rebuilt in a copy at each value. */
     parameterSweep(params: ParameterSweepParams): Result<ParameterSweepResult>;
     /** inspect.parameter_variants, a read (the same file): named sets of parameter values side by side. */
@@ -1404,6 +1408,8 @@ export class PilotCadOps implements CadOps {
   private readonly random: () => number;
   /** The design's assets (assets.ts): the images its canvases name. */
   readonly assets: AssetStore;
+  /** Other states of the design and design files, built for a read (inspect.compare_designs). */
+  private readonly designs = new DesignStates();
 
   constructor(private readonly kernel: GeometryKernel, private readonly solver: SketchSolver, options: OpsOptions = {}) {
     this.replayer = options.replayer ?? new Replayer(kernel, solver);
@@ -2695,6 +2701,7 @@ export class PilotCadOps implements CadOps {
     silhouette: (params: SilhouetteParams = {}): Result<SilhouetteResult> => this.read("inspect.silhouette", params) as Result<SilhouetteResult>,
     comparePicture: (params: ComparePictureParams): Result<ComparedPicture> => this.read("inspect.compare_picture", params) as Result<ComparedPicture>,
     compare: (params: CompareParams = {}): Result<CompareResult> => this.read("inspect.compare", params) as Result<CompareResult>,
+    compareDesigns: (params: CompareDesignsParams): Result<CompareDesignsResult> => this.read("inspect.compare_designs", params) as Result<CompareDesignsResult>,
     parameterSweep: (params: ParameterSweepParams): Result<ParameterSweepResult> => this.read("inspect.parameter_sweep", params) as Result<ParameterSweepResult>,
     parameterVariants: (params: ParameterVariantsParams): Result<ParameterVariantsResult> => this.read("inspect.parameter_variants", params) as Result<ParameterVariantsResult>,
   };
@@ -5092,6 +5099,7 @@ export class PilotCadOps implements CadOps {
   dropAsset(name: string, afterRead = false): boolean {
     if (typeof name !== "string" || !this.assets.release(name) || (!afterRead && this.assetNames().includes(name))) return false;
     this.replayer.forgetStepFile(name);
+    this.designs.forget(name);
     return this.assets.drop(name);
   }
 
@@ -5511,7 +5519,7 @@ export class PilotCadOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates(), shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates(), designAt: this.designReader(id), shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
@@ -5535,6 +5543,12 @@ export class PilotCadOps implements CadOps {
       const r = copy.parameters.change({ changes }, { intent: "a copy with other parameter values", expected_revision: copy.log.revision, operationId: "~with-parameters" });
       return { ms: performance.now() - started, built: r.ok ? ok(copy.state) : r };
     });
+  }
+
+  /** ReadContext.designAt for one read by the command `id`. */
+  private designReader(id: string): ReadContext["designAt"] {
+    const now = { state: this.state, folded: this.folded, entries: this.log.all(), revision: this.log.revision, warnings: [] };
+    return this.designs.reader({ id, now, replayer: this.replayer, asset: (name) => this.assets.designBytes(name) ?? this.assets.stepBytes(name) ?? this.assets.meshBytes(name), commands: loadableCommands(), paramsError: loadedParamsError });
   }
 
   /** When the design was made and last changed (metadata.ts LogDates): the `at` of the log's first entry and of the

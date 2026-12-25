@@ -134,6 +134,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "inspect.measure",
   "inspect.interference",
   "inspect.compare",
+  "inspect.compare_designs",
   "sketch.inspect",
   "sketch.toggle_driven",
   "sketch.delete",
@@ -284,6 +285,7 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
   "parameters.change": "Opens the table of named values and expressions that drive the dimensions of the design. Use it to change a size in one place and let every feature that uses it follow.",
   // en.json help.inspect.compare at b01cd951, with what lines the bodies up.
   "inspect.compare": "Compares two bodies and shows where one has material the other does not, with volume and deviation. Use it to check a changed or imported part against the original. The bodies are compared where they stand: line them up with Move/Copy first.",
+  "inspect.compare_designs": "Compares two designs and lists the bodies that were added, removed or changed, with the steps that differ. Use it to see what an edit did since the last save or an earlier step, or how a file you were sent differs from yours.",
   "solid.combine": "Joins bodies, cuts them out of a target body, or keeps only the volume they share, and can keep the tool bodies. Use it to merge parts, to cut one shape with another or to find where two bodies overlap.",
   "solid.loft": "Blends a smooth solid between two or more sketch profiles, or from a profile to a point. Use it for transitions, funnels, handles and any shape that changes section along its length.",
   // Upstream says "bodies or features"; NuoCAD's Mirror takes bodies (features are not ported).

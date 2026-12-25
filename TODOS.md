@@ -1041,6 +1041,25 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     now named (`src/ops/replay.ts` `facesNamed`, `tests/compare.test.ts`).
 - **Effort:** human S / CC S each. **Priority:** P3. **Depends on:** nothing.
 
+## P3 — Compare Designs: what is left (2026-12-25)
+
+- **What:** `inspect.compare_designs` and its dialog (SOLID › INSPECT › Compare Designs) are built
+  (`docs/plans/2026-12-25-compare-designs.md`), without:
+  - **A file for an agent in the open tab or the desktop app.** Agents there have no file paths, so they compare
+    revisions of the open design only. `nuocad-mcp` takes paths; the dialog takes picked files.
+  - **Looks, materials, part properties and sketches.** Shapes, places and steps are compared; a body that only got
+    another colour is unchanged, and the step that coloured it is listed without a body.
+  - **Measuring on the exact faces.** Bodies are compared as fine meshes, as `inspect.compare` does; upstream measures on
+    the faces themselves.
+  - **The unchanged part of a changed body's surface** in `pieces` (upstream returns both parts and closes the seams
+    between them). The dialog draws the differences over the design, so it does not need it.
+  - **Cancel** for a running comparison in the dialog. It stops by itself after 300 s with an error.
+  - **Long values.** A step's old and new values are shown as JSON text cut at 200 characters.
+- **Watch:** upstream's open pull request #37339 adds `solidcraft-cli compare`; when it or a command lands, take over its
+  id and words where they differ. Two bodies made by Split Body are told by the step that split them; add a test once that
+  command is ported.
+- **Effort:** S each, the exact faces M. **Priority:** P3. **Depends on:** nothing.
+
 ## DONE (2026-12-24, v0.10.0) — A named face can be taken for another after a later step (2026-12-23)
 
 - **What:** Fixed in `src/ops/replay.ts` (`faceIndexOn` / `survivingPieces` / `piecesOf` using `kernel.facesShare` and
@@ -1696,7 +1715,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     and to A, then an edit of an earlier sketch: the wall misses the second move. The latter needs a version in the file
     or a migration, since it changes what designs saved before build; a move by steps waits (`reads` there).
   - **New functionality worth a plan of its own:** patterns of picked faces (#32536), Solid Sweep (#33511), Rib and Web
-    with a draft angle (#36499), comparing two saved designs (#35710), STEP files stored as triangles (#36700), Helix
+    with a draft angle (#36499), STEP files stored as triangles (#36700), Helix
     (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** S to M per bullet, the new functionality M to L each. **Priority:** P2 unless a bullet says otherwise.
