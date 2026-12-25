@@ -4,6 +4,24 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: body lists that follow a step (2026-12-25)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin; #23780
+(`0d8efc643ab45095dce2bd56ab1a3d17451cd222`) and #35016 (`a04dce878a240584f248ca927836ca20060cd85b`). Designs saved
+before open unchanged.
+
+- **A step can stand for every body it makes**, so a combine, a move or a cut still takes them all when an edit makes the
+  step give more or fewer. `target_features` works on Extrude, Revolve, Sweep, Loft, Pipe, Coil, Emboss and Thicken,
+  `tool_features` on Combine, and `body_features` on Move, Remove and Stitch. Each lists step ids, beside bodies listed by
+  name or in place of them. An import's step stands for all the bodies of its file: when a linked file comes back with one
+  more part, the move and the join after it take that part too. A split's step stands for all its pieces.
+- **What is gone is said, not guessed:** a listed step that was deleted, failed or has no bodies left is skipped with a
+  warning, and with nothing left the step fails instead of taking every body. The reply's `taken` lists the bodies taken
+  from each step.
+- **In the app** a click on a step in the timeline, or on its browser row, puts the whole step in the active body field of
+  Combine, Move/Copy, Extrude, Pipe, Sweep or Coil ("all of Import1"); a second click takes it out.
+- **Not taken over:** `body_features` with a copy and on Thicken (`docs/plans/2026-12-25-step-bodies.md`).
+
 ## Unreleased: agents check their designs (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin. Checks an agent runs without changing

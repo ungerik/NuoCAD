@@ -142,6 +142,21 @@ describe("inspect.parameter_variants", () => {
     expect(r.results[1]!.diagnostics!.failed.length).toBeGreaterThan(0);
   });
 
+  it("takes the bodies of a listed step as each copy has them", () => {
+    const ops = fresh();
+    run(ops, "parameters.add", { name: "long", expression: "30" });
+    run(ops, "solid.box", { length: 100, width: 20, height: 10, corner: [0, 0, -10], name: "Base" });
+    run(ops, "solid.box", { length: "long", width: 20, height: 10, name: "Bar" });
+    const split = run(ops, "solid.split_body", { body: "Bar", plane: { origin: [10, 0, 0], normal: [1, 0, 0] } }).feature;
+    const combine = run(ops, "solid.combine", { target: "Base", tool_features: [split] });
+    expect(combine.taken![0]!.bodies).toHaveLength(2);
+    const before = whole(ops);
+    const r = variants(ops, [{ name: "Longer", set: { long: 40 } }]);
+    expect(r.baseline).toMatchObject({ bodies: 1, volume_mm3: expect.closeTo(26_000, 6) });
+    expect(r.results[0]).toMatchObject({ ok: true, metrics: { bodies: 1, volume_mm3: expect.closeTo(28_000, 6) } });
+    expect(whole(ops)).toBe(before);
+  });
+
   it("rebuilds an imported body from its file in each copy", () => {
     const ops = fresh();
     run(ops, "parameters.add", { name: "w", expression: "10" });

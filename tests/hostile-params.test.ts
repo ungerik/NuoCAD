@@ -352,7 +352,7 @@ describe("hostile params: solid.emboss on a box with a finished sketch on its to
   });
   it("solid.emboss: a landing call with one key hostile at a time: a typed result", () => {
     const keys = Object.keys(OVERLAY.entries["solid.emboss"]!.paramsSchema!.properties ?? {});
-    expect(keys.sort()).toEqual(["angle", "depth", "face", "mode", "offset_x", "offset_y", "profiles", "sketch", "targets"]);
+    expect(keys.sort()).toEqual(["angle", "depth", "face", "mode", "offset_x", "offset_y", "profiles", "sketch", "target_features", "targets"]);
     const problems = sendAll("solid.emboss", embossed, (send) => {
       for (const v of HOSTILE) for (const k of keys) send({ ...seed(), [k]: v });
       // Extremes that pass the params' checks: the largest offsets and angle, a depth past the body, a face by index.

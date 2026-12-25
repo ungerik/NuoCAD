@@ -7,6 +7,7 @@ import { Input } from "../components/ui/index.js";
 import { designNow, previewKey, useStore } from "../store";
 import { keptAxisName, mirrorBodiesCall, mirrorOkNote, moveBodiesCall, operationOpen, withOperation, type MirrorBodiesState, type MoveBodiesState } from "./bodyMotion";
 import { Chip, Frame, useApply } from "./Dialogs";
+import { fieldBodies } from "./stepPicks";
 
 /** The preview, the line that says what is missing (once bodies are picked), and what OK runs: the call previewed, or
  *  `decided` of it (null: this OK applies nothing). */
@@ -30,17 +31,18 @@ function useMotionCall(call: OpCall | string, picked: boolean, intent: string, d
 
 function BodiesChip({ d, title }: { d: MoveBodiesState | MirrorBodiesState; title: string }) {
   const s = useStore.getState();
+  const features = d.kind === "moveBodies" ? d.features : undefined;
   return (
     <>
       <span className="lbl">Bodies</span>
-      <Chip text={d.bodies.length ? d.bodies.join(", ") : "Select"} filled={d.bodies.length > 0} active={d.active === "bodies"} title={title} onClear={() => s.patchDialog({ bodies: [], active: "bodies" })} onActivate={() => s.patchDialog({ active: "bodies" })} />
+      <Chip text={fieldBodies(d.bodies, features) || "Select"} filled={d.bodies.length > 0 || Boolean(features?.length)} active={d.active === "bodies"} title={title} onClear={() => s.patchDialog({ bodies: [], ...(features ? { features: [] } : {}), active: "bodies" })} onActivate={() => s.patchDialog({ active: "bodies" })} />
     </>
   );
 }
 
 export function MoveBodiesDialog({ d }: { d: MoveBodiesState }) {
   const s = useStore.getState();
-  const ok = useMotionCall(moveBodiesCall(d), d.bodies.length > 0, `${d.editing ? "edit the " : ""}${d.copy ? "copy" : "move"}${d.editing ? " of" : ""} ${d.bodies.join(", ")}`);
+  const ok = useMotionCall(moveBodiesCall(d), d.bodies.length > 0 || Boolean(d.features?.length), `${d.editing ? "edit the " : ""}${d.copy ? "copy" : "move"}${d.editing ? " of" : ""} ${fieldBodies(d.bodies, d.features)}`);
   const field = (label: string, key: "x" | "y" | "z" | "angle", title: string, autoFocus = false) => (
     <>
       <span className="lbl">{label}</span>
@@ -49,7 +51,7 @@ export function MoveBodiesDialog({ d }: { d: MoveBodiesState }) {
   );
   return (
     <Frame title={d.editing ? "EDIT MOVE/COPY" : "MOVE/COPY"} ok={ok}>
-      <BodiesChip d={d} title="the bodies to move: click them in the viewport or the browser (click again to remove)" />
+      <BodiesChip d={d} title="the bodies to move: click them in the viewport or the browser, or a step in the timeline for every body it has (click again to remove)" />
       {field("X Distance", "x", "along the design's X axis", true)}
       {field("Y Distance", "y", "along the design's Y axis")}
       {field("Z Distance", "z", "along the design's Z axis")}

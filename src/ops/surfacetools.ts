@@ -235,8 +235,9 @@ export function surfaceToolParamsError(id: string, p: Record<string, unknown>, l
   };
   switch (id) {
     case "surface.stitch": {
-      const b = p["bodies"];
-      if (!(Array.isArray(b) && b.length >= 1 && b.length <= limits.maxBodies && b.every((x) => typeof x === "string" && x.length > 0 && x.length <= limits.maxId))) return ["/bodies", `a list of 2 to ${limits.maxBodies} surface body names (or one closed surface body, to make a solid of it)`, b];
+      // The steps whose bodies it takes (featureBodies.ts) may stand in for their names.
+      const b = p["bodies"] ?? (p["body_features"] !== undefined ? [] : undefined);
+      if (!(Array.isArray(b) && (b.length >= 1 || p["bodies"] === undefined) && b.length <= limits.maxBodies && b.every((x) => typeof x === "string" && x.length > 0 && x.length <= limits.maxId))) return ["/bodies", `a list of 2 to ${limits.maxBodies} surface body names (or one closed surface body, to make a solid of it)`, b];
       const twice = b.find((x, i) => b.indexOf(x) !== i);
       if (twice !== undefined) return ["/bodies", `each body once (body \`${String(twice)}\` was listed more than once)`, b];
       return length("tolerance", 0, false) ?? bool("allow_open") ?? bool("stays_surface") ?? name("name");

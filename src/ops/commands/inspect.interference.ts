@@ -121,11 +121,13 @@ export function intentOf(doc: Pick<ReadContext, "folded" | "state">, a: string, 
   const reason = firsts ? (declared?.(a, b) ?? null) : null;
   if (reason !== null) return `intended: declared (${reason})`;
   // Only a Combine that built: one that failed left both bodies as they were, so their overlap is not its doing.
-  const built = new Set(doc.state.steps.filter((x) => x.status === "ok").map((x) => x.stepId));
+  const built = new Map(doc.state.steps.filter((x) => x.status === "ok").map((x) => [x.stepId, x]));
   for (const s of doc.folded.steps) {
-    if (s.command !== "solid.combine" || doc.folded.retracted.has(s.stepId) || !built.has(s.stepId)) continue;
+    const result = built.get(s.stepId);
+    if (s.command !== "solid.combine" || doc.folded.retracted.has(s.stepId) || !result) continue;
     const d = s.decided as { target?: unknown; tools?: unknown } | undefined;
-    const makers = [d?.target, ...(Array.isArray(d?.tools) ? d.tools : [])].filter((m): m is string => typeof m === "string");
+    // The tools it names, and those it took from the steps it lists (`tool_features`).
+    const makers = [d?.target, ...(Array.isArray(d?.tools) ? d.tools : []), ...(result.taken ?? []).flatMap((x) => x.bodies.map((b) => b.maker))].filter((m): m is string => typeof m === "string");
     if (makers.includes(a) && makers.includes(b)) return `intended: combined by ${s.stepId}`;
   }
   return "unintended";

@@ -1318,7 +1318,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **3D sketch drawing tools** (8): #33800 #30614 #33351 #34811 #36154 #36365 #37463 #37467
 - **Solid patterns** (8): #34130 #32536 #36359 #37668 #37868 #34452 #35549 #34930
 - **Parts library and part generators** (7): #33977 #33488 #33271 #33243 #31313 #32590 #35298
-- **Section and surface analysis** (6): #34915 #36406 #37502 #39459 #32714 #33131
+- **Section and surface analysis** (6): #34915 #36406 #37502 #39459 #32714 #33131. `inspect.distance_to_body` (#33131) landed 2026-12-25, for agents.
 - **Draft** (5): #30385 #31696 #32671 #36563 #35393
 - **Loft and rib** (5): #36036 #36339 #33026 #36499 #36503
 - **Move/Copy types and handles (Point to Point, following the bodies, several components)** (5): #35643 #35569 #32227 #37543 #34493
@@ -1345,7 +1345,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **Notices (toasts)** (2): #36990 #34577
 - **Thread tips and tapered threads** (2): #33146 #33199. src/ops/threadcut.ts:81 refuses taper threads.
 - **Sketch fillet using up a whole line** (2): #36174 #36464
-- **Whole features as operands** (2): #23780 #35016
+- **Whole features as operands** (2): #23780 #35016. Ported 2026-12-25 (`2026-12-25-step-bodies.md`).
 - **Chamfer corners and overflow** (2): #35110 #36506
 - **Agent cursor in the view** (1): #34425. NuoCAD shows an agent's marks (viewport/AgentMarks.tsx), not its pointer.
 - **Revolve** (1): #33390

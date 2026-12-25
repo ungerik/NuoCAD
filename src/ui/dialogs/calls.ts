@@ -9,6 +9,7 @@ import { V_ANGLE_MAX, V_ANGLE_MIN } from "../../ops/engrave";
 import { clearanceDiameter, clearanceSizeName, HEAD_GAP_MM, headCounterbore, headCountersink, headStandard, MIN_HOLE_ANGLE_DEG, normalizeFit, screwHeadDimensions } from "../../ops/hole";
 import { parseTappedThread } from "../../ops/threads";
 import { MAX_TWIST_DEG } from "../../kernel/twist";
+import { stepParams, type StepPick } from "./stepPicks";
 import { unported } from "../unported";
 
 /** A recorded value as its field shows it (an Edit dialog's text): a number with its unit, an expression as typed, else
@@ -63,6 +64,7 @@ export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | s
   const operation = d.operation ?? "new";
   if (operation !== "new") params["operation"] = operation;
   if (operation !== "new" && d.targets?.length) params["targets"] = [...d.targets];
+  Object.assign(params, stepParams(operation === "new" && d.features ? [] : d.features, "target_features", d.editing));
   // "all" left alone goes back as "all" even while the sketch lists no region: the step takes whatever its sketch has.
   if (d.editing && d.all) return { op: "amend", stepId: d.editing, params: { ...amendShape(params, d), profiles: "all" } };
   if (!d.profiles.length) return d.sketch || d.editing ? "select a profile: click a closed region of the sketch" : "select a profile: finish a sketch with a closed loop first";
@@ -114,7 +116,7 @@ function amendShape(params: Record<string, unknown>, d: Extract<Dialog, { kind: 
   // them or the edit sets them, so an edit of an extrude by a distance amends what it always did.
   const sent = EXTENT_KEYS.filter((k, i) => i < 3 || params[k] !== undefined || d.held?.includes(k));
   const shape: Record<string, unknown> = Object.fromEntries(sent.map((k) => [k, params[k] ?? null]));
-  if (d.operation !== undefined) Object.assign(shape, { operation: params["operation"] ?? null, targets: params["targets"] ?? null });
+  if (d.operation !== undefined) Object.assign(shape, { operation: params["operation"] ?? null, targets: params["targets"] ?? null, ...("target_features" in params ? { target_features: params["target_features"] } : {}) });
   return shape;
 }
 
@@ -122,10 +124,10 @@ function amendShape(params: Record<string, unknown>, d: Extract<Dialog, { kind: 
 export function combineCall(d: Extract<Dialog, { kind: "combine" }>): OpCall | string {
   if (!d.target) return "select the target body";
   const tools = d.tools.filter((t) => t !== d.target);
-  if (!tools.length) return "select tool bodies";
-  const params = { target: d.target, tools, operation: d.operation, keep_tools: d.keepTools };
-  if (d.editing) return { op: "amend", stepId: d.editing, params };
-  return { op: "solid.combine", params };
+  if (!tools.length && !d.features?.length) return "select tool bodies";
+  const params = { target: d.target, ...(tools.length ? { tools } : {}), ...stepParams(d.features, "tool_features", d.editing), operation: d.operation, keep_tools: d.keepTools };
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { ...(tools.length ? {} : { tools: null }), ...params } };
+  return { op: "solid.combine", params: params as Extract<OpCall, { op: "solid.combine" }>["params"] };
 }
 
 /** Upstream's dialog.no_shown_body_show_one (assets/locales/en.json): a new Emboss with no Target Face while every body is
@@ -214,10 +216,10 @@ export function engraveCall(d: Extract<Dialog, { kind: "engrave" }>): OpCall | s
 }
 
 /** Operation and Target Bodies as a pipe, a sweep or a coil takes them: New Body sends neither; none picked is All (no targets). */
-export function operationParams(d: { readonly operation?: "new" | "join" | "cut" | "intersect"; readonly targets?: readonly string[] }): { operation?: string; targets?: string[] } {
+export function operationParams(d: { readonly operation?: "new" | "join" | "cut" | "intersect"; readonly targets?: readonly string[]; readonly features?: readonly StepPick[]; readonly editing?: string }): { operation?: string; targets?: string[]; target_features?: string[] | null } {
   const operation = d.operation ?? "new";
-  if (operation === "new") return {};
-  return { operation, ...(d.targets?.length ? { targets: [...d.targets] } : {}) };
+  if (operation === "new") return stepParams(d.features && [], "target_features", d.editing);
+  return { operation, ...(d.targets?.length ? { targets: [...d.targets] } : {}), ...stepParams(d.features, "target_features", d.editing) };
 }
 
 /** The Pipe dialog's call (upstream dialogs.rs:11250-11262): the path's curves, which must be of one sketch, Diameter,

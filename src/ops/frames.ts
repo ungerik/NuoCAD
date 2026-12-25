@@ -49,7 +49,7 @@ export function sourceWorld(occurrences: Occurrences, c: string, path?: readonly
 
 /** `c` and the components above it, up to the root (upstream component_ancestors): each through its first occurrence's
  *  parent. */
-function ancestors(occurrences: Occurrences, c: string): string[] {
+export function ancestors(occurrences: Occurrences, c: string): string[] {
   const chain = [c];
   for (let k = 0; k < MAX_PLACEMENT_DEPTH && c !== ROOT_COMPONENT; k++) {
     const o = firstOccurrence(occurrences, c);

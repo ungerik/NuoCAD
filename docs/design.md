@@ -1358,6 +1358,11 @@ rather than the whole active set: the step's resolved binding refs and its produ
 in the key, so a resolution elsewhere in the document never invalidates it. The memo is keyed by the full
 key (both sides of an undo stay cached) and bounded at 200 entries the latest replay did not use.
 
+*Note 2026-12-25 (`src/log/stepOrder.ts`):* one case departs from log order. Steps that a later edit makes an import, an
+extension step or a split generate are folded in before the first step that lists their owner in `target_features`,
+`tool_features` or `body_features`, so that step takes their bodies too. The log itself is not changed, and a log without
+such lists folds in its own order (`docs/plans/2026-12-25-step-bodies.md`, decision 6: where added steps are placed).
+
 **`resolved binding refs` is not optional.** Without it: a resolution that rebinds a chamfer
 from hole#1 to hole#2 changes no parameter and no input shape, so the memo returns the
 pre-resolution chamfer. Same for the active resolution set under an undo.
