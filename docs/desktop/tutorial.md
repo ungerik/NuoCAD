@@ -35,7 +35,7 @@ Within a few seconds, the **NuoCAD** window opens on a dark background, loads th
 
 Inside the running NuoCAD Desktop window:
 
-1. Open **NuoCAD › Preferences…** (or click the gear icon in the top-right app bar, or press `Ctrl+,` / `Cmd+,`) and select **Services › Compute & MCP**.
+1. At the top left of the window, choose **NuoCAD › Preferences…** and select **Services › Compute & MCP**. You can also open Preferences with the gear at the top right or with `Ctrl+,` (`Cmd+,` on a Mac).
 2. Under **MCP & Agent access** (the page's first section), check **Let a local agent work in this window (MCP)**.
 
 The status lines immediately confirm two things:
@@ -80,7 +80,7 @@ Watch what happens:
 
 ## Step 6: Run the Automated Smoke Check (Optional)
 
-Quit NuoCAD Desktop (choose **Discard Changes** when prompted about your unsaved block), then run the built-in smoke test to confirm the app starts cleanly on a fresh profile:
+Choose **NuoCAD › Quit NuoCAD**. When prompted about your unsaved block, choose **Discard Changes**. Then run the built-in smoke test to confirm the app starts cleanly on a fresh profile:
 
 ```bash
 npx electron dist/electron/main.js --smoke

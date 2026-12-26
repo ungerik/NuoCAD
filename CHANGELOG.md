@@ -8,13 +8,16 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 This is no port iteration, so it names no solidcraft commit.
 
-- **The NuoCAD name at the top left opens a menu**, ordered as macOS orders an application's menu: About NuoCAD, Check
-  for Updates (desktop app), Preferences…, the Help menu's items, and Quit NuoCAD (desktop app). It looked like a menu
-  before but did nothing.
-- **NuoCAD and File work as a menu bar:** with one open, moving the pointer to the other, or the Left and Right keys,
-  switches to it.
+- **The NuoCAD logo and name at the top left now open a menu.** It follows the macOS order with About NuoCAD, Check
+  for Updates (in desktop builds that support updates), Preferences…, the Help menu's items and Quit NuoCAD (desktop
+  app only).
+- **NuoCAD and File work as a menu bar.** Press the mouse button on a title, drag to an item and release to choose it.
+  Release outside the menu and its title to close it, or press the open menu's title again. To switch menus, move
+  the pointer over the other title or press Left or Right. With a finger or pen, tap a title to open its menu.
 - **Preferences… moved from File to the NuoCAD menu.** Ctrl+, (Cmd+, on a Mac) and the gear open it as before, and the
   Help button keeps its menu.
+- **Space works like Enter in every menu.** Use Up or Down to highlight an item, then press Space or Enter to choose it.
+  Holding either key down runs the command only once.
 
 ## Unreleased: the agent plugin installs v0.12.0 (2026-12-26)
 
