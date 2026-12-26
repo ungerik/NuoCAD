@@ -4,6 +4,16 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: an edited sketch is no longer lost (2026-12-26)
+
+- **A pocket follows its sketch again** where the sketch is edited after a move to use an edge of the body the move takes.
+  With a block, a slot cut from it by name, a pocket drawn in a sketch, the block moved and the sketch then edited to use
+  an edge of the slot, the pocket stayed as it was before the edit, without a word. The sketch now reads the edge where it
+  was before the move, as the pocket does, and the pocket is cut from the edited sketch, also where the edge comes through
+  another sketch or is named by its placement in a component the block went to later. A design saved with such an edit
+  shows it when it is opened.
+- `ATTRIBUTION.md` lists the parameter files adapted from solidcraft (`src/ops/parameters.ts`, `expr.ts`, `words.ts`).
+
 ## Unreleased: webs (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`solid.web`).

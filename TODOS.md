@@ -1748,13 +1748,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     A move records where a listed step's bodies stood in components it has not met yet only when the owner of generated
     steps is rebuilt (`recordGrownFrames`, `src/ops/cadops.ts`). To see it otherwise: move a cut by its step, amend the
     cut to take a body of another component too, then turn that component: the body's share of the move turns along.
-    Two faults with a move by name that designs without lists of steps have as well (found 2026-12-25; `movesAffecting`,
-    `src/ops/replay.ts`). A sketch edit can be lost without a word where steps wait for each other: draw a block, a slot
-    cut from it with the block named as target, a sketch and a pocket cut from it, move the block by name, then edit the
-    sketch to use an edge of the slot and add a second pocket: the block keeps one pocket. And a thicken can take its
-    sheet from before a move of it: two sheets A and B, a move of A, one of B, a thicken of A, then the moves amended to B
-    and to A, then an edit of an earlier sketch: the wall misses the second move. The latter needs a version in the file
-    or a migration, since it changes what designs saved before build; a move by steps waits (`reads` there).
+    A fault with a move by name that designs without lists of steps have as well (found 2026-12-25; `movesAffecting`,
+    `src/ops/replay.ts`): a thicken can take its sheet from before a move of it: two sheets A and B, a move of A, one of B,
+    a thicken of A, then the moves amended to B and to A, then an edit of an earlier sketch: the wall misses the second
+    move. The fix needs a version in the file or a migration, since it changes what designs saved before build; a move by
+    steps waits (`reads` there).
+    A sketch edited after a move to use an edge of a body reads the edge as it stood before the move whenever a shape
+    drawn from the sketch stands before the move, also where the move takes another body than the shape's (`openEdited`,
+    `src/ops/replay.ts`): a move waits for every solid step before it. To see it: a block with a pocket, another body
+    moved 50 mm, then the pocket's sketch edited to project an edge of that body; the edge shows where the body is while
+    the sketch is open and goes back 50 mm at Finish Sketch, without a word. Either a move by name waits only for steps
+    that can change its bodies, which changes the order saved designs build in, or the step says so in a warning.
   - **New functionality worth a plan of its own:** Solid Sweep (#33511), STEP files stored as triangles (#36700), Helix
     (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.

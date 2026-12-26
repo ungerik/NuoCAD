@@ -1,0 +1,17 @@
+{
+  "description": "A sketch edited after a move to use an edge of the body the move takes, where the body also has a pocket drawn in that sketch (found 2026-12-25): the move waits for the pocket, the pocket for the edit and the edit for the move. The edit reads the edge as it was before the move, and the block has both pockets.",
+  "calls": [
+    {"intent": "a block", "call": {"op": "execute", "id": "solid.box", "params": {"length": 40, "width": 40, "height": 10, "corner": [0, 0, 0], "name": "Block"}}},
+    {"intent": "a slot through it, cut from the block by name", "call": {"op": "execute", "id": "solid.box", "params": {"length": 5, "width": 5, "height": 30, "corner": [30, 30, -5], "operation": "cut", "targets": ["Block"]}}},
+    {"intent": "a pocket: its sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "a pocket: its outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [5, 5]}}},
+    {"intent": "a pocket: drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the pocket", "call": {"op": "solid.extrude", "params": {"sketch": "$2", "distance": 10, "operation": "cut"}}},
+    {"intent": "the block, moved by name", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Block"], "translate": [3, 0, 5]}}},
+    {"intent": "the pocket's sketch opened again", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$2"}}},
+    {"intent": "an edge of the slot's step as a guide", "call": {"op": "sketch.edit", "command": "sketch.project", "params": {"refs": [{"edge": {"step": "$1", "role": "$0:$1:+x|$0:$1:+y"}}]}}},
+    {"intent": "a second pocket", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [10, 0], "p1": [15, 5]}}},
+    {"intent": "the pockets drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the slot and both pockets are cut", "read": "inspect.measure", "params": {"body": "Block"}, "expect": {"bodies": [{"name": "Block", "measures": {"volume_mm3": 15250}}]}, "tolerance": 1e-06}
+  ]
+}
