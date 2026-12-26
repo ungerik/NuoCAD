@@ -706,7 +706,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   Claude Code, Codex and Antigravity, the repository as their marketplace, a launcher that starts `nuocad-mcp`
   (`NUOCAD_MCP`, else the runtime its lockfile pins, installed on the first start) in the project folder (`NUOCAD_WORKSPACE`, else the harness's),
   and the skills `design-part` and `verify-design`, whose worked examples `tests/agent-plugin.test.ts` runs through
-  the launcher. G2 (the `v0.1.0` tag) is done. The plugin installs `v0.11.1` since 2026-12-25;
+  the launcher. G2 (the `v0.1.0` tag) is done. The plugin installs `v0.12.0` since 2026-12-26;
   `v0.10.0` (2026-12-24) had brought exports written to disk, STEP, and the open tab (agent views V10). Left: G3 (MCP roots as the file root), G4 (the skills'
   use of the user's own view), G5 (a hand-off skill), G6 (the eval; every listing beyond NuoCAD's own marketplace made
   ready, none submitted), G7 (knowledge skills).
@@ -725,7 +725,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   since 2026-12-20: the final review's launcher findings are fixed (`~/NuoCAD` instead of the home directory as the
   fallback folder, the folder named at every start, damaged runtimes replaced, old ones removed, slow installs kept,
   signals never lost, Windows stops the whole npm tree). Before submitting a listing:
-  1. Done 2026-12-24: the plugin is locked to a release (`v0.11.1` since 2026-12-25) that has #66's size cap and
+  1. Done 2026-12-24: the plugin is locked to a release (`v0.12.0` since 2026-12-26) that has #66's size cap and
      `O_NOFOLLOW` read, and STEP.
   2. Run `scripts/listing-community-plugins.sh` (network): it runs both skills' worked examples against the runtime
      users install; the offline lane runs them against this checkout's source, so only this catches a skill naming a

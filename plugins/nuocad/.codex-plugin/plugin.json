@@ -1,6 +1,6 @@
 {
   "name": "nuocad",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "description": "Design parts in NuoCAD, a parametric CAD whose history replays: sketch, constrain, extrude and fillet through MCP, look at the result, and record clearance requirements that are checked again after every change.",
   "author": {
     "name": "Erik Unger",
