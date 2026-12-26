@@ -1753,6 +1753,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     a thicken of A, then the moves amended to B and to A, then an edit of an earlier sketch: the wall misses the second
     move. The fix needs a version in the file or a migration, since it changes what designs saved before build; a move by
     steps waits (`reads` there).
+    A sketch edited after a move to use an edge of a body reads the edge as it stood before the move whenever a shape
+    drawn from the sketch stands before the move, also where the move takes another body than the shape's (`openEdited`,
+    `src/ops/replay.ts`): a move waits for every solid step before it. To see it: a block with a pocket, another body
+    moved 50 mm, then the pocket's sketch edited to project an edge of that body; the edge shows where the body is while
+    the sketch is open and goes back 50 mm at Finish Sketch, without a word. Either a move by name waits only for steps
+    that can change its bodies, which changes the order saved designs build in, or the step says so in a warning.
   - **New functionality worth a plan of its own:** Solid Sweep (#33511), STEP files stored as triangles (#36700), Helix
     (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.

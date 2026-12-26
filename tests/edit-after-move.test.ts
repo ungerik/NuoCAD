@@ -28,10 +28,10 @@ const pocket = (ops: PilotCadOps, sketch: string) => run(ops, "solid.extrude", {
 const move = (ops: PilotCadOps, by: readonly number[], body = "Block") => run(ops, "solid.move", { bodies: [body], translate: by });
 
 /** Edit Sketch: an edge of the slot projected and a further 5 mm square at `x`. */
-function edit(ops: PilotCadOps, sketch: string, slot: string, x: number) {
+function edit(ops: PilotCadOps, sketch: string, slot: string, x: number, path?: string[]) {
   must(ops.sketch.edit({ sketch }, meta(ops, "open it")));
   const role = ops.getState().steps.find((s) => s.stepId === slot)!.topology!.edges[0]!.role;
-  must(ops.sketch.project({ refs: [{ edge: { step: slot, role } }] }, meta(ops, "an edge of the slot")));
+  must(ops.sketch.project({ refs: [{ edge: { step: slot, role }, ...(path ? { path } : {}) }] }, meta(ops, "an edge of the slot")));
   run(ops, "sketch.rectangle.two_point", { p0: [x, 0], p1: [x + 5, 5] });
   run(ops, "sketch.finish", {});
 }
@@ -84,6 +84,36 @@ describe("a sketch edited to use a body that a later move takes with the sketch'
     if (how === "bodies") run(ops, "component.move_bodies", { bodies: ["Block"], component: part });
     else run(ops, "component.move_features", { features: [base, slot, sketch, cut], component: part });
     edit(ops, sketch, slot, 10);
+    expectClose(block(ops).volume_mm3!, 16_000 - 3 * 250);
+    allOk(ops);
+    expectReopens(ops);
+  });
+
+  it("reads an edge named by its placement in the component the block went to later", () => {
+    const { ops, slot, sketch } = slotted();
+    pocket(ops, sketch);
+    const part = run(ops, "component.create", { name: "Part" }).feature;
+    run(ops, "component.move_bodies", { bodies: ["Block"], component: part });
+    edit(ops, sketch, slot, 10, [part]);
+    expectClose(block(ops).volume_mm3!, 16_000 - 3 * 250);
+    expect(right(ops, sketch)).toBe(40);
+    allOk(ops);
+    expectReopens(ops);
+  });
+
+  it("follows also where the edge comes through another edited sketch", () => {
+    const { ops, slot, sketch: guide } = slotted();
+    const sketch = run(ops, "sketch.create", { plane: "XY" }).feature;
+    run(ops, "sketch.rectangle.two_point", { p0: [0, 0], p1: [5, 5] });
+    run(ops, "sketch.finish", {});
+    pocket(ops, sketch);
+    move(ops, [3, 0, 0]);
+    edit(ops, guide, slot, 20);
+    const curve = ops.sketches().find((s) => s.stepId === guide)!.curves[0]!.id;
+    must(ops.sketch.edit({ sketch }, meta(ops, "open it")));
+    must(ops.sketch.project({ refs: [{ sketch: guide, curve }] }, meta(ops, "a line of the other sketch")));
+    run(ops, "sketch.rectangle.two_point", { p0: [10, 0], p1: [15, 5] });
+    run(ops, "sketch.finish", {});
     expectClose(block(ops).volume_mm3!, 16_000 - 3 * 250);
     allOk(ops);
     expectReopens(ops);

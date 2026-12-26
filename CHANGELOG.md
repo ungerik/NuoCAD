@@ -9,7 +9,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **A pocket follows its sketch again** where the sketch is edited after a move to use an edge of the body the move takes.
   With a block, a slot cut from it by name, a pocket drawn in a sketch, the block moved and the sketch then edited to use
   an edge of the slot, the pocket stayed as it was before the edit, without a word. The sketch now reads the edge where it
-  was before the move, as the pocket does, and the pocket is cut from the edited sketch. A design saved with such an edit
+  was before the move, as the pocket does, and the pocket is cut from the edited sketch, also where the edge comes through
+  another sketch or is named by its placement in a component the block went to later. A design saved with such an edit
   shows it when it is opened.
 - `ATTRIBUTION.md` lists the parameter files adapted from solidcraft (`src/ops/parameters.ts`, `expr.ts`, `words.ts`).
 
