@@ -1,7 +1,8 @@
-// The application bar, 34 px and dark in both themes (ui-egui toolbar.rs:285-440, documents.rs:368-516): the brand
-// mark, the File menu, undo and redo, the Home and design tabs, and on the right Help, Preferences and the version. The
-// gear opens Preferences (toolbar.rs Settings, prefs::open_at page 0), as File › Preferences… and Ctrl+, do. NuoCAD's
-// own: while Agent access is on, a chip says whether the agent link holds and what the agent is doing (upstream's
+// The application bar, 34 px and dark in both themes (ui-egui toolbar.rs:285-440, documents.rs:368-516): the NuoCAD
+// menu, the File menu, undo and redo, the Home and design tabs, and on the right Help, Preferences and the version. The
+// gear opens Preferences (toolbar.rs Settings, prefs::open_at page 0), as NuoCAD › Preferences… and Ctrl+, do. NuoCAD's
+// own: the brand mark and name open the application's menu, ordered as macOS orders one (About, updates, Preferences,
+// help, Quit), where upstream's mark does nothing and Preferences stands in File; and while Agent access is on, a chip says whether the agent link holds and what the agent is doing (upstream's
 // Operations panel names the running command; docs/plans/2026-12-18-agent-views.md).
 
 import { Palette } from "lucide-react";
@@ -27,7 +28,7 @@ import { agentLinkText, desktopServerText, useAgent } from "../agent/agent";
 import { useCompute } from "../compute";
 import { openDemos, useDemos } from "../demos";
 import { COPYRIGHT, legalMenuItems, openAbout, openTab, REPOSITORY, useAbout } from "../about";
-import { desktop, desktopDownload } from "../desktop";
+import { desktop, desktopDownload, quitMenuItems } from "../desktop";
 import { updateMenuItems, useUpdates } from "../updates";
 import { openMcpTutorial } from "../mcpTutorial";
 
@@ -79,7 +80,13 @@ function AgentChip() {
   );
 }
 
-type AppBarMenuKind = "file" | "help" | "theme";
+type AppBarMenuKind = "app" | "file" | "help" | "theme";
+
+/** The menus that stand side by side at the left, as a menu bar: with one open, the pointer over the other's title or
+ *  the Left and Right keys switch to it. */
+const MENU_BAR = ["app", "file"] as const satisfies readonly AppBarMenuKind[];
+type MenuBarKind = (typeof MENU_BAR)[number];
+const inMenuBar = (kind: AppBarMenuKind | undefined): kind is MenuBarKind => kind === "app" || kind === "file";
 
 export function AppBar() {
   const [menu, setMenu] = useState<{ kind: AppBarMenuKind; x: number; y: number; anchor: Element } | null>(null);
@@ -137,10 +144,11 @@ export function AppBar() {
     "sep",
     { label: "Change Parameters…", disabled: disabledReason("parameters.change"), tip: "The table of named values and expressions that drive the dimensions of the design: change a size in one place and every feature that uses it follows", run: () => void start("parameters.change") },
     { label: "Design Properties…", disabled: disabledReason("document.metadata"), tip: "The design's project, part number, revision, author, organization, description, material, finish and license; a 3MF export carries some of them", run: () => void start("document.metadata") },
-    "sep",
-    { label: "Preferences…", key: "Ctrl+,", run: () => openPreferences() },
   ];
-  const helpItems: MenuItem[] = [
+  const about: MenuItem = { label: `About NuoCAD v${version}`, tip: "The version, the copyright and licence, and the source", run: () => openAbout() };
+  // The desktop app's updates (src/ui/updates.ts): Check for Updates, and Restart to Update once one is downloaded.
+  const updateItems = updateMenuItems(desktop(), update);
+  const learnItems: MenuItem[] = [
     ...(SHOW_UNPORTED ? [{ label: "Keyboard Shortcuts", unported: unported().control }] : []),
     // The app's demo gallery: an embedding app without demos shows no such item.
     ...(demos ? [{ label: "Demos…", tip: "Watch how a part is built with each group of features, step by step; your design stays as it is", run: () => openDemos() }] : []),
@@ -151,22 +159,46 @@ export function AppBar() {
     { label: "Source on GitHub", tip: REPOSITORY, run: () => openTab(REPOSITORY) },
     // NuoCAD's desktop app, in the web edition only (src/ui/desktop.ts): the file for this system, from GitHub Releases.
     ...(downloads ? [{ label: "Download the Desktop App", tip: desktopDownload(navigator).tip, run: () => openTab(desktopDownload(navigator).url) }] : []),
-    // The desktop app's updates (src/ui/updates.ts): Check for Updates, and Restart to Update once one is downloaded.
-    ...updateMenuItems(desktop(), update),
-    // The hosted site's legal notice and privacy policy (src/ui/about.ts): only the app's own entry sets them.
-    ...legalMenuItems(legal),
+  ];
+  // The hosted site's legal notice and privacy policy (src/ui/about.ts): only the app's own entry sets them.
+  const legalItems = legalMenuItems(legal);
+  const helpItems: MenuItem[] = [...learnItems, ...updateItems, ...legalItems, "sep", about];
+  const appItems: MenuItem[] = [
+    about,
+    ...updateItems,
     "sep",
-    { label: `About NuoCAD v${version}`, tip: "The version, the copyright and licence, and the source", run: () => openAbout() },
+    { label: "Preferences…", key: "Ctrl+,", run: () => openPreferences() },
+    "sep",
+    { heading: "Help" },
+    ...learnItems,
+    ...legalItems,
+    ...quitMenuItems(desktop()),
   ];
   // A second click on the button that opened a menu closes it.
   const open = (e: React.MouseEvent, kind: AppBarMenuKind) => {
     const anchor = e.currentTarget as HTMLElement;
     if (menu?.anchor === anchor) return setMenu(null);
+    show(kind, anchor);
+  };
+  const show = (kind: AppBarMenuKind, anchor: HTMLElement) => {
     const r = anchor.getBoundingClientRect();
     setMenu({ kind, x: r.left, y: r.bottom + 2, anchor });
   };
-  const activeMenuItems = menu ? (menu.kind === "file" ? fileItems : menu.kind === "help" ? helpItems : themeItems) : null;
+  const activeMenuItems = menu ? { app: appItems, file: fileItems, help: helpItems, theme: themeItems }[menu.kind] : null;
+  const appOpen = useRef<HTMLButtonElement>(null);
   const fileOpen = useRef<HTMLButtonElement>(null);
+  /** Goes from the open menu of the menu bar to `kind`'s. Its button takes the focus first, so closing the menu gives
+   *  the focus back to the button of the menu that was open last. */
+  const switchTo = (kind: MenuBarKind) => {
+    const button = (kind === "app" ? appOpen : fileOpen).current;
+    if (!button || !inMenuBar(menu?.kind) || menu?.kind === kind) return;
+    button.focus({ preventScroll: true });
+    show(kind, button);
+  };
+  // A finger enters a button only by pressing it, which its click answers.
+  const switchOnHover = (kind: MenuBarKind) => (e: React.PointerEvent) => void (e.pointerType !== "touch" && switchTo(kind));
+  const openKind = menu?.kind;
+  const onSide = inMenuBar(openKind) ? (step: -1 | 1) => switchTo(MENU_BAR[(MENU_BAR.indexOf(openKind) + step + MENU_BAR.length) % MENU_BAR.length]!) : undefined;
   const themeBtn = useRef<HTMLButtonElement>(null);
   /** A button that opens a menu says so, and whether its menu is open. */
   const opens = (button: Element | null) => ({ "aria-haspopup": "menu", "aria-expanded": menu !== null && menu.anchor === button }) as const;
@@ -174,16 +206,25 @@ export function AppBar() {
 
   return (
     <div className="appbar flex h-9 items-center gap-1.5 border-b border-toolbar-border bg-toolbar px-2.5 text-toolbar-foreground">
-      <div className="flex items-center gap-1.5 shrink-0">
+      <Button
+        ref={appOpen}
+        variant="unstyled"
+        size="unstyled"
+        className={`appmenu ${menu?.kind === "app" ? "open" : ""}`}
+        {...opens(appOpen.current)}
+        onPointerEnter={switchOnHover("app")}
+        onClick={(e) => open(e, "app")}
+      >
         <Brand />
-        <span className="wordmark text-xs font-semibold tracking-tight text-foreground">NuoCAD</span>
-      </div>
+        <span className="wordmark">NuoCAD</span>
+      </Button>
       <Button
         ref={fileOpen}
         variant="unstyled"
         size="unstyled"
         className={`file ${menu && menu.anchor === fileOpen.current ? "open" : ""}`}
         {...opens(fileOpen.current)}
+        onPointerEnter={switchOnHover("file")}
         onClick={(e) => open(e, "file")}
       >
         File
@@ -249,7 +290,7 @@ export function AppBar() {
         </Button>
         <span className="version cad-num tabular-nums" title={`NuoCAD ${desktop() ? "desktop " : ""}${version} · ${COPYRIGHT}`}>v{version}</span>
       </div>
-      {menu && activeMenuItems && <Menu x={menu.x} y={menu.y} items={activeMenuItems} anchors={[menu.anchor]} onClose={() => setMenu(null)} />}
+      {menu && activeMenuItems && <Menu key={menu.kind} x={menu.x} y={menu.y} items={activeMenuItems} anchors={[menu.anchor]} onClose={() => setMenu(null)} onSide={onSide} />}
     </div>
   );
 }

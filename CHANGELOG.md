@@ -4,6 +4,18 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the NuoCAD menu (2026-12-26)
+
+This is no port iteration, so it names no solidcraft commit.
+
+- **The NuoCAD name at the top left opens a menu**, ordered as macOS orders an application's menu: About NuoCAD, Check
+  for Updates (desktop app), Preferences…, the Help menu's items, and Quit NuoCAD (desktop app). It looked like a menu
+  before but did nothing.
+- **NuoCAD and File work as a menu bar:** with one open, moving the pointer to the other, or the Left and Right keys,
+  switches to it.
+- **Preferences… moved from File to the NuoCAD menu.** Ctrl+, (Cmd+, on a Mac) and the gear open it as before, and the
+  Help button keeps its menu.
+
 ## Unreleased: the agent plugin installs v0.12.0 (2026-12-26)
 
 This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity installed

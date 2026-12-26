@@ -35,7 +35,7 @@ Within a few seconds, the **NuoCAD** window opens on a dark background, loads th
 
 Inside the running NuoCAD Desktop window:
 
-1. Open **File › Preferences…** (or click the gear icon in the top-right app bar, or press `Ctrl+,` / `Cmd+,`) and select **Services › Compute & MCP**.
+1. Open **NuoCAD › Preferences…** (or click the gear icon in the top-right app bar, or press `Ctrl+,` / `Cmd+,`) and select **Services › Compute & MCP**.
 2. Under **MCP & Agent access** (the page's first section), check **Let a local agent work in this window (MCP)**.
 
 The status lines immediately confirm two things:

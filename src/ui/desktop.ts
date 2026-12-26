@@ -7,6 +7,7 @@
 
 import { REPOSITORY } from "./about";
 import type { DesktopApi } from "../electron/api.js";
+import type { MenuItem } from "./shell/Menu";
 
 export const RELEASES = `${REPOSITORY}/releases/latest`;
 
@@ -26,6 +27,14 @@ export function downloadUrl(system: DesktopSystem): string {
 export function desktop(w: { readonly nuocadDesktop?: DesktopApi } = globalThis as { nuocadDesktop?: DesktopApi }): DesktopApi | null {
   const d = w.nuocadDesktop;
   return d && d.edition === "desktop" ? d : null;
+}
+
+/** The end of the NuoCAD menu: Quit, in the desktop app only (a page in a browser has nothing to quit). Windows gives
+ *  the native menu's own item no key, so none is named there. Not offered to agents: it ends the app, not a change to
+ *  the design or the view. */
+export function quitMenuItems(d: DesktopApi | null): MenuItem[] {
+  if (!d) return [];
+  return ["sep", { label: "Quit NuoCAD", ...(d.platform === "win32" ? {} : { key: "Ctrl+Q" }), tip: "A design with unsaved changes asks first", run: () => d.quit() }];
 }
 
 /** The system a browser runs on, for its download, or null when the build would not run there (a phone, an

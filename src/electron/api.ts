@@ -27,6 +27,8 @@ export const CHANNELS = {
   computeCancel: "nuocad:compute.cancel",
   /** renderer ⇄ main: Test Connection. */
   computeCheck: "nuocad:compute.check",
+  /** renderer → main: NuoCAD › Quit NuoCAD. */
+  quit: "nuocad:quit",
   /** main → renderer: a design the system asked the app to open (a `.nuocad` file opened with it, EL4). */
   openFile: "nuocad:open-file",
   /** main → renderer: the updates' state, at each change (EL5). */
@@ -178,6 +180,8 @@ export interface DesktopApi {
   ready(problem: string | null): void;
   /** The open design's name and whether it has changes not saved: the window's title, and on macOS its edited mark. */
   document(name: string, edited: boolean): void;
+  /** Quits the app, as the system's own Quit does: a design with unsaved changes asks first. */
+  quit(): void;
   readonly compute: DesktopCompute;
   /** Where the designs the system hands the app go: set before `ready`, which tells the main process to send them. */
   onOpenFile(open: (file: GivenFile) => void): void;

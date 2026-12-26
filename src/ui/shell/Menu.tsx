@@ -5,7 +5,8 @@
 // Esc or a press outside closes it (a press on a button that opens it is left to that button, which toggles it).
 // For assistive technology (upstream's AccessKit tree has the same roles): a `menu` of `menuitem` rows (a checked row
 // is a `menuitemcheckbox`), the lit row its active descendant. The menu takes the keyboard focus while open; Tab closes
-// it, as a menu does; closing gives the focus back to where it was. The buttons that open a menu say so themselves
+// it, as a menu does; closing gives the focus back to where it was. In a menu bar (`onSide`) Left and Right go to the
+// menu beside it. The buttons that open a menu say so themselves
 // (aria-haspopup, and aria-expanded while it is open), from their first render on.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -62,8 +63,9 @@ export function menuPosition(x: number, y: number, w: number, h: number, vw: num
 }
 
 /** `anchors`: the buttons that open this menu (a collapsed panel has two); a press on one is left to it. `above`: the
- *  menu's bottom edge is at `y`, so it opens upward from there (menuPosition). */
-export function Menu({ x, y, items, onClose, anchors, above = false }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void; anchors?: readonly (Element | null | undefined)[]; above?: boolean }) {
+ *  menu's bottom edge is at `y`, so it opens upward from there (menuPosition). `onSide`: Left (-1) or Right (1) was
+ *  pressed, for a menu that stands beside others in a menu bar. */
+export function Menu({ x, y, items, onClose, anchors, above = false, onSide }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void; anchors?: readonly (Element | null | undefined)[]; above?: boolean; onSide?: ((step: -1 | 1) => void) | undefined }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   const [lit, setLit] = useState(-1);
@@ -111,6 +113,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Tab") return e.preventDefault(), e.stopPropagation(), onClose();
+      if (onSide && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return e.preventDefault(), e.stopPropagation(), onSide(e.key === "ArrowLeft" ? -1 : 1);
       if (!MENU_KEYS.has(e.key)) return;
       e.stopPropagation();
       if (e.key === "Escape") onClose();
@@ -132,7 +135,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
       removeEventListener("pointerdown", down, true);
       removeEventListener("keydown", key, true);
     };
-  }, [items, lit, chosen, onClose, anchors]);
+  }, [items, lit, chosen, onClose, anchors, onSide]);
 
   return (
     // A press on the menu is the menu's: the viewport it opens in would take it as a click on the model (and close the
