@@ -18,7 +18,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   policy's paragraph on them) and EL6 (the agent link, agent views V6: the bridge's relay in the main process,
   `src/electron/agentServer.ts`, its window linked over IPC, `src/ui/agent/windowLink.ts`; the bridge's credential and
   port file; Preferences' port, Use Port N and Copy Setup Commands) built 2026-12-20. Not offered to agents: Check for
-  Updates and the update setting are the installed app's, and preferences (Agent access and its port among them) have
+  Updates and the update setting are the installed app's, Quit (NuoCAD › Quit NuoCAD, 2026-12-26) ends the app and the
+  agent's own link with it, and preferences (Agent access and its port among them) have
   no MCP tool in either edition. Left for the first release: the owner's Apple secrets (`MAC_CSC_LINK`,
   `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) for a signed, notarized macOS
   build; the owner's legal sign-off on the privacy policy's desktop section (its wording was checked against the app

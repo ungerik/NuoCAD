@@ -2,8 +2,9 @@
 // menu, the File menu, undo and redo, the Home and design tabs, and on the right Help, Preferences and the version. The
 // gear opens Preferences (toolbar.rs Settings, prefs::open_at page 0), as NuoCAD › Preferences… and Ctrl+, do. NuoCAD's
 // own: the brand mark and name open the application's menu, ordered as macOS orders one (About, updates, Preferences,
-// help, Quit), where upstream's mark does nothing and Preferences stands in File; and while Agent access is on, a chip says whether the agent link holds and what the agent is doing (upstream's
-// Operations panel names the running command; docs/plans/2026-12-18-agent-views.md).
+// help, Quit), where upstream's mark does nothing and Preferences stands in File; and while Agent access is on, a chip
+// says whether the agent link holds and what the agent is doing (upstream's Operations panel names the running command;
+// docs/plans/2026-12-18-agent-views.md).
 
 import { Palette } from "lucide-react";
 import { useRef, useState } from "react";
@@ -82,11 +83,11 @@ function AgentChip() {
 
 type AppBarMenuKind = "app" | "file" | "help" | "theme";
 
-/** The menus that stand side by side at the left, as a menu bar: with one open, the pointer over the other's title or
- *  the Left and Right keys switch to it. */
+/** The menus that stand side by side at the left, as a menu bar: the mouse button's press opens one, its release over a
+ *  row picks that row, and with one open the pointer over the other's title or the Left and Right keys switch to it. */
 const MENU_BAR = ["app", "file"] as const satisfies readonly AppBarMenuKind[];
 type MenuBarKind = (typeof MENU_BAR)[number];
-const inMenuBar = (kind: AppBarMenuKind | undefined): kind is MenuBarKind => kind === "app" || kind === "file";
+const inMenuBar = (kind: AppBarMenuKind | undefined): kind is MenuBarKind => (MENU_BAR as readonly (AppBarMenuKind | undefined)[]).includes(kind);
 
 export function AppBar() {
   const [menu, setMenu] = useState<{ kind: AppBarMenuKind; x: number; y: number; anchor: Element } | null>(null);
@@ -185,47 +186,61 @@ export function AppBar() {
     setMenu({ kind, x: r.left, y: r.bottom + 2, anchor });
   };
   const activeMenuItems = menu ? { app: appItems, file: fileItems, help: helpItems, theme: themeItems }[menu.kind] : null;
-  const appOpen = useRef<HTMLButtonElement>(null);
-  const fileOpen = useRef<HTMLButtonElement>(null);
+  const barButtons = { app: useRef<HTMLButtonElement>(null), file: useRef<HTMLButtonElement>(null) } satisfies Record<MenuBarKind, unknown>;
+  /** Whether the mouse button's press opened the menu: the click that ends the press then leaves it open. */
+  const pressOpened = useRef(false);
   /** Goes from the open menu of the menu bar to `kind`'s. Its button takes the focus first, so closing the menu gives
    *  the focus back to the button of the menu that was open last. */
   const switchTo = (kind: MenuBarKind) => {
-    const button = (kind === "app" ? appOpen : fileOpen).current;
+    const button = barButtons[kind].current;
     if (!button || !inMenuBar(menu?.kind) || menu?.kind === kind) return;
     button.focus({ preventScroll: true });
     show(kind, button);
   };
-  // A finger enters a button only by pressing it, which its click answers.
-  const switchOnHover = (kind: MenuBarKind) => (e: React.PointerEvent) => void (e.pointerType !== "touch" && switchTo(kind));
   const openKind = menu?.kind;
   const onSide = inMenuBar(openKind) ? (step: -1 | 1) => switchTo(MENU_BAR[(MENU_BAR.indexOf(openKind) + step + MENU_BAR.length) % MENU_BAR.length]!) : undefined;
   const themeBtn = useRef<HTMLButtonElement>(null);
   /** A button that opens a menu says so, and whether its menu is open. */
   const opens = (button: Element | null) => ({ "aria-haspopup": "menu", "aria-expanded": menu !== null && menu.anchor === button }) as const;
   const help = useRef<HTMLButtonElement>(null);
+  /** A menu bar button's state and handlers. Only a mouse opens on the press and switches by hovering: a finger enters a
+   *  button by pressing it and may be about to scroll, so its click opens the menu. */
+  const barButton = (kind: MenuBarKind) => ({
+    ref: barButtons[kind],
+    ...opens(barButtons[kind].current),
+    onPointerEnter: (e: React.PointerEvent) => void (e.pointerType !== "touch" && switchTo(kind)),
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      pressOpened.current = e.pointerType === "mouse" && e.button === 0 && menu?.kind !== kind;
+      if (!pressOpened.current) return;
+      // First, so the menu gives the focus back to its button.
+      e.currentTarget.focus({ preventScroll: true });
+      show(kind, e.currentTarget);
+    },
+    // The browser would move the focus from the menu the press opened to the button.
+    onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
+    onClick: (e: React.MouseEvent) => {
+      // A click by the keyboard or assistive technology (detail 0) has no press of its own.
+      if (e.detail > 0 && pressOpened.current) return void (pressOpened.current = false);
+      open(e, kind);
+    },
+  });
 
   return (
     <div className="appbar flex h-9 items-center gap-1.5 border-b border-toolbar-border bg-toolbar px-2.5 text-toolbar-foreground">
       <Button
-        ref={appOpen}
         variant="unstyled"
         size="unstyled"
         className={`appmenu ${menu?.kind === "app" ? "open" : ""}`}
-        {...opens(appOpen.current)}
-        onPointerEnter={switchOnHover("app")}
-        onClick={(e) => open(e, "app")}
+        {...barButton("app")}
       >
         <Brand />
         <span className="wordmark">NuoCAD</span>
       </Button>
       <Button
-        ref={fileOpen}
         variant="unstyled"
         size="unstyled"
-        className={`file ${menu && menu.anchor === fileOpen.current ? "open" : ""}`}
-        {...opens(fileOpen.current)}
-        onPointerEnter={switchOnHover("file")}
-        onClick={(e) => open(e, "file")}
+        className={`file ${menu?.kind === "file" ? "open" : ""}`}
+        {...barButton("file")}
       >
         File
       </Button>
@@ -290,7 +305,7 @@ export function AppBar() {
         </Button>
         <span className="version cad-num tabular-nums" title={`NuoCAD ${desktop() ? "desktop " : ""}${version} · ${COPYRIGHT}`}>v{version}</span>
       </div>
-      {menu && activeMenuItems && <Menu key={menu.kind} x={menu.x} y={menu.y} items={activeMenuItems} anchors={[menu.anchor]} onClose={() => setMenu(null)} onSide={onSide} />}
+      {menu && activeMenuItems && <Menu key={menu.kind} x={menu.x} y={menu.y} items={activeMenuItems} anchors={[menu.anchor]} onClose={() => setMenu(null)} onSide={onSide} pickOnRelease={inMenuBar(menu.kind)} />}
     </div>
   );
 }

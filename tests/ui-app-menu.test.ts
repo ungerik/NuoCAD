@@ -42,6 +42,15 @@ const rows = () => [...(el.querySelector(".menu")?.children ?? [])].map((r) => (
 const key = (k: string) => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
 /** The pointer comes over a button (React tells pointerenter from pointerover). */
 const hover = (b: Element, pointerType = "mouse") => act(() => void b.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType })));
+/** The mouse button goes down on or comes up from an element, as a browser says it: the pointer's event, then the mouse's. */
+const mouse = (type: "down" | "up", b: Element, init: PointerEventInit = {}) =>
+  act(() => {
+    b.dispatchEvent(new PointerEvent(`pointer${type}`, { bubbles: true, cancelable: true, pointerType: "mouse", button: 0, ...init }));
+    b.dispatchEvent(new MouseEvent(`mouse${type}`, { bubbles: true, cancelable: true, button: 0 }));
+  });
+/** The click that ends a press and release on one element. */
+const clicked = (b: Element) => act(() => void b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+const row = (label: string) => [...el.querySelectorAll<HTMLElement>(".menu .row")].find((r) => r.textContent?.startsWith(label))!;
 const expanded = () => [app(), file()].map((b) => b.getAttribute("aria-expanded"));
 
 describe("the NuoCAD menu", () => {
@@ -67,7 +76,7 @@ describe("the NuoCAD menu", () => {
     expect(rows().at(-1)).toBe("Design Properties…");
     click(file());
     click(app());
-    act(() => [...el.querySelectorAll<HTMLElement>(".menu .row")].find((r) => r.textContent?.startsWith("Preferences…"))!.click());
+    act(() => row("Preferences…").click());
     expect(usePrefsWindow.getState().open).toBe(true);
     expect(el.querySelector(".menu")).toBeNull();
   });
@@ -121,5 +130,60 @@ describe("NuoCAD and File as a menu bar", () => {
     key("Escape");
     expect(el.querySelector(".menu")).toBeNull();
     expect(document.activeElement).toBe(file());
+  });
+
+  it("open on the mouse's press, stay open on a release over the title, and close on the next click", () => {
+    mouse("down", app());
+    expect(expanded()).toEqual(["true", "false"]);
+    expect(document.activeElement).toBe(el.querySelector(".menu"));
+    mouse("up", app());
+    clicked(app());
+    expect(expanded()).toEqual(["true", "false"]);
+    mouse("down", app());
+    mouse("up", app());
+    clicked(app());
+    expect(el.querySelector(".menu")).toBeNull();
+    // The keyboard's click toggles it, also after a press that ended elsewhere.
+    mouse("down", app());
+    mouse("up", document.body);
+    expect(el.querySelector(".menu")).toBeNull();
+    click(app());
+    expect(expanded()).toEqual(["true", "false"]);
+  });
+
+  it("open for a finger or the other mouse button by no press", () => {
+    mouse("down", app(), { pointerType: "touch" });
+    expect(el.querySelector(".menu")).toBeNull();
+    mouse("down", app(), { button: 2 });
+    expect(el.querySelector(".menu")).toBeNull();
+  });
+
+  it("pick the row a press is dragged to, over the other title too, and only once", () => {
+    mouse("down", file());
+    hover(app());
+    expect(expanded()).toEqual(["true", "false"]);
+    mouse("up", row("Preferences…"));
+    expect(usePrefsWindow.getState().open).toBe(true);
+    expect(el.querySelector(".menu")).toBeNull();
+
+    // A press that starts on a row is the click's: its release alone picks nothing.
+    act(() => usePrefsWindow.setState({ open: false }));
+    click(app());
+    mouse("down", row("Preferences…"));
+    mouse("up", row("Preferences…"));
+    expect(usePrefsWindow.getState().open).toBe(false);
+    clicked(row("Preferences…"));
+    expect(usePrefsWindow.getState().open).toBe(true);
+  });
+
+  it("pick the row the arrow keys lit by Space, which presses no button behind", () => {
+    click(app());
+    key("ArrowDown");
+    key("ArrowDown");
+    expect(el.querySelector(".menu .lit")!.textContent).toContain("Preferences…");
+    const space = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    act(() => void document.activeElement!.dispatchEvent(space));
+    expect(space.defaultPrevented).toBe(true);
+    expect(usePrefsWindow.getState().open).toBe(true);
   });
 });
