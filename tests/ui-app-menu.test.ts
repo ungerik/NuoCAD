@@ -98,8 +98,9 @@ describe("NuoCAD and File as a menu bar", () => {
     hover(file());
     expect(el.querySelector(".menu")).toBeNull();
     click(app());
-    // A finger's press is answered by its click, not by the hover that comes with it.
+    // A finger's or a pen's press is answered by its click, not by the hover that comes with it.
     hover(file(), "touch");
+    hover(file(), "pen");
     expect(expanded()).toEqual(["true", "false"]);
     hover(file());
     expect(expanded()).toEqual(["false", "true"]);
@@ -174,6 +175,32 @@ describe("NuoCAD and File as a menu bar", () => {
     expect(usePrefsWindow.getState().open).toBe(false);
     clicked(row("Preferences…"));
     expect(usePrefsWindow.getState().open).toBe(true);
+  });
+
+  it("pick by a drag from the title also after a press on the menu that picked nothing", () => {
+    click(app());
+    mouse("down", el.querySelector(".menu .heading")!);
+    mouse("up", el.querySelector(".menu .heading")!);
+    mouse("down", app());
+    mouse("up", row("Preferences…"));
+    expect(usePrefsWindow.getState().open).toBe(true);
+  });
+
+  it("pick nothing by a plain click where the menu covers its title, as in a short window", () => {
+    vi.spyOn(app(), "getBoundingClientRect").mockReturnValue(new DOMRect(10, 5, 80, 24));
+    mouse("down", app(), { clientX: 20, clientY: 15 });
+    mouse("up", row("Preferences…"), { clientX: 20, clientY: 15 });
+    expect(usePrefsWindow.getState().open).toBe(false);
+    expect(expanded()).toEqual(["true", "false"]);
+  });
+
+  it("give the focus back to the button a finger tapped", () => {
+    mouse("down", app(), { pointerType: "touch" });
+    mouse("up", app(), { pointerType: "touch" });
+    clicked(app());
+    expect(expanded()).toEqual(["true", "false"]);
+    key("Escape");
+    expect(document.activeElement).toBe(app());
   });
 
   it("pick the row the arrow keys lit by Space, which presses no button behind", () => {

@@ -65,7 +65,8 @@ export function menuPosition(x: number, y: number, w: number, h: number, vw: num
 /** `anchors`: the buttons that open this menu (a collapsed panel has two); a press on one is left to it. `above`: the
  *  menu's bottom edge is at `y`, so it opens upward from there (menuPosition). `onSide`: Left (-1) or Right (1) was
  *  pressed, for a menu that stands beside others in a menu bar. `pickOnRelease`: a mouse button pressed before the menu
- *  opened picks the row it is released over, and closes the menu when released outside it and its anchors. */
+ *  opened picks the row it is released over, and closes the menu when released outside it and its anchors. Released where
+ *  an anchor stands it picks nothing: in a short window the menu covers its button, and a plain click ends there. */
 export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pickOnRelease = false }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void; anchors?: readonly (Element | null | undefined)[]; above?: boolean; onSide?: ((step: -1 | 1) => void) | undefined; pickOnRelease?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
@@ -118,6 +119,13 @@ export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pic
     return () => removeEventListener("pointerup", up, true);
   }, [pickOnRelease, onClose, anchors]);
 
+  /** Whether the pointer is where a button that opens this menu stands, also when the menu covers it. */
+  const overAnchor = (e: React.PointerEvent) =>
+    (anchors ?? []).some((a) => {
+      const r = a?.getBoundingClientRect();
+      return r !== undefined && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+    });
+
   /** What a click on a row does, or a release over it. */
   const pick = (it: Exclude<MenuItem, "sep" | { readonly heading: string }>) => {
     if (it.unported) return useStore.getState().say(`${it.label}: ${it.unported}`);
@@ -129,6 +137,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pic
   useEffect(() => {
     const enabled = items.map((it, i) => (typeof it === "object" && "label" in it && !it.disabled && !it.unported ? i : -1)).filter((i) => i >= 0);
     const down = (e: PointerEvent) => {
+      pressedHere.current = Boolean(ref.current?.contains(e.target as Node));
       if (pressClosesMenu(e.target as Node, ref.current, anchors)) onClose();
     };
     const key = (e: KeyboardEvent) => {
@@ -171,10 +180,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pic
       aria-activedescendant={lit >= 0 ? `${id}-${lit}` : undefined}
       style={{ left: pos.x, top: pos.y }}
       onContextMenu={(e) => e.preventDefault()}
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        pressedHere.current = true;
-      }}
+      onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
       onPointerLeave={() => light(-1, false)}
     >
@@ -192,7 +198,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pic
             className={`row ${why ? "disabled" : ""} ${it.unported ? "unported" : ""} ${lit === i ? "lit" : ""}`}
             title={it.tip ?? why ?? undefined}
             onPointerEnter={() => light(why ? -1 : i, false)}
-            onPointerUp={(e) => void (pickOnRelease && e.pointerType === "mouse" && e.button === 0 && !pressedHere.current && pick(it))}
+            onPointerUp={(e) => void (pickOnRelease && e.pointerType === "mouse" && e.button === 0 && !pressedHere.current && !overAnchor(e) && pick(it))}
             onClick={() => pick(it)}
           >
             <span className="flex w-4 shrink-0 items-center justify-center text-primary" aria-hidden="true">

@@ -203,12 +203,12 @@ export function AppBar() {
   /** A button that opens a menu says so, and whether its menu is open. */
   const opens = (button: Element | null) => ({ "aria-haspopup": "menu", "aria-expanded": menu !== null && menu.anchor === button }) as const;
   const help = useRef<HTMLButtonElement>(null);
-  /** A menu bar button's state and handlers. Only a mouse opens on the press and switches by hovering: a finger enters a
-   *  button by pressing it and may be about to scroll, so its click opens the menu. */
+  /** A menu bar button's state and handlers. Only a mouse opens on the press and switches by hovering: a finger or a pen
+   *  enters a button by pressing it and may be about to scroll, so its click opens the menu. */
   const barButton = (kind: MenuBarKind) => ({
     ref: barButtons[kind],
     ...opens(barButtons[kind].current),
-    onPointerEnter: (e: React.PointerEvent) => void (e.pointerType !== "touch" && switchTo(kind)),
+    onPointerEnter: (e: React.PointerEvent) => void (e.pointerType === "mouse" && switchTo(kind)),
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       pressOpened.current = e.pointerType === "mouse" && e.button === 0 && menu?.kind !== kind;
       if (!pressOpened.current) return;
@@ -221,6 +221,8 @@ export function AppBar() {
     onClick: (e: React.MouseEvent) => {
       // A click by the keyboard or assistive technology (detail 0) has no press of its own.
       if (e.detail > 0 && pressOpened.current) return void (pressOpened.current = false);
+      // A finger's or a pen's press gave the button no focus (onMouseDown).
+      (e.currentTarget as HTMLElement).focus({ preventScroll: true });
       open(e, kind);
     },
   });
