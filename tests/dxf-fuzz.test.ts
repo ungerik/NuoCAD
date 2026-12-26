@@ -412,9 +412,11 @@ function checkCase(c: Case): Problem[] {
   const add = (kind: string, detail: string) => problems.push({ kind, detail });
   // The budget catches work the reader's bounds do not stop. Each half reads the text up to five times (the reader
   // twice, the filter, the filtered text; insert, its twin, the replay, drawing_bounds and auto_simplify's insert), so
-  // the budget is six of the costliest bounded reads, or 4 s if more: a fixed 4 s failed a bounded block bomb on a
-  // loaded CI runner, which reads several times slower than a laptop.
-  const budget = Math.max(4000, 6 * boundReadMs()) + c.text.length / 200;
+  // the budget is twelve of the costliest bounded reads, or 4 s if more: a fixed 4 s failed a bounded block bomb on a
+  // loaded CI runner, which reads several times slower than a laptop, and six reads left that case (62 of the default
+  // seed) no room for a machine that slows down after the reads are timed (23.2 s of 22.8 s allowed). Work that nothing
+  // bounds takes far longer than twice.
+  const budget = Math.max(4000, 12 * boundReadMs()) + c.text.length / 200;
   let t0 = now();
   checkPure(c, add);
   let took = now() - t0;

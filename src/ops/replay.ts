@@ -888,8 +888,14 @@ export class Replayer {
     // A sketch's steps keep their order: one waits while an earlier step of its sketch waits (a sketch on a face, or a
     // projection, waiting for what it reads).
     const sketchOf = (x: FoldedStep): string | null => (x.command === "sketch.create" ? x.stepId : (editsSketch(x.command) || x.command === "sketch.finish" || x.command === "sketch.edit") && typeof x.params["sketch"] === "string" ? x.params["sketch"] : null);
+    // The waits of an edited sketch for a move that openEdited took away (waitKey).
+    const opened = new Set<string>();
+    const producers = (step: FoldedStep, by = folded) => {
+      const all = this.producersOf(step, by);
+      return opened.size ? all.filter((p) => !opened.has(waitKey(step.stepId, p))) : all;
+    };
     const waits = (step: FoldedStep, by = folded) => {
-      if (this.producersOf(step, by).some((p) => ctx.onPath.has(p) && !results.has(p))) return true;
+      if (producers(step, by).some((p) => ctx.onPath.has(p) && !results.has(p))) return true;
       const own = sketchOf(step);
       if (own === null) return false;
       for (const w of waiting) {
@@ -909,8 +915,8 @@ export class Replayer {
     const told: Folded | null = folded.steps.some((s) => (s.command === "solid.move" || s.command === "component.move_bodies") && featureIds(s.command, s.params)) ? { ...folded } : null;
     if (told) TOLD_WAITS.set(told, { certain, left: new Map() });
     const guessed: { step: string; move: string; reads: ReadonlySet<string> }[] = [];
-    // Whether `step` waits, over others, for itself.
-    const circles = (step: FoldedStep): boolean => {
+    // Whether `step` waits, over others, for step `target`.
+    const leadsTo = (step: FoldedStep, target: string): boolean => {
       const byId = new Map(waiting.map((s) => [s.stepId, s]));
       const seen = new Set<string>();
       const stack = [step];
@@ -918,13 +924,30 @@ export class Replayer {
         const s = stack.pop()!;
         const own = sketchOf(s);
         const before = own === null ? [] : waiting.slice(0, waiting.indexOf(s)).filter((w) => sketchOf(w) === own).map((w) => w.stepId);
-        for (const id of [...this.producersOf(s, folded), ...before]) {
-          if (id === step.stepId) return true;
+        for (const id of [...producers(s), ...before]) {
+          if (id === target) return true;
           const next = byId.get(id);
           if (next && !seen.has(id)) seen.add(id), stack.push(next);
         }
       }
       return false;
+    };
+    const circles = (step: FoldedStep): boolean => leadsTo(step, step.stepId);
+    // A sketch edited after a move to use a body the move takes, where the move also takes what was drawn from the sketch
+    // before (a pocket in that body): the move waits for the pocket, the pocket for the edit's Finish Sketch and the edit for
+    // the move. The edit reads the body as it stood before the move, as the sketch's place in the design has it, and the
+    // pocket follows the edit. A move that waits for none of the sketch's shapes is still waited for.
+    const openEdited = (finish: FoldedStep) => {
+      const byId = new Map(waiting.map((s) => [s.stepId, s]));
+      const before = opened.size;
+      for (const s of waiting) {
+        if (sketchOf(s) !== finish.params["sketch"]) continue;
+        for (const id of this.movesRead(s, folded)) {
+          const move = byId.get(id);
+          if (move && leadsTo(move, finish.stepId)) opened.add(waitKey(s.stepId, id));
+        }
+      }
+      if (opened.size > before) drain();
     };
     // A circle is opened where the log closes it, not at the end: the steps after it build on its steps. `circled`: one
     // was closed, and some of its steps may still wait for a step to come.
@@ -947,7 +970,8 @@ export class Replayer {
       }
       if (waits(step)) {
         waiting.push(step);
-        circled ||= told !== null && circles(step);
+        if (step.command === "sketch.finish") openEdited(step);
+        circled ||= told !== null && !results.has(step.stepId) && circles(step);
       } else {
         run(step);
         drain();
@@ -1035,6 +1059,13 @@ export class Replayer {
     } catch {
       return false;
     }
+  }
+
+  /** The moves a step of an edited sketch waits for because they take a body it reads, without a move whose own faces or
+   *  edges it names. */
+  private movesRead(step: FoldedStep, folded: Folded): string[] {
+    const reads = step.command === "sketch.edit" ? this.sessionReads(step, folded) : isLinkCommand(step.command) || (isSketchEdit(step.command) && stepRefs(step.command, step.params)) ? this.linkProducers(step, folded) : [];
+    return movesAffecting(step, folded, reads).filter((id) => !reads.includes(id));
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
