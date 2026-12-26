@@ -4,7 +4,14 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: an edited sketch is no longer lost (2026-12-26)
+## v0.12.0 (2026-12-26): patterns, ribs and webs, Split Body, and comparing designs
+
+Bodies, features and faces repeat in rows, grids and rings. Ribs and webs build thin supporting walls, Split Body cuts a
+body in pieces, and a fillet can take a whole face. Compare Designs shows what differs between two designs. A step can take
+every body another step makes, so later edits carry through, and agents get more ways to check a design. A sketch edited
+after a move no longer loses the edit.
+
+### An edited sketch is no longer lost (2026-12-26)
 
 - **A pocket follows its sketch again** where the sketch is edited after a move to use an edge of the body the move takes.
   With a block, a slot cut from it by name, a pocket drawn in a sketch, the block moved and the sketch then edited to use
@@ -14,7 +21,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   shows it when it is opened.
 - `ATTRIBUTION.md` lists the parameter files adapted from solidcraft (`src/ops/parameters.ts`, `expr.ts`, `words.ts`).
 
-## Unreleased: webs (2026-12-25)
+### Webs (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`solid.web`).
 
@@ -30,7 +37,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **Bodies with many faces build faster:** naming a body's edges and corners takes time by their number instead of its
   square. A tray with 28 crossing walls took about half the processor time.
 
-## Unreleased: ribs (2026-12-25)
+### Ribs (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`solid.rib`).
 
@@ -50,7 +57,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **Not brought:** `touching`, `copies_keep_side` (a pattern of features repeats the wall as it was built, so a copy always
   keeps its side) and `body_name` (the new body's name is `name`) are refused by name.
 
-## Unreleased: solid patterns (2026-12-25)
+### Solid patterns (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`crates/engine/src/cmd/features.rs`, `crates/doc/src/eval.rs`, `crates/doc/src/eval_pattern_faces.rs`, `crates/ui-egui/src/dialogs.rs`).
 
@@ -85,7 +92,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   a thread, a split or a full-round fillet, and ending a pattern at an object (`TODOS.md`, "Solid patterns: what the port
   left"). Patterns do copy the pieces of a split body and bodies with a full round.
 
-## Unreleased: Compare Designs (2026-12-25)
+### Compare Designs (2026-12-25)
 
 **solidcraft commit:** `5961549b18a79fff4998c2c76256fa1725186794` (upstream #35710, before the ledger pin `0b976da3bc2406ccde5b057f049805e1a13a8ab6`), whose
 comparison of two saved designs is a function of its engine with no command yet.
@@ -103,7 +110,7 @@ comparison of two saved designs is a function of its engine with no command yet.
   (upstream: 0.1 % of the size).
 - `nuocad-mcp` reads a design file named by its path below its folder; the open design never keeps it.
 
-## Unreleased: body lists that follow a step (2026-12-25)
+### Body lists that follow a step (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin; #23780
 (`0d8efc643ab45095dce2bd56ab1a3d17451cd222`) and #35016 (`a04dce878a240584f248ca927836ca20060cd85b`). Designs saved
@@ -121,7 +128,7 @@ before open unchanged.
   Combine, Move/Copy, Extrude, Pipe, Sweep or Coil ("all of Import1"); a second click takes it out.
 - **Not taken over:** `body_features` with a copy and on Thicken (`docs/plans/2026-12-25-step-bodies.md`).
 
-## Unreleased: agents check their designs (2026-12-25)
+### Agents check their designs (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin. Checks an agent runs without changing
 the design.
@@ -140,7 +147,7 @@ the design.
   `transparent` (#33939) leaves the background out. Pictures drawn without the app now dim the edges behind a see-through
   face, as the app does.
 
-## Unreleased: Split Body (2026-12-25)
+### Split Body (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.
 
@@ -162,7 +169,7 @@ the design.
 - Paste New copies a sketch with a dragged circle, or with a circle that touches a doubled line, as its original was built;
   it refused both when the design was saved before these were marked.
 
-## Unreleased: full-round fillet (2026-12-25)
+### Full-round fillet (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.
 
@@ -175,7 +182,7 @@ the design.
 - OCCT rounds both edges of an end at 2.9999999 mm of a 6 mm bar and gives up at 3 mm, exactly half, so the round is built
   directly: a face tangent to all three, its two corners cut away.
 
-## Unreleased: pipes and sweeps round tight corners and bends (2026-12-25)
+### Pipes and sweeps round tight corners and bends (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin.
 
@@ -205,7 +212,7 @@ the design.
   wrong, keeps its body with a warning; an edit of anything but its name builds the corners right (the step records
   `mitred`). Where building a folded pipe crashed, the step fails with the reason and the rest of the design builds.
 
-## Unreleased: the tests over seven jobs in CI (2026-12-25)
+### The tests over seven jobs in CI (2026-12-25)
 
 - **CI runs vitest in six shares instead of four** (`.github/workflows/checks.yml`), beside the job for everything else. The
   longest share had come to 8 to 10 minutes, and GitHub stops a job at 10: pull requests were cancelled with every test
@@ -214,7 +221,7 @@ the design.
   own split had put the two longest in one share, in four as in six. The tests of where a thread's groove starts have a file
   of their own, `tests/thread-start.test.ts`, since a share takes at least as long as its longest file.
 
-## Unreleased: ports from 0b976da3 (2026-12-25)
+### Ports from 0b976da3 (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin. Fixes and small additions to what
 NuoCAD already has; upstream's pull request numbers are in brackets. Designs saved before open to the shapes they had:
@@ -296,7 +303,7 @@ a new refusal applies to new steps and edits, and a step that is built in a new 
   `view.render` (#33683).
 - **SolidCraft's repository** moved to `tangency-labs/solidcraft`; the links follow.
 
-## Unreleased: pin moved to 0b976da3 (2026-12-25)
+### Pin moved to 0b976da3 (2026-12-25)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6` (2026-12-25, Cargo version 0.72.0), the new
 ledger pin, up from `b01cd951` (0.67.0). Nothing is ported in this step but the names, colours and icons below; every
@@ -321,7 +328,7 @@ ported unit was compared and its decision is in its ledger row. The ports that f
 - **Regenerated at the pin:** the command snapshot and catalogue, the command icons, the theme tokens, and the pin facts
   in the porting guide, `docs/cad-api.md` and `ATTRIBUTION.md`.
 
-## The agent plugin installs v0.11.1 (2026-12-25)
+### The agent plugin installs v0.11.1 (2026-12-25)
 
 This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity installed
 `v0.10.0` until now.
