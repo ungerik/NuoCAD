@@ -83,8 +83,8 @@ function AgentChip() {
 
 type AppBarMenuKind = "app" | "file" | "help" | "theme";
 
-/** The menus that stand side by side at the left, as a menu bar: the mouse button's press opens one, its release over a
- *  row picks that row, and with one open the pointer over the other's title or the Left and Right keys switch to it. */
+/** The menus that stand side by side at the left, as a menu bar: the mouse button's press opens one (or closes the
+ *  open one), its release over a row picks that row, and with one open the pointer over the other's title or the Left and Right keys switch to it. */
 const MENU_BAR = ["app", "file"] as const satisfies readonly AppBarMenuKind[];
 type MenuBarKind = (typeof MENU_BAR)[number];
 const inMenuBar = (kind: AppBarMenuKind | undefined): kind is MenuBarKind => (MENU_BAR as readonly (AppBarMenuKind | undefined)[]).includes(kind);
@@ -187,8 +187,8 @@ export function AppBar() {
   };
   const activeMenuItems = menu ? { app: appItems, file: fileItems, help: helpItems, theme: themeItems }[menu.kind] : null;
   const barButtons = { app: useRef<HTMLButtonElement>(null), file: useRef<HTMLButtonElement>(null) } satisfies Record<MenuBarKind, unknown>;
-  /** Whether the mouse button's press opened the menu: the click that ends the press then leaves it open. */
-  const pressOpened = useRef(false);
+  /** Whether the mouse button's press opened or closed the menu already: the click that ends the press then does nothing. */
+  const pressed = useRef(false);
   /** Goes from the open menu of the menu bar to `kind`'s. Its button takes the focus first, so closing the menu gives
    *  the focus back to the button of the menu that was open last. */
   const switchTo = (kind: MenuBarKind) => {
@@ -203,15 +203,16 @@ export function AppBar() {
   /** A button that opens a menu says so, and whether its menu is open. */
   const opens = (button: Element | null) => ({ "aria-haspopup": "menu", "aria-expanded": menu !== null && menu.anchor === button }) as const;
   const help = useRef<HTMLButtonElement>(null);
-  /** A menu bar button's state and handlers. Only a mouse opens on the press and switches by hovering: a finger or a pen
+  /** A menu bar button's state and handlers. Only a mouse opens and closes on the press and switches by hovering: a finger or a pen
    *  enters a button by pressing it and may be about to scroll, so its click opens the menu. */
   const barButton = (kind: MenuBarKind) => ({
     ref: barButtons[kind],
     ...opens(barButtons[kind].current),
     onPointerEnter: (e: React.PointerEvent) => void (e.pointerType === "mouse" && switchTo(kind)),
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-      pressOpened.current = e.pointerType === "mouse" && e.button === 0 && menu?.kind !== kind;
-      if (!pressOpened.current) return;
+      pressed.current = e.pointerType === "mouse" && e.button === 0;
+      if (!pressed.current) return;
+      if (menu?.kind === kind) return setMenu(null);
       // First, so the menu gives the focus back to its button.
       e.currentTarget.focus({ preventScroll: true });
       show(kind, e.currentTarget);
@@ -219,10 +220,10 @@ export function AppBar() {
     // The browser would move the focus from the menu the press opened to the button.
     onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
     // A held Enter or Space that picked a row goes on repeating on the button, which has the focus again.
-    onKeyDown: (e: React.KeyboardEvent) => void (e.repeat && e.preventDefault()),
+    onKeyDown: (e: React.KeyboardEvent) => void (e.repeat && (e.key === "Enter" || e.key === " ") && e.preventDefault()),
     onClick: (e: React.MouseEvent) => {
       // A click by the keyboard or assistive technology (detail 0) has no press of its own.
-      if (e.detail > 0 && pressOpened.current) return void (pressOpened.current = false);
+      if (e.detail > 0 && pressed.current) return void (pressed.current = false);
       // A finger's or a pen's press gave the button no focus (onMouseDown).
       (e.currentTarget as HTMLElement).focus({ preventScroll: true });
       open(e, kind);

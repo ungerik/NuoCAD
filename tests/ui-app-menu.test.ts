@@ -135,14 +135,16 @@ describe("NuoCAD and File as a menu bar", () => {
     expect(document.activeElement).toBe(file());
   });
 
-  it("open on the mouse's press, stay open on a release over the title, and close on the next click", () => {
+  it("open on the mouse's press, stay open on a release over the title, and close on the next press", () => {
     mouse("down", app());
     expect(expanded()).toEqual(["true", "false"]);
     expect(document.activeElement).toBe(el.querySelector(".menu"));
     mouse("up", app());
     clicked(app());
     expect(expanded()).toEqual(["true", "false"]);
+    // The press closes it, so a release that slips off the title, which makes no click, leaves nothing open.
     mouse("down", app());
+    expect(el.querySelector(".menu")).toBeNull();
     mouse("up", app());
     clicked(app());
     expect(el.querySelector(".menu")).toBeNull();
@@ -184,11 +186,13 @@ describe("NuoCAD and File as a menu bar", () => {
     expect(usePrefsWindow.getState().open).toBe(true);
   });
 
-  it("pick by a drag from the title also after a press on the menu that picked nothing", () => {
+  it("pick by a drag from the other title also after a press on the menu that picked nothing", () => {
     click(app());
     mouse("down", el.querySelector(".menu .heading")!);
     mouse("up", el.querySelector(".menu .heading")!);
-    mouse("down", app());
+    expect(expanded()).toEqual(["true", "false"]);
+    mouse("down", file());
+    hover(app());
     mouse("up", row("Preferences…"));
     expect(usePrefsWindow.getState().open).toBe(true);
   });
@@ -201,7 +205,6 @@ describe("NuoCAD and File as a menu bar", () => {
     expect(expanded()).toEqual(["true", "false"]);
     // Nor where it slips just off the title, between it and the menu or onto the first row's edge.
     mouse("down", app(), { clientX: 20, clientY: 28 });
-    clicked(app());
     expect(el.querySelector(".menu")).toBeNull();
     mouse("down", app(), { clientX: 20, clientY: 28 });
     mouse("up", el, { clientX: 20, clientY: 30 });
@@ -236,7 +239,7 @@ describe("NuoCAD and File as a menu bar", () => {
     press(menu, "Enter");
     expect(usePrefsWindow.getState().open).toBe(true);
     // The repeats that follow on the title do not click it.
-    expect([press(app(), "Enter", true), press(app(), "Enter")]).toEqual([true, false]);
+    expect([press(app(), "Enter", true), press(app(), "Enter"), press(app(), "Tab", true)]).toEqual([true, false, false]);
   });
 
   it("give the focus back to the button a finger tapped", () => {
