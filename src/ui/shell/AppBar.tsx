@@ -218,6 +218,8 @@ export function AppBar() {
     },
     // The browser would move the focus from the menu the press opened to the button.
     onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
+    // A held Enter or Space that picked a row goes on repeating on the button, which has the focus again.
+    onKeyDown: (e: React.KeyboardEvent) => void (e.repeat && e.preventDefault()),
     onClick: (e: React.MouseEvent) => {
       // A click by the keyboard or assistive technology (detail 0) has no press of its own.
       if (e.detail > 0 && pressOpened.current) return void (pressOpened.current = false);

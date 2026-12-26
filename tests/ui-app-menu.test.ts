@@ -31,6 +31,7 @@ afterEach(() => {
   usePrefsWindow.setState({ open: false });
   useUpdates.setState({ state: null });
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "userActivation");
 });
 
 const app = () => el.querySelector<HTMLButtonElement>("button.appmenu")!;
@@ -42,11 +43,12 @@ const rows = () => [...(el.querySelector(".menu")?.children ?? [])].map((r) => (
 const key = (k: string) => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
 /** The pointer comes over a button (React tells pointerenter from pointerover). */
 const hover = (b: Element, pointerType = "mouse") => act(() => void b.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType })));
-/** The mouse button goes down on or comes up from an element, as a browser says it: the pointer's event, then the mouse's. */
+/** The mouse button goes down on or comes up from an element, as a browser says it: the pointer's event, then the mouse's,
+ *  whose default moves the focus. The pointer is far from the titles unless `init` says where. */
 const mouse = (type: "down" | "up", b: Element, init: PointerEventInit = {}) =>
   act(() => {
-    b.dispatchEvent(new PointerEvent(`pointer${type}`, { bubbles: true, cancelable: true, pointerType: "mouse", button: 0, ...init }));
-    b.dispatchEvent(new MouseEvent(`mouse${type}`, { bubbles: true, cancelable: true, button: 0 }));
+    b.dispatchEvent(new PointerEvent(`pointer${type}`, { bubbles: true, cancelable: true, pointerType: "mouse", button: 0, clientX: 300, clientY: 300, ...init }));
+    if (b.dispatchEvent(new MouseEvent(`mouse${type}`, { bubbles: true, cancelable: true, button: 0 })) && type === "down") b.closest("button")?.focus();
   });
 /** The click that ends a press and release on one element. */
 const clicked = (b: Element) => act(() => void b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
@@ -163,8 +165,13 @@ describe("NuoCAD and File as a menu bar", () => {
     mouse("down", file());
     hover(app());
     expect(expanded()).toEqual(["true", "false"]);
-    mouse("up", row("Preferences…"));
-    expect(usePrefsWindow.getState().open).toBe(true);
+    let opened = 0;
+    const stop = usePrefsWindow.subscribe((s, before) => void (s.open && !before.open && opened++));
+    const preferences = row("Preferences…");
+    mouse("up", preferences);
+    clicked(preferences.closest(".appbar") ?? el); // where the browser puts the click of a press and release apart
+    stop();
+    expect([opened, usePrefsWindow.getState().open]).toEqual([1, true]);
     expect(el.querySelector(".menu")).toBeNull();
 
     // A press that starts on a row is the click's: its release alone picks nothing.
@@ -192,6 +199,44 @@ describe("NuoCAD and File as a menu bar", () => {
     mouse("up", row("Preferences…"), { clientX: 20, clientY: 15 });
     expect(usePrefsWindow.getState().open).toBe(false);
     expect(expanded()).toEqual(["true", "false"]);
+    // Nor where it slips just off the title, between it and the menu or onto the first row's edge.
+    mouse("down", app(), { clientX: 20, clientY: 28 });
+    clicked(app());
+    expect(el.querySelector(".menu")).toBeNull();
+    mouse("down", app(), { clientX: 20, clientY: 28 });
+    mouse("up", el, { clientX: 20, clientY: 30 });
+    mouse("up", row("About"), { clientX: 20, clientY: 36 });
+    expect(expanded()).toEqual(["true", "false"]);
+  });
+
+  it("keep the menu open when the press was held too long for the browser to open a file picker or a tab", () => {
+    Object.defineProperty(navigator, "userActivation", { value: { isActive: false }, configurable: true });
+    mouse("down", app());
+    mouse("up", row("Preferences…"));
+    expect(usePrefsWindow.getState().open).toBe(false);
+    expect(expanded()).toEqual(["true", "false"]);
+    clicked(row("Preferences…"));
+    expect(usePrefsWindow.getState().open).toBe(true);
+  });
+
+  it("leave a field its spaces, and take a held key for one press", () => {
+    click(app());
+    const field = el.appendChild(document.createElement("input"));
+    const press = (at: Element, k: string, repeat = false) => {
+      const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, repeat });
+      act(() => void at.dispatchEvent(e));
+      return e.defaultPrevented;
+    };
+    expect(press(field, " ")).toBe(false);
+    const menu = el.querySelector(".menu")!;
+    press(menu, "ArrowDown");
+    press(menu, "ArrowDown");
+    expect(press(menu, "Enter", true)).toBe(true);
+    expect(usePrefsWindow.getState().open).toBe(false);
+    press(menu, "Enter");
+    expect(usePrefsWindow.getState().open).toBe(true);
+    // The repeats that follow on the title do not click it.
+    expect([press(app(), "Enter", true), press(app(), "Enter")]).toEqual([true, false]);
   });
 
   it("give the focus back to the button a finger tapped", () => {

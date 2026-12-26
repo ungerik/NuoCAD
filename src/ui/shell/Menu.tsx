@@ -62,11 +62,15 @@ export function menuPosition(x: number, y: number, w: number, h: number, vw: num
   return { x: left, y: y + h > vh - 4 ? Math.max(4, y - h) : y };
 }
 
+/** How far a press on a menu's button may slip off it, in pixels, and still be a click: short of its first row's middle. */
+const SLIP = 8;
+
 /** `anchors`: the buttons that open this menu (a collapsed panel has two); a press on one is left to it. `above`: the
  *  menu's bottom edge is at `y`, so it opens upward from there (menuPosition). `onSide`: Left (-1) or Right (1) was
  *  pressed, for a menu that stands beside others in a menu bar. `pickOnRelease`: a mouse button pressed before the menu
- *  opened picks the row it is released over, and closes the menu when released outside it and its anchors. Released where
- *  an anchor stands it picks nothing: in a short window the menu covers its button, and a plain click ends there. */
+ *  opened picks the row it is released over, and closes the menu when released outside it. Released where an anchor
+ *  stands, or up to SLIP beside it, it does neither: a plain click ends there, also where a short window has the menu
+ *  cover its button. */
 export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pickOnRelease = false }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void; anchors?: readonly (Element | null | undefined)[]; above?: boolean; onSide?: ((step: -1 | 1) => void) | undefined; pickOnRelease?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
@@ -110,21 +114,25 @@ export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pic
     setPos(menuPosition(x, y, r.width, r.height, innerWidth, innerHeight, above));
   }, [x, y, above]);
 
+  /** Whether a release ends a drag from the menu's button: the mouse button went down before the menu opened, and came up
+   *  away from where the button stands. */
+  const endsDrag = (e: Pick<PointerEvent, "pointerType" | "button" | "clientX" | "clientY">) =>
+    pickOnRelease &&
+    e.pointerType === "mouse" &&
+    e.button === 0 &&
+    !pressedHere.current &&
+    !(anchors ?? []).some((a) => {
+      const r = a?.getBoundingClientRect();
+      return r !== undefined && e.clientX >= r.left - SLIP && e.clientX < r.right + SLIP && e.clientY >= r.top - SLIP && e.clientY < r.bottom + SLIP;
+    });
+
   useEffect(() => {
-    if (!pickOnRelease) return;
     const up = (e: PointerEvent) => {
-      if (e.pointerType === "mouse" && e.button === 0 && pressClosesMenu(e.target as Node, ref.current, anchors)) onClose();
+      if (endsDrag(e) && pressClosesMenu(e.target as Node, ref.current, anchors)) onClose();
     };
     addEventListener("pointerup", up, true);
     return () => removeEventListener("pointerup", up, true);
-  }, [pickOnRelease, onClose, anchors]);
-
-  /** Whether the pointer is where a button that opens this menu stands, also when the menu covers it. */
-  const overAnchor = (e: React.PointerEvent) =>
-    (anchors ?? []).some((a) => {
-      const r = a?.getBoundingClientRect();
-      return r !== undefined && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
-    });
+  });
 
   /** What a click on a row does, or a release over it. */
   const pick = (it: Exclude<MenuItem, "sep" | { readonly heading: string }>) => {
@@ -144,6 +152,8 @@ export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pic
       if (e.key === "Tab") return e.preventDefault(), e.stopPropagation(), onClose();
       if (onSide && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return e.preventDefault(), e.stopPropagation(), onSide(e.key === "ArrowLeft" ? -1 : 1);
       if (!MENU_KEYS.has(e.key)) return;
+      // A field that took the focus while the menu is open (the S box, a command key's dialog) gets its spaces.
+      if (e.key === " " && (e.target as Partial<Element>).matches?.("input, textarea, select, [contenteditable]")) return;
       e.stopPropagation();
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -153,7 +163,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pic
       } else {
         // Enter or Space: it would go on to press the button that gets the focus back when the menu closes.
         e.preventDefault();
-        const it = chosen ? items[lit] : undefined;
+        const it = chosen && !e.repeat ? items[lit] : undefined;
         if (typeof it === "object" && "label" in it && !it.disabled && !it.unported) {
           if (!it.stay) onClose();
           it.run?.();
@@ -198,7 +208,9 @@ export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pic
             className={`row ${why ? "disabled" : ""} ${it.unported ? "unported" : ""} ${lit === i ? "lit" : ""}`}
             title={it.tip ?? why ?? undefined}
             onPointerEnter={() => light(why ? -1 : i, false)}
-            onPointerUp={(e) => void (pickOnRelease && e.pointerType === "mouse" && e.button === 0 && !pressedHere.current && !overAnchor(e) && pick(it))}
+            // After a press held for seconds the browser no longer lets the page open a file picker or a tab: the menu
+            // stays open then, and a click picks the row.
+            onPointerUp={(e) => void (endsDrag(e) && navigator.userActivation?.isActive !== false && pick(it))}
             onClick={() => pick(it)}
           >
             <span className="flex w-4 shrink-0 items-center justify-center text-primary" aria-hidden="true">
