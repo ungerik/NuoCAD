@@ -292,6 +292,9 @@ ipcMain.on(CHANNELS.document, (e, doc: unknown) => {
   win.setDocumentEdited(edited);
 });
 
+// The page's NuoCAD › Quit NuoCAD: what the native menu's Quit does, the question about unsaved changes included.
+ipcMain.on(CHANNELS.quit, (e) => fromApp(e) && app.quit());
+
 // Compute in the main process (EL3): the page sends tasks; the HF token stays here, encrypted by the system's keychain
 // where there is one.
 const compute = createDesktopCompute({

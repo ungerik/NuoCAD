@@ -148,6 +148,7 @@ Defined in `src/electron/api.ts` and exposed via `contextBridge.exposeInMainWorl
 | `platform` | `string` | `process.platform` (`"darwin"`, `"win32"`, or `"linux"`) |
 | `ready(problem)` | `(problem: string \| null) => void` | Sent once, when the CAD runtime has loaded, OpenCascade included, or did not start (`problem` says why, truncated to 2000 chars). Releases queued `open-file` designs. |
 | `document(name, edited)` | `(name: string, edited: boolean) => void` | Updates window title (`name` truncated to `MAX_TITLE = 200` chars) and macOS document-edited dot (or `• ` prefix on Windows/Linux). |
+| `quit()` | `() => void` | Quits the app (the page's `NuoCAD › Quit NuoCAD`), as the native menu's Quit does; a design with unsaved changes asks first. |
 | `onOpenFile(open)` | `(open: (file: GivenFile) => void) => void` | Registers callback for `{ name: string, bytes: Uint8Array }` designs opened from the OS. |
 | `compute` | `DesktopCompute` | Main-process compute host interface |
 | `updates` | `DesktopUpdates` | Main-process updater interface |
@@ -193,6 +194,7 @@ Defined in `src/electron/api.ts` and exposed via `contextBridge.exposeInMainWorl
 |---|---|---|
 | `nuocad:ready` | renderer → main | Runtime loaded, OpenCascade included (or startup error) |
 | `nuocad:document` | renderer → main | Design name and unsaved flag for window title |
+| `nuocad:quit` | renderer → main | Quit the app; unsaved changes ask first |
 | `nuocad:open-file` | main → renderer | Deliver `.nuocad` file opened by OS |
 | `nuocad:compute.config` | renderer → main | Provider settings (excluding tokens) |
 | `nuocad:compute.token` | renderer ⇄ main | Store or delete HF token |

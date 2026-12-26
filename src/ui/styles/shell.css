@@ -65,9 +65,16 @@
     font-weight: 600;
     letter-spacing: -0.01em;
     color: var(--color-foreground);
-    margin-right: 4px;
   }
 
+  .appbar .appmenu {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+
+  .appbar .appmenu,
   .appbar .file {
     position: static;
     height: 24px;
@@ -82,6 +89,8 @@
     transition: background-color 120ms ease, border-color 120ms ease;
   }
 
+  .appbar .appmenu:hover,
+  .appbar .appmenu.open,
   .appbar .file:hover,
   .appbar .file.open {
     background: var(--color-toolbar-control-hover);

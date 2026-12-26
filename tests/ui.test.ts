@@ -1532,7 +1532,7 @@ describe("app state and sketch tools", () => {
     expect(pressClosesMenu(menu as unknown as Node, menu as unknown as Element, anchors)).toBe(false);
     expect(pressClosesMenu({} as Node, menu as unknown as Element, anchors)).toBe(true);
     expect(pressClosesMenu({} as Node, menu as unknown as Element)).toBe(true);
-    expect(["Escape", "Enter", "ArrowUp", "ArrowDown"].every((k) => MENU_KEYS.has(k))).toBe(true);
+    expect(["Escape", "Enter", " ", "ArrowUp", "ArrowDown"].every((k) => MENU_KEYS.has(k))).toBe(true);
     expect(MENU_KEYS.has("l")).toBe(false);
     expect([nextLit([1, 3, 4], -1, true), nextLit([1, 3, 4], -1, false), nextLit([1, 3, 4], 1, false), nextLit([1, 3, 4], 4, true)]).toEqual([1, 4, 4, 1]);
   });

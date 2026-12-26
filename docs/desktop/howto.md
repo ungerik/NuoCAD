@@ -232,7 +232,7 @@ Choose **Help › Check for Updates**; the status bar reports `NuoCAD is up to d
 
 ### Troubleshooting
 
-- **Help › Check for Updates is not shown (or `updates.check()` resolves to an `UpdateState` with `message: "this build does not update itself (it is not an installed release)"`):** You are running `bun run electron` or a local `package:desktop` build without `--release`, where update mode is `"off"` and the Help menu hides the update item.
+- **Help › Check for Updates is not shown (or `updates.check()` resolves to an `UpdateState` with `message: "this build does not update itself (it is not an installed release)"`):** You are running `bun run electron` or a local `package:desktop` build without `--release`, where update mode is `"off"` and the Help and NuoCAD menus hide the update item.
 - **Update fails to install after closing the window:** NuoCAD displays an error dialog (`NuoCAD could not update`) and reopens the main window so you can retry with **Help › Check for Updates**.
 - **Linux AppImage sandbox notice:** On distributions that restrict unprivileged user namespaces (such as Ubuntu 24.04 with default AppArmor), the AppImage may run with Chromium's sandbox disabled (`--no-sandbox`). See the [Explanation](explanation.md#trade-offs) for details.
 

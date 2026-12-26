@@ -7,6 +7,7 @@
 
 import { REPOSITORY } from "./about";
 import type { DesktopApi } from "../electron/api.js";
+import type { MenuItem } from "./shell/Menu";
 
 export const RELEASES = `${REPOSITORY}/releases/latest`;
 
@@ -28,6 +29,14 @@ export function desktop(w: { readonly nuocadDesktop?: DesktopApi } = globalThis 
   return d && d.edition === "desktop" ? d : null;
 }
 
+/** The end of the NuoCAD menu: Quit, in the desktop app only (a page in a browser has nothing to quit). Windows gives
+ *  the native menu's own item no key, so none is named there. Agents get no tool for it: it ends the app, with their
+ *  own link, and changes neither the design nor the view (TODOS.md, the electron-edition entry). */
+export function quitMenuItems(d: DesktopApi | null): MenuItem[] {
+  if (!d) return [];
+  return ["sep", { label: "Quit NuoCAD", ...(d.platform === "win32" ? {} : { key: "Ctrl+Q" }), tip: "A design with unsaved changes asks first", run: () => d.quit() }];
+}
+
 /** The system a browser runs on, for its download, or null when the build would not run there (a phone, an
  *  unknown system). An Intel Mac cannot be told from Apple silicon in a browser: it gets the Apple silicon build, which
  *  the label names. */
@@ -43,7 +52,7 @@ export function visitorSystem(nav: { readonly userAgent: string; readonly userAg
   return null;
 }
 
-/** The Help menu's item and the About window's line for the visitor's download: the file for their system, or the
+/** The Help and NuoCAD menus' item and the About window's line for the visitor's download: the file for their system, or the
  *  release page when there is none for it. */
 export function desktopDownload(nav: Parameters<typeof visitorSystem>[0]): { readonly url: string; readonly tip: string } {
   const system = visitorSystem(nav);

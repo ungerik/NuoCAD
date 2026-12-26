@@ -37,6 +37,7 @@ const api: DesktopApi = {
   platform: "darwin",
   ready: () => undefined,
   document: () => undefined,
+  quit: () => undefined,
   compute: {
     configure: (c) => void fake.configs.push(c),
     setToken: async (t) => (fake.tokens.push(t), (kept = { hasToken: !!t, encrypted: true, ...(t && keepProblem ? { problem: keepProblem } : {}) })),
