@@ -4,6 +4,12 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the agent plugin installs v0.12.0 (2026-12-26)
+
+This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity installed
+`v0.11.1` until now. Its agents get what `v0.12.0` brought: patterns, ribs and webs, Split Body, full-round fillets, steps
+that take every body of another step, Compare Designs, and checks of a design that don't change it.
+
 ## v0.12.0 (2026-12-26): patterns, ribs and webs, Split Body, and comparing designs
 
 Bodies, features and faces repeat in rows, grids and rings. Ribs and webs build thin supporting walls, Split Body cuts a

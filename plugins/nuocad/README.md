@@ -55,7 +55,7 @@ token that `nuocad-bridge` or the desktop app made there ("What it runs and fetc
 - **The first start** installs that runtime, once: `npm ci --ignore-scripts` (no package's install scripts run) into
   a cache folder outside the plugin, about 180 MB on disk (35 MB to download). npm downloads:
   - NuoCAD's release tarball for the plugin's version, from GitHub
-    (`https://github.com/ungerik/NuoCAD/releases/download/v0.11.1/nuocad-0.11.1.tgz`);
+    (`https://github.com/ungerik/NuoCAD/releases/download/v0.12.0/nuocad-0.12.0.tgz`);
   - from registry.npmjs.org: `@modelcontextprotocol/sdk` 1.32.2, replicad and its OpenCASCADE WebAssembly (two
     builds of about 23 MB each), planegcs, the libraries of NuoCAD's user interface, which its package names but this
     server does not load (React, Base UI, Lucide's icons), and the packages all of these depend on: 120 packages, 121
