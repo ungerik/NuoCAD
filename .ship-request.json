@@ -1,6 +1,7 @@
 {
   "mergePr": {
     "method": "squash",
-    "targetRace": "merge"
+    "targetRace": "merge",
+    "versionPerPr": false
   }
 }
