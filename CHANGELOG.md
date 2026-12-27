@@ -47,6 +47,75 @@ This is no port iteration, so it names no solidcraft commit. See the [file stora
 - **For contributors**, each merge publishes a [version](docs/release.md) before updating the site.
   A draft takes the package built from that commit. Published packages stay unchanged.
 
+## Unreleased: research and a plan for NuoCAD's own kernel module (2026-12-27)
+
+This is no port iteration, so it names no solidcraft commit. It changes documents only.
+
+- **Research** (`docs/rust-kernel-research.md`): what a Rust port of OpenCascade (OCCT) could change for NuoCAD and
+  what wrapping the C++ from Rust already gives, the gaps NuoCAD fills itself, how kernel crashes could be recovered
+  from, Fornjot and other Rust kernels, what the LGPL 2.1 allows for a translation and for a wrapper, the Rust and
+  Emscripten toolchain, existing wrappers and their published sizes, OCCT's releases, and its vendor's new C
+  interface (CascadeGeometryLight, published in December 2026). It also records:
+  - solidcore, the Rust port of NVIDIA's SMLib that upstream solidcraft now builds on (Apache-2.0), and a direct
+    Rust port of OCCT that a third party published in December 2026: candidates for a later Rust kernel;
+  - an earlier research session on OCCT as a project (2026-12-23): how it is maintained, its forks, a public
+    benchmark of kernels, five bugs cut down to C++, and NuoCAD's tests on OCCT 8.0.2;
+  - upstream solidcraft's own experimental OCCT backend behind a C interface;
+  - the sketch solver PlaneGCS and how NuoCAD uses it, and a measurement of upstream solidcraft's Rust sketch
+    solver: it compiles to WebAssembly unchanged and solved a test sketch.
+- **A plan** (`docs/plans/2026-12-27-occt-kernel-module.md`), whose two gates are started: one WebAssembly module
+  built in this repository from OCCT, a thin C++ shim and NuoCAD's kernel in Rust, with TypeScript types generated
+  from the Rust API, in place of replicad. It lists what the Rust layer fills in that OCCT lacks, the changes to
+  today's `GeometryKernel` interface worth making, and the debug information a failure carries: which OCCT call
+  failed, what was tried, readable stacks, and a file that reproduces it. Its first step is a gate that measures
+  one slice against today's adapter. The sketch solver comes under the same API, as the owner decided: upstream's
+  Rust solver is used directly, in a file of its own, and a second, smaller gate runs it on NuoCAD's sketch tests
+  before it takes PlaneGCS's place.
+- **The owner's answers to the plan's decisions,** given the same day:
+  - the work did not start at first; later the same day the owner gave the word to start, with the two gates
+    (below);
+  - what the first gate must show is confirmed;
+  - NuoCAD's kernel code will be MIT or Apache-2.0, compatible with OCCT's licence;
+  - built modules will be assets of GitHub releases;
+  - no app embeds NuoCAD today, so nothing has to change over;
+  - OCCT's vendor is not asked about CascadeGeometryLight;
+  - the kernel does not recover from a crash by itself, and that design stays in `TODOS.md` to observe;
+  - a solver change may move sketches that are not fully constrained, because nobody has used NuoCAD for real work
+    yet;
+  - where the kernel fills a gap, NuoCAD's own TypeScript is translated into Rust, and upstream's Rust is not taken;
+  - a Rust kernel, upstream's solidcore first, is measured on NuoCAD's own parts once the first gate says go.
+- **What a last review of the plan made more exact:**
+  - the permissive licence covers what NuoCAD wrote itself; the six geometry files that follow solidcore stay
+    under Apache-2.0 alone, and the repository's licence files have to name the kernel as licensed apart before
+    a built module is published;
+  - what a kernel crash does without recovery: the TypeScript client reports it and keeps every later call out
+    of the dead instance;
+  - how faces, edges and corners are ordered and numbered today, which the Rust layer keeps;
+  - what cannot cross the API as JSON, the function `split` takes among it;
+  - who holds a body, so that none is released while still in use;
+  - in which order the tests move, and which tests cannot run on another kernel;
+  - how each of the two gates is measured, so that neither passes on an empty set or a guessed size;
+  - how solidcore is compared with OCCT: each replays whole sessions by itself.
+
+- **The work started the same day.** The owner asked for the two gates to start: the kernel's (one slice of
+  about ten operations, measured against today's adapter) and the sketch solver's (upstream's Rust solver on
+  NuoCAD's sketch tests). They run side by side as three pieces of work, because how the kernel's gate is
+  measured is fixed apart from the slice it measures. Every later step waits for its gate's go. With the word to
+  start the owner answered three points the plan had kept for that day:
+  - the TypeScript types generated from the Rust API take the kernel's licence;
+  - the geometry that follows solidcore gets a crate of its own under Apache-2.0 alone. The plan says what
+    was looked at for it: the six files follow code that solidcraft's authors wrote, not NVIDIA's; writing them
+    again is not taken, because it would drift back to upstream's while making upstream harder to follow; and
+    asking upstream for the MIT option is the owner's to do;
+  - no app embeds NuoCAD, and no designs made for real work exist, as before.
+
+  Three points were not answered and apply as the plan proposes: what the solver gate must show, that the
+  kernel gate's comparison needs every operation of its slice covered by a test and a recorded session, and
+  that replicad goes.
+- `docs/plans/README.md` and `TODOS.md` list both, and the README's document map lists the research.
+  `docs/design.md`, `docs/cad-landscape.md`, the porting guide and the remote-runtime findings each got a dated
+  note that points at them.
+
 ## Unreleased: the agent asks you, and hears what you do (2026-12-27)
 
 NuoCAD's own, no port. **An agent can ask in the app** for what only you can point at or judge.

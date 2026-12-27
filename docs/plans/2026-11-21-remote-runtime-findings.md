@@ -144,6 +144,9 @@ What the numbers say:
 
 ## A native kernel
 
+*Note 2026-12-27:* [2026-12-27-occt-kernel-module.md](2026-12-27-occt-kernel-module.md) plans the adapter written
+once more, in Rust over OCCT's C++, in a form that serves WebAssembly first and a native build later.
+
 - **On a server, the WASM build is the starting point.** It needs no port, and the same log
   replays to the same result in the browser and on the server because both run the same code.
 - **A native sketch solver** removes at most the solver's share of a sketch step (6 to 16%).
