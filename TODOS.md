@@ -1409,6 +1409,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     edges pass through the former midpoint, the axes, points and planes of `src/ops/construct.ts`, Offset Plane's
     `through` and Plane at Angle's `pivot` look for the edge on the original curve (`edgesAt`). Where two walls of a
     sheet cross at the middles of both edges, they can still take the first.
+  - Construction geometry made from a sketch, where the sketch or what else it is made from was later moved to another
+    component (`component.move_features`) or that component deleted, is built after that step once the sketch is opened
+    again: a waiting construction step holds up only steps that read bodies (`heldBy` in `src/ops/replay.ts`), and where a
+    sketch, plane, axis or point belongs has no history as bodies have. Every step says ok. Reproduce: component Part; a
+    sketch on XY with a line from (5, 5) to (5, 30); `construct.axis.edge` on the line; `component.move_features` of the
+    sketch to Part; `occurrence.move` of Part by (100, 50, 0); a rectangle (8, 5) to (10, 15) on XY revolved about the axis;
+    then Edit Sketch and Finish Sketch on the first sketch, unchanged. The axis goes from (5, 5, 0) to (105, 55, 0), and the
+    revolved body from 502.65 to 12063.72 mm³. With Plane at Angle it is so since before the axes and points came.
 - **As upstream, though it can surprise:** a plane made on a body stays when the body is moved afterwards (`solid.move`,
   whose `carry` is not ported); and for Offset Plane and Plane at Angle a model edge's or
   cylinder's line runs in the direction whose largest component is positive, read again on every rebuild, so an edit that
