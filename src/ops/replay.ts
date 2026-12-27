@@ -5610,6 +5610,12 @@ export class Replayer {
     // A Project, Intersect or Include 3D step's refs, or a constraint's or dimension's model operands (links.ts stepRefs).
     const list = stepRefs(command, step.params);
     if (!list || !list.length) return stepFailed(base, "refs must list what to project");
+    // Where the sketch is at this place in the log: an earlier move of it to another component may still wait, for what
+    // is made from the sketch and so for this very session (holdsUp, waitersOf).
+    const component = (ctx.readEarly?.get(step.stepId)?.passed ?? []).reduce((at, s) => {
+      const to = s.params["component"] ?? s.component ?? ROOT_COMPONENT, features = s.params["features"];
+      return s.command === "component.move_features" && Array.isArray(features) && features.includes(target.stepId) && typeof to === "string" && (to === ROOT_COMPONENT || ctx.components.has(to)) ? to : at;
+    }, target.component);
     const findSketch = (key: string): SketchState | undefined => {
       const direct = ctx.sketches.get(key);
       if (direct) return direct;
@@ -5618,7 +5624,7 @@ export class Replayer {
         if (s.command !== "sketch.create" || s.params["name"] !== key) continue;
         const sk = ctx.sketches.get(s.stepId);
         if (!sk) continue;
-        if (sk.component === target.component) return sk;
+        if (sk.component === component) return sk;
         if (!fallback) fallback = sk;
       }
       return fallback;
@@ -5665,7 +5671,7 @@ export class Replayer {
         sourceWorld(ctx.occurrences, holder, path);
         path = undefined;
       }
-      const rel = source === null ? null : this.pickedFrame(ctx, pinned[i], target.component, source, path);
+      const rel = source === null ? null : this.pickedFrame(ctx, pinned[i], component, source, path);
       return rel ? { ...world, frame: placeFrame(invertRigid(rel), target.frame) } : world;
     };
     const refs: LinkRef[] = [];

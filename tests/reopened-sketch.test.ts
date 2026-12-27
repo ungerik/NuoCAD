@@ -446,10 +446,11 @@ describe("a step that a later one has to be built before", () => {
   // that changes it.
   describe("after its construction geometry's sources went to another component", () => {
     /** A sketch in the root with one line from (5, 5) to (5, 30), beside a component `Part` that stands free. */
-    function lineBesidePart() {
+    function lineBesidePart(before: (ops: PilotCadOps) => void = () => undefined) {
       const ops = fresh();
       const part = run(ops, "component.create", { name: "Part", grounded: false }).feature;
       run(ops, "component.activate", { component: "root" });
+      before(ops);
       const sketch = run(ops, "sketch.create", { plane: "XY" }).feature;
       const curve = run(ops, "sketch.line", { points: [[5, 5], [5, 30]] }).created!.curves[0]!;
       run(ops, "sketch.finish", {});
@@ -485,6 +486,22 @@ describe("a step that a later one has to be built before", () => {
       expectClose([...body(ops, "Block").bbox.min], [0, 0, 5]);
       reopen(ops, line.sketch);
       expectClose([...body(ops, "Block").bbox.min], [0, 0, 5]);
+      allOk(ops);
+    });
+
+    // The move waits for the axis, the axis for the sketch's new finish: the session is read before the move.
+    it.each([false, true])("projects into the sketch from where it is now (the axis moved along: %s)", (along) => {
+      let box = "";
+      const { ops, part, line, away } = lineBesidePart((o) => void (box = run(o, "solid.box", { corner: [0, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature));
+      const axis = run(ops, "construct.axis.edge", { edge: line }).feature;
+      run(ops, "component.move_features", { features: [line.sketch, ...(along ? [axis] : [])], component: part });
+      away();
+      const linked = () => ops.sketches().find((s) => s.stepId === line.sketch)!.points.filter((p) => p.link).map((p) => p.pos);
+      run(ops, "sketch.edit", { sketch: line.sketch });
+      run(ops, "sketch.project", { refs: [{ edge: { step: box, role: "+x|+y" } }] });
+      expectClose(linked().flat(), [-80, -40]);
+      run(ops, "sketch.finish", {});
+      expectClose(linked().flat(), [-80, -40]);
       allOk(ops);
     });
 

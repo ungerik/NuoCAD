@@ -217,7 +217,8 @@ describe("editing a construction plane whose base changes", () => {
     await editFeature(p);
     state().patchDialog({ distance: "9" });
     await mutated(sent(offsetPlaneCall(dialog("offsetPlane"))), "higher");
-    expectClose(plane(p).frame.origin, [0, 0, 29]);
+    // Above the middle of the block's top, 40 × 30 mm.
+    expectClose(plane(p).frame.origin, [20, 15, 29]);
   });
 });
 

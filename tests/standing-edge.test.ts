@@ -73,6 +73,30 @@ describe("an edge a later cut ends at its former middle", () => {
     expectClose(ends().flat(), [0, 0, 50, 0]);
   });
 
+  // The centre of so flat an arc is only as good as the three points it is read from.
+  it.each(["right", "left"] as const)("is still the %s half of an arc 100 mm long and 10 m in radius", (side) => {
+    const ops = new PilotCadOps(kernel, solver);
+    const outline = run(ops, "sketch.create", { plane: "XY" }).feature;
+    const sag = 10_000 - Math.sqrt(10_000 ** 2 - 50 ** 2);
+    run(ops, "sketch.arc.three_point", { start: [0, 20], through: [50, 20 + sag], end: [100, 20] });
+    run(ops, "sketch.line", { points: [[0, 20], [0, 0], [100, 0], [100, 20]] });
+    run(ops, "sketch.finish", {});
+    const step = run(ops, "solid.extrude", { sketch: outline, distance: 10, name: "Bar" }).feature;
+    const edges = ops.getState().steps.find((s) => s.stepId === step)!.topology!.edges;
+    const arc = edges.find((e) => Math.hypot(e.midpoint[0] - 50, e.midpoint[1] - 20 - sag, e.midpoint[2] - 10) < 1e-5)!;
+    // Cut off 1 mm before the arc's middle, then exactly there.
+    const corner = (gap: number) => (side === "right" ? [-10 - gap, -5, -5] : [arc.midpoint[0] + gap, -5, -5]);
+    const tool = run(ops, "solid.box", { corner: corner(1), length: side === "right" ? arc.midpoint[0] + 10 : 100, width: 60, height: 30, name: "Tool", operation: "new" }).feature;
+    run(ops, "solid.combine", { target: "Bar", tools: ["Tool"], operation: "cut" });
+    const sketch = run(ops, "sketch.create", { plane: "XY" }).feature;
+    run(ops, "sketch.project", { refs: [{ edge: { step, role: arc.role } }] });
+    run(ops, "sketch.finish", {});
+    must(ops.amend(tool, { corner: corner(0) }, meta(ops, "cut at the middle")));
+    expect(failures(ops)).toEqual([]);
+    const xs = ops.sketches().find((s) => s.stepId === sketch)!.points.filter((p) => p.link && p.id.match(/start|end/)).map((p) => p.pos[0]).sort((a, b) => a - b);
+    expectClose(xs, side === "right" ? [50, 100] : [0, 50], 1e-4);
+  });
+
   it("is gone where only others pass that point", () => {
     const ops = new PilotCadOps(kernel, solver);
     const step = run(ops, "solid.box", { corner: [0, 0, 0], length: 100, width: 10, height: 10, name: "Bar" }).feature;
