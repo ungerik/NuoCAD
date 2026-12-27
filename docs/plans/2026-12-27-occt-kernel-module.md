@@ -6,7 +6,8 @@ the best possible Rust and TypeScript API with the original C++ to benefit from 
 day, "I meant no third part wrapper. the api should actually not tightly represent OCCT, but be more high level and
 represent what NuoCAD needs and fill in the gaps to the C++ with Rust code"). Status: **proposed**. Nothing is
 built. Ten decisions are open for the owner ("Open decisions": 1 to 9 and 11); decision 10, on the sketch solver,
-was answered on the day the plan was written.
+was answered on the day the plan was written. The counts of NuoCAD's own code were taken again at `ad968896`,
+after the construction axes and points (#138) added five methods to `GeometryKernel`.
 
 Revised the same day, four times: after a review found gaps in crash recovery, in the gate and in the licence's
 timing; after an earlier research session on OCCT itself (2026-12-23), whose notes are not on `main`, was read;
@@ -43,11 +44,11 @@ The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research
 
 - **What gets built.** One WebAssembly module, built in this repository from four things: OCCT, a thin C++ shim,
   NuoCAD's kernel in Rust, and generated TypeScript types. It replaces replicad and its OCCT build.
-- **What the Rust kernel is.** Today's `GeometryKernel` (67 methods and the optional `memoryBytes`, in
+- **What the Rust kernel is.** Today's `GeometryKernel` (72 methods and the optional `memoryBytes`, in
   `src/kernel/types.ts`) already says what NuoCAD needs: profiles on frames, roles for faces and edges, refusals by
   name. The Rust API starts from it and changes it where both sides gain. The logic behind it moves from TypeScript
-  to Rust: the adapter (`src/kernel/replicad.ts`, 14,171 lines) and the geometry NuoCAD wrote because OCCT has a gap
-  (11 files in `src/kernel/`, 3,165 lines).
+  to Rust: the adapter (`src/kernel/replicad.ts`, 14,290 lines) and the geometry NuoCAD wrote because OCCT has a gap
+  (11 files in `src/kernel/`, 3,167 lines).
 - **What it fixes.** Three hand-written layers become one. TypeScript frees nothing by hand. Any OCCT class is
   reachable, not only the 302 classes today's build binds. Failures carry data, with a debug record that says which
   OCCT call failed, what was tried and which build ran. Operations that OCCT lets a caller stop can be given a time
@@ -376,7 +377,7 @@ session.close();                                     // frees every body of the 
 
 - **Types:** `ts-rs` writes one TypeScript type per Rust type; enums with data become discriminated unions.
   `schemars` writes a JSON Schema per request, used to check requests in tests and development builds.
-- **`src/kernel/types.ts` keeps its names.** At `931f6cd2`, 194 files under `src/` and `tests/` import it by path,
+- **`src/kernel/types.ts` keeps its names.** At `ad968896`, 200 files under `src/` and `tests/` import it by path,
   and nine more beside it in `src/kernel/`. The generated data types go to `src/kernel/generated/` and `types.ts`
   re-exports them. What cannot be generated stays hand-written there: the `GeometryKernel` interface, the
   `KernelFailure` class and six constants. Until KM4 a type-level test proves the generated types and the
@@ -643,7 +644,9 @@ agents made, is a candidate place to show a session's trace.
 - **The sketch file has obligations of its own.** It holds no LGPL code, but upstream's crates are MIT or
   Apache-2.0 and the crates of its solidcore workspace are Apache-2.0, whose `NOTICE` credits NVIDIA. Both
   licences ask that their text and notices travel with the file, and Apache-2.0 asks that changed files say so. The
-  same list is made for it before step KS3 publishes it.
+  same list is made for it before step KS3 publishes it. NuoCAD carries the Apache-2.0 text and solidcore's notice
+  already (`licenses/Apache-2.0.txt`, `NOTICE`), since 2026-12-27 and for the solidcore code it rewrote in
+  TypeScript; the sketch file is the first to hold solidcore's crates compiled.
 - **At KM3 and KM4,** when what users get changes: `NOTICE`, the app's `licences.txt` and `licenses/sources.txt` name
   NuoCAD's own build of OCCT; replicad's and opencascade.js's source archives go at KM4. `scripts/lgpl-sources.sh`
   checks the installed packages by name and version (`replicad-opencascadejs 1.2.1` today) and changes with them.
@@ -664,13 +667,13 @@ sketch solver separated is ok".
 
 | | OCCT today | PlaneGCS today |
 |---|---|---|
-| The interface NuoCAD's code calls | `GeometryKernel`, 67 methods | `SketchSolver`, three methods (`src/sketch/solver.ts`) |
+| The interface NuoCAD's code calls | `GeometryKernel`, 72 methods | `SketchSolver`, three methods (`src/sketch/solver.ts`) |
 | What crosses | Objects that live in the kernel's memory and must be freed | Plain data: a sketch model in, a report out |
 | State kept between calls | Every body | None: each solve builds its system and destroys it |
 | After a crash | Every later build is refused until a reload | The module is replaced and the next solve works (`tests/planegcs-restart.test.ts`) |
 | Size | 22.9 MB | 0.48 MB (0.14 MB with brotli) |
 | When it loads | Late; solids wait for it | First; a design without bodies starts on it alone (`src/runtime/lateKernel.ts`) |
-| The code that talks to it | One file of 14,171 lines | One file of 1,084 lines and six helpers of 961 |
+| The code that talks to it | One file of 14,290 lines | One file of 1,084 lines and six helpers of 961 |
 | Who builds it | A third party (`replicad-opencascadejs`) | A third party (`@salusoft89/planegcs` 1.3.0: FreeCAD's solver, with about a dozen text replacements in its C++ and generated bindings) |
 
 **What is wrong with it today** (`TODOS.md`):
@@ -763,7 +766,9 @@ What follows:
   means a change to the copy of upstream's crate whose size is not known until they are listed. Only a sketch
   without splines was run.
 - **Its licences.** The crate is MIT or Apache-2.0. It builds on `cad-geom` and `cad-values` from upstream's
-  solidcore workspace, which are Apache-2.0. Their notices go into `NOTICE` and `ATTRIBUTION.md` with step KS3.
+  solidcore workspace, which are Apache-2.0 alone. `NOTICE` reproduces solidcore's notice and
+  `licenses/Apache-2.0.txt` holds the licence text since 2026-12-27 (#138), for the solidcore code NuoCAD rewrote
+  in TypeScript. Step KS3 adds the crates the sketch file holds to `NOTICE` and `ATTRIBUTION.md`.
   The README's "porting behaviour and data, not Rust" no longer holds for the solver, and KS3 says so there.
 - **Not measured:** NuoCAD's sketch tests and recorded sessions on it, its speed on large sketches beside
   PlaneGCS, and what of `SketchSolver` it lacks (`freedoms`, a radius dragged toward a target). Step KS0 measures
@@ -920,11 +925,11 @@ follows:
 
 ### KM2 in more detail: the six families
 
-The methods of `GeometryKernel` at `931f6cd2`. KM1 may merge or split some ("Changes to today's interface").
+The methods of `GeometryKernel` at `ad968896`. KM1 may merge or split some ("Changes to today's interface").
 
 | Family | Methods of `GeometryKernel` | Count |
 |---|---|---|
-| a. Solids and reads | `primitive`, `extrude`, `boolean`, `lumps`, `transform`, `faceSetTool`, `faceSlab`, `measure`, `topology`, `tessellate`, `triangles`, `edgeCurve`, `faceGeometry`, `faceSurfaces`, `faceDescriptors`, `facesAt`, `facesAmong`, `faceInside`, `faceNormal`, `holds`, `where`, `meets`, `distance`, `signedDistances`, `facesShare`, `faceStays`, `openEdges` | 27 |
+| a. Solids and reads | `primitive`, `extrude`, `boolean`, `lumps`, `transform`, `faceSetTool`, `faceSlab`, `measure`, `topology`, `tessellate`, `triangles`, `edgeCurve`, `edgePieces`, `edgesAt`, `edgeEnds`, `faceGeometry`, `faceSurfaces`, `faceDescriptors`, `facesAt`, `facesAmong`, `faceInside`, `faceNormal`, `faceNearest`, `smoothFaces`, `holds`, `where`, `meets`, `distance`, `signedDistances`, `facesShare`, `faceStays`, `openEdges` | 32 |
 | b. Rounds and walls | `fillet`, `fullRound`, `chamfer`, `shell`, `draftFaces`, `offsetFaces`, `thicken` | 7 |
 | c. Sweeps | `sweep`, `sweepPath`, `screwSweep`, `revolve`, `revolveProfiles`, `loftProfiles`, `wrap` | 7 |
 | d. Surfaces | `extrudeSheet`, `revolveSheet`, `sweepSheet`, `loftSheet`, `stitch`, `unstitch`, `reverseFaces`, `patchRegions`, `patchEdges`, `trim`, `split`, `untrim`, `extend`, `ruled`, `blend`, `boundaryLoop`, `boundaryNetwork`, `surfaceCorner`, `matchSurface`, `fairFaces` | 20 |
@@ -1050,7 +1055,8 @@ Each is written to be read without the rest of this plan. The step that needs th
    sweeps, mitres, fairing, the height-field fill) was ported from solidcraft's Rust into TypeScript as "the rules,
    not the Rust", and adapted to OCCT on the way. It now goes back into Rust. The originals lie in two places with
    different licences: solidcraft's own crates (MIT or Apache-2.0) and the solidcore workspace inside it
-   (Apache-2.0); the research lists each file ("Where the helpers came from"). Upstream also has a small C
+   (Apache-2.0); the research lists each file ("Where the helpers came from"), and since 2026-12-27 `NOTICE` and
+   `ATTRIBUTION.md` ("Material from solidcore") name the licence of each. Upstream also has a small C
    interface over OCCT of its own (`vendor/occt-capi`, MIT or Apache-2.0) that the shim could start from. Needed
    before step KM0 for the shim, and before the sweeps of step KM2 (family c) for the geometry. The sketch solver
    is not part of this question any more: the owner decided on 2026-12-27 that upstream's Rust solver is used as
@@ -1145,7 +1151,7 @@ Each is written to be read without the rest of this plan. The step that needs th
   which one is not documented per release; flags can change the binary interface inside one version. A mismatch is
   undefined behaviour. KM0 pins a pair and shows the match; the fallback is building the standard library, which
   needs a nightly compiler.
-- **Size of the work.** About 17,500 lines of TypeScript become Rust: the adapter's 14,171 and 3,337 of geometry
+- **Size of the work.** About 17,600 lines of TypeScript become Rust: the adapter's 14,290 and 3,339 of geometry
   (the eleven gap-filling files and the two small helpers). About 90 OCCT classes get shim functions. The old
   adapter as an oracle, call by call, is what keeps this from being a rewrite on faith.
 - **An interface that changes while it is ported.** Each change to `GeometryKernel` lands on `main` first, with

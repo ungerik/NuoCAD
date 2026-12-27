@@ -1,6 +1,7 @@
 # Findings: a Rust kernel for NuoCAD, by porting OpenCascade or by wrapping it
 
-Written 2026-12-27 from `main` at `931f6cd2`, at the owner's request. Status: **findings**.
+Written 2026-12-27 from `main` at `931f6cd2`, at the owner's request. Status: **findings**. The counts under
+"Where NuoCAD stands" were taken again at `ad968896`.
 
 The owner's question was hypothetical: if OpenCascade (OCCT) were ported to Rust, with WebAssembly and derived
 TypeScript interfaces as first-class targets, what could be fixed or enabled for NuoCAD and similar projects, what
@@ -83,13 +84,14 @@ of them with a measurement of upstream's Rust solver as WebAssembly.
 
 ## Where NuoCAD stands
 
-Measured in this repository at `931f6cd2`:
+Measured in this repository at `ad968896` (first at `931f6cd2`; the construction axes and points, #138, came
+between and added five methods to the seam):
 
 | What | Figure |
 |---|---|
-| The adapter, `src/kernel/replicad.ts`, the only file under `src/` that imports replicad (nine test files import it too, and seven call OCCT directly through `getOC()`) | 14,171 lines |
-| Manual frees in it (`.delete()`) | 176 calls on 158 lines |
-| The seam it implements, `GeometryKernel` in `src/kernel/types.ts` | 67 methods, and the optional `memoryBytes` |
+| The adapter, `src/kernel/replicad.ts`, the only file under `src/` that imports replicad (nine test files import it too, and seven call OCCT directly through `getOC()`) | 14,290 lines |
+| Manual frees in it (`.delete()`) | 177 calls on 159 lines |
+| The seam it implements, `GeometryKernel` in `src/kernel/types.ts` | 72 methods, and the optional `memoryBytes` |
 | Functions and classes it imports from replicad | 21 |
 | Distinct OCCT class names it calls directly, found by a pattern search (a lower bound) | about 90, in 39 OCCT packages |
 | NuoCAD's own geometry beside it, written because OCCT could not do the job | 11 files in `src/kernel/` |
@@ -315,19 +317,21 @@ NuoCAD's files:
 | File | The upstream source its header names | Workspace |
 |---|---|---|
 | `fair.ts` | `crates/kernel-solidcore/src/fair.rs` | solidcraft |
-| `twist.ts` | `crates/kernel-solidcore/src/sweep_path.rs` | solidcraft |
+| `twist.ts` | `crates/kernel-solidcore/src/sweep_path.rs` and `smlib_sweeps.rs`; `cad-geom` (`path.rs`) for one function, `foldingBend` | both |
 | `mitre.ts` | `crates/kernel-solidcore/src/smlib_sweeps.rs` | solidcraft |
 | `taperclose.ts` | `crates/kernel-solidcore/src/smlib_sweeps.rs` and `solidcore-kernel` (`taper_walls.rs`) | both |
 | `heightFill.ts` | `solidcore-nurbs` (`fill.rs`, `loop_dome.rs`), "ported in method" | solidcore |
 | `matchSide.ts` | `solidcore-kernel/src/eval/surface.rs` | solidcore |
 | `chamferSides.ts` | `solidcore/crates/solidcore-blend` (`chamfer_side.rs`) | solidcore |
-| `spacePath.ts` | `solidcore/crates/cad-geom/src/path.rs`, "MIT OR Apache-2.0, taken under MIT" | solidcore |
+| `spacePath.ts` | `solidcore/crates/cad-geom/src/path.rs` | solidcore |
 | `helix.ts`, `booleanCheck.ts`, `shellSamples.ts` | none: NuoCAD's own construction and checks | |
 
-`spacePath.ts` names a licence for a file of the solidcore workspace that the workspace's manifest does not; which
-holds is to be settled before any of these originals is taken as Rust (the plan's decision 5). A kernel written in
-Rust could link the originals, which brings solidcore with them ("A Rust port of an industrial kernel exists"
-below).
+Until 2026-12-27 the header of `spacePath.ts` named the MIT option for a file of the solidcore workspace, which
+has no such option. `main` corrected that on the same day (#138): the headers of the files that come from solidcore
+say Apache-2.0, `NOTICE` reproduces solidcore's notice, `licenses/Apache-2.0.txt` holds the licence text, and
+`ATTRIBUTION.md` lists each file ("Material from solidcore"). Whether any of these originals is taken as Rust is
+the plan's decision 5. A kernel written in Rust could link the originals, which brings solidcore with them ("A Rust
+port of an industrial kernel exists" below).
 
 ## Fornjot and other Rust kernels
 
@@ -830,7 +834,7 @@ repository.
 - **Wrap now.** The gains that need only a wrapper are the ones NuoCAD feels daily: three hand-written layers,
   manual frees, classes that are not bound, errors without data, a kernel that cannot be stopped.
 - **Make the API NuoCAD's, not OCCT's.** `GeometryKernel` already says what NuoCAD needs: profiles on frames,
-  roles for faces and edges, refusals by name. Its 67 methods and the logic behind them are the starting point of the
+  roles for faces and edges, refusals by name. Its 72 methods and the logic behind them are the starting point of the
   Rust API. The geometry NuoCAD wrote because OCCT has a gap (11 files, most of them ported from solidcraft's Rust)
   belongs in Rust beside it.
 - **Put the seam where a port can take over.** All use of OCCT sits in one crate behind functions that carry no
@@ -878,9 +882,10 @@ repository.
 
 ## Sources
 
-NuoCAD, at `931f6cd2`: `src/kernel/` (the adapter, the seam and the helpers), `src/ops/step.ts`,
-`src/ops/stepAssembly.ts`, `src/mesh/step.ts`, `src/runtime/load.ts`, `TODOS.md`, `design.md`, `cad-landscape.md`,
-`plans/2026-11-21-remote-runtime-findings.md`, `solidcraft-investigation.md`, `licenses/`, `NOTICE`, `deploy.md`.
+NuoCAD, at `931f6cd2` and again at `ad968896`: `src/kernel/` (the adapter, the seam and the helpers),
+`src/ops/step.ts`, `src/ops/stepAssembly.ts`, `src/mesh/step.ts`, `src/runtime/load.ts`, `TODOS.md`, `design.md`,
+`cad-landscape.md`, `plans/2026-11-21-remote-runtime-findings.md`, `solidcraft-investigation.md`, `licenses/`,
+`NOTICE`, `deploy.md`.
 
 Upstream solidcraft, a local checkout at the ledger pin `0b976da3bc24`: `solidcore/README.md`, `solidcore/NOTICE`,
 `ATTRIBUTION.md`, `CONTRIBUTING.md`, `crates/kernel-api/src/lib.rs`, `crates/kernel/Cargo.toml`.
