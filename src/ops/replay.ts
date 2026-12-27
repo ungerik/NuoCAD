@@ -940,13 +940,15 @@ export class Replayer {
       return reads;
     };
     // Where in the log a step reads the bodies: at its own place, a mirrored component's body after the last step of the
-    // component it copies.
+    // component it copies. The steps of a deleted sketch count, as it waits for them: they leave the path only when they
+    // run, so the path is taken as it stands before the pass.
     const places = new Map<string, number>();
+    const path = new Set(ctx.onPath);
     const placeOf = (step: FoldedStep): number => {
       let at = places.get(step.stepId);
       if (at === undefined) {
         at = ctx.order.get(step.stepId)!;
-        if (step.command === "component.mirror.body") for (const p of producers(step)) if (ctx.onPath.has(p)) at = Math.max(at, ctx.order.get(p) ?? 0);
+        if (step.command === "component.mirror.body") for (const p of producers(step)) if (path.has(p)) at = Math.max(at, ctx.order.get(p) ?? 0);
         places.set(step.stepId, at);
       }
       return at;

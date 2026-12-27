@@ -325,6 +325,17 @@ describe("a part mirrored for the other hand", () => {
     }
   });
 
+  it("keeps its cuts when a sketch deleted from the part stands after them", () => {
+    const { ops, part, sketch } = mirrored();
+    slot(ops, 15, "Block");
+    run(ops, "component.activate", { component: part });
+    const spare = rectangle(ops, "XY", [100, 0], [110, 10]);
+    must(ops.retract(spare, meta(ops, "no spare sketch")));
+    const before = volumes(ops);
+    reopen(ops, sketch);
+    expect(volumes(ops)).toEqual(before);
+  });
+
   it("keeps its cuts when a step deleted from the part stands after them", () => {
     for (const [target, x, want] of [["Block", 15, [7500, 8000]], ["Block (mirror)", -20, [8000, 7500]]] as const) {
       const { ops, part, sketch } = mirrored();
