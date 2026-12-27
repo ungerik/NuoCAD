@@ -305,21 +305,40 @@ A construction plane (`construct.plane.offset` and `construct.plane.at_angle`, b
 plane or a flat face; `construct.plane.offset` also takes a sketch's plane. Since 2026-12-25 `reverse: true` turns
 either plane to face the other way in the same place, its x axis kept. The step holds those references, so
 `sketch.create`'s and `sketch.redefine`'s `plane: "<step id or name>"` puts a sketch where the plane is now; the plane is recorded by its step id, so a rename leaves it alone. When the plane is gone, what names it
-is a conflict, answered by another construction plane or a flat face. `component.list` names a component's planes, axes and points
-(`construction`).
+is a conflict, answered by another construction plane or a flat face. `component.list` gives a component's planes, axes
+and points in `construction` (their names, or their count with `compact: true`).
+
 Construction axes (`construct.axis.*`), points (`construct.point.*`) and the planes made from picked geometry (the other
 `construct.plane.*`, all built 2026-12-27, upstream `0b976da3`; `src/ops/construct.ts`) are steps that hold references too.
-A reference is an object that says what it names: `{face}`, `{edge}` or `{vertex}` with `{step, role}`, `{plane}`,
-`{axis}` or `{construct_point}` with a step id or name (`XY`, `X`… for the origin's), `{sketch, point}`, `{sketch, curve}`,
-`{sketch}` (its plane) or `{point: [x, y, z]}`; a plane can also be `{plane: {origin, normal}}`. Where a command takes a
+They take references to earlier steps of the same component. Use `{face}`, `{edge}` or `{vertex}` with `{step, role}`
+or `{step, index}` (recorded by role). A `{plane}`, `{axis}` or `{construct_point}` takes a step id or name. The origin's
+planes are `XY`, `XZ`, `YZ` and its axes `X`, `Y`, `Z`. A sketch gives `{sketch, point}`, `{sketch, curve}` or `{sketch}`
+(its plane). A fixed point is `{point: [x, y, z]}` and a plane can also be `{plane: {origin, normal}}`. Where a command takes a
 point (`through` and `pivot` of the two older planes too), a round `{edge}`, a sphere's or torus's `{face}` and a
-`{sketch, curve}` that is a circle or an arc stand for their centre. What is recorded is the step id, so a rename leaves it alone.
+`{sketch, curve}` that is a circle or an arc stand for their centre. For `construct.plane.axis_point` that centre must
+lie off the axis. To use a point on the rim instead, make one with `construct.point.along_path`.
+The step records each reference by step id, so a rename leaves it alone. If you replace a missing reference with
+`resolve`, an `amend` that keeps the original reference keeps its replacement too, even when you add a point to
+`construct.point.average`.
+
+`construct.plane.at_angle` takes the construction axis's step id or name directly as `axis`. Its `pivot` goes with
+`direction_only: true`, which projects the axis's direction onto the base plane.
 `solid.pattern.circular`, `solid.revolve` and `surface.revolve` take a construction axis as `axis` (recorded as
 `{axis: <step id>}`) and `solid.mirror` a construction plane as `plane` (its step id), of the step's own component.
-`construct.plane`, `construct.axis` and `construct.point` take one to three such `refs` in any order, build with the first
-command that takes them, and answer with its id (`method`); the step is that command's. `with` holds that command's other
-parameters, such as `angle` or `t`, and a `{face}` may carry `at: [x, y, z]`, where it was picked, which a tangent plane
-touches. `construct.point.average` is reached by its own name only.
+A revolve needs the axis in the sketch plane. If a sketch line has the same id as the axis's name, a bare name
+selects the line. Give `axis: {axis: "Spindle"}` to choose the construction axis called Spindle. Reversing the axis
+changes the direction of a circular pattern and leaves a revolve unchanged. A circular pattern, either revolve and
+`solid.move` (with `about`) can also turn about the axis of a cylinder, cone or torus face.
+
+`construct.plane`, `construct.axis` and `construct.point` take one to three `refs` in any order. They record the first
+command that builds and return its id in `method`. If none builds, an unknown reference is reported before a missing
+value. `with` holds the command's other parameters. For example, `construct.plane` with
+`{refs: [{axis: "Z"}], with: {angle: 30}}` records a `construct.plane.at_angle` step. In `construct.plane` alone,
+a `{face}` in `refs` may carry `at: [x, y, z]` to place a tangent plane where the face was picked.
+Call `construct.point.average` directly with 2 to 1,000 entries in `points`. For `construct.point.along_path` and
+`construct.plane.along_path`, `t` is the fraction of the path's length from the start (0) to the end (1). It defaults
+to 0.5 and takes a number or a unitless expression.
+
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
@@ -473,7 +492,7 @@ upstream at `b01cd951`):
   a design no app shows (`nuocad-mcp`'s own, the bridge's without a tab) has changes no file holds (never for the open
   tab's, which its user saves; the view itself says it there too), and its `_meta.ui.resourceUri` names the page. `design_scene` (`{since?}`,
   read-only) is the page's own, listed to every client with `_meta.ui.visibility: ["app"]`, by which a client keeps it from
-  the model: the meshes, looks, refs, sketches and planes, what `view.highlight` lit, whether changes are unsaved, and
+  the model: the meshes, looks, refs, sketches, planes, axes and points, what `view.highlight` lit, whether changes are unsaved, and
   `replaying: true` while the tab plays a replay. In
   `src/mcp/view.ts`; the scene in `src/view/scenePayload.ts`, the page in `src/mcp/app/viewer/`.
 - A ref given to `view.fit`, `view.highlight` or `show_design` may be older than the last change of its body: it finds the
@@ -483,8 +502,10 @@ upstream at `b01cd951`):
   It goes dark where nothing says any more which piece of a face it was, or whether that piece is still there, and on an
   imported body when its linked file is updated (its faces are named by their numbers in the file). It names a face, not
   a spot on it: of a piece that a cut or a join left, the whole face is lit once that step is deleted, though a later step
-  may have taken away just that piece. A body or
-  a construction plane that `view.highlight` lit by its name stays lit through a rename (`src/view/refs.ts` `heldRefs`).
+  may have taken away just that piece. For construction geometry, give `{plane}`, `{axis}` or `{construct_point}` with
+  the step id or name. `selection.get` gives the step id of selected construction geometry. `view.pick` picks only on
+  bodies. A body, construction plane, axis or point that `view.highlight` lit by name stays lit through a rename
+  (`src/view/refs.ts` `heldRefs`).
   What is lit shows only in the design it was lit in (`Snapshot.design`), as another may have the same step ids.
   `view.highlight` answers `Busy` (call again) when the open tab does not show the caller's last change within 3 s, when a
   newer `view.highlight` came or the app opened another design while it waited for that, and when the tab plays a replay
@@ -495,7 +516,8 @@ upstream at `b01cd951`):
 
 - `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves; 2026-12-25), faceSetTool (the pocket, hole or boss that picked faces close in, as a solid to cut or join again elsewhere, which a pattern of `faces` builds on; 2026-12-25), fillet, a full round, chamfer, shell,
   offsetFaces, transform, section, measure, tessellate, topology, lumps, and the reads reference
-  geometry, emboss and face tracking need (edgeCurve, faceInside, faceGeometry, faceSurfaces, facesShare, faceStays,
+  geometry, emboss and face tracking need (edgeCurve, edgePieces, edgesAt, edgeEnds, faceNearest, smoothFaces,
+  faceInside, faceGeometry, faceSurfaces, facesShare, faceStays,
   facesAmong, facesAt, faceNormal, faceSlab, wrap, silhouette), holds (whether a point is in a body or on its faces), and meets (whether two bodies touch
   or overlap; 2026-12-13), distance (the shortest distance between two bodies, or chosen faces of each, with a closest
   point on each, optionally with the first body shifted; 2026-12-18), signedDistances (how far points lie from a closed

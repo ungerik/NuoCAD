@@ -846,4 +846,3 @@ export function autoParamsError(id: AutoCommand, p: Readonly<Record<string, unkn
   if (p["with"] !== undefined && !isObject(p["with"])) return ["/with", "an object of the command's other params: offset, angle, t, name…", p["with"]];
   return null;
 }
-

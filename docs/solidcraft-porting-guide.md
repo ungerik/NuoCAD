@@ -339,6 +339,7 @@ Every angle-bearing parameter in scope at the pin [measured over the registry's 
 | `solid.pattern.circular` | `angle` (default 360) | degrees | degrees |
 | `solid.fillet` | `fit: taper` (a mode, no angle) | – | – |
 | `construct.plane.at_angle` | `angle` | expr | degrees (a number or an expression) |
+| `construct.plane.tangent` | `angle` (with `reference`, default 0) | expr | degrees (a number or an expression) |
 | `view.apply` | `camera.yaw`, `camera.pitch`, `camera.fov` | **radians** (`view.apply` params doc) | degrees; the adapter converts |
 | `view.navigate` | `degrees` (0..180, default 90) | degrees | degrees |
 | `expr.evaluate` | result `value` for `kind: angle` | **radians** (`→ ok, value (mm/rad)`) | degrees in `ExpressionEvaluator.evaluate`'s result, with `unit: "deg"` |
@@ -506,7 +507,10 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   that would close a cycle (see the 2026-12-27 note in [Replay](design.md#replay)).
   A rebind of a projection, of a sketch's face or plane, or of what a construction plane is measured
   from is tried before it lands and refused when the step would fail or be skipped there (a sketch rebound onto a curved
-  face; 2026-11-21, construction planes 2026-12-22).
+  face; 2026-11-21, construction planes 2026-12-22). Since 2026-12-27 the same check applies to the references of
+  construction axes and points, the construction axis of a revolve or circular pattern and the construction plane of
+  a mirror. For these a replacement must come earlier in the history. An amend keeps a rebind as long as the step
+  still holds the reference it answered (`holdsDatum` in `src/log/document.ts`), including a point in an average.
 - Sketch entity ids are ported as-is: `p1`, `l1`, `c1`, `d1`, per-kind counters, never reused.
 
 ## 7. Behavioural invariants to port as rules
@@ -842,7 +846,7 @@ default layout only.
   (an entry); the marker → the session-level evaluation cutoff of §0 (not an entry until §15
   decides); errors and conflicts come from `get_state`.
 - **The browser.** The design as a tree (document, named views, origin, bodies, sketches,
-  construction planes); click selects, a double-click on a sketch edits it, right-click opens the
+  construction planes, axes and points); click selects, a double-click on a sketch edits it, right-click opens the
   item's menu, the eye hides (`browser.rs:1-6`). Hiding is UI state, saved with the design but not
   an undo step upstream (`document.rs:2403-2410`); NuoCAD keeps visibility out of the log too.
 - **The S box.** S opens a fuzzy command search at the cursor over every command by name, id, tab

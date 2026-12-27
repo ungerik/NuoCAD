@@ -760,9 +760,9 @@ the client offers them, in the client's theme. It follows the design while it sh
 in the app) makes, and every `view.highlight`, appears within a second (within five after a minute without news). While
 the design has changes no file holds, it says "Not saved". Highlights look as in the app
 (`AgentMarks.tsx`): faces and bodies tinted in the agent colour, edges a rimmed line, corners dots, a sketch's curves,
-a plane's outline, the agent's note beside them. Clicking a body (⌥), a face, an edge, a corner or a sketch curve lights
-it in the selection colour (⇧ adds) and sends it to the model, with its ref, for the user's next message: "chamfer these
-2 mm" needs no picture and no label table. The app's own selection is never changed.
+a plane's outline, a construction axis or point, the agent's note beside them. Clicking a body (⌥), a face, an edge,
+a corner or a sketch curve lights it in the selection colour (⇧ adds) and sends it to the model, with its ref, for
+the user's next message. "Chamfer these 2 mm" needs no picture and no label table. The app's own selection is never changed.
 
 **How it is built.**
 - **`_meta` through every layer** (`src/mcp/apps.ts`, SDK-free): `ToolDef._meta` and `ResourceDef._meta` are listed as
@@ -787,10 +787,11 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   that is called where there are several); the display meshes; the sketches the viewport shows (the open one, and the
   finished ones no feature used up) as world polylines, 3D curves included (the snapshot has those where the component
   is built, so the scene moves them to where it is drawn); apart from them the used-up ones (`usedSketches`), which the
-  view draws only as the agent's mark, as the app does; the construction planes as the Home view sizes them; which
-  design it is (`Snapshot.design`); the key (that, the revision, meshes and looks, the bodies' measures, the sketches'
-  planes, points and curves, what is hidden, the open sketch); and the marks, resolved with `resolveRef` as the app
-  resolves them. A `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
+  view draws only as the agent's mark, as the app does; the construction planes and axes as the Home view sizes them
+  and the positions of construction points; which design it is (`Snapshot.design`); the key (that, the revision, meshes
+  and looks, the bodies' measures, the sketches' planes, points and curves, the construction geometry, what is hidden,
+  the open sketch); and the marks, resolved with `resolveRef` as the app resolves them. A
+  `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
   (`src/ui/agent/view.ts`), a headless runtime's from its snapshot (`src/view/headless.ts`).
 - **Highlights without a tab**: `HeadlessView` keeps the refs `view.highlight` lit (resolved again whenever the scene's
   key changes, so they follow the design, next) and the reply says they show in the live view only. A server that does
@@ -863,10 +864,9 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   role and the step the agent gave, with the maker of each body it was found on, as a step may have given that role on
   several. So what an older ref names stays lit as long as anything of it is left: lit as the pieces a slot had cut it
   into, a face went dark when the slot was widened over one of them. Where the agent gave a number, which another face
-  takes when the step is edited, it is held as a pick is, by its body and its full name there. A body or a plane lit by
-  its name is held by its step. An agent names a body by its name, which a rename changes and another body may take, so
-  `view.highlight` keeps the step that made the body (`BodyView.maker`, the engine's own identity of a body) and a
-  construction plane's step. The body stays lit through a rename, goes dark when a join takes it in, and is lit again
+  takes when the step is edited, it is held as a pick is, by its body and its full name there. When a body, construction
+  plane, axis or point is lit by name, `view.highlight` keeps the step that made it (`BodyView.maker` for a body),
+  since another may take the name. The body stays lit through a rename, goes dark when a join takes it in, and is lit again
   when that is undone. A plane named like a step's id is not taken for that step's. The view's own memory of which
   bodies the user switched off, and its picks, hold the same step.
 - **All of that holds within one design** (`Snapshot.design`: another after Open, New Design, or in another runtime). A

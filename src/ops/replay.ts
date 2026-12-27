@@ -4678,7 +4678,7 @@ export class Replayer {
 
   /** A revolve's axis in its sketch's plane (upstream eval.rs revolve_axis): a line of the sketch, the sketch's x or y, a
    *  world axis through the origin, a line in space, a line of another sketch, a straight or circular edge (through its
-   *  centre along its normal), a cylindrical face's axis or a construction axis. Any but the sketch's own must lie in the sketch's plane. */
+   *  centre along its normal), the axis of a cylindrical, cone or torus face or a construction axis. Any but the sketch's own must lie in the sketch's plane. */
   private revolveAxisIn(step: FoldedStep, folded: Folded, ctx: Ctx, target: SketchState, ownComp: string): { axis: PlanarAxis } | { result: StepResult } | { retracted: true } {
     const base = { stepId: step.stepId, command: step.command };
     const fail = (error: string) => stepFailed(base, error);

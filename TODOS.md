@@ -1383,9 +1383,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     choose a face behind the plane a click takes (hide the plane by its eye); Find in Browser and in Timeline.
   - **A sketch whose face is gone** is answered with another flat face, not with a plane, by a person and an agent alike;
     once it has a face, Redefine Sketch Plane puts it on a plane. A sketch on a plane takes either.
-  - **Plane Through Axis And Point** takes a straight edge as the axis only and a round edge as its centre only, and refuses
-    a round edge whose centre is on the axis: upstream takes the spot where the edge was picked as the point, and `construct.plane` there builds from two edges that
-    neither meet nor run side by side.
+  - **Plane Through Axis And Point** can use a circular edge in either input. As the axis it gives the line through
+    its centre normal to its plane. As the point it gives its centre, which must lie off the axis. If the centre is
+    on the axis, the command refuses the edge as a point. Use Point Along Path to pick a point
+    on the rim. Upstream takes the spot where the edge was picked, and `construct.plane` there builds from two edges
+    that neither meet nor run side by side.
   - **The clicked point** a tangent plane touches is known only for a face picked while the dialog is open. For a face
     selected before, the plane touches where the command puts it by itself.
   - **What upstream also accepts, refused here:** `null` for a parameter that may be absent, `Top` or `xy` for an origin
@@ -1400,12 +1402,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     conflict answered with the box's top, a rectangle on the plane, then `component.paste_new`. The other construction
     planes start at the face's centre either way.
   - An edge is found on a changed body by its former midpoint. Where a later cut ends it there, or another wall of a sheet
-    touches it there, `solid.revolve`, `solid.move`, a pattern, Plane at Angle, the surface tools, a sweep's path and
-    `sketch.project` take the first edge through the point, which can be another one (`edgeCurve`). Reproduce: a bar
+    touches it there, `solid.revolve`, `solid.move`, Circular Pattern, the axis of Plane at Angle, the surface tools,
+    a sweep's path and `sketch.project` take the first edge through the point, which can be another one (`edgeCurve`). Reproduce: a bar
     100 mm long cut to 60 mm by a block, a sketch in the plane of the bar's top, a revolve about the top's front edge
-    (`+z|-y`), then the block moved to cut at 50 mm: the revolve says its axis is not in the sketch's plane. Axes, points
-    and the planes of `src/ops/construct.ts` take the edge on the curve it had (`edgesAt`); only of two walls of a sheet
-    that cross at the middles of both edges they take the first.
+    (`+z|-y`), then the block moved to cut at 50 mm: the revolve says its axis is not in the sketch's plane. When several
+    edges pass through the former midpoint, the axes, points and planes of `src/ops/construct.ts`, Offset Plane's
+    `through` and Plane at Angle's `pivot` look for the edge on the original curve (`edgesAt`). Where two walls of a
+    sheet cross at the middles of both edges, they can still take the first.
 - **As upstream, though it can surprise:** a plane made on a body stays when the body is moved afterwards (`solid.move`,
   whose `carry` is not ported); and for Offset Plane and Plane at Angle a model edge's or
   cylinder's line runs in the direction whose largest component is positive, read again on every rebuild, so an edit that

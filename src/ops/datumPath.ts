@@ -231,4 +231,3 @@ export function placedPiece(p: SpacePiece, point: (v: Vec3) => Vec3, dir: (v: Ve
   if (p.kind === "arc") return { ...p, center: point(p.center), x: dir(p.x), y: dir(p.y) };
   return { ...p, points: p.points.map(point) };
 }
-
