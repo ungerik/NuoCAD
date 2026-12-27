@@ -5,6 +5,7 @@
 
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { KernelFailure } from "../../src/kernel/types.js";
 import type { SecondAdapter } from "./adapter.js";
 import type * as Bundle from "./today.js";
 
@@ -13,5 +14,18 @@ export async function openAdapter(): Promise<SecondAdapter> {
   if (!file) throw new Error("KERNEL_APART names no bundle of tests/kernel-gate/today.ts: run scripts/kernel/compare.ts");
   const { openAdapter: open } = (await import(/* @vite-ignore */ pathToFileURL(file).href)) as typeof Bundle;
   const wasm = createRequire(import.meta.url).resolve("replicad-opencascadejs/wasm");
-  return { ...(await open({ locateFile: () => wasm })), name: "today's adapter once more, on an OCCT instance of its own" };
+  const adapter = await open({ locateFile: () => wasm });
+  // The bundle has a KernelFailure of its own, which the app would not know.
+  const known = (e: unknown): unknown => {
+    const f = e as Partial<KernelFailure> | null;
+    return f?.operation !== undefined && f.detail !== undefined && f.inputSummary !== undefined ? new KernelFailure(f.operation, f.detail, f.inputSummary) : e;
+  };
+  const kernel = Object.fromEntries(Object.entries(adapter.kernel).map(([m, f]) => [m, (...args: unknown[]) => {
+    try {
+      return (f as (...a: unknown[]) => unknown)(...args);
+    } catch (e) {
+      throw known(e);
+    }
+  }]));
+  return { ...adapter, kernel, name: "today's adapter once more, on an OCCT instance of its own" };
 }

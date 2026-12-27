@@ -318,13 +318,16 @@ expect "count-tool-tokens: the key never appears in that output" 1 "" -- grep -q
 # were covered; seam=none; no_claim=the wording of each usage text.
 # gen-brand-icons.sh writes the committed icons when it runs, and checks its arguments before it looks for
 # rsvg-convert and magick, so both cases pass on a runner that has neither.
-for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts"; do
+for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "bun $S/kernel/occt-classes.ts" "node --import tsx $S/kernel/timing.ts"; do
   name=${s##*/}
   # shellcheck disable=SC2086
   expect "$name: --help exits 0" 0 "usage" -- $s --help
   # shellcheck disable=SC2086
   expect "$name: unknown flag exits 2 with usage" 2 "usage" -- $s --no-such-flag
 done
+expect "kernel/compare.ts: a flag without its value exits 2 with usage" 2 "--json needs a value" -- bun "$S/kernel/compare.ts" --json --alone
+expect "kernel/frozen-set.ts: --write without --commit exits 2" 2 "--write needs --commit" -- bun "$S/kernel/frozen-set.ts" --write
+expect "kernel/timing.ts: --runs 0 exits 2" 2 "--runs takes a whole number" -- node --import tsx "$S/kernel/timing.ts" --runs 0
 # Value: protects=a share of the vitest suite is only ever run as one, never taken for a passed --all; fails_when=--shard
 # is accepted, and ignored or applied, on a lane that promises every test; why_new=--shard is new (CI's jobs, 2026-12-22);
 # seam=none; no_claim=the split itself (tests/shards.test.ts).

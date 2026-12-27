@@ -11,7 +11,7 @@ import { exchangeBodies } from "./bodies.js";
 import { SLICE, type Method } from "./methods.js";
 
 /** `kernel` with its bodies behind handles. */
-export function behindHandles(kernel: GeometryKernel, methods: readonly Method[] = SLICE): Partial<GeometryKernel> {
+export function behindHandles(kernel: GeometryKernel): Partial<GeometryKernel> {
   const real = new WeakMap<Body, Body>();
   const handle = (body: Body): Body => {
     // A mesh body is plain data that the app reads as such (src/kernel/meshbody.ts).
@@ -26,7 +26,7 @@ export function behindHandles(kernel: GeometryKernel, methods: readonly Method[]
     return r;
   };
   const f = kernel as unknown as Record<Method, (...args: unknown[]) => unknown>;
-  return Object.fromEntries(methods.map((m) => [m, (...args: unknown[]) => exchangeBodies(f[m].apply(kernel, exchangeBodies(args, opened)), handle)]));
+  return Object.fromEntries(SLICE.map((m) => [m, (...args: unknown[]) => exchangeBodies(f[m].apply(kernel, exchangeBodies(args, opened)), handle)]));
 }
 
 /** Lists of points of changing lengths in OCCT's own memory, some kept for a while: the next shape lands elsewhere. */

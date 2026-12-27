@@ -19,6 +19,8 @@ export interface FrozenSet {
   readonly tests: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /** By name, the methods all checks of the recorded session call. */
   readonly sessions: Readonly<Record<string, string>>;
+  /** By session, its checks: by test file, their titles. */
+  readonly checks: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>;
 }
 
 export const FROZEN_FILE = path.join(import.meta.dirname, "frozen-set.json");
