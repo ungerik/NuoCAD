@@ -7,8 +7,9 @@ day, "I meant no third part wrapper. the api should actually not tightly represe
 represent what NuoCAD needs and fill in the gaps to the C++ with Rust code"). Status: **proposed**. Nothing is
 built. Ten decisions are open for the owner ("Open decisions").
 
-Revised the same day, twice: after a review found gaps in crash recovery, in the gate and in the licence's timing,
-and after an earlier research session on OCCT itself (2026-12-23), whose notes are not on `main`, was read.
+Revised the same day, three times: after a review found gaps in crash recovery, in the gate and in the licence's
+timing; after an earlier research session on OCCT itself (2026-12-23), whose notes are not on `main`, was read;
+and after the owner decided that the sketch solver comes under the same API ("The sketch solver").
 
 The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research.md).
 
@@ -26,6 +27,10 @@ The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research
    kernel with its API layers and the gaps it fills ("feel free to modify todays GeometryKernel interface").
 7. **Good debug information when something goes wrong** ("we also should aim for good debug information in case
    something goes wrong"). The section "Debug information" says what that is.
+8. **One API for solids and for sketches** ("use one api, wrap PlaneGCS's C++ ourselves, polyfill with rust what we
+   need for the optimal api, then later replace everything with rust"). The sketch solver comes under the same API,
+   NuoCAD builds what it wraps, Rust fills what the solver lacks, and in the end the solver is Rust as well. A
+   measurement made after that decision leaves its order open (decision 10).
 
 ## Summary
 
@@ -55,9 +60,13 @@ The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research
 - **Steps.** KM0 is a gate: one slice end to end, measured, with a go or no-go by the owner. KM1 writes the API
   and the changes to today's interface. KM2 moves the operations in six families, each checked against today's
   adapter call by call. KM3 switches. KM4 removes replicad. KM5 follows OCCT's releases. KM6 recovers from crashes.
-  KM7 moves the app's own code onto the new API. What the module makes possible afterwards is listed and not planned.
-- **The sketch solver stays as it is.** PlaneGCS already sits behind a small interface of NuoCAD's own; decision
-  10 asks whether its decided Rust replacement joins the kernel's workspace.
+  KM7 moves the app's own code onto the new API. KS0 to KS3 bring the sketch solver under the same API. What the
+  module makes possible afterwards is listed and not planned.
+- **The sketch solver comes under the same API.** Solving a sketch becomes a request like any other, served by a
+  small file of its own that loads first, as PlaneGCS does today. Upstream solidcraft's Rust solver compiles to
+  WebAssembly unchanged and solved a test sketch (measured 2026-12-27). Steps KS0 to KS3 cover it; decision 10
+  asks whether PlaneGCS's C++ is still built in this repository first, as the owner said before that measurement,
+  or whether the Rust solver takes its place directly.
 - **The regular test lane stays as it is:** `scripts/test.sh --all` needs no cargo and no network.
 
 ## What earlier research decided
@@ -82,7 +91,7 @@ The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research
 | `CONTRIBUTING.md`, "Working on the code" | Adapted code gets a row in `ATTRIBUTION.md` and a header comment | followed for every unit translated from replicad or taken from upstream |
 | `deploy.md`, `NOTICE`, `licenses/sources.txt` | The LGPL libraries' source is offered per release (LGPL 2.1 sections 6(c) and 6(d)) | followed; the sources named change at KM3 and KM4 |
 | `cad-landscape.md`, "Ideas worth taking, by step" | Mint entity ids from OCCT's own history; typed results when a reference is resolved | the API returns history and says how much of it is known. Using it for names is listed under "Later" |
-| `design.md`, the port plan's departures from v1 | The sketcher's solver sits behind a seam, "with planegcs as the first implementation (gate decision uc2b) and solidcraft's own LM solver as a later second one" | unchanged. Decision 10 asks whether that Rust solver joins the kernel's workspace |
+| `design.md`, the port plan's departures from v1 | The sketcher's solver sits behind a seam, "with planegcs as the first implementation (gate decision uc2b) and solidcraft's own LM solver as a later second one" | kept, and changed in how: the second solver is upstream's Rust compiled as it is, not a port to TypeScript (the porting guide's `PortedLmSolver`), and it replaces PlaneGCS instead of standing beside it ("The sketch solver"; decision 10) |
 | `design.md` *(Decided 2026-12-20, extensions plan decision 55)* | An imported body's faces are named in its STEP file's order | followed: the order the API defines keeps it ("What the Rust layer adds over OCCT") |
 | A research session on OCCT itself, 2026-12-23. Not on `main`: its notes are `docs/opencascade-bugs.md` and `scripts/opencascade-bugs/` on the local branch `research/opencascade-project-health` | Its recommendation: contribute to OCCT in small steps, do not fork it and do not port it; carry a few patches in NuoCAD's own build for urgent bugs; test an existing Rust kernel behind NuoCAD's interface, solidcore first. The owner: "let's use 8.0.2". Open there: where a build of 8.0.2 is hosted, and whether five collected bugs are reported | followed: the C++ stays, fixes go upstream first and patches are carried by number ("Following OCCT"). Decision 9 is that test, and decision 2 answers the hosting |
 | Upstream solidcraft, `docs/kernel-support.md` and `vendor/occt-capi` | Upstream wrapped OCCT itself, natively, as an experiment behind its kernel interface: of its corpus of 185 designs, 182 pass on solidcore and 179 with OCCT taking the operations it covers | read in KM0 before the shim is written; decision 5 asks whether its code may be adapted |
@@ -109,7 +118,8 @@ with NuoCAD through the replicad peers (the extensions plan; decision 3).
  kernel/api     nuocad-kernel-api       the API as types only: requests, results, failures, history
 ```
 
-Everything from `kernel/wasm` down is one `.wasm` file, loaded separately, as the OCCT file is today.
+Everything from `kernel/wasm` down is one `.wasm` file, loaded separately, as the OCCT file is today. The sketch
+solver is a second, small file behind the same API, loaded first ("The sketch solver").
 
 ### The five crates
 
@@ -120,6 +130,11 @@ Everything from `kernel/wasm` down is one `.wasm` file, loaded separately, as th
 | `kernel/occt` (`nuocad-kernel-occt`) | Every use of OCCT. The C++ shim, and safe Rust functions over it that take and return plain data and opaque shape handles. Not public: only `ops` uses it | OCCT, at build time |
 | `kernel/ops` (`nuocad-kernel`) | The operations: an extrude that names its faces from the profile's curves, a fillet that refuses by name when a round does not fit, a boolean that checks its own result. Sessions and bodies | `api`, `geom`, `occt` |
 | `kernel/wasm` (`nuocad-kernel-wasm`) | The exported functions, reading requests and writing results, and `catch_unwind` round every call | `ops` |
+
+A sixth crate, `kernel/sketch` (`nuocad-kernel-sketch`), holds the sketch solver behind the same API: the solve
+request, the report with NuoCAD's names, and what the solver lacks ("The sketch solver"). It depends on `api` and
+on the solver: upstream's Rust crate, or, under decision 10's first option, a seventh crate `kernel/planegcs` with a
+C interface over PlaneGCS's C++. `kernel/wasm` builds the two files.
 
 A build tool (`kernel/xtask`) fetches OCCT, builds the module, generates the TypeScript files and reports sizes.
 
@@ -215,7 +230,10 @@ A sketch. KM1 settles names and details, after reading upstream's `crates/kernel
 ```rust
 // kernel/api: types only
 #[serde(tag = "op", rename_all = "camelCase")]
-pub enum Request { Extrude(Extrude), Boolean(Boolean), Fillet(Fillet), /* one variant per operation */ }
+pub enum Request {
+    Extrude(Extrude), Boolean(Boolean), Fillet(Fillet), // one variant per operation
+    SolveSketch(SolveSketch),                           // sketches use the same call ("The sketch solver")
+}
 
 pub struct Extrude { pub profiles: Vec<Profile>, pub frame: Frame, pub extent: Extent }
 pub struct Built { pub body: BodyId, pub topology: Topology }   // faces, edges and corners with their roles
@@ -599,12 +617,14 @@ agents made, is a candidate place to show a session's trace.
   SolidCraft binary, and there is no wasm build of it" (`vendor/occt-capi/README.md`). This plan links statically
   into one file and answers section 6 with the archive above. Decision 1 has upstream's shape as its last option.
 
-## The sketch solver (PlaneGCS)
+## The sketch solver
 
-The owner asked on 2026-12-27 whether PlaneGCS should be wrapped in the same way, whether it is already used in a
-better way than OCCT, and whether both should become one kernel with one API.
+The owner asked on 2026-12-27 whether PlaneGCS, the sketch solver, should be wrapped in the same way as OCCT, and
+decided the same day: "use one api, wrap PlaneGCS's C++ ourselves, polyfill with rust what we need for the optimal
+api, then later replace everything with rust". The owner then asked how manageable the Rust solver is. The
+measurement below answers that, and it puts one part of the decision in question: the order (decision 10).
 
-**It is already used the way this plan wants OCCT to be used.**
+### How the solver is used today
 
 | | OCCT today | PlaneGCS today |
 |---|---|---|
@@ -612,33 +632,100 @@ better way than OCCT, and whether both should become one kernel with one API.
 | What crosses | Objects that live in the kernel's memory and must be freed | Plain data: a sketch model in, a report out |
 | State kept between calls | Every body | None: each solve builds its system and destroys it |
 | After a crash | Every later build is refused until a reload | The module is replaced and the next solve works (`tests/planegcs-restart.test.ts`) |
-| Size | 22.9 MB | 0.48 MB |
+| Size | 22.9 MB | 0.48 MB (0.14 MB with brotli) |
 | When it loads | Late; solids wait for it | First; a design without bodies starts on it alone (`src/runtime/lateKernel.ts`) |
 | The code that talks to it | One file of 14,171 lines | One file of 1,084 lines and six helpers of 961 |
-| A Rust replacement | Open ("Where a Rust kernel could take over") | Decided in `design.md`: "planegcs as the first implementation (gate decision uc2b) and solidcraft's own LM solver as a later second one" |
+| Who builds it | A third party (`replicad-opencascadejs`) | A third party (`@salusoft89/planegcs` 1.3.0: FreeCAD's solver, with about a dozen text replacements in its C++ and generated bindings) |
 
 **What is wrong with it today** (`TODOS.md`):
 
-- It is a third party's build with a fixed memory size. A solve aborts at about 1,800 entities, where NuoCAD
-  allows 10,000 ("planegcs runs out of memory far below MAX_ENTITIES"). Lifting that means building it ourselves.
+- The third party's build has a fixed memory size. A solve aborts at about 1,800 entities, where NuoCAD allows
+  10,000 ("planegcs runs out of memory far below MAX_ENTITIES"). NuoCAD refuses a connected group of more than 600
+  unknowns before the solve (`MAX_GROUP_UNKNOWNS`), and that check does not count equations.
 - It moves points differently from upstream's solver when a dimension changes ("What planegcs moves least differs
   from upstream's solver").
-- What it lacks is filled in TypeScript: ellipses, splines, patterns, mirrors and offsets.
+- What it lacks is spelled out in its own terms, in TypeScript: ellipses, patterns, mirrors, arcs that close a
+  cycle, distances to a circle's far edge, tangency and curvature at a spline's end.
 
-**What this plan proposes** (decision 10):
+### What is decided (2026-12-27)
 
-- **One API style, in one workspace.** Solving a sketch becomes a request like any other: the same envelope, the
-  same failures and debug records, generated TypeScript types, the same build and test lane. A solved sketch's
-  curves are the profiles an extrude takes, so the two share types.
-- **Two modules, not one.** Sketching would otherwise wait for a download of 23 MB where half a megabyte is enough
-  today. A crash in either part would take the other down. And the two have different futures: the solver's Rust
-  replacement is decided and far smaller than a replacement for OCCT.
-- **PlaneGCS's C++ is not wrapped as OCCT's is.** The Rust solver that is already decided takes its place when it
-  is ported: a crate of the kernel's workspace, built as a small module of its own without the C++ toolchain.
-  Building PlaneGCS ourselves pays for one thing only, the fixed memory size, and becomes a small job once the
-  kernel's build lane exists.
+1. **One API.** Solving a sketch is a request of the kernel's API like any other: the same envelope (`Done`,
+   `Failure`), failures as data, the debug record, a budget, generated TypeScript types and schemas, one package
+   (`nuocad/kernel`), one build and test lane. A solved sketch's curves are the profiles an extrude takes, so
+   sketches and solids share those types.
+2. **NuoCAD builds what it wraps.** No third party's build sits between NuoCAD and the solver's source, as for
+   OCCT.
+3. **Rust fills what the solver lacks** (the table below).
+4. **In the end the solver is Rust,** as the kernel is meant to be.
 
-Nothing of this is a step of this plan. `SketchSolver` stays as it is until decision 10 is answered.
+**One API is not one file.** One API is one set of types and one way to call. This plan keeps two WebAssembly
+files behind it: a small one for sketches, loaded first, and the large one for solids, loaded late, as today. In
+one file, sketching would wait for a download of about 23 MB where half a megabyte is enough today, and a trap in
+either part would end the other. `Session` hides which file answers a request. This is the plan's reading of "one
+api"; one file for both is possible at that cost, and is a change to this paragraph only.
+
+**The sketch model stays TypeScript.** `src/sketch/model.ts`, the editing commands and the profile search run in
+the UI thread as well as in the worker. Only solving moves under the API.
+
+### What the Rust layer adds for sketches
+
+| Gap | Today | In Rust |
+|---|---|---|
+| NuoCAD's constraints in the solver's terms | `planegcs.ts` and its six helpers, 2,045 lines of TypeScript | The same translation in Rust while PlaneGCS solves. None of it with upstream's solver, which has these constraints itself |
+| A sketch that is too large | A refusal before the solve by a check that does not count equations; past it, the module aborts | A refusal as data from a check that counts what the solver's memory depends on, and memory that grows |
+| Which coordinate is free | `freedoms`, NuoCAD's addition to upstream's report, probed in TypeScript | In Rust, beside the solver's own analysis |
+| What a report names | Hidden helper primitives carry tags so that no report names them | The report names NuoCAD's constraints only, by construction |
+| A crash | The module is replaced, the caller gets `SolverRestarting` and asks again | `Crashed { retried }` in the envelope, as for solids. A sketch is small, so its reproduction file is always complete |
+| A solve that takes too long | Nothing ends it | A budget, where the solver can be stopped: upstream's takes one (`Budget`); PlaneGCS offers a limit on iterations only |
+| Which strategy ran | DogLeg, then two more methods for sketches of at most 150 points, and an ellipse's two layouts in turn, decided in TypeScript | The order fixed in Rust and named in the debug record |
+| The same movement as upstream | Differs | Only upstream's solver gives it |
+
+### The Rust solver exists and runs as WebAssembly (measured 2026-12-27)
+
+Upstream solidcraft's solver is Rust: the crate `crates/sketch` (MIT or Apache-2.0), read and built at NuoCAD's pin
+`0b976da3bc24`. The porting guide planned to port it to TypeScript "later, as `PortedLmSolver`". With a Rust
+workspace in this repository it can be compiled as it is.
+
+| Question | Result |
+|---|---|
+| Does it compile to WebAssembly unchanged? | Yes. `cargo check -p solidcraft-sketch --target wasm32-unknown-unknown` passes with upstream's kernel (the feature `solidcore`, 71 s) and without it (23 s). Upstream checks this itself (`cargo xtask wasm`) |
+| Does it run? | Yes. A throwaway module with one exported function, built for release without upstream's kernel, has no imports and solved a sketch in Node: a slanted line asked to be horizontal, 10 mm long and 3 mm right of the origin came back so, in 4 iterations, with one degree of freedom left. 6 ms for the first solve, 0.04 ms for each of 200 more |
+| How large is it? | 1.72 MB (0.37 MB with brotli) without upstream's kernel. 7.26 MB (1.60 MB) with it |
+| How much code is it? | About 13,000 lines for the solver (`solver.rs` with 6,991, and twelve files beside it), in a crate of 85,145 lines with 1,008 tests |
+| How fast does upstream change it? | 83 commits touched the solver's main files in the 30 days to 2026-12-27. `solver.rs` had 2,430 lines when NuoCAD first read it |
+| Does it fit NuoCAD's sketches? | By name, 31 of the 34 kinds of constraint in `src/sketch/model.ts` are among upstream's 39; NuoCAD's model is a port of upstream's. Points held for one solve, a point dragged toward a target, and the determined, redundant and failing constraints are in its interface |
+| How large a sketch does it take? | 4,000 unknowns in one connected group (`MAX_COMPONENT_VARS`) |
+
+What follows:
+
+- **A port to TypeScript is not manageable.** It would follow code that changes almost three times a day.
+- **Taking it as Rust is.** An update is a move of the pin NuoCAD already keeps for upstream, and a test run.
+- **It needs upstream's kernel for one thing: splines.** In a handful of places the solver asks the kernel for
+  the nearest point on a spline and the direction there (`solidcraft_kernel::curves`). Without the feature
+  `solidcore` those calls answer "this build has no geometry kernel". Sketches with constraints on splines
+  therefore need the larger build, or those few functions from NuoCAD's own Rust geometry, which needs a small
+  change to the copy of upstream's crate. Only a sketch without splines was run.
+- **Its licences.** The crate is MIT or Apache-2.0. It builds on `cad-geom` and `cad-values` from upstream's
+  solidcore workspace, which are Apache-2.0. Taking the Rust itself is decision 5's second option, and the README's
+  "porting behaviour and data, not Rust" then no longer holds for the solver.
+- **Not measured:** NuoCAD's sketch tests and recorded sessions on it, its speed on large sketches beside
+  PlaneGCS, and what of `SketchSolver` it lacks (`freedoms`, a radius dragged toward a target). Step KS0 measures
+  these.
+
+### The two orders (decision 10)
+
+| | PlaneGCS's C++ first, then Rust | The Rust solver directly |
+|---|---|---|
+| What is built | Step KS2 (PlaneGCS built here), then step KS3 (the Rust solver) | Step KS3 only. Today's package stays until KS3 switches, as the fallback and the comparison |
+| A second C++ library | FreeCAD's PlaneGCS (about 450 KB of C++ in eleven files) with the Eigen and Boost headers, pinned, patched, built and offered as source. `licenses/sources.txt` pins the third party's copy of it today | None |
+| Code moved to Rust and deleted later | The 2,045 lines that translate NuoCAD's constraints into PlaneGCS's terms | None |
+| The memory limit | Lifted at KS2 | Lifted at KS3 |
+| Positions in sketches that are not fully constrained | Stay until KS3 | Change to upstream's at KS3; recorded sessions that moved are recorded again |
+| The sketch file NuoCAD builds | Holds LGPL code until KS3, so it needs its source archive | Holds no LGPL code |
+| Depends on | The kernel's Emscripten toolchain (step KM0) | Step KS0's result |
+
+The owner said the first. This plan recommends the second, if step KS0 (the solver gate) shows that upstream's
+solver passes NuoCAD's sketch tests: everything step KS2 builds is deleted by step KS3.
 
 ## Steps
 
@@ -655,6 +742,15 @@ took) turns them into hours.
 | **KM5 Following OCCT** | `scripts/occt-bump.sh` and its report; the first move of the pin | KM3 | S |
 | **KM6 Crash recovery** | After a trap: recovery records outside the instance, a fresh instance inside the same worker or process, the same change retried once, a notice in the command's result for the UI and for MCP alike, and a reproduction file that holds the bodies' bytes ("Crashes and recovery"). Hangs are not part of it | all of KM2; decision 8; KM0's ninth measurement | L |
 | **KM7 The app on the new API** | `src/ops` and `src/runtime` call sessions and requests. Failures as data, time limits, debug records and reproduction files reach commands, the UI and MCP tools; crash notices too where KM6 is built. The geometry kept twice ends for callers that run beside the kernel | KM4 | L |
+
+The sketch solver's steps ("The sketch solver"). KS0 needs no C++ and no Emscripten, so it can run beside KM0:
+
+| Step | Builds | Needs | Size |
+|---|---|---|---|
+| **KS0 The solver gate** | Upstream's solver at the pin as a test-only module, fetched by commit, with nothing of it copied into this repository; an adapter that hands it NuoCAD's sketches through `SketchSolver`. NuoCAD's sketch tests and recorded sessions run on it beside PlaneGCS. A report: which pass, where positions differ and whether they then match upstream's own values, speed on the large sketches, size, which spline cases need upstream's kernel, what of `SketchSolver` it lacks, and how the crate would be taken (a copy at the pin, or a dependency by commit). Its module is not published | decision 7 | M |
+| **KS1 Sketches in the API** | The solve request, its report and the sketch's types in `kernel/api`, with the generated TypeScript. `SketchSolver` becomes an adapter over the request, as `src/kernel/module.ts` is for solids. The debug record and the reproduction file of a solve | KM1, as a part of it | S |
+| **KS2 PlaneGCS built here** | FreeCAD's PlaneGCS pinned in `licenses/sources.txt` and built by the kernel's lane, with a C interface of NuoCAD's own, memory that grows and its source archive. The translation of NuoCAD's constraints moved from TypeScript to Rust. The package `@salusoft89/planegcs` goes. Built only under decision 10's first option | KS1; KM0's toolchain; decisions 1 and 2; decision 10 | M |
+| **KS3 The Rust solver** | Upstream's solver behind the same request. Both solvers run side by side in tests until they agree or a difference is explained. Then the Rust one is the default, recorded sessions whose positions moved are recorded again with the reason, and PlaneGCS goes with its translation and with everything that names its package: the peer dependency an embedding app installs today, `NOTICE`, its line in `licenses/sources.txt`, `scripts/lgpl-sources.sh`, `scripts/package-check.sh` and the runtime's option for its file | KS0's go; KS1; decisions 1 and 2; decision 5 for the solver | L |
 
 ### KM0 in more detail: what the gate measures
 
@@ -770,7 +866,6 @@ Each needs its own decision, and most need a plan of their own.
 | A native build | The same crates for `nuocad-mcp` and a server, with threads. Results may differ from WebAssembly in the last bits | KM3 |
 | Further gaps filled in Rust | The new geometry listed under "What the Rust layer adds over OCCT", in its order | KM4 |
 | Ending an operation that hangs | The kernel in a worker of its own under the runtime, and kernel calls that can wait for it. The recovery records of KM6 let another instance carry on | KM6; decision 8's second addition |
-| The sketch solver in the kernel's workspace | Upstream's solver in Rust as a crate and a small module of its own, under the same API style | decision 10 |
 | A Rust implementation of a family | The C++ replaced, one family at a time, by a port of OCCT's code (OCCT-Rust is one), by solidcore or by another Rust kernel. Departs from `design.md`, "Do not write a kernel" or "usd-brep: researched, not used for now", and its source decides its licence (the research, "What the LGPL 2.1 allows") | its own plan; decision 9 gives it numbers |
 
 ## Open decisions
@@ -843,7 +938,9 @@ Each is written to be read without the rest of this plan. The step that needs th
    different licences: solidcraft's own crates (MIT or Apache-2.0) and the solidcore workspace inside it
    (Apache-2.0); the research lists each file ("Where the helpers came from"). Upstream also has a small C
    interface over OCCT of its own (`vendor/occt-capi`, MIT or Apache-2.0) that the shim could start from. Needed
-   before step KM0 for the shim, and before the sweeps of step KM2 (family c) for the geometry.
+   before step KM0 for the shim, and before the sweeps of step KM2 (family c) for the geometry. The sketch solver
+   is a case of its own: step KS3 (the Rust solver) takes upstream's solver as it is, which is option (b) for that
+   crate whatever is chosen for the rest; it is needed before KS3.
    - **(a) Translate NuoCAD's TypeScript as it is, and write the shim anew.** The results stay what they are today
      and the old adapter can check them. *Recommended for the first pass.*
    - **(b) Take upstream's Rust files where they fit,** each under its own licence with its notice. Syncing with
@@ -857,7 +954,9 @@ Each is written to be read without the rest of this plan. The step that needs th
    licence costs.
    - **(a) Ask now,** beside the work. *Recommended.*
    - **(b) Do not ask,** and only watch the repository.
-7. **When does this start?** Step KM0 (the gate) is large and decides everything after it. Step KM2 (moving the
+7. **When does this start?** Step KM0 (the gate) is large and decides everything after it. Step KS0 (the solver
+   gate, which runs upstream's Rust sketch solver on NuoCAD's sketch tests) is smaller, needs no C++ toolchain and
+   can run beside it or before it. Step KM2 (moving the
    operations) is very large and touches `src/kernel/`, which the solidcraft port changes every week. Starting also
    leaves premise 1 of `design.md` in one respect: it counts a thin wrapper over replicad as success, and this plan
    replaces replicad with NuoCAD's own Rust and C++.
@@ -895,19 +994,22 @@ Each is written to be read without the rest of this plan. The step that needs th
    - **(b) Later, when the work on OCCT shows a reason:** a family OCCT cannot be made to do, or fixes that stop
      arriving.
    - **(c) No.** OCCT only, as the request says.
-10. **Should the sketch solver come under the kernel's API?** PlaneGCS, the sketch solver, is already behind a
-    small interface of NuoCAD's own, is half a megabyte, loads before OCCT and recovers from a crash by itself. Its
-    weak points are a fixed memory size (a solve aborts at about 1,800 entities) and behaviour that differs from
-    upstream's solver. `design.md` already decides upstream's own solver as its later replacement. Not needed by any
-    step of this plan.
-    - **(a) One API style, two modules, when the Rust solver is ported.** The solver becomes a crate of the
-      kernel's workspace and a small module of its own; solving a sketch becomes a request like any other. Until
-      then nothing changes. *Recommended.*
-    - **(b) As (a), and before that build PlaneGCS ourselves** with the kernel's build lane, to lift the fixed
-      memory size. A second C++ library to build and to offer as source.
-    - **(c) One module for both.** One file and one build. Sketching then waits for a download of about 23 MB where
-      half a megabyte is enough today, and a crash in either part takes the other down.
-    - **(d) Leave it as it is,** outside this plan.
+10. **Is PlaneGCS's C++ still built in this repository, or does the Rust solver take its place directly?** Decided
+    on 2026-12-27: the sketch solver comes under the same API as the kernel, NuoCAD builds what it wraps, Rust
+    fills what the solver lacks, and in the end the solver is Rust. The owner said to wrap PlaneGCS's C++ first.
+    A measurement made afterwards, at the owner's question, showed that upstream solidcraft's Rust solver compiles
+    to WebAssembly unchanged and solves a sketch there ("The sketch solver"). That makes the C++ step one whose
+    whole result is deleted when the Rust solver arrives. Needed before step KS2 (PlaneGCS built here).
+    - **(a) PlaneGCS's C++ first** (step KS2), **then the Rust solver** (step KS3). What the owner said. The fixed
+      memory size is lifted sooner, and positions in sketches stay what the recorded sessions hold until KS3. It
+      costs a second C++ library to pin, patch, build and offer as source, and about 2,000 lines of TypeScript
+      moved to Rust that KS3 deletes.
+    - **(b) The Rust solver directly** (step KS3); step KS2 is not built. Today's PlaneGCS package stays as it is
+      until KS3 switches, as the fallback and the comparison. No second C++ library, and the sketch file holds no
+      LGPL code. Positions in sketches that are not fully constrained change to upstream's, so recorded sessions
+      that moved are recorded again. It rests on step KS0 (the solver gate) showing that upstream's solver passes
+      NuoCAD's sketch tests, and it takes upstream's Rust as it is (decision 5). *Recommended, if KS0 passes.*
+    - **(c) Decide after step KS0,** with its numbers. KS0 runs first under either answer.
 
 ## Risks
 
@@ -945,6 +1047,10 @@ Each is written to be read without the rest of this plan. The step that needs th
   and a restore gives other results. The checked build looks for it; the shipped module does not.
 - **Symbols must be kept** for as long as a module is in use, or its stacks cannot be read. They are stored beside
   the module (decision 2).
+- **The sketch solver follows upstream daily.** Upstream changes its solver almost three times a day. Taking it as
+  it is ties NuoCAD's sketches to the pin's behaviour: a pin move can move positions, and the recorded sessions are
+  the check. Its spline constraints need upstream's kernel or a small change to the copy, which every pin move
+  must carry.
 - **The download may grow.** Rust's standard library and NuoCAD's kernel are added to OCCT, and OCCT's STEP toolkit
   needs toolkits beyond the modelling core. KM0's projection is the check.
 
@@ -977,12 +1083,17 @@ Each is written to be read without the rest of this plan. The step that needs th
 - **The source archive:** the module is built again from its archive with one line of OCCT changed.
 - **Random inputs:** at most two such runs at a time, each with a time limit.
 - **Types:** the generated TypeScript types and the hand-written ones accept each other until KM4.
+- **Sketches:** every test and recorded session that solves a sketch runs on both solvers side by side from KS0
+  on. NuoCAD's tests tag the values that depend on the solver with its name; KS0 reports whether upstream's solver
+  meets upstream's own values there. Today's crash test (`tests/planegcs-restart.test.ts`) passes through the
+  API's `Crashed` failure from KS1 on.
 
 ## Agents
 
-No step before KM6 adds or changes a command or a view tool, so nothing there is missing for agents (`AGENTS.md`,
-"Agent parity"). KM6 adds a notice to the result of a command that was built after a kernel restart; the UI and the
-MCP tools get it in the same change, because both read the command's result. KM7 changes what a failed command
+No step before KM6 adds or changes a command or a view tool, and the sketch solver's steps change no command
+either, so nothing there is missing for agents (`AGENTS.md`, "Agent parity"). KM6 adds a notice to the result of a
+command that was built after a kernel restart; the UI and the MCP tools get it in the same change, because both
+read the command's result. KM7 changes what a failed command
 reports (the faces at fault, a time limit that ran out, the debug record), again for both in one change, through
 the command registry. Saving a failure's reproduction file is offered to agents in that change too.
 
@@ -990,7 +1101,8 @@ the command registry. Saving a failure's reproduction file is offered to agents 
 
 - A Rust port of OCCT, or of any family of it, and another Rust kernel in OCCT's place.
 - New modelling features. Every step moves what exists.
-- The sketch solver: PlaneGCS stays a module of its own behind `SketchSolver` (decision 10).
+- The sketch model, the editing commands and the profile search in `src/sketch`: they stay TypeScript. Only
+  solving moves.
 - A kernel for meshes.
 - A runtime on a server, a move of the process boundary, and with it ending an operation that hangs.
 - A third-party wrapper, and CascadeGeometryLight.

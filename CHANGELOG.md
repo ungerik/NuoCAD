@@ -18,18 +18,22 @@ This is no port iteration, so it names no solidcraft commit. It changes document
   - an earlier research session on OCCT as a project (2026-12-23): how it is maintained, its forks, a public
     benchmark of kernels, five bugs cut down to C++, and NuoCAD's tests on OCCT 8.0.2;
   - upstream solidcraft's own experimental OCCT backend behind a C interface;
-  - the sketch solver PlaneGCS, which already sits behind a small interface and needs no such wrapper.
+  - the sketch solver PlaneGCS and how NuoCAD uses it, and a measurement of upstream solidcraft's Rust sketch
+    solver: it compiles to WebAssembly unchanged and solved a test sketch.
 - **A plan** (`docs/plans/2026-12-27-occt-kernel-module.md`), proposed and not built: one WebAssembly module built in
   this repository from OCCT, a thin C++ shim and NuoCAD's kernel in Rust, with TypeScript types generated from the
   Rust API, in place of replicad. It lists what the Rust layer fills in that OCCT lacks, the changes to today's
   `GeometryKernel` interface worth making, how a fresh kernel takes over after a crash and retries the same change,
   and the debug information a failure carries: which OCCT call failed, what was tried, readable stacks, and a file
   that reproduces it. Ten decisions are open for the owner; the first step is a gate that measures one slice
-  against today's adapter. The plan was revised after a review: recovery covers a crash and not an operation that
-  hangs, a body's record holds NuoCAD's names beside its shape, and the licence is decided before the first built
-  module is published.
+  against today's adapter. The sketch solver comes under the same API, as the owner decided; a second, smaller
+  gate runs upstream's Rust solver on NuoCAD's sketch tests, and one decision asks whether PlaneGCS's C++ is still
+  built in this repository before that solver replaces it. The plan was revised after a review: recovery covers a
+  crash and not an operation that hangs, a body's record holds NuoCAD's names beside its shape, and the licence is
+  decided before the first built module is published.
 - `docs/plans/README.md`, `TODOS.md` and the README's document map list both. `docs/design.md`,
-  `docs/cad-landscape.md` and the remote-runtime findings each got a dated note that points at them.
+  `docs/cad-landscape.md`, the porting guide and the remote-runtime findings each got a dated note that points at
+  them.
 
 ## Unreleased: the agent asks you, and hears what you do (2026-12-27)
 
