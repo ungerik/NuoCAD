@@ -420,12 +420,20 @@ describe("a link still loading", () => {
 
   it("shows nothing when its address is left while it is being built", async () => {
     const show = state().showReplay;
-    ui.store.useStore.setState({ showReplay: async (...of) => (await new Promise((r) => setTimeout(r, 150)), show(...of)) });
+    let build!: () => void;
+    const held = new Promise<void>((r) => (build = r));
+    const building = vi.fn(async (...of: Parameters<typeof show>) => (await held, show(...of)));
+    ui.store.useStore.setState({ showReplay: building });
     await visit(`#name=Plate&mode=view&file=${BASICS}`);
-    await until(() => state().replay !== null);
+    await until(() => building.mock.calls.length === 1);
+    // The page hears of the new address before the design is there, however slow the machine.
+    const heard = new Promise((r) => addEventListener("hashchange", r, { once: true }));
     await visit("");
-    await new Promise((r) => setTimeout(r, 300));
-    expect([state().replay, location.hash, state().doc.name]).toEqual([null, "", "Untitled"]);
+    await heard;
+    await new Promise((r) => setTimeout(r, 0));
+    build();
+    await until(() => state().replay === null);
+    expect([location.hash, state().doc.name]).toEqual(["", "Untitled"]);
   });
 
   it("does not take the place of a demo or a file opened after it", async () => {
@@ -552,13 +560,12 @@ describe("what an opened link answers and leaves", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(location.hash).toContain("mode=view");
     await ui.replay.stopReplay();
-    expect(location.hash).toBe("");
+    await until(() => location.hash === "");
   });
 
   it("forgets the address when File › Open Link… opens another design", async () => {
     await visit(`#name=Plate&file=${BASICS}`);
-    await until(() => state().doc.name === "Plate");
-    await new Promise((r) => setTimeout(r, 20));
+    await until(() => state().doc.name === "Plate" && sessionStorage.length === 0);
     await ui.open.openTextLink(`#name=Other&file=${BASICS}`);
     expect(state().doc.name).toBe("Other");
     expect(location.hash).toBe("");
