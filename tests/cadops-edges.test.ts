@@ -364,6 +364,7 @@ describe("execute as the generic entry", () => {
       "document.metadata",
       "inspect.clearance",
       "inspect.gap",
+      "inspect.edges",
       "inspect.distance_to_body",
       "inspect.interference",
       "requirement.list",

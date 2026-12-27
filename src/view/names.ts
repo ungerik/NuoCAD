@@ -680,6 +680,8 @@ export function resolveIn(ref: unknown, d: Named, before?: Built, only?: EntityK
   if (!isObj(ref)) return [];
   if (typeof ref["body"] === "string" && typeof ref["maker"] === "string") return bodies.filter((b) => b.maker === ref["maker"] && b.placement === undefined).map((b) => ({ kind: "body", body: b.name }));
   if (typeof ref["body"] === "string" && Object.keys(ref).length === 1) return resolveIn(ref["body"], d).filter((f) => f.kind === "body");
+  // A curve or a point of a sketch is none of these kinds: naming the whole sketch for it would say it was found.
+  if (typeof ref["sketch"] === "string" && (ref["curve"] !== undefined || ref["point"] !== undefined)) return [];
   if (typeof ref["sketch"] === "string") return d.sketches.includes(ref["sketch"]) ? [{ kind: "sketch", step: ref["sketch"] }] : [];
   for (const [key, kind] of [["plane", "cplane"], ["axis", "caxis"], ["construct_point", "cpoint"]] as const) if (typeof ref[key] === "string" && Object.keys(ref).length === 1) return datumsNamed(kind, ref[key]);
   for (const kind of ["face", "edge", "vertex"] as const) if (isObj(ref[kind])) return resolveIn(ref[kind], d, before, kind).filter((f) => f.kind === kind);

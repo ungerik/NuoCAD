@@ -4,6 +4,49 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: selection tools (2026-12-27)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`select.*`, box selection,
+Select Other, modes and filters). See the [selection tools plan](docs/plans/2026-12-27-selection-tools.md).
+
+- **Box selection.** Drag from an empty spot to the right to select what lies wholly inside the box, or to the left
+  to include what it touches. In a sketch the box selects curves, points, dimensions and constraints. On the model it
+  selects whole bodies and regions of shown sketches. With a dialog open, a box ignores the filters and fills the active
+  input, just like a click. Shift or Ctrl/Cmd adds to the selection. Esc cancels the drag. Choose Lasso in the selection
+  menu to draw around what you want.
+- **Select Other.** Hold the left button for half a second or right-click › Select Other… to see what's under the
+  pointer. The open sketch's points and curves come first, then those of other sketches, then bodies nearest first.
+  By default it includes hidden bodies, far faces and hidden construction geometry. For one component the list is plain.
+  Across components, rows fold and chips filter by kind when several kinds appear. Hover to highlight a row's item.
+  Repeated clicks on the same spot cycle through visible items.
+- **Section Analysis.** Clicks, boxes, Select Other and `view.pick` with `through` skip the parts of bodies cut away.
+  A cut face picks its body and hides faces behind it. Right-click for Select Other… above the section commands.
+  Only cut faces of bodies shown in the picture hide faces from `through`.
+- **Regions, curves and points of a finished sketch** can be selected without opening it: click one, then start Extrude,
+  Pipe, Sweep or another tool with it, or right-click it for its sketch's commands.
+- **One placement of a component** lights up when you select it in Parts or Components mode or in the browser.
+  If its parent appears several times, Delete and **Move to** report the change in every copy of the parent.
+  Move, Mirror, Pattern and Delete Component explain when they cannot use a placement. STEP and mesh exports of the
+  selection include the placement's bodies.
+- **Selection modes and filters**, in the navigation bar and the SELECT panel: a click picks faces and edges, bodies,
+  features, parts, components or only sketch geometry, and each kind can be left out. The mode is kept between visits
+  (Preferences › Sketch › Click selects). **Planes, axes and points** filters construction geometry in every mode
+  except Sketch geometry, which skips it.
+- **Show dimensions on click** is off by default. Turn it on in the selection menu and click a face or edge to see
+  the feature's values and its sketch dimensions over the model. Click a finished sketch to see its dimensions.
+  Change any driving dimension, including a fillet radius, without opening the sketch. Type a number or expression,
+  or drag the arrow for an extrude's distance. Each change is one undo step. With the setting off, right-click and
+  choose Edit Dimensions.
+- **Selecting by rule.** Find Select All, Clear, Invert, Boundary, Edge Loop, Parallel Edges, Sharp Edges and Same Look
+  in command search. The right-click menu offers the rules that apply. With a dialog open they fill its active input.
+- **Agents** can set the selection by item or rule with `select.*` in the `view` tool. `selection.get` includes the
+  open dialog's picks. `view.pick` with `through: true` lists bodies, faces, edges and corners under a pixel.
+  In the app, `ui.drag` draws a box and `ui.click` with `hold: true` opens Select Other. The new `inspect.edges` read
+  gives the faces beside each edge and the edges around each face. `sketch.toggle_driven` with a finished sketch's
+  name sets a dimension in one undo step without opening the sketch.
+- **Changed:** a drag from an empty spot, which did nothing before, now selects, and a Shift or Ctrl click there keeps
+  the selection, as upstream.
+
 ## Unreleased: Section Analysis, a cut through the model to see inside (2026-12-27)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`inspect.section` and its `.save`,

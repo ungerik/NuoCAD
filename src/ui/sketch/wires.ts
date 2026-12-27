@@ -53,18 +53,21 @@ export function segmentDistance(a: { readonly x: number; readonly y: number }, b
 
 /** The 3D point or curve under (x, y): the nearest 3D point within POINT_PICK_PX, else the nearest curve within
  *  WIRE_PICK_PX (each ACTIVE_PICK_BONUS_PX more on the sketch being edited). A point is picked as a point, a curve by
- *  its id; its inner points are moved by `sketch.move3d` (step W3), not picked here. */
-export function pickWire(sk: SketchView, project: WorldProjector, x: number, y: number, opts: { active?: boolean } = {}): (SketchHit & { d: number }) | null {
+ *  its id; its inner points are moved by `sketch.move3d` (step W3), not picked here. `points` and `curves` false leave that kind
+ *  out, as pickSketch's do, so a point left out does not hide the curve under it. */
+export function pickWire(sk: SketchView, project: WorldProjector, x: number, y: number, opts: { active?: boolean; points?: boolean; curves?: boolean } = {}): (SketchHit & { d: number }) | null {
   const bonus = opts.active === false ? 0 : ACTIVE_PICK_BONUS_PX;
   let point: { id: string; d: number } | null = null;
   let curve: { id: string; d: number } | null = null;
   for (const w of wiresOf(sk)) {
     if (isPointWire(w)) {
+      if (opts.points === false) continue;
       const s = project(w.fit[0]!);
       const d = s ? Math.hypot(s.x - x, s.y - y) : Infinity;
       if (d <= POINT_PICK_PX + bonus && (!point || d < point.d)) point = { id: w.id, d };
       continue;
     }
+    if (opts.curves === false) continue;
     let best = Infinity;
     let prev = w.pts.length ? project(w.pts[0]!) : null;
     for (let i = 1; i < w.pts.length; i++) {

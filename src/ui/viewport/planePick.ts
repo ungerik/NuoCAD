@@ -79,18 +79,25 @@ export function planeDialogHover(x: number, y: number): boolean {
 
 /** A click while a plane dialog is open or a pattern takes a direction or its axis: into the active input (`model`: what pick.ts finds there). Whether one took it. */
 export function planeDialogClick(x: number, y: number, model: () => Pick | null): boolean {
+  const own = sketchPickAt(x, y);
+  return takeForPlane(own, own ? null : model);
+}
+
+/** An item of the model picked into the active input of a plane dialog, or a pattern's direction or axis. Whether one took it. */
+export const takePlanePick = (p: Pick | null): boolean => takeForPlane(null, () => p);
+
+function takeForPlane(own: ReturnType<typeof sketchPickAt>, model: (() => Pick | null) | null): boolean {
   const s = useStore.getState();
   const d = s.dialog;
   if (picksLine(d)) {
-    const line = sketchPickAt(x, y), at = line ? null : model()?.sel;
-    const patch = line?.line ? sketchLinePick(d, { ...line.line, label: line.pick.label }, line.line.a, line.line.b) : at && s.snapshot ? linePick(d, at, s.snapshot, s.meshes) : null;
+    const at = model?.()?.sel;
+    const patch = own?.line ? sketchLinePick(d, { ...own.line, label: own.pick.label }, own.line.a, own.line.b) : at && s.snapshot ? linePick(d, at, s.snapshot, s.meshes) : null;
     if (patch && "refused" in patch) s.say(patch.refused, true);
     else if (patch) s.patchDialog(patch as Partial<Dialog>);
     return true;
   }
   if (!isPlaneDialog(d)) return false;
-  const own = sketchPickAt(x, y);
-  const on = own ? null : model();
+  const on = model?.() ?? null;
   const patch = own ? sketchPatch(d, own.pick) : on && planeDialogPatch(d, on.sel, { point: on.point.toArray() as Point, placement: on.placement });
   if (patch && "refused" in patch) s.say(patch.refused as string, true);
   else if (patch) s.patchDialog(patch);

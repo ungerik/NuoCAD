@@ -43321,7 +43321,7 @@
           },
           "sketch": {
             "type": "string",
-            "description": "stepId of the sketch; default the active sketch",
+            "description": "stepId of the sketch; default the active sketch. With no sketch open it may name a finished one, by step id or name: it changes in one undo step without being opened, and the features built on it follow",
             "minLength": 1,
             "maxLength": 200
           }

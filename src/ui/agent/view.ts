@@ -9,7 +9,7 @@ import { camera } from "../viewport/camera.js";
 import { userGesture, view } from "../viewport/view.js";
 import { useCompute } from "../compute.js";
 import { AgentCameras, destination, orbitCamera, turned, viewCamera, type Shot } from "../../view/cameras.js";
-import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays } from "../../view/answers.js";
+import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays, underPicks } from "../../view/answers.js";
 import { marksIn, resolveRef } from "../../view/refs.js";
 import { screenFor } from "../../view/project.js";
 import { pictureScene } from "../../view/shown.js";
@@ -20,6 +20,9 @@ import { shownSection } from "../section/shown.js";
 import { setAgentMarks, useAgentMarks } from "./marks.js";
 import { storeAt, WAIT_MS, watchChange } from "./userView.js";
 import { pushesShown, unsaved, useStore } from "../store.js";
+import { runOnSelection } from "../select.js";
+import { setDimensionsOnClick } from "../viewport/featureDims.js";
+import { setMode } from "../viewport/selectMode.js";
 import { selectionNow } from "./selection.js";
 import { sceneAnswer } from "../../view/scenePayload.js";
 
@@ -100,12 +103,23 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
 
     async pick(r: PickRequest): Promise<PickAnswer> {
       await caughtUp(r.revision);
-      if ("rays" in r) return { frame: "rays", hits: pickRays(r.rays, shownScene(undefined), view.bounds) };
+      if ("rays" in r) {
+        const drawn = shownScene(undefined);
+        return { frame: "rays", hits: pickRays(r.rays, drawn, view.bounds), ...underPicks(r, null, useStore.getState(), drawn, view.bounds) };
+      }
       // The user's view as it is drawn now, or the session's last picture.
       const shot: Shot | null = r.frame === "viewport" ? { camera: camera.get(), width: view.width, height: view.height } : cameras.shot(r.session);
       if (!shot) throw noPicture();
-      const hits = pickPixels(r.pixels, screenFor(shot.camera, shot.width, shot.height), shownScene(shot.shown, true), view.bounds);
-      return { frame: r.frame, hits, width: shot.width, height: shot.height, camera: viewCamera(shot.camera) };
+      const screen = screenFor(shot.camera, shot.width, shot.height);
+      const drawn = shownScene(shot.shown, true), hits = pickPixels(r.pixels, screen, drawn, view.bounds);
+      return { frame: r.frame, hits, ...underPicks(r, screen, useStore.getState(), drawn, view.bounds), width: shot.width, height: shot.height, camera: viewCamera(shot.camera) };
+    },
+
+    // The user's own selection, or the open dialog's picks. The kernel is asked by the tab itself, of the design it shows.
+    async select(id, params, _edges, revision) {
+      await caughtUp(revision);
+      if (id === "select.dimensions_on_click") return setDimensionsOnClick(params);
+      return id === "select.mode" || id === "select.filter" ? setMode(id, params) : runOnSelection(id, params);
     },
 
     async highlight(refs: readonly unknown[] | null, note: string | null, revision?: number): Promise<HighlightAnswer> {

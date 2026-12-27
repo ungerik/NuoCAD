@@ -2821,121 +2821,121 @@
       "id": "select.all",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:339",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): every shown body, or in an open sketch its curves and lone points; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.boundary",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:298",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): the edges round a set of faces, or a surface body's free edges; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.clear",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:305",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): selects nothing; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.dimensions_on_click",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:362",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ui/viewport/featureDims.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): the preference dimensions_on_face_click, and what a click then shows (feature_dims.rs, browser.rs dims_overlay). Differs: a value is a param of the step, changed by an amend, so a default the step does not hold has no row; a drag goes in whole millimetres. Tests: tests/ui-feature-dims.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.edge_loop",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:332",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): the loop of a face through the selected edge; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.filter",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:295",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ui/viewport/selectMode.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): body, face or component, set as the mode. Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.invert",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:312",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): the other faces or edges of the bodies with one selected, or the other shown bodies; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.mode",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:351",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ui/viewport/selectMode.ts",
+      "status": "reconciled",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): the six modes. Differs: parts and components pick the component, not the placement; the mode lasts until the page is reloaded. Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts; 0b976da3bc24: the mode is kept between visits as the preference pick_mode, as upstream; 0b976da3bc24: 2026-12-27: parts and components pick the placement (Sel occurrence), as upstream; 0b976da3bc24: 2026-12-27: construction planes, axes and points are picked in every mode but sketch, with a filter of their own"
     },
     {
       "id": "select.parallel_edges",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:372",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): a body's straight edges parallel to one; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.same_look",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:318",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): bodies with the look of a body or face; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "select.set",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:290",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "reconciled",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): items by reference, index or point; agents only, as a person clicks; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts; 0b976da3bc24: 2026-12-27: takes profile, occurrence, external_sketch_curve and external_sketch_point items too; 0b976da3bc24: 2026-12-27: construction planes, axes and points (types plane, axis, construction_point) too; with a dialog open the items go into its active input, and adding none leaves it as it is"
     },
     {
       "id": "select.sharp_edges",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:325",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/view/selectRules.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: 2026-12-27 (docs/plans/2026-12-27-selection-tools.md): edges that turn by more than an angle, convex, concave or any; a command of the view tool, on the user's selection in the app (src/ui/select.ts) or an agent's own (src/view/headless.ts). Tests: tests/select-rules.test.ts, tests/ui-select-pointer.test.ts"
     },
     {
       "id": "selection.delete",
@@ -2955,7 +2955,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: Agent views V3: the user's selection as upstream's items (64 at most), also as the nuocad://selection resource with change events, and the Selected in NuoCAD right now block on replies (upstream's reply_block, selection_context.rs). Read-only: an agent cannot set the selection.; 0b976da3bc24: no change: plugin permission only (#34927)"
+      "notes": "b01cd9515700: Agent views V3: the user's selection as upstream's items (64 at most), also as the nuocad://selection resource with change events, and the Selected in NuoCAD right now block on replies (upstream's reply_block, selection_context.rs). Read-only: an agent cannot set the selection.; 0b976da3bc24: no change: plugin permission only (#34927); 0b976da3bc24: 2026-12-27: with a dialog open it lists what stayed selected, then the dialog's picks (src/ui/viewport/dialogPicks.ts); an agent sets the selection with select.*"
     },
     {
       "id": "sketch.arc.center_point",
@@ -4545,7 +4545,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "122f11357011 (toggle_driven): constraint (a dimension id), driven? (default: the other one); a driving dimension becomes a reference, a reference drives again at the value it measures, refused when the sketch already determines it. The step records the value it set (frozenToggle), as the construction switch does, and records no decision. Upstream gives a dimension made driving a parameter; parameters are not ported, so its value lives in the step; decision: adapt, ported; 578451de9388: params unchanged; a 3D dimension toggles too (7385bfebf, #10636); decision: preserve, 3D sketches are not ported. Quick-menu hooks for curvature and polygon only; no change; 578451de9388: 2026-11-18 (package 7): NuoCAD extension value? (mm, or degrees for an angle) with driven false: the dimension drives again at that value in the one step, where upstream's dimension editor follows the switch with parameters.change in the same undo step (dim_view.rs make_driving, ea9ea7bba #10018); parameters are not ported. Refused with driven true, for a non-number, or a length not above zero.; 578451de9388: 2026-11-21 (package 7 review): value? with driven false on a dimension that already drives sets its value instead of being refused, so a replayed step whose earlier switch to a reference was retracted keeps its intent; 578451de9388: 2026-11-22: the inline dimension editor and the S box use it; a negative value does not flip the dimension as upstream parameters.change does; 578451de9388: 2026-11-23: a negative value on a sided distance (distance, horizontal, vertical, point to line) flips its free side to the other side of its reference at the magnitude, as upstream's parameters.change does (normalize_negative_dimension); zero is taken for a sided distance; a negative size and a distance whose two sides are fixed are refused; an amend reads its sign from the side the point is on now. Supersedes 'a length not above zero' and 'a negative value does not flip the dimension as upstream parameters.change does'; 54dafd856a4c: name? exposes a driven dimension as a read-only parameter, reply param (#22891): preserve until parameters.* are ported; a sheet dimension refuses name; 0d753a903ace: an offset distance can be made driven (1bf65d3bf5), a pattern spacing dimension too (d9264764d1): adapt (L, with pattern spacing dimensions); `sketch` now also names a finished sketch with none open (1ecf02aeb3 #25959): adapt later (M); NuoCAD takes it only as the open sketch; b01cd9515700: no change: only toggle_driven namespace-root name refusal (parameter namespaces not ported); b01cd9515700: 2026-12-20 (step P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 49): value takes a number or an expression over the design's parameters (lengths mm, angles degrees; 1 in converted), kept as text in the step and evaluated on replay, so a parameter change rebuilds the step; name = expression (or #name = expression) defines the user parameter and the field reads it (reply defined, upstream #2916/#4071); a rename of a parameter amends the step's text (an angle or a length by the dimension). Supersedes 'parameters are not ported, so its value lives in the step': the value still lives in the step, as an expression when one is given; the name? key and namespace-root refusal stay as before. Tests: tests/parameters.test.ts; b01cd9515700: 2026-12-20 (correction of the note before): upstream's name? (#22891, a driven dimension exposed as a read-only parameter) is still not ported here; parameters.name_driven names a driven dimension instead; 0b976da3bc24: no change: #33279 only describes the reply; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805)"
+      "notes": "122f11357011 (toggle_driven): constraint (a dimension id), driven? (default: the other one); a driving dimension becomes a reference, a reference drives again at the value it measures, refused when the sketch already determines it. The step records the value it set (frozenToggle), as the construction switch does, and records no decision. Upstream gives a dimension made driving a parameter; parameters are not ported, so its value lives in the step; decision: adapt, ported; 578451de9388: params unchanged; a 3D dimension toggles too (7385bfebf, #10636); decision: preserve, 3D sketches are not ported. Quick-menu hooks for curvature and polygon only; no change; 578451de9388: 2026-11-18 (package 7): NuoCAD extension value? (mm, or degrees for an angle) with driven false: the dimension drives again at that value in the one step, where upstream's dimension editor follows the switch with parameters.change in the same undo step (dim_view.rs make_driving, ea9ea7bba #10018); parameters are not ported. Refused with driven true, for a non-number, or a length not above zero.; 578451de9388: 2026-11-21 (package 7 review): value? with driven false on a dimension that already drives sets its value instead of being refused, so a replayed step whose earlier switch to a reference was retracted keeps its intent; 578451de9388: 2026-11-22: the inline dimension editor and the S box use it; a negative value does not flip the dimension as upstream parameters.change does; 578451de9388: 2026-11-23: a negative value on a sided distance (distance, horizontal, vertical, point to line) flips its free side to the other side of its reference at the magnitude, as upstream's parameters.change does (normalize_negative_dimension); zero is taken for a sided distance; a negative size and a distance whose two sides are fixed are refused; an amend reads its sign from the side the point is on now. Supersedes 'a length not above zero' and 'a negative value does not flip the dimension as upstream parameters.change does'; 54dafd856a4c: name? exposes a driven dimension as a read-only parameter, reply param (#22891): preserve until parameters.* are ported; a sheet dimension refuses name; 0d753a903ace: an offset distance can be made driven (1bf65d3bf5), a pattern spacing dimension too (d9264764d1): adapt (L, with pattern spacing dimensions); `sketch` now also names a finished sketch with none open (1ecf02aeb3 #25959): adapt later (M); NuoCAD takes it only as the open sketch; b01cd9515700: no change: only toggle_driven namespace-root name refusal (parameter namespaces not ported); b01cd9515700: 2026-12-20 (step P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 49): value takes a number or an expression over the design's parameters (lengths mm, angles degrees; 1 in converted), kept as text in the step and evaluated on replay, so a parameter change rebuilds the step; name = expression (or #name = expression) defines the user parameter and the field reads it (reply defined, upstream #2916/#4071); a rename of a parameter amends the step's text (an angle or a length by the dimension). Supersedes 'parameters are not ported, so its value lives in the step': the value still lives in the step, as an expression when one is given; the name? key and namespace-root refusal stay as before. Tests: tests/parameters.test.ts; b01cd9515700: 2026-12-20 (correction of the note before): upstream's name? (#22891, a driven dimension exposed as a read-only parameter) is still not ported here; parameters.name_driven names a driven dimension instead; 0b976da3bc24: no change: #33279 only describes the reply; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: 2026-12-27: with no sketch open, sketch may name a finished one, changed as one undo step (upstream's parameters.change takes a dimension of any sketch)"
     },
     {
       "id": "sketch.transform",

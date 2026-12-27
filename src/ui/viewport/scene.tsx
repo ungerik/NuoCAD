@@ -296,14 +296,15 @@ export type { BodyTint } from "./previewLook";
  * key for it).
  *
  * Drawn again only when its own props change, so a hover costs the bodies it leaves and enters, not every body: the
- * viewport gives each the `hover` on it and nothing of another's, and `selection` as one list until it changes.
+ * viewport gives each the `hover` on it and nothing of another's, and `selection` as one list until it changes. `whole`:
+ * the placement it is drawn in is selected or under the pointer.
  */
-export const Body = memo(function Body({ view, mesh, tint, added, hover, selection, style = 0 }: { view: BodyView; mesh: DisplayTessellation; tint: BodyTint; added?: readonly number[] | undefined; hover: Sel | null; selection: readonly Sel[]; style?: VisualStyle }) {
+export const Body = memo(function Body({ view, mesh, tint, added, hover, selection, whole, style = 0 }: { view: BodyView; mesh: DisplayTessellation; tint: BodyTint; added?: readonly number[] | undefined; hover: Sel | null; selection: readonly Sel[]; whole?: "selected" | "hover" | undefined; style?: VisualStyle }) {
   const t = useTokens();
   const ink = THEMES[useStore((s) => s.theme)].text;
   const draws = styleDraws(style);
-  const bodySelected = selection.some((s) => s.kind === "body" && s.body === view.name);
-  const bodyHover = hover?.kind === "body" && hover.body === view.name;
+  const bodySelected = whole === "selected" || selection.some((s) => s.kind === "body" && s.body === view.name);
+  const bodyHover = whole === "hover" || hover?.kind === "body" && hover.body === view.name;
   const baseCss = tint === "preview_new" ? t.preview_new : tint === "preview_add" ? t.preview_add : t.body;
   const geometry = useMemo(() => bodyGeometry(mesh), [mesh]);
   const material = useMemo(() => trackShaded(bodyMaterial({ base: srgb(baseCss) })), [baseCss]);
@@ -540,6 +541,29 @@ function FaceHighlight({ mesh, index, color, lit }: { mesh: DisplayTessellation;
   return <mesh geometry={geometry} material={material} renderOrder={1} />;
 }
 
+const HOVER_PROFILE = "rgba(75,129,253,0.19)";
+/** A see-through colour that hides nothing; `depthTest` false: seen through whatever is in front. */
+function flatFill(css: string, depthTest = true): THREE.MeshBasicMaterial {
+  const { color, alpha } = cssColor(css);
+  return new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, depthTest });
+}
+
+/** What a row of Select Other's list names, lit through what covers it (viewport.rs, select_other.rs hovered_face): a face,
+ *  or of a hidden body, which is not drawn, all of it. An edge shows through as it is (EdgeHighlight). */
+export function ThroughFaces({ mesh, index }: { mesh: DisplayTessellation; index: number | null }) {
+  const geometry = useMemo(() => {
+    if (index !== null) return faceGeometry(mesh, index);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+    g.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+    return g;
+  }, [mesh, index]);
+  const material = useMemo(() => flatFill(HOVER_PROFILE, false), []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => material.dispose(), [material]);
+  return <mesh geometry={geometry} material={material} renderOrder={2} />;
+}
+
 /** Hover: black 2 px core in a light 5 px halo; selected: blue 3 px core in a 6 px rim (viewport.rs:2071-2077, 2201-2211). */
 export function EdgeHighlight({ mesh, index, kind }: { mesh: DisplayTessellation; index: number; kind: "hover" | "selected" }) {
   const lines = useMemo(() => {
@@ -573,8 +597,10 @@ export function toWorld(f: Frame, p: readonly [number, number]): THREE.Vector3 {
 export interface SketchLit {
   readonly hover: string | null;
   readonly selected: ReadonlySet<string>;
-  /** Profiles (indices) under the pointer and picked, for the Extrude dialog. */
+  /** Profiles (indices) under the pointer and picked: a dialog's, or selected. */
   readonly profileHover?: number | null;
+  /** The hovered profile is lit through the bodies in front of it: its row in Select Other's list is under the pointer. */
+  readonly through?: boolean;
   readonly profiles?: ReadonlySet<number>;
 }
 
@@ -632,11 +658,7 @@ export const Sketch = memo(function Sketch({ sketch, active, lit }: { sketch: Sk
   // Flat, so one pass draws them whole: three.js would draw a see-through two-sided material twice, its back sides first,
   // and look its shader up again for each.
   const fills = useMemo(() => {
-    const fill = (css: string) => {
-      const { color, alpha } = cssColor(css);
-      return new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false });
-    };
-    return { plain: fill(t.profile_fill), hovered: fill("rgba(75,129,253,0.19)"), picked: fill("rgba(26,84,167,0.55)") };
+    return { plain: flatFill(t.profile_fill), hovered: flatFill(HOVER_PROFILE), through: flatFill(HOVER_PROFILE, false), picked: flatFill("rgba(26,84,167,0.55)") };
   }, [t]);
   useEffect(() => () => Object.values(fills).forEach((m) => m.dispose()), [fills]);
   return (
@@ -645,7 +667,7 @@ export const Sketch = memo(function Sketch({ sketch, active, lit }: { sketch: Sk
         <primitive key={l.uuid} object={l} />
       ))}
       {profiles.map((g, k) => (
-        <mesh key={g.uuid} geometry={g} material={lit?.profiles?.has(k) ? fills.picked : lit?.profileHover === k ? fills.hovered : fills.plain} />
+        <mesh key={g.uuid} geometry={g} material={lit?.profileHover === k && lit.through ? fills.through : lit?.profiles?.has(k) ? fills.picked : lit?.profileHover === k ? fills.hovered : fills.plain} />
       ))}
     </group>
   );

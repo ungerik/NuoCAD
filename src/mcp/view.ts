@@ -20,6 +20,8 @@ import { defineTool, refusal, type Tool, type ToolResult, type Wrapper } from ".
 import { isRecord } from "../util/json.js";
 import { errorText } from "../util/error.js";
 import { eyeAngles } from "../view/orbit.js";
+import type { EdgesResult } from "../ops/commands/inspect.edges.js";
+import { SELECT_RULES, SELECT_SETTINGS, SelectRefused, type SelectRule, type SelectSetting } from "../view/selectNames.js";
 
 /** A camera as the view tools take and give it: where it looks, from which direction (degrees), how far (mm), and the
  *  perspective's vertical field of view (degrees; 0 or absent: parallel). Yaw 0 looks along +Y (the Front view). */
@@ -125,15 +127,16 @@ export interface RenderAnswer {
 
 /** What the user has selected, one item each, as the commands that take it name it. */
 export interface SelectionItem {
-  /** body, face, edge, vertex, feature, sketch, sketch_point, sketch_curve, sketch_constraint, sketch_midpoint, plane
-   *  (an origin plane or, with its step id, a construction plane), axis, point (a construction axis or point with its step
-   *  id), origin, canvas or component. */
+  /** body, face, edge, vertex, feature, sketch, profile (a region of a finished sketch), sketch_point, sketch_curve (of the
+   *  open sketch, or with `sketch_name` of a finished one), sketch_constraint, sketch_midpoint, plane (an origin plane or,
+   *  with its step id, a construction plane), axis, point (a construction axis or point with its step id), origin, canvas,
+   *  component or occurrence (one place of a component). */
   readonly kind: string;
   /** How the app names it ("Plate · face 3"). */
   readonly label: string;
-  /** The stable reference a command takes, for a face, edge or corner: `{step, role}` (a role survives edits; an index
-   *  is as it was then). */
-  readonly ref?: { readonly step: string; readonly role?: string; readonly index?: number } | null;
+  /** The stable reference a command takes: for a face, edge or corner `{step, role}` (a role survives edits; an index is
+   *  as it was then), for a finished sketch's curve or point `{sketch, curve}` or `{sketch, point}`. */
+  readonly ref?: { readonly step: string; readonly role?: string; readonly index?: number } | { readonly sketch: string; readonly curve?: string; readonly point?: string } | null;
   readonly [field: string]: unknown;
 }
 
@@ -190,6 +193,8 @@ export type PickRequest = (
   | { readonly session: string | null; readonly pixels: readonly (readonly [number, number])[]; readonly frame: "model" | "viewport" }
   | { readonly session: string | null; readonly rays: readonly { readonly origin: readonly [number, number, number]; readonly dir: readonly [number, number, number] }[] }
 ) & {
+  /** Lists everything the pixels or rays pass too, not only what they meet first (Select Other). */
+  readonly through?: boolean;
   /** As RenderRequest's: the tab picks once it shows that revision. */
   readonly revision?: number;
 };
@@ -220,6 +225,8 @@ export interface PickAnswer {
   readonly frame: "model" | "viewport" | "rays";
   /** One per pixel or ray, null where it meets nothing. */
   readonly hits: readonly (PickHit | null)[];
+  /** With `through`: per pixel or ray everything it passes, as selection.get lists it and select.set takes it. */
+  readonly under?: readonly (readonly SelectionItem[])[];
   /** The picture the pixels are of. */
   readonly width?: number;
   readonly height?: number;
@@ -262,6 +269,10 @@ export interface ViewEndpoint {
   /** Lights entities for the user in the agent's colour, with a note beside them (null `refs`: clears them), once the
    *  view shows `revision`, the caller's last change (absent: as it is). */
   highlight(refs: readonly unknown[] | null, note: string | null, revision?: number): Promise<HighlightAnswer>;
+  /** Runs a select command (docs/plans/2026-12-27-selection-tools.md) on the selection: the user's, in the app, or with no
+   *  app open the one this design's agents share. `edges` reads a body's edges and faces (inspect.edges); `revision` as
+   *  highlight's. Refused with SelectRefused (the params) or ViewRefused. Absent: the selection cannot be set here. */
+  select?(id: SelectRule | SelectSetting, params: Readonly<Record<string, unknown>>, edges: (body: string) => Promise<EdgesResult>, revision?: number): Promise<{ readonly selected?: number; readonly [field: string]: unknown }>;
   /** Watches a change about to be made, for the userView its reply carries (absent: replies carry none). */
   watch?(): ChangeWatch;
   /** The design as the live 3D view draws it, and what the agent lit (step V11): without the scene when `since` is
@@ -475,7 +486,7 @@ const SCREENSHOT_PROPERTIES = {
 export const VIEW_INSTRUCTIONS = [
   "Look before you claim: after a change you describe to the user, take a screenshot and check it shows what you say. screenshot draws your own canvas, from your own camera (view or camera turn it; it keeps where you left it), and never moves the user's view; source \"viewport\" shows exactly what the user sees.",
   "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit, view.highlight and the commands take. view.pick says what a pixel of your last picture shows. To see inside or behind a part, cut the picture open (section: {plane: \"XZ\", offset}) or hide or fade bodies in it (hide, opacity, isolate), never in the design; inspect.section cuts the view the user sees too.",
-  "Move the user's view only to show the user your work (a body you built beside the old one, a feature on the back): view.fit with target \"user\", the refs you made and a short why. A reply says what the user has selected while something is: \"this edge\" is the one listed there.",
+  "Move the user's view only to show the user your work (a body you built beside the old one, a feature on the back): view.fit with target \"user\", the refs you made and a short why. A reply says what the user has selected while something is: \"this edge\" is the one listed there. The selection is the user's: set it (select.set, or by a rule: select.sharp_edges, select.edge_loop, select.boundary) when they ask for it, or to fill the inputs of the dialog they have open. view.pick with through: true lists every body, face, edge and corner under a pixel, hidden bodies and the faces behind included.",
   `${SHOW_TOOL} shows the design as a live 3D view in the chat too, where the client shows MCP Apps: it follows every change and shows what view.highlight lights.`,
 ].join("\n");
 
@@ -483,6 +494,7 @@ export const VIEW_INSTRUCTIONS = [
 export const HEADLESS_CANVAS_INSTRUCTIONS = [
   "Look before you claim: after a change, take a screenshot and check it shows what you meant. screenshot draws your own canvas from your own camera (view or camera turn it; it keeps where you left it). No NuoCAD app is open on this server's design: there is no user's view or selection to read.",
   "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit and the commands take. view.pick says what a pixel of your last picture shows. To see inside or behind a part, cut the picture open (section: {plane: \"XZ\", offset}) or hide or fade bodies in it (hide, opacity, isolate), never in the design; inspect.section cuts every picture from then on.",
+  "To pick entities by a rule rather than one by one, keep a selection of your own: select.sharp_edges, select.edge_loop, select.boundary, select.parallel_edges and select.set fill it, and selection.get gives its refs, which a command takes. view.pick with through: true lists every body, face, edge and corner under a pixel, the faces behind included.",
 ].join("\n");
 
 /** The view instructions where no one is looking (src/view/headless.ts): the agent's own canvas only, and the live 3D
@@ -499,15 +511,18 @@ const KIND_HEADINGS: Readonly<Record<string, string>> = {
   vertex: "Corners",
   feature: "Features",
   sketch: "Sketches",
+  profile: "Sketch regions",
   sketch_point: "Sketch points",
   sketch_curve: "Sketch curves",
   sketch_midpoint: "Sketch midpoints",
   sketch_constraint: "Sketch constraints",
   plane: "Planes",
   axis: "Axes",
+  point: "Construction points",
   origin: "Origin",
   canvas: "Canvases",
   component: "Components",
+  occurrence: "Placed components",
 };
 
 /** What a label names, in a few words: "Plate", "Plate face 3 {step: s4, role: top}", "sketch s9 curve l1". */
@@ -518,6 +533,9 @@ function entityText(e: PictureEntity): string {
   return `${e.body} ${e.kind} ${e.ref ? refText(e.ref) : e.index}`;
 }
 
+/** An item's reference as text: a step's by its role, a finished sketch's curve or point as the commands take it. */
+const itemRef = (ref: NonNullable<SelectionItem["ref"]>): string => ("sketch" in ref ? JSON.stringify(ref) : refText(ref));
+
 /** The block a reply carries while something is selected (upstream's reply_block, selection_context.rs), or null. */
 export function selectionBlock(a: SelectionAnswer): string | null {
   if (a.count === 0) return null;
@@ -527,7 +545,7 @@ export function selectionBlock(a: SelectionAnswer): string | null {
   const kinds = [...new Set(a.items.map((i) => i.kind))].sort((x, y) => Object.keys(KIND_HEADINGS).indexOf(x) - Object.keys(KIND_HEADINGS).indexOf(y));
   for (const k of kinds) {
     lines.push(`${KIND_HEADINGS[k] ?? k}:`);
-    for (const i of a.items.filter((x) => x.kind === k)) lines.push(`- ${i.label}${i.ref ? ` ${refText(i.ref)}` : ""}`);
+    for (const i of a.items.filter((x) => x.kind === k)) lines.push(`- ${i.label}${i.ref ? ` ${itemRef(i.ref)}` : ""}`);
   }
   if (a.count > a.items.length) lines.push(`(and ${a.count - a.items.length} more, not listed)`);
   return lines.join("\n");
@@ -611,23 +629,25 @@ export function viewResources(endpoint: ViewEndpoint | null): Resource[] {
 
 /** The pick view.pick asks for, or the refusal that says what is wrong. */
 export function pickRequest(p: Record<string, unknown>, session: string | null): PickRequest | ToolResult {
-  const extra = Object.keys(p).find((k) => !["pixels", "frame", "rays"].includes(k));
-  if (extra !== undefined) return bad("view.pick takes pixels and frame, or rays", `/params/${extra}`, p[extra]);
+  const extra = Object.keys(p).find((k) => !["pixels", "frame", "rays", "through"].includes(k));
+  if (extra !== undefined) return bad("view.pick takes pixels and frame, or rays, and through", `/params/${extra}`, p[extra]);
   const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
   const vec = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(num);
+  if (p["through"] !== undefined && typeof p["through"] !== "boolean") return bad("through is true or false", "/params/through", p["through"]);
+  const more = p["through"] === true ? { through: true } : {};
   if ((p["pixels"] === undefined) === (p["rays"] === undefined)) return bad("give pixels or rays, one of them", "/params", p);
   if (p["pixels"] !== undefined) {
     const px = p["pixels"];
     if (!(Array.isArray(px) && px.length > 0 && px.length <= 1024 && px.every((x) => vec(x, 2)))) return bad("pixels is a list of 1 to 1024 [x, y], from the picture's top left", "/params/pixels", px);
     const frame = p["frame"] ?? "model";
     if (frame !== "model" && frame !== "viewport") return bad(`frame is "model" (your last picture, the default) or "viewport" (the user's view, CSS pixels)`, "/params/frame", frame);
-    return { session, pixels: px as [number, number][], frame };
+    return { session, pixels: px as [number, number][], frame, ...more };
   }
   if (p["frame"] !== undefined) return bad("frame goes with pixels: rays are in the world", "/params/frame", p["frame"]);
   const rays = p["rays"];
   const ok = Array.isArray(rays) && rays.length > 0 && rays.length <= 1024 && rays.every((r) => isRecord(r) && Object.keys(r).every((k) => k === "origin" || k === "dir") && vec(r["origin"], 3) && vec(r["dir"], 3) && (r["dir"] as number[]).some((v) => v !== 0));
   if (!ok) return bad("rays is a list of 1 to 1024 {origin: [x, y, z], dir: [x, y, z]} (mm; dir not zero)", "/params/rays", rays);
-  return { session, rays: rays as { origin: [number, number, number]; dir: [number, number, number] }[] };
+  return { session, rays: rays as { origin: [number, number, number]; dir: [number, number, number] }[], ...more };
 }
 
 /** The move a view.apply, view.fit or view.home asks for, or the refusal that says what is wrong. */
@@ -668,6 +688,22 @@ interface ViewCommand {
   readonly run: (params: Record<string, unknown>, ctx: ToolContext, endpoint: ViewEndpoint) => Promise<ToolResult>;
 }
 
+/** What each select command does, for the tool's description (upstream's words, crates/engine/src/cmd/edit.rs). */
+const SELECT_DOES: Readonly<Record<SelectRule | SelectSetting, string>> = {
+  "select.set": "selects items, in place of the selection or with add: true beside it: {items: [a body's name, {step, role} of a face, edge or corner, {sketch: step id}, an item as selection.get lists it, {sketch, curve | point} of a finished sketch, {type: profile, sketch, index}, {type: occurrence, path}, or {type: body | face | edge | vertex | feature | sketch | sketch_curve | sketch_point | plane | axis | point} with body and index or point [x, y, z], or id, step or name], add?}",
+  "select.clear": "selects nothing",
+  "select.all": "every shown body, or in an open sketch its own curves and lone points",
+  "select.invert": "the other faces or edges of the bodies whose faces or edges are selected, or the other shown bodies",
+  "select.boundary": "the edges round a set of faces, or a surface body's free edges: {body?, faces?: [indices] (default: the selected faces), holes?: true takes the inner loops too, add?}",
+  "select.edge_loop": "the loop of one of an edge's faces that holds it: {body?, edge?: index (default: the selected edge), face?, add?}",
+  "select.parallel_edges": "a body's straight edges parallel to one: {body?, edge?: index (default: the selected edge)}",
+  "select.sharp_edges": "the edges of solids where the faces turn by more than an angle, the ones to break or round: {angle_deg?: 1 to 179 (default 30), body?, convexity?: convex (outward corners) | concave | any, add?}",
+  "select.same_look": "the bodies with the look of a body or face: {body?, face?: index (default: the selected one)}",
+  "select.mode": "what the user's click picks: {mode: faces | bodies | features | parts | components | sketch}",
+  "select.filter": "the same for a body, a face or a component: {mode: body | face | component}",
+  "select.dimensions_on_click": "whether the user's click on a face also shows the dimensions that made it, to type or drag: {on?} (absent: switches it)",
+};
+
 /** `screenshot` and `view`, answered through `endpoint` (null: the tools are listed, and answer Unavailable). */
 export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
   const session = (ctx: ToolContext) => ctx.session ?? null;
@@ -702,7 +738,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
     { id: "view.home", does: "Home: the iso view, fitted: {target?, why?}", run: (p, ctx, e) => move("view.home", p, ctx, e) },
     {
       id: "view.pick",
-      does: "what pixels of your last picture meet ({pixels: [[x, y]], frame?: \"model\" (default) | \"viewport\" for the user's view}) or world rays meet ({rays: [{origin, dir}]}): per pixel the body, face, edge or corner with its ref, the point, normal and depth, or null",
+      does: "what pixels of your last picture meet ({pixels: [[x, y]], frame?: \"model\" (default) | \"viewport\" for the user's view}) or world rays meet ({rays: [{origin, dir}]}): per pixel the body, face, edge or corner with its ref, the point, normal and depth, or null. through: true adds `under`, everything there and not only the first: per pixel the bodies nearest first, hidden ones too, each with its corners, edges and faces, those behind it included, as select.set takes them",
       run: async (p, ctx, e) => {
         const r = pickRequest(p, session(ctx));
         if ("structured" in r) return r;
@@ -711,7 +747,8 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
           // The ref, not the index, when there is one (entityText says why).
           const named = (index: number, ref: Ref | undefined) => (ref ? refText(ref) : String(index));
           const lines = a.hits.map((h, i) => `${i}: ${h ? `${h.body}${h.face !== null ? ` face ${named(h.face, h.face_ref)}` : ""}${h.edge !== undefined ? `, edge ${named(h.edge, h.edge_ref)}` : ""}${h.vertex !== undefined ? `, corner ${named(h.vertex, h.vertex_ref)}` : ""} at [${h.point.map((v) => round(v)).join(", ")}]` : "nothing"}`);
-          return { structured: a, text: lines.join("\n") };
+          const under = (a.under ?? []).map((items, i) => `${i} under it: ${items.map((x) => (x.ref ? `${x.kind} ${itemRef(x.ref)}` : `${x.kind} ${x.label}`)).join(", ") || "nothing"}`);
+          return { structured: a, text: [...lines, ...under].join("\n") };
         });
       },
     },
@@ -735,14 +772,30 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
       },
     },
     { id: "selection.get", does: "what the user has selected, each item with the reference a command takes (read takes it too)", run: (_p, _ctx, e) => selectionResult(e) },
+    ...[...SELECT_RULES, ...SELECT_SETTINGS].map((id): ViewCommand => ({ id, does: SELECT_DOES[id], run: (p, ctx, e) => select(id, p, ctx, e) })),
   ];
   const ids = commands.map((c) => c.id);
+  async function select(id: SelectRule | SelectSetting, p: Record<string, unknown>, ctx: ToolContext, e: ViewEndpoint): Promise<ToolResult> {
+    if (!e.select) return unavailable(`${id}: the selection cannot be set here`, "ask the user to update and reload NuoCAD");
+    const edges = async (body: string) => {
+      const r = await ctx.read("inspect.edges", { body });
+      if (!r.ok) throw new SelectRefused(r.error.what, "/params/body");
+      return r.value.value as EdgesResult;
+    };
+    return guarded(id, async () => {
+      const a = await e.select!(id, p, edges, ctx.revision);
+      const { selected, ...rest } = a;
+      const more = Object.keys(rest).length ? ` ${renderCompact(rest)}` : "";
+      return { structured: a, text: `${selected === undefined ? "" : selected === 0 ? "Nothing is selected." : `Selected ${selected}.`}${more}`.trim() };
+    }, p);
+  }
   /** Runs `f`, turning a ViewRefused into its refusal and any other throw into Unavailable. */
-  async function guarded(id: string, f: () => Promise<ToolResult>): Promise<ToolResult> {
+  async function guarded(id: string, f: () => Promise<ToolResult>, params: unknown = null): Promise<ToolResult> {
     try {
       return await f();
     } catch (err) {
       if (err instanceof ViewRefused) return refusal({ code: err.code, what: `${id}: ${err.message}`, recovery: err.recovery, sideEffects: "none", context: {} });
+      if (err instanceof SelectRefused) return bad(`${id}: ${err.message}`, err.pointer, params);
       return unavailable(`${id}: no answer: ${errorText(err)}`, "try again");
     }
   }

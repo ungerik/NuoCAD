@@ -142,6 +142,9 @@ describe("the entities an agent names", () => {
     expect(resolveRef({ face: { step: "s4", role: "top|side:l1" } }, s)).toEqual([]);
     expect(resolveRef({ step: "s4", role: "a|b|c" }, s)).toEqual([{ kind: "vertex", body: "Plate", index: 0 }]);
     expect(resolveRef({ sketch: "s9" }, s)).toEqual([{ kind: "sketch", step: "s9" }]);
+    // A curve or a point of it is none of the kinds this names: it is reported missing, not lit as the whole sketch.
+    expect(resolveRef({ sketch: "s9", curve: "l1" }, s)).toEqual([]);
+    expect(resolveRef({ sketch: "s9", point: "p1" }, s)).toEqual([]);
     expect(resolveRef({ step: "s4", role: "bottom" }, s)).toEqual([]);
   });
 

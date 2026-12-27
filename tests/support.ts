@@ -104,6 +104,7 @@ export function kernelReads(k: typeof kernel): Pick<
   | "distance"
   | "faceSurfaces"
   | "faceDescriptors"
+  | "edgeTopology"
   | "facesShare"
   | "signedDistances"
   | "faceStays"
@@ -177,6 +178,7 @@ export function kernelReads(k: typeof kernel): Pick<
     distance: k.distance.bind(k),
     faceSurfaces: k.faceSurfaces.bind(k),
     faceDescriptors: k.faceDescriptors.bind(k),
+    edgeTopology: k.edgeTopology.bind(k),
     facesShare: k.facesShare.bind(k),
     signedDistances: k.signedDistances.bind(k),
     faceStays: k.faceStays.bind(k),

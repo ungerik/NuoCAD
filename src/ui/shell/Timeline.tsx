@@ -9,12 +9,10 @@ import { editingStep, onDesignLeft, useStore } from "../store";
 import { pickedSteps, pickStep } from "../dialogs/bodyPicks";
 import { editFeature } from "./Browser";
 import { featureList, type FeatureItem } from "./features";
-import { exportSketchDxf } from "../dxfExport";
-import { Menu, type MenuItem } from "./Menu";
-import { resetToolPending } from "../sketch/tools";
-import { openRedefine } from "../actions";
-import { datumById, deleteDatum } from "../planeActions";
+import { featureMenuItems } from "./itemMenus";
+import { Menu } from "./Menu";
 import { pickFeature } from "../dialogs/featurePicks";
+import { showFeatureDims } from "../viewport/featureDims";
 import { scrollSideways } from "./scroll";
 import { SHOW_UNPORTED, unported } from "../unported";
 
@@ -62,22 +60,10 @@ export function Timeline() {
   useEffect(() => onDesignLeft(() => setMenu(null)), []);
   const features = snap ? featureList(snap) : [];
   const s = useStore.getState();
-
-  const menuItems = (f: FeatureItem): MenuItem[] => [
-    { label: f.command === "sketch.create" ? "Edit Sketch" : "Edit Feature", run: () => void editFeature(f.step) },
-    ...(f.command === "sketch.create" ? [{ label: "Redefine Sketch Plane", icon: "plane", run: () => openRedefine(f.step) } as MenuItem] : []),
-    ...(f.command === "sketch.create" ? [{ label: "Export DXF…", run: () => void exportSketchDxf(f.step, f.name) } as MenuItem] : []),
-    ...(SHOW_UNPORTED
-      ? [
-          { label: "Rename", unported: unported().renameFeature },
-          { label: "Suppress Features", unported: unported().suppressFeatures },
-          { label: "Roll History Marker Here", unported: unported().rollHistory },
-        ]
-      : []),
-    "sep",
-    ...(f.error ? [{ label: "Copy Error Message", run: () => void navigator.clipboard.writeText(f.error ?? "") } as MenuItem] : []),
-    { label: "Delete", key: "Del", run: () => (resetToolPending(), void (datumById(f.step) ? deleteDatum(f.step) : s.mutate({ op: "retract", stepId: f.step }, `delete ${f.name}`))) },
-  ];
+  const selectStep = (step: string, toggle: boolean) => {
+    s.select({ kind: "feature", step }, toggle ? "toggle" : "replace");
+    if (!toggle) showFeatureDims({ kind: "feature", step });
+  };
 
   return (
     <div className="timeline">
@@ -102,7 +88,7 @@ export function Timeline() {
               className={`tlitem ${selected ? "selected" : ""} ${edited} ${broken ? "error" : ""}`}
               aria-current={edited === "editing" ? "step" : undefined}
               title={tip(f)}
-              onClick={(e) => pickFeature(f.step, e.ctrlKey || e.metaKey) || pickStep(f.step) || s.select({ kind: "feature", step: f.step }, e.ctrlKey || e.metaKey ? "toggle" : "replace")}
+              onClick={(e) => pickFeature(f.step, e.ctrlKey || e.metaKey) || pickStep(f.step) || selectStep(f.step, e.ctrlKey || e.metaKey)}
               onDoubleClick={() => void editFeature(f.step)}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -124,7 +110,7 @@ export function Timeline() {
           />
         )}
       </div>
-      {menu && <Menu x={menu.x} y={menu.y} items={menuItems(menu.f)} onClose={() => setMenu(null)} />}
+      {menu && <Menu x={menu.x} y={menu.y} items={featureMenuItems(menu.f)} onClose={() => setMenu(null)} />}
     </div>
   );
 }

@@ -696,6 +696,9 @@ Examples: 43d4f6fa7e, 6ea59f66d9, 0b7ec12c21, fdf8963376.
 
 ### Selection tools NuoCAD lacks (Select Other, selection filters and modes, box and lasso selection, named selections, invert, parallel edges, quick menu): 36
 
+Select Other, the filters and modes, box and lasso selection, invert and parallel edges are ported
+(`2026-12-27-selection-tools.md`, at `0b976da3`); named selections and the quick menu are left.
+
 Examples: beb38b44aa, f49cd33db1, 6848c78424, 93066ab60c.
 
 <details><summary>All 36</summary>

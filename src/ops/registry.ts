@@ -74,6 +74,7 @@ export interface ReadContext {
     | "gapAlong"
     | "faceIndexOn"
     | "faceNormal"
+    | "edgeTopology"
     | "measurePlaced"
     | "stepAssemblyText"
     | "placedBody"

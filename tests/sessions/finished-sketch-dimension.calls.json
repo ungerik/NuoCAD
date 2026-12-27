@@ -1,0 +1,21 @@
+{
+  "description": "A dimension of a finished sketch changed without opening it: a plate whose rounded corners came from one Fillet, extruded and drilled; the corners' radius set by sketch.toggle_driven with the sketch named, undone and redone, then changed again by an amend; a value the sketch cannot take, a dimension it has not and a call while another sketch is open refused.",
+  "calls": [
+    { "intent": "the plate's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Outline" } } },
+    { "intent": "60 by 40", "call": { "op": "sketch.edit", "command": "sketch.draw.dimensioned", "params": { "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [60, 40] }, "dimensions": { "width": 60, "height": 40 } } } },
+    { "intent": "rounded corners", "call": { "op": "sketch.edit", "command": "sketch.fillet", "params": { "points": ["$1.created.points.0", "$1.created.points.1", "$1.created.points.2"], "radius": 4 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "8 thick", "call": { "op": "solid.extrude", "params": { "distance": 8, "name": "Plate" } } },
+    { "intent": "a hole's sketch on top", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$4", "role": "top" } }, "name": "Hole" } } },
+    { "intent": "a hole", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [30, 20], "diameter": 10 } } },
+    { "intent": "the outline while the hole's sketch is open", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.toggle_driven", "params": { "constraint": "$2.created.dimensions.0", "driven": false, "value": 9, "sketch": "Outline" } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "through the plate", "call": { "op": "solid.extrude", "params": { "through_all": true, "direction": "negative", "operation": "cut" } } },
+    { "intent": "rounder corners", "call": { "op": "sketch.edit", "command": "sketch.toggle_driven", "params": { "constraint": "$2.created.dimensions.0", "driven": false, "value": 9, "sketch": "Outline" } } },
+    { "intent": "corners of no size", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.toggle_driven", "params": { "constraint": "$2.created.dimensions.0", "driven": false, "value": 0, "sketch": "Outline" } } },
+    { "intent": "a dimension it has not", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.toggle_driven", "params": { "constraint": "k99", "driven": false, "value": 5, "sketch": "Outline" } } },
+    { "intent": "back", "call": { "op": "undo" } },
+    { "intent": "and again", "call": { "op": "redo" } },
+    { "intent": "a little less", "call": { "op": "amend", "stepId": "$10", "params": { "value": 6 } } }
+  ]
+}

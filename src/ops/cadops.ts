@@ -94,6 +94,7 @@ import { bodyChangesOf, bodyMovesOf, bodyStepsOf, bringPlan, foldPlan, profileSk
 import { REGISTRY } from "./commands/index.js";
 import type { ClearanceParams, ClearanceResult } from "./commands/inspect.clearance.js";
 import type { DistanceToBodyParams, DistanceToBodyResult } from "./commands/inspect.distance_to_body.js";
+import type { EdgesParams, EdgesResult } from "./commands/inspect.edges.js";
 import type { GapParams, GapResult } from "./commands/inspect.gap.js";
 import type { InterferenceParams, InterferenceResult } from "./commands/inspect.interference.js";
 import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } from "./extent.js";
@@ -603,7 +604,8 @@ export interface SketchEditParams {
   "sketch.draw.dimensioned": { command: "sketch.line" | "sketch.line.midpoint" | "sketch.rectangle.two_point" | "sketch.rectangle.center" | "sketch.rectangle.three_point" | "sketch.circle.center" | "sketch.circle.two_point" | "sketch.circle.three_point" | "sketch.arc.center_point" | "sketch.slot.center_to_center" | "sketch.slot.overall" | "sketch.slot.center_point" | "sketch.polygon.inscribed" | "sketch.polygon.circumscribed" | "sketch.polygon.edge" | "sketch.ellipse"; params: Record<string, unknown>; dimensions: Record<string, number>; sketch?: string };
   "sketch.construction": { curves: string[]; value?: boolean; sketch?: string };
   /** `constraint`: a dimension's id; `driven`: true makes it a reference, false drives the sketch at the value it
-   *  measures now (default: the other one). */
+   *  measures now (default: the other one), or at `value`. `sketch`: the open sketch, or with none open a finished one,
+   *  which is changed as one step without opening it. */
   "sketch.toggle_driven": { constraint: string; driven?: boolean; value?: Expr; sketch?: string };
   "sketch.delete": { entities: string[]; sketch?: string };
   /** `entity`: a point (id or `<curve>.start|end|center`) or a curve; `from`: where it was grabbed; `with`: the rest of a
@@ -861,6 +863,8 @@ export interface CadOps {
     clearance(params?: ClearanceParams): Result<ClearanceResult>;
     /** inspect.gap, NuoCAD's own read (src/ops/commands/inspect.gap.ts): the gap a clearance requirement measures. */
     gap(params: GapParams): Result<GapResult>;
+    /** inspect.edges, NuoCAD's own read (src/ops/commands/inspect.edges.ts): how a body's edges and faces hang together. */
+    edges(params: EdgesParams): Result<EdgesResult>;
     /** inspect.distance_to_body, a read (src/ops/commands/inspect.distance_to_body.ts): points to a solid's skin, signed. */
     distanceToBody(params: DistanceToBodyParams): Result<DistanceToBodyResult>;
     /** inspect.interference, a read (src/ops/commands/inspect.interference.ts): the pairs of bodies that share volume. */
@@ -1658,7 +1662,7 @@ export class PilotCadOps implements CadOps {
     dimension: this.editOp("sketch.dimension"),
     drawDimensioned: this.editOp("sketch.draw.dimensioned"),
     construction: this.editOp("sketch.construction"),
-    toggleDriven: this.editOp("sketch.toggle_driven"),
+    toggleDriven: this.toggleDriven(),
     delete: this.editOp("sketch.delete"),
     drag: this.editOp("sketch.drag"),
     trim: this.editOp("sketch.trim"),
@@ -2823,6 +2827,7 @@ export class PilotCadOps implements CadOps {
     measure: ((params: MeasureParams) => this.read("inspect.measure", params)) as CadOps["inspect"]["measure"],
     clearance: (params: ClearanceParams = {}): Result<ClearanceResult> => this.read("inspect.clearance", params) as Result<ClearanceResult>,
     gap: (params: GapParams): Result<GapResult> => this.read("inspect.gap", params) as Result<GapResult>,
+    edges: (params: EdgesParams): Result<EdgesResult> => this.read("inspect.edges", params) as Result<EdgesResult>,
     distanceToBody: (params: DistanceToBodyParams): Result<DistanceToBodyResult> => this.read("inspect.distance_to_body", params) as Result<DistanceToBodyResult>,
     interference: (params: InterferenceParams = {}): Result<InterferenceResult> => this.read("inspect.interference", params) as Result<InterferenceResult>,
     centerOfMass: (params: CenterOfMassParams = {}): Result<CenterOfMassResult> => this.read("inspect.center_of_mass", params) as Result<CenterOfMassResult>,
@@ -5996,6 +6001,7 @@ export class PilotCadOps implements CadOps {
         if (id === "component.break_link") return this.component.breakLink(params, meta);
         if (def?.build) return this.extensionStep(def, params, meta);
         if (id === "sketch.insert_svg" || id === "sketch.insert_dxf") return this.insertDrawing(id)(params as never, meta);
+        if (id === "sketch.toggle_driven") return this.toggleDriven()(params as never, meta);
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
         if (id === "selection.delete") return this.selection.delete(params, meta);
         if (id === "document.metadata.set") return this.document.metadataSet(params, meta);
@@ -6917,6 +6923,26 @@ export class PilotCadOps implements CadOps {
         if ("error" in tried) return fail(tried.error);
         return this.appendOp(command, p, meta, stepId, tried.decided, skComp);
       }));
+  }
+
+  /** sketch.toggle_driven: of the open sketch, as any sketch edit. With no sketch open, `sketch` may name a finished one: it
+   *  is opened, its dimension changed and the sketch finished as one unit, one undo (upstream's parameters.change takes a
+   *  dimension of any sketch, open or not). Every later step rebuilds from it, as after an Edit Sketch. */
+  private toggleDriven(): (params: SketchEditParams["sketch.toggle_driven"], meta: Meta) => Result<OpResult> {
+    const edit = this.editOp("sketch.toggle_driven");
+    return (params, meta) => {
+      const named = params !== null && typeof params === "object" && !this.state.openSketch && typeof params.sketch === "string" ? this.sketchByKey(params.sketch) : null;
+      if (!named || !this.state.sketches.get(named)?.closed) return edit(params, meta);
+      return this.mutate("sketch.toggle_driven", params, meta, () =>
+        this.unitOrPreview(meta, (next) => {
+          const opened = this.sketch.edit({ sketch: named }, next());
+          if (!opened.ok) return opened;
+          const set = edit({ ...params, sketch: named }, next());
+          if (!set.ok) return set;
+          const done = this.sketch.finish({}, next());
+          return done.ok ? ok({ ...set.value, ...done.value, feature: set.value.feature, operationId: meta.operationId }) : done;
+        }));
+    };
   }
 
   /** Why an Offset or MidPoint names a curve or point the edited sketch does not have but another sketch does, naming at

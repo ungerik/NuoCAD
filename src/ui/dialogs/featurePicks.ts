@@ -5,6 +5,7 @@
 import type { BodyView, Snapshot } from "../../runtime/protocol";
 import { featureRefusal } from "../../ops/bodyPattern";
 import { isConstructCommand } from "../../ops/construct";
+import { POSITIONAL_ROLE, roleParts } from "../../ops/roles";
 import { featureList } from "../shell/features";
 import { useStore, type Dialog, type Sel } from "../store";
 import type { SolidPatternState } from "./solidPattern";
@@ -39,10 +40,21 @@ function refusalOf(id: string, snap: Snapshot, editing?: string): string | null 
  *  pattern's copy `<maker>:<pattern>~3:…`), else the one that made the body. */
 export function featureOfFace(body: BodyView, index: number, snap: Pick<Snapshot, "steps">): string | null {
   const ref = body.faces[index]?.ref;
-  if (!ref) return null;
-  const maker = body.maker.split("~")[0]!, role = ref.role ?? "";
+  return ref ? stepOfRole(ref.role ?? "", body, snap) : null;
+}
+
+/** The step that made an edge: of the ones that made the two faces it lies between, the later, which cut the edge (a
+ *  hole's rim is the hole's; upstream feature_dims.rs edge_feature). Null for an edge no two faces name. */
+export function featureOfEdge(body: BodyView, index: number, snap: Pick<Snapshot, "steps">): string | null {
+  const role = body.edges[index]?.ref?.role;
+  if (!role || POSITIONAL_ROLE.test(role)) return null;
+  const made = new Set(roleParts(role).map((part) => stepOfRole(part, body, snap)));
+  return snap.steps.filter((s) => made.has(s.stepId)).at(-1)?.stepId ?? null;
+}
+
+function stepOfRole(role: string, body: BodyView, snap: Pick<Snapshot, "steps">): string {
   const own = role.startsWith(`${body.maker}:`) ? role.slice(body.maker.length + 1) : role;
-  return snap.steps.find((s) => !s.retracted && (own.startsWith(`${s.stepId}:`) || own.startsWith(`${s.stepId}~`)))?.stepId ?? maker;
+  return snap.steps.find((s) => !s.retracted && (own.startsWith(`${s.stepId}:`) || own.startsWith(`${s.stepId}~`)))?.stepId ?? body.maker.split("~")[0]!;
 }
 
 /** Whether the open dialog takes features from a click on the model now. */
