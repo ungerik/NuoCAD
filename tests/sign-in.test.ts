@@ -362,6 +362,24 @@ describe("keeping a sign-in", () => {
     expect(kept.get(STORAGE_SETTINGS_KEY)).not.toContain("gh");
     ui().updateSettings({ rememberCredentials: false, githubSignIn: null });
   });
+
+  it("in the desktop edition, brings every remembered sign-in back after a restart, and none that was not", async () => {
+    let box: string | null = null;
+    vi.stubGlobal("nuocadDesktop", { edition: "desktop", secrets: { load: async () => box, save: async (t: string | null) => ((box = t), { kept: t !== null, encrypted: true }) } });
+    const keys = ["dropboxSignIn", "onedriveSignIn", "gdriveSignIn", "githubSignIn"] as const;
+    const all = Object.fromEntries(keys.map((k) => [k, old({ accessToken: k, expiresAt: Date.now() + HOUR })]));
+    /** The page starts anew: its settings are read from its storage and the keychain. */
+    const restart = () => configurePrefsStorage({ storage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, v) } });
+    ui().updateSettings(all);
+    restart();
+    expect(ui().settings.gdriveSignIn).toBeNull();
+    ui().updateSettings({ ...all, rememberCredentials: true });
+    await vi.waitFor(() => expect(box).toContain("gdriveSignIn"));
+    restart();
+    expect(ui().settings.gdriveSignIn).toBeNull(); // not in the page's own storage
+    await vi.waitFor(() => expect(keys.map((k) => ui().settings[k])).toEqual(keys.map((k) => all[k])));
+    ui().updateSettings({ rememberCredentials: false, ...Object.fromEntries(keys.map((k) => [k, null])) });
+  });
 });
 
 describe("GitHub's repositories for a sign-in", () => {
