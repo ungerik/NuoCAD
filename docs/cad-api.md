@@ -388,9 +388,10 @@ tools rather than one tool per catalogue entry:
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-27 with `--dry-run`
 at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
-+ 6 non-catalogue), 222 params schemas (authored, code or registry), 360 of 582 fell
-back to a draft from the params doc (623 params were opaque and carry only a description; every draft
-validates as JSON Schema), 860,388 bytes of serialised tool definitions (853,671 on 2026-12-25 with 211 params schemas, before `material.*`; 849,999 earlier that day with 209 params
++ 6 non-catalogue), 245 params schemas (authored, code or registry), 337 of 582 fell
+back to a draft from the params doc (592 params were opaque and carry only a description; every draft
+validates as JSON Schema), 940,183 bytes of serialised tool definitions (853,671 on 2026-12-25 with 211 params
+schemas, before `material.*` and the rest of `construct.*`; 849,999 earlier that day with 209 params
 schemas, before `solid.rib` and `solid.web`; 843,127 before `solid.pattern.rectangular` and `solid.pattern.circular`; 837,027 before that, before `target_features`,
 `tool_features` and `body_features`; 828,167 before that with 203 params
 schemas, before Split Body, the full round, `inspect.distance_to_body`, `inspect.parameter_variants` and `inspect.parameter_sweep`; 820,625 before that, when the pin
@@ -739,8 +740,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   may not remove `fixed` or `value`; geometry steps report the sketch's solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 360 of 582 commands in the overlay;
-222 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+Draft until their units are ported: every `paramsSchema: null` entry (currently 337 of 582 commands in the overlay;
+245 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,
