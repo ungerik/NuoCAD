@@ -18,7 +18,8 @@ This is no port iteration, so it names no solidcraft commit.
   fillet, cut or move changed: you see the changed edge while the sketch is open, but the pocket comes first, so the
   finished sketch uses the edge as it was before. The status line and an agent's reply now name the later step.
 - **A part mirrored for the other hand keeps its cuts** when a sketch in the part is opened again. Reopening an unused
-  sketch could add a cut to the mirror or make one fail, and reopening the part's own sketch could remove one.
+  sketch could add a cut to the mirror or make one fail, and reopening the part's own sketch could remove one. A saved
+  design in which that happened opens with the mirror as it was before the sketch was opened again.
 - **Reopening a sketch no longer moves an edge projected into another sketch** where a loft uses both that sketch and
   one that projects the reopened one.
 - **A step that can only be built by undoing a later one fails and says so**, instead of dropping the later step's change.

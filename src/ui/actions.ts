@@ -946,8 +946,8 @@ export async function finishSketch(): Promise<boolean> {
   const r = await s.mutate({ op: "sketch.finish", params: {} }, "finish the sketch");
   // The view goes where Preferences › Sketch › "When a sketch ends" says (viewTurns.ts).
   if (r.ok && id) sketchEnded(id);
-  // What the sketch projects changed as it was finished (it follows a body as it was before a later step).
-  const before = r.ok ? r.result.warnings.find((w) => w.startsWith(OUTLINE_BEFORE)) : undefined;
+  // This sketch, or one it reads, follows a body as it was before a later step: what it projects changed as it was finished.
+  const before = r.ok ? r.result.warnings.find((w) => w.includes(OUTLINE_BEFORE)) : undefined;
   if (before) s.say(before, true);
   const now = useStore.getState();
   return now.designs === s.designs && now.snapshot?.state.activeSketch == null;

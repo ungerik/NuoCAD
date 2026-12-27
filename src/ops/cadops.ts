@@ -40,7 +40,7 @@ import { KernelFailure, MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type
 import { isMeshBody } from "../kernel/meshbody.js";
 import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchLink, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
-import { featureCurves } from "../sketch/link.js";
+import { featureCurves, OUTLINE_BEFORE } from "../sketch/link.js";
 import type { SketchPattern } from "../sketch/pattern.js";
 import { findProfiles, hasProjectedRim, namingPicks, outerCurves, type Profile, type ProfilePick } from "../sketch/profiles.js";
 import { drawnProfileRegions } from "../sketch/linkRegions.js";
@@ -10952,6 +10952,9 @@ export class PilotCadOps implements CadOps {
       : { status: "ok" };
     const warnings: string[] = [];
     if (step?.warning) warnings.push(step.warning);
+    // Another sketch may come to follow a body as it was before a later step (its curve projected into the one finished now).
+    const told = new Map(prior.steps.map((s) => [s.stepId, s.warning]));
+    for (const s of state.steps) if (s.stepId !== feature && s.warning?.includes(OUTLINE_BEFORE) && !told.get(s.stepId)?.includes(OUTLINE_BEFORE)) warnings.push(`step ${s.stepId} (${s.command}): ${s.warning}`);
     // Upstream append_extrude_advice (1dd68b6210, 4ad76b754d, #32645): a join that names no profiles takes what was drawn,
     // so over a projected outline and its inward offset it fills the centre; its reply, made or amended, says how to
     // pick the rim.

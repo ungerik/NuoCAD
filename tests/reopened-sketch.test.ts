@@ -212,7 +212,7 @@ describe("a sketch opened again to use an edge of a body that a later step chang
     const { ops, sketch, later, open, done, warnings } = pocketed((o, plate) => run(o, "solid.fillet", { edges: [{ step: plate, role: "+x|-y" }], radius: 5 }).feature);
     expect(open).toEqual([[0, 0], [55, 0]]);
     expect(done).toEqual(WHOLE);
-    expect(warnings).toEqual([`${start}${later} (solid.fillet): a shape drawn from this sketch comes before it, so what the sketch projects from the body changed when it was finished; use a new sketch to follow the body as it is now`]);
+    expect(warnings).toEqual([`${start}${later} (solid.fillet): a shape drawn from this sketch comes before it, so what the sketch projects from the body is not what it shows while it is open; use a new sketch to follow the body as it is now`]);
     expect(warnings[0]!.startsWith(OUTLINE_BEFORE)).toBe(true);
     // Said once: opened again, the sketch shows the edge it has.
     run(ops, "sketch.edit", { sketch });
@@ -240,6 +240,54 @@ describe("a sketch opened again to use an edge of a body that a later step chang
     run(ops, "sketch.edit", { sketch });
     run(ops, "sketch.project", { refs: [{ edge: { step: plate, role: "+z|-y" } }] });
     expect(run(ops, "sketch.finish", {}).warnings[0]).toContain(`${start}${notch} (solid.extrude): it is drawn from this sketch, so`);
+  });
+
+  it("says nothing of a projection the sketch no longer follows", () => {
+    for (const how of ["unlinked", "broken", "deleted"]) {
+      const ops = fresh();
+      const plate = run(ops, "solid.box", { length: 60, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" }).feature;
+      const sketch = rectangle(ops, "XY", [20, 10], [40, 20]);
+      run(ops, "solid.extrude", { sketch, distance: 5, operation: "cut", targets: ["Plate"], profiles: [{ point: [30, 15] }] });
+      run(ops, "solid.fillet", { edges: [{ step: plate, role: "+x|-y" }], radius: 5 });
+      run(ops, "sketch.edit", { sketch });
+      const drawn = run(ops, "sketch.project", { refs: [{ edge: { step: plate, role: "+z|-y" } }], ...(how === "unlinked" ? { projection_link: false } : {}) });
+      const curve = drawn.created!.curves[0]!;
+      if (how === "broken") run(ops, "sketch.break_link", { entities: [curve] });
+      if (how === "deleted") run(ops, "sketch.delete", { entities: [curve] });
+      expect([how, run(ops, "sketch.finish", {}).warnings]).toEqual([how, []]);
+    }
+  });
+
+  it("says in the reply that another sketch follows the edge as it was, where that one is projected", () => {
+    const ops = fresh();
+    const plate = run(ops, "solid.box", { length: 60, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" }).feature;
+    const edge = rectangle(ops, "XY", [100, 0], [110, 10]);
+    const sketch = rectangle(ops, "XY", [20, 10], [40, 20]);
+    run(ops, "solid.extrude", { sketch, distance: 5, operation: "cut", targets: ["Plate"], profiles: [{ point: [30, 15] }] });
+    const fillet = run(ops, "solid.fillet", { edges: [{ step: plate, role: "+x|-y" }], radius: 5 }).feature;
+    run(ops, "sketch.edit", { sketch: edge });
+    const line = run(ops, "sketch.project", { refs: [{ edge: { step: plate, role: "+z|-y" } }] }).created!.curves[0]!;
+    const finish = run(ops, "sketch.finish", {});
+    expect(finish.warnings).toEqual([]);
+    run(ops, "sketch.edit", { sketch });
+    run(ops, "sketch.project", { refs: [{ sketch: edge, curve: line }] });
+    expect(run(ops, "sketch.finish", {}).warnings).toEqual([expect.stringContaining(`step ${finish.feature} (sketch.finish): ${start}${fillet} (solid.fillet)`)]);
+  });
+
+  it("keeps the design where the edge is named by a placement that is gone or that the body came to later", () => {
+    const ops = fresh();
+    const plate = run(ops, "solid.box", { length: 60, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" }).feature;
+    const sketch = rectangle(ops, "XY", [20, 10], [40, 20]);
+    run(ops, "solid.extrude", { sketch, distance: 5, operation: "cut", targets: ["Plate"], profiles: [{ point: [30, 15] }] });
+    const holder = run(ops, "component.create", { name: "Holder" }).feature;
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "component.move_bodies", { bodies: ["Plate"], component: holder });
+    run(ops, "solid.fillet", { edges: [{ step: plate, role: "+x|-y" }], radius: 5 });
+    run(ops, "sketch.edit", { sketch });
+    run(ops, "sketch.project", { refs: [{ edge: { step: plate, role: "+z|-y" }, path: [holder] }] });
+    run(ops, "sketch.finish", {});
+    allOk(ops);
+    must(ops.undo(meta(ops, "the finish taken back")));
   });
 
   it("says nothing where the later step leaves the edge as it was", () => {
@@ -274,6 +322,19 @@ describe("a part mirrored for the other hand", () => {
       reopen(ops, spare, () => run(ops, "sketch.rectangle.two_point", { p0: [130, 0], p1: [140, 10] }));
       expect(volumes(ops)).toEqual(want);
       allOk(ops);
+    }
+  });
+
+  it("keeps its cuts when a step deleted from the part stands after them", () => {
+    for (const [target, x, want] of [["Block", 15, [7500, 8000]], ["Block (mirror)", -20, [8000, 7500]]] as const) {
+      const { ops, part, sketch } = mirrored();
+      slot(ops, x, target);
+      run(ops, "component.activate", { component: part });
+      const pin = run(ops, "solid.box", { length: 3, width: 3, height: 3, corner: [100, 0, 0], name: "Pin" }).feature;
+      must(ops.retract(pin, meta(ops, "no pin")));
+      expect(volumes(ops)).toEqual(want);
+      reopen(ops, sketch);
+      expect(volumes(ops)).toEqual(want);
     }
   });
 

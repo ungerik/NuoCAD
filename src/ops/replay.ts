@@ -946,7 +946,7 @@ export class Replayer {
       let at = places.get(step.stepId);
       if (at === undefined) {
         at = ctx.order.get(step.stepId)!;
-        if (step.command === "component.mirror.body") for (const p of producers(step)) at = Math.max(at, ctx.order.get(p) ?? 0);
+        if (step.command === "component.mirror.body") for (const p of producers(step)) if (ctx.onPath.has(p)) at = Math.max(at, ctx.order.get(p) ?? 0);
         places.set(step.stepId, at);
       }
       return at;
@@ -1195,36 +1195,54 @@ export class Replayer {
     }
   }
 
-  /** The Finish Sketch steps whose sketch took geometry from a body as it stood before a later step changed it, each with
-   *  what to say. A shape drawn from the sketch stands before that step (a pocket before a fillet), so a sketch opened again
-   *  after both reads the body as it was before the pocket: what it projected while it was open is not what it has once
-   *  finished. Every step is built now, so each such reference is read again at its own place and compared. */
+  /** The Finish Sketch steps whose sketch follows a body as it stood before a later step changed it, each with what to
+   *  say. A shape drawn from the sketch stands before that step (a pocket before a fillet), so a sketch opened again after
+   *  both reads the body as it was before the pocket: what it projected while it was open is not what it has once finished.
+   *  Every step is built now, so each such reference is read again with the sketch step standing just before and just after
+   *  each step its reading passed over. */
   private staleOutlines(folded: Folded, ctx: Ctx): Map<string, string> {
     const by = new Map<string, { readonly steps: Set<FoldedStep>; readonly sketch: string }>();
     if (!ctx.readEarly) return new Map();
     const { readsBefore: _, ...rest } = ctx;
-    const now: Ctx = { ...rest, relied: new Map() };
+    const now: Ctx = { ...rest, relied: new Map(), order: new Map(ctx.order) };
     for (const [id, { passed, read }] of ctx.readEarly) {
-      const step = folded.steps[ctx.order.get(id)!]!;
+      const own = ctx.order.get(id)!;
+      const step = folded.steps[own]!;
       const target = ctx.sketches.get(String(step.params["sketch"]));
       const opener = sessionOpener(folded, step);
       const finish = opener && folded.steps.find((s) => s.command === "sketch.finish" && sessionOpener(folded, s) === opener && ctx.onPath.has(s.stepId));
       if (!read || !target || !finish) continue;
-      // Per reference to a body, what it reads with the step standing just after `place`; null where that cannot be read.
+      // The references to a body whose geometry the sketch still has linked.
+      const recorded = (step.decided?.["sketch"] ?? ctx.decided.get(id)?.["sketch"]) as SketchDecision | undefined;
+      const present = new Set([...target.model.curves, ...target.model.points].flatMap((x) => (x.link !== undefined ? [x.link] : [])));
+      const linked = new Set((Array.isArray(recorded?.links) ? recorded.links : []).flatMap((l) => (present.has(l.id) ? [l.ref] : [])));
+      const refs = read.refs.flatMap((ref, i) => ("ref" in ref && read.geom[i] !== null && linked.has(i) ? [i] : []));
+      if (!refs.length) continue;
+      // What those read with the step standing at `place`, null for each when one is gone there; null as a whole where that
+      // cannot be told (a placement that is no longer there).
       type Geom = ReadRefs["geom"][number];
-      const at = (place: number): readonly Geom[] => {
-        const r = this.readRefs(step, step.command as SketchEditCommand, target, folded, { ...now, order: new Map(ctx.order).set(id, place) });
-        return "result" in r ? read.refs.map(() => null) : r.read.geom;
+      const at = (place: number): readonly Geom[] | null => {
+        now.order.set(id, place);
+        try {
+          const r = this.readRefs(step, step.command as SketchEditCommand, target, folded, now);
+          return "result" in r ? read.geom.map(() => null) : r.read.geom;
+        } catch {
+          return null;
+        } finally {
+          now.order.set(id, own);
+        }
       };
-      const same = (a: readonly Geom[], b: readonly Geom[]) => read.refs.every((ref, i) => !("ref" in ref) || read.geom[i] === null || sameLinkGeom(a[i] ?? null, b[i] ?? null));
-      if (same(read.geom, at(ctx.order.get(id)!))) continue;
-      // Each step the reading passed over that changes what is read.
-      let was: readonly Geom[] = read.geom;
+      const same = (a: readonly Geom[], b: readonly Geom[]) => refs.every((i) => sameLinkGeom(a[i] ?? null, b[i] ?? null));
+      const last = at(own);
+      if (!last || same(read.geom, last)) continue;
+      const makers = new Set(refs.flatMap((i) => this.builtAt(ctx, (read.refs[i] as { ref: EntityRef }).ref.step, id)?.parts.map((p) => p.maker) ?? []));
+      const changers = new Set([...ctx.bodyHistory.values()].flatMap((h) => h.flatMap((x) => (makers.has(x.maker) ? [x.step, ...(x.by ? [x.by] : [])] : []))));
       const told = by.get(finish.stepId) ?? { steps: new Set(), sketch: target.stepId };
       for (const w of passed) {
-        const is = at(ctx.order.get(w.stepId)! + 0.5);
-        if (!same(was, is)) told.steps.add(w);
-        was = is;
+        if (!changers.has(w.stepId)) continue;
+        const place = ctx.order.get(w.stepId)!;
+        const before = at(place - 0.5), after = at(place + 0.5);
+        if (before && after && !same(before, after)) told.steps.add(w);
       }
       if (told.steps.size) by.set(finish.stepId, told);
     }
@@ -1234,7 +1252,7 @@ export class Replayer {
       const own = [...steps].some((s) => this.producersOf(s, folded).includes(sketch));
       const why = !own ? `a shape drawn from this sketch comes before ${one ? "it" : "them"}` : one ? "it is drawn from this sketch" : "one of them is drawn from this sketch";
       const named = list.length > 3 ? `${list.slice(0, 3).join(", ")} and ${list.length - 3} more` : list.join(", ");
-      return [finish, `${OUTLINE_BEFORE} step${one ? "" : "s"} ${named}: ${why}, so what the sketch projects from the body changed when it was finished; use a new sketch to follow the body as it is now`] as const;
+      return [finish, `${OUTLINE_BEFORE} step${one ? "" : "s"} ${named}: ${why}, so what the sketch projects from the body is not what it shows while it is open; use a new sketch to follow the body as it is now`] as const;
     }));
   }
 

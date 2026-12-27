@@ -625,6 +625,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** found by the agents that wrote `demos/` (2026-12-14); 1 to 5 are open. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
 - **Effort:** CC S to M each. **Priority:** P2. **Depends on:** nothing.
 
+## P2 — A cut in a mirrored body fails once its part gets another step (2026-12-27)
+
+- **What:** in a component make a 20 mm cube named `Block`, mirror the component as the opposite hand, cut a 5 × 5 mm hole
+  through `Block (mirror)` from the root, then add any step to the part, such as a 3 mm box beside the cube or a sketch.
+  The cut fails: “the body step … made is not in the design”. Deleting the added step brings the cut back.
+- **Why:** a mirrored part cannot be worked on from outside and then changed. The failure is shown, on `main` too.
+- **Context:** the mirrored body waits for the part's last step, and `solid.box` with `operation: "cut"` does not wait for
+  the mirrored body it names (`producersOf`, `src/ops/replay.ts`). Waiting for it is not enough: a join in the part waits
+  for every body step before it, the cut in the mirror among them, which would close a circle, and the mirror would then
+  be built without the join and without a word.
+- **Effort:** CC M. **Priority:** P2. **Depends on:** nothing.
+
 ## P3 — A sketch nothing uses can bring a cut into a mirrored part (2026-12-27)
 
 - **What:** a part mirrored for the other hand is built after the last step of the part it mirrors, and has the cuts and
