@@ -785,6 +785,10 @@ but it must be built, and SPINE in Next Steps is where that happens.
 
 ### usd-brep: researched, not used for now
 
+*Note 2026-12-27:* a Rust port of SMLib now exists and builds for WebAssembly: solidcore, the kernel upstream
+solidcraft builds on. `rust-kernel-research.md` ("A Rust port of an industrial kernel exists: solidcore") has what
+is known about it; the decision below stands until it is measured.
+
 *(Researched 2026-10-13.)* [NVIDIA-Omniverse/usd-brep](https://github.com/NVIDIA-Omniverse/usd-brep)
 1.0.0, released 2026-10-08 under Apache-2.0, is two things. **SMLib**, the NURBS B-rep kernel
 Solid Modeling Solutions / IntegrityWare sold as C++ source since 1998 and NVIDIA now owns:
@@ -1418,6 +1422,11 @@ Consequences, stated rather than glossed:
   replicad 1.x). Tune with data.
 
 ### Whether the kernel needs its own process at all
+
+*Note 2026-12-27:* `plans/2026-12-27-occt-kernel-module.md` ("Crashes and recovery", step KM6) proposes an answer:
+bodies kept as records outside the kernel, and a fresh instance inside the same worker after a trap. It is not
+built, and it does not end an operation that hangs. The owner decided the same day not to build it for now (the
+plan's decision 8); `TODOS.md` keeps it to observe.
 
 **Open, and cheaper to settle than to argue.** An earlier draft asserted that
 replicad-opencascadejs aborts fatally on degenerate input and therefore *must* be isolated.
@@ -2279,7 +2288,9 @@ Three calls in this document were revised by the owner on 2026-10-18 and confirm
    constraints and names `@salusoft89/planegcs` (LGPL WASM) for later, the plan ports solidcraft's
    sketch model, constraint vocabulary, DOF reporting and tests behind a `SketchSolver` interface,
    with planegcs as the first implementation (gate decision uc2b) and solidcraft's own LM solver as a
-   later second one.
+   later second one. *(2026-12-27: the kernel plan, `docs/plans/2026-12-27-occt-kernel-module.md`, "The sketch
+   solver", takes that second one as upstream's Rust compiled to WebAssembly, in PlaneGCS's place, and not as a
+   port to TypeScript; the owner decided so that day.)*
 3. **Fillet, chamfer, shell, draft, hole, patterns, mirror, loft and sweep are interface methods.**
    Where v1 excluded "fillet and chamfer as a general op surface", the plan puts them in the
    interface; implementation order is the guide's roadmap, which (gate decision uc4c) puts a
