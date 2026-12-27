@@ -346,7 +346,7 @@ export async function answerAsk(): Promise<void> {
     if (why !== null) {
       patch({ sending: false, error: why });
       // The design may have moved on meanwhile.
-      return preview();
+      return follow();
     }
     // The picks are those at Done. Where the change rebuilt them, their faces and edges are numbered anew: the refs hold.
     picked &&= useStore.getState().selection === at.selection ? forCommands(picks!) : picked.map(({ index: _, ...x }) => x as SelectionItem);

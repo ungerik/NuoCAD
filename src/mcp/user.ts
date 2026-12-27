@@ -366,7 +366,7 @@ const object = (properties: Record<string, unknown>, required: readonly string[]
 const strings = (description: string, values?: readonly string[]) => ({ type: "array", items: { type: "string", ...(values ? { enum: values } : {}) }, minItems: 1, description });
 const REVISION = { type: "integer", description: "The design's revision after it: read or change the design from there" };
 const ITEMS = { type: "array", items: { type: "object" }, description: "Each item as selection.get gives it: kind, label, and the ref a command takes, or null where none can name it" };
-const VALUES = { type: "array", items: object({ parameter: { type: "string" }, step: { type: "string" }, param: { type: "string" }, value: { type: ["number", "string", "null"] }, was: { type: ["number", "string", "null"] } }), description: "What was set: a parameter of the design by name, or a param of a step" };
+const VALUES = { type: "array", items: object({ parameter: { type: "string" }, step: { type: "string" }, param: { type: "string" }, value: { type: ["number", "string", "null"] }, was: { type: ["number", "string", "null"] } }), description: "What was set: a parameter of the design by name, or a param of a step. A text is cut at 200 characters, then ends in …" };
 const LEFT_OUT = { type: "array", items: object({ parameter: { type: "string" }, step: { type: "string" }, param: { type: "string" } }), description: "What else was set, past the 32 that values lists: read it with parameters.list or from the step" };
 /** Whether `wanted` (an argument that lists what to hear of) leaves room for one of `has`. */
 const among = (wanted: unknown, has: readonly unknown[]) => !Array.isArray(wanted) || has.some((x) => wanted.includes(x));

@@ -21,11 +21,13 @@ const never = () => Promise.reject(new Error("not asked here"));
 const endpointOf = (feed: () => UserFeed): UserEndpoint => ({ ask: never, answer: never, withdraw: never, unread: () => null, events: (session, since, kinds, wait) => feed().read(session, since, kinds, wait) });
 
 /** A tab linked to the bridge at `url` whose user does what `did` says. `reload` starts the page anew. */
-async function userTab(url: string, token: string, o: { old?: boolean } = {}) {
+async function userTab(url: string, token: string, o: { old?: boolean; first?: (feed: UserFeed) => void; reading?: (feed: UserFeed) => void } = {}) {
   const ctx = toolContext(await cad());
   let feed = new UserFeed(), broken = false;
+  o.first?.(feed);
   const endpoint = endpointOf(() => {
     if (broken) throw new Error("the feed can't be read now");
+    o.reading?.(feed);
     return feed;
   });
   const t = tab(url, token, ctx, { tools: [...nuocadTools(), ...userTools(endpoint)], resources: [...nuocadResources(), ...(o.old ? [] : userResources(endpoint))] });
@@ -269,6 +271,24 @@ describe("MCP Events over nuocad-mcp", () => {
     await expect.poll(() => c.upstream().kind, { timeout: 5000 }).toBe("tab");
     t.did("selection", face);
     await expect.poll(() => c.events().map((e) => e.data["count"]), { timeout: 5000 }).toEqual([7, 1]);
+  });
+
+  it("says so when events were dropped while it read the feed of the tab it moved to", async () => {
+    const { url, token } = await bridge();
+    const c = await modern(url, 50);
+    await c.stream("selection.changed");
+    let reads = 0;
+    await userTab(url, token, {
+      first: (feed) => {
+        for (let i = 0; i < 51; i++) feed.push("selection", face, new Date(0));
+      },
+      reading: (feed) => {
+        if (++reads === 2) for (let count = 1; count <= 201; count++) feed.push("selection", { ...face, count });
+      },
+    });
+    await expect.poll(() => c.events().length, { timeout: 8000 }).toBe(200);
+    expect(c.events()[0]!.data["count"]).toBe(2);
+    expect(c.got.filter((m) => m.method === "notifications/events/active").map((m) => m.params!["truncated"])).toEqual([false, true]);
   });
 
   it("refuses a subscription once the session changed a design of its own, which it stays on", async () => {

@@ -25,8 +25,8 @@ const HELD = 200;
 export const SETTLE_MS = 250;
 /** Sessions whose place in the feed is kept. */
 const SESSIONS = 32;
-/** Values one change tells at most; an import of a parameter table can set more, which `values_left_out` names. A page of
- *  events must stay far below what the bridge takes as one answer (48 MiB), or no reader gets past it. */
+/** Values one change tells at most; an import of a parameter table can set more, which `values_left_out` names. The
+ *  bridge takes a page of events of 48 MiB at most, and no reader gets past a larger one. */
 const MAX_VALUES = 32;
 /** A text among them (an expression, a text parameter's words) is cut at this many characters. */
 const MAX_TEXT = 200;

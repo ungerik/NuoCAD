@@ -184,6 +184,29 @@ describe("user.ask", () => {
     expect(rows.map((p) => p.value)).toEqual([30, 44]);
   });
 
+  it("shows the design's values again after a Done that was refused while the design moved on", async () => {
+    const step = await box();
+    const asked = user("user.ask", { prompt: "How big?", values: [{ step, param: "height" }, { step, param: "width" }] });
+    await expect.poll(() => open()).not.toBeNull();
+    setAskValue(0, "0");
+    const dryRun = store().dryRun;
+    try {
+      // The other edit lands while the values are tried.
+      useStore.setState({ dryRun: async (call) => {
+        const seen = await dryRun(call);
+        await mutated({ op: "amend", stepId: step, params: { width: 33 } }, "elsewhere");
+        return seen;
+      } });
+      await answerAsk();
+    } finally {
+      useStore.setState({ dryRun });
+    }
+    expect(open()?.error).toEqual(expect.any(String));
+    await expect.poll(() => open()?.fields[1]?.was).toBe(33);
+    declineAsk();
+    await asked;
+  });
+
   it("answers only the picks made for it, also when a dialog opens and takes others while the values land", async () => {
     await box();
     await mutated({ op: "execute", id: "parameters.add", params: { name: "free", expression: "1 mm" } }, "a parameter no body reads");
@@ -491,6 +514,8 @@ describe("user.events", () => {
     const done = answerAsk();
     await Promise.all([done, agentActs(async () => void (await done))]);
     await expect.poll(async () => (await all({ since: "" })).slice(-2).map((e) => e.kind)).toEqual(["change", "answer"]);
+    const [landed] = (await all({ since: "" })).slice(-2);
+    expect(landed!.data).toMatchObject({ ask: expect.any(String), values: [{ param: "height", value: 9 }] });
     await user("user.answer");
   });
 
