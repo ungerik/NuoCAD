@@ -21,6 +21,8 @@ const LINK: &[&str] = &[
     "-sERROR_ON_UNDEFINED_SYMBOLS=1",
     "-sEXPORTED_RUNTIME_METHODS=wasmMemory",
     "--no-entry",
+    // A function that Rust's library or a crate declares otherwise than Emscripten or the shim defines it is a warning.
+    "-Wl,--fatal-warnings",
 ];
 
 /// The functions JavaScript calls (kernel/wasm/src/lib.rs), and the shim's debug area and memory count.
@@ -109,7 +111,9 @@ fn optimized(variant: Variant) -> &'static [&'static str] {
         // Without SAFE_HEAP, which ends the module at the first misaligned access: OCCT's block allocator makes those
         // (build.rs, `Variant::cxx`). The address sanitizer checks accesses.
         Variant::Assert => &["-O1", "-sFILESYSTEM=1", "-sASSERTIONS=2", "-sSTACK_OVERFLOW_CHECK=2", "--profiling-funcs"],
-        Variant::Address | Variant::Undefined => &["-O1", "-sFILESYSTEM=1", "-sASSERTIONS=1", "--profiling-funcs"],
+        // The address sanitizer replaces the allocator, and Emscripten lets it replace only its own.
+        Variant::Address => &["-O1", "-sFILESYSTEM=1", "-sMALLOC=dlmalloc", "-sASSERTIONS=1", "--profiling-funcs"],
+        Variant::Undefined => &["-O1", "-sFILESYSTEM=1", "-sASSERTIONS=1", "--profiling-funcs"],
     }
 }
 

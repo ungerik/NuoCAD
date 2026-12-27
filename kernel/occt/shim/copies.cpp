@@ -121,7 +121,13 @@ TopoDS_Shape Copies::of(const TopoDS_Shape& whole) {
   return other;
 }
 
-TopoDS_Shape Copies::face(const TopoDS_Shape& part) const {
+TopoDS_Shape Copies::original(const TopoDS_Shape& part) const {
+  TopoDS_Shape out = part;
+  if (const Part* known = original_of.Seek(part.TShape())) out.TShape(*known);
+  return out;
+}
+
+TopoDS_Shape Copies::copy(const TopoDS_Shape& part) const {
   if (const TopoDS_Shape* found = apart.Seek(part)) return found->Oriented(part.Orientation());
   TopoDS_Shape out = part;
   out.TShape(copy_of.Find(part.TShape()));

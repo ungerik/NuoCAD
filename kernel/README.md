@@ -31,7 +31,7 @@ scripts/test.sh --kernel                                  # all of it, as CI doe
 NuoCAD's own code here is under the MIT licence ([LICENSE-MIT](LICENSE-MIT)) or the Apache License 2.0
 ([LICENSE-APACHE](LICENSE-APACHE)), at your choice, and so are `src/kernel/generated/` and `src/kernel/client/`.
 `geom-solidcore` is under the Apache License 2.0 alone. The files in `occt/patches` change OCCT and are under its licence
-([README](occt/patches/README.md)). What follows other projects is listed in [ATTRIBUTION.md](../ATTRIBUTION.md).
+([README](occt/patches/README.md)). What follows other projects is listed in [ATTRIBUTION.md](../ATTRIBUTION.md); their notices are in [NOTICE](NOTICE).
 
 A module built from this contains OCCT (LGPL 2.1 with Open CASCADE's exception). None is published yet: giving one to
 others has conditions that the plan's step KM1 (the API step, which also brings the module's release) sees to.

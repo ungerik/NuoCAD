@@ -215,6 +215,18 @@ rewritten in TypeScript:
 | `tests/fixtures/benchcad/*/` (`orig.step`, `gt.step`, `orig.py`, `gt.py`, the record's fields in `case.json`) | BenchCAD 1.0's edit records (https://huggingface.co/datasets/BenchCAD/BenchCAD, revision `5919f578ab09ec283603a082fab07c7639ab56eb`) | CC BY 4.0 (BenchCAD Authors); the notice is `tests/fixtures/benchcad/NOTICE.md` | reference parts and edit instructions, the STEP and Python files unmodified: the test inputs of `tests/benchcad.test.ts` |
 | `tests/bench/score.ts` (`benchcadIou`) | BenchCAD's `benchcad_core/scoring/iou.py` (https://github.com/BenchCAD/BenchCAD-main, commit `83883c84424389e3f83bdb6c422286335f813088`) | MIT | how it normalises and voxelises two shapes; re-implemented from reading, no code copied |
 
+## Code of the kernel module (`kernel/`)
+
+The kernel's own licence is MIT OR Apache-2.0 (`kernel/README.md`); the notices are in `kernel/NOTICE`. Most of it is
+translated from NuoCAD's adapter, so the rows above for `src/kernel/replicad.ts` hold for the same functions here
+(`kernel/ops/src/boolean.rs`, `extrude.rs`, `primitive.rs`, `step.rs`: behaviour, not upstream's Rust).
+
+| NuoCAD file | Source | Licence | What was taken |
+|---|---|---|---|
+| `kernel/geom-solidcore/src/taper.rs` | `src/kernel/taperclose.ts`, which follows `solidcore-kernel` `primitive_creation/p2/taper_walls.rs` and the wording of `crates/kernel-solidcore/src/smlib_sweeps.rs` (WallClosing) at `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | Apache-2.0 alone | where a taper closes a profile |
+| `kernel/occt/shim/build.cpp`, `kernel/occt/shim/read.cpp` | replicad 1.2.2 (https://github.com/sgenoud/replicad), `shapeHelpers.ts`, `addThickness.ts` and the readers of its shape classes | MIT (Copyright 2023 QuaroTech Sàrl) | which OCCT calls make a line, an arc, a circle, a wire, a flat face and a prism, and which read a middle, a centre and a box; the sentences for a wire or face that fails. Translated to C++ |
+| `kernel/occt/patches/0001` to `0005` | opencascade.js, `src/patches/patch_*.py` at `341fa789`, the build of `replicad-opencascadejs` 1.2.1 | LGPL 2.1 with Open CASCADE's exception, as the files of OCCT they change | five changes to OCCT, as patches (`kernel/occt/patches/README.md`) |
+
 ## Code and styles adapted from T3 Code
 
 T3 Code: https://github.com/pingdotgg/t3code, MIT License (Copyright (c) 2026 T3 Tools Inc.; `NOTICE`).

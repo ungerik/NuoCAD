@@ -236,11 +236,11 @@ int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, co
 /* Joins the edges, and with `faces` the faces, that lie side by side on one curve or surface. */
 int nk_boolean_simplify(nk_boolean* made, int faces, double angle);
 int nk_boolean_shape(nk_boolean* made, nk_shape** out);
-/* What became of an input's face: `gone`, else the parts of the result it became, which can be itself.
- */
+/* What became of an input's face: `gone`, else the parts of the result it became, which can be itself. */
 int nk_boolean_image(nk_boolean* made, const nk_shape* face, int* gone, nk_shapes** out);
 void nk_boolean_free(nk_boolean* made);
 
+/* A round on edges. OCCT works on a copy of the shape (copies.hxx), for it changes numbers stored in it. */
 typedef struct nk_fillet nk_fillet;
 int nk_fillet_new(const nk_shape* shape, const nk_shape* const* edges, uint32_t count, double radius, nk_fillet** out);
 /* Whether OCCT takes the edge; it leaves out one it cannot round without a word. */
@@ -248,6 +248,7 @@ int nk_fillet_takes(const nk_fillet* made, const nk_shape* edge, int* out);
 /* Every edge that is rounded: the given ones and those that run smoothly on from them. */
 int nk_fillet_edges(const nk_fillet* made, nk_shapes** out);
 int nk_fillet_shape(nk_fillet* made, nk_shape** out);
+/* What became of a face of the shape, as nk_boolean_image. */
 int nk_fillet_image(nk_fillet* made, const nk_shape* face, int* gone, nk_shapes** out);
 /* The faces the round of an edge or a corner made. */
 int nk_fillet_made(nk_fillet* made, const nk_shape* part, nk_shapes** out);

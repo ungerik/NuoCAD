@@ -6,7 +6,7 @@ import { failureOf, holedPlates, openModule } from "./module.js";
 
 describe("a deadline", () => {
   it("stops a long boolean, and the session builds the same as before", async () => {
-    const kernel = await openModule(), { a, b, join } = holedPlates(kernel, 12);
+    const kernel = await openModule(), { a, b, join } = holedPlates(kernel, 6);
     const small = holedPlates(kernel, 2);
     const answer = () => {
       const r = kernel.request(small.join);
@@ -18,7 +18,10 @@ describe("a deadline", () => {
       return r.ok ? [...r.value] : null;
     });
     const before = answer(), bytes = inputs();
-    for (const deadlineMs of [0, 5, 50, 150, 400]) {
+    const t0 = performance.now(), full = kernel.request(join), took = performance.now() - t0;
+    expect(full.ok).toBe(true);
+    // In the middle of OCCT's own work and in the checks and names after it, however fast the build and the machine are.
+    for (const deadlineMs of [0, 0.1 * took, 0.3 * took, 0.6 * took].map(Math.floor)) {
       const f = failureOf(kernel, join, { deadlineMs });
       expect(f.kind).toMatchObject({ type: "stopped" });
       expect(f.detail).toMatch(/^stopped at the deadline, after \d+ ms, during /);

@@ -1,7 +1,7 @@
 // Copies of shapes for an algorithm that changes what it is given. SPDX-License-Identifier: MIT OR Apache-2.0
 //
-// OCCT's booleans change the tolerances and curves of their inputs as they go. Its non-destructive mode leaves them alone,
-// but lists the faces of the result in another order. OCCT's own copy (BRepBuilderAPI_Copy) leaves out what an edge still
+// OCCT's booleans change the tolerances and curves of their inputs as they go, and its rounds now and then a tolerance.
+// The non-destructive mode of the booleans leaves the inputs alone, but lists the faces of the result in another order. OCCT's own copy (BRepBuilderAPI_Copy) leaves out what an edge still
 // knows of faces that are gone, and a boolean of such a copy can come out another way than one of the shape itself. These
 // copies are the shape itself to OCCT, but for being others.
 //
@@ -25,8 +25,14 @@ public:
   /// A copy. What two shapes share, their copies share.
   TopoDS_Shape of(const TopoDS_Shape& whole);
 
-  /// The copy of a face of a shape that was copied.
-  TopoDS_Shape face(const TopoDS_Shape& part) const;
+  /// A copy on the same surfaces and curves, for an algorithm that leaves those alone.
+  TopoDS_Shape cloned(const TopoDS_Shape& shape);
+
+  /// The copy of a face of a shape that was copied, or of any part of one that was cloned.
+  TopoDS_Shape copy(const TopoDS_Shape& part) const;
+
+  /// What `copy` answered for; a part that is no copy is itself.
+  TopoDS_Shape original(const TopoDS_Shape& part) const;
 
   /// A shape made from the copies, with the original in place of every copy that is still like it.
   TopoDS_Shape restored(const TopoDS_Shape& shape);
@@ -39,8 +45,6 @@ private:
   NCollection_DataMap<Part, Part> copy_of, original_of, back;
   /// The faces that were copied with their surfaces.
   NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> apart;
-
-  TopoDS_Shape cloned(const TopoDS_Shape& shape);
 };
 
 } // namespace nk

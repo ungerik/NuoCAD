@@ -141,7 +141,7 @@ impl Drop for Boolean {
     }
 }
 
-/// A round on edges, with its record.
+/// A round on edges, with its record. OCCT works on a copy of the shape, for it changes numbers stored in it.
 pub struct Fillet(NonNull<ffi::nk_fillet>);
 
 impl Fillet {

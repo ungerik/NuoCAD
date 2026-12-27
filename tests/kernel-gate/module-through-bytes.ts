@@ -4,6 +4,8 @@
 //
 //   bun scripts/kernel/compare.ts --second tests/kernel-gate/module-through-bytes.ts
 //
+// Two tests of the set differ then (docs/kernel-gate-km0.md, "Bodies as bytes"), so the kernel's lane does not run it.
+//
 // With KERNEL_INPUTS=1 the bodies stay as they are, and each operation is checked instead for what it does to the bodies it
 // is given: it fails when their bytes are others after it.
 

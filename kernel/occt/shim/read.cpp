@@ -1,6 +1,6 @@
 // Reading geometry and measuring. SPDX-License-Identifier: MIT OR Apache-2.0
 //
-// Which OCCT call reads what follows replicad 1.2.2 (MIT, Copyright (c) 2021 QuaroTech Sàrl; see ATTRIBUTION.md): a point
+// Which OCCT call reads what follows replicad 1.2.2 (MIT, Copyright 2023 QuaroTech Sàrl; see ATTRIBUTION.md): a point
 // of an edge by its share of the parameter's range, a face's centre by the adaptive surface integration, its box by
 // BRepBndLib::AddOptimal. Today's adapter reads them through replicad, and every role and message hangs on the values.
 #include "guard.hxx"

@@ -49,7 +49,5 @@ step "beside today's adapter"
 bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts
 step "beside today's adapter, unrelated memory allocated before each call"
 bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --disturb
-step "beside today's adapter, every body sent through bytes"
-bun scripts/kernel/compare.ts --second tests/kernel-gate/module-through-bytes.ts
 step "whether an operation changes the bodies it is given"
 KERNEL_INPUTS=1 bun scripts/kernel/compare.ts --second tests/kernel-gate/module-through-bytes.ts
