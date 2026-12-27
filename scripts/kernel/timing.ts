@@ -192,8 +192,10 @@ async function main(): Promise<void> {
     return { file, name: kept[a]!.loaded.name, made: ran[a]!.at(-1)!.made, rows };
   });
 
-  console.log(`${machine.cpu}, ${machine.cores} cores, ${machine.system}, Node ${process.versions.node}; load average ${load.toFixed(1)} at the start`);
-  if (load > 2) console.log("SOMETHING ELSE IS RUNNING: a load average above 2 before the first run makes these numbers unfit for a decision");
+  const after = os.loadavg()[0]!;
+  console.log(`${machine.cpu}, ${machine.cores} cores, ${machine.system}, Node ${process.versions.node}; load average ${load.toFixed(1)} before, ${after.toFixed(1)} after`);
+  // The script's own process keeps the load at 1 to 2, a little more while a module is compiled.
+  if (load > 2 || after > 4) console.log("SOMETHING ELSE IS RUNNING (a load average above 2 before the first run, or above 4 after the last): these numbers are unfit for a decision");
   console.log(`cold: the first run; warm: the median of ${runs}, and the fastest and slowest\n`);
   const today = adapters[0]!;
   for (const a of adapters) {
@@ -206,13 +208,17 @@ async function main(): Promise<void> {
     }
     console.log();
   }
-  if (json) fs.writeFileSync(json, `${JSON.stringify({ machine, node: process.versions.node, runs, adapters }, null, 1)}\n`);
+  if (json) fs.writeFileSync(json, `${JSON.stringify({ machine: { ...machine, loadAfter: after }, node: process.versions.node, runs, adapters }, null, 1)}\n`);
   for (const a of adapters.slice(1)) {
     const off = (["volume", "amended"] as const).some((k) => Math.abs(a.made[k] - today.made[k]) > 1e-6 * today.made[k]);
     if (off) {
       console.log(`${a.name} built other bodies than today's adapter: its times compare nothing`);
       process.exitCode = 1;
     }
+    // Fewer triangles are less work, and a coarser mesh than was asked for.
+    const other = Math.abs(a.made.triangles - today.made.triangles);
+    if (other) console.log(`${a.name} made ${a.made.triangles} triangles, today's adapter ${today.made.triangles}: ${other > 0.01 * today.made.triangles ? "the times of the tessellation compare nothing" : "the times of the tessellation compare with that in mind"}`);
+    if (other > 0.01 * today.made.triangles) process.exitCode = 1;
   }
 }
 

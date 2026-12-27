@@ -53,13 +53,16 @@ export function gateFromEnvironment(env: NodeJS.ProcessEnv = process.env): { ker
     },
     hook() {
       // Registered as support.ts loads, before a test file's own hooks: it starts before them and ends after them.
+      let runs = true;
       beforeEach(({ task, skip }) => {
-        if (set && !inFrozenSet(set, file(), task.fullTestName)) skip("not in the kernel gate's frozen set");
+        runs = !set || inFrozenSet(set, file(), task.fullTestName);
+        if (!runs) skip("not in the kernel gate's frozen set");
         recorder?.start(task.fullTestName);
       });
       afterEach(({ task }) => {
         recorder?.end();
-        if (which === "today") return;
+        // What differed in a hook before a skipped test is left for the next test or the file's end: a skipped one can't fail.
+        if (which === "today" || !runs) return;
         const differs = watch.take();
         tests.push({ name: task.fullTestName, differs });
         if (differs) throw new Error(differs);
