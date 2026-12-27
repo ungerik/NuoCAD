@@ -1372,7 +1372,8 @@ such lists folds in its own order (`docs/plans/2026-12-25-step-bodies.md`, decis
 waits for its sketch's last Finish Sketch. A fillet waits for the step that made its edge. A step that reads or changes
 bodies also waits for earlier steps still waiting to change bodies or place another copy of a component (`heldBy`).
 That keeps the fillet behind any joins and cuts between it and the extrude. A mirrored component's bodies wait for
-the source component's steps, even later sketches, so they hold up no other step under this rule.
+the source component's steps, even later sketches, so they hold up no other step under this rule. They read the
+bodies as they stand after the last of those steps. A sketch opened again does not move that place.
 
 If that extra wait would close a cycle, the last step in log order drops the wait. Replay always runs the first
 waiting step in log order that is ready. If only cycles and steps waiting on them remain, replay runs one step in
@@ -1381,6 +1382,11 @@ a cycle as it stands, then checks again for ready steps.
 A step can read a body as it stood before a later step that had to run first. If its result would undo that later
 change, the step fails with a reason (`overtaken`). Chamfers and fillets other than full rounds are exempt because
 they use the body's current shape.
+
+A sketch opened again to project a body follows that body as it was before the first shape drawn from the sketch. While
+the sketch is open, the projection shows the later steps too. After the pass, `staleOutlines` reads each such reference
+again at its own place. If the geometry differs from what the sketch got, the Finish Sketch step carries a warning that
+names the steps in between that changed it.
 
 **`resolved binding refs` is not optional.** Without it: a resolution that rebinds a chamfer
 from hole#1 to hole#2 changes no parameter and no input shape, so the memo returns the

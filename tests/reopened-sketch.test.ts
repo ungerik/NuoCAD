@@ -6,9 +6,11 @@
 // where no order suits every step.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { PilotCadOps, replaySteps, type OpResult } from "../src/ops/cadops.js";
 import type { FoldedStep } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
+import { OUTLINE_BEFORE } from "../src/sketch/link.js";
+import type { SketchLine } from "../src/sketch/model.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 
 const run = (ops: PilotCadOps, id: string, params: object): OpResult => must(ops.execute(id, params as Record<string, unknown>, meta(ops, id)));
@@ -182,7 +184,134 @@ describe("a sketch opened again", () => {
   });
 });
 
+describe("a sketch opened again to use an edge of a body that a later step changed", () => {
+  const WHOLE = [[0, 0], [60, 0]], start = "this sketch uses the body as it was before step ";
+  /** A 60 × 30 × 10 plate with a pocket, `change` after it, and the pocket's sketch opened again to project the plate's
+   *  front edge: what the sketch has while it is open and once it is finished. */
+  function pocketed(change: (ops: PilotCadOps, plate: string) => string) {
+    const ops = fresh();
+    const plate = run(ops, "solid.box", { length: 60, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" }).feature;
+    const sketch = rectangle(ops, "XY", [20, 10], [40, 20]);
+    run(ops, "solid.extrude", { sketch, distance: 5, operation: "cut", targets: ["Plate"], profiles: [{ point: [30, 15] }] });
+    const later = change(ops, plate);
+    const projected = () => {
+      const { curves, points } = ops.sketches().find((s) => s.stepId === sketch)!;
+      const line = curves.find((c): c is SketchLine => c.type === "line" && c.link !== undefined)!;
+      return [line.start, line.end].map((id) => points.find((p) => p.id === id)!.pos.map((v) => Math.round(v * 1e6) / 1e6)).sort((p, q) => p[0]! - q[0]!);
+    };
+    run(ops, "sketch.edit", { sketch });
+    const drawn = run(ops, "sketch.project", { refs: [{ edge: { step: plate, role: "+z|-y" } }] });
+    expect(drawn.warnings).toEqual([]);
+    const open = projected();
+    const { warnings } = run(ops, "sketch.finish", {});
+    allOk(ops);
+    return { ops, sketch, later, open, done: projected(), warnings };
+  }
+
+  it("says at Finish Sketch that it takes the edge as it was before a fillet, until the fillet is gone", () => {
+    const { ops, sketch, later, open, done, warnings } = pocketed((o, plate) => run(o, "solid.fillet", { edges: [{ step: plate, role: "+x|-y" }], radius: 5 }).feature);
+    expect(open).toEqual([[0, 0], [55, 0]]);
+    expect(done).toEqual(WHOLE);
+    expect(warnings).toEqual([`${start}${later} (solid.fillet): a shape drawn from this sketch comes before it, so what the sketch projects from the body changed when it was finished; use a new sketch to follow the body as it is now`]);
+    expect(warnings[0]!.startsWith(OUTLINE_BEFORE)).toBe(true);
+    // Said once: opened again, the sketch shows the edge it has.
+    run(ops, "sketch.edit", { sketch });
+    expect(run(ops, "sketch.finish", {}).warnings).toEqual([]);
+    const warned = () => replaySteps(ops).filter((s) => s.warning).map((s) => s.command);
+    expect(warned()).toEqual(["sketch.finish"]);
+    must(ops.retract(later, meta(ops, "no fillet")));
+    expect(warned()).toEqual([]);
+  });
+
+  it("says so for a cut and for a move, with each step that changed the body", () => {
+    const cut = pocketed((o) => run(o, "solid.box", { length: 10, width: 10, height: 30, corner: [50, 0, -10], operation: "cut", targets: ["Plate"] }).feature);
+    expect([cut.open, cut.done]).toEqual([[[0, 0], [50, 0]], WHOLE]);
+    expect(cut.warnings).toEqual([expect.stringContaining(`${start}${cut.later} (solid.box)`)]);
+    const move = pocketed((o) => run(o, "solid.move", { bodies: ["Plate"], translate: [3, 0, 0] }).feature);
+    expect([move.open, move.done]).toEqual([[[3, 0], [63, 0]], WHOLE]);
+    expect(move.warnings).toEqual([expect.stringContaining(`${start}${move.later} (solid.move)`)]);
+  });
+
+  it("says so where the pocket itself cut the edge", () => {
+    const ops = fresh();
+    const plate = run(ops, "solid.box", { length: 60, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" }).feature;
+    const sketch = rectangle(ops, "XY", [50, -5], [70, 5]);
+    const notch = run(ops, "solid.extrude", { sketch, distance: 20, operation: "cut", targets: ["Plate"], profiles: [{ point: [65, -2] }] }).feature;
+    run(ops, "sketch.edit", { sketch });
+    run(ops, "sketch.project", { refs: [{ edge: { step: plate, role: "+z|-y" } }] });
+    expect(run(ops, "sketch.finish", {}).warnings[0]).toContain(`${start}${notch} (solid.extrude): it is drawn from this sketch, so`);
+  });
+
+  it("says nothing where the later step leaves the edge as it was", () => {
+    const { open, done, warnings } = pocketed((o, plate) => run(o, "solid.fillet", { edges: [{ step: plate, role: "+x|+y" }], radius: 5 }).feature);
+    expect([open, done, warnings]).toEqual([WHOLE, WHOLE, []]);
+  });
+});
+
+describe("a part mirrored for the other hand", () => {
+  /** A part with a block, mirrored. */
+  function mirrored() {
+    const ops = fresh();
+    const part = run(ops, "component.create", { name: "Part" }).feature;
+    run(ops, "component.activate", { component: part });
+    const sketch = rectangle(ops, "XY", [10, 0], [30, 20]);
+    run(ops, "solid.extrude", { sketch, distance: 20, name: "Block" });
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "component.mirror", { components: ["Part:1"], plane: "YZ", as: "opposite_hand" });
+    return { ops, part, sketch };
+  }
+  const slot = (ops: PilotCadOps, x: number, target: string) => run(ops, "solid.box", { length: 5, width: 5, height: 30, corner: [x, 5, -5], operation: "cut", targets: [target] });
+  const volumes = (ops: PilotCadOps) => ["Block", "Block (mirror)"].map((n) => Math.round(body(ops, n).volume_mm3!));
+
+  it("keeps its cuts when a sketch of the part that nothing is built on is opened again", () => {
+    for (const [target, x, want] of [["Block", 15, [7500, 8000]], ["Block (mirror)", -20, [8000, 7500]]] as const) {
+      const { ops, part } = mirrored();
+      run(ops, "component.activate", { component: part });
+      const spare = rectangle(ops, "XY", [100, 0], [110, 10]);
+      run(ops, "component.activate", { component: "root" });
+      slot(ops, x, target);
+      expect(volumes(ops)).toEqual(want);
+      reopen(ops, spare, () => run(ops, "sketch.rectangle.two_point", { p0: [130, 0], p1: [140, 10] }));
+      expect(volumes(ops)).toEqual(want);
+      allOk(ops);
+    }
+  });
+
+  it("keeps a cut and a move that stand before a later sketch of the part when the block's own sketch is opened again", () => {
+    const { ops, part, sketch } = mirrored();
+    slot(ops, 15, "Block");
+    run(ops, "solid.move", { bodies: ["Block"], translate: [0, 4, 0] });
+    run(ops, "component.activate", { component: part });
+    rectangle(ops, "XY", [50, 50], [52, 52]);
+    const now = () => [...volumes(ops), body(ops, "Block (mirror)").bbox.min[1]];
+    expect(now()).toEqual([7500, 7500, 4]);
+    reopen(ops, sketch);
+    expect(now()).toEqual([7500, 7500, 4]);
+    allOk(ops);
+  });
+});
+
 describe("a step that a later one has to be built before", () => {
+  // `middle` waits for `other` (it uses its edge) and `top`'s edit for the cut drawn from `middle`: no circle, though the
+  // loft drawn from both stands between them.
+  it("keeps what one sketch projects when another that a third one uses is opened again", () => {
+    const ops = fresh();
+    const bar = run(ops, "solid.box", { length: 100, width: 20, height: 10, corner: [0, 0, 0], name: "Bar" }).feature;
+    const other = rectangle(ops, "XY", [200, 0], [210, 10]);
+    const middle = rectangle(ops, "XY", [90, -5], [110, 5]);
+    const inside = [{ point: [100, 0] }];
+    run(ops, "solid.extrude", { sketch: middle, distance: 20, operation: "cut", targets: ["Bar"], profiles: inside });
+    const top = rectangle(ops, { origin: [0, 0, 40], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, [92, -3], [108, 3]);
+    run(ops, "solid.loft", { sections: [{ sketch: middle, profiles: inside }, { sketch: top, profiles: inside }], name: "Loft" });
+    reopen(ops, middle, () => run(ops, "sketch.project", { refs: [{ sketch: other, curve: "l1" }] }));
+    reopen(ops, top, () => run(ops, "sketch.project", { refs: [{ edge: { step: bar, role: "+z|-y" } }] }));
+    const right = () => Math.max(...ops.sketches().find((s) => s.stepId === top)!.points.filter((p) => Math.abs(p.pos[1]) < 1e-9).map((p) => p.pos[0]));
+    expect(right()).toBeCloseTo(90, 6);
+    reopen(ops, other);
+    expect(right()).toBeCloseTo(90, 6);
+    allOk(ops);
+  });
+
   it("leaves the steps after two that wait for each other built from their last edit", () => {
     const step = (stepId: string, command: string, params: Record<string, unknown>): FoldedStep => ({ stepId, command, params, intent: stepId });
     const plate = (id: string, x: number, name: string) => [

@@ -625,22 +625,19 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** found by the agents that wrote `demos/` (2026-12-14); 1 to 5 are open. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
 - **Effort:** CC S to M each. **Priority:** P2. **Depends on:** nothing.
 
-## P2 — A mirrored part follows sketches nothing is built on (2026-12-27)
+## P3 — A sketch nothing uses can bring a cut into a mirrored part (2026-12-27)
 
-- **What:** Reopening a sketch and finishing it unchanged can add a cut to a mirrored part, remove one or make a
-  cut fail. Both cases also occur on `main` before the fix for reopened sketches.
-  1. In a component named `Part`, make a 20 mm cube named `Block` and a sketch K that nothing uses. Mirror the
-     component as the opposite hand. From the root, cut a 5 × 5 mm hole through `Block (mirror)`. Reopen K and
-     finish it unchanged. The cut fails with “the body step … made is not in the design”. Repeat with the cut on
-     `Block` instead. Reopening K now changes the mirror from 8000 to 7500 mm³ and every step reports `ok`.
-  2. Extrude the same block in `Part` and mirror the component without K. From the root, cut the hole through
-     `Block`, then make a sketch on XY in `Part`. The mirror has the cut (7500 mm³). Reopen the block's own sketch
-     and finish it unchanged. The mirror loses the cut (8000 mm³) and every step reports `ok`.
-- **Why:** An unused sketch can change which cuts appear in the opposite hand without warning.
-- **Context:** `component.mirror.body` waits for the source component's steps, even unused sketches (`producersOf`
-  in `src/ops/replay.ts`). Waiting only for steps that change the source body would likely fix both cases, but
-  would change the order in which saved designs build.
-- **Effort:** CC S to M. **Priority:** P2. **Depends on:** nothing.
+- **What:** a part mirrored for the other hand is built after the last step of the part it mirrors, and has the cuts and
+  moves made to that part's bodies from outside it up to there. Any later step of the part moves that place, also one
+  that changes no body. To see it: in a component make a 20 mm cube named `Block`, mirror the component as the opposite
+  hand, and cut a 5 × 5 mm hole through `Block` from the root: the mirror stays whole (8000 mm³). Add a sketch to the
+  part and use it for nothing: the mirror now has the hole (7500 mm³).
+- **Why:** which cuts the other hand has should not depend on a sketch nothing uses. Opening a sketch again no longer
+  moves the place (fixed 2026-12-27, session `mirrored-part-other-sketch`).
+- **Context:** `producersOf`, case `component.mirror.body`, and `placeOf` in `src/ops/replay.ts`. Counting only the steps
+  that change bodies would take such cuts out of the mirror in saved designs (2 of 128 random designs), so the owner
+  decides first whether a cut from outside belongs in the other hand at all.
+- **Effort:** CC S. **Priority:** P3. **Depends on:** that decision.
 
 ## P2 — Other places that tell faces apart by their centre alone (2026-12-24)
 
@@ -1770,11 +1767,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     drawn from the sketch stands before the move, also where the move takes another body than the shape's (`openEdited`,
     `src/ops/replay.ts`): a move waits for every solid step before it. To see it: a block with a pocket, another body
     moved 50 mm, then the pocket's sketch edited to project an edge of that body; the edge shows where the body is while
-    the sketch is open and goes back 50 mm at Finish Sketch, without a word. Either a move by name waits only for steps
-    that can change its bodies, which changes the order saved designs build in, or the step says so in a warning.
-    A later fillet can cause the same surprise. Reopen a sketch to project or intersect a body it did not use before,
-    with a fillet on that body after the sketch in the timeline. The round shows while the sketch is open. At Finish
-    Sketch the projection or intersection uses the body before the fillet, without warning.
+    the sketch is open and goes back 50 mm at Finish Sketch, which since 2026-12-27 warns of it (`staleOutlines`). To
+    keep the edge where it shows, a move by name would wait only for steps that can change its bodies, which changes the
+    order saved designs build in.
   - **New functionality worth a plan of its own:** Solid Sweep (#33511), STEP files stored as triangles (#36700), Helix
     (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.

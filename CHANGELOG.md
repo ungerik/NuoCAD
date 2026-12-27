@@ -14,8 +14,13 @@ This is no port iteration, so it names no solidcraft commit.
 - **A thickened wall stays on its surface and a converted mesh stays solid** when two earlier moves swap bodies
   and you then edit another sketch.
 - **The body list keeps the timeline's order** after a sketch is edited. Bodies built on it used to move to the end.
-- **A reopened sketch can change at Finish Sketch without warning.** If you project or intersect a body the sketch
-  did not use before, you see any later fillet while editing. Finish Sketch uses the body before that fillet.
+- **Finish Sketch warns when a projected edge changes.** Reopen a pocket's sketch to project an edge that a later
+  fillet, cut or move changed: you see the changed edge while the sketch is open, but the pocket comes first, so the
+  finished sketch uses the edge as it was before. The status line and an agent's reply now name the later step.
+- **A part mirrored for the other hand keeps its cuts** when a sketch in the part is opened again. Reopening an unused
+  sketch could add a cut to the mirror or make one fail, and reopening the part's own sketch could remove one.
+- **Reopening a sketch no longer moves an edge projected into another sketch** where a loft uses both that sketch and
+  one that projects the reopened one.
 - **A step that can only be built by undoing a later one fails and says so**, instead of dropping the later step's change.
 - Every demo and every recorded session in `tests/sessions/` is tested by reopening and finishing each sketch unchanged.
 

@@ -1,0 +1,14 @@
+{
+  "description": "A pocket in a plate, a corner of the plate rounded after it, and the pocket's sketch opened again to project the plate's front edge: while it is open the line ends where the fillet starts, once finished it is as long as the plate was before the fillet, as the pocket comes before it. Finish Sketch warns of that and changes no solid.",
+  "calls": [
+    {"intent": "the plate", "call": {"op": "execute", "id": "solid.box", "params": {"length": 60, "width": 30, "height": 10, "corner": [0, 0, 0], "name": "Plate"}}},
+    {"intent": "the pocket's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "its outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [20, 10], "p1": [40, 20]}}},
+    {"intent": "the outline drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the pocket", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$1", "distance": 5, "operation": "cut", "targets": ["Plate"], "profiles": [{"point": [30, 15]}]}}},
+    {"intent": "a rounded corner", "call": {"op": "execute", "id": "solid.fillet", "params": {"edges": [{"step": "$0", "role": "+x|-y"}], "radius": 5}}},
+    {"intent": "the pocket's sketch opened again", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$1"}}},
+    {"intent": "the plate's front edge projected: it ends at the fillet", "call": {"op": "sketch.edit", "command": "sketch.project", "params": {"refs": [{"edge": {"step": "$0", "role": "+z|-y"}}]}}},
+    {"intent": "finished: the line is the edge before the fillet", "call": {"op": "sketch.finish", "params": {}}}
+  ]
+}

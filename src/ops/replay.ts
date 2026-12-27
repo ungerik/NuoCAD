@@ -54,7 +54,7 @@ import { changesInPlace, copiedNames, handedOn, mirrorMotion, mirrorParamsError,
 import { featureRefusal, isSolidPattern, MAX_SOLID_INSTANCES, patternFaces, patternFeatures, namesByPlace, patternGrid, patternIndex, patternMaker, solidPatternError, patternSketch, patternSlots, patternSource, SOLID_PATTERNS, sourceNumbers, type PatternProblem, type PatternSlot, type PatternSpace, type SolidPatternCommand } from "./bodyPattern.js";
 import { makerStep } from "./roles.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
-import { featureCurves, freedAt, freedBy, isFreed, markReference, placeFreed } from "../sketch/link.js";
+import { featureCurves, freedAt, freedBy, isFreed, markReference, OUTLINE_BEFORE, placeFreed, type LinkGeom } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import { buildPlane, edgeAxis, isPlaneCommand, lineInFrame, originAt, outlinePoints, parsePlaneAxis, parsePlaneBase, parsePlanePoint, PLANE_ROLE, placeBase, placeLine, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchCentrePlane, sketchPointAt, canonicalDirection, type MeasuredPlane, type PlaneCommand, type PlaneInputs, type PlaneState } from "./constructplane.js";
@@ -542,6 +542,9 @@ interface Ctx {
   taken?: Map<string, readonly string[]>;
   /** The steps of an edited sketch that read a body as it stood before a later move of it (replayPass openEdited). */
   readsBefore?: Set<string>;
+  /** The sketch steps that read a body while an earlier step that changes bodies still waited, with those steps and what the
+   *  step read (replayPass staleOutlines). */
+  readEarly?: Map<string, { readonly passed: readonly FoldedStep[]; read?: ReadRefs }>;
   /** ReplayState.canvases. */
   canvases: Map<string, CanvasState>;
   /** ReplayState.planes. */
@@ -850,6 +853,11 @@ export class Replayer {
     }
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
+      if (waiting.length && stepRefs(step.command, step.params) && !isFrozenLink(step)) {
+        const at = ctx.order.get(step.stepId)!;
+        const passed = waiting.filter((w) => still(w) && ctx.order.get(w.stepId)! < at && changesModel(w) && ctx.onPath.has(w.stepId));
+        if (passed.length) (ctx.readEarly ??= new Map()).set(step.stepId, { passed });
+      }
       try {
         const done = paramResults.get(step.stepId);
         if (done) r = { result: done };
@@ -923,60 +931,97 @@ export class Replayer {
     };
     // The step that changes bodies, logged before `step` and still waiting, that holds up `step`, which reads or changes
     // bodies; null for none. One that waits for `step` in turn holds nothing up (a sketch edited to use an edge of the body
-    // its own pocket is in is read before the pocket). Kept until a step that others wait for (`awaited`) waits too: nothing
-    // else makes a circle.
+    // its own pocket is in is read before the pocket). Kept until that step has run.
     const holders = new Map<string, FoldedStep>();
-    const awaited = new Set<string>();
     const readers = new Map<string, boolean>();
     const readsBodies = (s: FoldedStep): boolean => {
       let reads = readers.get(s.stepId);
       if (reads === undefined) readers.set(s.stepId, (reads = this.readsBodies(s, folded)));
       return reads;
     };
+    // Where in the log a step reads the bodies: at its own place, a mirrored component's body after the last step of the
+    // component it copies.
+    const places = new Map<string, number>();
+    const placeOf = (step: FoldedStep): number => {
+      let at = places.get(step.stepId);
+      if (at === undefined) {
+        at = ctx.order.get(step.stepId)!;
+        if (step.command === "component.mirror.body") for (const p of producers(step)) at = Math.max(at, ctx.order.get(p) ?? 0);
+        places.set(step.stepId, at);
+      }
+      return at;
+    };
     const heldBy = (step: FoldedStep): FoldedStep | null => {
       holders.delete(step.stepId);
       if (!waiting.length || !readsBodies(step)) return null;
-      const at = ctx.order.get(step.stepId)!;
-      const free = new Set<string>();
+      const at = placeOf(step);
       for (const w of waiting) {
         if (ctx.order.get(w.stepId)! >= at) break;
-        if (!still(w) || !changesModel(w) || !ctx.onPath.has(w.stepId) || reaches(w, step, at, free)) continue;
+        if (w === step || !still(w) || !changesModel(w) || !ctx.onPath.has(w.stepId) || waitersOf(step).has(w.stepId)) continue;
         holders.set(step.stepId, w);
         return w;
       }
       return null;
     };
-    // Whether the waiting step `from` waits, over others too, for `to` at log place `at`. Of the waits heldBy adds, those of
-    // the steps before `to` count, so that where they close a circle the last step in the log gives way. `free`: the steps
-    // known not to.
-    const reaches = (from: FoldedStep, to: FoldedStep, at: number, free: Set<string>): boolean => {
-      const seen = waitedFor(from, (s) => {
-        const place = ctx.order.get(s.stepId)!;
-        const kept: string[] = [];
-        if (place < at && readsBodies(s)) {
-          for (const w of waiting) {
-            if (ctx.order.get(w.stepId)! >= place) break;
-            if (still(w) && changesModel(w)) kept.push(w.stepId);
-          }
+    // The waiting steps that wait for `step`, over others too. Of the waits heldBy adds, those of
+    // the steps that read the bodies before `step` does count, so that where they close a circle the last step in the log
+    // gives way. Kept while the waits stand: a step that waits for another does so until that one has run. A step others wait
+    // for that waits too (`awaited`), one run out of its turn and a wait taken away change them (forget).
+    const awaited = new Set<string>();
+    const waiters = new Map<string, Set<string>>();
+    let named: Map<string, FoldedStep[]> | null = null;
+    const forget = () => (waiters.clear(), holders.clear(), (named = null));
+    const waitersOf = (step: FoldedStep): Set<string> => {
+      const known = waiters.get(step.stepId);
+      if (known) return known;
+      const direct = (named ??= namedWaiters());
+      const at = placeOf(step);
+      const out = new Set<string>();
+      const stack = [step];
+      let earlier: FoldedStep[] | null = null;
+      while (stack.length) {
+        const x = stack.pop()!;
+        const more = [...(direct.get(x.stepId) ?? [])];
+        if (x !== step && changesModel(x) && ctx.onPath.has(x.stepId)) {
+          // Up the log first, so that each of them finds those before it known.
+          if (!earlier) for (const s of (earlier = waiting.filter((s) => still(s) && s !== step && readsBodies(s) && placeOf(s) < at))) waitersOf(s);
+          const from = ctx.order.get(x.stepId)!;
+          for (const s of earlier) if (s !== x && placeOf(s) > from && !out.has(s.stepId) && !waitersOf(s).has(x.stepId)) more.push(s);
         }
-        return kept;
-      }, to, free);
-      if (seen.has(to.stepId)) return true;
-      for (const id of seen) free.add(id);
-      free.add(from.stepId);
-      return false;
+        for (const s of more) if (!out.has(s.stepId) && still(s)) out.add(s.stepId), stack.push(s);
+      }
+      waiters.set(step.stepId, out);
+      return out;
     };
-    // The waiting steps `step` waits for, over others too: itself among them where it waits in a circle. `more`: further
-    // steps each waits for. `to`: stops at that step, which need not wait yet. `without`: steps not to follow.
-    const waitedFor = (step: FoldedStep, more?: (s: FoldedStep) => string[], to?: FoldedStep, without?: ReadonlySet<string>): Set<string> => {
+    // Per step, the waiting ones that name it (producers) and the next one of its sketch.
+    const namedWaiters = (): Map<string, FoldedStep[]> => {
+      const out = new Map<string, FoldedStep[]>();
+      const add = (to: string, s: FoldedStep) => {
+        const list = out.get(to);
+        if (list) list.push(s);
+        else out.set(to, [s]);
+      };
+      const last = new Map<string, string>();
+      for (const s of waiting) {
+        if (!still(s)) continue;
+        for (const p of producers(s)) if (ctx.onPath.has(p) && !results.has(p)) add(p, s);
+        const own = sketchOf(s);
+        if (own === null) continue;
+        const before = last.get(own);
+        if (before !== undefined) add(before, s);
+        last.set(own, s.stepId);
+      }
+      return out;
+    };
+    // The waiting steps `step` waits for, over others too: itself among them where it waits in a circle.
+    const waitedFor = (step: FoldedStep): Set<string> => {
       const seen = new Set<string>();
       const stack = [step];
       while (stack.length) {
         const s = stack.pop()!;
-        for (const id of [...producers(s), ...sketchBefore(s), ...(more?.(s) ?? [])]) {
-          if (id === to?.stepId) return seen.add(id);
+        for (const id of [...producers(s), ...sketchBefore(s)]) {
           const next = queued.get(id);
-          if (next && still(next) && !seen.has(id) && !without?.has(id)) seen.add(id), stack.push(next);
+          if (next && still(next) && !seen.has(id)) seen.add(id), stack.push(next);
         }
       }
       return seen;
@@ -1015,7 +1060,7 @@ export class Replayer {
           if (closes.get(id)) opened.add(waitKey(s.stepId, id)), (ctx.readsBefore ??= new Set()).add(s.stepId);
         }
       }
-      if (opened.size > before) drain();
+      if (opened.size > before) forget(), drain();
     };
     // A circle is opened where the log closes it, not at the end: the steps after it build on its steps. `circled`: one
     // was closed, and some of its steps may still wait for a step to come.
@@ -1027,6 +1072,7 @@ export class Replayer {
         for (const w of TOLD_WAITS.get(told)!.left.get(step.stepId) ?? []) if (!results.has(w.move)) guessed.push({ step: step.stepId, ...w });
         run(step);
         waiting = waiting.filter((s) => s !== step);
+        forget();
         drain();
       }
       circled &&= waiting.length > 0;
@@ -1040,11 +1086,10 @@ export class Replayer {
         waiting.push(step);
         queued.set(step.stepId, step);
         if (step.command === "sketch.finish") openEdited(step);
-        // Where a step before it waits for it, it may close a circle through one that was only held up (heldBy), which then
-        // runs.
+        // It may close a circle through one that was only held up, which then runs.
         if (awaited.has(step.stepId)) {
           const held = waiting.filter((s) => holders.has(s.stepId));
-          holders.clear();
+          forget();
           if (held.some((s) => !waits(s))) drain();
         }
         for (const id of producers(step)) awaited.add(id);
@@ -1061,7 +1106,12 @@ export class Replayer {
       const next = waiting.find(circles) ?? waiting[0]!;
       run(next);
       waiting = waiting.filter(still);
+      forget();
       drain();
+    }
+    for (const [finish, why] of this.staleOutlines(folded, ctx)) {
+      const made = results.get(finish);
+      if (made?.status === "ok") results.set(finish, { ...made, warning: [made.warning, why].filter(Boolean).join("; ") });
     }
     // The bodies such a move took are known now: a step waits for it as for a move of those bodies by name.
     const needed = guessed.filter(({ move, reads }) => ctx.taken?.get(move)?.some((m) => reads.has(makerStep(m)))).map(({ step, move }) => waitKey(step, move));
@@ -1143,6 +1193,49 @@ export class Replayer {
     } catch {
       return false;
     }
+  }
+
+  /** The Finish Sketch steps whose sketch took geometry from a body as it stood before a later step changed it, each with
+   *  what to say. A shape drawn from the sketch stands before that step (a pocket before a fillet), so a sketch opened again
+   *  after both reads the body as it was before the pocket: what it projected while it was open is not what it has once
+   *  finished. Every step is built now, so each such reference is read again at its own place and compared. */
+  private staleOutlines(folded: Folded, ctx: Ctx): Map<string, string> {
+    const by = new Map<string, { readonly steps: Set<FoldedStep>; readonly sketch: string }>();
+    if (!ctx.readEarly) return new Map();
+    const { readsBefore: _, ...rest } = ctx;
+    const now: Ctx = { ...rest, relied: new Map() };
+    for (const [id, { passed, read }] of ctx.readEarly) {
+      const step = folded.steps[ctx.order.get(id)!]!;
+      const target = ctx.sketches.get(String(step.params["sketch"]));
+      const opener = sessionOpener(folded, step);
+      const finish = opener && folded.steps.find((s) => s.command === "sketch.finish" && sessionOpener(folded, s) === opener && ctx.onPath.has(s.stepId));
+      if (!read || !target || !finish) continue;
+      // Per reference to a body, what it reads with the step standing just after `place`; null where that cannot be read.
+      type Geom = ReadRefs["geom"][number];
+      const at = (place: number): readonly Geom[] => {
+        const r = this.readRefs(step, step.command as SketchEditCommand, target, folded, { ...now, order: new Map(ctx.order).set(id, place) });
+        return "result" in r ? read.refs.map(() => null) : r.read.geom;
+      };
+      const same = (a: readonly Geom[], b: readonly Geom[]) => read.refs.every((ref, i) => !("ref" in ref) || read.geom[i] === null || sameLinkGeom(a[i] ?? null, b[i] ?? null));
+      if (same(read.geom, at(ctx.order.get(id)!))) continue;
+      // Each step the reading passed over that changes what is read.
+      let was: readonly Geom[] = read.geom;
+      const told = by.get(finish.stepId) ?? { steps: new Set(), sketch: target.stepId };
+      for (const w of passed) {
+        const is = at(ctx.order.get(w.stepId)! + 0.5);
+        if (!same(was, is)) told.steps.add(w);
+        was = is;
+      }
+      if (told.steps.size) by.set(finish.stepId, told);
+    }
+    return new Map([...by].map(([finish, { steps, sketch }]) => {
+      const list = [...steps].map((s) => `${s.stepId} (${s.command})`);
+      const one = list.length === 1;
+      const own = [...steps].some((s) => this.producersOf(s, folded).includes(sketch));
+      const why = !own ? `a shape drawn from this sketch comes before ${one ? "it" : "them"}` : one ? "it is drawn from this sketch" : "one of them is drawn from this sketch";
+      const named = list.length > 3 ? `${list.slice(0, 3).join(", ")} and ${list.length - 3} more` : list.join(", ");
+      return [finish, `${OUTLINE_BEFORE} step${one ? "" : "s"} ${named}: ${why}, so what the sketch projects from the body changed when it was finished; use a new sketch to follow the body as it is now`] as const;
+    }));
   }
 
   /** The moves a step of an edited sketch waits for because they take a body it reads, without a move whose own faces or
@@ -1233,6 +1326,9 @@ export class Replayer {
         for (const s of folded.steps) {
           if (s === step || s.stepId === step.component) continue;
           if (PLACING_COMMANDS.has(s.command) || s.command === "component.delete" || s.command === "component.mirror.body") continue;
+          // A sketch opened again does not move the copy to a later place: where a body follows the sketch, that body's step
+          // waits for it.
+          if (s.command === "sketch.edit" || sessionOpener(folded, s)?.command === "sketch.edit") continue;
           const sc = effectiveStepComponent(folded, s.stepId).component;
           if (sc === sourceComp && sc !== (step.component ?? ROOT_COMPONENT)) deps.add(s.stepId);
         }
@@ -4706,6 +4802,8 @@ export class Replayer {
       const r = this.readRefs(step, command, target, folded, ctx);
       if ("result" in r) return r;
       read = r.read;
+      const early = ctx.readEarly?.get(step.stepId);
+      if (early) early.read = read;
     }
     const decided = step.decided?.["sketch"] as SketchDecision | undefined;
     // The decision an amend replaced, whose ids the re-run keeps: one of another shape (a log written by hand) is ignored.
@@ -8751,6 +8849,31 @@ export class Replayer {
 
 /** How near (mm) a body must come to a mirror plane to touch its image: twice the kernel's tolerance, as upstream. */
 const MIRROR_TOUCH = 2e-7;
+/** Whether two readings of one reference give the sketch the same points and curves, in whatever order (1e-6 mm). */
+function sameLinkGeom(a: readonly LinkGeom[] | Error | null, b: readonly LinkGeom[] | Error | null): boolean {
+  const none = (x: readonly LinkGeom[] | Error | null) => x === null || x instanceof Error;
+  if (none(a) || none(b)) return none(a) && none(b);
+  return sameGeom(a as readonly LinkGeom[], b as readonly LinkGeom[]);
+}
+
+function sameGeom(a: readonly LinkGeom[], b: readonly LinkGeom[]): boolean {
+  if (a.length !== b.length) return false;
+  const near = (p: Vec2, q: Vec2) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= 1e-6;
+  const same = (x: LinkGeom, y: LinkGeom): boolean => {
+    if (x.kind === "point") return y.kind === "point" && near(x.p, y.p);
+    if (x.kind === "circle") return y.kind === "circle" && near(x.c, y.c) && Math.abs(x.r - y.r) <= 1e-6;
+    if (x.kind === "line") return y.kind === "line" && ((near(x.a, y.a) && near(x.b, y.b)) || (near(x.a, y.b) && near(x.b, y.a)));
+    return y.kind === "arc" && near(x.c, y.c) && near(x.a, y.a) && near(x.b, y.b);
+  };
+  const left = [...b];
+  return a.every((x, i) => {
+    const at = left[i] && same(x, left[i]!) ? i : left.findIndex((y) => y !== undefined && same(x, y));
+    if (at < 0) return false;
+    delete left[at];
+    return true;
+  });
+}
+
 /** Per fold, what each sketch session's projections read (Replayer.sessionReads). */
 const SESSION_READS = new WeakMap<Folded, Map<string, string[]>>();
 /** Per fold, each owner's generated steps (ownedBy). */

@@ -18,6 +18,10 @@ export const MAX_LINK_ENTITIES = MAX_ENTITIES;
 
 export type LinkKind = SketchLink["kind"];
 
+/** How the warning of a Finish Sketch starts whose sketch follows a body as it was before a later step (Replayer
+ *  staleOutlines); the app shows that warning in the status line. */
+export const OUTLINE_BEFORE = "this sketch uses the body as it was before";
+
 /** Geometry a link produces, in sketch coordinates (upstream LinkGeom, reduced to the curves the sketch has). */
 export type LinkGeom =
   | { readonly kind: "point"; readonly p: Vec2 }
