@@ -278,7 +278,7 @@ plugin's listing suite, which `bun run test` runs).
 upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
 run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference
 screenshots; `ffmpeg` too for its crops and clips). `uv` is needed only by `scripts/benchcad-lift.py`, which adds
-BenchCAD test cases. TypeScript 7.0.2 comes from `bun.lock`.
+BenchCAD test cases. TypeScript 7.1.2 comes from `bun.lock`.
 Chrome or Chromium is optional: `tests/browser-parity.test.ts`, `tests/browser-input.test.ts` and
 `tests/browser-start.test.ts` run the app in a headless one, `tests/browser-live-view.test.ts` runs the live 3D view's
 page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the tests do not find on their own).

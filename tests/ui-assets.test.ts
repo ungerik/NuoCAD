@@ -26,7 +26,7 @@ describe("the UI font stack", () => {
 
   it("carries the Inter Variable OFL-1.1 notice and T3 Code MIT notice in NOTICE", () => {
     const notice = read("NOTICE");
-    expect(notice).toContain("Copyright 2016 The Inter Project Authors");
+    expect(notice).toContain("Copyright 2020 The Inter Project Authors");
     expect(notice).toContain("SIL OPEN FONT LICENSE Version 1.1");
     expect(notice).toContain("Copyright (c) 2026 T3 Tools Inc.");
     expect(read("ATTRIBUTION.md")).toContain("Code and styles adapted from T3 Code");

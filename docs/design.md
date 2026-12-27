@@ -144,6 +144,11 @@ Two more, in descending order of novelty:
   This bump: `replicad` / `replicad-opencascadejs` 1.2.1, `three` / `@types/three` 0.187.0,
   `zustand` 5.1.0, `vite` 8.3.8, `@vitejs/plugin-react` 6.3.0, `vitest` 5.1.1,
   `@types/node` 26.6.6.
+
+  **Bumped again 2026-12-27**, Studio to follow in its next change: `three` / `@types/three` 0.188.0, `replicad` 1.2.2
+  (`replicad-opencascadejs` stays 1.2.1), `typescript` 7.1.2, `zustand` 5.1.1, `vite` 8.4.6, `@vitejs/plugin-react`
+  6.4.0, `vitest` 5.1.2, `@types/node` 26.6.12, `@types/react` 19.3.4. CI moved to Bun 1.5 and Node 26, the current
+  long-term release. What NuoCAD supports (`engines`, and Node 20 for the agent plugin) did not change.
 - **Wingwright is a proving ground, not a dependency.** Prove a mechanism there where the app
   already runs, then copy it across. NuoCAD does not import Wingwright.
 - **General-purpose first, aviation as the exemplar customization.** If a decision makes ribs
