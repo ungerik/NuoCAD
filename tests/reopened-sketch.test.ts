@@ -7,6 +7,8 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import type { FoldedStep } from "../src/log/document.js";
+import { Replayer } from "../src/ops/replay.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 
 const run = (ops: PilotCadOps, id: string, params: object): OpResult => must(ops.execute(id, params as Record<string, unknown>, meta(ops, id)));
@@ -152,9 +154,59 @@ describe("a sketch opened again", () => {
     expect(body(ops, "Wall").bbox.min[2]).toBeCloseTo(200, 6);
     allOk(ops);
   });
+
+  it("leaves a converted mesh where a later move took it", () => {
+    const ops = fresh();
+    const at = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0], [0, 0, 10], [10, 0, 10], [10, 10, 10], [0, 10, 10]];
+    const sides = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+    const stl = `solid c\n${sides.map((t) => `facet normal 0 0 0\nouter loop\n${t.map((i) => `vertex ${at[i]!.join(" ")}`).join("\n")}\nendloop\nendfacet`).join("\n")}\nendsolid c\n`;
+    const asset = must(ops.addAsset(new TextEncoder().encode(stl))).asset;
+    const scan = run(ops, "file.insert_mesh", { path: asset, name: "Scan", units: "mm", gap: 0 }).component!;
+    const mesh = names(ops)[0]!;
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "solid.box", { length: 5, width: 5, height: 5, corner: [0, 50, 0], name: "Other" });
+    const one = run(ops, "solid.move", { bodies: [mesh], translate: [100, 0, 0] }).feature;
+    const foot = rectangle(ops, "XY", [0, 90], [10, 100]);
+    run(ops, "solid.extrude", { sketch: foot, distance: 5, name: "Foot" });
+    const two = run(ops, "solid.move", { bodies: ["Other"], translate: [0, 0, 200] }).feature;
+    run(ops, "component.activate", { component: scan });
+    run(ops, "mesh.convert", { body: mesh });
+    run(ops, "component.activate", { component: "root" });
+    must(ops.amend(one, { bodies: ["Other"] }, meta(ops, "the first move takes the other")));
+    must(ops.amend(two, { bodies: [mesh] }, meta(ops, "the second takes the mesh")));
+    const placed = () => [body(ops, mesh).faces, Math.round(body(ops, mesh).bbox.min[2])];
+    expect(placed()).toEqual([6, 200]);
+    reopen(ops, foot);
+    expect(placed()).toEqual([6, 200]);
+    allOk(ops);
+  });
 });
 
 describe("a step that a later one has to be built before", () => {
+  it("leaves the steps after two that wait for each other built from their last edit", () => {
+    const step = (stepId: string, command: string, params: Record<string, unknown>): FoldedStep => ({ stepId, command, params, intent: stepId });
+    const plate = (id: string, x: number, name: string) => [
+      step(`${id}s`, "sketch.create", { plane: { origin: [x, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }),
+      step(`${id}r`, "sketch.rectangle.two_point", { sketch: `${id}s`, p0: [0, 0], p1: [40, 30] }),
+      step(`${id}f`, "sketch.finish", { sketch: `${id}s` }),
+      step(`${id}e`, "solid.extrude", { sketch: `${id}s`, distance: 20, name }),
+    ];
+    const steps = [
+      ...plate("a", 0, "A"),
+      // The fillet waits for the join it names, and the join for every solid step before it.
+      step("fillet", "solid.fillet", { edges: [{ step: "join", role: "-x|-y" }], radius: 2 }),
+      step("join", "solid.box", { length: 5, width: 5, height: 30, corner: [0, 0, 0], operation: "join" }),
+      ...plate("d", 100, "D"),
+      step("edit", "sketch.edit", { sketch: "ds" }),
+      step("project", "sketch.project", { sketch: "ds", refs: [{ edge: { step: "ae", role: "side:l1|side:l2" } }] }),
+      step("second", "sketch.rectangle.two_point", { sketch: "ds", p0: [60, 0], p1: [70, 10] }),
+      step("finish", "sketch.finish", { sketch: "ds" }),
+    ];
+    const state = new Replayer(kernel, solver).replay({ steps, retracted: new Set(), resolutions: new Map() });
+    expect(state.steps.filter((s) => s.status !== "ok").map((s) => s.stepId)).toEqual(["fillet"]);
+    expectClose(kernel.measure(state.bodies.get("D")!.body).volume_mm3!, 40 * 30 * 20 + 10 * 10 * 20);
+  });
+
   it("fails where it would undo the later step's change, and says so", () => {
     const ops = fresh();
     const box = run(ops, "solid.box", { length: 40, width: 30, height: 20, corner: [0, 0, 0], name: "Box" }).feature;

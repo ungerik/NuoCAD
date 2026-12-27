@@ -1,0 +1,22 @@
+{
+  "description": "A scanned cube converted to a solid after two moves, the moves then given each other's body, and the sketch of a foot, drawn between the moves, opened again and finished unchanged (found 2026-12-27): the conversion did not wait for the second move, which then took the mesh and not the solid, and the conversion was gone while every step was ok.",
+  "assets": ["c29saWQgYwpmYWNldCBub3JtYWwgMCAwIDAKb3V0ZXIgbG9vcAp2ZXJ0ZXggMCAwIDAKdmVydGV4IDEwIDEwIDAKdmVydGV4IDEwIDAgMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMApvdXRlciBsb29wCnZlcnRleCAwIDAgMAp2ZXJ0ZXggMCAxMCAwCnZlcnRleCAxMCAxMCAwCmVuZGxvb3AKZW5kZmFjZXQKZmFjZXQgbm9ybWFsIDAgMCAwCm91dGVyIGxvb3AKdmVydGV4IDAgMCAxMAp2ZXJ0ZXggMTAgMCAxMAp2ZXJ0ZXggMTAgMTAgMTAKZW5kbG9vcAplbmRmYWNldApmYWNldCBub3JtYWwgMCAwIDAKb3V0ZXIgbG9vcAp2ZXJ0ZXggMCAwIDEwCnZlcnRleCAxMCAxMCAxMAp2ZXJ0ZXggMCAxMCAxMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMApvdXRlciBsb29wCnZlcnRleCAwIDAgMAp2ZXJ0ZXggMTAgMCAwCnZlcnRleCAxMCAwIDEwCmVuZGxvb3AKZW5kZmFjZXQKZmFjZXQgbm9ybWFsIDAgMCAwCm91dGVyIGxvb3AKdmVydGV4IDAgMCAwCnZlcnRleCAxMCAwIDEwCnZlcnRleCAwIDAgMTAKZW5kbG9vcAplbmRmYWNldApmYWNldCBub3JtYWwgMCAwIDAKb3V0ZXIgbG9vcAp2ZXJ0ZXggMTAgMCAwCnZlcnRleCAxMCAxMCAwCnZlcnRleCAxMCAxMCAxMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMApvdXRlciBsb29wCnZlcnRleCAxMCAwIDAKdmVydGV4IDEwIDEwIDEwCnZlcnRleCAxMCAwIDEwCmVuZGxvb3AKZW5kZmFjZXQKZmFjZXQgbm9ybWFsIDAgMCAwCm91dGVyIGxvb3AKdmVydGV4IDEwIDEwIDAKdmVydGV4IDAgMTAgMAp2ZXJ0ZXggMCAxMCAxMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMApvdXRlciBsb29wCnZlcnRleCAxMCAxMCAwCnZlcnRleCAwIDEwIDEwCnZlcnRleCAxMCAxMCAxMAplbmRsb29wCmVuZGZhY2V0CmZhY2V0IG5vcm1hbCAwIDAgMApvdXRlciBsb29wCnZlcnRleCAwIDEwIDAKdmVydGV4IDAgMCAwCnZlcnRleCAwIDAgMTAKZW5kbG9vcAplbmRmYWNldApmYWNldCBub3JtYWwgMCAwIDAKb3V0ZXIgbG9vcAp2ZXJ0ZXggMCAxMCAwCnZlcnRleCAwIDAgMTAKdmVydGV4IDAgMTAgMTAKZW5kbG9vcAplbmRmYWNldAplbmRzb2xpZCBjCg=="],
+  "calls": [
+    {"intent": "a scanned cube brought in", "call": {"op": "execute", "id": "file.insert_mesh", "params": {"path": "assets/839790029f93a7ac4a3fee55d53fb204f52310a1f76d376fd15ee437406ab89b.stl", "name": "Scan", "units": "mm", "gap": 0}}},
+    {"intent": "back to the root", "call": {"op": "execute", "id": "component.activate", "params": {"component": "root"}}},
+    {"intent": "another body", "call": {"op": "execute", "id": "solid.box", "params": {"length": 5, "width": 5, "height": 5, "corner": [0, 50, 0], "name": "Other"}}},
+    {"intent": "the scan moved aside", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Scan"], "translate": [100, 0, 0]}}},
+    {"intent": "a foot's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "its outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 90], "p1": [10, 100]}}},
+    {"intent": "the outline drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the foot", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$4", "distance": 5, "name": "Foot"}}},
+    {"intent": "the other body lifted", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Other"], "translate": [0, 0, 200]}}},
+    {"intent": "into the scan's component", "call": {"op": "execute", "id": "component.activate", "params": {"component": "$0.component"}}},
+    {"intent": "the scan made a solid", "call": {"op": "execute", "id": "mesh.convert", "params": {"body": "Scan"}}},
+    {"intent": "back to the root", "call": {"op": "execute", "id": "component.activate", "params": {"component": "root"}}},
+    {"intent": "the first move takes the other body", "call": {"op": "amend", "stepId": "$3", "params": {"bodies": ["Other"]}}},
+    {"intent": "the second takes the scan, which is lifted", "call": {"op": "amend", "stepId": "$8", "params": {"bodies": ["Scan"]}}},
+    {"intent": "the foot's sketch opened again", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$4"}}},
+    {"intent": "finished as it was: the solid stays lifted", "call": {"op": "sketch.finish", "params": {}}}
+  ]
+}

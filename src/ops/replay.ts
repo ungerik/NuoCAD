@@ -883,9 +883,9 @@ export class Replayer {
     };
     // Steps run in log order, except that a step whose declared producers (after resolutions) are on the
     // path and not built yet waits for them: a resolution may rebind a consumer to a producer appended
-    // after it. A waiting step runs as soon as nothing it waits for is left; what is left at the end (a cycle) runs as is.
-    // A circle that goes through a wait for a move that lists steps (movesAffecting) is opened: that step runs without
-    // waiting for it, and the pass is done again with the wait where the move turns out to take what the step reads.
+    // after it. A waiting step runs as soon as nothing it waits for is left; of what is left at the end, a step in a cycle
+    // runs as is. A circle that goes through a wait for a move that lists steps (movesAffecting) is opened: that step runs
+    // without waiting for it, and the pass is done again with the wait where the move turns out to take what the step reads.
     // A sketch's steps keep their order: one waits while an earlier step of its sketch waits (a sketch on a face, or a
     // projection, waiting for what it reads).
     // A step that reads or changes bodies also keeps its place among the steps that change them (heldBy): a fillet named by
@@ -1056,7 +1056,14 @@ export class Replayer {
       }
       if (circled) openCircles();
     }
-    for (const step of waiting) run(step);
+    // What is left waits for a step that waits for it in turn: the first of those runs as is, and the steps after it in their
+    // turn, so one that was only held up behind the circle still runs after what it names.
+    while (waiting.length) {
+      const next = waiting.find(circles) ?? waiting[0]!;
+      run(next);
+      waiting = waiting.filter(still);
+      drain();
+    }
     // The bodies such a move took are known now: a step waits for it as for a move of those bodies by name.
     const needed = guessed.filter(({ move, reads }) => ctx.taken?.get(move)?.some((m) => reads.has(makerStep(m)))).map(({ step, move }) => waitKey(step, move));
     // Placements in the order the log made them, each numbered there: the lowest number no earlier placement of its
@@ -5618,9 +5625,12 @@ export class Replayer {
       // Measured as part of the build, so reads never call the kernel: a body the kernel cannot measure is a
       // failed (and cached) build like any other, and the body before it stays.
       for (const c of outcome.changes) if (c.body) this.measure(c.body);
-      // Not cached: another order of the steps builds it.
       const lost = overtaken(step, ctx, outcome);
-      if (lost) return stepFailed(step, lost);
+      if (lost) {
+        // The build is cached, not the refusal: it depends on the order of the steps, which a hit checks again.
+        this.memoSet(step.stepId, memoKey, { result: { stepId: step.stepId, command: step.command, status: "ok", memoHit: false }, outcome, names, gen: this.gen });
+        return stepFailed(step, lost);
+      }
       const result = resultOf(outcome, settle(outcome), false);
       this.memoSet(step.stepId, memoKey, { result, outcome, names, gen: this.gen });
       return { result };
@@ -9085,7 +9095,7 @@ function renamedOutcome(o: Outcome, from: readonly string[], to: readonly string
 
 /** Whether `s` builds, changes, moves or removes bodies. */
 function changesBodies(s: FoldedStep): boolean {
-  return BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "solid.shell" || s.command === "solid.split_body" || MOTION_COMMANDS.has(s.command) || SOLID_PATTERNS.has(s.command) || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete";
+  return BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "solid.shell" || s.command === "solid.split_body" || s.command === "mesh.convert" || MOTION_COMMANDS.has(s.command) || SOLID_PATTERNS.has(s.command) || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete";
 }
 
 /** Whether `s` changes the bodies or where they are placed (a join reads how often a target's component is placed), so that
