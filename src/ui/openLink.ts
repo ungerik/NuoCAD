@@ -99,8 +99,9 @@ async function openAddressed(link: DesignLink, hash: string, own: { link: number
   const opened = openLink(link);
   own.link = newest;
   const done = await opened;
-  // Refused by the person: the address must not go on naming a design that is not shown.
-  if (done === "kept" && hash === location.hash) dropAddress();
+  // Refused by the person, or overtaken: the address must not go on naming a design that is not shown. Another opening
+  // of the same address since keeps it.
+  if ((done === "kept" || done === "replaced") && addressed === own && hash === location.hash) dropAddress();
   return typeof done === "object" && "error" in done ? done : null;
 }
 

@@ -7,7 +7,7 @@ import type { CallsFile, RecordedCall } from "../runtime/record";
 import type { DesignRead } from "../project/container";
 import { readDesignFile, sessionsOf } from "../project/container";
 import { label } from "./commands";
-import { pause, play, seek, shownRevision, startReplay, stopReplay, usePace } from "./replay";
+import { pause, play, replaysStarted, seek, shownRevision, startReplay, stopReplay, usePace } from "./replay";
 import { projectUpTo } from "../project/handover";
 import { openHandedOver } from "./file";
 import type { Pace } from "./pacing";
@@ -125,8 +125,9 @@ async function pickFailed(mine: number, why: string): Promise<false | null> {
   return false;
 }
 
-/** Counts the picks: a different number later says that something was picked, or dropped, meanwhile. */
-export const picks = (): number => picked;
+/** Counts the picks and the replays begun without one (Watch Recording…, Replay Construction): a different number later
+ *  says that something else was put on, or dropped, meanwhile. */
+export const picks = (): number => picked + replaysStarted();
 
 /** Ends whatever plays and drops a pick still loading or beginning: a design about to open takes their place. */
 export async function dropPicks(): Promise<void> {

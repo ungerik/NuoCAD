@@ -448,6 +448,27 @@ describe("a link still loading", () => {
     expect(state().doc.name).toBe("mine");
   });
 
+  it("leaves the address to what the person opened instead: a file, a demo, a recording", async () => {
+    const { openFile } = await import("../src/ui/file.js");
+    const log = readDesignFile(bytesOf("ribs"));
+    if (!log.ok) throw new Error(log.what);
+    for (const [what, instead] of [
+      ["demo", () => ui.demos.playDemo(ui.demos.useDemos.getState().list.find((d) => d.name === "ribs")!)],
+      ["recording", () => ui.replay.startReplay({ text: log.project.log, source: "ribs.nuocad" })],
+      ["file", () => openFile({ name: "mine.nuocad", bytes: bytesOf("ribs") })],
+    ] as const) {
+      const { send, asked } = slowly();
+      await visit(`#url=${SLOW}`);
+      await until(() => asked.mock.calls.length === 1);
+      expect(await instead(), what).toBe(true);
+      send();
+      await until(() => location.hash === "");
+      expect(state().replay !== null, `${what}: still there`).toBe(what !== "file");
+      expect(state().doc.name).toBe(what === "file" ? "mine" : "Untitled");
+      if (state().replay) await ui.replay.stopReplay();
+    }
+  });
+
   it("takes its question along when the person goes back", async () => {
     await visit("#url=https://elsewhere.example/a.nuocad");
     await until(() => question() !== null);

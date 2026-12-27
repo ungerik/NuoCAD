@@ -43,9 +43,14 @@ const wake = () => {
 /** Resolves once the step just adopted has been drawn (the next animation frame), or at once without a DOM. */
 const drawn = () => new Promise<void>((r) => (globalThis.requestAnimationFrame ? globalThis.requestAnimationFrame(() => r()) : setTimeout(r, 0)));
 
+/** How many replays were asked for: a different number later says that one was begun meanwhile. */
+let started = 0;
+export const replaysStarted = (): number => started;
+
 /** Starts a replay of the open design (no `log`) or of a recording watched without replacing the design (`project`: the
  *  file it came from, whose voice notes play). */
 export async function startReplay(log?: { text: string; source: string; tracks?: readonly string[]; project?: Project }): Promise<boolean> {
+  started++;
   const s = useStore.getState();
   if (s.replay) await stopReplay();
   const ended = ends;
