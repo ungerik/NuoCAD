@@ -876,6 +876,26 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   time, the rest only with `scripts/test.sh --bench` (the plan's "Run time"); no BenchCAD 2.x (decision 2); a
   comparison command as a port (decision 3: `inspect.compare`, ported 2026-12-22); no paid agent runs for now (decision 4).
 
+## P2 — Sketch solver: answers of PlaneGCS that are wrong (found 2026-12-27 by the solver gate)
+
+- **What:** `docs/kernel-gate-ks0.md` compared PlaneGCS with upstream's Rust solver on every recorded and tested sketch.
+  Where they differ, these answers of PlaneGCS, which NuoCAD uses today, are wrong and are reported as solved:
+  - A distance between two crossing circles is up to 5.5 mm off (`tests/sessions/constraints-wider`, its 27th solve and
+    after). Also seen: an arc length of zero (2.8 mm off, `sketch-dimension-inputs.test.ts`) and a mirrored pair of arcs
+    (1.5 mm off, `sketch-faults.test.ts`).
+  - A slot moved by a dimension comes back twisted, its straight sides folding back into the round ends
+    (`sketch-dimension-inputs.test.ts` "takes a text along…", `sketch-offset.test.ts` "lets an offset slot move…").
+  - A line asked for two directions at once is shrunk to no length instead of refused (`sketch.test.ts`,
+    `sketch-refusal.test.ts`, `sketch-dof.test.ts`).
+- **How to see them:** build with `scripts/kernel/lane-sketch.sh --build-only`, then
+  `node --import tsx scripts/kernel/sketch/recordings.ts <dir>` and
+  `bun scripts/kernel/sketch/summary.ts <dir> --list "planegcs misses"`.
+- **Why wait:** upstream's Rust solver answers or refuses all of them rightly. If the owner decides to switch (steps KS1
+  and KS3 of `docs/plans/2026-12-27-occt-kernel-module.md`: solving in the kernel API, then the switch), they go away. If
+  not, they are worth fixing: `src/sketch/planegcs.ts` could check a solved sketch with `constraintError`
+  (`scripts/kernel/sketch/constraint-error.ts`) and fail the solve.
+- **Effort:** CC S for the check. **Priority:** P2. **Depends on:** the owner's go or no-go for the Rust solver.
+
 ## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (its two gates are started)
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One

@@ -4,6 +4,21 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the sketch solver gate, upstream's Rust solver beside PlaneGCS (2026-12-27)
+
+This is no port iteration. It runs upstream's code at the ledger pin (`0b976da3bc24`) and copies none of it. Nothing a
+user sees changes: PlaneGCS still solves every sketch.
+
+- **The report** (`docs/kernel-gate-ks0.md`): step KS0, the sketch solver's gate, of the
+  [kernel module plan](docs/plans/2026-12-27-occt-kernel-module.md). Upstream solidcraft's Rust sketch solver ran on
+  NuoCAD's sketch tests and on all 230 recorded sessions and demos beside PlaneGCS. It says for each line of the
+  plan's bar whether it is met, explains every difference, and lists what the owner has to decide.
+- **`scripts/test.sh --kernel`**, a new lane for the kernel modules. It needs cargo and, once, the network. It builds
+  the solver as WebAssembly (`kernel/gate-sketch/`), replays every recording on both solvers and fails on a difference
+  the report does not count. CI runs it for changes to sketches (`.github/workflows/kernel-sketch.yml`).
+  `scripts/test.sh --all` is unchanged and needs neither.
+- **Faults the comparison found in today's sketch solver** are in `TODOS.md`, not fixed here.
+
 ## v0.13.0 (2026-12-27): saving to Git, GitHub and the cloud, design links, and Section Analysis
 
 Designs save as folders, to Git and GitHub, or to Dropbox, Google Drive, OneDrive and S3, with a preview picture. A link opens a
