@@ -78,6 +78,7 @@ import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearanc
 import { canonical } from "../util/json.js";
 import { readStepText, stepPaints, stepPartProperties, type StepPaint, type StepProduct as StepFileProduct, type StepText } from "./step.js";
 import { readStepAssembly, stepAssemblyPlan, type StepPlan } from "./stepAssembly.js";
+import { middleAt, standingEdges } from "./standingEdge.js";
 import { stepNotes } from "./stepNotes.js";
 import { heldRefs, parseSources, type PickedFace, type PickedPlace, type PickedPlaces, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
@@ -951,8 +952,8 @@ export class Replayer {
       if (known && still(known)) return true;
       return producers(step, by).some((p) => ctx.onPath.has(p) && !results.has(p)) || sketchBefore(step).length > 0 || heldBy(step) !== null;
     };
-    // The step that changes bodies, logged before `step` and still waiting, that holds up `step`, which reads or changes
-    // bodies; null for none. One that waits for `step` in turn holds nothing up (a sketch edited to use an edge of the body
+    // The step logged before `step` and still waiting that holds up `step`, which reads or changes bodies (holdsUp); null
+    // for none. One that waits for `step` in turn holds nothing up (a sketch edited to use an edge of the body
     // its own pocket is in is read before the pocket). Kept until that step has run.
     const holders = new Map<string, FoldedStep>();
     const readers = new Map<string, boolean>();
@@ -981,7 +982,7 @@ export class Replayer {
       const at = placeOf(step);
       for (const w of waiting) {
         if (ctx.order.get(w.stepId)! >= at) break;
-        if (w === step || !still(w) || !changesModel(w) || !ctx.onPath.has(w.stepId) || waitersOf(step).has(w.stepId)) continue;
+        if (w === step || !still(w) || !holdsUp(w, step) || !ctx.onPath.has(w.stepId) || waitersOf(step).has(w.stepId)) continue;
         holders.set(step.stepId, w);
         return w;
       }
@@ -1006,11 +1007,11 @@ export class Replayer {
       while (stack.length) {
         const x = stack.pop()!;
         const more = [...(direct.get(x.stepId) ?? [])];
-        if (x !== step && changesModel(x) && ctx.onPath.has(x.stepId)) {
+        if (x !== step && (changesModel(x) || (readsGroups(x) && waiting.some(regroups))) && ctx.onPath.has(x.stepId)) {
           // Up the log first, so that each of them finds those before it known.
           if (!earlier) for (const s of (earlier = waiting.filter((s) => still(s) && s !== step && readsBodies(s) && placeOf(s) < at))) waitersOf(s);
           const from = ctx.order.get(x.stepId)!;
-          for (const s of earlier) if (s !== x && placeOf(s) > from && !out.has(s.stepId) && !waitersOf(s).has(x.stepId)) more.push(s);
+          for (const s of earlier) if (s !== x && holdsUp(x, s) && placeOf(s) > from && !out.has(s.stepId) && !waitersOf(s).has(x.stepId)) more.push(s);
         }
         for (const s of more) if (!out.has(s.stepId) && still(s)) out.add(s.stepId), stack.push(s);
       }
@@ -4759,7 +4760,7 @@ export class Replayer {
     if (a.kind === "edge") {
       const edge = this.edgeOnBody(step, folded, ctx, a.ref, bodyOf);
       if ("retracted" in edge || "result" in edge) return edge;
-      const curve = this.reads.edgeCurve(edge.body.body, edge.at);
+      const curve = edge.kept[0]?.curve;
       if (!curve) return fail(`edge ${edge.role} is no longer on ${edge.body.name}: a later step changed it`);
       if (curve.kind === "line") return { origin: curve.a, dir: sub(curve.b, curve.a), component: edge.body.component };
       if (curve.kind === "circle" || curve.kind === "arc") return { origin: curve.center, dir: curve.normal, component: edge.body.component };
@@ -4830,8 +4831,10 @@ export class Replayer {
     return { body, index: k[0]! };
   }
 
-  /** An edge a step names (after resolutions): the body it is on, its midpoint, and the body its step left it on (`was`). */
-  private edgeOnBody(step: FoldedStep, folded: Folded, ctx: Ctx, ref: EntityRef, bodyOf: (maker: unknown, name: unknown, what: string) => ResolvedBody | { result: StepResult }): { body: ResolvedBody; at: Vec3; role: string; was: Body } | { result: StepResult } | { retracted: true } {
+  /** An edge a step names (after resolutions): the body it is on, its midpoint there, and what stands of it (standingEdges).
+   *  Its midpoint is the one its step gave it, by which the kernel finds it, unless other edges pass that
+   *  point too: then it is the one the edge has now. */
+  private edgeOnBody(step: FoldedStep, folded: Folded, ctx: Ctx, ref: EntityRef, bodyOf: (maker: unknown, name: unknown, what: string) => ResolvedBody | { result: StepResult }): { body: ResolvedBody; at: Vec3; role: string; kept: readonly EdgeAt[] } | { result: StepResult } | { retracted: true } {
     const base = { stepId: step.stepId, command: step.command };
     const resolution = folded.resolutions.get(conflictKey(step.stepId, ref));
     if (resolution && "retract" in resolution) return { retracted: true };
@@ -4847,7 +4850,10 @@ export class Replayer {
     const part = partOf(producer, "edges", eff);
     const body = bodyOf(part.maker, part.name, `edge ${edge.role}`);
     if ("result" in body) return body;
-    return { body, at: edge.midpoint, role: edge.role, was: part.body };
+    const kept = standingEdges(this.reads, part.body, body.body, edge.midpoint), now = kept[0];
+    const others = this.reads.edgesAt(body.body, edge.midpoint).length > kept.length;
+    if (!now && others) return stepFailed(step, `edge ${edge.role} is no longer on ${body.name}: a later step changed it`);
+    return { body, at: now && (others || kept.length > 1) && !middleAt(edge.midpoint)(now) ? now.mid : edge.midpoint, role: edge.role, kept };
   }
 
   /** The faces of `body` a surface tool names (`refs`, after resolutions), by their number on the body as it stands at
@@ -5312,6 +5318,7 @@ export class Replayer {
       return s.finished ? s : stepSkipped(base, `sketch ${id} is not finished or did not solve`);
     };
     let from: PlaneInputs["base"] = null;
+    let face: EntityRef | null = null;
     const b = parsePlaneBase(p["base"]);
     if (b?.kind === "origin") from = { frame: composeFrame(own, resolveFrame(b.plane)!), outline: null };
     else if (b?.kind === "sketch") {
@@ -5319,12 +5326,16 @@ export class Replayer {
       if ("result" in s) return s;
       from = placeBase(relativeFrame(ctx, comp, s.component), { frame: sketchCentrePlane(s), outline: null });
     } else if (b?.kind === "plane") {
-      const located = this.locatePlane(step, planeRefOf(b.plane)!, folded, ctx);
+      const ref = planeRefOf(b.plane)!;
+      const located = this.locatePlane(step, ref, folded, ctx);
       if ("retracted" in located) return off();
       if ("result" in located) return located;
-      from = placeBase(relativeFrame(ctx, comp, located.component), located);
-    } else if (b?.kind === "face") {
-      const located = this.locateFace(step, b.ref, folded, ctx);
+      const answer = folded.resolutions.get(conflictKey(step.stepId, ref));
+      if (located.ref.role !== PLANE_ROLE && answer && "rebind" in answer && answer.centred) face = ref;
+      else from = placeBase(relativeFrame(ctx, comp, located.component), located);
+    } else if (b?.kind === "face") face = b.ref;
+    if (face) {
+      const located = this.locateFace(step, face, folded, ctx);
       if ("retracted" in located) return off();
       if ("result" in located) return located;
       const flat = this.flatFace(located);
@@ -5371,7 +5382,7 @@ export class Replayer {
       const edge = this.edgeOnBody(step, folded, ctx, a.ref, bodyOf);
       if ("retracted" in edge) return off();
       if ("result" in edge) return edge;
-      const curve = this.reads.edgeCurve(edge.body.body, edge.at);
+      const curve = edge.kept[0]?.curve;
       if (!curve) return fail(`edge ${edge.role} is no longer on ${edge.body.name}: a later step changed it`);
       const line = edgeAxis(curve);
       if (!line) return fail(`edge ${edge.role} is neither straight nor circular: the axis is a straight edge, a circular edge (through its centre) or the axis of a cylinder, cone or torus`);
@@ -5456,15 +5467,7 @@ export class Replayer {
         }));
         const { body } = edge.body, to = from(edge.body.component);
         const gone = () => failed(`edge ${edge.role} is no longer on ${edge.body.name}: a later step changed it`);
-        // Where a cut ends the edge at its former middle, or walls of a sheet touch there, other edges pass the point too:
-        // the edge is the one on the curve it had: uncut, with its middle there still, else what a cut left, both halves
-        // or one.
-        const middleAt = (at: Vec3) => (x: EdgeAt) => dist3(x.mid, at) <= 1e-6;
-        const there = this.reads.edgesAt(body, edge.at);
-        const own = there.length > 1 ? this.reads.edgesAt(edge.was, edge.at) : [];
-        const had = own.find(middleAt(edge.at)) ?? own[0];
-        const like = had ? there.filter((x) => sameCurve(had, x)) : there;
-        const uncut = like.find(middleAt(edge.at)), kept = uncut ? [uncut] : like;
+        const { kept } = edge;
         const now = kept[0] ?? gone();
         /** The pieces of an edge of the body by its midpoint, which an edge that ends there does not have. */
         const piecesOf = (mid: Vec3) => {
@@ -9473,15 +9476,6 @@ export function partOf(p: { readonly parts: readonly StepPart[] }, kind: "faces"
   return p.parts.find(holds) ?? p.parts[0]!;
 }
 
-/** Whether two edges, both through a point, run on one curve there: the same line, or circle, or another curve of one kind and
- *  direction. */
-function sameCurve({ curve: a, dir }: EdgeAt, { curve: b, dir: other }: EdgeAt): boolean {
-  if (dir && other && Math.abs(dot(dir, other)) <= 1 - 1e-9) return false;
-  if (a.kind === "line") return b.kind === "line" && Math.abs(dot(unit(sub(a.b, a.a)), unit(sub(b.b, b.a)))) > 1 - 1e-9;
-  if (a.kind === "other") return b.kind === "other" && a.type === b.type;
-  return (b.kind === "circle" || b.kind === "arc") && dist3(a.center, b.center) <= 1e-6 && Math.abs(dot(a.normal, b.normal)) > 1 - 1e-9;
-}
-
 /** An outcome reused under the names its bodies have now: `from[i]` was `to[i]` (the same maker, renamed). */
 function renamedOutcome(o: Outcome, from: readonly string[], to: readonly string[]): Outcome {
   const map = new Map<string, string>();
@@ -9527,6 +9521,15 @@ function changesBodies(s: FoldedStep): boolean {
  *  a later step that reads bodies waits for it. Not a mirrored component's bodies: those wait for every step of the
  *  component they mirror, also the later ones, and would take the steps between out of order. */
 const changesModel = (s: FoldedStep): boolean => changesBodies(s) || s.command === "occurrence.copy";
+
+/** Whether `step` moves sketches, planes, axes and points to another component, or takes them away with theirs. */
+const regroups = (step: FoldedStep): boolean => step.command === "component.move_features" || step.command === "component.delete";
+
+/** Whether `s`, logged before `step` and still waiting, holds up `step`, which reads or changes bodies: it changes the bodies,
+ *  or it reads which component a sketch, plane, axis or point is in, which `step` changes. A body keeps the components it
+ *  was in (bodyHistory), those do not: only the one they are in now is known. */
+const holdsUp = (s: FoldedStep, step: FoldedStep): boolean => changesModel(s) || (regroups(step) && readsGroups(s));
+const readsGroups = (s: FoldedStep): boolean => isConstructCommand(s.command) || s.command === "sketch.create" || s.command === "sketch.edit";
 
 /** The steps before `step` in the log that build or change bodies: a boolean reads the bodies as they stand at its place. */
 function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {

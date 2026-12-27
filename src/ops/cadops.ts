@@ -6430,6 +6430,8 @@ export class PilotCadOps implements CadOps {
         if (from !== ownerComp) return fail(badParams("resolve", "/choice/rebind", splitKind ? "a plane or face in the component of the body it splits" : onDatum ? `${onDatum === "axis" ? "an axis" : "a plane or face"} of the step's own component` : `geometry in the construction ${datumKind(owner.command) ?? "plane"}'s own component`, choice.rebind));
         const named = this.namedRebind(as, to) ?? (to === choice.rebind ? undefined : to);
         if (named) decided = { rebind: named };
+        // As one made on that face (constructPlane).
+        if (owner.command === "construct.plane.offset" && kind === "plane" && as === "face") decided = { rebind: named ?? to, centred: true };
       } else if ("rebind" in choice) {
         const refused = this.edgeRefError("resolve", "/choice/rebind", choice.rebind, bodyRef) ?? this.otherBodyError(c, choice.rebind.step);
         if (refused) return fail(refused);
@@ -7563,7 +7565,8 @@ export class PilotCadOps implements CadOps {
           // The same body in the same component: the placement the step, or an earlier rebind, recorded for it stands.
           const pick = placedPick(s);
           const placement = pick && refKey(pick.ref) === refKey(ref) ? pickedPlacement(this.folded, s, ref, pick.key) : undefined;
-          entries.push({ kind: "resolution", conflictKey: key, choice: json(choice), ...(placement !== undefined ? { decided: json({ rebind, placement }) } : {}), ...(recorded.length ? { sources: json(recorded) } : {}), ...(mapped.moved ? { match: "moved" as const } : {}), ...this.entryMeta(next()) });
+          const centred = res && "rebind" in res && res.centred ? { centred: true as const } : null;
+          entries.push({ kind: "resolution", conflictKey: key, choice: json(choice), ...(placement !== undefined || centred ? { decided: json({ rebind, ...(placement !== undefined ? { placement } : {}), ...centred }) } : {}), ...(recorded.length ? { sources: json(recorded) } : {}), ...(mapped.moved ? { match: "moved" as const } : {}), ...this.entryMeta(next()) });
           done.add(key);
           owner = s.stepId;
           if (mapped.moved) {

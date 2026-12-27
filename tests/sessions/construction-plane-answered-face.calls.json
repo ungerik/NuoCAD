@@ -1,0 +1,17 @@
+{
+  "description": "A plane at a distance from another, that other plane deleted, and the plane measured from a box's top instead: it starts at the centre of that face, as one made on it does, with the sketch drawn on it. The part copied with Paste New: the copy's plane and post stand as the original's.",
+  "calls": [
+    {"intent": "a part", "call": {"op": "execute", "id": "component.create", "params": {"name": "Part", "parent": "root"}}},
+    {"intent": "a box off the origin", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [100, 0, 0], "length": 20, "width": 10, "height": 5, "name": "Box"}}},
+    {"intent": "a plane", "call": {"op": "execute", "id": "construct.plane.offset", "params": {"base": "XY", "offset": 3, "name": "Lost"}}},
+    {"intent": "one measured from it", "call": {"op": "execute", "id": "construct.plane.offset", "params": {"base": "$2", "offset": 2, "name": "Shelf"}}},
+    {"intent": "a sketch on that", "call": {"op": "sketch.create", "params": {"plane": "$3"}}},
+    {"intent": "a square", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-2, -2], "p1": [2, 2]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a post", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$4", "distance": 10, "name": "Post"}}},
+    {"intent": "the first plane goes", "call": {"op": "retract", "stepId": "$2"}},
+    {"intent": "the shelf is measured from the box's top", "call": {"op": "resolve", "conflictKey": "$3:$2:plane", "choice": {"rebind": {"step": "$1", "role": "+z"}}}},
+    {"intent": "back to the design", "call": {"op": "execute", "id": "component.activate", "params": {"component": "root"}}},
+    {"intent": "an independent copy", "call": {"op": "execute", "id": "component.paste_new", "params": {"component": "$0", "translate": [0, 50, 0]}}}
+  ]
+}

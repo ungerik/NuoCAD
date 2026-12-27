@@ -227,6 +227,10 @@ export function withRebinds(s: FoldedStep, folded: Folded): FoldedStep {
     const r = folded.resolutions.get(conflictKey(s.stepId, ref));
     return r && "rebind" in r ? r.rebind : null;
   };
+  const centred = (ref: EntityRef): boolean => {
+    const r = folded.resolutions.get(conflictKey(s.stepId, ref));
+    return r !== undefined && "rebind" in r && r.centred === true;
+  };
   const walk = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(walk);
     if (v === null || typeof v !== "object") return v;
@@ -249,7 +253,10 @@ export function withRebinds(s: FoldedStep, folded: Folded): FoldedStep {
   if (plane) params["plane"] = refValue(plane, true);
   for (const { at, ref, bare } of isConstructCommand(s.command) ? constructRefList(params) : []) {
     const to = datumOfRole(ref.role) && answer(ref);
-    if (to) params = withRefAt(params, at, refValue(to, bare));
+    if (!to) continue;
+    params = withRefAt(params, at, refValue(to, bare));
+    // An answer from before an Offset Plane was measured from the face's centre (ResolutionChoice.centred) keeps its place.
+    if (s.command === "construct.plane.offset" && at === "/base" && !datumOfRole(to.role) && !centred(ref)) params["centred"] = false;
   }
   const datum = bodyDatum(s.command, params), onDatum = datum && answer(datum.ref);
   if (onDatum) params = { ...params, [datum.key]: refValue(onDatum, datum.key === "plane") };

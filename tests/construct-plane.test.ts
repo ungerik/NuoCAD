@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult, type PlaneView } from "../src/ops/cadops.js";
 import { applyDir, applyPoint, rotationMat, translationMat, mulMat, type Mat34 } from "../src/geom/placement.js";
-import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
 type P2 = [number, number];
 type P3 = readonly [number, number, number];
@@ -493,6 +493,37 @@ describe("a construction plane whose source is gone", () => {
       must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { retract: true }, meta(ops, "let it go")));
       expect(ops.getState().planes!.map((x) => x.id), what).toEqual([wanted]);
     }
+  });
+
+  // An Offset Plane answered with a face started at the world origin laid onto the face, one made on that face at its centre;
+  // Paste New copied the first as the second, so a sketch on the copy was shifted.
+  it.each(["now", "before the centre was recorded"])("starts at the centre of the face it is answered with, and its copy where it does (answered %s)", (when) => {
+    let ops = fresh();
+    const part = run(ops, "component.create", { name: "Part" }).feature;
+    const box = run(ops, "solid.box", { corner: [100, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature;
+    const lost = offset(ops, { base: "XY", offset: 3 }).feature;
+    const shelf = offset(ops, { base: lost, offset: 2, name: "Shelf" }).feature;
+    const made = offset(ops, { base: face(box, "+z"), offset: 2, name: "Made" }).feature;
+    pad(ops, shelf);
+    must(ops.retract(lost, meta(ops, "drop the plane")));
+    must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: { step: box, role: "+z" } }, meta(ops, "the box's top")));
+    const now = when === "now";
+    if (!now) {
+      // The entry as a version before this one wrote it.
+      const entries = ops.entries().map(({ entry: e }) => (e.kind === "resolution" ? (({ decided: _, ...rest }) => rest)(e) : e));
+      ops = PilotCadOps.fromEntries(kernel, solver, entries);
+    }
+    expectClose(planeOf(ops, made).frame.origin, [110, 5, 7]);
+    expectClose(planeOf(ops, shelf).frame.origin, now ? [110, 5, 7] : [0, 0, 7]);
+    expect(planeOf(reopened(ops), shelf).frame).toEqual(planeOf(ops, shelf).frame);
+    const boxes = () => ops.getState().bodies.map((b) => [...b.measures.bbox.min, ...b.measures.bbox.max]);
+    const before = boxes();
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "component.paste_new", { component: part });
+    const copy = ops.getState().planes!.filter((x) => x.name === "Shelf" && x.id !== shelf);
+    expect(copy).toHaveLength(1);
+    expectClose(copy[0]!.frame.origin, planeOf(ops, shelf).frame.origin);
+    expectClose(boxes().slice(before.length).flat(), before.flat());
   });
 
   it("leaves the sketch in conflict, answered by another plane or a flat face", () => {

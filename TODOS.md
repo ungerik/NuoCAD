@@ -1395,28 +1395,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **For agents:** `view.pick` answers a body's faces, edges and corners, never construction geometry, because its hit
     names a body. It is in `component.list`, the selection, a picture, and `view.fit` and `view.highlight` (`{plane: …}`,
     `{axis: …}`, `{construct_point: …}`).
-- **Bugs older than the axes and points, left so that saved designs stay as they are:**
-  - An Offset Plane whose base plane is gone, answered with a flat face, starts at the world origin laid onto the face; one
-    made on that face starts at the face's centre. Paste New copies it as made on the face, so a sketch on the copy is
-    shifted. Reproduce: a box at `[100, 0, 0]` in a component, an offset plane on another, the other deleted and the
-    conflict answered with the box's top, a rectangle on the plane, then `component.paste_new`. The other construction
-    planes start at the face's centre either way.
-  - An edge is found on a changed body by its former midpoint. Where a later cut ends it there, or another wall of a sheet
-    touches it there, `solid.revolve`, `solid.move`, Circular Pattern, the axis of Plane at Angle, the surface tools,
-    a sweep's path and `sketch.project` take the first edge through the point, which can be another one (`edgeCurve`). Reproduce: a bar
-    100 mm long cut to 60 mm by a block, a sketch in the plane of the bar's top, a revolve about the top's front edge
-    (`+z|-y`), then the block moved to cut at 50 mm: the revolve says its axis is not in the sketch's plane. When several
-    edges pass through the former midpoint, the axes, points and planes of `src/ops/construct.ts`, Offset Plane's
-    `through` and Plane at Angle's `pivot` look for the edge on the original curve (`edgesAt`). Where two walls of a
-    sheet cross at the middles of both edges, they can still take the first.
-  - Construction geometry made from a sketch, where the sketch or what else it is made from was later moved to another
-    component (`component.move_features`) or that component deleted, is built after that step once the sketch is opened
-    again: a waiting construction step holds up only steps that read bodies (`heldBy` in `src/ops/replay.ts`), and where a
-    sketch, plane, axis or point belongs has no history as bodies have. Every step says ok. Reproduce: component Part; a
-    sketch on XY with a line from (5, 5) to (5, 30); `construct.axis.edge` on the line; `component.move_features` of the
-    sketch to Part; `occurrence.move` of Part by (100, 50, 0); a rectangle (8, 5) to (10, 15) on XY revolved about the axis;
-    then Edit Sketch and Finish Sketch on the first sketch, unchanged. The axis goes from (5, 5, 0) to (105, 55, 0), and the
-    revolved body from 502.65 to 12063.72 mm³. With Plane at Angle it is so since before the axes and points came.
+- **Where a reference is still taken by its place** (`src/ops/standingEdge.ts` finds an edge by its former midpoint, and
+  where others pass that point too, by the curve it had):
+  - Two walls of a sheet that cross at the middles of both edges: the kernel tools of Extend, Untrim, Ruled Surface, Match,
+    Blend and Patch, which get a point, can take either edge.
+  - An edge a later step cut in two at its middle: an axis or a direction is the same from either half, and a path refuses
+    it, but a projection, Extend and Ruled Surface take one half without saying so.
+  - An Offset Plane whose lost base plane was answered with a flat face before 2026-12-27 keeps starting at the world origin
+    laid onto the face, so that saved designs stay as they are; undo and answer again to start it at the face's centre.
 - **As upstream, though it can surprise:** a plane made on a body stays when the body is moved afterwards (`solid.move`,
   whose `carry` is not ported); and for Offset Plane and Plane at Angle a model edge's or
   cylinder's line runs in the direction whose largest component is positive, read again on every rebuild, so an edit that

@@ -2308,11 +2308,9 @@ export class ReplicadKernel implements GeometryKernel {
       };
       const picks: Pick[] = [];
       for (const p of edges) {
-        let edge: Occ | null = null, bestD = tol;
-        for (const e of free) {
-          const d = pointDistance(e, p);
-          if (d <= bestD) (bestD = d), (edge = e);
-        }
+        // An edge whose middle the point is goes before others that only touch it there (a wall that meets this one in a T).
+        const near = free.map((e) => ({ e, d: pointDistance(e, p) })).filter(({ d }) => d <= tol).sort((x, y) => x.d - y.d).map(({ e }) => e);
+        const edge = (near.length > 1 ? near.find((e) => dist(edgeMid(e), p) <= tol) : undefined) ?? near[0] ?? null;
         if (!edge) {
           const inner = all.some((e) => pointDistance(e, p) <= tol);
           throw new KernelFailure("extend", inner ? `the edge at ${pointText(p)} joins two faces: only an open edge (on the surface's boundary) extends` : `no edge at ${pointText(p)}`, summary);

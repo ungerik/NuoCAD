@@ -31,6 +31,11 @@ and a rename changes nothing.
 - **Circular Pattern, Revolve, Surface Revolve and Move/Copy** also turn about the axis of a cone or a torus.
 - **In the app:** axes are dashed lines and points stars, picked in the view like planes and listed in the browser's
   Construction folder, each with its eye, its menu and Edit Feature.
+- **Three older faults are gone.** A revolve, Move/Copy, Circular Pattern, Plane at Angle, a projection or a surface tool
+  stays with the edge it was given when a later cut ends that edge at its former middle, or another wall of a surface touches it
+  there; it could take the other edge. Construction geometry keeps its place when a sketch is opened again after what it was
+  made from moved to another component or was deleted with one. And an Offset Plane whose base plane is gone starts at the
+  centre of the face you answer with, as one made on that face, so its copy by Paste New no longer shifts what is drawn on it.
 - **For agents:** `component.list` lists the axes and points with the planes, and pictures, `view.fit`, `view.highlight` and the
   chat's 3D view show them.
 - **Golden files** of recorded sessions now hold where construction geometry stands; the ten recordings with planes were
@@ -39,8 +44,9 @@ and a rename changes nothing.
 
 Two demos show them: Axes and points (a foot for a mast) and Planes from geometry (a desk console).
 
-Existing designs need no changes. To open a design saved with one of the new construction steps, use a version of
-NuoCAD that knows that command.
+Existing designs need no changes. One where a step had taken the wrong edge, as above, is built with the right one when it
+is opened. An Offset Plane answered with a face earlier stays where it is; Paste New now copies it there. To open a design
+saved with one of the new construction steps, use a version of NuoCAD that knows that command.
 
 ## Unreleased: materials and mass (2026-12-27)
 

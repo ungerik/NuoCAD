@@ -441,4 +441,65 @@ describe("a step that a later one has to be built before", () => {
     expect(step(fillet).status).toBe("ok");
     expect(body(read, "Box").faces).toBe(7);
   });
+
+  // Which component a sketch, plane, axis or point is in has no history, as bodies have: what reads it runs before the step
+  // that changes it.
+  describe("after its construction geometry's sources went to another component", () => {
+    /** A sketch in the root with one line from (5, 5) to (5, 30), beside a component `Part` that stands free. */
+    function lineBesidePart() {
+      const ops = fresh();
+      const part = run(ops, "component.create", { name: "Part", grounded: false }).feature;
+      run(ops, "component.activate", { component: "root" });
+      const sketch = run(ops, "sketch.create", { plane: "XY" }).feature;
+      const curve = run(ops, "sketch.line", { points: [[5, 5], [5, 30]] }).created!.curves[0]!;
+      run(ops, "sketch.finish", {});
+      const away = () => run(ops, "occurrence.move", { occurrence: ops.getState().occurrences![0]!.id, translate: [100, 50, 0] });
+      return { ops, part, line: { sketch, curve }, away };
+    }
+
+    it("leaves an axis where it was made", () => {
+      const { ops, part, line, away } = lineBesidePart();
+      const axis = run(ops, "construct.axis.edge", { edge: line }).feature;
+      run(ops, "component.move_features", { features: [line.sketch], component: part });
+      away();
+      const profile = rectangle(ops, "XY", [8, 5], [10, 15]);
+      run(ops, "solid.revolve", { sketch: profile, axis: { axis }, angle: 360, operation: "new", name: "Ring" });
+      const ring = Math.PI * (5 ** 2 - 3 ** 2) * 10;
+      expectClose(body(ops, "Ring").volume_mm3!, ring);
+      reopen(ops, line.sketch);
+      expectClose([...ops.getState().axes![0]!.origin], [5, 5, 0]);
+      expectClose(body(ops, "Ring").volume_mm3!, ring);
+      allOk(ops);
+    });
+
+    it("leaves a sketch on a plane where it was drawn, one that projects the line", () => {
+      const { ops, part, line, away } = lineBesidePart();
+      const plane = run(ops, "construct.plane.offset", { base: "XY", offset: 5 }).feature;
+      const profile = run(ops, "sketch.create", { plane }).feature;
+      run(ops, "sketch.project", { refs: [line], construction: true });
+      run(ops, "sketch.rectangle.two_point", { p0: [0, 0], p1: [10, 10] });
+      run(ops, "sketch.finish", {});
+      run(ops, "component.move_features", { features: [plane], component: part });
+      away();
+      run(ops, "solid.extrude", { sketch: profile, distance: 4, name: "Block" });
+      expectClose([...body(ops, "Block").bbox.min], [0, 0, 5]);
+      reopen(ops, line.sketch);
+      expectClose([...body(ops, "Block").bbox.min], [0, 0, 5]);
+      allOk(ops);
+    });
+
+    it("keeps a plane made through an axis that was deleted with the component", () => {
+      const { ops, part, line } = lineBesidePart();
+      const axis = run(ops, "construct.axis.two_points", { a: { point: [0, 0, 5] }, b: { point: [10, 0, 5] } }).feature;
+      const plane = run(ops, "construct.plane.axis_point", { axis: { axis }, point: { sketch: line.sketch, point: `${line.curve}.end` } }).feature;
+      run(ops, "component.move_features", { features: [axis], component: part });
+      run(ops, "component.delete", { component: part });
+      run(ops, "solid.extrude", { sketch: rectangle(ops, plane, [0, 0], [10, 15]), distance: 4, name: "Block" });
+      const statuses = () => ops.getState().steps.filter((s) => s.status !== "ok").map((s) => [s.command, s.status]);
+      const before = { frame: ops.getState().planes!.find((p) => p.id === plane)!.frame, statuses: statuses() };
+      reopen(ops, line.sketch);
+      expect({ frame: ops.getState().planes!.find((p) => p.id === plane)?.frame, statuses: statuses() }).toEqual(before);
+      expectClose(body(ops, "Block").volume_mm3!, 600);
+    });
+  });
 });

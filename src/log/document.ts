@@ -90,7 +90,10 @@ export type ResolutionChoice =
   | { readonly rebind: EntityRef; /** In `decided` only: the placement a sketch's face or plane, a mirror's face or an extrude's To face or corner of
        *  another component was picked through (src/ops/frames.ts), as the step's own `decided` holds it for the one the
        *  step was made with. Null, for a sketch: read where the component stands, though the sketch recorded a placement
-       *  with the reference it lost. */ readonly placement?: readonly number[] | null }
+       *  with the reference it lost. */ readonly placement?: readonly number[] | null;
+       /** In `decided` only: an Offset Plane whose base plane is gone starts at the centre of the flat face it was answered
+        *  with, as one made on that face does. Without it, as answers were recorded before, it starts at the world origin
+        *  laid onto the face, so that a saved design stays as it is. */ readonly centred?: true }
   | { readonly retract: true };
 
 export interface LogEntry {
@@ -395,11 +398,11 @@ function decidesStep(decided: Decided): boolean {
 }
 
 /** A resolution's recorded decision as resolve() writes it: exactly `{rebind: {step, role}}`, with the pick's `placement`
- *  where it has one. */
+ *  or `centred` where it has one. */
 function isRoleRebind(c: unknown): c is ResolutionChoice {
   if (c === null || typeof c !== "object") return false;
-  const { placement, ...choice } = c as { placement?: unknown };
-  return (placement === undefined || placement === null || Array.isArray(placement)) && isResolutionChoice(choice) && "rebind" in choice && typeof choice.rebind.role === "string";
+  const { placement, centred, ...choice } = c as { placement?: unknown; centred?: unknown };
+  return (centred === undefined || centred === true) && (placement === undefined || placement === null || Array.isArray(placement)) && isResolutionChoice(choice) && "rebind" in choice && typeof choice.rebind.role === "string";
 }
 
 /** Exactly `{retract: true}`, or exactly `{rebind: {step, role?, index?}}` with a string role or a non-negative integer index

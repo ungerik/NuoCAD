@@ -1,0 +1,26 @@
+{
+  "description": "A bar's top front edge as the axis of a revolve, a move, a circular pattern and a plane at an angle, and projected into a sketch. Then the cut that shortens the bar moves to where the edge's middle was: a cut edge starts at the same point there, and each of them stays with the edge it named (src/ops/standingEdge.ts). A surface with walls in a T: the long wall's top edge extended where the short one touches its middle.",
+  "calls": [
+    {"intent": "a bar, 100 mm long", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [0, 0, 0], "length": 100, "width": 10, "height": 10, "name": "Bar"}}},
+    {"intent": "a block over its end", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [60, -5, -5], "length": 60, "width": 20, "height": 20, "name": "Tool", "operation": "new"}}},
+    {"intent": "the bar cut to 60 mm", "call": {"op": "execute", "id": "solid.combine", "params": {"target": "Bar", "tools": ["Tool"], "operation": "cut"}}},
+    {"intent": "a sketch in the plane of the bar's top", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 10], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}}}},
+    {"intent": "a section behind the bar", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [5, 12], "p1": [15, 14]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "turned about the bar's edge", "call": {"op": "execute", "id": "solid.revolve", "params": {"sketch": "$3", "axis": {"edge": {"step": "$0", "role": "+z|-y"}}, "angle": 360, "operation": "new", "name": "Ring"}}},
+    {"intent": "a cube", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [0, 20, 10], "length": 5, "width": 5, "height": 5, "name": "Cube", "operation": "new"}}},
+    {"intent": "tipped about the edge", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Cube"], "about": {"edge": {"step": "$0", "role": "+z|-y"}}, "axis": [1, 0, 0], "angle": 90}}},
+    {"intent": "three round the edge", "call": {"op": "execute", "id": "solid.pattern.circular", "params": {"bodies": ["Cube"], "axis": {"edge": {"step": "$0", "role": "+z|-y"}}, "count": 3}}},
+    {"intent": "a plane leaning on the edge", "call": {"op": "execute", "id": "construct.plane.at_angle", "params": {"axis": {"edge": {"step": "$0", "role": "+z|-y"}}, "angle": 30, "name": "Lean"}}},
+    {"intent": "a sketch below", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "the edge projected", "call": {"op": "sketch.edit", "command": "sketch.project", "params": {"refs": [{"edge": {"step": "$0", "role": "+z|-y"}}]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the block 10 mm on: the edge ends where its middle was", "call": {"op": "amend", "stepId": "$1", "params": {"corner": [50, -5, -5]}}},
+    {"intent": "a T away from it", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 100, 0], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}}}},
+    {"intent": "its long wall", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 0], [20, 0]]}}},
+    {"intent": "its short one", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[10, 0], [10, 10]]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "both walls up", "call": {"op": "execute", "id": "surface.extrude", "params": {"sketch": "$15", "curves": ["$16.created.curves.0", "$17.created.curves.0"], "distance": 10, "name": "T"}}},
+    {"intent": "the long wall 3 mm higher", "call": {"op": "execute", "id": "surface.extend", "params": {"edges": [{"step": "$19", "role": "side:l1|top"}], "distance": 3}}}
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "description": "Construction geometry whose sources go to another component, or away with one, after it was made from them: an axis from a sketch's line, the sketch moved into a part and the part moved; a plane through another axis and the line's end, that axis moved into a second part and the part deleted. Then the line's sketch is opened again and finished: the axis, the plane and what stands on them stay where they were.",
+  "calls": [
+    {"intent": "a part that stands free", "call": {"op": "execute", "id": "component.create", "params": {"name": "Part", "parent": "root", "grounded": false}}},
+    {"intent": "a second part", "call": {"op": "execute", "id": "component.create", "params": {"name": "Scrap", "parent": "root", "grounded": false}}},
+    {"intent": "back to the design", "call": {"op": "execute", "id": "component.activate", "params": {"component": "root"}}},
+    {"intent": "a sketch", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Line sketch"}}},
+    {"intent": "a line", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[5, 5], [5, 30]]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "an axis along the line", "call": {"op": "execute", "id": "construct.axis.edge", "params": {"edge": {"sketch": "$3", "curve": "$4.created.curves.0"}, "name": "Spindle"}}},
+    {"intent": "an axis of its own", "call": {"op": "execute", "id": "construct.axis.two_points", "params": {"a": {"point": [0, 0, 5]}, "b": {"point": [10, 0, 5]}, "name": "Source"}}},
+    {"intent": "a plane through that and the line's end", "call": {"op": "execute", "id": "construct.plane.axis_point", "params": {"axis": {"axis": "$7"}, "point": {"sketch": "$3", "point": "$4.created.points.1"}, "name": "Slope"}}},
+    {"intent": "the second axis into the second part", "call": {"op": "execute", "id": "component.move_features", "params": {"features": ["$7"], "component": "$1"}}},
+    {"intent": "which goes", "call": {"op": "execute", "id": "component.delete", "params": {"component": "$1"}}},
+    {"intent": "the line's sketch into the first part", "call": {"op": "execute", "id": "component.move_features", "params": {"features": ["$3"], "component": "$0"}}},
+    {"intent": "which moves", "call": {"op": "execute", "id": "occurrence.move", "params": {"occurrence": "$0", "translate": [100, 50, 0]}}},
+    {"intent": "a section beside the axis", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "its rectangle", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [8, 5], "p1": [10, 15]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "turned about the axis", "call": {"op": "execute", "id": "solid.revolve", "params": {"sketch": "$13", "axis": {"axis": "$6"}, "angle": 360, "operation": "new", "name": "Ring"}}},
+    {"intent": "a sketch on the plane", "call": {"op": "sketch.create", "params": {"plane": "$8"}}},
+    {"intent": "a rectangle", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [20, 0], "p1": [30, 15]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a block on the plane", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$17", "distance": 4, "name": "Block"}}},
+    {"intent": "the line's sketch again", "call": {"op": "sketch.edit", "command": "sketch.edit", "params": {"sketch": "$3"}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}}
+  ]
+}

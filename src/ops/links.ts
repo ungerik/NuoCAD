@@ -12,6 +12,7 @@ import { conflictKey, isRefPath, MAX_REF_PATH, type EntityRef } from "../log/doc
 import { bodyDatum } from "./bodyMotion.js";
 import { constructRefList, isConstructCommand } from "./construct.js";
 import { planeRefOf } from "./constructplane.js";
+import { standingEdges } from "./standingEdge.js";
 import { addLink, breakLink, geometryPresent, linksShowing, markReference, type LinkGeom, type LinkKind } from "../sketch/link.js";
 import { curveById, pointById, resolvePoint, type SketchModel } from "../sketch/model.js";
 import { errorText } from "../util/error.js";
@@ -612,7 +613,7 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         const now = w.current(b.name) ?? b.body;
         // Read from the body as it stands: an edge a later step removed (a fillet) is gone, not projected from the body
         // it was on.
-        const curve = w.kernel.edgeCurve(now, e.midpoint);
+        const curve = standingEdges(w.kernel, b.body, now, e.midpoint)[0]?.curve;
         if (!curve) throw gone(r.ref, "edge", e.role, b.name, () => b.topology.edges.filter((x) => x !== e && w.kernel.edgeCurve(now, x.midpoint)));
         if (kind === "intersect") return crossings(f, curve);
         if (kind === "include" && !inPlane(f, curve)) refuseOffPlane(what);
