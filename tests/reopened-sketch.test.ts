@@ -576,6 +576,46 @@ describe("a step that a later one has to be built before", () => {
       expect(ops.getState().steps.filter((s) => s.status !== "ok" && s.status !== "retracted").map((s) => s.command)).toEqual(["component.move_features"]);
     });
 
+    // The move fails only once the steps before it have run, after the session was read as if it had worked.
+    it.each(["its component retracted", "its component retracted, the source listed", "answered with retract", "a body retracted"])("projects from where things stayed when the move turns out to fail (%s)", (how) => {
+      const ops = fresh();
+      const part = run(ops, "component.create", { name: "Part", grounded: false }).feature;
+      const other = run(ops, "component.create", { name: "Other", grounded: false }).feature;
+      run(ops, "component.activate", { component: "root" });
+      const box = run(ops, "solid.box", { corner: [0, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature;
+      const second = run(ops, "solid.box", { corner: [0, 60, 0], length: 5, width: 5, height: 5, name: "Second" }).feature;
+      const source = run(ops, "sketch.create", { plane: "XY" }).feature;
+      const curve = run(ops, "sketch.line", { points: [[20, 10], [30, 14]] }).created!.curves[0]!;
+      run(ops, "sketch.finish", {});
+      const sketch = rectangle(ops, "XY", [30, 0], [40, 10]);
+      const inOther = how.startsWith("its component");
+      if (inOther) run(ops, "component.activate", { component: other });
+      const pad = run(ops, "solid.extrude", { sketch, distance: 4, name: "Pad", operation: "new" }).feature;
+      if (inOther) run(ops, "component.activate", { component: "root" });
+      const listed = how.endsWith("the source listed");
+      const move = (features: string[]) => run(ops, "component.move_features", { features, component: part });
+      if (how === "answered with retract") {
+        // A fillet on the edge of the second box that an edit takes away.
+        const fillet = run(ops, "solid.fillet", { edges: [{ step: second, role: "+x|+y" }], radius: 1 }).feature;
+        move([sketch, pad, fillet]);
+      } else {
+        move(listed ? [source, pad] : [sketch, pad]);
+        if (how === "a body retracted") run(ops, "component.move_bodies", { bodies: ["Box", "Second"], component: part });
+      }
+      run(ops, "occurrence.move", { occurrence: ops.getState().occurrences![0]!.id, translate: [100, 50, 0] });
+      if (inOther) must(ops.retract(other, meta(ops, "no other component")));
+      else must(ops.retract(second, meta(ops, "no second box")));
+      if (how === "answered with retract") must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { retract: true }, meta(ops, "no fillet")));
+      run(ops, "sketch.edit", { sketch });
+      run(ops, "sketch.project", { refs: [listed ? { sketch: source, curve } : { edge: { step: box, role: "+x|+y" } }] });
+      const linked = () => ops.sketches().find((s) => s.stepId === sketch)!.points.filter((p) => p.link).map((p) => p.pos).flat();
+      const at = listed ? [20, 10, 30, 14] : how === "a body retracted" ? [-80, -40] : [20, 10];
+      expectClose(linked(), at);
+      run(ops, "sketch.finish", {});
+      expectClose(linked(), at);
+      expect(ops.getState().steps.filter((s) => s.status === "failed").map((s) => s.command)).toEqual([how === "a body retracted" ? "component.move_bodies" : "component.move_features"]);
+    });
+
     it("keeps a plane made through an axis that was deleted with the component", () => {
       const { ops, part, line } = lineBesidePart();
       const axis = run(ops, "construct.axis.two_points", { a: { point: [0, 0, 5] }, b: { point: [10, 0, 5] } }).feature;

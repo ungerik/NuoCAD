@@ -1403,6 +1403,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     it, but a projection, Extend and Ruled Surface take one half without saying so.
   - An Offset Plane whose lost base plane was answered with a flat face before 2026-12-27 keeps starting at the world origin
     laid onto the face, so that saved designs stay as they are; undo and answer again to start it at the face's centre.
+- **A body's edge projected through a named placement can jump at Finish Sketch without the warning** (older than this
+  work; found 2026-12-27 in review). Sketch S, a box and an extrude of S in component A; `component.move_features` of the box
+  and the extrude to component B; move A and B apart; Edit Sketch on S, project the box's edge with `path: [B]`, Finish
+  Sketch. The move waits for S, so the box is read as it stood before it. Without `path` Finish Sketch warns
+  (`staleOutlines` in `src/ops/replay.ts`); with it that check cannot read the edge again and says nothing.
 - **As upstream, though it can surprise:** a plane made on a body stays when the body is moved afterwards (`solid.move`,
   whose `carry` is not ported); and for Offset Plane and Plane at Angle a model edge's or
   cylinder's line runs in the direction whose largest component is positive, read again on every rebuild, so an edit that

@@ -556,6 +556,9 @@ interface Ctx {
   /** The sketch steps that read a body while an earlier step that changes bodies still waited, with those steps and what the
    *  step read (replayPass staleOutlines). */
   readEarly?: Map<string, { readonly passed: readonly FoldedStep[]; read?: ReadRefs }>;
+  /** The waiting component moves a sketch step was read as if they had run (moveTakes), and those known to fail. */
+  countedMoves: Set<string>;
+  failingMoves: ReadonlySet<string>;
   /** ReplayState.canvases. */
   canvases: Map<string, CanvasState>;
   /** ReplayState.planes, .axes and .points. */
@@ -835,12 +838,15 @@ export class Replayer {
     // read across components and a mirrored placement moved.
     let seeds: ReadonlyMap<string, Mat34> = new Map();
     const certain = new Set<string>();
+    const failing = new Set<string>();
     for (let pass = 0; ; pass++) {
-      let done = this.replayPass(folded, seeds, trialStart, certain);
-      // A wait it did without that was needed after all: again, with it (each turn makes one more certain).
-      while (done.needed.length) {
+      let done = this.replayPass(folded, seeds, trialStart, certain, failing);
+      // A wait it did without that was needed after all, or a move it counted on that failed: again, with that known (each
+      // turn makes one more certain or failing).
+      while (done.needed.length || done.failed.length) {
         for (const w of done.needed) certain.add(w);
-        done = this.replayPass(folded, seeds, trialStart, certain);
+        for (const m of done.failed) failing.add(m);
+        done = this.replayPass(folded, seeds, trialStart, certain, failing);
       }
       const { state, resolved } = done;
       const moved = resolved !== null && [...resolved].some(([id, m]) => !sameMat(m, seeds.get(id) ?? IDENTITY_MAT));
@@ -856,11 +862,12 @@ export class Replayer {
   /** One pass of replay with the mirrored placements standing at `seeds` while it runs; `resolved`, where the mirrors put
    *  them at its end, only when a step of the pass read across components (else null: nothing it built can depend on
    *  them). `certain`: the waits for a move that may not matter (waitKey) which do; `needed`, the ones this pass did
-   *  without and should not have. */
-  private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>, trialStart: TrialStart | undefined, certain: ReadonlySet<string>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null; needed: string[] } {
+   *  without and should not have. `failing`: the component moves known to fail (moveTakes); `failed`, those this pass
+   *  counted on that did too. */
+  private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>, trialStart: TrialStart | undefined, certain: ReadonlySet<string>, failing: ReadonlySet<string>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null; needed: string[]; failed: string[] } {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), splitPieces: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), applied: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), materials: emptyMaterials(), materialChanges: [], importedPaint: new Map(), threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), splitPieces: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), applied: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), materials: emptyMaterials(), materialChanges: [], importedPaint: new Map(), threads: [], countedMoves: new Set(), failingMoves: failing };
     const results = new Map<string, StepResult>();
     // The parameter steps on the path are folded first, in their order (parameters.ts): the table is design-wide, so a
     // change appended at the end is what every step before it reads too. A step that no longer applies fails at its place.
@@ -1140,6 +1147,8 @@ export class Replayer {
     }
     // The bodies such a move took are known now: a step waits for it as for a move of those bodies by name.
     const needed = guessed.filter(({ move, reads }) => ctx.taken?.get(move)?.some((m) => reads.has(makerStep(m)))).map(({ step, move }) => waitKey(step, move));
+    // A feature or a body such a move lists can be gone only once the steps before it have run (an answer that retracts it).
+    const failed = [...ctx.countedMoves].filter((id) => results.get(id)?.status !== "ok");
     // Planes, axes and points in the log's order too: one that waited for a sketch opened again was built after later ones.
     inLogOrder(ctx.planes, ctx.order);
     inLogOrder(ctx.axes, ctx.order);
@@ -1202,7 +1211,7 @@ export class Replayer {
     const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, axes: ctx.axes, points: ctx.points, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, materials: ctx.materials, looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
-    return { state, resolved, needed };
+    return { state, resolved, needed, failed };
   }
 
   /** Whether a component's bodies as a whole are their own image under the reflection `m` (upstream symmetric_about):
@@ -11041,16 +11050,16 @@ function componentOfBody(ctx: Ctx, name: string, at: string): string {
   return bodyEntryAt(ctx, name, at)?.component ?? ctx.bodies.get(name)?.component ?? ROOT_COMPONENT;
 }
 
-/** Whether `move`, a component move that has not run yet, will take what step `id` made, and its body of `maker`: nothing
- *  where the move is going to fail (component.move_features and component.move_bodies in runComponentStep). */
+/** Whether `move`, a component move that has not run yet, takes what step `id` made, or its body of `maker`: nothing where
+ *  it is going to fail. Whether it does is certain only once it has run; replay then reads again (Ctx.countedMoves). */
 function moveTakes(ctx: Ctx, move: FoldedStep, id: string, maker?: string): boolean {
   const dest = moveTarget(move);
-  if (dest !== ROOT_COMPONENT && !ctx.components.has(dest)) return false;
-  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-  const features = strings(move.params["features"]);
-  if (move.command === "component.move_features") return features.includes(id) && features.every((f) => ctx.onPath.has(f));
-  if (move.command !== "component.move_bodies" || maker === undefined) return false;
-  return strings(move.decided?.["bodies"]).includes(maker) || features.some((f) => ctx.onPath.has(f) && (f === id || !!ctx.bodyOfStep.get(f)?.parts.some((x) => x.maker === maker)));
+  if (ctx.failingMoves.has(move.stepId) || (dest !== ROOT_COMPONENT && !ctx.components.has(dest))) return false;
+  const lists = (v: unknown, x: string | undefined): boolean => x !== undefined && Array.isArray(v) && v.includes(x);
+  const features = move.params["features"];
+  const takes = move.command === "component.move_features" ? lists(features, id) && (features as unknown[]).every((f) => typeof f !== "string" || ctx.onPath.has(f)) : move.command === "component.move_bodies" && lists(move.decided?.["bodies"], maker);
+  if (takes) ctx.countedMoves.add(move.stepId);
+  return takes;
 }
 const moveTarget = (move: FoldedStep): string => (typeof move.params["component"] === "string" ? move.params["component"] : (move.component ?? ROOT_COMPONENT));
 
