@@ -124,20 +124,24 @@ export function pair<K extends GeometryKernel>(today: K, second: SecondAdapter, 
       const b = outcomeOf(() => their.apply(second.kernel, handed.value as unknown[]));
       if (sameEnd(c, a, b)) {
         const x = (a as { value: unknown }).value;
-        rule(c, x, b.value, args);
         const mine = bodiesIn(x), its = new Map(bodiesIn(b.value).map((y) => [y.path, y.body]));
-        for (const { path, body } of mine) {
-          const twin = its.get(path);
-          its.delete(path);
-          if (!twin) {
-            c.say(`a body at ${path || "the result"} that the second adapter's result has not`);
-            continue;
+        for (const { path, body } of mine) if (its.has(path) && !theirs.has(body)) theirs.set(body, its.get(path)!);
+        // A result of another form than the interface's must not throw into the command that asked: it is a difference.
+        const compared = outcomeOf(() => {
+          rule(c, x, b.value, args);
+          for (const { path, body } of mine) {
+            const twin = its.get(path);
+            its.delete(path);
+            if (!twin) {
+              c.say(`a body at ${path || "the result"} that the second adapter's result has not (a body is an object with __brand: "Body")`);
+              continue;
+            }
+            tally.bodies++;
+            compareBodies(c, today, body, second.kernel as Reader, twin);
           }
-          if (!theirs.has(body)) theirs.set(body, twin);
-          tally.bodies++;
-          compareBodies(c, today, body, second.kernel as Reader, twin);
-        }
-        for (const path of its.keys()) c.say(`no body at ${path || "the result"}, where the second adapter's result has one`);
+          for (const path of its.keys()) c.say(`no body at ${path || "the result"}, where the second adapter's result has one`);
+        });
+        if ("thrown" in compared) c.say(`the second adapter's result can't be compared: ${String(compared.thrown)}`);
       } else if ("thrown" in a && !c.lines.length) tally.refused++;
       if (c.lines.length) differs();
       return given(a);

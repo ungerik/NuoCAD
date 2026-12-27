@@ -179,13 +179,40 @@ describe("an adapter with one thing wrong is caught:", () => {
     const mesh = (k: GeometryKernel) => void k.tessellate(box(k).body, "display", 0.1);
     const display = (change: (m: DisplayTessellation) => Partial<DisplayTessellation>) => wrong({ tessellate: (m) => ({ ...m, ...change(m as DisplayTessellation) }) });
     expect(found(display((m) => ({ indices: m.indices.slice().reverse(), faces: m.faces.map((f) => ({ ...f, start: m.indices.length - f.start - f.count })) })), mesh)).toContain("the mesh encloses 8000.0000 mm³, the second adapter's -8000.0000");
-    expect(found(display((m) => ({ faces: m.faces.map((f, i) => (i === 2 ? { ...f, count: 0 } : f)) })), mesh)).toContain("meshed face 2, whether it has a part of the mesh");
+    expect(found(display((m) => ({ faces: m.faces.map((f, i) => (i === 2 ? { ...f, count: 0 } : f)) })), mesh)).toContain("some belong to none");
+    expect(found(display((m) => ({ indices: m.indices.map((v, i) => (i < m.faces[0]!.count - 3 ? v : i < m.faces[0]!.count ? m.indices[0]! : v)) })), mesh)).toMatch(/meshed face 0/);
     expect(found(display((m) => ({ positions: m.positions.map((x) => x + 0.5) })), mesh)).toMatch(/meshed face 0 spans/);
     // Other triangles for the same faces are no difference, and are counted.
     const watch = new Watch(), k = pair(kernel, display((m) => ({ indices: m.indices.map((_, i) => m.indices[i - (i % 3) + ((i + 1) % 3)]!) })), watch);
     mesh(k);
     expect(watch.take()).toBeNull();
     expect(watch.of("tessellate")).toMatchObject({ meshes: 1, sameMeshes: 0 });
+  });
+
+  // The volume counted from the mesh's first corner does not see the three faces that meet there: each face is looked at.
+  it("a mesh with any one face turned over", () => {
+    const mesh = (k: GeometryKernel, purpose: "display" | "print") => void k.tessellate(box(k).body, purpose, 0.1);
+    for (const purpose of ["display", "print"] as const) for (let i = 0; i < 6; i++) {
+      const turned = wrong({ tessellate: (m) => { const { start, count } = m.faces[i]!; return { ...m, indices: m.indices.map((v, k) => (k < start || k >= start + count ? v : m.indices[k - (k % 3) + (2 - (k % 3))]!)) }; } });
+      expect(found(turned, (k) => mesh(k, purpose)), `${purpose}, face ${i}`).toContain(`meshed face ${i} faces`);
+    }
+  });
+
+  it("a mesh of no numbers, of points that are not there, and one coarser than asked for", () => {
+    const mesh = (k: GeometryKernel) => void k.tessellate(k.primitive({ kind: "cylinder", radius: 10, height: 20 }, XY).body, "display", 0.01);
+    expect(found(wrong({ tessellate: (m) => ({ ...m, positions: m.positions.map(() => NaN) }) }), mesh)).toContain("its points are no numbers");
+    for (const gone of [{ positions: new Float32Array() }, { positions: undefined }]) expect(found(wrong({ tessellate: (m) => ({ ...m, ...gone }) }), mesh)).not.toBeNull();
+    expect(found(wrong({ tessellate: (m) => ({ ...m, indices: m.indices.map((v) => v + 100_000) }) }), mesh)).toContain("a point that is not there");
+    const right = behindHandles(kernel) as GeometryKernel, coarse = { ...right, tessellate: (b: Body, p: "display", t: number) => right.tessellate(b, p, 5 * t) };
+    expect(found({ name: "coarse", methods: SLICE, kernel: coarse as Partial<GeometryKernel> }, mesh)).toMatch(/\d+ triangles, the second adapter \d+/);
+  });
+
+  // The error must be the harness's to report: thrown into a command it would look like a refusal, which a test may expect.
+  it("a result of another form, which reaches no caller", () => {
+    const make = (k: GeometryKernel) => void expect(box(k).topology.faces).toHaveLength(6);
+    expect(found(wrong({ primitive: ({ body }) => ({ body }) }), make)).toContain("can't be compared");
+    expect(found(wrong({ faceSurfaces: () => undefined }), make)).toContain("can't be compared");
+    expect(found(wrong({ primitive: (r) => ({ ...r, body: { id: 0 } }) }), make)).toContain('a body is an object with __brand: "Body"');
   });
 
   // As the gate runs it: a command builds on today's adapter and notices nothing.

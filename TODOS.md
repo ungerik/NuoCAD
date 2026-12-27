@@ -166,6 +166,61 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
 
+## P2 — File storage
+
+- **What** remains from the [file storage plan](docs/plans/2026-12-21-file-storage.md)
+  1. **Agent access**
+     - `project.screenshot.add`, `project.screenshot.list`, `project.screenshot.remove`, `project.screenshot.set_preview`,
+       `project.screenshot.set_auto_preview`: screenshots live in sidecar `screenshots.jsonl` + `assets/<sha256>.png`
+       (outside `log.jsonl`) and currently have UI buttons in `SaveDialog` and library helpers in `src/project/screenshots.ts`,
+       but no MCP registry commands yet. Reason: deferred to keep `file.save` / `doc.open` directory support focused and
+       keep sidecar-editing MCP commands aligned with voice-note (`audio.jsonl`) MCP design.
+     - `storage.list`, `storage.preview`, `git.status`, `git.branches`, `git.history`, `git.load_commit` and remote
+       saves need a host-controlled list of destinations. The host holds the credentials and should decide where an
+       agent can send a design. The library already exposes listing, previews, branches, history and opening a commit.
+       MCP storage operations cover local files and folders.
+     - **Check before replacing a design** (`src/mcp/files.ts`). Open a file or project directory, change it on disk
+       and call `file.save` at that path. It replaces the existing design without asking, losing the other edits.
+  2. **Signing in and storage hosts**
+     - Google Drive shows only the designs NuoCAD saved there. Opening one that got there another way (shared by someone,
+       uploaded by hand) needs the Google Picker, whose API the owner's project has on (project number 507501471954); it
+       wants an API key restricted to that API and NuoCAD's addresses, and a script from Google the desktop app's policy
+       would have to allow.
+     - Google Drive in the browser asks to connect again each hour: renewing needs a client secret, so a server.
+     - GitHub in the browser takes a personal access token: its token endpoint answers no web page, so a sign-in there
+       needs a server.
+     - Signing in is UI-only: an agent can't sign in as a person, and gets no tool that would show it a token.
+     - An S3-compatible server at an address of its own can't be reached from the desktop app, whose policy names the
+       hosts the page may reach (`STORAGE_HOSTS`, `src/electron/appFiles.ts`). Its requests would have to go through the
+       main process, for the endpoint the user typed only.
+  3. **Native thumbnails and folder icons** belong to `feat/os-thumbnail-providers`. File managers need their own
+     providers to show the preview inside a zip. Folder icons must stay out of Git.
+  4. **Saving and opening in the app**
+     - Show local Git and GitHub history so a user can inspect or recover an earlier design without writing code.
+     - Show previews for Dropbox, Drive, OneDrive and S3 in Open. Fetching every zip for a thumbnail would
+       download whole designs just to tell them apart.
+     - Add autosave to recover work after a crash. Browser Workspace currently keeps only explicit saves.
+     - Add WebDAV for self-hosted storage and network drives. Add GitLab and Forgejo so users of those hosts can
+       commit directly from the app. Each needs its own connection and conflict handling.
+     - Write a user guide for saving and opening. Walk through choosing a destination, connecting, recovering from
+       a conflict and moving to another place. The README gives only a quick start.
+  5. **Folder and local Git saves**
+     - Change an asset by hand without changing its size, then save an edit to the open folder project.
+       `planFolderSave` (`src/project/tree.ts`) skips the asset. Opening then fails because its hash differs
+       from its name. Check the contents before reusing a possibly changed asset.
+     - In the library's `LocalGitBackend` (`src/storage/git.ts`), put `*.png` in the repository's `.gitignore`
+       and save a project with a preview for the first time. `git add` fails after files have been written.
+       Detect the conflict before writing so the working tree is left intact.
+     - Make a pre-commit hook fail while saving one variant. With the same `LocalGitBackend` instance, save a
+       second variant with the same first step and no `previous` at that path. It replaces the uncommitted files.
+       Distinguish a retry from a different variant so the first can still be recovered.
+  6. **Unreadable credentials** (`src/electron/secrets.ts`). With other sign-ins saved, make `storage-secrets.json`
+     unreadable (mode `000`), start the app, connect a service and disconnect it. The file and the other sign-ins
+     can be lost. Rename the file aside when it cannot even be opened so recovery does not require reading it first.
+  7. **Deployment order**. Merge two versions close together and verify that both publish and deploy in order.
+     The queue in `.github/workflows/deploy.yml` should leave the newest site live even when builds differ in duration.
+- **Priority** P2. **Effort** S–M per item.
+
 ## P3 — Input follow-ups for the embedded design viewer
 
 - **Orbit modifier.** A host that sets `free_orbit_key` to Alt or Ctrl gets the style switch in Orbit mode,
@@ -2600,8 +2655,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** [The design links plan](docs/plans/2026-12-27-design-links.md) covers L1 to L5 (demos, embedded
   designs, hosted files, presentation and desktop links), now built. Work still open includes the following.
-  - **L6, GitHub** (`gh=<owner>/<repo>[@<ref>][:<path>]`) and **L7, Dropbox** (`dropbox=`, if its files can be read from
-    another site): after pull request #89 (file storage). Until then such a link says that it cannot be opened yet.
+  - **L6 (GitHub links)** and **L7 (Dropbox links)** need link handling on top of the storage backends.
+    Check cross-origin reads of shared Dropbox files first. `gh=` and `dropbox=` still report that they cannot open yet.
   - **L8, accounts:** after sign-in. The owner still has to choose between `/u/<username>/<design>` and a domain of its own
     (`hub.nuocad.com` or another).
   - **"Open in NuoCAD" in the chat's live 3D view.** `doc.link` in `nuocad-mcp` writes an `.html` file for a long link
@@ -2620,4 +2675,4 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Agent access.** Only the person can choose **Include my session** because it shares their views, clicks,
   voice notes and export history with anyone who gets the link. Headless `nuocad-mcp` has no interactive view,
   so it cannot play demos or follow `mode=view` or `mode=play`. An agent can make those links for the app to open.
-- **Priority:** P2. **Depends on:** pull request #89 for L6 (GitHub) and L7 (Dropbox), sign-in for L8 (accounts).
+- **Priority:** P2. **Depends on:** account sign-in for L8 (account links).

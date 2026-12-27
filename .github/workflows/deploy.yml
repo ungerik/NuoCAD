@@ -1,9 +1,11 @@
 name: deploy
 
-# The release of nuocad.com (docs/deploy.md). On every push to main: the app's full check lane (checks.yml, which only
-# this workflow runs for main), then scripts/build-release.sh, one gzipped tar of public/ (the built app) for the commit,
-# kept as a workflow artifact. Then, while the repository variable NUOCAD_DEPLOY is "true", the upload to the host as the
-# contract in ungerik/website's README ("Hosting other projects") says:
+# The release of NuoCAD and nuocad.com (docs/release.md, docs/deploy.md). On every push to main: the app's full check lane
+# (checks.yml, which only this workflow runs for main), then scripts/build-release.sh, one gzipped tar of public/ (the
+# built app) for the commit, kept as a workflow artifact. Then, while the repository variable NUOCAD_DEPLOY is "true":
+# the commit's version, when VERSION names one not published yet (each merged pull request brings one), as a GitHub
+# release with the package and the desktop apps (release.yml); and after it, since the site links that release's files,
+# the upload to the host as the contract in ungerik/website's README ("Hosting other projects") says:
 #
 #   tar -cz public | ssh deploy-nuocad@<server> release <40-char sha>
 #
@@ -18,11 +20,12 @@ on:
 permissions:
   contents: read
 
-# One run at a time, so releases go up in push order: a push waits for the run before it, and a newer push replaces one
-# still waiting (its commit is in the newer release anyway). An upload in progress is never cancelled.
+# One run at a time, so releases go up in push order. Each push waits for its turn (queue: max, up to 100), as each may
+# bring a version of its own: by default a newer push would replace the one waiting, and its version would never come out.
 concurrency:
   group: deploy-nuocad
   cancel-in-progress: false
+  queue: max
 
 jobs:
   # The app's own lane, as docs-check runs it on pull requests: a release is never built from a commit whose app checks
@@ -87,7 +90,41 @@ jobs:
           path: lgpl-sources/
           if-no-files-found: error
 
-  # The only job that can write to the repository: it runs no repository code, and it publishes only the archives the
+  # Whether the commit's version is published already: a push that left VERSION alone, or a re-run.
+  version:
+    if: vars.NUOCAD_DEPLOY == 'true'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      published: ${{ steps.version.outputs.published }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: VERSION
+          sparse-checkout-cone-mode: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="v$(cat VERSION)"
+          printf '%s\n' "$tag" | grep -qxE 'v[0-9]+\.[0-9]+\.[0-9]+' || { echo "VERSION holds no version: $tag" >&2; exit 1; }
+          # releases/tags/<tag> finds published releases only, never a draft.
+          if gh api "repos/$GH_REPO/releases/tags/$tag" --silent 2> err.txt; then
+            published=true
+            echo "::warning::$tag is published already: the site goes up without a new version (docs/release.md)"
+          elif grep -q "HTTP 404" err.txt; then
+            published=false
+          else
+            cat err.txt >&2; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+
+  # The only job of this file that can write to the repository (release.yml's publish job is the other): it runs no repository code, and it publishes only the archives the
   # commit's own licenses/sources.txt names, each checked against the hash that file pins (read from the commit here,
   # not taken from the build job, which runs the repository's code). It ends when the release is public with every file.
   sources:
@@ -145,11 +182,23 @@ jobs:
           missing=$(printf '%s\n' "$want" | grep -vxF -e "$have" || true)
           [ -z "$missing" ] || { echo "release $TAG is not complete:" >&2; echo "$missing" >&2; exit 1; }
 
+  # The commit's version, once the source archives its licences.txt links are published. A failure here keeps the site as
+  # it is: re-run the failed jobs.
+  release:
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.published == 'false' && needs.build.result == 'success' && (needs.sources.result == 'success' || needs.sources.result == 'skipped') }}
+    needs: [version, build, sources]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.version.outputs.tag }}
+    secrets: inherit
+
   # The only job that holds the deploy key: it runs no repository code, it sends the tar the build job made, once the
-  # source archives its licences.txt links are published.
+  # source archives its licences.txt links and the version its install link names are published.
   deploy:
-    if: ${{ !cancelled() && vars.NUOCAD_DEPLOY == 'true' && needs.build.result == 'success' && (needs.sources.result == 'success' || needs.sources.result == 'skipped') }}
-    needs: [build, sources]
+    if: ${{ !cancelled() && vars.NUOCAD_DEPLOY == 'true' && needs.build.result == 'success' && (needs.sources.result == 'success' || needs.sources.result == 'skipped') && needs.version.result == 'success' && (needs.release.result == 'success' || needs.version.outputs.published == 'true') }}
+    needs: [version, build, sources, release]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production

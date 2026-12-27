@@ -4,7 +4,78 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: research and a plan for NuoCAD's own kernel module (2026-12-27)
+## Unreleased: how the kernel gate is measured (2026-12-27)
+
+This is no port iteration, so it names no solidcraft commit. It adds tests, scripts and a report, and changes nothing in
+the app.
+
+The first piece of work on the gate of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`, step KM0: one
+slice of a kernel module of NuoCAD's own, measured against today's adapter) fixes how the slice is measured, before the
+slice exists. The report is `docs/kernel-gate-km0-measuring.md`.
+
+- **The slice's thirteen methods,** settled by a recorder that notes which kernel methods each test and each recorded
+  session calls.
+- **A frozen set of 1,986 tests and 57 recorded sessions** that call only those methods (`tests/kernel-gate/`). Two
+  tests and the sessions `faces-lost` and `three-bodies-fillet` were added so that every method is covered.
+- **A harness that runs two kernel adapters side by side** (`bun scripts/kernel/compare.ts`) and compares every call:
+  failures by their sentence, faces, edges and corners by order, name and place, and measures within the golden files'
+  tolerances. Today's adapter beside itself gives no difference, and adapters made wrong on purpose are caught. The
+  tests use it only when the environment asks for it (`KERNEL=both`).
+- **A timing script** (`scripts/kernel/timing.ts`) for the steps of the table of 2026-11-21, loading and an empty call,
+  with any number of adapters in one run.
+- **The OCCT classes today's adapter uses** (`docs/kernel-gate-km0-occt-classes.md`), read from its source and from
+  replicad's, and a C++ file that calls them, so that the module's size can be measured before its kernel is written.
+
+## v0.13.0 (2026-12-27): saving to Git, GitHub and the cloud, design links, and Section Analysis
+
+Designs save as folders, to Git and GitHub, or to Dropbox, Google Drive, OneDrive and S3, with a preview picture. A link opens a
+design or a demo. Section Analysis cuts the model open, geometry can be picked by box, lasso or rule, and construction axes, points
+and planes are built from it. Bodies have materials and a mass. An agent can ask you in the app and hear what you do.
+
+### Designs saved as folders, to Git and GitHub, or to cloud storage (2026-12-27)
+
+This is no port iteration, so it names no solidcraft commit. See the [file storage plan](docs/plans/2026-12-21-file-storage.md).
+
+- **File › Save As… and Open… ask where.** Choose the Browser Workspace (the web app's default), a local `.nuocad`
+  file or folder, GitHub, Dropbox, Google Drive, OneDrive or S3. Local folders need a Chromium-based browser or the
+  desktop app. Open reads long lists to the end and finds designs in Dropbox and OneDrive app subfolders.
+- **Save (Ctrl+S) writes back to the same place**, including a folder. NuoCAD asks before replacing a design
+  it finds changed in that folder. At a taken name, confirm the replacement or choose Force Overwrite.
+  Google Drive adds a second file instead. You can cancel a save. NuoCAD stops waiting after a minute without
+  an answer from a service, allowing extra time for uploads.
+- **Save a folder to see changes in Git.** NuoCAD leaves your own files in place, even in `assets/` and `sessions/`.
+  It asks before replacing another program's `manifest.json`. It skips hidden files and extra files you list in
+  `.nuocad-ignore`. Names that differ only in case count as the same.
+- **Save to GitHub** at the root of a repository or in a subfolder. Force Overwrite makes a commit without
+  rewriting branch history. Tick Include session tracks to add this sitting's track on this and later saves
+  to the same design. Earlier tracks stay. Creating a repository in NuoCAD takes a personal access token.
+  With desktop sign-in, create it on GitHub first. If the first save fails after creation, choose Existing repository.
+- **Connect to Dropbox, OneDrive and Google Drive** on the service's own page. NuoCAD sees its own app folder
+  in Dropbox and OneDrive and the files it made in Drive. In the browser, reconnect to Drive after an hour
+  and use a personal access token for GitHub. On the desktop, choose which repositories NuoCAD may use.
+- **Google Drive** keeps a name you changed there. Restore a file from the trash before saving to it.
+  A change made during the upload is replaced but stays in Drive's version history.
+- **S3** saves go back to the original bucket and server. NuoCAD warns if it cannot tell whether the file
+  changes there. The desktop app can reach only [supported storage hosts](docs/desktop/reference.md#storage-hosts).
+- **Save As… shows a live 3D view** to frame the preview. Save updates it from your current view when the design
+  changes, unless you pin a screenshot. NuoCAD uses maximum PNG compression for previews and screenshots.
+  Open shows thumbnails in the Browser Workspace and for unpacked GitHub designs.
+- **The desktop app remembers sign-ins and keys** unless you untick Remember. If the keychain cannot decrypt
+  them, NuoCAD can recover them later, except for services you disconnected. Without a usable keychain it
+  warns you and keeps them unencrypted in a file only your account can read. The web app keeps them in memory
+  unless you tick Remember to keep them in browser storage.
+- **File › Open Demo Design…** opens a demo's finished design without playing its construction.
+- **"Also save as" is now called "Export on save".** The app writes exports only beside a local `.nuocad` file.
+  It tells you when it skips them.
+- **For agents**, `file.save` takes `format: "directory"`. Both `doc.open` and `nuocad-mcp` take a project folder.
+  A save refuses a read-only log or manifest and files such as another program's manifest. It can replace an
+  existing design without asking. Cloud services, Git history and screenshot management are still in `TODOS.md`.
+- **For embedding apps**, `nuocad` exports the storage backends and folder format. The local filesystem and
+  Git backends are in `nuocad/mcp/server` ([library guide](docs/library.md)).
+- **For contributors**, each merge publishes a [version](docs/release.md) before updating the site.
+  A draft takes the package built from that commit. Published packages stay unchanged.
+
+### Research and a plan for NuoCAD's own kernel module (2026-12-27)
 
 This is no port iteration, so it names no solidcraft commit. It changes documents only.
 
@@ -73,7 +144,7 @@ This is no port iteration, so it names no solidcraft commit. It changes document
   `docs/design.md`, `docs/cad-landscape.md`, the porting guide and the remote-runtime findings each got a dated
   note that points at them.
 
-## Unreleased: the agent asks you, and hears what you do (2026-12-27)
+### The agent asks you, and hears what you do (2026-12-27)
 
 NuoCAD's own, no port. **An agent can ask in the app** for what only you can point at or judge.
 
@@ -93,7 +164,7 @@ NuoCAD's own, no port. **An agent can ask in the app** for what only you can poi
 - **Still to come.** MCP Events for clients connected over the HTTP address of `nuocad-bridge` or the desktop app. They
   have the `user` tool and the resource.
 
-## Unreleased: design links (2026-12-27)
+### Design links (2026-12-27)
 
 NuoCAD's own, no port. **A link opens a design**, in the browser and in the desktop app. Everything stands after the `#`,
 which browsers do not send to nuocad.com.
@@ -119,7 +190,7 @@ which browsers do not send to nuocad.com.
 
 Existing designs need no changes. The [design link formats](docs/design-links.md) stay readable in every later version.
 
-## Unreleased: selection tools (2026-12-27)
+### Selection tools (2026-12-27)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`select.*`, box selection,
 Select Other, modes and filters). See the [selection tools plan](docs/plans/2026-12-27-selection-tools.md).
@@ -162,7 +233,7 @@ Select Other, modes and filters). See the [selection tools plan](docs/plans/2026
 - **Changed:** a drag from an empty spot, which did nothing before, now selects, and a Shift or Ctrl click there keeps
   the selection, as upstream.
 
-## Unreleased: Section Analysis, a cut through the model to see inside (2026-12-27)
+### Section Analysis, a cut through the model to see inside (2026-12-27)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`inspect.section` and its `.save`,
 `.show`, `.list`, `.rename`, `.delete` and `.measure`).
@@ -194,7 +265,7 @@ Select Other, modes and filters). See the [selection tools plan](docs/plans/2026
 - **`inspect.section.measure`** gives the area, perimeter, centroid and holes of each region a plane cuts, from the
   exact faces.
 
-## Construction axes, points and planes, solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6` (2026-12-27)
+### Construction axes, points and planes, solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6` (2026-12-27)
 
 The rest of upstream's construction geometry: axes, points and eight more ways to make a plane, by hand and for agents
 through the same commands. Each is a step that holds what it was made from by reference, so it moves when that is edited,
@@ -239,7 +310,7 @@ Existing designs need no changes. One where a step had taken the wrong edge, or 
 built right when it is opened. An Offset Plane answered with a face earlier stays where it is; Paste New now copies it there. To open a design
 saved with one of the new construction steps, use a version of NuoCAD that knows that command.
 
-## Unreleased: materials and mass (2026-12-27)
+### Materials and mass (2026-12-27)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`material.*`, `body.mass`,
 `component.physical_override`, `inspect.center_of_mass`).
@@ -279,7 +350,7 @@ saved with one of the new construction steps, use a version of NuoCAD that knows
   solidcraft's material libraries and physically based rendering settings. `component.physical_override` stores a
   measured mass for robot files, which NuoCAD does not yet write. Properties shows it beside the calculated mass.
 
-## Unreleased: a sketch opened again keeps the part (2026-12-27)
+### A sketch opened again keeps the part (2026-12-27)
 
 This is no port iteration, so it names no solidcraft commit.
 
@@ -300,7 +371,7 @@ This is no port iteration, so it names no solidcraft commit.
 - **A step that can only be built by undoing a later one fails and says so**, instead of dropping the later step's change.
 - Every demo and every recorded session in `tests/sessions/` is tested by reopening and finishing each sketch unchanged.
 
-## Unreleased: the NuoCAD menu (2026-12-26)
+### The NuoCAD menu (2026-12-26)
 
 This is no port iteration, so it names no solidcraft commit.
 
@@ -315,7 +386,7 @@ This is no port iteration, so it names no solidcraft commit.
 - **Space works like Enter in every menu.** Use Up or Down to highlight an item, then press Space or Enter to choose it.
   Holding either key down runs the command only once.
 
-## Unreleased: newer packages, and Bun 1.5 and Node 26 in CI (2026-12-27)
+### Newer packages, and Bun 1.5 and Node 26 in CI (2026-12-27)
 
 This is no port iteration, so it names no solidcraft commit.
 
@@ -337,7 +408,7 @@ This is no port iteration, so it names no solidcraft commit.
   The token-counting script shows the API's request ID in errors again.
 - `NOTICE` and `ATTRIBUTION.md` carry the copyright lines of the new `fflate` and Inter releases.
 
-## Unreleased: the agent plugin installs v0.12.0 (2026-12-26)
+### The agent plugin installs v0.12.0 (2026-12-26)
 
 This is no port iteration, so it names no solidcraft commit. The plugin for Claude Code, Codex and Antigravity installed
 `v0.11.1` until now. Its agents get what `v0.12.0` brought: patterns, ribs and webs, Split Body, full-round fillets, steps

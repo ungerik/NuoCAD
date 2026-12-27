@@ -66,10 +66,31 @@ export function contentType(file: string): string {
   return TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream";
 }
 
+/** Where the page may send a design the user saves to, or fetch one from, a storage service (src/storage/): GitHub,
+ *  Dropbox, Google Drive, OneDrive (Graph, and the hosts it hands out for a file's content: personal accounts', then work
+ *  and school ones') and the S3 services with hosts of their own. An S3 server at any other address is out of reach. */
+export const STORAGE_HOSTS: readonly string[] = [
+  "https://api.github.com",
+  "https://api.dropboxapi.com",
+  "https://content.dropboxapi.com",
+  "https://www.googleapis.com",
+  "https://graph.microsoft.com",
+  "https://api.onedrive.com",
+  "https://*.1drv.com",
+  "https://*.microsoftpersonalcontent.com",
+  "https://*.sharepoint.com",
+  "https://*.amazonaws.com",
+  "https://*.r2.cloudflarestorage.com",
+  "https://*.backblazeb2.com",
+  "https://*.digitaloceanspaces.com",
+  "https://*.wasabisys.com",
+];
+
 /** The window's Content-Security-Policy, sent with the app's HTML. Scripts only from the app folder, and WASM compiled
- *  ('wasm-unsafe-eval', which OCCT and planegcs need); no frames, no plugins, no form posts. The page reaches no web
- *  server: compute goes through the main process (EL3, compute.ts), and loopback neither: agents reach the window over
- *  IPC from the main process's own listener (EL6, agentServer.ts), not through nuocad-bridge. */
+ *  ('wasm-unsafe-eval', which OCCT and planegcs need); no frames, no plugins, no form posts. The page reaches the storage
+ *  services by name (STORAGE_HOSTS) and no other web server: compute goes through the main process (EL3, compute.ts),
+ *  and loopback neither: agents reach the window over IPC from the main process's own listener (EL6, agentServer.ts),
+ *  not through nuocad-bridge. */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
@@ -79,7 +100,7 @@ export const CONTENT_SECURITY_POLICY = [
   "media-src 'self' data: blob:",
   "font-src 'self' data:",
   "worker-src 'self' blob:",
-  "connect-src 'self' data: blob:",
+  `connect-src 'self' data: blob: ${STORAGE_HOSTS.join(" ")}`,
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
