@@ -1,0 +1,78 @@
+// The environment switches of the kernel gate, for the kernel that tests/support.ts shares (docs/kernel-gate-km0-measuring.md
+// "Running the harness"):
+//
+//   KERNEL=today|second|both   which adapter the tests get: today's (as without the switch), the second in its place, or
+//                              both, each call compared; a test whose calls differ fails when it ends
+//   KERNEL_SECOND=<file>       the second adapter (adapter.ts); today's once more without it
+//   KERNEL_SET=frozen          only the tests of the frozen set, the others skipped
+//   KERNEL_DISTURB=1           unrelated memory is allocated before every call
+//   KERNEL_REPORT=<directory>  what was compared, one file per test file
+//   KERNEL_RECORD=<directory>  which methods each test calls, one file per test file (recorder.ts)
+
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, afterEach, beforeEach, expect } from "vitest";
+import type { ReplicadKernel } from "../../src/kernel/replicad.js";
+import { openSecond } from "./adapter.js";
+import { frozenSet, inFrozenSet } from "./frozen.js";
+import { alone, pair, Watch, type Tallies } from "./pair.js";
+import { CallRecorder } from "./recorder.js";
+
+/** What one test file's run compared. */
+export interface GateReport {
+  readonly file: string;
+  readonly second: string;
+  readonly tests: readonly { readonly name: string; readonly differs: string | null }[];
+  readonly tallies: Tallies;
+}
+
+const ROOT = path.resolve(import.meta.dirname, "..", "..");
+const ADAPTERS = ["today", "second", "both"] as const;
+
+export function gateFromEnvironment(env: NodeJS.ProcessEnv = process.env): { kernel(today: ReplicadKernel): Promise<ReplicadKernel>; hook(): void } | null {
+  const { KERNEL: which = "today", KERNEL_SET: only, KERNEL_REPORT: report, KERNEL_RECORD: record } = env;
+  if (!ADAPTERS.includes(which as never)) throw new Error(`KERNEL is ${ADAPTERS.join(", ")}, not ${which}`);
+  if (only !== undefined && only !== "frozen") throw new Error(`KERNEL_SET is frozen or not set, not ${only}`);
+  if (which === "today" && !only && !record) return null;
+  if (record && which !== "today") throw new Error("KERNEL_RECORD records today's adapter: not together with KERNEL");
+  const disturb = env.KERNEL_DISTURB === "1";
+  const recorder = record ? new CallRecorder() : null, watch = new Watch(), set = only ? frozenSet() : null;
+  const tests: { name: string; differs: string | null }[] = [];
+  let name = "";
+  const file = () => path.relative(ROOT, expect.getState().testPath!);
+  return {
+    async kernel(today) {
+      if (recorder) return recorder.watch(today);
+      if (which === "today") return today;
+      const second = await openSecond();
+      name = second.name;
+      if (disturb && !second.disturb) throw new Error(`KERNEL_DISTURB: ${name} has no disturb (tests/kernel-gate/adapter.ts)`);
+      if (which === "second") return alone(second, watch, disturb) as ReplicadKernel;
+      const { disturbance } = await import("./today.js"), ours = disturb ? disturbance() : undefined;
+      return pair(today, second, watch, ours && (() => (ours(), second.disturb!())));
+    },
+    hook() {
+      // Registered as support.ts loads, before a test file's own hooks: it starts before them and ends after them.
+      beforeEach(({ task, skip }) => {
+        if (set && !inFrozenSet(set, file(), task.fullTestName)) skip("not in the kernel gate's frozen set");
+        recorder?.start(task.fullTestName);
+      });
+      afterEach(({ task }) => {
+        recorder?.end();
+        if (which === "today") return;
+        const differs = watch.take();
+        tests.push({ name: task.fullTestName, differs });
+        if (differs) throw new Error(differs);
+      });
+      afterAll(() => {
+        if (recorder) recorder.write(record!, file());
+        if (report && which !== "today") {
+          fs.mkdirSync(report, { recursive: true });
+          fs.writeFileSync(path.join(report, `${file().replace(/[\\/]/g, "__")}.json`), JSON.stringify({ file: file(), second: name, tests, tallies: watch.tallies } satisfies GateReport));
+        }
+        const differs = watch.take();
+        if (differs) throw new Error(differs);
+      });
+    },
+  };
+}

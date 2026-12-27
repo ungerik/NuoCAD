@@ -22,7 +22,6 @@ export interface FileCalls {
 export interface TestCalls {
   /** The titles of the describes round it and its own, joined as vitest joins them. */
   readonly name: string;
-  readonly state: string;
   readonly calls: Readonly<Partial<Record<Method, number>>>;
 }
 
@@ -45,7 +44,7 @@ export function watched<K extends object>(kernel: K, before: (method: Method) =>
 
 export class CallRecorder {
   private readonly hooks: Counts = {};
-  private readonly tests: { name: string; state: string; calls: Counts }[] = [];
+  private readonly tests: { name: string; calls: Counts }[] = [];
   private current: Counts = this.hooks;
 
   watch<K extends object>(kernel: K): K {
@@ -53,12 +52,10 @@ export class CallRecorder {
   }
 
   start(name: string): void {
-    this.tests.push({ name, state: "run", calls: (this.current = {}) });
+    this.tests.push({ name, calls: (this.current = {}) });
   }
 
-  end(state: string): void {
-    const test = this.tests.at(-1);
-    if (test) test.state = state;
+  end(): void {
     this.current = this.hooks;
   }
 

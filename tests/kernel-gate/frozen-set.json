@@ -20,7 +20,83 @@
   "three-bodies-fillet.nuocad",
   "faces-lost.nuocad"
  ],
- "left_out": [],
+ "left_out": [
+  {
+   "file": "tests/fillet-features.test.ts",
+   "name": "the kernel's memory after a solid.fillet > holds nothing it searched a face with",
+   "reason": "counts the OCCT objects today's adapter leaves in its own instance, which the harness's reads of a body change"
+  },
+  {
+   "file": "tests/fillet-features.test.ts",
+   "name": "a solid.fillet the kernel cannot measure > fails when the kernel finds no distance, rather than take it for clear",
+   "reason": "makes OCCT fail by replacing its functions in today's instance, which no other adapter runs on"
+  },
+  {
+   "file": "tests/stl-export.test.ts",
+   "name": "file.save_mesh > refuses a body whose mesh is not closed, with upstream's reason",
+   "reason": "hands the kernel a body it makes round a replicad shape by hand, which only today's adapter can read"
+  },
+  {
+   "file": "tests/tessellation.test.ts",
+   "name": "tessellate for print > refuses an open shape, and one whose faces meet four at an edge",
+   "reason": "hands the kernel a body it makes round a replicad shape by hand, which only today's adapter can read"
+  },
+  {
+   "file": "tests/tessellation.test.ts",
+   "name": "tessellate for print > refuses a print mesh that welding leaves empty",
+   "reason": "hands the kernel a body it makes round a replicad shape by hand, which only today's adapter can read"
+  },
+  {
+   "file": "tests/tessellation.test.ts",
+   "name": "tessellate for print > keeps small features far from the origin, and refuses a body whose weld gap passes the tolerance",
+   "reason": "hands the kernel a body it makes round a replicad shape by hand, which only today's adapter can read"
+  },
+  {
+   "file": "tests/ui-datums.test.ts",
+   "name": "a construction dialog > takes origin planes, axes and the origin, sketches and other construction geometry, by step id",
+   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
+  },
+  {
+   "file": "tests/ui-datums.test.ts",
+   "name": "a construction dialog > averages as many points as are clicked, a second click taking one out",
+   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
+  },
+  {
+   "file": "tests/ui-datums.test.ts",
+   "name": "Plane, Axis and Point > goes over to a method chosen in the Type row with its picks, and back",
+   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
+  },
+  {
+   "file": "tests/ui-datums.test.ts",
+   "name": "a construction axis and point in the view and the lists > is picked on its line, a body in front hiding it but for a dialog that waits for one, and a point through bodies",
+   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
+  },
+  {
+   "file": "tests/ui-datums.test.ts",
+   "name": "a construction axis and point in the view and the lists > is picked close up in perspective, where one end of it is behind the eye",
+   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
+  },
+  {
+   "file": "tests/ui-datums.test.ts",
+   "name": "a construction axis and point in the view and the lists > goes into an open dialog by a click in the view, and a sketch's line and circle do",
+   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
+  },
+  {
+   "file": "tests/ui-datums.test.ts",
+   "name": "a construction axis and point in the view and the lists > has a row with an eye under Construction, an own name in the timeline, and is renamed, hidden, found and deleted",
+   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
+  },
+  {
+   "file": "tests/ui-datums.test.ts",
+   "name": "a construction axis and point in the view and the lists > is drawn in a picture made without a browser",
+   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
+  },
+  {
+   "file": "tests/ui-datums.test.ts",
+   "name": "what is selected when a construction dialog opens > gives Offset Plane a point to go through only where one is selected",
+   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
+  }
+ ],
  "tests": {
   "tests/agent-ask.test.ts": {
    "user.ask > previews a feature's value as it moves, and lands it on Done as one undo step": "primitive measure tessellate faceSurfaces",
@@ -721,9 +797,7 @@
    "a solid.fillet over a feature that is hard to measure > looks at a plate's edges and keeps handles in proportion to its holes that the round takes whole, not to their square": "extrude boolean measure meets fillet",
    "a solid.fillet over a feature that is hard to measure > looks at a plate's edges and keeps handles in proportion to its holes half of which the round takes whole, not to their square": "extrude boolean measure meets fillet",
    "the kernel's memory after a solid.fillet > holds no builder's result when the round runs over a hole": "extrude boolean measure meets fillet",
-   "the kernel's memory after a solid.fillet > holds no builder's result when the round is refused for a boss": "extrude boolean measure meets fillet",
-   "the kernel's memory after a solid.fillet > holds nothing it searched a face with": "extrude boolean measure meets fillet",
-   "a solid.fillet the kernel cannot measure > fails when the kernel finds no distance, rather than take it for clear": "extrude boolean measure meets fillet"
+   "the kernel's memory after a solid.fillet > holds no builder's result when the round is refused for a boss": "extrude boolean measure meets fillet"
   },
   "tests/handover.test.ts": {
    "a demo taken over > basic-solids.nuocad opens, cut at the first, middle and last step, to the design shown there": "primitive boolean measure tessellate faceSurfaces meets fillet",
@@ -1816,7 +1890,6 @@
    "file.save_mesh > saves the bodies named, and refuses a name that is no body": "extrude measure tessellate",
    "file.save_mesh > refuses out-of-range and unported parameters with a reason": "extrude measure tessellate",
    "file.save_mesh > is refused while a step does not build, naming the steps": "extrude measure tessellate fillet",
-   "file.save_mesh > refuses a body whose mesh is not closed, with upstream's reason": "extrude measure tessellate",
    "file.save_mesh > refuses an export that writes no triangles, and names the body the kernel cannot mesh": "extrude measure",
    "file.save_mesh > writes the bodies as a 3MF, one object each, in the unit asked for": "extrude measure tessellate",
    "file.save_mesh: the design properties in a 3MF > writes Title, Designer, Description and LicenseTerms from the design properties, and nothing else of them": "extrude measure tessellate",
@@ -1829,9 +1902,6 @@
   "tests/tessellation.test.ts": {
    "tessellate for print > gives a box as 8 shared corners and 12 triangles enclosing its volume": "extrude measure tessellate",
    "tessellate for print > closes filleted and holed bodies within the tolerance of their volume": "extrude measure tessellate fillet",
-   "tessellate for print > refuses an open shape, and one whose faces meet four at an edge": "tessellate",
-   "tessellate for print > refuses a print mesh that welding leaves empty": "tessellate",
-   "tessellate for print > keeps small features far from the origin, and refuses a body whose weld gap passes the tolerance": "tessellate",
    "tessellate for print > refuses a purpose or tolerance it does not know": "extrude measure tessellate"
   },
   "tests/thumbnail.test.ts": {
@@ -1945,17 +2015,6 @@
    "a construction plane in the view and the lists > follows a preview of its distance": "extrude measure tessellate faceSurfaces",
    "construction planes as an agent sees them > reads the selected plane with the reference commands take, and marks it by name or step": "extrude measure tessellate faceSurfaces",
    "construction planes as an agent sees them > draws the plane in a picture made without a browser, unless it is hidden": "extrude measure tessellate faceSurfaces"
-  },
-  "tests/ui-datums.test.ts": {
-   "a construction dialog > takes origin planes, axes and the origin, sketches and other construction geometry, by step id": "primitive extrude measure tessellate faceSurfaces",
-   "a construction dialog > averages as many points as are clicked, a second click taking one out": "primitive extrude measure tessellate faceSurfaces",
-   "Plane, Axis and Point > goes over to a method chosen in the Type row with its picks, and back": "primitive extrude measure tessellate faceSurfaces",
-   "a construction axis and point in the view and the lists > is picked on its line, a body in front hiding it but for a dialog that waits for one, and a point through bodies": "primitive extrude measure tessellate faceSurfaces",
-   "a construction axis and point in the view and the lists > is picked close up in perspective, where one end of it is behind the eye": "primitive extrude measure tessellate faceSurfaces",
-   "a construction axis and point in the view and the lists > goes into an open dialog by a click in the view, and a sketch's line and circle do": "primitive extrude measure tessellate faceSurfaces",
-   "a construction axis and point in the view and the lists > has a row with an eye under Construction, an own name in the timeline, and is renamed, hidden, found and deleted": "primitive extrude measure tessellate faceSurfaces",
-   "a construction axis and point in the view and the lists > is drawn in a picture made without a browser": "primitive extrude measure tessellate faceSurfaces",
-   "what is selected when a construction dialog opens > gives Offset Plane a point to go through only where one is selected": "primitive extrude measure tessellate faceSurfaces"
   },
   "tests/ui-design-links.test.ts": {
    "opening a link > opens a design in the link as an unsaved copy, and forgets the address at the first edit": "extrude measure tessellate faceSurfaces",
