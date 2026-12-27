@@ -2499,3 +2499,22 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Wingwright Studio's sketch plan found that planegcs 1.1.7 does not solve spline curves, so it made the control points solver points and kept the curve out of constraints (`docs/2d-sketch-editor-plan.md` on Studio's branch `ungerik/2d-shape-editor`). Check that against the version pinned here before choosing what Tangent and Coincident mean on a spline.
 - **Effort:** CC M. **Priority:** P1. **Depends on:** nothing.
 - **Completed:** #21 (2026-11-19), with `sketch.ellipse` and `sketch.constraint.curvature`. Open: which constraints a fit point spline's curve takes (planegcs has no natural cubic); see the PR.
+
+## P2 — Design links: what is left (2026-12-27)
+
+- **What:** `docs/plans/2026-12-27-design-links.md`, L1 to L5 are built. Left:
+  - **L6, GitHub** (`gh=<owner>/<repo>[@<ref>][:<path>]`) and **L7, Dropbox** (`dropbox=`, if its files can be read from
+    another site): after pull request #89 (file storage). Until then such a link says that it cannot be opened yet.
+  - **L8, accounts:** after sign-in. The owner still has to choose between `/u/<username>/<design>` and a domain of its own
+    (`hub.nuocad.com` or another).
+  - **"Open in NuoCAD" in the chat's live 3D view.** `doc.link` in `nuocad-mcp` writes an `.html` file for a long link
+    instead. The button needs an app-only tool answered in `nuocad-mcp`, its auto front, the bridge's relay and the tab, and
+    a check of how long a link each client opens for a view (`ui/open-link`).
+  - **The plugin's `design-part` skill ending with a link.** The plugin installs `v0.12.0`, which has no `doc.link`. When it
+    moves to a release that has, `plugins/nuocad/PRIVACY.md` changes too: it says the server makes no requests beyond the
+    computer, and `doc.open_link` with an address makes one (or the launcher passes `--no-fetch`).
+  - **"Open in the desktop app" on the web page:** the app registers `nuocad://`, but a page cannot tell whether it is
+    installed, and Windows may cut long addresses. File › Open Link… takes any length.
+  - **How long a link Safari and Firefox keep** was not measured; Chrome keeps 1,900 KiB.
+  - **`nuocad://` was tested up to the page,** not with an installed, signed app on each system.
+- **Priority:** P2. **Depends on:** pull request #89 for L6 and L7, sign-in for L8.

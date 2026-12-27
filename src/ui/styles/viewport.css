@@ -592,6 +592,36 @@
     opacity: 0.9;
   }
 
+  .bare-button {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px 5px 6px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: color-mix(in oklch, var(--color-popover) 80%, transparent);
+    color: var(--color-popover-foreground);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    opacity: 0.75;
+  }
+
+  .bare-button:hover,
+  .bare-button:focus-visible {
+    opacity: 1;
+  }
+
+  .bare-button img {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+  }
+
   .demo-close {
     width: 28px;
     height: 28px;

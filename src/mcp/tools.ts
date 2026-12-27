@@ -513,7 +513,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     file: {
       description: (c) => {
         const exports = shown(c).filter(writesFile).map((x) => x.id);
-        return `Run a file command: save the design to a file or open one in its place${exports.length ? `, or write an export to a file (${exports.join(", ")} with \`path\`: the format from its extension, an existing file replaced, an export record kept with the design)` : ""}. The host decides which paths it reads and writes. Opening replaces the design, and none of these is undone by undo. Commands: ${[ids(c, "file-io"), ...exports].join(", ")}.`;
+        return `Run a file command: save the design to a file or open one in its place, or make or open a link that holds a design${exports.length ? `, or write an export to a file (${exports.join(", ")} with \`path\`: the format from its extension, an existing file replaced, an export record kept with the design)` : ""}. The host decides which paths it reads and writes. Opening replaces the design, and none of these is undone by undo. Commands: ${[ids(c, "file-io"), ...exports].join(", ")}.`;
       },
       inputSchema: { type: "object", properties: { id: { type: "string", description: "A file-io command id, or an export to write to its `path`" }, params: { type: "object", description: "The command's params" } }, required: ["id"], additionalProperties: false },
       annotations: FILE_IO,

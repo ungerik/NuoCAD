@@ -3,11 +3,12 @@
 // `view` drawing the design in software (src/view/headless.ts, docs/plans/2026-12-18-agent-views.md V4). A client that
 // starts a command (Claude Code, Claude Desktop) runs it:
 //
-//   nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless] [--version]
+//   nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless] [--no-fetch] [--version]
 //
 //   --commands sketch.*,inspect.*   the commands the tools accept (ids, or prefixes ending in *); default all
 //   --tools read,execute,screenshot the tools served, by their default names; default all
 //   --headless                      never move to a NuoCAD tab (auto mode's move, below)
+//   --no-fetch                      open no design from an https address (doc.open_link)
 //   --version                       prints the version, then exits (--help prints it too)
 //
 // The design is opened from the file when one is given, else it starts empty. The file tool saves it (file.save, by
@@ -43,7 +44,7 @@ import { version } from "../version.js";
 
 export { bridgeStateFile };
 
-export const USAGE = "usage: nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless] [--version]";
+export const USAGE = "usage: nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless] [--no-fetch] [--version]";
 
 /** The tools the command serves: the default tools, the view tools, and the live 3D view (its app-only scene tool goes
  *  with show_design). */
@@ -55,6 +56,8 @@ export interface CliArgs {
   readonly commands: readonly string[] | null;
   readonly tools: readonly ServedToolName[] | null;
   readonly headless: boolean;
+  /** No design is fetched from an https address. */
+  readonly noFetch: boolean;
 }
 
 /** The arguments, or what is wrong with them. */
@@ -63,6 +66,7 @@ export function parseArgs(argv: readonly string[]): { ok: true; args: CliArgs } 
   let commands: string[] | null = null;
   let tools: ServedToolName[] | null = null;
   let headless = false;
+  let noFetch = false;
   const list = (flag: string, v: string | undefined): string[] | string => {
     const items = (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     return items.length ? items : `${flag} needs a comma-separated list`;
@@ -73,6 +77,10 @@ export function parseArgs(argv: readonly string[]): { ok: true; args: CliArgs } 
     if (a === "--version") return { ok: false, error: version, version: true };
     if (a === "--headless") {
       headless = true;
+      continue;
+    }
+    if (a === "--no-fetch") {
+      noFetch = true;
       continue;
     }
     if (a === "--commands") {
@@ -89,7 +97,7 @@ export function parseArgs(argv: readonly string[]): { ok: true; args: CliArgs } 
     else if (file !== null) return { ok: false, error: `one design file at most (got ${file} and ${a})` };
     else file = a;
   }
-  return { ok: true, args: { file, commands, tools, headless } };
+  return { ok: true, args: { file, commands, tools, headless, noFetch } };
 }
 
 /** Runs the server until the client leaves; answers the exit code for a start that failed. */
@@ -103,7 +111,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     process.stderr.write(`${parsed.help ? `nuocad-mcp ${version}` : parsed.error}\n${USAGE}\n`);
     return parsed.help ? 0 : 2;
   }
-  const { file, commands, tools, headless } = parsed.args;
+  const { file, commands, tools, headless, noFetch } = parsed.args;
   let log: string | null = null;
   let project: Project | null = null;
   if (file !== null) {
@@ -155,7 +163,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     const stepFiles = nodeStepReader({ root, projectDir });
     // Linked STEP files (step A3a) are looked for below root too: `relative` against the open design file's folder.
     const linkFiles = nodeLinkFiles({ root, projectDir });
-    const files = { ...nodeFileHandlers({ root, file: own, project, onFile: (f, revision) => { currentFile = f; savedRevision = revision; unsavedRecord = false; }, onUnsavedRecord: () => { unsavedRecord = true; } }), ...linkHandlers(linkFiles, stepFiles) };
+    const files = { ...nodeFileHandlers({ root, file: own, project, ...(noFetch ? { fetch: null } : {}), onFile: (f, revision) => { currentFile = f; savedRevision = revision; unsavedRecord = false; }, onUnsavedRecord: () => { unsavedRecord = true; } }), ...linkHandlers(linkFiles, stepFiles) };
     /** Whether an agent can save here: the file tool is served, and takes file.save. */
     const saves = !exclude.includes("file") && commandServed({ ...(commands ? { commands } : {}), files }, "file.save", "file-io");
     // A canvas.insert names an image file by its path, read there too.

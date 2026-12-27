@@ -24,6 +24,18 @@
     box-shadow: 0 8px 24px -8px rgb(0 0 0 / 28%);
   }
 
+  /* A design presented by a link with `ui=none`: only the viewport, without its tools. */
+  .app.bare {
+    grid-template-rows: 1fr;
+  }
+
+  .app.bare > :is(.appbar, .toolbar, .cmdline, .timeline, .voicepanel),
+  .app.bare .main > :not(.viewport),
+  .app.bare .viewport > :is(.navbar, .viewcube) {
+    /* Important: the app bar's own `flex` utility is in a later layer, which wins otherwise. */
+    display: none !important;
+  }
+
   .main {
     display: flex;
     min-height: 0;

@@ -411,7 +411,7 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   the list, `false` turns the check off behind a proxy that checks. A session ends with the client's DELETE (the SDK
   client's `terminateSession()`), or when `maxSessions` (64) pushes it out; `handler.close()` ends them all.
 - **`nuocad-mcp`** is the default assembly: `nuocad-mcp [design.nuocad | log.jsonl] [--commands sketch.*,inspect.*]
-  [--tools read,execute,…] [--headless] [--version]`. It opens the file in a headless runtime (without one it starts an empty
+  [--tools read,execute,…] [--headless] [--no-fetch] [--version]`. It opens the file in a headless runtime (without one it starts an empty
   design; with neither a file nor a flag it runs in auto mode, below) and
   serves NuoCAD's tools and resources over stdio, with the `file` tool: `file.save` writes the design back (or to
   another `.nuocad` or `.jsonl` path; designs with STEP, mesh, or canvas assets require `.nuocad`) with its Also save

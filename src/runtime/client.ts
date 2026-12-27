@@ -20,6 +20,8 @@ export interface Transport {
 export class RuntimeClient {
   private next = 0;
   private readonly waiting = new Map<number, (r: Response) => void>();
+  /** When each waiting request was sent, in that order. */
+  private readonly sent = new Map<number, number>();
   private dead: string | null = null;
   private readonly listeners = new Set<(p: Pushed) => void>();
   /** The hello came: requests post at once from then on. */
@@ -77,6 +79,7 @@ export class RuntimeClient {
           const { id, body } = m.data as unknown as Envelope<Response>;
           const done = this.waiting.get(id);
           this.waiting.delete(id);
+          this.sent.delete(id);
           done?.(body);
         };
         this.started = true;
@@ -105,6 +108,11 @@ export class RuntimeClient {
     this.transport.close?.();
   }
 
+  /** When the oldest request still waiting for its answer was sent (Date.now()), or null when none waits. */
+  waitingSince(): number | null {
+    return this.sent.values().next().value ?? null;
+  }
+
   /** The runtime is gone (or this client closed): every waiting request answers `failed`, and so will every later one. */
   private stop(why: string): void {
     if (this.dead) return;
@@ -113,6 +121,7 @@ export class RuntimeClient {
     this.kernelCame(why);
     for (const done of this.waiting.values()) done(this.failed());
     this.waiting.clear();
+    this.sent.clear();
   }
 
   /** Waits for the worker's hello first: a message posted while it still loads its WebAssembly finds no handler and is
@@ -123,6 +132,7 @@ export class RuntimeClient {
     const id = ++this.next;
     return new Promise((resolve) => {
       this.waiting.set(id, resolve);
+      this.sent.set(id, Date.now());
       this.transport.postMessage({ nuocad: PROTOCOL, id, body } satisfies Envelope<Request>);
     });
   }

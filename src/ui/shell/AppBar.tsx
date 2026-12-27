@@ -31,6 +31,7 @@ import { openDemos, useDemos } from "../demos";
 import { COPYRIGHT, legalMenuItems, openAbout, openTab, REPOSITORY, useAbout } from "../about";
 import { desktop, desktopDownload, quitMenuItems } from "../desktop";
 import { updateMenuItems, useUpdates } from "../updates";
+import { openCopyLink, openOpenLink } from "../linkWindow";
 import { openMcpTutorial } from "../mcpTutorial";
 
 /** NuoCAD's logo (src/ui/assets/brand/logo.svg, the favicon too): an extruded N on the accent tile. */
@@ -133,6 +134,8 @@ export function AppBar() {
     { label: "Save", key: "Ctrl+S", run: () => void saveDesign() },
     { label: "Save As…", key: "Ctrl+Shift+S", run: () => void saveDesign(true) },
     { label: "Save a Copy Without Sessions…", tip: "Save the design as a new file without the session tracks (the view, picks and dialogs of each sitting), for sharing; this design keeps its file", run: () => void saveCopyWithoutSessions() },
+    { label: "Copy Link…", disabled: revision === 0 ? "nothing was built yet" : null, tip: "Make a link that holds this design: whoever opens it gets a copy to edit, a read-only view, or its construction played", run: () => openCopyLink() },
+    { label: "Open Link…", tip: "Open a design from a NuoCAD link, or from the https:// address of a .nuocad file", run: () => openOpenLink() },
     { label: "Choose Folder for Also Save As…", tip: "The folder Save writes the design's Also save as exports in (Design Properties ticks STL, 3MF or STEP): the folder the design file is in, granted once while this page is open", run: () => void chooseAlsoSaveFolder() },
     "sep",
     { label: "Replay Construction", disabled: revision === 0 ? "nothing was built yet" : null, tip: "Play back how this design was built, step by step (the design is locked meanwhile)", run: () => void startReplay() },

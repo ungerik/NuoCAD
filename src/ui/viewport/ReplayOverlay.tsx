@@ -82,6 +82,7 @@ export function ReplayOverlay() {
   const rp = useStore((s) => s.replay);
   // A demo's banner (DemoBanner) holds the top of the viewport: the caption goes under it.
   const demo = useDemos((d) => d.playing !== null);
+  const viewing = useDemos((d) => d.playing?.watch.view === true);
   const pace = usePace();
   const [frame, setFrame] = useState(overlayFrame);
   const rev = rp ? shownRevision(rp) : 0;
@@ -120,7 +121,8 @@ export function ReplayOverlay() {
     };
   }, [track, rev, pace.mode, pace.speed, pace.intervalMs]);
 
-  const cards = overlayCards(track ?? [], rev);
+  // A design opened to look at (a link's mode=view) rests at its last step: what that step did is no news to its viewer.
+  const cards = viewing && rp && !rp.playing && rp.at >= rp.histories[rp.history].length ? { card: null, caption: null } : overlayCards(track ?? [], rev);
   overlayFrame.card = cards.card;
   overlayFrame.caption = cards.caption;
   if (!rp) return null;

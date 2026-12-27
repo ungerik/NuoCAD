@@ -89,6 +89,19 @@ describe.skipIf(!CHROME)("the built app starting", () => {
     expect(page!.errors).toEqual([]);
   }, 120_000);
 
+  // The simulated page of tests/ui-design-links.test.ts has no layout: only here does a style that loses to another show.
+  it("fills the window with the 3D view for a link with ui=none, and brings the app back", async () => {
+    page = await chrome.open(`${origin}#demo=ribs&mode=view&ui=none`);
+    const until = (what: string) => page!.evaluate<boolean>(`(async () => { for (let i = 0; i < 600; i++) { if (${what}) return true; await new Promise((r) => setTimeout(r, 100)); } return false; })()`, 65_000);
+    const drawn = `[".appbar", ".toolbar", ".browser", ".cmdline", ".timeline", ".navbar"].filter((s) => document.querySelector(s)?.getClientRects().length)`;
+    expect(await until(`document.querySelector(".bare-button")`)).toBe(true);
+    expect(await page.evaluate(drawn)).toEqual([]);
+    expect(await page.evaluate(`(({ width, height }) => [width === innerWidth, height === innerHeight])(document.querySelector(".viewport").getBoundingClientRect())`)).toEqual([true, true]);
+    await page.evaluate(`document.querySelector(".bare-button").click()`);
+    expect(await until(`${drawn}.length === 6`)).toBe(true);
+    expect(page.errors).toEqual([]);
+  }, 150_000);
+
   it("runs when the download of OpenCascade breaks off once", async () => {
     let broken = 0;
     fault = (url, file, res) => {

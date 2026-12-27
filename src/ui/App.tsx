@@ -23,6 +23,9 @@ import { McpTutorialWindow } from "./dialogs/McpTutorialWindow";
 import { VectorizeDialog } from "./dialogs/VectorizeDialog";
 import "./styles/index.css";
 import { ChoiceMenu } from "./shell/ChoiceMenu";
+import { CopyLinkWindow } from "./dialogs/CopyLinkWindow";
+import { LinkWindow } from "./dialogs/LinkWindow";
+import { useDemos } from "./dialogs/demosState";
 import { installVoice } from "./voice";
 
 export function App() {
@@ -31,9 +34,11 @@ export function App() {
   const replaying = useStore((s) => s.replay !== null);
   // Tailwind's `dark:` variant and the dark tokens read `.dark` here, so an embedding page's own <html> class stays its.
   const dark = useStore((s) => s.theme === "dark");
+  // A design presented by a link with `ui=none`: only the viewport shows (styles/shell.css).
+  const bare = useDemos((d) => d.playing?.watch.bare === true);
   const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
   return (
-    <div ref={setRootEl} className={dark ? "app nuocad-root dark" : "app nuocad-root"}>
+    <div ref={setRootEl} className={`app nuocad-root${dark ? " dark" : ""}${bare ? " bare" : ""}`}>
       <PortalContainerProvider value={rootEl}>
         <AppBar />
         <Toolbar />
@@ -53,6 +58,8 @@ export function App() {
         <DemosWindow />
         <McpTutorialWindow />
         <AboutWindow />
+        <CopyLinkWindow />
+        <LinkWindow />
       </PortalContainerProvider>
     </div>
   );

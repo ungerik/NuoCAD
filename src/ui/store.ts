@@ -669,6 +669,8 @@ export interface AppState {
   mutate(call: OpCall, intent: string, design?: number): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }>;
   /** Resolves once the mutations queued so far have answered and their snapshots are adopted. */
   settled(): Promise<void>;
+  /** When the oldest request the runtime has not answered yet was sent (Date.now()), or null. */
+  waitingSince(): number | null;
   requestPreview(call: OpCall | null): void;
   /** A mutation tried on a copy of the design, for a tool that needs to know what it would do (never committed). */
   dryRun(call: OpCall): Promise<Response | null>;
@@ -1068,6 +1070,10 @@ export const useStore = create<AppState>()((set, get) => {
 
     settled() {
       return queue.then(() => undefined);
+    },
+
+    waitingSince() {
+      return client?.waitingSince() ?? null;
     },
 
     async dryRun(call) {

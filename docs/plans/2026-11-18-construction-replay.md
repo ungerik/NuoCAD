@@ -9,6 +9,9 @@ test. Its next part, feature demos (one scripted demo per feature group, played 
 editable design), is planned below in "Feature demos" (2026-12-13; D1, the demo corpus, D2, the generated track and
 the caption card, D3, the gallery, D4, Take over, and D5, the other demos, built).
 
+Links that open and play a demo or any other design from NuoCAD's address: [2026-12-27-design-links.md](2026-12-27-design-links.md)
+(built 2026-12-27).
+
 ## Where it came from (owner, 2026-11-18)
 
 Two requests, made in Conductor workspaces whose chats survive only as Claude Code session logs (Conductor no longer

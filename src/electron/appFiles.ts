@@ -8,6 +8,7 @@
 // URL resolves to a file inside the app folder or to nothing: no `..`, no encoded separators, no other host.
 
 import path from "node:path";
+import { MAX_FILE_TEXT } from "../project/link.js";
 
 export const APP_SCHEME = "app";
 export const APP_HOST = "nuocad";
@@ -130,10 +131,16 @@ export function opensInWindow(url: string): boolean {
   }
 }
 
+/** The nuocad:// design links among a start's arguments, or handed over by the system: each at most as long as a link
+ *  the page reads. What they say is the page's to judge (src/project/link.ts). */
+export function designLinks(args: readonly string[]): string[] {
+  return args.filter((a) => /^nuocad:\/\//i.test(a) && a.length <= MAX_FILE_TEXT);
+}
+
 /** The designs a start names: the arguments that are `.nuocad` files (Windows and Linux open a file with the app by
  *  passing its path), resolved against the directory the start came from. Flags and anything else are left out. */
 export function designPaths(args: readonly string[], cwd: string): string[] {
-  return args.filter((a) => !a.startsWith("-") && /\.nuocad$/i.test(a)).map((a) => path.resolve(cwd, a));
+  return args.filter((a) => !a.startsWith("-") && !/^nuocad:\/\//i.test(a) && /\.nuocad$/i.test(a)).map((a) => path.resolve(cwd, a));
 }
 
 /** How the app starts again once a quit has ended, with `files` (app.relaunch): the same program, which on Linux is
