@@ -41,8 +41,10 @@ export class Comparison {
   }
 
   exact(what: string, a: unknown, b: unknown): boolean {
-    const same = JSON.stringify(a) === JSON.stringify(b);
-    if (!same) this.say(`${what}: ${JSON.stringify(a)}, the second adapter ${JSON.stringify(b)}`);
+    // JSON has no NaN: it would be null, which some results mean.
+    const written = (x: unknown) => JSON.stringify(x, (_, v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? String(v) : v));
+    const same = written(a) === written(b);
+    if (!same) this.say(`${what}: ${written(a)}, the second adapter ${written(b)}`);
     return same;
   }
 
@@ -188,9 +190,16 @@ export class Comparison {
       // `tolerance`: one turned over or missing shows, on whichever face it is.
       const p = facing(a, f), q = facing(b, g), off = 8 * tolerance * diagonal(box) + 1e-4 * Math.max(1, p[3]!);
       if (!p.every((v, k) => Math.abs(v - q[k]!) <= off)) this.say(`${what} faces ${at(p.slice(0, 3))} with ${p[3]!.toPrecision(6)} mm², the second adapter's ${at(q.slice(0, 3))} with ${q[3]!.toPrecision(6)} mm²`);
+      // A wall that closes round, a pin's or a hole's, adds up to nothing whichever way it faces: what it encloses with
+      // the middle of its box tells. A face that bulges by no more than the tolerance has no side of its own.
+      const middle = [0, 1, 2].map((d) => (box[d]! + box[d + 3]!) / 2) as Point, bulge = (reach(box) - tolerance) * p[3]!;
+      const x = enclosed(a, middle, f).volume, y = enclosed(b, middle, g).volume;
+      if (x * y < 0 && Math.min(Math.abs(x), Math.abs(y)) > bulge) this.say(`${what} faces the other way: it encloses ${x.toPrecision(6)} mm³ with the middle of its box, the second adapter's ${y.toPrecision(6)}`);
       if (!display) return;
-      const lit = [astray(display.a, f), astray(display.b, g)] as const;
-      if (lit[1] > lit[0] + Math.max(2, 0.01 * g.count)) this.say(`${what}: ${lit[1]} of its ${g.count} corners have a normal that is not of length 1 or points away from the side the triangle faces, today's ${lit[0]}`);
+      const lit = [astray(display.a, f), astray(display.b, g)] as const, isFlat = Math.hypot(p[0]!, p[1]!, p[2]!) > (1 - 1e-6) * p[3]!;
+      if (lit[1].long > lit[0].long) this.say(`${what}: ${lit[1].long} of its ${g.count} corners have a normal that is not of length 1, today's ${lit[0].long}`);
+      // Round a tight bend a facet may lean past the normal of one of its corners, on a flat face none can.
+      if (lit[1].away > lit[0].away + (isFlat ? 0 : Math.max(2, 0.01 * g.count))) this.say(`${what}: ${lit[1].away} of its ${g.count} corners have a normal that points away from the side the triangle faces, today's ${lit[0].away}`);
     });
     if (display && this.exact("edges meshed", display.a.edges.length, display.b.edges.length)) display.a.edges.forEach((e, i) => {
       const f = display.b.edges[i]!, what = `meshed edge ${i}`, xs = (k: number) => vertex(display.a.lines, k), ys = (k: number) => vertex(display.b.lines, k);
@@ -199,15 +208,21 @@ export class Comparison {
       this.aboutAsMany(`pieces of line for edge ${i}`, e.count / 2, f.count / 2);
       const off = Math.max(strayed(e, xs, f, ys), strayed(f, ys, e, xs));
       if (!(off <= reach(box))) this.say(`${what}: the two lines lie up to ${off.toPrecision(3)} mm apart`);
+      // A piece left out, or drawn twice, lies on the same path: the lengths differ by it.
+      const long = [length(e, xs), length(f, ys)] as const, piece = Math.max(...long) / (Math.max(e.count, f.count) / 2);
+      if (!(Math.abs(long[0] - long[1]) <= piece / 2 + reach(box) - 2 * tolerance)) this.say(`${what}: ${long[0].toPrecision(6)} mm of line, the second adapter ${long[1].toPrecision(6)}`);
     });
 
     // The app draws every line, an edge's or not. A mesh body has only such as belong to none.
     const loose = (m: DisplayTessellation) => m.lines.length / 3 - m.edges.reduce((n, e) => n + e.count, 0);
     if (display) this.exact("points of line that belong to no edge", loose(display.a), loose(display.b));
 
-    // Both counted from one point: what an open surface encloses with a point depends on which.
-    const from = a.indices.length ? vertex(a.positions, a.indices[0]!) : ([0, 0, 0] as Point), x = enclosed(a, from), y = enclosed(b, from);
-    if (!(Math.abs(x.volume - y.volume) <= 2 * tolerance * (Math.max(x.area, y.area) + x.reach ** 2) + 1e-4 * Math.max(1, Math.abs(x.volume)))) this.say(`the mesh encloses ${x.volume.toPrecision(8)} mm³, the second adapter's ${y.volume.toPrecision(8)}`);
+    // Both counted from one point: what an open surface encloses with a point depends on which, and on how each mesh cuts
+    // the surface's rim. The triangles of a closed one add up to nothing.
+    const from = a.indices.length ? vertex(a.positions, a.indices[0]!) : ([0, 0, 0] as Point), whole = { start: 0, count: a.indices.length };
+    const x = enclosed(a, from, whole), y = enclosed(b, from, { start: 0, count: b.indices.length }), [sx, sy, sz, area] = facing(a, whole) as [number, number, number, number];
+    const rim = Math.hypot(sx, sy, sz) > 1e-3 * area ? x.reach ** 2 : 0;
+    if (!(Math.abs(x.volume - y.volume) <= 2 * tolerance * (Math.max(x.area, y.area) + rim) + 1e-4 * Math.max(1, Math.abs(x.volume)))) this.say(`the mesh encloses ${x.volume.toPrecision(8)} mm³, the second adapter's ${y.volume.toPrecision(8)}`);
   }
 
   private aboutAsMany(what: string, a: number, b: number): void {
@@ -259,6 +274,16 @@ function toSegment(p: Point, a: Point, b: Point): number {
   return Math.hypot(w[0]! - t * u[0]!, w[1]! - t * u[1]!, w[2]! - t * u[2]!);
 }
 
+/** How long the pieces of an edge's line are together. */
+function length(x: Range, xs: (k: number) => Point): number {
+  let sum = 0;
+  for (let k = x.start; k + 1 < x.start + x.count; k += 2) {
+    const p = xs(k), q = xs(k + 1);
+    sum += Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  }
+  return sum;
+}
+
 /** A triangle's corners, and the cross product of two of its sides: twice its area, on the side it faces. */
 function triangle(m: Tessellation, i: number): { readonly corners: readonly [Point, Point, Point]; readonly cross: Point } {
   const [a, b, c] = [0, 1, 2].map((k) => vertex(m.positions, m.indices[i + k]!)) as [Point, Point, Point];
@@ -266,17 +291,20 @@ function triangle(m: Tessellation, i: number): { readonly corners: readonly [Poi
   return { corners: [a, b, c], cross: [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]] };
 }
 
-/** How many corners of a face's triangles have a normal that is not of length 1, or not on the side the triangle faces. */
-function astray(m: DisplayTessellation, f: Range): number {
-  let n = 0;
+/** How many corners of a face's triangles have a normal that is not of length 1 (`long`), or that points away from the
+ *  side the triangle faces. A triangle that is all but a line faces nowhere: its side is a matter of the last bit. */
+function astray(m: DisplayTessellation, f: Range): { readonly long: number; readonly away: number } {
+  let long = 0, away = 0;
   for (let i = f.start; i < f.start + f.count; i += 3) {
-    const { cross } = triangle(m, i);
+    const { corners: [a, b, c], cross } = triangle(m, i), twice = Math.hypot(...cross);
+    const side = Math.max(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2])), isLine = twice <= 1e-4 * side ** 2;
     for (let k = 0; k < 3; k++) {
       const [x, y, z] = vertex(m.normals, m.indices[i + k]!);
-      if (Math.abs(Math.hypot(x, y, z) - 1) > 1e-3 || x * cross[0] + y * cross[1] + z * cross[2] < 0) n++;
+      if (Math.abs(Math.hypot(x, y, z) - 1) > 1e-3) long++;
+      if (!isLine && x * cross[0] + y * cross[1] + z * cross[2] < 0) away++;
     }
   }
-  return n;
+  return { long, away };
 }
 
 /** Why a mesh can't be read, or null: a place that is no number, a triangle on a point that isn't there, or faces that
@@ -309,11 +337,11 @@ function facing(m: Tessellation, f: Range): number[] {
   return sum;
 }
 
-/** A mesh's area, what its triangles enclose with the point `from` (those turned inside out count against it), and how far
- *  from there it reaches. */
-function enclosed(m: Tessellation, from: Point): { volume: number; area: number; reach: number } {
+/** The area of a range of a mesh's triangles, what they enclose with the point `from` (those turned inside out count
+ *  against it), and how far from there they reach. */
+function enclosed(m: Tessellation, from: Point, range: Range): { volume: number; area: number; reach: number } {
   let volume = 0, area = 0, reach = 0;
-  for (let i = 0; i < m.indices.length; i += 3) {
+  for (let i = range.start; i < range.start + range.count; i += 3) {
     const { corners: [a], cross } = triangle(m, i), r = [a[0] - from[0], a[1] - from[1], a[2] - from[2]] as const;
     area += Math.hypot(...cross) / 2;
     volume += (r[0] * cross[0] + r[1] * cross[1] + r[2] * cross[2]) / 6;

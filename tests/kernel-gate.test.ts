@@ -205,6 +205,21 @@ describe("an adapter with one thing wrong is caught:", () => {
     }
   });
 
+  // Such a wall's triangles add up to nothing as vectors, whichever way it faces, and beside a long pin or a large plate
+  // what it encloses is little.
+  it("the round wall of a long pin or of a small hole turned over, its normals with it", () => {
+    const pin = (r: number, height: number, origin: Vec3 = [0, 0, 0]) => kernel.primitive({ kind: "cylinder", radius: r, height }, at(origin));
+    const plate = kernel.boolean("cut", roled(kernel.primitive({ kind: "box", size: [300, 200, 10] }, XY)), [roled(pin(3, 30, [150, 100, -5]))]).body!;
+    for (const [body, tolerance] of [[pin(1, 60).body, 0.1], [pin(1, 250).body, 0.01], [pin(0.5, 60).body, 0.1], [plate, 0.01], [plate, 0.1]] as const) for (const purpose of ["display", "print"] as const) {
+      const m = kernel.tessellate(body, purpose, tolerance), wall = kernel.faceSurfaces(body).findIndex((s) => s.kind === "cylinder"), { start, count } = m.faces[wall]!;
+      const isIn = (i: number) => i >= start && i < start + count, points = new Set(m.indices.filter((_, i) => isIn(i)));
+      const turned = { ...m, indices: m.indices.map((v, i) => (isIn(i) ? m.indices[i - (i % 3) + (2 - (i % 3))]! : v)), ...(m.purpose === "display" ? { normals: m.normals.map((x, i) => (points.has(Math.floor(i / 3)) ? -x : x)) } : {}) };
+      const c = new Comparison();
+      c.mesh(m, turned, tolerance);
+      expect(c.lines.join("\n")).toContain(`meshed face ${wall} faces the other way`);
+    }
+  });
+
   it("a mesh of no numbers, of points that are not there, and one coarser than asked for", () => {
     const mesh = (k: GeometryKernel) => void k.tessellate(k.primitive({ kind: "cylinder", radius: 10, height: 20 }, XY).body, "display", 0.01);
     expect(found(wrong({ tessellate: (m) => ({ ...m, positions: m.positions.map(() => NaN) }) }), mesh)).toContain("its points are no numbers");
@@ -227,7 +242,10 @@ describe("an adapter with one thing wrong is caught:", () => {
   it("normals on the wrong side, and edge lines that are coarse or take another way", () => {
     const mesh = (k: GeometryKernel) => void k.tessellate(k.primitive({ kind: "cylinder", radius: 10, height: 20 }, XY).body, "display", 0.01);
     const display = (change: (m: DisplayTessellation) => Partial<DisplayTessellation>) => wrong({ tessellate: (m) => ({ ...m, ...change(m as DisplayTessellation) }) });
-    expect(found(display((m) => ({ normals: m.normals.map((x) => -x) })), mesh)).toMatch(/corners have a normal that is not of length 1 or points away/);
+    expect(found(display((m) => ({ normals: m.normals.map((x) => -x) })), mesh)).toMatch(/\d+ of its \d+ corners have a normal that points away/);
+    // One corner of a flat face is enough.
+    expect(found(display((m) => ({ normals: m.normals.map((x, i) => (i < 3 ? -x : x)) })), (k) => void k.tessellate(box(k).body, "display", 0.1))).toMatch(/meshed face 0: \d of its 6 corners have a normal that points away/);
+    expect(found(display((m) => ({ normals: m.normals.map((x, i) => (i < 3 ? 0 : x)) })), mesh)).toMatch(/\d of its \d+ corners have a normal that is not of length 1/);
     // A circle as a square on its tip: the same box, the same number of pieces, up to 2.9 mm inside.
     const square = display((m) => ({ lines: m.lines.map((x, i) => { const k = i - (i % 3), r = Math.abs(m.lines[k]!) + Math.abs(m.lines[k + 1]!); return i % 3 === 2 ? x : (10 * x) / r; }) }));
     expect(found(square, mesh)).toMatch(/meshed edge \d: the two lines lie up to 2\.\d+ mm apart/);
@@ -240,6 +258,16 @@ describe("an adapter with one thing wrong is caught:", () => {
       });
       return { lines: Float32Array.from(lines), edges };
     });
+    // One piece left out of the middle of each edge: its ends still lie on the pieces beside it.
+    const gap = display((m) => {
+      const lines: number[] = [], edges = m.edges.map((e) => {
+        const start = lines.length / 3, middle = e.start + 2 * Math.floor(e.count / 4);
+        for (let k = e.start; k < e.start + e.count; k += 2) if (k !== middle) lines.push(...m.lines.slice(3 * k, 3 * k + 6));
+        return { ...e, start, count: lines.length / 3 - start };
+      });
+      return { lines: Float32Array.from(lines), edges };
+    });
+    expect(found(gap, mesh)).toMatch(/meshed edge \d: 62\.8\d* mm of line, the second adapter 6[12]\.\d+/);
     const loose = display((m) => ({ lines: Float32Array.from([...m.lines, 0, 0, 0, 50, 0, 0]) }));
     expect(found(loose, mesh)).toContain("points of line that belong to no edge: 0, the second adapter 2");
     expect(found(coarse, mesh)).toMatch(/\d+ pieces of line for edge \d, the second adapter \d+/);
@@ -259,6 +287,10 @@ describe("an adapter with one thing wrong is caught:", () => {
   it("null for a number, and a surface with the name of another kind", () => {
     expect(found(wrong({ primitive: (r) => ({ ...r, topology: { ...r.topology, faces: r.topology.faces.map((f) => ({ ...f, center: f.center.map((x) => x || null) })) } }) }), (k) => void box(k))).toContain("faces lie elsewhere");
     expect(found(wrong({ measure: (m) => ({ ...m, bbox: { ...m.bbox, min: [null, null, null] } }) }), (k) => void box(k))).toContain("bounding box, its least corner");
+    // null is what an open shell's volume is; NaN is no volume at all.
+    const c = new Comparison(), open = { ...kernel.measure(box(kernel).body), volume_mm3: null };
+    c.measures(open, { ...open, volume_mm3: NaN });
+    expect(c.lines).toEqual(['volume: null, the second adapter "NaN"']);
     expect(found(wrong({ faceSurfaces: (s) => s.map(() => ({ kind: "other", type: "plane", marks: [], sizes: [] })) }), (k) => void box(k))).toContain("its surface's kind: \"plane\", the second adapter \"other\"");
   });
 
@@ -466,6 +498,7 @@ describe("the outcome of a run of the set", () => {
   it("counts only the files asked for, their sessions too, and is none when they hold no member", () => {
     expect(verdict([A], [report()], ["tests/a.test.ts"])).toMatchObject({ ok: true, notRun: [] });
     expect(verdict([file("tests/s.test.ts", "passed", {})], [], ["tests/s.test.ts"]).notRun).toHaveLength(2);
-    expect(verdict([], [], ["tests/none.test.ts"])).toMatchObject({ ok: false, notRun: [] });
+    expect(verdict([], [], ["tests/none.test.ts"])).toMatchObject({ ok: false, notRun: [], noMember: ["tests/none.test.ts"] });
+    expect(verdict([A], [report()], ["tests/a.test.ts", "tests/tpyo.test.ts"])).toMatchObject({ ok: false, noMember: ["tests/tpyo.test.ts"] });
   });
 });
