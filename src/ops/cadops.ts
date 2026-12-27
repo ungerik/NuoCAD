@@ -6181,7 +6181,8 @@ export class PilotCadOps implements CadOps {
         if (isConstructCommand(target.value.command)) {
           // What is sent back as recorded stays: it may name what is gone, answered by a rebind.
           const sent = Object.fromEntries(Object.entries(params).filter(([k, v]) => canonical(v ?? null) !== canonical(base[k] ?? null)));
-          const refs = this.constructRefs("amend", target.value.command, sent, this.stepComponentOf(stepId), stepId);
+          const held = new Set(Object.values(base).flatMap((v) => (Array.isArray(v) ? v.map((x: unknown) => canonical(x)) : [])));
+          const refs = this.constructRefs("amend", target.value.command, sent, this.stepComponentOf(stepId), stepId, held);
           if (!refs.ok) return refs;
           params = { ...params, ...refs.value };
         }
@@ -9512,7 +9513,12 @@ export class PilotCadOps implements CadOps {
    * a face, edge or corner by its role, a sketch by its step id; each in `comp`, the step's component, and (for an amend,
    * `of`) made before it, so none waits for itself.
    */
-  private constructRefs(id: string, command: string, p: Record<string, unknown>, comp: string = this._activeComponent, of?: string): Result<Record<string, unknown>> {
+  private constructRefs(id: string, command: string, p: Record<string, unknown>, comp: string = this._activeComponent, of?: string, held?: ReadonlySet<string>): Result<Record<string, unknown>> {
+    // An entry of a list that an amend sends back as recorded (`held`) stays too.
+    const kept = (at: string) => {
+      const [, key, i] = at.split("/");
+      return held !== undefined && i !== undefined && held.has(canonical((p[key!] as unknown[])[Number(i)]));
+    };
     let out = { ...p };
     const order = this.folded.steps.map((s) => s.stepId);
     const what = datumKind(command)!;
@@ -9520,6 +9526,7 @@ export class PilotCadOps implements CadOps {
     const early = (path: string, step: string, got: unknown): ErrorBase | null =>
       of === undefined || order.indexOf(step) < order.indexOf(of) ? null : badParams(id, path, `made before construction ${what} ${of}: ${what === "axis" ? "an axis" : `a ${what}`} may only be ${what === "plane" ? "measured" : "made"} from what comes before it`, got);
     for (const { at, path, kind, ref, bare } of constructRefList(p)) {
+      if (kept(at)) continue;
       const datum = datumOfRole(ref.role);
       if (kind === "plane" || kind === "axis" || kind === "construct_point") {
         const found = this.datumByKey(datum!, ref.step, comp);
@@ -9540,6 +9547,7 @@ export class PilotCadOps implements CadOps {
       out = withRefAt(out, at, { [kind]: to });
     }
     for (const { at, path, sketch, point, curve } of constructSketchList(p)) {
+      if (kept(at)) continue;
       const key = this.sketchByKey(sketch, comp);
       const sk = key === null ? undefined : this.state.sketches.get(key);
       if (!sk) return fail(badParams(id, path, "a sketch on the path: its sketch.create step id or its name", sketch));

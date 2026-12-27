@@ -14,7 +14,7 @@ import { rayPlane, type DrawnPlane } from "../../view/planes";
 import type { PlaneName, Sel } from "../store";
 import type { V3 } from "./camera";
 import { edgesNear, rayFace } from "./pickMesh";
-import { pixelReach, rayAt, toScreen, view } from "./view";
+import { inFront, pixelReach, rayAt, toScreen, view } from "./view";
 import { dot } from "../../geom/vec3";
 
 const EDGE_PX = 6;
@@ -164,8 +164,11 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
     }
   }
   if (input.accept.has("caxis")) {
-    const best = nearest(input.axes ?? [], AXIS_PX, ({ ends: [a, b] }) => {
-      const sa = toScreen(a), sb = toScreen(b);
+    const best = nearest(input.axes ?? [], AXIS_PX, ({ ends }) => {
+      // An axis runs through the whole model: close up, one of its ends is often behind a perspective eye.
+      const seen = inFront(...ends);
+      if (!seen) return null;
+      const [a, b] = seen, sa = toScreen(a), sb = toScreen(b);
       const point = raySegmentClosest(ray.origin, ray.direction, a, b);
       return sa && sb && (input.axesXray || !hides(point)) ? { px: segDist(x, y, sa, sb), point } : null;
     });

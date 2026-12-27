@@ -152,14 +152,12 @@ export const PLANE_ROLE = "plane";
 export const AXIS_ROLE = "axis";
 export const POINT_ROLE = "point";
 
-/** Whether a step's params name the construction step `ref`: by its bare step id, as a sketch's `plane` or another plane's
- *  `base` or `axis`, or in an object, as `{plane: id}`, `{axis: id}` or `{construct_point: id}` (src/ops/construct.ts). */
+/** Whether a step's params name the construction step `ref`: by its bare step id, as a sketch's `plane`, another plane's
+ *  `base` or `axis` or a midplane's `a`, or in an object, as `{plane: id}`, `{axis: id}` or `{construct_point: id}` (src/ops/construct.ts). */
 function holdsDatum(params: Readonly<Record<string, unknown>>, ref: EntityRef): boolean {
   if (ref.role !== PLANE_ROLE && ref.role !== AXIS_ROLE && ref.role !== POINT_ROLE) return false;
-  const bare = ref.role === PLANE_ROLE ? ["plane", "base"] : ref.role === AXIS_ROLE ? ["axis"] : [];
-  if (bare.some((key) => params[key] === ref.step)) return true;
   const key = ref.role === POINT_ROLE ? "construct_point" : ref.role;
-  const holds = (v: unknown): boolean => (Array.isArray(v) ? v.some(holds) : v !== null && typeof v === "object" && (v as Record<string, unknown>)[key] === ref.step);
+  const holds = (v: unknown): boolean => (Array.isArray(v) ? v.some(holds) : v === ref.step || (v !== null && typeof v === "object" && (v as Record<string, unknown>)[key] === ref.step));
   return Object.values(params).some(holds);
 }
 

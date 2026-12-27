@@ -14,7 +14,7 @@ import type { OpCall } from "../src/runtime/protocol.js";
 import { disabledReason, lastCommand, start } from "../src/ui/actions.js";
 import { selectionNow } from "../src/ui/agent/selection.js";
 import { COMMAND_HELP, COMMANDS, IMPLEMENTED } from "../src/ui/commands.js";
-import { datumCall, datumInputs, datumTitle, withMethod, type DatumDialogState } from "../src/ui/dialogs/datums.js";
+import { datumCall, datumInputs, datumTitle, newDatum, withMethod, type DatumDialogState } from "../src/ui/dialogs/datums.js";
 import { DialogDock } from "../src/ui/dialogs/Dialogs.js";
 import { dialogTakes, planeDialogPatch, shapeOf } from "../src/ui/dialogs/planePicks.js";
 import { isPlaneDialog } from "../src/ui/dialogs/planes.js";
@@ -23,7 +23,7 @@ import { datumMenuItems, deleteDatum, renameDatum, selectedDatums } from "../src
 import { Browser, editFeature } from "../src/ui/shell/Browser.js";
 import { commandIcon, featureFolder, featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog, type Sel } from "../src/ui/store.js";
-import { dialogFields, dialogTitle, parseTrack } from "../src/ui/track.js";
+import { dialogFields, dialogTitle, parseTrack, serializeTrack } from "../src/ui/track.js";
 import { camera, DEFAULT_CAMERA, originSize } from "../src/ui/viewport/camera.js";
 import { pickAt } from "../src/ui/viewport/pick.js";
 import { planeDialogClick } from "../src/ui/viewport/planePick.js";
@@ -315,8 +315,8 @@ describe("the two measured planes", () => {
 });
 
 describe("a construction axis and point in the view and the lists", () => {
-  const looking = (target: Vec3) => {
-    camera.set({ ...DEFAULT_CAMERA, target, distance: 300 });
+  const looking = (target: Vec3, more: Partial<typeof DEFAULT_CAMERA> = {}) => {
+    camera.set({ ...DEFAULT_CAMERA, target, distance: 300, ...more });
     view.bounds = sceneBounds(state());
     syncCamera(camera.get());
   };
@@ -341,6 +341,15 @@ describe("a construction axis and point in the view and the lists", () => {
     expect(under([30, 15, 10], kinds)).toMatchObject({ kind: "face" });
     expect(under([30, 15, 10], kinds, true)).toEqual({ kind: "caxis", step: a });
     expect(under([20, 15, 10], ["face", "caxis", "cpoint"])).toEqual({ kind: "cpoint", step: q });
+  });
+
+  it("is picked close up in perspective, where one end of it is behind the eye", async () => {
+    await model();
+    const a = await execute("construct.axis.two_points", { a: { point: [0, 15, 40] }, b: { point: [10, 15, 40] } });
+    looking([20, 15, 40], { perspective: true, yaw: 1.4, pitch: 0.05, distance: 15 });
+    const [near, far] = axisSpan(snap().axes![0]!, originSize(camera.get()), view.bounds);
+    expect([toScreen(near), toScreen(far)].filter((x) => x === null)).toHaveLength(1);
+    expect(under([20, 15, 40], ["face", "caxis"])).toEqual({ kind: "caxis", step: a });
   });
 
   it("goes into an open dialog by a click in the view, and a sketch's line and circle do", async () => {
@@ -441,7 +450,6 @@ describe("a construction axis and point in the view and the lists", () => {
       expect(dialogOf({ op: "execute", id, params: calls[id] }, snap()), id).toMatchObject({ kind: "datum", command: id });
       state().openDialog(null);
     }
-    expect(parseTrack).toBeTypeOf("function");
   }, 60_000);
 
   it("is drawn in a picture made without a browser", async () => {
@@ -456,5 +464,30 @@ describe("a construction axis and point in the view and the lists", () => {
     expect(png(new Set([a])).equals(before)).toBe(true);
     await execute("construct.point.vertex", { point: { point: [0, 0, 50] } });
     expect(png(new Set()).equals(with1)).toBe(false);
+  });
+});
+
+describe("a recorded construction dialog", () => {
+  it("reads back with the place its face was clicked, and one that cannot be drawn is skipped", () => {
+    const pick = { ref: { face: { step: "E1", role: "side" } }, label: "Pin · side", at: [5, 0, 5] };
+    const dialog = { kind: "datum", command: "construct.plane.tangent", picks: { face: [pick] }, active: "face", reverse: true };
+    const ev = (d: object) => ({ rev: 1, t: 0, kind: "dialog", dialog: d });
+    const good = [ev(dialog), ev({ ...dialog, picks: {} }), ev({ kind: "offsetPlane", base: pick, through: null, distance: "2 mm", active: "base" })];
+    const bad = [5, [5, 0], [5, 0, "x"], null].map((at) => ev({ ...dialog, picks: { face: [{ ...pick, at }] } }));
+    const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-12-27T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [...good, ...bad, ev({ ...dialog, active: "line" })] as never);
+    const r = parseTrack(text, { first: "op-a", revision: 1 });
+    expect(r.ok && r.events).toEqual(good);
+  });
+});
+
+describe("what is selected when a construction dialog opens", () => {
+  // Trying every way around picks that fit nowhere took 2^n steps.
+  it("goes into a list at once, whatever else is selected", () => {
+    const points = Array.from({ length: 200 }, (_, i) => ({ ref: { construct_point: `p${i}` }, label: `Point${i}` }));
+    const planes = Array.from({ length: 3 }, (_, i) => ({ ref: { plane: `s${i}` }, label: `Plane${i}` }));
+    const d = newDatum("construct.point.average", [...points.slice(0, 100), ...planes, ...points.slice(100)]);
+    expect(d.picks["points"]).toEqual(points);
+    // As many as there is room for, the first picked first, and each where the others still fit.
+    expect(newDatum("construct.plane.perpendicular", [{ ref: { axis: "A" }, label: "A" }, ...planes]).picks).toEqual({ line: [{ ref: { axis: "A" }, label: "A" }], plane: [planes[0]] });
   });
 });

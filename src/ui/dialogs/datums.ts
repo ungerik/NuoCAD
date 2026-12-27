@@ -174,19 +174,22 @@ export function fits(ref: unknown, need: DatumInput["need"], shapeOf: Shape = ()
  *  picked first. */
 export function place(command: DatumDialogState["command"], picks: readonly PlanePick[], shapeOf?: Shape): Readonly<Record<string, readonly PlanePick[]>> {
   const inputs = datumInputs(command);
+  // What fits nowhere is left out first: trying around it would double the ways with every pick of a list.
+  const able = picks.map((pick) => ({ pick, in: inputs.filter((x) => fits(pick.ref, x.need, shapeOf)) })).filter((x) => x.in.length > 0);
+  const all = Math.min(able.length, inputs.reduce((n, x) => n + x.max, 0));
   let best: Record<string, readonly PlanePick[]> = {}, most = 0;
   const put = (i: number, into: Record<string, readonly PlanePick[]>, placed: number): boolean => {
     if (placed > most) (best = into), (most = placed);
-    if (i === picks.length) return placed === picks.length;
-    const pick = picks[i]!;
-    for (const { key, need, max } of inputs) {
+    if (placed === all) return true;
+    // Not even with every pick left would this way place more than the best one.
+    if (placed + able.length - i <= most) return false;
+    const { pick, in: takers } = able[i]!;
+    for (const { key, max } of takers) {
       const has = into[key] ?? [];
-      if (has.length < max && fits(pick.ref, need, shapeOf) && put(i + 1, { ...into, [key]: [...has, pick] }, placed + 1)) return true;
+      if (has.length < max && put(i + 1, { ...into, [key]: [...has, pick] }, placed + 1)) return true;
     }
-    put(i + 1, into, placed);
-    return false;
+    return put(i + 1, into, placed);
   };
-  // Few inputs and few picks: a list input alone takes any number.
   put(0, {}, 0);
   return best;
 }

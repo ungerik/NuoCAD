@@ -497,6 +497,8 @@ describe("construct.plane, construct.axis and construct.point choose their comma
     // Plane at Angle is not what was asked for without an angle, so its missing angle is not the reason.
     expect(refusal(p.ops, "construct.plane", { refs: [{ plane: "XY" }, { plane: "XZ" }, { plane: "YZ" }] })).toContain("pick a point, vertex or sketch point");
     expect(refusal(p.ops, "construct.plane", { refs: [p.side, { plane: "XY" }] })).toContain("the face is not a sphere or torus");
+    // A bare text is a plane's name, never a line's.
+    expect(refusal(p.ops, "construct.plane.axis_point", { axis: "X", point: { point: [10, 5, 0] } })).toContain("{axis: X, Y, Z");
     // A face that is not there is the reason, not the offset it would need; for a plane that is there, the offset is.
     const gone = p.ops.execute("construct.plane", { refs: [{ face: { step: p.b, role: "nope" } }] }, meta(p.ops, "gone"));
     expect(gone).toMatchObject({ ok: false, error: { code: "UnresolvedReference" } });
@@ -555,6 +557,32 @@ describe("a construction step in the design", () => {
     const { conflict } = status(p.ops, c.feature);
     must(p.ops.resolve(conflict!.conflictKey, { rebind: { step: b.feature, role: "axis" } }, meta(p.ops, "resolve")));
     along(c.now().dir, [1, 0, 0]);
+  });
+
+  it("keeps an answer to a plane or point that is gone when something else of the step is edited", () => {
+    const p = part();
+    const offset = (d: number) => run(p.ops, "construct.plane.offset", { base: "XY", offset: d });
+    const [a, b, c] = [offset(10), offset(20), offset(40)];
+    const mid = run(p.ops, "construct.plane.midplane", { a: a.name, b: b.name });
+    const height = () => p.ops.getState().planes!.find((x) => x.id === mid.feature)!.frame.origin[2];
+    must(p.ops.retract(a.feature, meta(p.ops, "retract")));
+    must(p.ops.resolve(p.ops.getState().conflicts[0]!.conflictKey, { rebind: { step: c.feature, role: "plane" } }, meta(p.ops, "resolve")));
+    expect(height()).toBeCloseTo(30, 9);
+    must(p.ops.amend(mid.feature, { name: "Half" }, meta(p.ops, "rename")));
+    expect(p.ops.getState().conflicts).toEqual([]);
+    expect(height()).toBeCloseTo(30, 9);
+
+    const at = (x: number) => run(p.ops, "construct.point.vertex", { point: { point: [x, 0, 0] } }).feature;
+    const [q, r, t] = [at(0), at(30), at(60)];
+    const mean = run(p.ops, "construct.point.average", { points: [{ construct_point: q }, { construct_point: r }] }).feature;
+    const x = () => p.ops.getState().points!.find((y) => y.id === mean)!.at[0];
+    must(p.ops.retract(q, meta(p.ops, "retract")));
+    must(p.ops.resolve(p.ops.getState().conflicts[0]!.conflictKey, { rebind: { step: t, role: "point" } }, meta(p.ops, "resolve")));
+    expect(x()).toBeCloseTo(45, 9);
+    // The list with one point more: the entry that names what is gone stays, with its answer.
+    must(p.ops.amend(mean, { points: [{ construct_point: q }, { construct_point: r }, { point: [90, 0, 0] }] }, meta(p.ops, "one more")));
+    expect(p.ops.getState().conflicts).toEqual([]);
+    expect(x()).toBeCloseTo(60, 9);
   });
 
   it("is refused while it names nothing, or what comes after it", () => {

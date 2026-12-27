@@ -439,7 +439,8 @@ const stepsOk = (v: unknown): boolean => v === undefined || (list(v) && (v as un
 /** The Pipe's and the Sweep's path picks: {sketch, curve} ids. */
 const pathPicksOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((p) => obj(p) && str(p["sketch"]) && (p["sketch"] as string).length <= 200 && str(p["curve"]) && (p["curve"] as string).length <= 200);
 /** A pick of the plane dialogs: none, or what the command takes with its label. */
-const planePickOk = (v: unknown): boolean => v === null || (obj(v) && (str(v["ref"]) || obj(v["ref"])) && str(v["label"]) && (v["label"] as string).length <= 300);
+const planePickOk = (v: unknown): boolean => v === null || (obj(v) && (str(v["ref"]) || obj(v["ref"])) && str(v["label"]) && (v["label"] as string).length <= 300
+  && (v["at"] === undefined || (Array.isArray(v["at"]) && v["at"].length === 3 && v["at"].every(num))));
 /** Offset Plane and Plane at Angle chosen in Plane's Type row. */
 const planeToolOk = (v: unknown): boolean => v === undefined || v === "construct.plane";
 /** A dialog's Operation and Target Bodies (Extrude's, the Pipe's and the Sweep's). */
@@ -647,8 +648,7 @@ function dialogShapeOk(d: unknown): boolean {
       return Object.entries(picks).every(([k, v]) => inputs.some((x) => x.key === k) && list(v) && (v as unknown[]).length <= MAX_AVERAGE && (v as unknown[]).every((p) => p !== null && planePickOk(p)))
         && inputs.some((x) => x.key === d["active"]) && ["t", "angle", "distance", "method", "editing"].every(text)
         && ["chain", "along", "otherSide", "reverse"].every((k) => d[k] === undefined || typeof d[k] === "boolean")
-        && (d["tool"] === undefined || (str(d["tool"]) && isAutoCommand(d["tool"] as string)))
-        && (d["at"] === undefined || (Array.isArray(d["at"]) && d["at"].length === 3 && d["at"].every(num)));
+        && (d["tool"] === undefined || (str(d["tool"]) && isAutoCommand(d["tool"] as string)));
     }
     case "redefine":
       return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && ["keep", "plane", "x", "y"].includes(d["flip"] as string);

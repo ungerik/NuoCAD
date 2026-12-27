@@ -244,6 +244,8 @@ export function datumParamsError(id: DatumCommand, p: Readonly<Record<string, un
   for (const s of slotsOf(id)) {
     const v = p[s.key];
     if (v === undefined && s.optional) continue;
+    // A bare text names a plane, which is no line.
+    if (s.need === "line" && typeof v === "string") return [`/${s.key}`, "an edge, line or axis: {axis: X, Y, Z, or a construction axis by its step id or name}, {edge: {step, role}}, {face: {step, role}} or {sketch, curve}", v];
     if (!s.list) {
       const bad = one(`/${s.key}`, v);
       if (bad) return bad;
