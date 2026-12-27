@@ -125,10 +125,15 @@ async function pickFailed(mine: number, why: string): Promise<false | null> {
   return false;
 }
 
+/** Counts the picks: a different number later says that something was picked, or dropped, meanwhile. */
+export const picks = (): number => picked;
+
 /** Ends whatever plays and drops a pick still loading or beginning: a design about to open takes their place. */
 export async function dropPicks(): Promise<void> {
-  picked++;
+  const mine = ++picked;
   await beginning;
+  // A pick made since ends what plays itself.
+  if (mine !== picked) return;
   stray = false;
   if (useStore.getState().replay) await stopReplay();
 }

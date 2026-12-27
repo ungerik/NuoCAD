@@ -407,6 +407,47 @@ describe("a link still loading", () => {
     expect(state().doc.name).toBe("Untitled");
   });
 
+  it("leaves the address to go at the first edit when another link overtook it", async () => {
+    const { send, asked } = slowly();
+    await visit(`#url=${SLOW}`);
+    await until(() => asked.mock.calls.length === 1);
+    expect(await ui.open.openTextLink(`#name=Bracket&file=${BASICS}`)).toHaveProperty("opened");
+    expect(location.hash, "it names a design that is not shown").toBe("");
+    send();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(state().doc.name).toBe("Bracket");
+  });
+
+  it("shows nothing when its address is left while it is being built", async () => {
+    const show = state().showReplay;
+    ui.store.useStore.setState({ showReplay: async (...of) => (await new Promise((r) => setTimeout(r, 150)), show(...of)) });
+    await visit(`#name=Plate&mode=view&file=${BASICS}`);
+    await until(() => state().replay !== null);
+    await visit("");
+    await new Promise((r) => setTimeout(r, 300));
+    expect([state().replay, location.hash, state().doc.name]).toEqual([null, "", "Untitled"]);
+  });
+
+  it("does not take the place of a demo or a file opened after it", async () => {
+    const demo = slowly();
+    const first = ui.open.openTextLink(SLOW);
+    await until(() => demo.asked.mock.calls.length === 1);
+    expect(await ui.demos.playDemo(ui.demos.useDemos.getState().list.find((d) => d.name === "ribs")!)).toBe(true);
+    demo.send();
+    expect(await first).toBe("replaced");
+    expect(ui.demos.useDemos.getState().playing?.demo.name).toBe("ribs");
+    await ui.replay.stopReplay();
+
+    const { openFile } = await import("../src/ui/file.js");
+    const file = slowly();
+    const second = ui.open.openTextLink(SLOW);
+    await until(() => file.asked.mock.calls.length === 1);
+    expect(await openFile({ name: "mine.nuocad", bytes: bytesOf("ribs") })).toBe(true);
+    file.send();
+    expect(await second).toBe("replaced");
+    expect(state().doc.name).toBe("mine");
+  });
+
   it("takes its question along when the person goes back", async () => {
     await visit("#url=https://elsewhere.example/a.nuocad");
     await until(() => question() !== null);
@@ -468,7 +509,7 @@ describe("what an opened link answers and leaves", () => {
     expect(location.hash).toBe("");
   });
 
-  it("keeps the address of a link to a demo there is not, and the link under way", async () => {
+  it("keeps the link under way when one to a demo there is not is opened", async () => {
     vi.stubGlobal("fetch", async () => (await new Promise((r) => setTimeout(r, 30)), new Response(bytesOf("sketch-basics") as BodyInit)));
     const first = ui.open.openTextLink("https://raw.githubusercontent.com/a/b/main/first.nuocad");
     expect(await ui.open.openTextLink("#demo=no-such-demo")).toHaveProperty("error");

@@ -9,14 +9,14 @@ import { builtOtherwise, designLink, fromBase64Url, LINKED_FILE_EXPANDED, linkHa
 import { crc32 } from "../util/crc32";
 import { errorText } from "../util/error";
 import { version } from "../version";
-import { dropPicks, lookFrom, playDemo, useDemos, watchDesign, type Watch } from "./demos";
+import { dropPicks, lookFrom, picks, playDemo, useDemos, watchDesign, type Watch } from "./demos";
 import { desktop } from "./desktop";
 import { designName, openLinked, readPicked } from "./file";
 import { fetchDesign } from "./fetchDesign";
 import { reloadOnHotUpdate } from "./hot";
 import { answerLink, askLink, tellLink, useLinkWindow } from "./linkWindow";
 import type { Pace } from "./pacing";
-import { shownRevision } from "./replay";
+import { shownRevision, stopReplay } from "./replay";
 import { kernelSettled, openRevision, unsaved, useStore } from "./store";
 import { settleVoice, voiceBusy } from "./voice";
 
@@ -40,6 +40,8 @@ let newest = 0;
 let opening = 0;
 /** The opening the page's address asked for, while it is under way: its number once it has one. */
 let addressed: { link: number | null } | null = null;
+/** Whether the address's link is still to open: not once a later one took its place. */
+const addressOpening = () => addressed !== null && (addressed.link === null || addressed.link === newest);
 
 /** Follows the page's address: the link it holds now, and each one pasted into the tab later. `ready` settles once the
  *  app runs and the demos are listed. */
@@ -77,11 +79,10 @@ async function openAddress(hash: string): Promise<void> {
 
 /** Gives up the link the address held, with its question. */
 function leaveAddressed(): void {
-  if (!addressed) return;
-  const { link } = addressed;
+  const own = addressed, pending = addressOpening();
   addressed = null;
-  if (link !== null && link !== newest) return;
-  if (link !== null) newest++;
+  if (!own || !pending) return;
+  if (own.link !== null) newest++;
   answerLink(null);
 }
 
@@ -132,8 +133,9 @@ export async function openTextLink(text: string): Promise<LinkOutcome> {
   const done = await openLink(r.link!);
   // The address may hold an earlier link, whose design is not the one shown any more: another opened, or its playing
   // ended for one that then failed.
-  const gone = (typeof done === "object" && "opened" in done) || (replayed && useStore.getState().replay === null);
-  if (gone && !opening && !addressed && linkInAddress()) dropAddress();
+  const held = linkInAddress();
+  const gone = held && ((typeof done === "object" && "opened" in done) || (replayed && useStore.getState().replay === null && plays(held)));
+  if (gone && !opening && !addressOpening()) dropAddress();
   return done;
 }
 
@@ -149,6 +151,14 @@ export async function openLink(link: DesignLink): Promise<LinkOutcome> {
   if (!may) return "kept";
   const s = useStore.getState();
   const asked = { design: s.designs, revision: openRevision(s), doc: s.doc };
+  let pickedThen = picks();
+  /** Whether something newer took the link's place while it loaded: another link, or a design or demo the person opened. */
+  const overtaken = (): boolean => {
+    if (mine !== newest) return true;
+    if (useStore.getState().designs === asked.design && picks() === pickedThen) return false;
+    useStore.getState().say("The link was not opened, as you opened something else while it loaded");
+    return true;
+  };
 
   let load: () => Promise<Uint8Array>;
   let bounds: ReadBounds | undefined;
@@ -158,7 +168,7 @@ export async function openLink(link: DesignLink): Promise<LinkOutcome> {
     name ||= demo.title;
   } else if (source.kind === "url") {
     const got = await fetchDesign(source.url);
-    if (mine !== newest) return "replaced";
+    if (overtaken()) return "replaced";
     if (got === null) return "kept";
     if ("error" in got) return { error: [...got.error] };
     load = async () => got.bytes;
@@ -178,19 +188,21 @@ export async function openLink(link: DesignLink): Promise<LinkOutcome> {
   try {
     // Solids wait for the kernel anyway: until it is there, nothing says how long this design takes.
     await kernelSettled();
-    if (mine !== newest) return "replaced";
-    await dropPicks();
-    if (mine !== newest) return "replaced";
+    if (overtaken()) return "replaced";
+    const dropped = dropPicks();
+    pickedThen = picks();
+    await dropped;
+    if (overtaken()) return "replaced";
     let bytes: Uint8Array;
     let read: DesignRead;
     try {
       bytes = await load();
       read = await readPicked(bytes, bounds);
     } catch (e) {
-      if (mine !== newest) return "replaced";
+      if (overtaken()) return "replaced";
       return { error: [`${name}: ${errorText(e)}`] };
     }
-    if (mine !== newest) return "replaced";
+    if (overtaken()) return "replaced";
     if (!read.ok) return { error: refusal(source.kind === "file", name, read) };
     // A link cut to its first few characters is no zip any more, and would read as an empty log.
     if (source.kind === "file" && !read.zip) return { error: CUT };
@@ -216,6 +228,11 @@ export async function openLink(link: DesignLink): Promise<LinkOutcome> {
     const began = demo ? await playDemo({ ...demo, load: loaded }, async () => read, watch) : await watchDesign({ name, title: name, load: loaded }, async () => read, watch);
     if (began === false) return { error: [useStore.getState().status?.text ?? `${name} did not play.`] };
     if (began === null) return "replaced";
+    if (mine !== newest) {
+      // Its address was left while it was built, or a later link is on its way.
+      if (useDemos.getState().playing?.project === project) await stopReplay();
+      return "replaced";
+    }
     if (said) useStore.getState().say(`${name}${said}`);
     const rp = useStore.getState().replay;
     if (!rp) return "replaced";
@@ -384,7 +401,7 @@ useStore.subscribe((n, p) => {
     if (!n.replay) atItsEnd = null;
     else if (atItsEnd) tellAtEnd();
   }
-  if (opening || addressed) return;
+  if (opening || addressOpening()) return;
   const ended = p.replay !== null && n.replay === null;
   if (!ended && p.designs === n.designs && !(unsaved(n) && !unsaved(p))) return;
   const link = linkInAddress();
