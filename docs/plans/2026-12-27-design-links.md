@@ -5,6 +5,8 @@ Written 2026-12-27 from the code at `2798bbd6`. **Status: decided by the owner a
 under "What was built"). L6 (GitHub) and L7 (Dropbox) wait for pull request #89, L8 (accounts) for sign-in. A link's
 shape is a promise: once links are out, it can grow but not change.
 
+See [Design links](../design-links.md) for examples, options and limits in the app today.
+
 A plan of its own rather than a part of [the construction replay](2026-11-18-construction-replay.md): playback is one of
 its options, but it also covers sources, safety, storage and accounts, which that plan does not. It builds on that
 plan's project file, demos, replay and Take over; on [the electron edition](2026-12-20-electron-edition.md) and
@@ -33,7 +35,7 @@ Everything stands after the `#`, as `key=value` pairs joined by `&`: one source,
 | `https://nuocad.com/#gh=ungerik/NuoCAD:demos/ribs.nuocad` | opens it from a GitHub repository (after the storage work) |
 | `https://nuocad.com/u/erik/bracket` | opens a design of an account (after accounts; `/u/` or a domain of its own, decision 8) |
 | any of them with `mode=play` | plays its construction |
-| any of them with `mode=view` | shows the finished design, read-only, without the editing interface |
+| any of them with `mode=view` | shows the finished design read-only. Add `ui=none` to hide the interface. |
 
 ## What was built (2026-12-27)
 
@@ -42,14 +44,15 @@ Everything stands after the `#`, as `key=value` pairs joined by `&`: one source,
   fetcher: `src/mcp/fetchDesign.ts`. The agents' commands: `src/ops/commands/link.ts`, run by `src/mcp/files.ts` and
   `src/ui/agent/designLinks.ts`. The names of the demos and the links that must stay readable: `tests/links/`.
 - `gh=` and `dropbox=` are recognised and answered with "cannot open yet", not taken for an unknown option.
-- `nuocad-mcp --no-fetch` turns off loading from other addresses.
+- `nuocad-mcp --no-fetch` disables the server's own downloads. Add `--headless` to prevent auto mode from
+  sending the request to an open tab that can load the file itself.
 - No recorded session holds `doc.link` or `doc.open_link`: the host runs them, as `doc.open`, and the log has no entry.
 - **Left out so far**, in `TODOS.md` "Design links": the "Open in NuoCAD" button in the chat's live 3D view, the plugin's
   skill ending with a link, an "Open in the desktop app" offer on the web page, the length limits of Safari and Firefox.
 
 ## What was measured and checked (2026-12-27)
 
-- **Links with the file inside are 3,000 to 11,100 characters** for the 23 demos (2,241 to 8,340 bytes; base64url adds a
+- **Links with the file inside are 3,000 to 11,100 characters** for the 23 demos measured (2,241 to 8,340 bytes; base64url adds a
   third; median 4,644 characters). Of the 184 recorded test sessions the largest file is 18,967 bytes, about 25,300
   characters. Those are designs without large imported files.
 - **nuocad.com answers 404 to an unknown path** (`/nosuch`, `/foo/bar`). Path addresses need a page per path in the
@@ -75,9 +78,8 @@ of 32, 64, 512 and 1,900 KiB); the other figures come from secondary sources, so
 | Slack | 4,000 recommended, cut at 40,000 | fits |
 | Older Windows programs | about 2,000 | file links do not fit |
 
-So the Copy Link dialog names the length and says from 2,000 characters on that some chat apps cut it; past 32,000 it
-refuses and offers the file to host instead. A design with a STEP file, a mesh, an image or a voice note nearly always
-ends there.
+Copy Link shows the length and warns above 2,000 characters that some chat apps cut the link. Above 32,000
+it disables copying and suggests sending or hosting the file. Imported files can put a design over that limit.
 
 ## Decisions
 
@@ -96,14 +98,16 @@ ends there.
 - *Only the design's steps, compressed.* Shorter, but a second format to support for good.
 
 In the recommended form Copy Link leaves out the record of the author's camera moves, clicks and pauses, their voice
-notes and their export history, unless they tick "Include my session (view, clicks, voice)". The steps always go along,
+notes and their export history, unless they tick "Include my session". The steps always go along,
 with their times, their descriptions and anything undone; the dialog says so.
 
 **3. What do we promise about old links?** Today a new version may build a saved design differently, and that is
 sometimes intended.
 - *Promise that a link opens, and say when the result differs (recommended).* Every link shape ever released stays
-  readable. A link carries the volume and bounds its design had when made. If the current version builds something else,
-  the page says "This design was made with v0.12.0 and builds differently now". A set of old links is kept as a test, so
+  readable. When the current result is available, the file's `manifest.json` records it under `link` with the NuoCAD
+  version, body count, closed bodies' total volume, bounds and a checksum of the log. Only the matching log counts.
+  An edit or a cut to an earlier step invalidates that result. The app warns if the same steps build differently
+  and waits until the final step to compare a replay. A set of old links is kept as a test, so
   such a change is noticed before release and decided on purpose.
 - *Promise the identical result, by keeping every release online at its own address* (`nuocad.com/v/0.12.0/`) and naming
   it in the link. Exact, but old releases stay online with their old bugs and security holes, and the site grows with
@@ -115,7 +119,7 @@ sometimes intended.
 - *Demos play; every other design opens as an editable, unsaved copy (recommended).* It is what each is for.
 - *Everything opens read-only first, with an Edit button.* Calmer for viewers, one more click for everyone else.
 
-A link never replaces work silently: if the page has unsaved changes, it asks, and offers a new tab.
+The app asks about unsaved changes before opening a link. In a browser it also offers a new tab.
 
 **5. Which options may a link carry?** Recommended, the same for every source:
 
@@ -123,19 +127,19 @@ A link never replaces work silently: if the page has unsaved changes, it asks, a
 |---|---|
 | `mode=edit`, `view` or `play` | an editable copy; the finished design read-only; its construction played |
 | `pace=even`, `recorded` or `fast` | how playback is timed: even steps (the default), as it was made, or without pauses |
-| `step=1.5` | seconds between even steps |
-| `speed=2` | how many times faster than recorded |
-| `at=12` | start at step 12, or show the design as it was there |
+| `step=1.5` | seconds between even steps, 0.1 to 60 (default 1.5) |
+| `speed=2` | multiplier for recorded playback, 0.1 to 100 (default 1). Without `pace` or `step`, this selects recorded timing. |
+| `at=12` | start at step 12, or view or edit the design up to that step (0 to 9,999,999) |
 | `loop` | play again from the start, for a screen at a stand |
 | `paused` | wait for a click before playing |
-| `ui=none` | only the 3D view and a small NuoCAD button, for presenting |
-| `cam=iso` (or `front`, `top` …) | the view it starts from |
+| `ui=none` | present the 3D view in `mode=view` or `mode=play`. A small NuoCAD button brings the app back. |
+| `cam=iso` (or `front`, `top` …) | the starting view, including for an editable copy |
 | `name=Bracket` | the design's name |
 
 Not in the first version: changing a design's parameters from the link (`p.width=40`). It is useful for a configurable
 part, but it alters the design before anyone saw it and needs its own rules; the prefix `p.` is reserved for it. An
-option the app does not know is ignored with a notice, so newer links still open in older versions. A design with voice
-notes always waits for a click, because browsers block sound before one.
+option the app does not know is ignored with a notice, so newer links still open in older versions. Playback with voice
+notes waits for a click if the browser reports no interaction with the page yet.
 
 **6. When a link names a file on another site, do we ask before fetching it?** Fetching tells that site the visitor's IP
 address and that they use NuoCAD.
@@ -145,7 +149,7 @@ address and that they use NuoCAD.
 - *Always ask,* GitHub included.
 
 **7. How do links reach the desktop app?**
-- *File › Open Link…, plus a `nuocad://` address the app registers (recommended).* Pasting works at any length. The
+- *File › Open Link…, plus a `nuocad://` address the app registers (recommended).* Paste the link and press Enter. The
   registered address lets a web page offer "Open in the desktop app"; long links stay on paste, because Windows may cut
   long addresses.
 - *Only File › Open Link….* Less to build and nothing registered with the system.
@@ -172,20 +176,23 @@ for our own use.
 
 ### In the link (point 1)
 
-`file=` is the last pair, so a link that was cut short loses the end of the file and nothing else. A zip's directory
+Copy Link warns above 2,000 characters and makes links up to 32,000 characters. It puts `file=` last,
+so a link that was cut short loses the end of the file and nothing else. A zip's directory
 stands at its end, so the cut is found, and the message says "This link is incomplete: it was probably cut by the app it
 was sent with" instead of a file error.
 
 ### Another address (point 2)
 
 - `https:` only, no user name or password in it, no other port than 443, at most 64 MiB and 30 seconds.
-- In the browser: no cookies, no referrer. A site that does not allow cross-origin reads cannot be told apart from one
-  that is down, so the message names both causes and offers to download the file and use File › Open….
+- The browser sends no cookies or referrer and refuses every redirect. It cannot distinguish a redirect from
+  a site that is down or refuses cross-origin reads. The message suggests downloading the file and using File › Open….
 - A pasted `github.com/<owner>/<repo>/blob/…` or `/raw/…` address is rewritten to `raw.githubusercontent.com`, as GitHub
   forbids reading the first two.
 - In the desktop app's main process and in `nuocad-mcp`: one shared fetcher. It resolves the name itself, refuses
   loopback, private, link-local, multicast and other non-public addresses in IPv4, IPv6 and IPv4-mapped form, connects
-  to the very address it checked, and repeats all of it for each redirect (at most five). It reads no `file:` address.
+  to the very address it checked, and repeats all checks for each redirect (at most five). The desktop app stays
+  on the host the person agreed to. Headless `nuocad-mcp` can follow a redirect to another public host.
+  Neither reads a `file:` address.
   The page's `connect-src` in the desktop app stays as it is.
 - `site/privacy/index.html` changes in the same pull request (docs/deploy.md, "Legal pages").
 
@@ -215,14 +222,14 @@ was sent with" instead of a file error.
 
 ### The other storage options (point 4)
 
-A link needs a place the *receiver* can read. It never carries a token, a key or a password, whatever the source.
+A link needs a place the *receiver* can read. Never include a token, a key or a password in an address you share.
 
 | Storage | As a link? | Why |
 |---|---|---|
 | Browser's private storage | no | exists only in the author's browser |
 | Local file or folder | no | a path on one computer; a link reaching into someone's disk is also a risk |
 | Local git repository | no | same; push it and use `gh=` |
-| S3-compatible store | with `url=` | a public object is an https address; the bucket's owner must allow nuocad.com to read it. Copy Link refuses a signed address (`X-Amz-Signature`), as it is a temporary key |
+| S3-compatible store | with `url=` | the bucket's owner must allow nuocad.com to read the public object. Avoid signed addresses (`X-Amz-Signature`), which carry a temporary key. |
 | Dropbox | perhaps, later | its shared links refuse cross-origin reads. Reading from `dl.dropboxusercontent.com` works by users' reports but is undocumented; the supported way needs an app sign-in. Test once the backend is there, then `dropbox=` |
 | Google Drive | no | the permission the storage plan chose (`drive.file`) opens only files the reader picked; the wider one needs a yearly paid audit |
 | OneDrive | no | its backend works through the reader's own Microsoft sign-in, and another person's file needs a wider permission |
@@ -243,8 +250,8 @@ For Drive, OneDrive and Dropbox the author can use a link with the file inside, 
 
 ### Demos (point 7)
 
-`#demo=<file name in demos/ without extension>`. These 23 names become public: a demo that is renamed or merged keeps
-its old name in a list of aliases, and a test holds every name ever released. The gallery's cards get Copy Link.
+`#demo=<file name in demos/ without extension>`. These 27 names are public. Keep every name listed in
+`tests/links/demos.json` working. Each gallery card has Copy Link.
 Take over, Watch again and leaving work as today, and other sources get the same banner in their own words ("Playing
 Bracket" rather than "Demo playing").
 
@@ -252,33 +259,39 @@ Bracket" rather than "Demo playing").
 
 - **The link is read as data.** One parser in `src/project/link.ts` (no interface code, so the page, the desktop app and
   `nuocad-mcp` share it) splits on `&` and `=` and percent-decodes. Not `URLSearchParams`, which turns the `+` of a file
-  name into a space. A key given twice, two sources, or a value past its bound refuses the link.
+  name into a space. The parser refuses a repeated key, two sources or an oversized source. An out-of-range
+  playback option is ignored with a notice.
 - **Tighter bounds than a file's:** a small zip can expand to the 512 MiB a file may hold. From `file=` at most 2 MiB of
-  text and 64 MiB expanded; from `url=` and `gh=` 64 MiB and 256 MiB.
-- **An unsaved copy, always:** no file handle, so Save asks where. The name is shown as text and shortened to 200
-  characters.
+  text and 64 MiB expanded. From `url=` the limits are 64 MiB and 256 MiB expanded.
+- **An editable copy has no file handle.** Save asks where to keep it. The app shortens a name supplied in
+  the link to 200 characters.
 - **A way out when it hangs.** While a linked design opens or plays, the page counts from its own thread: after 10 seconds
   without an answer it shows "Still building…" with **Stop**, which reloads the page without the link. A link asks about
-  unsaved work before it starts, for playing as well as for opening, so stopping loses nothing unasked.
-- **No loop of failure:** the page notes in `sessionStorage` that it began a link and clears the note when done. A reload
-  that finds the note asks before trying again.
-- **The address after opening:** it stays until the first edit, then the part after `#` is removed, so nobody shares an
-  address believing it holds their changes. A link pasted into an open tab (`hashchange`) goes the same way as a new one.
+  unsaved work before it starts, for playing as well as for opening. Save that work first to keep it across a reload.
+- **No loop of failure.** The page keeps a checksum of the link in `sessionStorage` until the editable design opens
+  or the person leaves the view or replay. A reload that finds the same checksum asks before trying again.
+- **While loading.** A design, demo or recording opened later takes precedence. Going Back gives up the link in the
+  address bar. An editable copy can still open if replacement has already begun. The checks for unsaved work still apply.
+- **The address after opening.** The page removes the link on the first edit, when another design takes its place
+  or when the person leaves the view or replay. Pasting a link into an open tab (`hashchange`) works like a fresh visit.
 
 ## Agents
 
 | A person | An agent (MCP) |
 |---|---|
-| Copy Link… | `doc.link`: the source to use (`file`, or `gh` once the design is there) and options; answers the link, its length and what was left out |
-| File › Open Link… | `doc.open_link`: a link; answers what `doc.open` answers |
+| Copy Link… | `doc.link` makes a link to the current design or a named demo and reports its length and what it left out. |
+| File › Open Link… | `doc.open_link` takes a link or HTTPS file address and reports the name, revision and warnings. |
 
-- Both work in `nuocad-mcp` and in the open tab. In the tab, unsaved changes ask the person, and the agent is told when
-  they decline. `nuocad-mcp` cannot ask about a site (nobody is there); its host can turn `url=` off by a setting.
-- **An agent must not type a long link.** It would have to repeat thousands of random-looking characters, and one wrong
-  character breaks the file. So `doc.link` hands a link over 500 characters to the live 3D view in the chat, as an "Open in
-  NuoCAD" button, and to a small `.html` file beside the design; the text of the answer says where it is. Links by
-  `demo`, `gh` and short `url` go into the answer as text.
-- The plugin's design skill then ends a finished part with its link.
+- Only the person can choose **Include my session**. It can disclose private voice notes, clicks, views and
+  export history to anyone with the link, so agents have no such option.
+- The open tab asks about unsaved changes and reports `Conflict` if the person declines. Headless `nuocad-mcp`
+  has no interactive view, so it cannot play demos or follow view and play modes. It refuses demo links and opens
+  files as editable copies, listing skipped options in `left_out`. A change to the open design during a download
+  returns `Conflict` and keeps that design.
+- **An agent must not type a long link.** One wrong character can break the file. For design links over 500
+  characters the app shows Copy Link and the headless server writes a small `<design>.link.html` page.
+  The page never replaces the design's own file. The chat view's "Open in NuoCAD" button and the plugin's
+  design skill ending with a link are still planned.
 
 ## Steps, in order
 
@@ -289,7 +302,8 @@ Each lands with its tests, a changelog section and, for a new command, a recorde
   every refusal; every demo's link; a cut link at several lengths; a stalled runtime; unsaved work kept; the kept old
   links (`tests/links/`). Measure the browsers' length limits. *Try it:* open `#demo=ribs&loop`.
 - **L2. Making links.** Copy Link… in File and in the gallery, the length advice, the result's volume and bounds in the
-  file's manifest, `doc.link` and `doc.open_link`, the "Open in NuoCAD" button. *Try it:* send yourself a link.
+  file's manifest, `doc.link` and `doc.open_link`. The chat's "Open in NuoCAD" button is still pending.
+  *Try it:* send yourself a link.
 - **L3. Another address (point 2).** The browser's fetch and question, the shared guarded fetcher, the privacy page.
   Tests: a local server for size, time and redirects; the address check against a table of private addresses.
 - **L4. Viewing and presenting (point 6).** `mode=view`, `ui=none`, `cam=`; the replay's lock reused for a design at rest.

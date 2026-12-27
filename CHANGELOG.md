@@ -9,26 +9,26 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 NuoCAD's own, no port. **A link opens a design**, in the browser and in the desktop app. Everything stands after the `#`,
 which browsers do not send to nuocad.com.
 
-- **Demos by name:** `https://nuocad.com/#demo=ribs` plays a built-in demo; each card in Help's demo gallery has Copy Link.
-- **The design in the link itself:** File › Copy Link… makes a link that holds the whole design (`#file=…`). It leaves out the
-  record of your view, clicks and voice notes unless you include it, names what it holds, and says when a link is so
-  long that chat apps cut it. A design too large for a link (mostly one with imported files) is sent as a file instead.
-- **A file on another site:** `#url=https://…` loads a `.nuocad` file. NuoCAD asks once per site first, except for GitHub's
-  file server; https only, at most 64 MiB, without cookies. A page address of a file on github.com works too.
-- **Edit, view or play:** a link opens as your own unsaved copy, read-only (`mode=view`) or playing how it was built
-  (`mode=play`, with `pace`, `step`, `speed`, `at`, `loop` and `paused`). `ui=none` shows the 3D view alone, for presenting,
-  and `cam=` sets the view it starts from.
-- **File › Open Link…** takes a link or the address of a file. The desktop app also opens `nuocad://` links.
-- **Nothing is replaced unasked:** with unsaved changes NuoCAD asks first, and offers a new tab in the browser. A linked
-  design that takes long to build can be stopped, and one that never finished is not tried again unasked. A link cut on its
-  way says so, and one whose design builds differently in this version says that.
-- **For agents:** `doc.link` and `doc.open_link` in the `file` tool. A long link is not given to the agent to repeat: the app
-  shows it in its Copy Link window, and `nuocad-mcp` writes a small page that opens it. `nuocad-mcp --no-fetch` loads
-  nothing from other sites. Both are run by the host and make no step in the history, so no recorded session holds them;
-  `tests/mcp-design-links.test.ts` and `tests/ui-design-links.test.ts` do.
-- **Not yet:** designs on GitHub by a short form (`gh=`), Dropbox, and accounts (`TODOS.md`, "Design links").
+- **Demos by name.** Try [the ribs demo](https://nuocad.com/#demo=ribs). Each card in Help › Demos… has Copy Link.
+- **The design in the link itself.** File › Copy Link… includes every step (`#file=…`), even the ones you undid. Only you can
+  choose to include your view, clicks, voice notes and export history. NuoCAD warns when a chat app might cut
+  the link. If it would exceed 32,000 characters, send the design as a file instead.
+- **A file on another site.** `#url=https://…` loads a `.nuocad` file without cookies (64 MiB, 30 seconds).
+  The app asks once per site per visit, except for GitHub's file server. GitHub file pages work too.
+- **Edit, view or play.** Open your own unsaved copy, view it read-only (`mode=view`) or watch how it was built
+  (`mode=play`). Choose the starting step and pace, pause or loop playback. Add `ui=none` to view or play a
+  presentation. Set the starting view with `cam=` in any mode.
+- **File › Open Link…** takes a link or the address of a file. Paste it and press Enter. The desktop app also
+  accepts `nuocad://` links.
+- **Unsaved work.** The app asks first and offers a new tab in the browser. A link still loading gives way to
+  a design, demo or recording you open next. You can stop a slow build. NuoCAD warns about incomplete links
+  and tells you if the same steps now build a different design. During playback it checks at the end.
+- **For agents.** The `file` tool makes and opens links with `doc.link` and `doc.open_link`. For long design links
+  the app shows Copy Link and the server writes a small web page. Use `nuocad-mcp --headless --no-fetch` to
+  prevent downloads by the server and avoid relaying requests to a browser tab.
+- **Still to come.** GitHub short links (`gh=`), Dropbox and accounts.
 
-Existing designs need no changes. The link forms above stay readable in every later version.
+Existing designs need no changes. The [design link formats](docs/design-links.md) stay readable in every later version.
 
 ## Unreleased: selection tools (2026-12-27)
 

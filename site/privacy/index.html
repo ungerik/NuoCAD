@@ -46,9 +46,12 @@ or open a link to a design on another site (both below).</p>
 <h2>The app</h2>
 <p><strong>Your designs stay on your computer.</strong> You open and save them through your browser, as files on your
 own computer. They are never sent to the server.</p>
-<p><strong>Design links.</strong> A link made with Copy Link holds the design itself, after the # in the address. Your
+<p><strong>Design links.</strong> A link made with File › Copy Link holds the design itself, after the # in the address. Your
 browser does not send that part to our server, but it keeps the address in its history, and whoever gets the link has
-the design. The link holds the record of your view, clicks and voice notes only if you include it.</p>
+the design. The link holds the record of your view, clicks and voice notes only if you include it.
+While a link opens, NuoCAD keeps a short checksum of the link in your browser's session storage. If the tab stops
+responding, NuoCAD asks before trying that link again. It removes the checksum once the design opens for editing
+or when you leave the view or playback.</p>
 <p><strong>Designs on other sites.</strong> A link can also name a design file on another site. Your browser then loads
 the file from that site, which sees your IP address and that the request comes from NuoCAD; we do not. NuoCAD names the
 site and asks you first, except for GitHub's file server (raw.githubusercontent.com), run by GitHub, Inc. in the USA,

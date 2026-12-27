@@ -6,6 +6,10 @@ step by step and then taken over as an editable design. The plan is "Feature dem
 empty design links there too) and plays the one picked at the demo pace; File › Watch Recording… on its `.nuocad`
 plays it too. Every demo here is in the gallery: the app bundles this folder (`src/ui/demoCatalog.ts`).
 
+The file name without its extension is a public [design link](../docs/design-links.md) name, as in
+[`#demo=ribs`](https://nuocad.com/#demo=ribs). Add each new name to [tests/links/demos.json](../tests/links/demos.json).
+Never rename or drop a published name. People may still have links to it.
+
 Every demo is also a test. `tests/sessions-recorded.ts` gives each one the recorded sessions' checks (golden, file round
 trip, backwards, cold, path where its log left steps behind, undo/redo, each sketch opened again and finished unchanged,
 the app's Open, re-record from its calls and the same generated track). `tests/sessions.test.ts` checks that each demo
