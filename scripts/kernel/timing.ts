@@ -52,6 +52,8 @@ async function child(file: string): Promise<void> {
   const reply = (m: Loaded | Ran | { readonly error: string }) => process.send!(m);
   try {
     const { loaded, run } = await open(file);
+    // Whatever an adapter leaves running, such as a timer, must not keep the process from ending when it is told to.
+    process.on("disconnect", () => process.exit());
     process.on("message", (first: boolean) => {
       try {
         reply(run(first));

@@ -27,6 +27,8 @@ export interface Verdict {
   readonly notRun: readonly string[];
   /** Members that passed and that no report of the harness names, as `file: title`: nothing of them was compared. */
   readonly notCompared: readonly string[];
+  /** Files asked for that hold no member of the set: mistyped, or none of the gate's. */
+  readonly noMember: readonly string[];
   /** Test files that did not start: vitest skips their tests and fails none. */
   readonly filesFailed: readonly { readonly file: string; readonly message: string }[];
   readonly methods: Readonly<Partial<Record<string, MethodTally>>>;
@@ -47,13 +49,15 @@ export function verdictOf(set: FrozenSet, result: VitestResult, reports: readonl
   const filesFailed = result.testResults.filter((f) => f.status === "failed" && !f.assertionResults.some((t) => t.status === "failed")).map((f) => ({ file: path.relative(root, f.name), message: f.message }));
 
   const ran = new Set(all.filter((t) => t.status === "passed" || t.status === "failed").map((t) => `${t.file}: ${plain(t.fullName)}`));
-  const asked = (file: string) => !files.length || files.some((f) => file.includes(path.normalize(f)));
+  const names = (f: string, file: string) => file.includes(path.normalize(f));
+  const asked = (file: string) => !files.length || files.some((f) => names(f, file));
   const members = [
     ...Object.entries(set.tests).flatMap(([file, tests]) => Object.keys(tests).map((name) => [file, name] as const)),
     // Every check of a session: one of them alone may reach the methods the session is in the set for.
     ...Object.values(set.checks).flatMap((byFile) => Object.entries(byFile).flatMap(([file, names]) => names.map((name) => [file, name] as const))),
   ];
   const wanted = members.filter(([file]) => asked(file));
+  const noMember = files.filter((f) => !members.some(([file]) => names(f, file)));
   const notRun = wanted.filter(([file, name]) => !ran.has(`${file}: ${plain(name)}`)).map(([file, name]) => `${file}: ${name}`);
 
   const reported = new Set(reports.flatMap((r) => r.tests.map((t) => `${r.file}: ${t.name}`))), passed = new Set(all.filter((t) => t.status === "passed").map((t) => `${t.file}: ${plain(t.fullName)}`));
@@ -66,6 +70,6 @@ export function verdictOf(set: FrozenSet, result: VitestResult, reports: readonl
       for (const k of Object.keys(sum) as (keyof MethodTally)[]) sum[k] = k === "worst" ? Math.max(sum[k], t[k]) : sum[k] + t[k];
     }
   }
-  const ok = exit === 0 && !failed.length && !differing.length && !filesFailed.length && !notRun.length && !notCompared.length && wanted.length > 0;
-  return { ok, passed: all.filter((t) => t.status === "passed").length, failed, differing, notRun, notCompared, filesFailed, methods };
+  const ok = exit === 0 && !failed.length && !differing.length && !filesFailed.length && !notRun.length && !notCompared.length && !noMember.length && wanted.length > 0;
+  return { ok, passed: all.filter((t) => t.status === "passed").length, failed, differing, notRun, notCompared, noMember, filesFailed, methods };
 }

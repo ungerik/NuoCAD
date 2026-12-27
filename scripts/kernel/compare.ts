@@ -70,7 +70,8 @@ function run(): boolean {
   for (const t of v.failed) console.log(`\nFAILED ${t.file}: ${t.name}\n${t.why.slice(0, 1200)}`);
   for (const m of v.notRun) console.log(`\nNOT RUN ${m}`);
   for (const m of v.notCompared) console.log(`\nNOT COMPARED ${m}`);
-  if (!v.ok) console.log("\nNOT IN AGREEMENT: see above, or no test of the set was asked for");
+  for (const f of v.noMember) console.log(`\nNO TEST OF THE SET in ${f}`);
+  if (!v.ok) console.log("\nNOT IN AGREEMENT: see above");
   if (json) fs.writeFileSync(json, `${JSON.stringify({ second: reports[0]?.second, alone: isAlone, disturb, ...v }, null, 1)}\n`);
   return v.ok;
 }
