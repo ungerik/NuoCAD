@@ -234,7 +234,7 @@ export function describeRecordings(part: keyof typeof PARTS): void {
   const kinds: readonly CheckKind[] = PARTS[part];
   describe(`recorded sessions (${kinds.join(", ")})`, () => {
     // Value: protects=every recorded session, hand-made or scripted, against every change: the golden, file, backwards,
-    // cold, path, undo/redo, runtime and re-record checks in the header; fails_when=a change moves what any recorded entry
+    // cold, path, undo/redo, reopen, runtime and re-record checks in the header; fails_when=a change moves what any recorded entry
     // builds, breaks reading or writing a log, lets the memo carry state between prefixes, makes the path or redo build
     // something else, or changes what a scripted call decides when it lands; why_new=the corpus is new (owner request
     // 2026-11-18: generic tests from replay for every change); seam=the project file → parseLog → LogPlayer, PilotCadOps,

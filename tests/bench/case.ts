@@ -1,4 +1,4 @@
-// One BenchCAD case with every check it has, for `scripts/test.sh --bench`: tests/bench/run.ts starts this file once per
+// One BenchCAD case with its checks, for `scripts/test.sh --bench`: tests/bench/run.ts starts this file once per
 // case, in a process of its own with a time limit, since a boolean that does not return cannot be stopped from inside.
 // NUOCAD_BENCH_CASE names the record.
 

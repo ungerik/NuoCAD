@@ -111,6 +111,26 @@ describe("a sketch opened again", () => {
     allOk(ops);
   });
 
+  it("mirrors a component's part as it is once every step of the component has run, also one after a cut from outside", () => {
+    const ops = fresh();
+    const part = run(ops, "component.create", { name: "Part" }).feature;
+    run(ops, "component.activate", { component: part });
+    const outline = rectangle(ops, "XY", [10, 0], [30, 20]);
+    run(ops, "solid.extrude", { sketch: outline, distance: 20, name: "Block" });
+    run(ops, "component.activate", { component: "root" });
+    must(ops.component.mirror({ components: ["Part:1"], plane: "YZ", as: "opposite_hand" }, meta(ops, "the other hand")));
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "solid.box", { length: 5, width: 5, height: 30, corner: [15, 5, -5], operation: "cut", targets: ["Block"] });
+    run(ops, "component.activate", { component: part });
+    // The mirror waits for this step, the last of the component. The cut before it does not wait for the mirror.
+    run(ops, "solid.box", { length: 5, width: 5, height: 5, corner: [100, 0, 0], name: "Pin" });
+    const cut = () => ["Block", "Block (mirror)"].map((n) => Math.round(body(ops, n).volume_mm3!));
+    expect(cut()).toEqual([7500, 7500]);
+    reopen(ops, outline);
+    expect(cut()).toEqual([7500, 7500]);
+    allOk(ops);
+  });
+
   it("leaves a thickened wall on its surface, which a later move took along", () => {
     const ops = fresh();
     const sheet = (name: string, y: number) => {
