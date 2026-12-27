@@ -191,7 +191,7 @@ export class Comparison {
       const p = facing(a, f), q = facing(b, g), off = 8 * tolerance * diagonal(box) + 1e-4 * Math.max(1, p[3]!);
       if (!p.every((v, k) => Math.abs(v - q[k]!) <= off)) this.say(`${what} faces ${at(p.slice(0, 3))} with ${p[3]!.toPrecision(6)} mm², the second adapter's ${at(q.slice(0, 3))} with ${q[3]!.toPrecision(6)} mm²`);
       // A wall that closes round, a pin's or a hole's, adds up to nothing whichever way it faces: what it encloses with
-      // the middle of its box tells. A face that bulges by no more than the tolerance has no side of its own.
+      // the middle of its box tells, but for a wall of a radius below about three tolerances, whose facets may lie as far off it.
       const middle = [0, 1, 2].map((d) => (box[d]! + box[d + 3]!) / 2) as Point, bulge = (reach(box) - tolerance) * p[3]!;
       const x = enclosed(a, middle, f).volume, y = enclosed(b, middle, g).volume;
       if (x * y < 0 && Math.min(Math.abs(x), Math.abs(y)) > bulge) this.say(`${what} faces the other way: it encloses ${x.toPrecision(6)} mm³ with the middle of its box, the second adapter's ${y.toPrecision(6)}`);
@@ -292,12 +292,12 @@ function triangle(m: Tessellation, i: number): { readonly corners: readonly [Poi
 }
 
 /** How many corners of a face's triangles have a normal that is not of length 1 (`long`), or that points away from the
- *  side the triangle faces. A triangle that is all but a line faces nowhere: its side is a matter of the last bit. */
+ *  side the triangle faces. A triangle no wider than its 32-bit corners are exact faces nowhere. */
 function astray(m: DisplayTessellation, f: Range): { readonly long: number; readonly away: number } {
   let long = 0, away = 0;
   for (let i = f.start; i < f.start + f.count; i += 3) {
     const { corners: [a, b, c], cross } = triangle(m, i), twice = Math.hypot(...cross);
-    const side = Math.max(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2])), isLine = twice <= 1e-4 * side ** 2;
+    const side = Math.max(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2])), isLine = twice <= 1e-6 * Math.max(...a.map(Math.abs), ...b.map(Math.abs), ...c.map(Math.abs)) * side;
     for (let k = 0; k < 3; k++) {
       const [x, y, z] = vertex(m.normals, m.indices[i + k]!);
       if (Math.abs(Math.hypot(x, y, z) - 1) > 1e-3) long++;

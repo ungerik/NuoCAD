@@ -243,6 +243,8 @@ describe("an adapter with one thing wrong is caught:", () => {
     const mesh = (k: GeometryKernel) => void k.tessellate(k.primitive({ kind: "cylinder", radius: 10, height: 20 }, XY).body, "display", 0.01);
     const display = (change: (m: DisplayTessellation) => Partial<DisplayTessellation>) => wrong({ tessellate: (m) => ({ ...m, ...change(m as DisplayTessellation) }) });
     expect(found(display((m) => ({ normals: m.normals.map((x) => -x) })), mesh)).toMatch(/\d+ of its \d+ corners have a normal that points away/);
+    // A triangle may be ten thousand times as long as wide and still have its sides.
+    expect(found(display((m) => ({ normals: m.normals.map((x) => -x) })), (k) => void k.tessellate(k.primitive({ kind: "cylinder", radius: 1, height: 2000 }, XY).body, "display", 0.1))).toMatch(/meshed face 0: 252 of its 252 corners have a normal that points away/);
     // One corner of a flat face is enough.
     expect(found(display((m) => ({ normals: m.normals.map((x, i) => (i < 3 ? -x : x)) })), (k) => void k.tessellate(box(k).body, "display", 0.1))).toMatch(/meshed face 0: \d of its 6 corners have a normal that points away/);
     expect(found(display((m) => ({ normals: m.normals.map((x, i) => (i < 3 ? 0 : x)) })), mesh)).toMatch(/\d of its \d+ corners have a normal that is not of length 1/);
