@@ -432,6 +432,8 @@ in `src/storage/signIn.ts`; no secret is in the code. Only Google's desktop clie
   end.
 - **GitHub can't create a repository** for a signed-in user: that takes the permission "Administration", which would
   also let NuoCAD delete repositories. The dialog points to GitHub's own page; a personal access token still can.
+- **Remembered** by default in the desktop edition, in the keychain; forgotten by default in the browser, which could only
+  keep it unencrypted in its storage (owner, 2026-12-27).
 - **Disconnect** forgets the sign-in, and ends it at Dropbox. Microsoft, Google and GitHub end it in the account's settings; Google's
   own way would also cut off NuoCAD on the user's other computers.
 - **UI only**, for want of an agent that could sign in as a person (`TODOS.md`).

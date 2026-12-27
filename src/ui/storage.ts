@@ -1,7 +1,7 @@
 // UI storage integration (docs/plans/2026-12-21-file-storage.md, Decisions D1–D5):
 //   - Registers web storage backends in one StorageRegistry with Browser OPFS as the default web backend
 //   - Stores backend config through `appStorage()` / `onStorageChanged()` (`nuocad.storage.v1`), honoring
-//     `mountNuoCAD`'s `storage: null` option and keeping tokens/secrets in memory unless `rememberCredentials` is opted in
+//     `mountNuoCAD`'s `storage: null` option and keeping tokens/secrets in memory unless `rememberCredentials` is on
 //   - Bridges `load` / `save` / `readPreview` with the Zustand store (`useStore`), session recorder, and screenshots
 
 import { create } from "zustand";
@@ -68,7 +68,8 @@ import { voiceBusy } from "./voice";
 export const STORAGE_SETTINGS_KEY = "nuocad.storage.v1";
 
 export interface StorageSettings {
-  /** When false (default), API tokens and S3 secret keys stay in memory only and are NOT written to browser storage. */
+  /** When false, API tokens and S3 secret keys stay in memory only. The default: off in a browser, which could only keep
+   *  them unencrypted, on in the desktop edition, which keeps them in the keychain. */
   readonly rememberCredentials: boolean;
   readonly githubToken: string;
   readonly dropboxToken: string;
@@ -99,12 +100,15 @@ const DEFAULT_SETTINGS: StorageSettings = {
   s3: { endpoint: "", bucket: "", region: "auto", accessKeyId: "", secretAccessKey: "", prefix: "" },
 };
 
+/** The settings where none are stored: the desktop edition remembers, as its keychain encrypts what is kept. */
+const freshSettings = (): StorageSettings => ({ ...DEFAULT_SETTINGS, rememberCredentials: keychain() !== null });
+
 function readSettings(): StorageSettings {
   try {
     const raw = appStorage()?.getItem(STORAGE_SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
+    if (!raw) return freshSettings();
     const p = JSON.parse(raw) as Partial<StorageSettings>;
-    const remember = p.rememberCredentials === true;
+    const remember = typeof p.rememberCredentials === "boolean" ? p.rememberCredentials : keychain() !== null;
     const s3Raw = (p.s3 ?? {}) as Partial<S3Credentials>;
     return {
       rememberCredentials: remember,
@@ -126,7 +130,7 @@ function readSettings(): StorageSettings {
       },
     };
   } catch {
-    return DEFAULT_SETTINGS;
+    return freshSettings();
   }
 }
 
@@ -207,7 +211,7 @@ function persistSettings(s: StorageSettings): void {
   try {
     const storage = appStorage();
     if (!storage) return;
-    // Only persist tokens / secret keys when the user explicitly opted in (`rememberCredentials: true`), and in the
+    // Only persist tokens / secret keys when `rememberCredentials` says so (in the browser the user ticked it), and in the
     // browser only: the desktop edition's are in the keychain.
     const toStore: StorageSettings =
       s.rememberCredentials && !box

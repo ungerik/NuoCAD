@@ -363,6 +363,17 @@ describe("keeping a sign-in", () => {
     ui().updateSettings({ rememberCredentials: false, githubSignIn: null });
   });
 
+  it("is remembered by default in the desktop edition only, and a choice made stays", () => {
+    const fresh = () => (configurePrefsStorage({ storage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, v) } }), ui().settings.rememberCredentials);
+    kept.clear();
+    expect(fresh()).toBe(false);
+    vi.stubGlobal("nuocadDesktop", { edition: "desktop", secrets: { load: async () => null, save: async () => ({ kept: true, encrypted: true }) } });
+    kept.clear();
+    expect(fresh()).toBe(true);
+    ui().updateSettings({ rememberCredentials: false });
+    expect(fresh()).toBe(false);
+  });
+
   it("in the desktop edition, brings every remembered sign-in back after a restart, and none that was not", async () => {
     let box: string | null = null;
     vi.stubGlobal("nuocadDesktop", { edition: "desktop", secrets: { load: async () => box, save: async (t: string | null) => ((box = t), { kept: t !== null, encrypted: true }) } });
