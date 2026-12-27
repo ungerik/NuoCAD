@@ -88,6 +88,26 @@ describe("a sketch opened again", () => {
     allOk(ops);
   });
 
+  it("leaves construction geometry on the body as it stands there, after a cut whose sketch is opened later", () => {
+    const ops = fresh();
+    const outline = rectangle(ops, "XY", [0, 0], [40, 40]);
+    const base = run(ops, "solid.extrude", { sketch: outline, distance: 10, name: "Block" }).feature;
+    const notch = rectangle(ops, "XY", [30, -5], [45, 45]);
+    run(ops, "solid.extrude", { sketch: notch, distance: 20, operation: "cut", targets: ["Block"] });
+    const edges = ops.getState().steps.find((s) => s.stepId === base)!.topology!.edges;
+    const front = { edge: { step: base, role: edges.find((e) => Math.hypot(e.midpoint[0] - 20, e.midpoint[1], e.midpoint[2] - 10) < 1e-6)!.role } };
+    run(ops, "construct.point.along_path", { path: front, t: 1, name: "End" });
+    run(ops, "construct.plane.along_path", { path: front, t: 0.5, name: "Middle" });
+    const built = () => { const { points, planes } = ops.getState(); return { end: points![0]!.at, middle: planes![0]!.frame.origin }; };
+    const before = built();
+    expectClose(before.end[0], 30);
+    expectClose(before.middle[0], 15);
+    reopen(ops, outline);
+    reopen(ops, notch);
+    allOk(ops);
+    expect(built()).toEqual(before);
+  });
+
   it("keeps the bodies in the order the design makes them", () => {
     const ops = fresh();
     const first = rectangle(ops, "XY", [0, 0], [10, 10]);
@@ -420,5 +440,237 @@ describe("a step that a later one has to be built before", () => {
     expect(step(shell)).toMatchObject({ status: "failed", error: `step ${fillet} comes after this step but had to be built before it, and this step would undo its change to Box: use a face or an edge that a step before this one made` });
     expect(step(fillet).status).toBe("ok");
     expect(body(read, "Box").faces).toBe(7);
+  });
+
+  // Which component a sketch, plane, axis or point is in has no history, as bodies have: what reads it runs before the step
+  // that changes it.
+  describe("after its construction geometry's sources went to another component", () => {
+    /** A sketch in the root with one line from (5, 5) to (5, 30), beside a component `Part` that stands free. */
+    function lineBesidePart(before: (ops: PilotCadOps) => void = () => undefined) {
+      const ops = fresh();
+      const part = run(ops, "component.create", { name: "Part", grounded: false }).feature;
+      run(ops, "component.activate", { component: "root" });
+      before(ops);
+      const sketch = run(ops, "sketch.create", { plane: "XY" }).feature;
+      const curve = run(ops, "sketch.line", { points: [[5, 5], [5, 30]] }).created!.curves[0]!;
+      run(ops, "sketch.finish", {});
+      const away = () => run(ops, "occurrence.move", { occurrence: ops.getState().occurrences![0]!.id, translate: [100, 50, 0] });
+      return { ops, part, line: { sketch, curve }, away };
+    }
+
+    it("leaves an axis where it was made", () => {
+      const { ops, part, line, away } = lineBesidePart();
+      const axis = run(ops, "construct.axis.edge", { edge: line }).feature;
+      run(ops, "component.move_features", { features: [line.sketch], component: part });
+      away();
+      const profile = rectangle(ops, "XY", [8, 5], [10, 15]);
+      run(ops, "solid.revolve", { sketch: profile, axis: { axis }, angle: 360, operation: "new", name: "Ring" });
+      const ring = Math.PI * (5 ** 2 - 3 ** 2) * 10;
+      expectClose(body(ops, "Ring").volume_mm3!, ring);
+      reopen(ops, line.sketch);
+      expectClose([...ops.getState().axes![0]!.origin], [5, 5, 0]);
+      expectClose(body(ops, "Ring").volume_mm3!, ring);
+      allOk(ops);
+    });
+
+    it("leaves a sketch on a plane where it was drawn, one that projects the line", () => {
+      const { ops, part, line, away } = lineBesidePart();
+      const plane = run(ops, "construct.plane.offset", { base: "XY", offset: 5 }).feature;
+      const profile = run(ops, "sketch.create", { plane }).feature;
+      run(ops, "sketch.project", { refs: [line], construction: true });
+      run(ops, "sketch.rectangle.two_point", { p0: [0, 0], p1: [10, 10] });
+      run(ops, "sketch.finish", {});
+      run(ops, "component.move_features", { features: [plane], component: part });
+      away();
+      run(ops, "solid.extrude", { sketch: profile, distance: 4, name: "Block" });
+      expectClose([...body(ops, "Block").bbox.min], [0, 0, 5]);
+      reopen(ops, line.sketch);
+      expectClose([...body(ops, "Block").bbox.min], [0, 0, 5]);
+      allOk(ops);
+    });
+
+    // The move waits for the axis, the axis for the sketch's new finish: the session is read before the move.
+    it.each([false, true])("projects into the sketch from where it is now (the axis moved along: %s)", (along) => {
+      let box = "";
+      const { ops, part, line, away } = lineBesidePart((o) => void (box = run(o, "solid.box", { corner: [0, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature));
+      const axis = run(ops, "construct.axis.edge", { edge: line }).feature;
+      run(ops, "component.move_features", { features: [line.sketch, ...(along ? [axis] : [])], component: part });
+      away();
+      const linked = () => ops.sketches().find((s) => s.stepId === line.sketch)!.points.filter((p) => p.link).map((p) => p.pos);
+      run(ops, "sketch.edit", { sketch: line.sketch });
+      run(ops, "sketch.project", { refs: [{ edge: { step: box, role: "+x|+y" } }] });
+      expectClose(linked().flat(), [-80, -40]);
+      run(ops, "sketch.finish", {});
+      expectClose(linked().flat(), [-80, -40]);
+      allOk(ops);
+    });
+
+    // The move waits for what is built from the sketch, and takes the source along.
+    it.each(["one move", "a move each", "a move each, the source first", "a dimension", "a sketch's line"])("reads a source that moved with the sketch from the same component (%s)", (how) => {
+      let box = "", other = { sketch: "", curve: "" };
+      const { ops, part, line, away } = lineBesidePart((o) => {
+        box = run(o, "solid.box", { corner: [0, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature;
+        other = { sketch: run(o, "sketch.create", { plane: "XY" }).feature, curve: "" };
+        other.curve = run(o, "sketch.line", { points: [[20, 10], [30, 10]] }).created!.curves[0]!;
+        run(o, "sketch.finish", {});
+      });
+      const axis = run(ops, "construct.axis.edge", { edge: line }).feature;
+      const source = how === "a sketch's line" ? other.sketch : box;
+      const move = (features: string[]) => run(ops, "component.move_features", { features, component: part });
+      if (how === "a move each") move([line.sketch, axis]), move([source]);
+      else if (how === "a move each, the source first") move([source]), move([line.sketch, axis]);
+      else move([line.sketch, axis, source]);
+      away();
+      run(ops, "sketch.edit", { sketch: line.sketch });
+      const corner = { edge: { step: box, role: "+x|+y" } };
+      if (how === "a dimension") run(ops, "sketch.dimension", { entities: [`${line.curve}.start`, corner], type: "distance", orientation: "horizontal", value: 12 });
+      else run(ops, "sketch.project", { refs: [how === "a sketch's line" ? other : corner] });
+      const sketch = () => ops.sketches().find((s) => s.stepId === line.sketch)!;
+      const places = () => (how === "a dimension" ? sketch().points.map((p) => p.pos).flat() : sketch().points.filter((p) => p.link).map((p) => p.pos).flat());
+      const open = places();
+      if (how === "a dimension") expect(sketch().points.some((p) => Math.abs(p.pos[0] - 8) < 1e-6)).toBe(true);
+      else expectClose(open.slice(0, 2), [20, 10]);
+      run(ops, "sketch.finish", {});
+      expectClose(places(), open);
+      allOk(ops);
+    });
+
+    // The move takes the source and the extrude of the edited sketch, or the axis made from it, so it waits for that sketch.
+    it.each(["solid.extrude", "construct.axis.edge"])("projects a line of a sketch that moved alone from where it is now (after %s)", (command) => {
+      let other = { sketch: "", curve: "" };
+      const { ops, part, away } = lineBesidePart((o) => {
+        other = { sketch: run(o, "sketch.create", { plane: "XY" }).feature, curve: "" };
+        other.curve = run(o, "sketch.line", { points: [[20, 10], [30, 10]] }).created!.curves[0]!;
+        run(o, "sketch.finish", {});
+      });
+      const target = run(ops, "sketch.create", { plane: "XY" }).feature;
+      run(ops, "sketch.rectangle.two_point", { p0: [30, 0], p1: [40, 10] });
+      const curve = run(ops, "sketch.line", { points: [[5, 35], [5, 60]], construction: true }).created!.curves[0]!;
+      run(ops, "sketch.finish", {});
+      const made = run(ops, command, command === "solid.extrude" ? { sketch: target, distance: 4 } : { edge: { sketch: target, curve } }).feature;
+      run(ops, "component.move_features", { features: [other.sketch, made], component: part });
+      away();
+      const linked = () => ops.sketches().find((s) => s.stepId === target)!.points.filter((p) => p.link).map((p) => p.pos).flat();
+      run(ops, "sketch.edit", { sketch: target });
+      run(ops, "sketch.project", { refs: [other] });
+      expectClose(linked(), [120, 60, 130, 60]);
+      run(ops, "sketch.finish", {});
+      expectClose(linked(), [120, 60, 130, 60]);
+      allOk(ops);
+    });
+
+    it("projects into the sketch from where it stayed when the move of it fails", () => {
+      let box = "";
+      const { ops, part, line, away } = lineBesidePart((o) => void (box = run(o, "solid.box", { corner: [0, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature));
+      run(ops, "construct.axis.edge", { edge: line });
+      const plane = run(ops, "construct.plane.offset", { base: "XY", offset: 5 }).feature;
+      run(ops, "component.move_features", { features: [line.sketch, plane], component: part });
+      away();
+      must(ops.retract(plane, meta(ops, "no plane")));
+      const linked = () => ops.sketches().find((s) => s.stepId === line.sketch)!.points.filter((p) => p.link).map((p) => p.pos).flat();
+      run(ops, "sketch.edit", { sketch: line.sketch });
+      run(ops, "sketch.project", { refs: [{ edge: { step: box, role: "+x|+y" } }] });
+      expectClose(linked(), [20, 10]);
+      run(ops, "sketch.finish", {});
+      expectClose(linked(), [20, 10]);
+      expect(ops.getState().steps.filter((s) => s.status !== "ok" && s.status !== "retracted").map((s) => s.command)).toEqual(["component.move_features"]);
+    });
+
+    // The move fails only once the steps before it have run, after the session was read as if it had worked.
+    it.each(["its component retracted", "its component retracted, the source listed", "answered with retract", "a body retracted"])("projects from where things stayed when the move turns out to fail (%s)", (how) => {
+      const ops = fresh();
+      const part = run(ops, "component.create", { name: "Part", grounded: false }).feature;
+      const other = run(ops, "component.create", { name: "Other", grounded: false }).feature;
+      run(ops, "component.activate", { component: "root" });
+      const box = run(ops, "solid.box", { corner: [0, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature;
+      const second = run(ops, "solid.box", { corner: [0, 60, 0], length: 5, width: 5, height: 5, name: "Second" }).feature;
+      const source = run(ops, "sketch.create", { plane: "XY" }).feature;
+      const curve = run(ops, "sketch.line", { points: [[20, 10], [30, 14]] }).created!.curves[0]!;
+      run(ops, "sketch.finish", {});
+      const sketch = rectangle(ops, "XY", [30, 0], [40, 10]);
+      const inOther = how.startsWith("its component");
+      if (inOther) run(ops, "component.activate", { component: other });
+      const pad = run(ops, "solid.extrude", { sketch, distance: 4, name: "Pad", operation: "new" }).feature;
+      if (inOther) run(ops, "component.activate", { component: "root" });
+      const listed = how.endsWith("the source listed");
+      const move = (features: string[]) => run(ops, "component.move_features", { features, component: part });
+      if (how === "answered with retract") {
+        // A fillet on the edge of the second box that an edit takes away.
+        const fillet = run(ops, "solid.fillet", { edges: [{ step: second, role: "+x|+y" }], radius: 1 }).feature;
+        move([sketch, pad, fillet]);
+      } else {
+        move(listed ? [source, pad] : [sketch, pad]);
+        if (how === "a body retracted") run(ops, "component.move_bodies", { bodies: ["Box", "Second"], component: part });
+      }
+      run(ops, "occurrence.move", { occurrence: ops.getState().occurrences![0]!.id, translate: [100, 50, 0] });
+      if (inOther) must(ops.retract(other, meta(ops, "no other component")));
+      else must(ops.retract(second, meta(ops, "no second box")));
+      if (how === "answered with retract") must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { retract: true }, meta(ops, "no fillet")));
+      run(ops, "sketch.edit", { sketch });
+      run(ops, "sketch.project", { refs: [listed ? { sketch: source, curve } : { edge: { step: box, role: "+x|+y" } }] });
+      const linked = () => ops.sketches().find((s) => s.stepId === sketch)!.points.filter((p) => p.link).map((p) => p.pos).flat();
+      const at = listed ? [20, 10, 30, 14] : how === "a body retracted" ? [-80, -40] : [20, 10];
+      expectClose(linked(), at);
+      run(ops, "sketch.finish", {});
+      expectClose(linked(), at);
+      expect(ops.getState().steps.filter((s) => s.status === "failed").map((s) => s.command)).toEqual([how === "a body retracted" ? "component.move_bodies" : "component.move_features"]);
+    });
+
+    // One move fails for what was retracted (an extrude with its component, or a body). Counted on, it puts the sketch or the
+    // box where the revolve's profile crosses its axis: the other fails too, for want of that body, and only for that.
+    it.each([
+      ["component.move_features", false],
+      ["component.move_features", true],
+      ["component.move_bodies", false],
+      ["component.move_bodies", true],
+    ] as const)("keeps a move that failed only because another one was counted on (%s, the moves swapped: %s)", (failing, swapped) => {
+      const ops = fresh();
+      const create = (name: string) => run(ops, "component.create", { name, parent: "root", grounded: false }).feature;
+      const part = create("Part"), other = create("Other"), third = create("Third");
+      run(ops, "component.activate", { component: "root" });
+      const box = run(ops, "solid.box", { corner: [60, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature;
+      const second = run(ops, "solid.box", { corner: [0, 60, 0], length: 5, width: 5, height: 5, name: "Second" }).feature;
+      const sketch = rectangle(ops, "XY", [30, 0], [40, 10]);
+      const pad = run(ops, "solid.extrude", { sketch, distance: 4, name: "Pad", operation: "new" }).feature;
+      run(ops, "component.activate", { component: other });
+      const lost = run(ops, "solid.extrude", { sketch, distance: 4, name: "Lost", operation: "new" }).feature;
+      run(ops, "component.activate", { component: "root" });
+      run(ops, "solid.revolve", { sketch, axis: "Y", angle: 90, operation: "new", name: "Turned" });
+      run(ops, "component.move_features", { features: [sketch, pad], component: part });
+      const features = failing === "component.move_features";
+      const moves = [
+        () => run(ops, "component.move_bodies", { bodies: ["Box", "Turned"], component: part }),
+        () => (features ? run(ops, failing, { features: [sketch, lost], component: third }) : run(ops, failing, { bodies: ["Box", "Second"], component: third })),
+      ];
+      for (const move of swapped ? moves.reverse() : moves) move();
+      const placed = (component: string) => ops.getState().occurrences!.find((o) => o.component === component)!.id;
+      run(ops, "occurrence.move", { occurrence: placed(part), translate: [100, 50, 0] });
+      run(ops, "occurrence.move", { occurrence: placed(third), translate: features ? [200, 50, 0] : [0, 50, 0] });
+      must(ops.retract(features ? other : second, meta(ops, "gone")));
+      const corners = () => ops.sketches().find((s) => s.stepId === sketch)!.points.map((p) => p.pos);
+      run(ops, "sketch.edit", { sketch });
+      run(ops, "sketch.constraint.fix", { entities: ["l1.start"] });
+      run(ops, "sketch.constraint.coincident", { a: "l2.end", b: { edge: { step: box, role: "+x|+y" } } });
+      const open = corners();
+      expect(open.some((p) => Math.hypot(p[0] - 80, p[1] - 10) < 1e-6)).toBe(true);
+      run(ops, "sketch.finish", {});
+      expectClose(corners().flat(), open.flat());
+      expect(names(ops)).toContain("Turned");
+      expect(ops.getState().steps.filter((s) => s.status === "failed").map((s) => s.command)).toEqual([failing]);
+    });
+
+    it("keeps a plane made through an axis that was deleted with the component", () => {
+      const { ops, part, line } = lineBesidePart();
+      const axis = run(ops, "construct.axis.two_points", { a: { point: [0, 0, 5] }, b: { point: [10, 0, 5] } }).feature;
+      const plane = run(ops, "construct.plane.axis_point", { axis: { axis }, point: { sketch: line.sketch, point: `${line.curve}.end` } }).feature;
+      run(ops, "component.move_features", { features: [axis], component: part });
+      run(ops, "component.delete", { component: part });
+      run(ops, "solid.extrude", { sketch: rectangle(ops, plane, [0, 0], [10, 15]), distance: 4, name: "Block" });
+      const statuses = () => ops.getState().steps.filter((s) => s.status !== "ok").map((s) => [s.command, s.status]);
+      const before = { frame: ops.getState().planes!.find((p) => p.id === plane)!.frame, statuses: statuses() };
+      reopen(ops, line.sketch);
+      expect({ frame: ops.getState().planes!.find((p) => p.id === plane)?.frame, statuses: statuses() }).toEqual(before);
+      expectClose(body(ops, "Block").volume_mm3!, 600);
+    });
   });
 });

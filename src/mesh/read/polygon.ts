@@ -1,6 +1,7 @@
 // Splitting the faces of mesh files (OBJ, PLY) into triangles (upstream crates/io/src/polygon.rs and
-// solidcore/crates/cad-geom/src/ring.rs outline_a_fan_leaves, #37681, at 0b976da3bc24, MIT OR Apache-2.0, taken under
-// MIT; see NOTICE and ATTRIBUTION.md). The triangulation itself is NuoCAD's: ears cut off one by one.
+// solidcore/crates/cad-geom/src/ring.rs outline_a_fan_leaves, #37681, at 0b976da3bc24; solidcraft is MIT
+// OR Apache-2.0, taken under MIT, and its solidcore/ is Apache-2.0 only, rewritten here in TypeScript; see NOTICE and
+// ATTRIBUTION.md). The triangulation itself is NuoCAD's: ears cut off one by one.
 
 type Point = readonly [number, number, number];
 

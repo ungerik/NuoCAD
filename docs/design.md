@@ -1196,7 +1196,9 @@ edit that would fail) and records what that run made: the points, curves and con
 ids (`sketch`). An extrude's or fillet's append reads its index picks (an extrude's point picks too) from
 the document as it stands and records the `{curves}` (`profiles`, where those name one region each) or roles
 (`edges`) they name; a `resolution` that rebinds by
-index records the role (`decided` on the resolution entry), and one that puts a sketch on a plane or
+index records the role (`decided` on the resolution entry), one that answers an Offset Plane's lost base plane with a flat face
+records that the plane starts at the face's centre (`centred`; an answer without it, from before 2026-12-27, starts at the
+world origin laid onto the face), and one that puts a sketch on a plane or
 face of another component records there where that component stands (`placement`, instead of the one the
 sketch recorded with the reference it lost). Replay applies a recorded decision instead of
 deciding again. This is not the stored snapshot rejected under Bindings: it is the step's own
@@ -1371,7 +1373,10 @@ such lists folds in its own order (`docs/plans/2026-12-25-step-bodies.md`, decis
 *Note 2026-12-27 (`src/ops/replay.ts`, `replayPass`):* A step waits for the steps it names, even later ones. An extrude
 waits for its sketch's last Finish Sketch. A fillet waits for the step that made its edge. A step that reads or changes
 bodies also waits for earlier steps still waiting to change bodies or place another copy of a component (`heldBy`).
-That keeps the fillet behind any joins and cuts between it and the extrude. A mirrored component's bodies wait for
+That keeps the fillet behind any joins and cuts between it and the extrude. Construction planes, axes and points
+read bodies in this sense, and are listed in log order whatever order they were built in. A body keeps the components it was
+in; a sketch, plane, axis or point does not. So a step that moves features to another component or deletes one also waits for
+the earlier construction steps and sketches still waiting, which read those components (`holdsUp`). A mirrored component's bodies wait for
 the source component's steps, even later sketches, so they hold up no other step under this rule. They read the
 bodies as they stand after the last of those steps. A sketch opened again does not move that place.
 

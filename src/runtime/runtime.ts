@@ -4,7 +4,7 @@
 
 import type { Body, DisplayTessellation, FaceInfo, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
-import { bodySteps, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type PlaneView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+import { bodySteps, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type AxisView, type PlaneView, type PointView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { ROOT_COMPONENT, type EntityRef, type Entry } from "../log/document.js";
@@ -216,7 +216,7 @@ export class CadRuntime {
         const r = this.guard(() => this.ops.preview((m) => this.invoke(req.call, m)));
         if (!r.ok) return { kind: "preview", ok: false, error: r.error };
         const { bodies, meshes } = this.views(r.value.bodies, session, false, r.value.placements);
-        const preview: PreviewSnapshot = { ...(r.value.mirrorMeets !== undefined ? { mirrorMeets: r.value.mirrorMeets } : {}), result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), ...placedPlanes(r.value.planes, r.value.placements), bodies, meshes };
+        const preview: PreviewSnapshot = { ...(r.value.mirrorMeets !== undefined ? { mirrorMeets: r.value.mirrorMeets } : {}), result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), ...placedDatums(r.value, r.value.placements), bodies, meshes };
         return { kind: "preview", ok: true, preview };
       }
       case "measure": {
@@ -320,7 +320,7 @@ export class CadRuntime {
         const r = this.guard(() => before.preview((m) => (call.op === "execute" ? before.execute(call.id, call.params, m) : call.op === "solid.extrude" ? before.solid.extrude(call.params, m) : before.solid.fillet(call.params, m))));
         if (!r.ok) return { kind: "replay.grown", ok: false, error: r.error };
         const { bodies, meshes } = this.views(r.value.bodies, session, false, r.value.placements);
-        return { kind: "replay.grown", ok: true, preview: { result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), ...placedPlanes(r.value.planes, r.value.placements), bodies, meshes } };
+        return { kind: "replay.grown", ok: true, preview: { result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), ...placedDatums(r.value, r.value.placements), bodies, meshes } };
       }
       case "replay.end":
         // Only the client that began a replay ends it; another one's end answers the open document, which it sees anyway.
@@ -351,13 +351,13 @@ export class CadRuntime {
     const steps = shown.foldedSteps();
     const placements = shown.displayPlacements();
     const sketches = placedSketches(shown.sketches(), placements);
-    const planes = placedPlanes(shown.planes(), placements);
+    const datums = placedDatums({ planes: shown.planes(), axes: shown.axes(), points: shown.points() }, placements);
     const undoRedo = shown.nextUndoRedo();
     // Last, so the held set changes only once everything else in the snapshot is built.
     const usedUp = shown.usedUpBodies();
     const { bodies, meshes } = this.views(shown.displayBodies(), session, true, placements);
     const moved = [...placements.bodies].filter(([, worlds]) => !worlds.every((w) => isIdentityMat(w)));
-    return { document: this.documents, state, steps, sketches, ...planes, bodies, ...(usedUp.length ? { usedUp } : {}), meshes, undoRedo, built: this.builtOf(shown, steps), design: this.designOf(session), ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
+    return { document: this.documents, state, steps, sketches, ...datums, bodies, ...(usedUp.length ? { usedUp } : {}), meshes, undoRedo, built: this.builtOf(shown, steps), design: this.designOf(session), ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
   }
 
   /** Snapshot.design: what `session` is shown, the open document or a file it watches a replay of. */
@@ -698,9 +698,15 @@ function placedSketches(sketches: readonly SketchView[], placements: DisplayPlac
   return sketches.map((k) => placedInComponent(k, placements));
 }
 
-/** The construction planes where their component is drawn, as its sketches are; no key when there are none. */
-function placedPlanes(planes: readonly PlaneView[], placements: DisplayPlacements): { planes?: readonly PlaneView[] } {
-  return planes.length ? { planes: planes.map((p) => placedInComponent(p, placements)) } : {};
+/** The construction planes, axes and points where their component is drawn, as its sketches are; no key for a kind the
+ *  design has none of. */
+function placedDatums({ planes, axes, points }: { readonly planes: readonly PlaneView[]; readonly axes: readonly AxisView[]; readonly points: readonly PointView[] }, placements: DisplayPlacements): Pick<Snapshot, "planes" | "axes" | "points"> {
+  const world = (x: { readonly component?: string }) => (x.component !== undefined ? placements.sketches.get(x.component) : undefined) ?? IDENTITY_MAT;
+  return {
+    ...(planes.length ? { planes: planes.map((p) => placedInComponent(p, placements)) } : {}),
+    ...(axes.length ? { axes: axes.map((x) => ({ ...x, origin: applyPoint(world(x), x.origin), dir: applyDir(world(x), x.dir) })) } : {}),
+    ...(points.length ? { points: points.map((x) => ({ ...x, at: applyPoint(world(x), x.at) })) } : {}),
+  };
 }
 
 /** Something drawn on a frame, with the frame where its component is drawn. */

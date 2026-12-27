@@ -51,8 +51,32 @@ export const BY_ID: ReadonlyMap<string, Command> = new Map(COMMANDS.map((c) => [
 
 /** Commands the core implements (src/ops/cadops.ts KEYS) and the UI can start. */
 export const IMPLEMENTED: ReadonlySet<string> = new Set([
+  // Construction planes, axes and points: every construct.* command (src/ops/construct.ts).
   "construct.plane.offset",
   "construct.plane.at_angle",
+  "construct.plane",
+  "construct.axis",
+  "construct.point",
+  "construct.axis.through_cylinder",
+  "construct.axis.normal_to_face",
+  "construct.axis.two_planes",
+  "construct.axis.two_points",
+  "construct.axis.edge",
+  "construct.point.vertex",
+  "construct.point.two_edges",
+  "construct.point.three_planes",
+  "construct.point.center",
+  "construct.point.edge_plane",
+  "construct.point.along_path",
+  "construct.point.average",
+  "construct.plane.midplane",
+  "construct.plane.two_edges",
+  "construct.plane.axis_point",
+  "construct.plane.three_points",
+  "construct.plane.tangent",
+  "construct.plane.along_path",
+  "construct.plane.perpendicular",
+  "construct.plane.square_to_line",
   "appearance.assign",
   "material.assign",
   // Upstream's command palette alone has these: here they open the Physical Material dialog, which does them.
@@ -292,9 +316,32 @@ export function matchScore(text: string, query: string): number {
 /** Written help for the ribbon tooltips (command_help.rs and en.json `help.<id>`, upstream #2758): two short sentences
  *  shown under the tool's name. */
 export const COMMAND_HELP: Readonly<Record<string, string>> = {
-  // en.json help.construct.plane.* at b01cd951, without the construction axis that is not ported yet.
+  // en.json help.construct.* at 0b976da3.
   "construct.plane.offset": "Creates a construction plane parallel to a plane or flat face, at a distance or through a point. Use it to sketch at a set height above a face.",
-  "construct.plane.at_angle": "Creates a tilted plane for sketching an angled bracket, for example. Pick a plane or planar face and a rotation axis. Without a base plane, pick an origin axis, straight edge with an adjacent flat face along it, or 2D sketch line. Use axis direction only requires a base plane: it projects the axis onto that plane and pivots about a point on it (the plane origin by default).",
+  "construct.plane.at_angle": "Creates a tilted plane for sketching an angled bracket, for example. Pick a plane or planar face and a rotation axis. Without a base plane, pick an origin axis, construction axis, straight edge with an adjacent flat face along it, or 2D sketch line. Use axis direction only requires a base plane: it projects the axis onto that plane and pivots about a point on it (the plane origin by default).",
+  "construct.plane": "Creates a construction plane with the method your picks call for: offset from a plane, through a point, between two planes, through lines or points, tangent to a curved face, or square to a path. Use it when you know the references and not the method.",
+  "construct.axis": "Creates a construction axis with the method your picks call for: along an edge or line, through a hole or round face, where two planes meet, through two points, or square to a face through a point. Use it when you know the references and not the method.",
+  "construct.point": "Creates a construction point with the method your picks call for: at a vertex, at the center of a circle or sphere, along an edge, where two lines or three planes meet, or where a line crosses a plane. Use it when you know the references and not the method.",
+  "construct.axis.through_cylinder": "Creates a construction axis through the center of a cylinder, cone or torus face, or a circular edge. Use it to turn or pattern features around a round part.",
+  "construct.axis.normal_to_face": "Creates a construction axis through a point, square to a face. Use it as an axis that stands straight out of a surface.",
+  "construct.axis.two_planes": "Creates a construction axis where two planes or flat faces meet. Use it when the axis you need is the line between two faces.",
+  "construct.axis.two_points": "Creates a construction axis through two points, vertices or sketch points. Use it for an axis that runs between two known positions.",
+  "construct.axis.edge": "Creates a construction axis along a straight edge or sketch line. Use it as the axis for a revolve, a circular pattern or a joint.",
+  "construct.point.vertex": "Creates a construction point on a vertex or sketch point. Use it as a reference that stays when the sketch or body around it is hidden.",
+  "construct.point.two_edges": "Creates a construction point where two edges or lines meet, or come closest. Use it as a reference at a virtual corner.",
+  "construct.point.three_planes": "Creates a construction point where three planes or flat faces meet. Use it as a corner reference, even where the model has no vertex.",
+  "construct.point.center": "Creates a construction point at the center of a circular edge, sketch circle or arc, sphere or torus. Use it as a reference for holes, axes and joints.",
+  "construct.point.edge_plane": "Creates a construction point where an edge or line passes through a plane or flat face. Use it to mark where a path crosses a plane.",
+  "construct.point.along_path": "Creates a construction point at a position along an edge or curve. Use it as a reference partway along a path.",
+  "construct.point.average": "Creates a construction point at the average of two or more points you pick; with two points that is the point halfway between them. The new point follows the points you picked when they move.",
+  "construct.plane.midplane": "Creates a construction plane halfway between two planes or flat faces, or bisecting them where they meet at an angle. Use it as a symmetry plane for mirroring.",
+  "construct.plane.two_edges": "Creates a construction plane through two straight edges or lines that lie in one plane. Use it for a plane across a part, such as through two opposite edges.",
+  "construct.plane.axis_point": "Creates a construction plane containing an axis and a point off that axis. Pick an origin or construction axis, a straight edge or sketch line, then a vertex, sketch point or construction point. A point on the axis cannot define a unique plane.",
+  "construct.plane.three_points": "Creates a construction plane through three points. Use it for a plane set by positions on the model, such as three corners.",
+  "construct.plane.tangent": "Creates a construction plane that touches a curved face at a point: a cylinder, cone, sphere or torus, or the shaped face of a loft, sweep or patch. Use it to sketch on the side of a round or shaped part.",
+  "construct.plane.along_path": "Creates a construction plane square to an edge or curve, at a position along it. Use it to sketch a profile for a sweep or a section of a path.",
+  "construct.plane.perpendicular": "Creates a construction plane that holds a line or edge and stands square to a plane or face. Use it to sketch upright on a model along an edge.",
+  "construct.plane.square_to_line": "Creates a construction plane through a picked point, square to a picked straight edge, sketch line or axis. Pick the line, then a vertex, sketch point or construction point; the point can lie on the line or off it. Use it to sketch at the end of an edge, or where a plane must sit square to a line at a picked point.",
   // Six more (upstream f11ad0ce, #4592); the tools are not ported yet, so they show with the disabled reason.
   // en.json help.parameters.change (upstream #2758).
   "parameters.change": "Opens the table of named values and expressions that drive the dimensions of the design. Use it to change a size in one place and let every feature that uses it follow.",

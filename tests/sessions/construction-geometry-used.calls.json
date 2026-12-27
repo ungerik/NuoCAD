@@ -1,0 +1,419 @@
+{
+  "description": "Construction axes and planes that body commands take (upstream at 0b976da3): a revolve and a surface revolve about a construction axis, a circular pattern about one by name, a mirror in a construction plane; an axis out of the sketch's plane and names nothing has refused; the axis and the plane edited, reversed and renamed, and deleted under what uses them, answered by another.",
+  "calls": [
+    {
+      "intent": "an upright axis for the ring",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.two_points",
+        "params": {
+          "a": {
+            "point": [
+              30,
+              60,
+              0
+            ]
+          },
+          "b": {
+            "point": [
+              30,
+              60,
+              10
+            ]
+          },
+          "name": "Hub"
+        }
+      }
+    },
+    {
+      "intent": "another beside it",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.two_points",
+        "params": {
+          "a": {
+            "point": [
+              35,
+              60,
+              0
+            ]
+          },
+          "b": {
+            "point": [
+              35,
+              60,
+              10
+            ]
+          },
+          "name": "Other hub"
+        }
+      }
+    },
+    {
+      "intent": "an axis along y for the revolves",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.two_points",
+        "params": {
+          "a": {
+            "point": [
+              0,
+              0,
+              0
+            ]
+          },
+          "b": {
+            "point": [
+              0,
+              30,
+              0
+            ]
+          },
+          "name": "Spindle"
+        }
+      }
+    },
+    {
+      "intent": "a plane to mirror in",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.offset",
+        "params": {
+          "base": "YZ",
+          "offset": -10,
+          "name": "Middle"
+        }
+      }
+    },
+    {
+      "intent": "another plane",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.offset",
+        "params": {
+          "base": "YZ",
+          "offset": -20,
+          "name": "Farther"
+        }
+      }
+    },
+    {
+      "intent": "a profile beside the axis",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Profile"
+        }
+      }
+    },
+    {
+      "intent": "a rectangle",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.rectangle.two_point",
+        "params": {
+          "p0": [
+            2,
+            0
+          ],
+          "p1": [
+            4,
+            10
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "a wall's outline",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Wall"
+        }
+      }
+    },
+    {
+      "intent": "a line",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.line",
+        "params": {
+          "points": [
+            [
+              6,
+              0
+            ],
+            [
+              8,
+              10
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "half a turn about the axis, by its name",
+      "call": {
+        "op": "execute",
+        "id": "solid.revolve",
+        "params": {
+          "sketch": "$5",
+          "axis": "Spindle",
+          "angle": 180,
+          "operation": "new",
+          "name": "Ring"
+        }
+      }
+    },
+    {
+      "intent": "a surface about it, by its step",
+      "call": {
+        "op": "execute",
+        "id": "surface.revolve",
+        "params": {
+          "sketch": "$8",
+          "curves": [
+            "$9.created.curves.0"
+          ],
+          "axis": {
+            "axis": "$2"
+          },
+          "angle": 120,
+          "name": "Skirt"
+        }
+      }
+    },
+    {
+      "intent": "a cube to repeat",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            40,
+            60,
+            0
+          ],
+          "length": 2,
+          "width": 2,
+          "height": 2,
+          "name": "Cube",
+          "operation": "new"
+        }
+      }
+    },
+    {
+      "intent": "three cubes over a quarter turn about the hub",
+      "call": {
+        "op": "execute",
+        "id": "solid.pattern.circular",
+        "params": {
+          "bodies": [
+            "Cube"
+          ],
+          "axis": "Hub",
+          "count": 3,
+          "angle": 90
+        }
+      }
+    },
+    {
+      "intent": "the ring mirrored in the plane",
+      "call": {
+        "op": "execute",
+        "id": "solid.mirror",
+        "params": {
+          "bodies": [
+            "Ring"
+          ],
+          "plane": "Middle"
+        }
+      }
+    },
+    {
+      "intent": "an axis out of the sketch's plane",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "solid.revolve",
+        "params": {
+          "sketch": "$5",
+          "axis": "Hub",
+          "operation": "new"
+        }
+      }
+    },
+    {
+      "intent": "a name no axis has",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "solid.pattern.circular",
+        "params": {
+          "bodies": [
+            "Cube"
+          ],
+          "axis": "Nowhere",
+          "count": 3
+        }
+      }
+    },
+    {
+      "intent": "a name no plane has",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "solid.mirror",
+        "params": {
+          "bodies": [
+            "Ring"
+          ],
+          "plane": "Nowhere"
+        }
+      }
+    },
+    {
+      "intent": "the axis 1 mm farther from the profile: the ring and the skirt follow",
+      "call": {
+        "op": "amend",
+        "stepId": "$2",
+        "params": {
+          "a": {
+            "point": [
+              -1,
+              0,
+              0
+            ]
+          },
+          "b": {
+            "point": [
+              -1,
+              30,
+              0
+            ]
+          },
+          "name": "Shaft"
+        }
+      }
+    },
+    {
+      "intent": "the axis reversed: the ring turns as before",
+      "call": {
+        "op": "amend",
+        "stepId": "$2",
+        "params": {
+          "reverse": true
+        }
+      }
+    },
+    {
+      "intent": "the hub reversed: the cubes go round the other way",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "reverse": true
+        }
+      }
+    },
+    {
+      "intent": "the plane nearer and renamed: the image follows",
+      "call": {
+        "op": "amend",
+        "stepId": "$3",
+        "params": {
+          "offset": -6,
+          "name": "Halfway"
+        }
+      }
+    },
+    {
+      "intent": "the pattern about the other hub",
+      "call": {
+        "op": "amend",
+        "stepId": "$14",
+        "params": {
+          "axis": "Other hub"
+        }
+      }
+    },
+    {
+      "intent": "the mirror in the farther plane",
+      "call": {
+        "op": "amend",
+        "stepId": "$15",
+        "params": {
+          "plane": "Farther"
+        }
+      }
+    },
+    {
+      "intent": "undo",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "redo",
+      "call": {
+        "op": "redo"
+      }
+    },
+    {
+      "intent": "the other hub deleted: the pattern is in conflict",
+      "call": {
+        "op": "retract",
+        "stepId": "$1"
+      }
+    },
+    {
+      "intent": "the first hub answers it",
+      "call": {
+        "op": "resolve",
+        "conflictKey": "01KDVDPG2RSRF2QQ13A78MHVHV:01KDVDNDX0NXSQ2KF6W2S40PQV:axis",
+        "choice": {
+          "rebind": {
+            "step": "$0",
+            "role": "axis"
+          }
+        }
+      }
+    },
+    {
+      "intent": "the farther plane deleted: the mirror is in conflict",
+      "call": {
+        "op": "retract",
+        "stepId": "$4"
+      }
+    },
+    {
+      "intent": "the first plane answers it",
+      "call": {
+        "op": "resolve",
+        "conflictKey": "01KDVDPK0GG4MGGRZKPWAXFWYX:01KDVDNPP82R63VKKX7FCMN76K:plane",
+        "choice": {
+          "rebind": {
+            "step": "$3",
+            "role": "plane"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import * as THREE from "three";
 import { drawnPlanes, planeQuad, shownPlanes, type DrawnPlane } from "../../view/planes";
+import { pickedDatums } from "../dialogs/datums";
 import { isPlaneDialog } from "../dialogs/planes";
 import { useStore } from "../store";
 import { FIXED } from "../theme";
@@ -24,7 +25,8 @@ export function ConstructionPlanes({ xray }: { xray: boolean }) {
   const meshes = useStore((s) => s.meshes);
   const size = useOriginSize();
   const drafted = useStore((s) => (isPlaneDialog(s.dialog) ? (s.dialog.editing ?? s.preview?.snapshot.result.feature) : undefined));
-  const base = useStore((s) => (isPlaneDialog(s.dialog) ? s.dialog.base?.ref : s.dialog?.kind === "redefine" ? s.dialog.plane : undefined));
+  const dialog = useStore((s) => s.dialog);
+  const picked: readonly unknown[] = isPlaneDialog(dialog) ? pickedDatums(dialog) : dialog?.kind === "redefine" ? [dialog.plane] : dialog?.kind === "mirrorBodies" ? [dialog.plane?.value] : [];
   const cuts = useStore((s) => (s.dialog?.kind === "splitBody" ? s.dialog.tools : undefined));
   const hidden = useStore((s) => s.hiddenPlanes);
   const selection = useStore((s) => s.selection);
@@ -35,7 +37,7 @@ export function ConstructionPlanes({ xray }: { xray: boolean }) {
   return (
     <>
       {drawnPlanes(shown, size, bodies ?? [], (id) => drafts?.get(id) ?? meshes.get(id)).map((p) => {
-        const selected = p.id === drafted || p.id === base || cuts?.some((t) => t.kind === "plane" && t.value === p.id) || selection.some((x) => (x.kind === "cplane" || x.kind === "feature") && x.step === p.id);
+        const selected = p.id === drafted || picked.includes(p.id) || cuts?.some((t) => t.kind === "plane" && t.value === p.id) || selection.some((x) => (x.kind === "cplane" || x.kind === "feature") && x.step === p.id);
         return <PlaneSquare key={p.id} plane={p} xray={xray} look={hover?.kind === "cplane" && hover.step === p.id ? "hover" : selected ? "selected" : "plain"} />;
       })}
     </>

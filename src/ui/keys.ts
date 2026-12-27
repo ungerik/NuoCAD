@@ -23,7 +23,7 @@ import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./s
 import { dragCancel } from "./sketch/drag";
 import { canvasDragCancel } from "./viewport/canvasPick";
 import { deleteCanvases, selectedCanvases, setCanvasVisible, useCanvasRename } from "./canvasActions";
-import { deletePlane, planeById, selectedPlanes, usePlaneRename } from "./planeActions";
+import { datumById, deleteDatum, isStepSel, selectedDatums, useDatumRename } from "./planeActions";
 import { newDesign, openDesign, saveDesign } from "./file";
 import { pause, play, stopReplay } from "./replay";
 import { unsaved, useStore } from "./store";
@@ -204,17 +204,17 @@ export function installKeys(): () => void {
         // Canvases picked: canvas.delete, the locked ones left out (upstream delete.rs `canvases`).
         const canvases = selectedCanvases();
         if (canvases.length) return void deleteCanvases(canvases.map((c) => c.id));
-        const f = s.selection.find((x) => x.kind === "feature" || x.kind === "cplane");
-        if (f && (f.kind === "feature" || f.kind === "cplane")) resetToolPending(), void (planeById(f.step) ? deletePlane(f.step) : s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature"));
+        const f = s.selection.find(isStepSel);
+        if (f) resetToolPending(), void (datumById(f.step) ? deleteDatum(f.step) : s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature"));
         return;
       }
       case "F2": {
-        // Rename the canvas or the construction plane picked (upstream's F2), in its browser row.
+        // Rename the canvas or the construction geometry picked (upstream's F2), in its browser row.
         const c = selectedCanvases().at(-1);
-        const plane = c ? undefined : selectedPlanes().at(-1);
-        if ((!c && !plane) || e.repeat || s.dialog) return;
+        const datum = c ? undefined : selectedDatums().at(-1);
+        if ((!c && !datum) || e.repeat || s.dialog) return;
         e.preventDefault();
-        if (!c) return usePlaneRename.setState({ id: plane!.id });
+        if (!c) return useDatumRename.setState({ id: datum!.id });
         return useCanvasRename.setState({ id: c.id });
       }
       case "v":
@@ -223,7 +223,7 @@ export function installKeys(): () => void {
         // #31675): hidden all when any shows, else shown. With neither picked V is no key of NuoCAD's.
         const picked = selectedCanvases();
         const made = s.snapshot ? bodiesMadeBy(s.snapshot, s.selection.flatMap((x) => (x.kind === "feature" ? [x.step] : []))) : [];
-        const planes = selectedPlanes().map((p) => p.id);
+        const planes = selectedDatums().map((p) => p.id);
         if ((!picked.length && !made.length && !planes.length) || e.shiftKey) break;
         e.preventDefault();
         if (e.repeat || s.dialog) return;
@@ -237,8 +237,8 @@ export function installKeys(): () => void {
       case "Enter": {
         // Outside a sketch only: in one, Enter belongs to the tool and its boxes (upstream binds no Edit Feature to it),
         // and Edit Feature would finish the sketch. Held, it opens the dialog once.
-        const f = s.selection.find((x) => x.kind === "feature" || x.kind === "cplane");
-        if (f && (f.kind === "feature" || f.kind === "cplane") && !e.repeat && !s.dialog && s.snapshot?.state.activeSketch == null) void editFeature(f.step);
+        const f = s.selection.find(isStepSel);
+        if (f && !e.repeat && !s.dialog && s.snapshot?.state.activeSketch == null) void editFeature(f.step);
         return;
       }
       case "ArrowLeft":

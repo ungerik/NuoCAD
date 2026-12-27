@@ -19,7 +19,8 @@ The generated companions are `docs/generated/solidcraft-commands.json`,
 
 - `LICENSE-MIT` opens "MIT License" with "Copyright (c) 2026 SolidCraft contributors"
   (`LICENSE-MIT:1,3`); `LICENSE-APACHE` is the Apache 2.0 text (`LICENSE-APACHE:1-2`). The
-  workspace declares `license = "MIT OR Apache-2.0"` (`Cargo.toml:10`) and every crate inherits
+  workspace declares `license = "MIT OR Apache-2.0"` (`Cargo.toml:10`; not so the workspace in `solidcore/`, which is
+  Apache-2.0 alone: porting guide §2.1, corrected 2026-12-27) and every crate inherits
   it (`crates/kernel/Cargo.toml:6`). Both licence texts were themselves taken from CADCraft
   (`ATTRIBUTION.md:427`).
 - NuoCAD takes the code under the MIT option. Obligation: keep the copyright and permission

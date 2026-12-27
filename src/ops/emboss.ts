@@ -5,8 +5,9 @@
 // Adapted from solidcraft crates/doc/src/eval.rs (emboss_placement, emboss_middle), crates/doc/src/frame.rs
 // (profile_bounds, anchor_point), crates/feature-plastic/src/emboss.rs (wall_frame, wall_angles, profile_interval_overlaps,
 // complete_wall, full_turn_bands, emboss_impl's checks, infer_cylinder_emboss, emboss_project_pieces' cylinder branch) and
-// solidcore/crates/cad-geom/src/cylinder.rs (region_half_width, ring_pad) at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (MIT OR
-// Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): the rule, not the Rust.
+// solidcore/crates/cad-geom/src/cylinder.rs (region_half_width, ring_pad) at 0d753a903ace19a2d8c0ddee6f98d845df70b223
+// (crates/: MIT OR Apache-2.0, taken under MIT; solidcore/: Apache-2.0 only, rewritten here in TypeScript; see NOTICE and
+// ATTRIBUTION.md): the rule, not the Rust.
 
 import { homogeneous, homogeneousAt } from "../kernel/bezier.js";
 import type { FaceSurface, Frame, Profile, ProfileLoop, ProfileSegment, Vec2, Vec3 } from "../kernel/types.js";

@@ -7,7 +7,9 @@
 import { MAX_SELECTION_ITEMS, type SelectionAnswer, type SelectionItem } from "../../mcp/view.js";
 import type { BodyView } from "../../runtime/protocol.js";
 import type { SketchView } from "../../ops/cadops.js";
-import { PLANE_ROLE } from "../../ops/constructplane.js";
+import { DATUM_ROLE } from "../../ops/construct.js";
+import { datumOfSel } from "../../view/refs.js";
+import { datumById } from "../planeActions.js";
 import { useStore, type Sel } from "../store.js";
 
 type Store = ReturnType<typeof useStore.getState>;
@@ -51,10 +53,12 @@ export function selectionItem(sel: Sel, s: Store): SelectionItem {
     }
     case "plane":
       return { kind: "plane", label: `${sel.name} plane`, name: sel.name };
-    case "cplane": {
-      // By its step id, which `plane` of a sketch and `base` of another plane take.
-      const p = s.snapshot?.planes?.find((x) => x.id === sel.step);
-      return { kind: "plane", label: p?.name ?? sel.step, name: p?.name ?? sel.step, step: sel.step, ref: { step: sel.step, role: PLANE_ROLE }, visible: !s.hiddenPlanes.has(sel.step) };
+    case "cplane":
+    case "caxis":
+    case "cpoint": {
+      // By its step id, which `plane` of a sketch and the references of construct.* take.
+      const kind = datumOfSel(sel.kind), name = datumById(sel.step, s.snapshot)?.name ?? sel.step;
+      return { kind, label: name, name, step: sel.step, ref: { step: sel.step, role: DATUM_ROLE[kind] }, visible: !s.hiddenPlanes.has(sel.step) };
     }
     case "axis":
       return { kind: "axis", label: `${sel.name} axis`, name: sel.name };

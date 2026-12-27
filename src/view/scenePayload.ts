@@ -3,7 +3,7 @@
 // and the agent's marks resolved as the app's AgentMarks.tsx resolves them. No DOM and no three.js, so the tab and a
 // runtime with no tab answer with the same code.
 
-import { arrayToBase64, placeLabel, type SceneAnswer, type SceneBody, type SceneMarks, type SceneMesh, type SceneName, type ScenePayload, type ScenePlace, type ScenePlane, type SceneSketch } from "../mcp/app/scene.js";
+import { arrayToBase64, placeLabel, type SceneAnswer, type SceneAxis, type SceneBody, type SceneMarks, type SceneMesh, type SceneName, type ScenePayload, type ScenePlace, type ScenePlane, type ScenePoint, type SceneSketch } from "../mcp/app/scene.js";
 import { toWorld } from "../geom/frame.js";
 import { applyPoint } from "../geom/placement.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
@@ -14,6 +14,7 @@ import { curvePolyline } from "../sketch/geom.js";
 import { turned } from "./cameras.js";
 import { digest, namesDigest, type Built, type BuiltBody } from "./names.js";
 import { DEFAULT_CAMERA, originSize } from "./orbit.js";
+import { axisSpan } from "./datums.js";
 import { PALETTE } from "./palette.js";
 import { meshBox, planeQuad, planesInScene } from "./planes.js";
 import { litNow, type Marks } from "./refs.js";
@@ -39,6 +40,8 @@ export function sceneKey(s: ViewScene, where: SceneAnswer["where"]): string {
     snap.state.activePath,
     snap.sketches.map((k) => [k.stepId, k.finished, k.frame, k.points.map((p) => [p.id, p.pos]), k.curves, k.wires]),
     snap.planes,
+    snap.axes,
+    snap.points,
   ]);
   // A short key, since the view sends it back on every poll.
   return `r${snap.state.revision}-${digest(parts)}`;
@@ -138,7 +141,7 @@ const sceneMesh = (m: DisplayTessellation): SceneMesh => ({
 let sent = new WeakMap<DisplayTessellation, SceneMesh>();
 
 /** The scene `s` draws: its bodies with their looks and refs, their meshes, the sketches the viewport shows and the
- *  construction planes, sized as the Home view of the design shows them. It takes about `max` characters: the bodies and
+ *  construction geometry, sized as the Home view of the design shows them. It takes about `max` characters: the bodies and
  *  sketches that do not fit are named alone, the largest first, and before them the sketches the viewport does not show. */
 export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload {
   const snap = s.snapshot;
@@ -186,6 +189,8 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
     quad: planeQuad(p).map((v) => [...v] as unknown as Vec3) as unknown as ScenePlane["quad"],
     hidden: hiddenPlanes.has(p.id),
   }));
+  const axes: SceneAxis[] = (snap.axes ?? []).map((a) => ({ id: a.id, name: a.name, ends: axisSpan(a, originSize(home), sceneBounds(s)), hidden: hiddenPlanes.has(a.id) }));
+  const points: ScenePoint[] = (snap.points ?? []).map((p) => ({ id: p.id, name: p.name, at: p.at, hidden: hiddenPlanes.has(p.id) }));
   const built = builtWithin(snap.built ?? {}, max / 4), taken = rolesTaken(snap);
   const drawnBodies = snap.bodies.filter((b) => s.meshes.has(b.meshId)).map((b): SceneBody => {
     const look = b.looks?.body ?? null, at = placeOf(b.component, b.placement ?? 0);
@@ -212,7 +217,7 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
   });
 
   // The small ones first, so one large scan does not hide the rest.
-  let room = max - JSON.stringify([planes, built]).length;
+  let room = max - JSON.stringify([planes, built, ...(axes.length ? [axes] : []), ...(points.length ? [points] : [])]).length;
   const fit = new Set<SceneBody | SceneSketch>();
   const fits = (x: SceneBody | SceneSketch) => fit.has(x);
   const take = (list: readonly (SceneBody | SceneSketch)[]) => {
@@ -241,6 +246,8 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
     sketches: shownSketches,
     usedSketches: usedSketches.filter(fits),
     planes,
+    ...(axes.length ? { axes } : {}),
+    ...(points.length ? { points } : {}),
     ...(omitted.length ? { omitted } : {}),
     built,
   };

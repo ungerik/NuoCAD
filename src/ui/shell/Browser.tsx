@@ -7,10 +7,12 @@
 // frame's sketch is gone, double-click to edit, F2 or Rename to rename in place, and upstream's context menu.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { isDatumCommand } from "../../ops/construct";
 import { isPlaneCommand } from "../../ops/constructplane";
+import { editDatumDialog } from "../dialogs/datums";
 import { planeDialogPatch } from "../dialogs/planePicks";
 import { editPlaneDialog, isPlaneDialog } from "../dialogs/planes";
-import { planeMenuItems, renamePlane, usePlaneRename } from "../planeActions";
+import { datumMenuItems, datumSel, datumsOf, isStepSel, renameDatum, useDatumRename } from "../planeActions";
 import { canvasMenuItems, editCanvas, renameCanvas, setCanvasVisible, useCanvasRename, useMissingAssets } from "../canvasActions";
 import { Button, Input } from "../components/ui/index.js";
 import { Menu, type MenuItem } from "./Menu";
@@ -23,10 +25,11 @@ import { ROOT_COMPONENT } from "../../log/document";
 import { referenceBrowserPick } from "../sketch/reference";
 import { axisBrowserPick } from "../sketch/tools";
 import { Icon } from "../icons/Icon";
+import { mirrorPlanePick } from "../viewport/planePick";
 import { onDesignLeft, useStore, type EdgePick, type PlaneName, type Dialog, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
 import { lookAtOpenedSketch } from "../viewTurns";
-import { featureFolder, sketchNames } from "./features";
+import { commandIcon, featureFolder, sketchNames } from "./features";
 import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/profiles";
 import type { Vec2 } from "../../kernel/types";
 import { parseFilletEdges } from "../../ops/edgeRefs";
@@ -169,7 +172,7 @@ export function Browser() {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [renamingComp, setRenamingComp] = useState<string | null>(null);
   const renaming = useCanvasRename((r) => r.id);
-  const renamingPlane = usePlaneRename((r) => r.id);
+  const renamingDatum = useDatumRename((r) => r.id);
   const hiddenPlanes = useStore((s) => s.hiddenPlanes);
   const missing = useMissingAssets((m) => m.names);
   // Linked STEP imports (step A3a): each one's badge, kept current while the tree is shown (links.ts watchLinks).
@@ -179,7 +182,7 @@ export function Browser() {
     setMenu(null);
     setRenamingComp(null);
     useCanvasRename.setState({ id: null });
-    usePlaneRename.setState({ id: null });
+    useDatumRename.setState({ id: null });
   }), []);
   const linkOf = new Map(links.filter((l) => l.component !== ROOT_COMPONENT).map((l) => [l.component, l]));
   const fold = (k: string, def = false) => setOpen((o) => ({ ...o, [k]: !(o[k] ?? def) }));
@@ -187,7 +190,7 @@ export function Browser() {
   const s = useStore.getState();
   const isSel = (x: Sel) => selection.some((y) => JSON.stringify(y) === JSON.stringify(x));
   // A body row clicked while a dialog takes bodies (Combine, Extrude's Target Bodies) goes into it, as a click in the view.
-  // So does a plane's, a sketch's or an origin axis's row while Offset Plane or Plane at Angle is open.
+  // So does the row of construction geometry, a sketch or a part of the origin while a construction dialog is open.
   const click = (x: Sel) => (e: React.MouseEvent) => ((x.kind === "body" && pickBody(x.body)) || (x.kind === "feature" && pickFeature(x.step, e.ctrlKey || e.metaKey)) || (x.kind === "feature" && pickStep(x.step)) || planeRowPick(x) || splitRowPick(x, e.ctrlKey || e.metaKey || e.shiftKey) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
 
   // The steps in the open dialog's body field: their rows show as selected.
@@ -198,7 +201,7 @@ export function Browser() {
   const allBodies = snap?.bodies ?? [];
   const allSketches = snap?.sketches ?? [];
   const allCanvases = snap?.state.canvases ?? [];
-  const allPlanes = snap?.planes ?? [];
+  const allDatums = datumsOf(snap);
   const allSteps = new Map((snap?.steps ?? []).map((x) => [x.stepId, x.command]));
   const allFeatures = snap ? featureFolder(snap) : [];
   const sketchLabelMap = snap ? sketchNames(snap) : new Map<string, string>();
@@ -304,7 +307,7 @@ export function Browser() {
 
   const featureMenu = (stepId: string, ownerComp: string): MenuItem[] => {
     const dests: { id: string; name: string }[] = [{ id: ROOT_COMPONENT, name: rootLabel }, ...allComponents.map((c) => ({ id: c.id, name: c.name }))].filter((d) => d.id !== ownerComp);
-    const picked = selection.flatMap((x) => (x.kind === "sketch" || x.kind === "feature" || x.kind === "cplane" ? [x.step] : []));
+    const picked = selection.flatMap((x) => (x.kind === "sketch" || isStepSel(x) ? [x.step] : []));
     const targets = picked.includes(stepId) ? [...new Set(picked)] : [stepId];
     return dests.map((d) => ({
       label: `Move to ${d.name}`,
@@ -512,18 +515,18 @@ export function Browser() {
       }
     }
 
-    // Construction (browser.rs): the component's construction planes, each with an eye; upstream's axes and points join it.
-    const planes = allPlanes.filter((p) => (p.component ?? ROOT_COMPONENT) === compId);
+    // Construction (browser.rs): the component's construction planes, axes and points, each with an eye.
+    const planes = allDatums.filter((p) => (p.component ?? ROOT_COMPONENT) === compId);
     const planesKey = `${keyPrefix}construction`;
     if (planes.length) {
       rows.push(<Row key={planesKey} depth={depth + 1} icon="folder" label="Construction" open={isOpen(planesKey, true)} onFold={() => fold(planesKey, true)} />);
       if (isOpen(planesKey, true)) {
         for (const p of planes) {
-          const sel: Sel = { kind: "cplane", step: p.id };
+          const sel = datumSel(p);
           rows.push(
             <Row key={`cp-${p.id}`}
               depth={depth + 2}
-              icon={allSteps.get(p.id) === "construct.plane.at_angle" ? "plane_angle" : "plane"}
+              icon={commandIcon(allSteps.get(p.id)) ?? p.kind}
               label={p.name}
               title="Double-click to edit"
               eye={{ on: !hiddenPlanes.has(p.id), toggle: () => s.togglePlane(p.id) }}
@@ -531,7 +534,8 @@ export function Browser() {
               selected={isSel(sel)}
               onClick={(e) => {
                 const dlg = useStore.getState().dialog;
-                if (dlg?.kind === "createSketch") void createSketchOn(p.id, p.name);
+                if (p.kind !== "plane") click(sel)(e);
+                else if (dlg?.kind === "createSketch") void createSketchOn(p.id, p.name);
                 else if (dlg?.kind === "redefine" || (dlg?.kind === "insertSvg" && !useStore.getState().snapshot?.state.activeSketch)) s.patchDialog({ plane: p.id, planeLabel: p.name });
                 else click(sel)(e);
               }}
@@ -541,9 +545,9 @@ export function Browser() {
                 e.preventDefault();
                 if (!isSel(sel)) s.select(sel);
                 const move = featureMenu(p.id, compId);
-                setMenu({ x: e.clientX, y: e.clientY, items: [...planeMenuItems(p.id), ...(move.length ? ["sep" as const, ...move] : [])] });
+                setMenu({ x: e.clientX, y: e.clientY, items: [...datumMenuItems(p.id), ...(move.length ? ["sep" as const, ...move] : [])] });
               }}
-              {...(renamingPlane === p.id ? { editor: <RenameField name={p.name} ariaLabel="Plane name" done={(name) => { usePlaneRename.setState({ id: null }); if (name !== null) void renamePlane(p.id, name); }} /> } : {})}
+              {...(renamingDatum === p.id ? { editor: <RenameField name={p.name} ariaLabel={`${p.kind === "plane" ? "Plane" : p.kind === "axis" ? "Axis" : "Point"} name`} done={(name) => { useDatumRename.setState({ id: null }); if (name !== null) void renameDatum(p.id, name); }} /> } : {})}
             />,
           );
         }
@@ -745,17 +749,19 @@ function splitRowPick(x: Sel, add: boolean): boolean {
   return d?.kind === "splitBody" && x.kind !== "body" && splitPick(d, x, add);
 }
 
-/** A browser row clicked while Offset Plane or Plane at Angle is open, or a pattern takes a direction or its axis, goes into
- *  the active input; whether it did. */
+/** A browser row clicked while a construction plane's, axis's or point's dialog is open, or a pattern takes a direction or its axis, or a
+ *  mirror its plane, goes into the active input; whether it did. */
 function planeRowPick(x: Sel): boolean {
   const s = useStore.getState();
-  if (picksLine(s.dialog) && x.kind === "axis" && s.snapshot) {
-    s.patchDialog(linePick(s.dialog, x, s.snapshot, s.meshes) as Partial<Dialog>);
-    return true;
+  if (mirrorPlanePick(x)) return true;
+  if (picksLine(s.dialog) && (x.kind === "axis" || x.kind === "caxis" || x.kind === "feature") && s.snapshot) {
+    const line = linePick(s.dialog, x, s.snapshot, s.meshes);
+    if (line) s.patchDialog(line as Partial<Dialog>);
+    if (line || x.kind === "axis") return true;
   }
   if (!isPlaneDialog(s.dialog)) return false;
-  // The plane being edited is no plane to measure it from.
-  const patch = x.kind === "cplane" && x.step === s.dialog.editing ? null : planeDialogPatch(s.dialog, x);
+  // What is being edited is nothing to build it from.
+  const patch = isStepSel(x) && x.step === s.dialog.editing ? null : planeDialogPatch(s.dialog, x);
   if (patch && "refused" in patch) s.say(patch.refused as string, true);
   else if (patch) s.patchDialog(patch);
   return true;
@@ -874,6 +880,10 @@ export async function editFeature(step: string): Promise<void> {
     s.openDialog(editPlaneDialog(step, params.command, params.params, s.snapshot));
     return;
   }
+  if (isDatumCommand(params.command)) {
+    s.openDialog(editDatumDialog(step, params.command, params.params, s.snapshot));
+    return;
+  }
   if (params.command === "solid.hole") {
     s.openDialog(holeDialogFromParams(step, params.params));
     return;
@@ -965,12 +975,12 @@ export async function editFeature(step: string): Promise<void> {
   if (params.command === "solid.move" || params.command === "solid.mirror") {
     const p = params.params;
     const bodies = [...(params.bodyNames?.bodies ?? (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).map(String) : []))];
-    const d = params.command === "solid.move" ? moveBodiesFromParams(step, p, bodies, s.snapshot) : mirrorBodiesFromParams(step, p, bodies);
+    const d = params.command === "solid.move" ? moveBodiesFromParams(step, p, bodies, s.snapshot) : mirrorBodiesFromParams(step, p, bodies, s.snapshot?.planes);
     return typeof d === "string" ? s.say(d, true) : s.openDialog(d);
   }
   if (isSolidPattern(params.command)) {
     const p = params.params;
-    return s.openDialog(solidPatternFromParams(params.command, step, p, params.bodyNames?.bodies ?? (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).map(String) : []), params, featurePicks(patternFeatures(p) ?? [], s.snapshot)));
+    return s.openDialog(solidPatternFromParams(params.command, step, p, params.bodyNames?.bodies ?? (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).map(String) : []), params, featurePicks(patternFeatures(p) ?? [], s.snapshot), s.snapshot?.axes));
   }
   // An imported body is its STEP file's as it is (file.insert_step owns its step): nothing to edit but what is built on it.
   if (params.command === "file.import_body" || params.command === "file.insert_step") return s.say("Edit Feature: an imported body is the STEP file's shape; build on its faces, or Insert STEP again for another file", true);

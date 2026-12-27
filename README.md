@@ -70,7 +70,7 @@ NuoCAD is built around three pillars:
 
 Rather than inventing an untested basic CAD surface from scratch, NuoCAD ports the command
 vocabulary, behavioural semantics, oracle test cases, and UI ergonomics of
-[SolidCraft](https://github.com/tangency-labs/solidcraft) (MIT OR Apache-2.0) — **porting behaviour
+[SolidCraft](https://github.com/tangency-labs/solidcraft) (MIT OR Apache-2.0; its geometry kernel solidcore Apache-2.0) — **porting behaviour
 and data, not Rust** — onto NuoCAD's TypeScript, OCCT, `planegcs`, and append-only-log stack.
 Upstream progress is tracked systematically against a commit-pinned ledger
 ([docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md)) with automated extraction, sync,
@@ -125,8 +125,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   copying whole bodies and mirroring them in a plane (`solid.move`, `solid.mirror`, with their Move/Copy and Mirror dialogs), rows, grids and rings of bodies,
   of features, or of a pocket, hole or boss by its picked faces
   (`solid.pattern.rectangular`, `solid.pattern.circular`, with their dialogs),
-  construction planes at a distance or an angle (`construct.plane.offset`, `construct.plane.at_angle`, with their Offset
-  Plane and Plane at Angle dialogs) that the sketches on them follow,
+  construction planes, axes and points made from faces, edges, corners, sketches and each other (`construct.plane.*`,
+  `construct.axis.*`, `construct.point.*`, each with its dialog; `construct.plane`, `construct.axis` and `construct.point`
+  find the way from what is picked), which follow what they are made from as the sketches on them do,
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product, and a design with
@@ -146,7 +147,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   favourites, import and export as text), each change a log step that replay applies before any other step, so a
   change re-evaluates every step that reads it; expressions with units and functions, or a definition such as
   `w = 80`, in the extrude's, fillet's, chamfer's, shell's, hole's, coil's, rib's, web's, thread's, basic solid's, move's, solid pattern's, thicken's, construction
-  plane's and sketch dimension's values, in extension steps and in the registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
+  plane's and point's and sketch dimension's values, in extension steps and in the registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
   Change Parameters, File › Change Parameters…). `inspect.parameter_variants` tries named sets of
   values in a copy of the design and says what volume and how many bodies each gives and what breaks;
   `inspect.parameter_sweep` says at which values of one parameter something breaks.
@@ -227,7 +228,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 
 Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 
-- **Broader 3D solid modelling**: patterns along a path, and construction axes and points. Of the surface commands,
+- **Broader 3D solid modelling**: patterns along a path. Of the surface commands,
   `surface.morph`, `surface.offset_curve` and `surface.midsurface` are not ported yet, with the reasons in
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md). `surface.edit_face`, `surface.from_net`,
   `surface.inset` and `surface.rebuild` are not ported yet either and are listed in [TODOS.md](TODOS.md).
@@ -238,7 +239,7 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: twenty-three scripted demos that together show most construction commands (still without a demo: the
+- **Feature demos**: twenty-five scripted demos that together show most construction commands (still without a demo: the
   plan-scan ones — SVG and DXF import, canvases, emboss, engrave — parameters, requirements and intended contacts, STEP
   and mesh imports, `solid.remove` and `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`),
   watched in the app and then
@@ -320,7 +321,7 @@ Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `log`, `ops`, `project`, `
 and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
 (the feature demos the app bundles), `plugins/` (the agent plugin), `listings/` (its prepared directory listings),
-`site/` (nuocad.com's legal pages), `licenses/` (LGPL texts and source pin), and
+`site/` (nuocad.com's legal pages), `licenses/` (the LGPL and Apache licence texts and the source pin), and
 `parts/` (home of upcoming engineering knowledge units).
 
 ## Licence & Attribution

@@ -10,6 +10,7 @@ import { COMMAND_HELP, IMPLEMENTED, SOLID_PANELS, panelCommands } from "../src/u
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
+import { mirrorPlanePick } from "../src/ui/viewport/planePick.js";
 import { pickMotionRef } from "../src/ui/viewport/Viewport.js";
 import type { OpCall } from "../src/runtime/protocol.js";
 import { connected, mutated, standInKeys } from "./ui-support.js";
@@ -213,5 +214,25 @@ describe("the Mirror dialog of bodies", () => {
     const d = mirrorBodiesFromParams("s", { bodies: ["A"], plane }, ["A"]);
     expect(d.plane).toEqual({ value: plane, label: "Plane by its point and normal" });
     expect(mirrorBodiesCall(d)).toEqual({ op: "amend", stepId: "s", params: { bodies: ["A"], plane } });
+  });
+});
+
+describe("a construction plane as Mirror's plane", () => {
+  it("is picked in the view, the browser or the timeline, lands by its step and shows its name again", async () => {
+    await boxes(["A", 10]);
+    const made = await mutated({ op: "execute", id: "construct.plane.offset", params: { base: "YZ", offset: 5, name: "Middle" } }, "plane");
+    for (const kind of ["cplane", "feature"] as const) {
+      useStore.getState().openDialog({ ...newMirrorBodies(["A"]), active: "bodies" });
+      expect(mirrorPlanePick({ kind, step: made.feature })).toBe(false);
+      useStore.getState().openDialog(newMirrorBodies(["A"]));
+      expect(mirrorPlanePick({ kind, step: made.feature })).toBe(true);
+      expect(dialog("mirrorBodies").plane).toEqual({ value: made.feature, label: "Middle" });
+    }
+    const r = await mutated(mirrorBodiesCall(dialog("mirrorBodies")) as OpCall, "about the middle");
+    near(box("A (2)").min, [-20, 0, 0]);
+    await editFeature(r.feature);
+    expect(dialog("mirrorBodies").plane).toEqual({ value: made.feature, label: "Middle" });
+    expect(mirrorPlanePick({ kind: "plane", name: "XZ" })).toBe(true);
+    expect(dialog("mirrorBodies").plane).toEqual({ value: "XZ", label: "XZ" });
   });
 });

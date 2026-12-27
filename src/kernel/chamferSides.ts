@@ -1,5 +1,5 @@
 // Which face a chamfer's first distance runs along (upstream chamfer_side.rs in solidcore/crates/solidcore-blend, faces_along and
-// sides_kept_along_chains_tied, at b01cd951): the face that faces up most (+Z) at the middle of the edge, the other one with
+// sides_kept_along_chains_tied, at b01cd951; Apache-2.0, see NOTICE and ATTRIBUTION.md): the face that faces up most (+Z) at the middle of the edge, the other one with
 // `flip`. A tangent chain is one chamfer, so its first edge whose faces lean apart sets the side for the whole of it.
 //
 // Where no edge of a chain leans apart (the upright edges of a box), upstream goes by the order its kernel lists the

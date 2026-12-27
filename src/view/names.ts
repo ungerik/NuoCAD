@@ -645,7 +645,10 @@ export type Found =
   | { readonly kind: "body"; readonly body: string }
   | { readonly kind: EntityKind; readonly body: string; readonly index: number }
   | { readonly kind: "sketch"; readonly step: string }
-  | { readonly kind: "cplane"; readonly step: string };
+  /** Construction geometry: a plane, an axis or a point. */
+  | { readonly kind: "cplane"; readonly step: string }
+  | { readonly kind: "caxis"; readonly step: string }
+  | { readonly kind: "cpoint"; readonly step: string };
 
 type Entities = readonly { readonly ref: (Ref & { readonly index?: number | undefined }) | null }[];
 /** A design a reference is looked up in: the app's snapshot (refs.ts), or the scene the chat's view was sent
@@ -654,6 +657,8 @@ export interface Named {
   readonly bodies: readonly (BodyStep & { readonly name: string; readonly placement?: number; readonly faces: Entities; readonly edges: Entities; readonly vertices?: Entities })[];
   readonly sketches: readonly string[];
   readonly planes: readonly { readonly id: string; readonly name: string }[];
+  readonly axes?: readonly { readonly id: string; readonly name: string }[] | undefined;
+  readonly points?: readonly { readonly id: string; readonly name: string }[] | undefined;
   readonly built?: Built | undefined;
   readonly steps: Parameters<typeof roleGiven>[2];
 }
@@ -663,25 +668,29 @@ export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 
 /** What `ref` names in `d` (refs.ts resolveRef says what of an older reference, and what `before` and `only` are). */
 export function resolveIn(ref: unknown, d: Named, before?: Built, only?: EntityKind): Found[] {
   const { bodies, built } = d;
-  /** The construction planes `name` is the step id of, else those called it (each component names its own). */
-  const planesNamed = (name: string): Found[] => {
-    const own = d.planes.filter((p) => p.id === name);
-    return (own.length ? own : d.planes.filter((p) => p.name === name)).map((p) => ({ kind: "cplane", step: p.id }));
+  /** The construction planes, axes or points `name` is the step id of, else those called it (each component names its own). */
+  const datumsNamed = (kind: "cplane" | "caxis" | "cpoint", name: string): Found[] => {
+    const all = (kind === "cplane" ? d.planes : kind === "caxis" ? d.axes : d.points) ?? [], own = all.filter((p) => p.id === name);
+    return (own.length ? own : all.filter((p) => p.name === name)).map((p) => ({ kind, step: p.id }));
   };
   if (typeof ref === "string") {
     if (bodies.some((b) => b.name === ref)) return [{ kind: "body", body: ref }];
-    return d.sketches.includes(ref) ? [{ kind: "sketch", step: ref }] : planesNamed(ref);
+    return d.sketches.includes(ref) ? [{ kind: "sketch", step: ref }] : (["cplane", "caxis", "cpoint"] as const).flatMap((kind) => datumsNamed(kind, ref));
   }
   if (!isObj(ref)) return [];
   if (typeof ref["body"] === "string" && typeof ref["maker"] === "string") return bodies.filter((b) => b.maker === ref["maker"] && b.placement === undefined).map((b) => ({ kind: "body", body: b.name }));
   if (typeof ref["body"] === "string" && Object.keys(ref).length === 1) return resolveIn(ref["body"], d).filter((f) => f.kind === "body");
   if (typeof ref["sketch"] === "string") return d.sketches.includes(ref["sketch"]) ? [{ kind: "sketch", step: ref["sketch"] }] : [];
-  if (typeof ref["plane"] === "string" && Object.keys(ref).length === 1) return planesNamed(ref["plane"]);
+  for (const [key, kind] of [["plane", "cplane"], ["axis", "caxis"], ["construct_point", "cpoint"]] as const) if (typeof ref[key] === "string" && Object.keys(ref).length === 1) return datumsNamed(kind, ref[key]);
   for (const kind of ["face", "edge", "vertex"] as const) if (isObj(ref[kind])) return resolveIn(ref[kind], d, before, kind).filter((f) => f.kind === kind);
   const { step, role, index } = ref;
   if (typeof step !== "string") return [];
-  // The ref of a construction plane (src/log/document.ts PLANE_ROLE), as the app's selection gives it.
-  if (role === "plane") return d.planes.filter((p) => p.id === step).map((p) => ({ kind: "cplane", step: p.id }));
+  // The ref of a construction plane, axis or point (src/log/document.ts PLANE_ROLE and the two beside it), as the app's
+  // selection gives it.
+  if (role === "plane" || role === "axis" || role === "point") {
+    const kind = `c${role}` as const, all = (kind === "cplane" ? d.planes : kind === "caxis" ? d.axes : d.points) ?? [];
+    return all.some((p) => p.id === step) ? [{ kind, step }] : [];
+  }
   type Body = Named["bodies"][number];
   type NamedRef = NonNullable<Entities[number]["ref"]>;
   // A component placed more than once lists its bodies once per place (step A1), each copy naming the same faces and

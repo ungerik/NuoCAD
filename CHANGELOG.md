@@ -4,6 +4,51 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Construction axes, points and planes, solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6` (2026-12-27)
+
+The rest of upstream's construction geometry: axes, points and eight more ways to make a plane, by hand and for agents
+through the same commands. Each is a step that holds what it was made from by reference, so it moves when that is edited,
+and a rename changes nothing.
+
+- **Axes** (`construct.axis.*`): Axis Through Cylinder/Cone/Torus, Axis Perpendicular To Face or Plane, Axis Through Two
+  Planes, Axis Through Two Points and Axis Through Edge.
+- **Points** (`construct.point.*`): Point At Vertex, Point Through Two Edges, Point Through Three Planes, Point At Center Of
+  Circle/Sphere/Torus, Point At Edge And Plane, Point Along Path and Point at Average of Points.
+- **Planes** (`construct.plane.*`): Midplane, Plane Through Two Edges, Plane Through Axis And Point, Plane Through Three
+  Points, Tangent Plane, Plane Along Path, Perpendicular Plane and Plane Through Point, Square To Line, beside Offset Plane
+  and Plane at Angle.
+- **Plane, Axis and Point** (`construct.plane`, `construct.axis`, `construct.point`) find the way from what is picked. A
+  line in their dialogs names the one taken, and the Type row changes it. An agent can say where a face was picked
+  (`{face, at}`), so that a tangent plane touches it there.
+- **Offset Plane** goes through, and **Plane at Angle** pivots on, a construction point, a fixed point or the centre of
+  a round edge, a sphere, a torus or a sketch's circle or arc. Plane at Angle also turns about a construction axis and a
+  cone's or a torus's axis.
+- **Circular Pattern** turns about a construction axis, **Mirror** reflects in a construction plane, and **Revolve** and
+  **Surface Revolve** (agents only, as they have no dialog yet) turn about a construction axis. Each follows the axis or
+  plane when it is edited and stays with it when it is renamed; when it is gone, another one answers the conflict. As
+  upstream, reversing an axis turns a circular pattern the other way and leaves a revolve as it was, and Move/Copy cannot
+  pick a construction axis to turn about, only an edge or a round face.
+- **Circular Pattern, Revolve, Surface Revolve and Move/Copy** also turn about the axis of a cone or a torus.
+- **In the app:** axes are dashed lines and points stars, picked in the view like planes and listed in the browser's
+  Construction folder, each with its eye, its menu and Edit Feature.
+- **Four older faults are gone.** A revolve, Move/Copy, Circular Pattern, Plane at Angle, a projection or a surface tool
+  stays with the edge it was given when a later cut ends that edge at its former middle, or another wall of a surface touches it
+  there; it could take the other edge. Construction geometry keeps its place when a sketch is opened again after what it was
+  made from moved to another component or was deleted with one. An Offset Plane whose base plane is gone starts at the
+  centre of the face you answer with, as one made on that face, so its copy by Paste New no longer shifts what is drawn on it.
+  And a line projected from a sketch that went to another component no longer jumps at Finish Sketch.
+- **For agents:** `component.list` lists the axes and points with the planes, and pictures, `view.fit`, `view.highlight` and the
+  chat's 3D view show them.
+- **Golden files** of recorded sessions now hold where construction geometry stands; the ten recordings with planes were
+  written again for that, and one of them for the answered Offset Plane above.
+- **What is left** is in `TODOS.md`, "Construction geometry: what the ports of 2026-12-22 and 2026-12-27 left".
+
+Two demos show them: Axes and points (a foot for a mast) and Planes from geometry (a desk console).
+
+Existing designs need no changes. One where a step had taken the wrong edge, or a projected line had jumped, as above, is
+built right when it is opened. An Offset Plane answered with a face earlier stays where it is; Paste New now copies it there. To open a design
+saved with one of the new construction steps, use a version of NuoCAD that knows that command.
+
 ## Unreleased: materials and mass (2026-12-27)
 
 **solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`material.*`, `body.mass`,

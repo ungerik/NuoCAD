@@ -1,0 +1,431 @@
+{
+  "title": "Axes and points",
+  "group": "Reference geometry",
+  "order": 6.6,
+  "description": "A foot for a mast: an axis through the mast and points at its head, its foot and the plate's corner aim a stay at the head, three more stays follow round the mast, a pin hole and a cable groove lie on planes through the axis, and one edit of the plate's size moves the anchor, the stays and the cable groove with it.",
+  "calls": [
+    {
+      "intent": "the foot plate, 120 by 90 by 8",
+      "say": "A foot for a mast, held by four stays, starts with a plate: Box, 120 by 90 by 8 mm.",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            -60,
+            -45,
+            0
+          ],
+          "length": 120,
+          "width": 90,
+          "height": 8,
+          "name": "Mast foot"
+        }
+      }
+    },
+    {
+      "intent": "the mast, 62 mm high",
+      "say": "Cylinder stands the mast on it, joined to the plate.",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "base": [
+            0,
+            0,
+            8
+          ],
+          "radius": 8,
+          "height": 62,
+          "operation": "join",
+          "targets": [
+            "Mast foot"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the axis of the mast",
+      "say": "Everything here is arranged round the mast. Axis Through Cylinder/Cone/Torus makes its axis from its round side.",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.through_cylinder",
+        "params": {
+          "face": {
+            "face": {
+              "step": "$1",
+              "role": "$0:$1:side"
+            }
+          },
+          "name": "Mast axis"
+        }
+      }
+    },
+    {
+      "intent": "a point at the mast's head",
+      "say": "The stays should all aim at the head of the mast: Point At Center Of Circle/Sphere/Torus, from the rim on top.",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.center",
+        "params": {
+          "of": {
+            "edge": {
+              "step": "$1",
+              "role": "$0:$1:side|$0:$1:top"
+            }
+          },
+          "name": "Head"
+        }
+      }
+    },
+    {
+      "intent": "a point at the plate's corner",
+      "say": "Point At Vertex marks the corner of the plate that the first stay runs towards.",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.vertex",
+        "params": {
+          "point": {
+            "vertex": {
+              "step": "$0",
+              "role": "+x|+y|+z"
+            }
+          },
+          "name": "Corner"
+        }
+      }
+    },
+    {
+      "intent": "a point where the axis meets the plate",
+      "say": "Point At Edge And Plane is where the mast's axis goes through the top of the plate. No corner or edge is there to pick.",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.edge_plane",
+        "params": {
+          "edge": {
+            "axis": "$2"
+          },
+          "plane": {
+            "face": {
+              "step": "$0",
+              "role": "+z"
+            }
+          },
+          "name": "Foot"
+        }
+      }
+    },
+    {
+      "intent": "a point halfway between the two",
+      "say": "The stay stands halfway between the corner and the mast: Point at Average of Points, with these two.",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.average",
+        "params": {
+          "points": [
+            {
+              "construct_point": "$4"
+            },
+            {
+              "construct_point": "$5"
+            }
+          ],
+          "name": "Anchor"
+        }
+      }
+    },
+    {
+      "intent": "the line of the stay",
+      "say": "Axis Through Two Points, from the anchor to the head, is the line of the stay.",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.two_points",
+        "params": {
+          "a": {
+            "construct_point": "$6"
+          },
+          "b": {
+            "construct_point": "$3"
+          },
+          "name": "Stay line"
+        }
+      }
+    },
+    {
+      "intent": "a plane square to the stay",
+      "say": "Plane Through Point, Square To Line gives a plane to draw its round section on.",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.square_to_line",
+        "params": {
+          "line": {
+            "axis": "$7"
+          },
+          "point": {
+            "construct_point": "$6"
+          },
+          "name": "Stay plane"
+        }
+      }
+    },
+    {
+      "intent": "a sketch on the stay's plane",
+      "say": "A sketch on that plane has its origin at the anchor.",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "$8",
+          "name": "Stay section"
+        }
+      }
+    },
+    {
+      "intent": "the stay's section",
+      "say": "Center Diameter Circle at the origin, 5 mm across.",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.circle.center",
+        "params": {
+          "center": [
+            0,
+            0
+          ],
+          "radius": 2.5
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "say": "Finish Sketch.",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the stay, up to the mast and down into the plate",
+      "say": "Extrude it 72 mm up into the mast and 5 mm down into the plate, joined to both.",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "sketch": "$9",
+          "distance": 72,
+          "distance2": 5,
+          "operation": "join",
+          "targets": [
+            "Mast foot"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "four stays round the mast",
+      "say": "Circular Pattern repeats the stay about the mast's axis, four in all.",
+      "call": {
+        "op": "execute",
+        "id": "solid.pattern.circular",
+        "params": {
+          "features": [
+            "$12"
+          ],
+          "axis": {
+            "axis": "$2"
+          },
+          "count": 4
+        }
+      }
+    },
+    {
+      "intent": "a plane through the axis and the corner",
+      "say": "A pin goes through the mast, square to a stay. Plane Through Axis And Point holds the mast's axis and the plate's corner.",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.axis_point",
+        "params": {
+          "axis": {
+            "axis": "$2"
+          },
+          "point": {
+            "construct_point": "$4"
+          },
+          "name": "Pin plane"
+        }
+      }
+    },
+    {
+      "intent": "a sketch on the pin's plane",
+      "say": "A sketch on it shows the mast from the side.",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "$14",
+          "name": "Pin hole"
+        }
+      }
+    },
+    {
+      "intent": "the pin's hole",
+      "say": "A 4 mm circle on the axis, 14 mm below the head.",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.circle.center",
+        "params": {
+          "center": [
+            48,
+            0
+          ],
+          "radius": 2
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "say": "Finish Sketch.",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the hole through the mast",
+      "say": "Extrude Cut, symmetric, goes through both sides of the mast.",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "sketch": "$15",
+          "distance": 24,
+          "extent": "symmetric",
+          "operation": "cut",
+          "targets": [
+            "Mast foot"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a point in the middle of the front edge",
+      "say": "A cable comes in at the middle of the front edge. Point Along Path at 0.5 is halfway along it, whatever its length.",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.along_path",
+        "params": {
+          "path": {
+            "edge": {
+              "step": "$0",
+              "role": "+z|-y"
+            }
+          },
+          "t": 0.5,
+          "name": "Cable entry"
+        }
+      }
+    },
+    {
+      "intent": "an upright axis there",
+      "say": "Axis Perpendicular To Face or Plane stands square on the plate there.",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.normal_to_face",
+        "params": {
+          "face": {
+            "face": {
+              "step": "$0",
+              "role": "+z"
+            }
+          },
+          "point": {
+            "construct_point": "$19"
+          },
+          "name": "Cable axis"
+        }
+      }
+    },
+    {
+      "intent": "a plane through both axes",
+      "say": "Plane Through Two Edges takes two axes as well: this one runs from the cable's entry to the mast.",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.two_edges",
+        "params": {
+          "a": {
+            "axis": "$2"
+          },
+          "b": {
+            "axis": "$20"
+          },
+          "name": "Cable plane"
+        }
+      }
+    },
+    {
+      "intent": "a sketch on the cable's plane",
+      "say": "The groove's outline goes on that plane.",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "$21",
+          "name": "Cable groove"
+        }
+      }
+    },
+    {
+      "intent": "the groove, 3 mm deep",
+      "say": "2-Point Rectangle from the edge to the mast, 3 mm into the plate.",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.rectangle.two_point",
+        "params": {
+          "p0": [
+            -3,
+            6
+          ],
+          "p1": [
+            1,
+            60
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "say": "Finish Sketch.",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the groove, 6 mm wide",
+      "say": "Extrude Cut, symmetric, 6 mm wide.",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "sketch": "$22",
+          "distance": 6,
+          "extent": "symmetric",
+          "operation": "cut",
+          "targets": [
+            "Mast foot"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a wider plate: the stays spread",
+      "say": "Now the plate grows to 150 by 110. The corner moves, the anchor and the stay's line follow it, and the four stays spread out. They still aim at the head.",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "corner": [
+            -75,
+            -55,
+            0
+          ],
+          "length": 150,
+          "width": 110
+        }
+      }
+    }
+  ]
+}

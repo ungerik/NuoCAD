@@ -1,0 +1,33 @@
+{
+  "description": "Sketches opened again after a component move that waits for them, because it takes the pad drawn from them. One projects a line of a sketch that went to a part, and reads it where the part stands now. The other went to a second part itself, with the box it projects a corner of, and reads that corner from there. Nothing they project moves at Finish Sketch, as the axis and the point made from it show.",
+  "calls": [
+    {"intent": "a part that stands free", "call": {"op": "execute", "id": "component.create", "params": {"name": "Part", "parent": "root", "grounded": false}}},
+    {"intent": "a second one", "call": {"op": "execute", "id": "component.create", "params": {"name": "Housing", "parent": "root", "grounded": false}}},
+    {"intent": "back to the design", "call": {"op": "execute", "id": "component.activate", "params": {"component": "root"}}},
+    {"intent": "a sketch", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Source"}}},
+    {"intent": "with a line", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[20, 10], [30, 10]]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a second sketch", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Profile"}}},
+    {"intent": "a rectangle", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [30, 0], "p1": [40, 10]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a pad from it", "call": {"op": "solid.extrude", "params": {"sketch": "$6", "distance": 4, "name": "Pad"}}},
+    {"intent": "the first sketch and the pad into the part", "call": {"op": "execute", "id": "component.move_features", "params": {"features": ["$3", "$9"], "component": "$0"}}},
+    {"intent": "a box", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [0, 0, 0], "length": 20, "width": 10, "height": 5, "name": "Box"}}},
+    {"intent": "a third sketch", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Lid outline"}}},
+    {"intent": "a rectangle", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 20], "p1": [10, 30]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a lid from it", "call": {"op": "solid.extrude", "params": {"sketch": "$12", "distance": 4, "name": "Lid"}}},
+    {"intent": "the third sketch, the lid and the box into the second part", "call": {"op": "execute", "id": "component.move_features", "params": {"features": ["$12", "$15", "$11"], "component": "$1"}}},
+    {"intent": "the part moves", "call": {"op": "execute", "id": "occurrence.move", "params": {"occurrence": "$0", "translate": [100, 50, 0]}}},
+    {"intent": "so does the second one", "call": {"op": "execute", "id": "occurrence.move", "params": {"occurrence": "$1", "translate": [0, 80, 0]}}},
+    {"intent": "open the second sketch again", "call": {"op": "sketch.edit", "command": "sketch.edit", "params": {"sketch": "$6"}}},
+    {"intent": "project the first one's line where it is now", "call": {"op": "sketch.edit", "command": "sketch.project", "params": {"refs": [{"sketch": "$3", "curve": "$4.created.curves.0"}], "construction": true}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "open the third sketch again", "call": {"op": "sketch.edit", "command": "sketch.edit", "params": {"sketch": "$12"}}},
+    {"intent": "project a corner of the box, which moved with it", "call": {"op": "sketch.edit", "command": "sketch.project", "params": {"refs": [{"edge": {"step": "$11", "role": "+x|+y"}}]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "an axis along the projected line", "call": {"op": "execute", "id": "construct.axis.edge", "params": {"edge": {"sketch": "$6", "curve": "$20.created.curves.0"}, "name": "Line"}}},
+    {"intent": "into the second part", "call": {"op": "execute", "id": "component.activate", "params": {"component": "$1"}}},
+    {"intent": "a point on the projected corner", "call": {"op": "execute", "id": "construct.point.vertex", "params": {"point": {"sketch": "$12", "point": "$23.created.points.0"}, "name": "Corner"}}}
+  ]
+}

@@ -1,5 +1,5 @@
 // Where a taper closes a profile, ported from solidcraft (docs/solidcraft-porting-guide.md; the closings of
-// solidcore-kernel primitive_creation/p2/taper_walls.rs and the wording of crates/kernel-solidcore/src/smlib_sweeps.rs
+// solidcore-kernel primitive_creation/p2/taper_walls.rs, Apache-2.0, see NOTICE and ATTRIBUTION.md, and the wording of crates/kernel-solidcore/src/smlib_sweeps.rs
 // WallClosing) at 0b976da3bc2406ccde5b057f049805e1a13a8ab6 (#37645). Upstream reads the closing off the walls it builds;
 // OCCT's draft fails without saying where, so NuoCAD reads it off the profile, and the kernel tries what it then says
 // builds. (Upstream also builds the apex of a profile that closes whole; NuoCAD refuses it.)

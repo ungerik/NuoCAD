@@ -165,7 +165,7 @@ export function sketchRefused(id: string, reason: string, cause?: string): Error
   return {
     code: "BadParams",
     what: `${id}: ${clip(reason, REASON_CHARS)}`,
-    recovery: "change the request (sketch.inspect lists the sketch's entities); nothing was changed",
+    recovery: id.startsWith("construct.") ? "change the request; nothing was changed" : "change the request (sketch.inspect lists the sketch's entities); nothing was changed",
     sideEffects: "none",
     context: { id, reason: clip(reason, REASON_CHARS), ...(cause ? { cause } : {}) },
   };

@@ -42,7 +42,8 @@ import { selectedFeatures } from "./dialogs/featurePicks";
 import { newSolidPattern } from "./dialogs/solidPattern";
 import { selectedSteps } from "./dialogs/stepPicks";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
-import { planePreselection } from "./dialogs/planePicks";
+import { datumPreselection, planePreselection } from "./dialogs/planePicks";
+import { AUTO_COMMANDS, DATUM_COMMANDS, isAutoCommand, isDatumCommand } from "../ops/construct";
 import { prefs } from "./prefs";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick, type Sel } from "./store";
@@ -56,7 +57,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.rib", "solid.web", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "inspect.center_of_mass", "material.assign", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.rib", "solid.web", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", ...AUTO_COMMANDS, ...DATUM_COMMANDS, "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "inspect.center_of_mass", "material.assign", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -378,6 +379,12 @@ export async function start(id: string): Promise<void> {
     if (seed) s.select(null);
     startTool(id);
     if (seed) useTool.setState({ picks: seed });
+    return;
+  }
+  if (isDatumCommand(id) || isAutoCommand(id)) {
+    // The other construction planes, the axes and the points: what is selected goes in the inputs it fits.
+    if (sketching && !(await finishSketch())) return;
+    s.openDialog(datumPreselection(id, s.selection), true);
     return;
   }
   switch (id) {

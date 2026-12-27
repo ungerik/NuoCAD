@@ -113,16 +113,23 @@ solidcraft is dual-licensed "MIT OR Apache-2.0" (`Cargo.toml:10` at the pin; `LI
 `LICENSE-APACHE`). NuoCAD takes it under the **MIT option**, because the MIT notice is all it asks
 for, and MIT lets NuoCAD carry the code under its own licence (the Business Source License 1.1,
 `LICENSE`) and under the commercial licences it sells; the design doc forbids strong-copyleft (AGPL) dependencies
-but not permissive ones. The Apache option is never invoked, so
-its patent-grant and NOTICE-propagation clauses do not apply; the MIT notice is what travels.
+but not permissive ones.
+
+**`solidcore/` is not dual-licensed.** That directory, upstream's geometry kernel (the crates `cad-geom` and
+`solidcore-*`), has its own `LICENSE`: Apache-2.0 alone, as a port of NVIDIA's SMLib and SM_API. There is no MIT option for
+it. `crates/kernel-solidcore`, which calls it, is dual-licensed like the rest. What NuoCAD takes from `solidcore/` it takes
+under Apache-2.0, which its section 4 allows in a work under other terms when the licence text travels along
+(`licenses/Apache-2.0.txt`), changed files say that they were changed (the file header), and solidcore's `NOTICE` is
+reproduced (`NOTICE`). *(Corrected 2026-12-27: this section said that the Apache option was never invoked, and several
+headers named the MIT option for solidcore's code.)*
 
 What that costs: keep solidcraft's copyright and permission notice with any substantial copy of
 its code, and say where code was adapted. NuoCAD does both in two files that already exist:
 
 - `NOTICE` reproduces the solidcraft MIT notice ("Copyright (c) 2026 SolidCraft contributors")
-  verbatim and names what is not taken.
+  verbatim, then solidcore's notice, and names what is not taken.
 - `ATTRIBUTION.md` lists every adapted file with its upstream path and the upstream commit it was
-  taken from.
+  taken from; its table "Material from solidcore" lists what is under Apache-2.0.
 
 ### 2.2 What counts as "taken", and what does not
 
@@ -139,6 +146,13 @@ A file header for adapted code reads:
 ```ts
 // Adapted from solidcraft crates/sketch/src/redundancy.rs at f9342aa8b6346716f67b43a993e9026d3084142e
 // (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
+```
+
+and one for code from upstream's `solidcore/` directory (§2.1), which also gets a row in "Material from solidcore":
+
+```ts
+// Ported from solidcraft's solidcore at 0b976da3 (Apache-2.0, rewritten here in TypeScript; see NOTICE and
+// ATTRIBUTION.md): solidcore/crates/solidcore-kernel/src/geom/datum.rs.
 ```
 
 The marker string `Adapted from solidcraft` is what the attribution checker (a `TODOS.md` item,
@@ -339,6 +353,7 @@ Every angle-bearing parameter in scope at the pin [measured over the registry's 
 | `solid.pattern.circular` | `angle` (default 360) | degrees | degrees |
 | `solid.fillet` | `fit: taper` (a mode, no angle) | – | – |
 | `construct.plane.at_angle` | `angle` | expr | degrees (a number or an expression) |
+| `construct.plane.tangent` | `angle` (with `reference`, default 0) | expr | degrees (a number or an expression) |
 | `view.apply` | `camera.yaw`, `camera.pitch`, `camera.fov` | **radians** (`view.apply` params doc) | degrees; the adapter converts |
 | `view.navigate` | `degrees` (0..180, default 90) | degrees | degrees |
 | `expr.evaluate` | result `value` for `kind: angle` | **radians** (`→ ok, value (mm/rad)`) | degrees in `ExpressionEvaluator.evaluate`'s result, with `unit: "deg"` |
@@ -452,7 +467,11 @@ The vocabulary below is what the pilot settled; the open points are listed at th
 - **A construction plane exposes one role, `plane`** (2026-12-22; `src/ops/constructplane.ts`). A sketch's `plane` and
   another plane's `base` name it by its bare step id. When it is gone, the step that names it is a `conflict` keyed
   `owner:<plane step>:plane`, answered by another construction plane, a flat face or a retract. A plane measured from a face,
-  edge or corner refers to it by step and role, as above, in its own component only.
+  edge or corner refers to it by step and role, as above, in its own component only. A construction axis exposes `axis` and
+  a construction point `point` the same way (2026-12-27; `src/ops/construct.ts`): `{axis: <step id>}` and
+  `{construct_point: <step id>}` name them, a conflict on one is answered by another of its kind. A revolve and a circular pattern name their axis, and a
+  mirror its plane, the same way (`bodyDatum`, `src/ops/bodyMotion.ts`), in the step's own component only. A revolve reads
+  the axis without its `reverse`, as upstream does.
 - **Roles a move, a copy and a mirror expose** (2026-12-22; `src/ops/bodyMotion.ts`, `Replayer.runMotion`): a body moved
   in place keeps its identity (its maker step) and every name, as upstream's does. The step exposes the moved body's
   roles as they are, and the steps before it are read through the move: replay keeps each body's motions in log order,
@@ -502,7 +521,10 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   that would close a cycle (see the 2026-12-27 note in [Replay](design.md#replay)).
   A rebind of a projection, of a sketch's face or plane, or of what a construction plane is measured
   from is tried before it lands and refused when the step would fail or be skipped there (a sketch rebound onto a curved
-  face; 2026-11-21, construction planes 2026-12-22).
+  face; 2026-11-21, construction planes 2026-12-22). Since 2026-12-27 the same check applies to the references of
+  construction axes and points, the construction axis of a revolve or circular pattern and the construction plane of
+  a mirror. For these a replacement must come earlier in the history. An amend keeps a rebind as long as the step
+  still holds the reference it answered (`holdsDatum` in `src/log/document.ts`), including a point in an average.
 - Sketch entity ids are ported as-is: `p1`, `l1`, `c1`, `d1`, per-kind counters, never reused.
 
 ## 7. Behavioural invariants to port as rules
@@ -673,9 +695,9 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Sweep` | `solid.sweep`, `solid.pipe` via `Pipe` (`features.rs`) | `sweep`, `sweep_with`, `sweep_path` (`sweepPath`: OCCT's `BRepOffsetAPI_MakePipeShell` along a `SpacePath`; since 2026-12-25 upstream's own mitres, `src/kernel/mitre.ts`, at the corners OCCT gets wrong) | `op solid.sweep {sketch, profiles, path_sketch, path, orientation, operation, targets, name}` (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`); `twist` since 2026-12-23 (`src/kernel/twist.ts`: B-spline walls of the motion itself, not OCCT's pipe shell; refused round corners); `scale` and `rails` refused |
 | `Shell` | `solid.shell` (`features.rs`) | `shell` (`shell`: OCCT's `BRepOffsetAPI_MakeThickSolid` with sharp corners, each result checked against the body) | `op solid.shell {faces, body, thickness, direction, tangent_chain}` (2026-12-23); faces by reference; a result in pieces stays one body with a warning |
 | `Draft` | `solid.draft` (`features.rs`) | `draft` (`draft`) | `op solid.draft {faces: refs, angle, neutral, pull}` |
-| `ConstructionPlane` | `construct.plane.*` (8 commands; `construct.rs`) | none (geometry only) | `op construct.plane.<kind>`; exposes role `plane`. `offset` and `at_angle` ported 2026-12-22 (`src/ops/constructplane.ts`), their `reverse` 2026-12-25: references, never a frame; a sketch's `plane` is the plane's step id |
-| `ConstructionAxis` | `construct.axis.*` (5; `construct.rs`) | none | `op construct.axis.<kind>`; role `axis` |
-| `ConstructionPoint` | `construct.point.*` (6; `construct.rs`) | none | `op construct.point.<kind>`; role `point` |
+| `ConstructionPlane` | `construct.plane.*` (10 commands; `construct.rs`, `features.rs`) | none (geometry only) | `op construct.plane.<kind>`; exposes role `plane`. `offset` and `at_angle` ported 2026-12-22 (`src/ops/constructplane.ts`), their `reverse` 2026-12-25: references, never a frame; a sketch's `plane` is the plane's step id. The other eight, and `construct.plane` which finds the command from what is picked, 2026-12-27 (`src/ops/construct.ts`) |
+| `ConstructionAxis` | `construct.axis.*` (5; `construct.rs`) | none | `op construct.axis.<kind>`; role `axis`. Ported 2026-12-27 (`src/ops/construct.ts`): references, never a line |
+| `ConstructionPoint` | `construct.point.*` (7; `construct.rs`) | none | `op construct.point.<kind>`; role `point`. Ported 2026-12-27 (`src/ops/construct.ts`): references, never a position |
 | `Split` | `solid.split_body` (`features.rs`) | `split_by_plane`, `split_body` (`split`) | `op solid.split_body {body, plane \| trim_planes, trim_piece \| tool, tool_plane, tool_sheet, tool_faces, tool_bodies \| sketch, line \| curves, extend; keep_name_at, body_names}`, and an `op solid.split_piece {split, name}` per further piece (2026-12-25; `split`, OCCT's `BRepAlgoAPI_Splitter`) |
 | `SplitFace` | `solid.split_face` (`features.rs`) | `split_faces` (later seam method) | `op solid.split_face` |
 | `Scale` | `solid.scale` (`features.rs`) | `transform` (scale matrix) | `op solid.scale {bodies, factor, center}` |
@@ -838,7 +860,7 @@ default layout only.
   (an entry); the marker → the session-level evaluation cutoff of §0 (not an entry until §15
   decides); errors and conflicts come from `get_state`.
 - **The browser.** The design as a tree (document, named views, origin, bodies, sketches,
-  construction planes); click selects, a double-click on a sketch edits it, right-click opens the
+  construction planes, axes and points); click selects, a double-click on a sketch edits it, right-click opens the
   item's menu, the eye hides (`browser.rs:1-6`). Hiding is UI state, saved with the design but not
   an undo step upstream (`document.rs:2403-2410`); NuoCAD keeps visibility out of the log too.
 - **The S box.** S opens a fuzzy command search at the cursor over every command by name, id, tab
@@ -1247,7 +1269,7 @@ as an implementation commitment.
 |---|---|---|
 | 0. Pilot (done 2026-10-19) | `sketch.create`, `sketch.rectangle.two_point`, `sketch.finish`, `solid.extrude`, `solid.fillet`, `inspect.measure`; `Sketch`, `Extrude`, `Fillet` subsets; three oracle fixtures | `tests/pilot.test.ts` green |
 | 1. Sketch by hand (its oracle and DOF checks pass since 2026-11-21) | the app shell ported from `ui-egui` (landed 2026-10-20 with the pilot commands' UI: create sketch, 2-point rectangle, finish, extrude and fillet with live preview, measure, timeline edits, undo/redo); the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10); landed with it, ahead of their milestones: splines, ellipses and Curvature, sketch patterns, reference geometry (`sketch.project`, `intersect`, `include_3d`, `break_link`, `redefine`, a sketch on a face) and `sketch.export_dxf` | the 8 sketch-focused oracle cases pass (`tests/oracle.test.ts`) and DOF and redundancy are reported (`tests/sketch-dof.test.ts`), both since the eight sketch packages merged on 2026-11-21; a person draws a dimensioned profile in the React sketcher (the owner's check by hand). What the packages left ("where the merged features collide" and "what the parallel merges left") was closed on 2026-11-22 (`TODOS.md`, Completed); what that round left was fixed on 2026-11-23 but the UI half of sketch axes and model edges as operands, which stays in `TODOS.md`, "Sketch: what the 2026-11-22 round left" |
-| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect; landed ahead of the rest: `combine`, `solid.emboss` (flat) and the extrude's join/cut/intersect (2026-12-13), `solid.emboss` (cylinder wall) and the extrude's taper, Through All, Two Sides and To Object (2026-12-14), `solid.hole` (2026-12-18), `solid.pipe` and `solid.sweep` along planar and 3D sketch curves (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`), `solid.revolve` and `solid.loft` with `surface.revolve`, `surface.sweep` and `surface.loft` (2026-12-20, slice T3 of `docs/plans/2026-12-07-surfaces.md`), `solid.remove` (2026-12-21), `solid.chamfer`, `solid.move`, `solid.mirror`, `solid.coil`, `solid.thread`, `construct.plane.offset` and `construct.plane.at_angle` (2026-12-22), `solid.shell`, `solid.sweep` twist, `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` (2026-12-23), and `solid.split_body`, `solid.pattern.rectangular` and `solid.pattern.circular` (2026-12-25) | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
+| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect; landed ahead of the rest: `combine`, `solid.emboss` (flat) and the extrude's join/cut/intersect (2026-12-13), `solid.emboss` (cylinder wall) and the extrude's taper, Through All, Two Sides and To Object (2026-12-14), `solid.hole` (2026-12-18), `solid.pipe` and `solid.sweep` along planar and 3D sketch curves (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`), `solid.revolve` and `solid.loft` with `surface.revolve`, `surface.sweep` and `surface.loft` (2026-12-20, slice T3 of `docs/plans/2026-12-07-surfaces.md`), `solid.remove` (2026-12-21), `solid.chamfer`, `solid.move`, `solid.mirror`, `solid.coil`, `solid.thread`, `construct.plane.offset` and `construct.plane.at_angle` (2026-12-22), `solid.shell`, `solid.sweep` twist, `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` (2026-12-23), and `solid.split_body`, `solid.pattern.rectangular` and `solid.pattern.circular` (2026-12-25), and the rest of `construct.*` (2026-12-27) | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
 | 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam (landed 2026-12-20, step P1); `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, rollback with the §15 decision); undo/redo in the UI, the browser and the S box (landed) | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
 | 4. Files and views | STEP/STL/3MF/OBJ import and export, DXF of sketch profiles (landed 2026-11-21), immutable assets (§3, `.nuocad` container landed 2026-11-18), `view.*` (agent views V0–V11 landed 2026-12-19–23); export refused while any step is unbuildable (design.md); landed ahead of the rest: STL and 3MF export (`file.save_mesh`, 2026-12-16), STEP export and import (`file.export_step`, `file.insert_step`, 2026-12-20), and STL, OBJ, PLY, 3MF and glTF import as mesh bodies (`file.insert_mesh`, 2026-12-20) | round-trips measured against the oracle values |
 | 5. Human testing milestone | everything above, a person's week with the app, bugs filed and fixed | the owner uses it for a real part |

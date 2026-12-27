@@ -128,7 +128,7 @@ export function SolidPatternDialog({ d }: { d: SolidPatternState }) {
       )}
       {round ? (
         <>
-          <LineRow d={d} input="axis" label="Axis" none="Select" title="click a straight or circular edge, a round face or a sketch line in the viewport, or an axis of the origin" />
+          <LineRow d={d} input="axis" label="Axis" none="Select" title="click a straight or circular edge, a round face, a sketch line or a construction axis in the viewport, or an axis of the origin" />
           <Quantity label="Quantity" value={d.rows[0].count} min={1} max={MAX_SOLID_INSTANCES} onChange={(count) => patch(withRow(d, 0, { count }))} autoFocus />
           <Text label="Total angle" value={d.angle} title="360 deg spreads the copies over the whole circle; less runs from the first to the last" onChange={(angle) => patch({ angle })} />
           <AlignmentRow d={d} k={0} />

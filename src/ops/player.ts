@@ -81,6 +81,9 @@ export interface Fingerprint {
   /** Where the components are placed (step A1), when the design has any component: each placement's component, parent,
    *  name, grounding and its row-major 3×4 transform in the parent. */
   readonly occurrences?: readonly { readonly id: string; readonly component: string; readonly parent: string; readonly name: string; readonly grounded: boolean; readonly transform: readonly number[] }[];
+  /** The construction planes, axes and points, when the design has any: `at` is a plane's or axis's origin or where the
+   *  point is, mm; `dir` a plane's normal and x axis, or the way an axis runs. */
+  readonly construction?: readonly { readonly step: string; readonly kind: "plane" | "axis" | "point"; readonly name: string; readonly component?: string; readonly at: readonly number[]; readonly dir?: readonly number[] }[];
   /** How many requirements stand in each status, while the design has any. */
   readonly requirements?: Readonly<Record<string, number>>;
   /** The canvases (reference images), when the design has any: what each shows and where its corners are (bottom-left,
@@ -101,6 +104,12 @@ export interface Fingerprint {
 
 export function fingerprint(ops: PilotCadOps): Fingerprint {
   const s = ops.getState();
+  const of = (x: { readonly component?: string }) => (x.component ? { component: x.component } : {});
+  const construction: NonNullable<Fingerprint["construction"]> = [
+    ...(s.planes ?? []).map((p) => ({ step: p.id, kind: "plane" as const, name: p.name, ...of(p), at: [...p.frame.origin], dir: [...p.frame.normal, ...p.frame.xDir] })),
+    ...(s.axes ?? []).map((a) => ({ step: a.id, kind: "axis" as const, name: a.name, ...of(a), at: [...a.origin], dir: [...a.dir] })),
+    ...(s.points ?? []).map((p) => ({ step: p.id, kind: "point" as const, name: p.name, ...of(p), at: [...p.at] })),
+  ];
   return {
     revision: s.revision,
     head: s.head,
@@ -126,6 +135,7 @@ export function fingerprint(ops: PilotCadOps): Fingerprint {
     })),
     conflicts: s.conflicts.map((c) => c.conflictKey).sort(),
     ...(s.canvases.length ? { canvases: s.canvases.map((c) => ({ id: c.id, name: c.name, asset: c.asset, visible: c.visible, locked: c.locked, anchored: c.anchored, corners: c.corners.flat() })) } : {}),
+    ...(construction.length ? { construction } : {}),
     ...(s.metadata ? { metadata: s.metadata } : {}),
     ...(s.requirements ? { requirements: s.requirements } : {}),
     ...(s.threads?.length ? { threads: s.threads.map((t) => ({ step: t.step, body: t.body, designation: t.designation, drill_diameter: t.drill_diameter, start: t.start, end: t.end, hand: t.hand, ...(t.class ? { class: t.class } : {}), ...(t.starts ? { starts: t.starts } : {}), ...(t.modeled ? { modeled: true as const } : {}) })) } : {}),
@@ -184,6 +194,15 @@ export function compareFingerprints(want: Fingerprint, got: Fingerprint, tol: To
   exact("design properties", want.metadata ?? {}, got.metadata ?? {});
   exact("requirements", want.requirements ?? {}, got.requirements ?? {});
   exact("threads", want.threads ?? [], got.threads ?? []);
+  const built = (f: Fingerprint) => (f.construction ?? []).map(({ at: _a, dir: _d, ...rest }) => (void _a, void _d, rest));
+  exact("construction", built(want), built(got));
+  if (JSON.stringify(built(want)) === JSON.stringify(built(got))) {
+    (want.construction ?? []).forEach((c, i) => {
+      const g = got.construction![i]!;
+      const far = (a: readonly number[], b: readonly number[], t: number) => a.length !== b.length || a.some((v, k) => Math.abs(v - b[k]!) > t);
+      if (far(c.at, g.at, tol.mm) || far(c.dir ?? [], g.dir ?? [], tol.relative)) out.push(`construction ${c.kind} ${c.name}: recorded ${JSON.stringify([c.at, c.dir])}, replayed ${JSON.stringify([g.at, g.dir])}`);
+    });
+  }
   const shown = (f: Fingerprint) => (f.canvases ?? []).map(({ corners: _c, ...rest }) => (void _c, rest));
   exact("canvases", shown(want), shown(got));
   for (const w of want.canvases ?? []) {

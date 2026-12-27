@@ -171,7 +171,7 @@ export function canvasCorners(c: Pick<CanvasState, "width" | "pixels" | "angle" 
   return [rot(-hw * f, -hh), rot(hw * f, -hh), rot(hw * f, hh), rot(-hw * f, hh)];
 }
 
-/** Upstream rect_of_aspect (solidcore math.rs): the rectangle on bottom-left `bl` and bottom-right `br`, its height the
+/** Upstream rect_of_aspect (solidcore-kernel math.rs, Apache-2.0, see NOTICE and ATTRIBUTION.md): the rectangle on bottom-left `bl` and bottom-right `br`, its height the
  *  top-left corner's (`tl`) or the bottom edge's length times `aspect`; null when it has no area. */
 export function rectOfAspect(bl: Vec2, br: Vec2, tl: Vec2 | null, aspect: number): [Vec2, Vec2, Vec2, Vec2] | null {
   const along: Vec2 = [br[0] - bl[0], br[1] - bl[1]];

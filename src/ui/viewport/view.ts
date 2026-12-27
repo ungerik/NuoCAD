@@ -141,6 +141,20 @@ export function toScreen(p: V3): { x: number; y: number } | null {
   return project(p);
 }
 
+/** The part of the segment `a`–`b` in front of a perspective eye, from its near plane on (orthographic: all of it), or null
+ *  when none is. */
+export function inFront(a: V3, b: V3): readonly [V3, V3] | null {
+  const cam = view.camera;
+  if (!(cam instanceof THREE.PerspectiveCamera)) return [a, b];
+  const depth = (p: V3) => -scratch.set(p[0], p[1], p[2]).applyMatrix4(cam.matrixWorldInverse).z - cam.near;
+  const da = depth(a), db = depth(b);
+  if (da <= 0 && db <= 0) return null;
+  const at = (t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  // A little past the near plane, so that rounding leaves the cut end in front.
+  const cut = at(Math.min(1, Math.max(0, da / (da - db) + (da < 0 ? 1e-9 : -1e-9))));
+  return da < 0 ? [cut, b] : db < 0 ? [a, cut] : [a, b];
+}
+
 /** The view ray through a viewport pixel. */
 export function rayAt(x: number, y: number): THREE.Ray {
   const ndc = new THREE.Vector2((x / view.width) * 2 - 1, -(y / view.height) * 2 + 1);

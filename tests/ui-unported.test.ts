@@ -23,6 +23,7 @@ import { Toolbar } from "../src/ui/shell/Toolbar.js";
 import { useStore } from "../src/ui/store.js";
 import { DEVELOPER_WORDING, setUnportedWording, SHOW_UNPORTED, unported } from "../src/ui/unported.js";
 import { VISITOR_WORDING } from "../src/ui/unportedVisitor.js";
+import { AUTO_COMMANDS, DATUM_COMMANDS } from "../src/ops/construct.js";
 import { NavBar } from "../src/ui/viewport/NavBar.js";
 import { displayMenuItems } from "../src/ui/viewport/navMenus.js";
 import { DEFAULT_VIEW_SETTINGS } from "../src/ui/viewport/viewSettings.js";
@@ -284,8 +285,8 @@ describe("the wording for features not ported yet", () => {
         import("../src/ui/store.js"),
       ]);
 
-      // CONSTRUCT is shown for the construction planes that are ported, and only for them.
-      expect(prodCommands.panelCommands("SOLID", "CONSTRUCT").map((c) => c.id)).toEqual(["construct.plane.offset", "construct.plane.at_angle"]);
+      // CONSTRUCT is ported whole: two planes measured from one, Plane, Axis and Point, and the 20 commands they choose from.
+      expect(prodCommands.panelCommands("SOLID", "CONSTRUCT").map((c) => c.id).sort()).toEqual(["construct.plane.offset", "construct.plane.at_angle", ...AUTO_COMMANDS, ...DATUM_COMMANDS].sort());
       expect(prodCommands.SOLID_PANELS).not.toContain("SELECT");
       expect(prodCommands.SKETCH_PANELS).not.toContain("SELECT");
       for (const [tab, panels] of [["SOLID", prodCommands.SOLID_PANELS], ["SKETCH", prodCommands.SKETCH_PANELS]] as const) {
@@ -579,7 +580,7 @@ describe("the wording for features not ported yet", () => {
     act(() => workspace.click());
     expect(useStore.getState().status?.text).toBe(DEVELOPER_WORDING.workspaces);
 
-    // Dev Toolbar SELECT & CONSTRUCT dropdowns show unported menu rows.
+    // Dev Toolbar: the SELECT dropdown shows unported menu rows, CONSTRUCT has none left.
     const selectLabel = [...el.querySelectorAll(".panel .plabel")].find((b) => b.textContent?.includes("SELECT")) as HTMLButtonElement;
     act(() => selectLabel.click());
     expect([...el.querySelectorAll(".menu .row.unported")].some((r) => r.textContent?.includes("Faces"))).toBe(true);
@@ -587,7 +588,8 @@ describe("the wording for features not ported yet", () => {
 
     const constructLabel = [...el.querySelectorAll(".panel .plabel")].find((b) => b.textContent?.includes("CONSTRUCT")) as HTMLButtonElement;
     act(() => constructLabel.click());
-    expect([...el.querySelectorAll(".menu .row.unported")].length).toBeGreaterThan(0);
+    expect(el.querySelectorAll(".menu .row").length).toBeGreaterThan(20);
+    expect(el.querySelectorAll(".menu .row.unported")).toHaveLength(0);
     act(() => constructLabel.click());
 
     // Dev AppBar Help menu includes Keyboard Shortcuts with .unported.

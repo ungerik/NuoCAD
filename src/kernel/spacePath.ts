@@ -1,5 +1,6 @@
 // Adapted from solidcraft solidcore/crates/cad-geom/src/path.rs (PathSpan) at
-// b01cd9515700fedc2f2bc2051b472dc93859d65e (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
+// b01cd9515700fedc2f2bc2051b472dc93859d65e (Apache-2.0, rewritten here in TypeScript; see NOTICE and
+// ATTRIBUTION.md).
 //
 // The pieces of a path in space (SpacePiece): their ends, points and tangents along them, and the piece run the other
 // way. Plain arithmetic, no OCCT: the path resolver (src/ops/spacePath.ts) chains with it and the kernel checks a

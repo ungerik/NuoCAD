@@ -124,6 +124,8 @@ import {
   type SegmentChain,
   type SpacePath,
   type SpacePiece,
+  type EdgeAt,
+  type EdgeEnds,
   type SweepOrientation,
   type SweepSection,
   type Tessellation,
@@ -136,7 +138,7 @@ import {
 } from "./types.js";
 import { hasRoom, measureTriangles, solidBehindWalls, type FaceTriangles } from "./shellSamples.js";
 import { errorText } from "../util/error.js";
-import { add, cross, dot, sub } from "../geom/vec3.js";
+import { add, cross, dist3, dot, len3, sub } from "../geom/vec3.js";
 
 interface ReplicadBody extends Body {
   readonly shape: Shape3D;
@@ -2306,11 +2308,9 @@ export class ReplicadKernel implements GeometryKernel {
       };
       const picks: Pick[] = [];
       for (const p of edges) {
-        let edge: Occ | null = null, bestD = tol;
-        for (const e of free) {
-          const d = pointDistance(e, p);
-          if (d <= bestD) (bestD = d), (edge = e);
-        }
+        // An edge whose middle the point is goes before others that only touch it there (a wall that meets this one in a T).
+        const near = free.map((e) => ({ e, d: pointDistance(e, p) })).filter(({ d }) => d <= tol).sort((x, y) => x.d - y.d).map(({ e }) => e);
+        const edge = (near.length > 1 ? near.find((e) => dist(edgeMid(e), p) <= tol) : undefined) ?? near[0] ?? null;
         if (!edge) {
           const inner = all.some((e) => pointDistance(e, p) <= tol);
           throw new KernelFailure("extend", inner ? `the edge at ${pointText(p)} joins two faces: only an open edge (on the surface's boundary) extends` : `no edge at ${pointText(p)}`, summary);
@@ -2635,6 +2635,79 @@ export class ReplicadKernel implements GeometryKernel {
       return readAndFree(new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[], (found) => (found[0] ? curveOf(found[0]) : null));
     } catch (e) {
       throw explain("edgeCurve", e, `edge at ${JSON.stringify(at)}`);
+    }
+  }
+
+  edgePieces(body: Body, at: Vec3): SpacePiece[] | null {
+    refuseIfTrapped("edgePieces");
+    const shape = brep(body, "edgePieces");
+    try {
+      return readAndFree(new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[], (found) => (found[0] ? piecesOf(found[0]) : null));
+    } catch (e) {
+      throw explain("edgePieces", e, `edge at ${JSON.stringify(at)}`);
+    }
+  }
+
+  edgesAt(body: Body, at: Vec3): EdgeAt[] {
+    refuseIfTrapped("edgesAt");
+    const shape = brep(body, "edgesAt");
+    try {
+      return readAndFree(new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[], (found) =>
+        found.map((e) => {
+          const t = [0, 1, 0.5].find((t) => dist3(tuple(e.pointAt(t)), at) <= 1e-6);
+          // A curve has no direction in a cusp.
+          const dir = t === undefined ? null : tuple(e.tangentAt(t));
+          return { mid: tuple(e.pointAt(0.5)), curve: curveOf(e), pieces: piecesOf(e), ends: t === 0 || t === 1, ...(dir && len3(dir) > 1e-9 ? { dir: unit(dir) } : {}) };
+        }),
+      );
+    } catch (e) {
+      throw explain("edgesAt", e, `edges at ${JSON.stringify(at)}`);
+    }
+  }
+
+  edgeEnds(body: Body): EdgeEnds[] {
+    refuseIfTrapped("edgeEnds");
+    const shape = brep(body, "edgeEnds");
+    try {
+      return withTemps((temps) =>
+        uniqueEdges(shape.wrapped as unknown as Occ, temps).flatMap((x): EdgeEnds[] => {
+          // The tip of a cone or the pole of a sphere is an edge without a curve.
+          const edge = occ().TopoDS.Edge(x);
+          temps.push(edge);
+          if (occ().BRep_Tool.Degenerated(edge)) return [];
+          const e = cast(x as never) as unknown as ReplicadEdge;
+          const dir = (t: number) => unit(tuple(e.tangentAt(t)));
+          return [{ mid: tuple(e.pointAt(0.5)), start: tuple(e.pointAt(0)), startDir: dir(0), end: tuple(e.pointAt(1)), endDir: dir(1) }];
+        }),
+      );
+    } catch (e) {
+      throw explain("edgeEnds", e, "the body's edges");
+    }
+  }
+
+  faceNearest(body: Body, index: number, at: Vec3): { readonly at: Vec3; readonly normal: Vec3 } | null {
+    refuseIfTrapped("faceNearest");
+    const shape = brep(body, "faceNearest");
+    const temps: Occ[] = [];
+    try {
+      const faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+      temps.push(...faces);
+      const face = faces[index], near = face && nearestOn(face, at);
+      return near ? { at: near, normal: faceNormalNear(face, near) } : null;
+    } catch (e) {
+      throw explain("faceNearest", e, `face ${index}`);
+    } finally {
+      for (const t of temps.reverse()) t.delete();
+    }
+  }
+
+  smoothFaces(body: Body, index: number): number[] {
+    refuseIfTrapped("smoothFaces");
+    const shape = brep(body, "smoothFaces");
+    try {
+      return smoothChain(shape, [], [index]);
+    } catch (e) {
+      throw explain("smoothFaces", e, `face ${index}`);
     }
   }
 
@@ -4296,6 +4369,48 @@ function curveOf(e: ReplicadEdge): EdgeCurve {
   return (e.geomType === "BSPLINE_CURVE" && namedCurve(splinePoints(e))) || { kind: "other", type: e.geomType, points: Array.from({ length: OTHER_SAMPLES + 1 }, (_, i) => at(i / OTHER_SAMPLES)) };
 }
 
+/** An edge's exact pieces (edgePieces): a line, circle or arc as curveOf reads it, so an edge is one thing to every reader,
+ *  and any other curve as the Bézier pieces of its B-spline between the edge's ends. */
+function piecesOf(e: ReplicadEdge): SpacePiece[] {
+  const c = curveOf(e), curveId = "edge";
+  if (c.kind === "line") return [{ kind: "line", from: c.a, to: c.b, curveId }];
+  if (c.kind === "circle" || c.kind === "arc") {
+    const from = c.kind === "arc" ? c.a : tuple(e.pointAt(0)), radius = dist(from, c.center), x = unit(sub(from, c.center)), y = cross(c.normal, x);
+    const to = c.kind === "arc" ? sub(c.b, c.center) : null;
+    const end = to ? (((Math.atan2(dot(to, y), dot(to, x)) * 180) / Math.PI) + 360) % 360 : 360;
+    return [{ kind: "arc", center: c.center, x, y, radius, start: 0, end, curveId }];
+  }
+  return withTemps((temps) => {
+    const o = getOC() as unknown as OcSplineCurve;
+    const keep = <T>(x: T): T => (temps.push(x as Occ), x);
+    const edge = keep(occ().TopoDS.Edge((e as unknown as { wrapped: Occ }).wrapped));
+    const { returnValue: curve, First, Last } = o.BRep_Tool.Curve(edge, 0, 0);
+    keep(curve);
+    const s = keep(o.GeomConvert.CurveToBSplineCurve(keep(new o.Geom_TrimmedCurve(curve, First, Last))));
+    if (s.IsPeriodic()) s.SetNotPeriodic();
+    // Every knot inside as often as the degree: each span's poles are then a Bézier piece's own points.
+    const degree = s.Degree(), spans = s.NbKnots() - 1;
+    s.IncreaseMultiplicity(1, spans + 1, degree);
+    const pole = (i: number): Vec3 => readAndFree([s.Pole(i)], ([p]) => [p!.X(), p!.Y(), p!.Z()]);
+    return Array.from({ length: spans }, (_, k): SpacePiece => {
+      const own = Array.from({ length: degree + 1 }, (_, i) => k * degree + i + 1);
+      return { kind: "bezier", points: own.map(pole), ...(s.IsRational() ? { weights: own.map((i) => s.Weight(i)) } : {}), curveId };
+    });
+  });
+}
+
+/** The OCCT classes piecesOf reads a curve with. */
+interface OcSplineCurve {
+  BRep_Tool: { Curve(edge: unknown, first: number, last: number): { returnValue: unknown; First: number; Last: number } };
+  Geom_TrimmedCurve: new (curve: unknown, from: number, to: number) => unknown;
+  GeomConvert: {
+    CurveToBSplineCurve(curve: unknown): {
+      IsPeriodic(): boolean; SetNotPeriodic(): void; Degree(): number; NbKnots(): number; IncreaseMultiplicity(from: number, to: number, m: number): void;
+      Pole(i: number): { X(): number; Y(): number; Z(): number; delete(): void }; IsRational(): boolean; Weight(i: number): number;
+    };
+  };
+}
+
 /** Points along a B-spline edge, the way it runs: four times its degree in every span between its knots, which is more
  *  than a piece of that degree can have on a line or a circle without running along it. */
 function splinePoints(e: ReplicadEdge): Vec3[] {
@@ -4438,13 +4553,13 @@ function descriptorOf(f: ReplicadFace): FaceDescriptor {
   });
 }
 
-/** The circle a surface round an axis has at `v`: its centre, on the axis, and its radius. Read from three points a third of
- *  a turn apart: the kernel's build has no cone or torus to ask, and a cut can turn the place its turn starts at. */
-function circleAt(adaptor: SurfaceAdaptor, v: number): { center: Vec3; radius: number } {
+/** The circle a surface round an axis has at `v`: its centre, on the axis, its radius, and the way from the centre to where its
+ *  turn starts. Read from three points a third of a turn apart: the kernel's build has no cone or torus to ask, and a cut can turn the place its turn starts at. */
+function circleAt(adaptor: SurfaceAdaptor, v: number): { center: Vec3; radius: number; arm: Vec3 } {
   const from = adaptor.FirstUParameter();
   const [a, b, c] = [0, 1, 2].map((k) => surfacePoint(adaptor, from + (k * 2 * Math.PI) / 3, v)) as [Vec3, Vec3, Vec3];
   const center: Vec3 = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
-  return { center, radius: dist(a, center) };
+  return { center, radius: dist(a, center), arm: sub(a, center) };
 }
 
 function surfacePoint(adaptor: SurfaceAdaptor, u: number, v: number): Vec3 {
@@ -4458,11 +4573,15 @@ function surfaceMarks(f: ReplicadFace, type: string): { marks: Vec3[]; sizes: nu
   const o = getOC() as unknown as OcSurface;
   const adaptor = new o.BRepAdaptor_Surface(f.wrapped, false);
   return readAndFree([adaptor], () => {
-    // A sphere's equator (its centre), a cone's circles at two heights, a torus's outer circle and one off its plane.
+    // A sphere's equator (its centre), a cone's circles at two heights, a torus's outer circle and one off its plane. A
+    // cone's second circle can lie past its tip (a small chamfer): its radius is negative then, so the two still tell which
+    // way the cone opens. Where the first circle is the tip itself, the face tells which side of it counts.
     const heights = type === "SPHERE" ? [0] : type === "CONE" ? [0, 10] : type === "TORUS" ? [0, 1] : null;
     if (heights) {
       const circles = heights.map((v) => circleAt(adaptor, v));
-      return { marks: circles.map((c) => c.center), sizes: circles.map((c) => c.radius) };
+      const [first, second] = circles;
+      const past = type === "CONE" && (first!.radius > 1e-7 ? dot(first!.arm, second!.arm) < 0 : adaptor.FirstVParameter() + adaptor.LastVParameter() < 0);
+      return { marks: circles.map((c) => c.center), sizes: circles.map((c, i) => (i === 1 && past ? -c.radius : c.radius)) };
     }
     // A direction without an end (an extruded curve's length) is read from its own zero, in mm.
     const at = (t: number, first: number, last: number) => (Math.abs(first) < 1e50 && Math.abs(last) < 1e50 ? first + (last - first) * t : t * 10);

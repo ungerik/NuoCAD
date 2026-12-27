@@ -172,7 +172,9 @@ describe("demo coverage", () => {
 // 2026-12-20: a move is no step); component.paste_new lands a copy of the component's steps in one unit;
 // component.mirror lands occurrence.copy (as instance) or component.create and component.mirror.body steps (as
 // opposite_hand). occurrences.calls.json calls all five.
-const NOT_LOGGED: ReadonlySet<string> = new Set(["sketch.create3d", "inspect.measure", "sketch.inspect", "sketch.solve", "sketch.export_dxf", "edit.undo", "edit.redo", "sketch.cancel", "sketch.redefine", "selection.delete", "canvas.decal", "component.activate", "component.activate.parent", "component.from_bodies", "occurrence.move", "occurrence.ground", "occurrence.reparent", "component.paste_new", "component.mirror"]);
+// construct.plane, construct.axis and construct.point land the step of the command they find (construct.ts AUTO_COMMANDS);
+// construction-axes-points.calls.json and construction-planes-picked.calls.json call them.
+const NOT_LOGGED: ReadonlySet<string> = new Set(["sketch.create3d", "inspect.measure", "sketch.inspect", "sketch.solve", "sketch.export_dxf", "edit.undo", "edit.redo", "sketch.cancel", "sketch.redefine", "selection.delete", "canvas.decal", "component.activate", "component.activate.parent", "component.from_bodies", "occurrence.move", "occurrence.ground", "occurrence.reparent", "component.paste_new", "component.mirror", "construct.plane", "construct.axis", "construct.point"]);
 /** Commands and entry kinds no recording covers yet. The list may only shrink: a recording that covers one fails this
  *  test until its name goes, and a new command fails it until a recording covers it (tests/sessions/README.md). */
 const UNCOVERED: ReadonlySet<string> = new Set([]);

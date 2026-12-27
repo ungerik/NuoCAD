@@ -36,9 +36,21 @@ import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { bodyIn, float32Of, pickBody, pickCurve, pickedKey, pickedOn, pickPart, uint32Of, type SceneBody, type SceneFound, type Picked, type SceneMarks, type ScenePayload, type SceneSketch } from "../scene.js";
+import { axisDashes, pointStar, type Segment } from "../../../view/datums.js";
 import { PALETTE, PALETTE_LIGHT } from "../../../view/palette.js";
 
 type V3 = readonly [number, number, number];
+
+/** Where the shown construction axes and points are. */
+const datumPoints = (data: ScenePayload | null): V3[] => [...(data?.axes ?? []).flatMap((a) => (a.hidden ? [] : [...a.ends])), ...(data?.points ?? []).flatMap((p) => (p.hidden ? [] : [p.at]))];
+/** What sizes an axis's dashes and a point's star here, where the zoom does not: a fraction of what is drawn, about as the
+ *  Home view has it. */
+function datumSize(data: ScenePayload): number {
+  const box = new Box3();
+  if (data.bounds) box.set(new Vector3(...data.bounds.min), new Vector3(...data.bounds.max));
+  else for (const p of datumPoints(data)) box.expandByPoint(new Vector3(...p));
+  return Math.max(box.isEmpty() ? 0 : box.getSize(new Vector3()).length() / 4, 1);
+}
 
 /** The app's colours by its client's theme. */
 const THEME = { dark: PALETTE, light: { ...PALETTE, ...PALETTE_LIGHT } } as const;
@@ -209,6 +221,9 @@ export class View3D {
       og.setAttribute("position", new Float32BufferAttribute(segmentsOf([a, b, c, d, a]), 3));
       this.overlays.add(fill, new LineSegments(og, new LineBasicMaterial({ color: PLANE_EDGE })));
     }
+    const size = datumSize(data);
+    for (const a of data.axes ?? []) if (!a.hidden) this.overlays.add(this.dashed(axisDashes(a.ends, size), t.construction_geom, true));
+    for (const p of data.points ?? []) if (!p.hidden) this.overlays.add(this.dashed(pointStar(p.at, size), t.construction_geom, false));
     this.overlays.add(this.grid(data), this.axes(data));
     this.clear(this.marksGroup);
     this.clear(this.selectionGroup);
@@ -216,6 +231,15 @@ export class View3D {
     if (refit) this.standard("iso");
     else this.standBack();
     this.stale = true;
+  }
+
+  /** Construction geometry's lines: an axis behind what covers it, a point's star over the model. */
+  private dashed(segments: readonly Segment[], color: string, depthTest: boolean): LineSegments {
+    const g = new BufferGeometry();
+    g.setAttribute("position", new Float32BufferAttribute(segments.flat(2), 3));
+    const line = new LineSegments(g, new LineBasicMaterial({ color, depthTest, transparent: !depthTest }));
+    if (!depthTest) line.renderOrder = 7;
+    return line;
   }
 
   /** What the user switched on and off in the design drawn. */
@@ -252,6 +276,7 @@ export class View3D {
       for (const k of this.data?.sketches ?? []) for (const c of k.curves) for (const p of c.points) box.expandByPoint(new Vector3(...p));
       if (box.isEmpty() && this.data?.bounds) box.set(new Vector3(...this.data.bounds.min), new Vector3(...this.data.bounds.max));
       if (box.isEmpty()) for (const p of this.data?.planes ?? []) if (!p.hidden) for (const q of p.quad) box.expandByPoint(new Vector3(...q));
+      if (box.isEmpty()) for (const p of datumPoints(this.data)) box.expandByPoint(new Vector3(...p));
     }
     return box.isEmpty() ? null : box;
   }
@@ -302,6 +327,7 @@ export class View3D {
     if (this.data?.bounds) all.set(new Vector3(...this.data.bounds.min), new Vector3(...this.data.bounds.max));
     for (const b of this.bodies) all.expandByObject(b.mesh);
     for (const p of this.data?.planes ?? []) if (!p.hidden) for (const q of p.quad) all.expandByPoint(new Vector3(...q));
+    for (const p of datumPoints(this.data)) all.expandByPoint(new Vector3(...p));
     const reach = all.isEmpty() ? 100 : all.getSize(new Vector3()).length() + all.distanceToPoint(target) + 10;
     const d = this.camera.position.clone().sub(target).normalize();
     this.camera.position.copy(target).addScaledVector(d, reach * 2);
@@ -335,6 +361,8 @@ export class View3D {
   pointsOf(f: SceneFound | Picked, at?: DrawnBody): V3[] {
     if (f.kind === "sketch" || f.kind === "sketch_curve") return this.curvesOf(f).flatMap((c) => c.points);
     if (f.kind === "cplane") return [...(this.data?.planes.find((p) => p.id === f.step)?.quad ?? [])];
+    if (f.kind === "caxis") return [...(this.data?.axes?.find((a) => a.id === f.step)?.ends ?? [])];
+    if (f.kind === "cpoint") return (this.data?.points ?? []).filter((p) => p.id === f.step).map((p) => p.at);
     const d = at ?? this.firstPlace(f.body);
     if (!d) return [];
     const xyz = (a: Float32Array, i: number): V3 => [a[3 * i]!, a[3 * i + 1]!, a[3 * i + 2]!];
@@ -430,13 +458,22 @@ export class View3D {
       if (q.length) line(segmentsOf([...q, q[0]!]));
       return;
     }
+    if (f.kind === "caxis") {
+      const q = this.pointsOf(f);
+      if (q.length) line(q.flat());
+      return;
+    }
+    if (f.kind === "cpoint") return this.dots(into, this.pointsOf(f), color, rim);
     const places = this.litOn(f, rim);
     if (f.kind === "edge") {
       const pos = places.flatMap((d) => this.pointsOf(f, d)).flat();
       if (pos.length) line(pos);
       return;
     }
-    const pts = places.flatMap((d) => this.pointsOf(f, d));
+    this.dots(into, places.flatMap((d) => this.pointsOf(f, d)), color, rim);
+  }
+
+  private dots(into: Group, pts: readonly V3[], color: string, rim: boolean): void {
     if (!pts.length) return;
     const g = new BufferGeometry();
     g.setAttribute("position", new Float32BufferAttribute(pts.flat(), 3));

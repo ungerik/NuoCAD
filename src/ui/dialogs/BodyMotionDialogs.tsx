@@ -102,7 +102,7 @@ export function MirrorBodiesDialog({ d }: { d: MirrorBodiesState }) {
   useEffect(() => {
     if (note) noteRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [note]);
-  const origin = typeof d.plane?.value === "string" ? d.plane.value : d.plane ? "picked" : "";
+  const origin = d.plane ? (["XY", "XZ", "YZ"].find((p) => p === d.plane!.value) ?? "picked") : "";
   return (
     <Frame title={d.editing ? "EDIT MIRROR" : "MIRROR"} ok={ok}>
       <BodiesChip d={d} title="the bodies to mirror: click them in the viewport or the browser (click again to remove)" />
@@ -111,7 +111,7 @@ export function MirrorBodiesDialog({ d }: { d: MirrorBodiesState }) {
         text={d.plane ? d.plane.label : "Select"}
         filled={d.plane !== null}
         active={d.active === "plane"}
-        title="click a flat face in the viewport, or choose an origin plane below"
+        title="click a flat face or a construction plane in the viewport or the browser, or choose an origin plane below"
         onClear={() => s.patchDialog({ plane: null, active: "plane" })}
         onActivate={() => s.patchDialog({ active: "plane" })}
       />

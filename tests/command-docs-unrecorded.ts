@@ -6,4 +6,5 @@ export const UNRECORDED: readonly string[] = [
   "edit.undo", "edit.redo", "sketch.create3d", "sketch.cancel", "sketch.redefine", "selection.delete", "canvas.decal", "component.activate", "component.activate.parent",
   "component.from_bodies", "component.paste_new", "component.mirror", "occurrence.move", "occurrence.ground", "occurrence.reparent", "file.import_mesh",
   "requirement.clearance", "requirement.no_overlap", "requirement.rationale",
+  "construct.plane", "construct.axis", "construct.point",
 ];

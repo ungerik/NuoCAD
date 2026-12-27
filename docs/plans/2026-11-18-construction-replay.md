@@ -278,6 +278,9 @@ replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
   requests, redo from the log, `OpsOptions` (clock, randomness, a shared replayer).
 - Step 2: `src/ops/player.ts` (`LogPlayer`, `historyOf`, `fingerprint`, golden files), `scripts/project.ts`
   (`check`, `golden`, `replay`, `record`), the corpus under `tests/sessions/` with `tests/sessions.test.ts`.
+  Since 2026-12-27 the fingerprint also records construction geometry when present (`construction`). Replay compares
+  positions and origins to 1e-4 mm. It compares each component of the axis direction, plane normal and plane x
+  direction to 1e-6.
   Beyond the plan, at the owner's request (generic tests for every change): every recording also gets file,
   backwards, cold, path, undo/redo, runtime and re-record checks; scripted sessions are written from calls files
   (`src/runtime/record.ts`); a coverage gate fails when an implemented command is in no recording; AGENTS.md asks

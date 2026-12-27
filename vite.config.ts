@@ -134,7 +134,7 @@ const licences: Plugin = {
     releaseOffer = config.env.VITE_LEGAL_LINKS === "nuocad.com";
   },
   generateBundle() {
-    const files = ["LICENSE", "NOTICE", "licenses/LGPL-2.1.txt", "licenses/OCCT-LGPL-exception.txt",
+    const files = ["LICENSE", "NOTICE", "licenses/Apache-2.0.txt", "licenses/LGPL-2.1.txt", "licenses/OCCT-LGPL-exception.txt",
       "licenses/sources.txt", "ATTRIBUTION.md"];
     const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
     const desktop = process.env["VITE_EDITION"] === "desktop";

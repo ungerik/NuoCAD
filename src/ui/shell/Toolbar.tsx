@@ -6,11 +6,13 @@
 
 import { prefs } from "../prefs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AUTO_COMMANDS, DATUM_COMMANDS } from "../../ops/construct";
 import { PRIMITIVES } from "../../ops/primitives";
 import { disabledReason, start } from "../actions";
 import { COMMAND_HELP, IMPLEMENTED, panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
 import { Button as UiButton } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
+import { isPlaneDialog } from "../dialogs/planes";
 import { endTool, TOOLS } from "../sketch/tools";
 import { useStore, type Dialog } from "../store";
 import { Menu, type MenuItem } from "./Menu";
@@ -72,17 +74,21 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   updateLinks: "component.update_links",
   offsetPlane: "construct.plane.offset",
   anglePlane: "construct.plane.at_angle",
+  // Its own command: activeCommand reads it from the dialog.
+  datum: "construct.plane",
 };
 
 /** The commands whose button a dialog presses: every dialog kind's, Insert DXF's (Insert SVG's dialog with a DXF) and
  *  Decal's (Insert Canvas's card placing a decal). */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set([...Object.values(DIALOG_COMMAND), ...PRIMITIVES, "solid.pattern.circular", "sketch.insert_dxf", "canvas.decal"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set([...Object.values(DIALOG_COMMAND), ...PRIMITIVES, ...AUTO_COMMANDS, ...DATUM_COMMANDS, "solid.pattern.circular", "sketch.insert_dxf", "canvas.decal"]);
 
 function activeCommand(): string | null {
   const s = useStore.getState();
   if (s.tool) return s.tool;
   const d = s.dialog;
-  if (d?.kind === "sketchPattern" || d?.kind === "solidPattern" || d?.kind === "primitive" || d?.kind === "rib") return d.command;
+  // Plane, Axis and Point stay pressed whichever way their Type row builds.
+  if (isPlaneDialog(d) && d.tool) return d.tool;
+  if (d?.kind === "datum" || d?.kind === "sketchPattern" || d?.kind === "solidPattern" || d?.kind === "primitive" || d?.kind === "rib") return d.command;
   if (d?.kind === "insertSvg" && d.format === "dxf") return "sketch.insert_dxf";
   if (d?.kind === "insertCanvas" && d.decal) return "canvas.decal";
   return d ? DIALOG_COMMAND[d.kind] : null;

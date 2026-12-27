@@ -338,3 +338,22 @@ describe("the pattern dialogs of features", () => {
     expect(pickFeature(hole, false)).toBe(false);
   });
 });
+
+describe("a construction axis as a Circular Pattern's axis", () => {
+  it("is picked in the view or by its row or timeline item, lands by its step and shows its name again", async () => {
+    await boxes(["A", 40]);
+    const made = await mutated({ op: "execute", id: "construct.axis.two_points", params: { a: { point: [30, 0, 0] }, b: { point: [30, 0, 10] }, name: "Hub" } }, "axis");
+    for (const kind of ["caxis", "feature"] as const) {
+      store().openDialog({ ...newSolidPattern("solid.pattern.circular", ["A"]), active: "axis" });
+      pickLine({ kind, step: made.feature });
+      expect(dialog().axis).toEqual({ value: { axis: made.feature }, label: "Hub" });
+    }
+    const r = await mutated(call(), "around the hub");
+    expect(bodies()).toHaveLength(6);
+    await editFeature(r.feature);
+    expect(solidPatternFields(dialog())).toContainEqual(["Axis", "Hub"]);
+    expect(solidPatternCall(dialog())).toMatchObject({ op: "amend", params: { axis: { axis: made.feature } } });
+    // A call that names it by its name shows that name.
+    expect(solidPatternFromParams("solid.pattern.circular", null, { bodies: ["A"], axis: "Hub", count: 6 }, ["A"], {}, [], store().snapshot!.axes).axis!.label).toBe("Hub");
+  });
+});

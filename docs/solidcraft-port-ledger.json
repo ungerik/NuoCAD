@@ -1251,81 +1251,81 @@
       "id": "construct.axis",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct_auto.rs:27",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.axis",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Tries the axis commands in upstream's order and lands the step of the one that builds; with passes the rest, and method in the reply names it."
     },
     {
       "id": "construct.axis.edge",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:76",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.axis.edge",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A straight edge, a line of a 2D or 3D sketch, or an axis; reverse. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.axis.normal_to_face",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:58",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.axis.normal_to_face",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Square to a flat face, plane, cylinder, cone, sphere or torus face through a point; a free-form face is refused, as upstream. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.axis.through_cylinder",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:52",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.axis.through_cylinder",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A cylinder's, cone's or torus's axis; reverse. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.axis.two_planes",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:64",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.axis.two_planes",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Refuses parallel planes; reverse. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.axis.two_points",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:70",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.axis.two_points",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Runs from a to b; reverse. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct_auto.rs:20",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Tries the plane commands, Offset Plane and Plane at Angle first, in upstream's order and lands the step of the one that builds. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.along_path",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:154",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.along_path",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). t, chain, and orientation across or along (out of the wall beside the path). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.at_angle",
@@ -1335,27 +1335,27 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: ported 2026-12-22: base (optional) turned about X/Y/Z, {origin, dir}, a straight or circular edge, a cylinder's axis or a sketch line; through_axis, direction_only with pivot; angle in degrees, a number or an expression. An edge without a base turns the first flat face along it, recorded in decided.base. Refused by name: construction axes and points, a cone's or torus's axis, a sketch as base, and what construct.plane.offset refuses; tests/construct-plane.test.ts; 0b976da3bc24: port: keep the tilt when the sketch line turns past 135° (#38500); adapt `reverse?` (#32606); 0b976da3bc24: At 0b976da3: a plane about a sketch line records which way along it it turns (#38500, `decided.along_line`; a step without it keeps the canonical direction until it is edited), and `reverse` (#32606)."
+      "notes": "b01cd9515700: ported 2026-12-22: base (optional) turned about X/Y/Z, {origin, dir}, a straight or circular edge, a cylinder's axis or a sketch line; through_axis, direction_only with pivot; angle in degrees, a number or an expression. An edge without a base turns the first flat face along it, recorded in decided.base. Refused by name: construction axes and points, a cone's or torus's axis, a sketch as base, and what construct.plane.offset refuses; tests/construct-plane.test.ts; 0b976da3bc24: port: keep the tilt when the sketch line turns past 135° (#38500); adapt `reverse?` (#32606); 0b976da3bc24: At 0b976da3: a plane about a sketch line records which way along it it turns (#38500, `decided.along_line`; a step without it keeps the canonical direction until it is edited), and `reverse` (#32606).; 0b976da3bc24: 2026-12-27: axis takes a construction axis by step id or name and the axis of a cone or torus; pivot takes a construction point or a fixed point"
     },
     {
       "id": "construct.plane.axis_point",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:136",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.axis_point",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.midplane",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:124",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.midplane",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Halves the angle of two planes that meet. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.offset",
@@ -1365,137 +1365,137 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: ported 2026-12-22: base an origin plane, a construction plane, a flat face (origin at its area's centre, plane_offset; centred: false keeps the world origin laid onto it) or a sketch's plane at the middle of what is drawn (sketch_centre_plane); offset a number or an expression, or through a corner or a sketch point. The step holds references, never a frame; a sketch's plane is the plane's step id. Refused by name: a face by a point or fixed, an occurrence path, datums, flipped and component origin planes, construction points, another component's geometry; tests/construct-plane.test.ts; 0b976da3bc24: adapt `reverse?` (#32606); #33227 not needed, a face is held by step and role; 0b976da3bc24: At 0b976da3: `reverse` (#32606)."
+      "notes": "b01cd9515700: ported 2026-12-22: base an origin plane, a construction plane, a flat face (origin at its area's centre, plane_offset; centred: false keeps the world origin laid onto it) or a sketch's plane at the middle of what is drawn (sketch_centre_plane); offset a number or an expression, or through a corner or a sketch point. The step holds references, never a frame; a sketch's plane is the plane's step id. Refused by name: a face by a point or fixed, an occurrence path, datums, flipped and component origin planes, construction points, another component's geometry; tests/construct-plane.test.ts; 0b976da3bc24: adapt `reverse?` (#32606); #33227 not needed, a face is held by step and role; 0b976da3bc24: At 0b976da3: `reverse` (#32606).; 0b976da3bc24: 2026-12-27: through takes a construction point or a fixed point"
     },
     {
       "id": "construct.plane.perpendicular",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:160",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.perpendicular",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.square_to_line",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:168",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.square_to_line",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.tangent",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:148",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.tangent",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). at (where it is picked), reference with angle on a cylinder, cone, sphere or torus, or point on the face or one joined smoothly to it; free-form faces touch at the point nearest the pick. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.three_points",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:142",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.three_points",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). The origin at a, the x axis towards b. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.plane.two_edges",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:130",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.plane.two_edges",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct_auto.rs:34",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Tries the point commands in upstream's order; construct.point.average is not among them, as upstream."
     },
     {
       "id": "construct.point.along_path",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:112",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.along_path",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). t by length, 0 to 1 (default 0.5), a number or an expression; chain runs the whole smooth chain and refuses one that branches (src/ops/datumPath.ts). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point.average",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:118",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.average",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). 2 to 1000 points. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point.center",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:100",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.center",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A circular edge, a sketch circle or arc, a sphere or torus. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point.edge_plane",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:106",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.edge_plane",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). other_side takes the other of two crossings; a round edge gives where its axis meets the plane, or its own crossing where the axis is parallel to it. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point.three_planes",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:94",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.three_planes",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point.two_edges",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:88",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.two_edges",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). Midway where two lines pass closest. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "construct.point.vertex",
       "kind": "command",
       "source": "crates/engine/src/cmd/construct.rs:82",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#construct.point.vertex",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27; tests/construct.test.ts (upstream's part and values). A corner, a sketch point or a fixed point. A face, edge or corner by a world point, a component's origin plane, axis or point, and geometry of another component are refused."
     },
     {
       "id": "doc.info",
@@ -4835,7 +4835,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: mirrors bodies in XY/XZ/YZ, a plane by point and normal or by a sketch frame, or a flat face, as new bodies (a step each, one undo) or with combine joined to the body itself; bodies by maker; the image's faces named <mirror step>:<role> when joined; a cosmetic thread's hand turned. Refused by name: features, components (component.mirror), placements, body_name, construction planes; a mesh or surface body with combine. src/ops/bodyMotion.ts; tests/solid-mirror.test.ts, oracle 54-mirror-body-fillets; Mirror dialog with upstream's starting operation (mirror_meets: Join when an image reaches its body); 0b976da3bc24: no change: name_kept_by (#37973) names split pieces, NuoCAD keeps one body; the mirrored-feature fixes (#34152, #37372) touch modes not ported; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805)"
+      "notes": "b01cd9515700: mirrors bodies in XY/XZ/YZ, a plane by point and normal or by a sketch frame, or a flat face, as new bodies (a step each, one undo) or with combine joined to the body itself; bodies by maker; the image's faces named <mirror step>:<role> when joined; a cosmetic thread's hand turned. Refused by name: features, components (component.mirror), placements, body_name, construction planes; a mesh or surface body with combine. src/ops/bodyMotion.ts; tests/solid-mirror.test.ts, oracle 54-mirror-body-fillets; Mirror dialog with upstream's starting operation (mirror_meets: Join when an image reaches its body); 0b976da3bc24: no change: name_kept_by (#37973) names split pieces, NuoCAD keeps one body; the mirrored-feature fixes (#34152, #37372) touch modes not ported; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: 2026-12-27: plane takes a construction plane by step id or name; tests/construct-consumers.test.ts"
     },
     {
       "id": "solid.move",
@@ -4875,7 +4875,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "0b976da3bc24: patterns of bodies: bodies, dir1/dir2 or axis (X|Y|Z, {origin, dir}, a sketch line, a straight or circular edge, a round face, each followed), count, spacing, the distance types count_spacing, count_extent, spacing_extent (copy_at_end), count_list and count_total, alignment, reversed, skip (saved as places), join, body_names, expressions. One step makes every copy; a copy is a body known by its place (<step>~3, ~3.2, a further source ~3~2), so a reference outlives a changed count, spacing or skip. Deviations: at most 1000 instances (upstream 10,000); a reference to a copy that is gone is a conflict. Refused by name: components, occurrences, skip_members, body_name, body_name_template, body_name_start, reference1/2 and offset1/2 (To Object). src/ops/bodyPattern.ts; tests/solid-pattern-bodies.test.ts, tests/ui-solid-pattern.test.ts, session solid-patterns; 0b976da3bc24: faces (#32536, eval_pattern_faces.rs, face_set_tool): the pocket, hole or boss of the picked faces cut from or joined to its body at every place, an imported body too; a copy's faces are <body maker>:<step>~3:<own name>. Deviations: the solid is closed on the neighbours' extended surfaces (no Defeaturing in the WASM build); a pocket's island, the whole hole of a counterbore's wall and a hole's chamfer come along. tests/face-set-tool.test.ts, tests/solid-pattern-faces.test.ts, session solid-pattern-faces; 0b976da3bc24: features: earlier steps done again at every place in the order of the history (cuts, bosses, holes, blends with their feature, features that made a body, a pattern of features), a copied cut opened again where a copied boss filled it; a copy's faces are <body>:<step>~3:<feature step>:<name>. Refused by name: intersect, shell, thread, remove, a move or mirror that keeps its body, patterns of bodies or faces. At most 100 features"
+      "notes": "0b976da3bc24: patterns of bodies: bodies, dir1/dir2 or axis (X|Y|Z, {origin, dir}, a sketch line, a straight or circular edge, a round face, each followed), count, spacing, the distance types count_spacing, count_extent, spacing_extent (copy_at_end), count_list and count_total, alignment, reversed, skip (saved as places), join, body_names, expressions. One step makes every copy; a copy is a body known by its place (<step>~3, ~3.2, a further source ~3~2), so a reference outlives a changed count, spacing or skip. Deviations: at most 1000 instances (upstream 10,000); a reference to a copy that is gone is a conflict. Refused by name: components, occurrences, skip_members, body_name, body_name_template, body_name_start, reference1/2 and offset1/2 (To Object). src/ops/bodyPattern.ts; tests/solid-pattern-bodies.test.ts, tests/ui-solid-pattern.test.ts, session solid-patterns; 0b976da3bc24: faces (#32536, eval_pattern_faces.rs, face_set_tool): the pocket, hole or boss of the picked faces cut from or joined to its body at every place, an imported body too; a copy's faces are <body maker>:<step>~3:<own name>. Deviations: the solid is closed on the neighbours' extended surfaces (no Defeaturing in the WASM build); a pocket's island, the whole hole of a counterbore's wall and a hole's chamfer come along. tests/face-set-tool.test.ts, tests/solid-pattern-faces.test.ts, session solid-pattern-faces; 0b976da3bc24: features: earlier steps done again at every place in the order of the history (cuts, bosses, holes, blends with their feature, features that made a body, a pattern of features), a copied cut opened again where a copied boss filled it; a copy's faces are <body>:<step>~3:<feature step>:<name>. Refused by name: intersect, shell, thread, remove, a move or mirror that keeps its body, patterns of bodies or faces. At most 100 features; 0b976da3bc24: 2026-12-27: axis takes a construction axis by step id or name; tests/construct-consumers.test.ts"
     },
     {
       "id": "solid.pattern.path",
@@ -4945,7 +4945,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): profiles as solid.extrude's; axis a sketch line, x|y, X|Y|Z, {type: world|sketch_axis}, {origin, dir}, {sketch, curve} (by sketch.create step id), {edge} (straight, or circular through its centre) or {face} (cylinder), each read again on replay and required in the sketch plane (upstream line_in_sketch_plane); angle (degrees), angle2, direction symmetric under the sketch_normal convention (canonical_revolve_axis); to a point, a plane through the axis (first half met) or a flat face's plane through it; operation new|join|cut|intersect with targets and touching one_body. Not ported: angle expressions, convention legacy_axis_start, construction axes/planes/points, cone or torus face axes, to a plane not holding the axis (the solid ending in it), a body face as the profile (face, face_body, fixed), new_component, component_name, keep_removed, body_name (name is the body's). Roles side:<curve>, start, end; a full turn's seams seam:<face>.; 0b976da3bc24: adapt: accept direction positive (#35044); say how far and where a profile crosses the axis (#36303); target_features (#23780) refused; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: At 0b976da3: direction positive (#35044) and the crossing refusal's reach and place (#36303).; 0b976da3bc24: ported 2026-12-25: target_features (#23780, 0d8efc643ab; #35016, a04dce878a2): step ids where upstream takes a feature's number or name, every body each step made or changed that stands where this step runs, worked out at each rebuild (src/ops/featureBodies.ts, replay.ts withFeatureBodies); generated steps an edit adds are placed before the first step that takes them (src/log/stepOrder.ts); the reply's taken lists the bodies; tests/feature-bodies.test.ts, session step-bodies"
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): profiles as solid.extrude's; axis a sketch line, x|y, X|Y|Z, {type: world|sketch_axis}, {origin, dir}, {sketch, curve} (by sketch.create step id), {edge} (straight, or circular through its centre) or {face} (cylinder), each read again on replay and required in the sketch plane (upstream line_in_sketch_plane); angle (degrees), angle2, direction symmetric under the sketch_normal convention (canonical_revolve_axis); to a point, a plane through the axis (first half met) or a flat face's plane through it; operation new|join|cut|intersect with targets and touching one_body. Not ported: angle expressions, convention legacy_axis_start, construction axes/planes/points, cone or torus face axes, to a plane not holding the axis (the solid ending in it), a body face as the profile (face, face_body, fixed), new_component, component_name, keep_removed, body_name (name is the body's). Roles side:<curve>, start, end; a full turn's seams seam:<face>.; 0b976da3bc24: adapt: accept direction positive (#35044); say how far and where a profile crosses the axis (#36303); target_features (#23780) refused; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: At 0b976da3: direction positive (#35044) and the crossing refusal's reach and place (#36303).; 0b976da3bc24: ported 2026-12-25: target_features (#23780, 0d8efc643ab; #35016, a04dce878a2): step ids where upstream takes a feature's number or name, every body each step made or changed that stands where this step runs, worked out at each rebuild (src/ops/featureBodies.ts, replay.ts withFeatureBodies); generated steps an edit adds are placed before the first step that takes them (src/log/stepOrder.ts); the reply's taken lists the bodies; tests/feature-bodies.test.ts, session step-bodies; 0b976da3bc24: 2026-12-27: axis takes a construction axis by step id or name; tests/construct-consumers.test.ts"
     },
     {
       "id": "solid.rib",
@@ -5315,7 +5315,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): curves and/or profiles as surface.extrude's (Break/Trim splits followed); axis and angles as solid.revolve's; faced (default true: each face faces as Surface Extrude's would) and stays_surface (default true; false makes a closed turn a solid). Each chain turns from its point farthest from the axis; a chain crossing the axis is refused. Not ported: angle expressions, whole_curves false (a face per span), construction axes, cone or torus face axes, a closed curve touching the axis, body_name. Open edges <face>|start, |end, |rim.; 0b976da3bc24: No change: bad angles are refused already (#35240); #35044 is about `direction`, which NuoCAD has not. The open-sketch hint (#36838) applies.; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: At 0b976da3: `direction` (#35044) and the crossing refusal's reach and place (#36303).; 0b976da3bc24: ported (#36838): the refusal for a sketch with no profile says its open curves can be listed"
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): curves and/or profiles as surface.extrude's (Break/Trim splits followed); axis and angles as solid.revolve's; faced (default true: each face faces as Surface Extrude's would) and stays_surface (default true; false makes a closed turn a solid). Each chain turns from its point farthest from the axis; a chain crossing the axis is refused. Not ported: angle expressions, whole_curves false (a face per span), construction axes, cone or torus face axes, a closed curve touching the axis, body_name. Open edges <face>|start, |end, |rim.; 0b976da3bc24: No change: bad angles are refused already (#35240); #35044 is about `direction`, which NuoCAD has not. The open-sketch hint (#36838) applies.; the shared options (name, body_name, body_names, all_bodies_touched) are now described, not new (#32805); 0b976da3bc24: At 0b976da3: `direction` (#35044) and the crossing refusal's reach and place (#36303).; 0b976da3bc24: ported (#36838): the refusal for a sketch with no profile says its open curves can be listed; 0b976da3bc24: 2026-12-27: axis takes a construction axis by step id or name; tests/construct-consumers.test.ts"
     },
     {
       "id": "surface.ruled",
@@ -6291,11 +6291,11 @@
       "id": "ConstructionAxis",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1543",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#DATUM_COMMANDS",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27 for the five construct.axis.* commands: one step per axis with its references, found again at every rebuild, exposing the role axis; reverse is kept on the step."
     },
     {
       "id": "ConstructionPlane",
@@ -6305,17 +6305,17 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: ported 2026-12-22 for construct.plane.offset and construct.plane.at_angle: one step per plane with its references, resolved at replay (resolve_plane_in), exposing the role plane; the other construct.plane.* ways of placing one join the same record; 0b976da3bc24: adapt: record along_line for a plane at an angle about a sketch line (#38500); add reverse (#32606); 0b976da3bc24: At 0b976da3: along_line (#38500) and the reversed normal (#32606); upstream keeps the latter as PlaneRef::Reversed, NuoCAD as the step's `reverse`."
+      "notes": "b01cd9515700: ported 2026-12-22 for construct.plane.offset and construct.plane.at_angle: one step per plane with its references, resolved at replay (resolve_plane_in), exposing the role plane; the other construct.plane.* ways of placing one join the same record; 0b976da3bc24: adapt: record along_line for a plane at an angle about a sketch line (#38500); add reverse (#32606); 0b976da3bc24: At 0b976da3: along_line (#38500) and the reversed normal (#32606); upstream keeps the latter as PlaneRef::Reversed, NuoCAD as the step's `reverse`.; 0b976da3bc24: 2026-12-27: the eight other construct.plane.* commands build the same record (src/ops/construct.ts)"
     },
     {
       "id": "ConstructionPoint",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1543",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/construct.ts#DATUM_COMMANDS",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Ported 2026-12-27 for the seven construct.point.* commands: one step per point with its references, found again at every rebuild, exposing the role point."
     },
     {
       "id": "Cylinder",

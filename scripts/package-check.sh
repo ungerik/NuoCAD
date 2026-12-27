@@ -41,7 +41,7 @@ TARBALL="$WORK/$TARBALL"
 LISTING=$(tar -tzf "$TARBALL")
 for want in package/dist/lib/index.js package/dist/lib/ui.js package/dist/lib/viewer.js package/dist/types/lib/viewer.d.ts package/dist/lib/worker.js package/dist/lib/sdk.js \
   package/dist/lib/style.css package/dist/types/lib/index.d.ts package/LICENSE package/NOTICE \
-  package/licenses/LGPL-2.1.txt package/licenses/OCCT-LGPL-exception.txt package/licenses/sources.txt \
+  package/licenses/Apache-2.0.txt package/licenses/LGPL-2.1.txt package/licenses/OCCT-LGPL-exception.txt package/licenses/sources.txt \
   package/CLA.md package/CONTRIBUTING.md; do
   # Not printf | grep -q: grep stops at the match, and pipefail then takes printf's SIGPIPE for a missing file.
   grep -qx "$want" <<<"$LISTING" || { echo "the tarball lacks $want" >&2; exit 1; }

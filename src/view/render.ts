@@ -6,6 +6,7 @@
 // Unlike the tab's agent canvas, the grid is laid out for this picture's camera, not the user's.
 
 import { planeQuad, planesInScene, shownPlanes, type Quad } from "./planes.js";
+import { axisDashes, axisSpan, pointStar, shownDatums } from "./datums.js";
 import { PALETTE } from "./palette.js";
 import { axes, eye, fovOf, originSize, type OrbitCamera } from "./orbit.js";
 import { toWorld } from "../geom/frame.js";
@@ -345,8 +346,12 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
   }
 
   // The construction planes the viewport shows (ConstructionPlanes.tsx).
-  const { square } = overlay(r, color, depth, ends, bias, SS);
+  const { square, line } = overlay(r, color, depth, ends, bias, SS);
   for (const p of planesInScene(shownPlanes(s.snapshot?.planes, s.hiddenPlanes), originSize(c), s)) square(planeQuad(p), t.construction_plane);
+  // Its axes, behind the model where it is in front, and its points, through it (ConstructionLines.tsx).
+  const size = originSize(c), geom = rgb(t.construction_geom);
+  for (const a of shownDatums(s.snapshot?.axes, s.hiddenPlanes)) for (const [p, q] of axisDashes(axisSpan(a, size, b), size)) line(p, q, geom, 1, 1.6);
+  for (const p of shownDatums(s.snapshot?.points, s.hiddenPlanes)) for (const [a, q] of pointStar(p.at, size)) through(a, q, geom, SS);
 
   if (o.axes) origin(r, c, color, depth, ends, bias, SS);
 

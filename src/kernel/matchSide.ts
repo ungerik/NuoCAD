@@ -1,5 +1,5 @@
 // Which side of a face a surface match moves (upstream SurfaceEval::match_side, solidcore-kernel/src/eval/surface.rs,
-// #35139, issue #34799): the side that runs along the picked target edges, not the one that happens to pass closest.
+// #35139, issue #34799; Apache-2.0, see NOTICE and ATTRIBUTION.md): the side that runs along the picked target edges, not the one that happens to pass closest.
 
 import type { Vec3 } from "../geom/types.js";
 

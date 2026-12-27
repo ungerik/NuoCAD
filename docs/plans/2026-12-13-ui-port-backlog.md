@@ -1094,7 +1094,7 @@ control), as `TODOS.md` "Upstream changes found at b01cd951" says.
   revision and active sketch are unchanged and nothing newer was selected. Drop it after OK.
 - **aff37b258d** (follow-up) no restore when Undo or Redo ran while the dialog was open.
 - **e82b91ef5b** (follow-up) count successful undo/redo steps so a return to the same state cannot restore old picks;
-  its construction-window half waits on construction planes.
+  its construction-window half waited on construction geometry, all of it there since 2026-12-27.
 - **a9de4af40e** Undo/Redo tooltips name the next action: `src/ui/shell/AppBar.tsx` titles become
   `Undo (Ctrl+Z)\n<label>`, plain text when there is none; `src/runtime/protocol.ts` must expose the labels.
 - **0bec5dbbc6** Extrude Join preview keeps the joined body's colour and tints only the faces the feature adds
@@ -1193,7 +1193,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
   - Picking one sketch curve for a path also takes every curve that continues it smoothly, and stops at a corner; the picked curve stays first. Upstream does it while Tangent Chain is ticked. NuoCAD toggles one curve; `sketch/chains.ts` joins end to end without testing tangency.
 - **#32606 (c8afdbdb4b)** | M | dialogs/PlaneDialogs.tsx:63,82 + dialogs/planes.ts:59,67 + ops/constructplane.ts
   - Upstream: Construction planes and axes: a Reverse tick turns one around, and everything built on it follows
-  - Offset Plane and Plane at Angle get a tick "Reverse normal" (parameter `reverse`) and an arrow in the preview that shows which way the plane faces. NuoCAD has neither.
+  - Offset Plane and Plane at Angle get a tick "Reverse normal" (parameter `reverse`) and an arrow in the preview that shows which way the plane faces. The tick is there since 2026-12-25 for these two and 2026-12-27 for the other planes and the axes; the arrow is not.
 - **#36141 (75e8c5c127)** | S | dialogs/calls.ts:137-146 (`shownScope`, `embossCall`)
   - Upstream: Cut: a cut or hole that names no bodies cuts the solid and leaves a mesh body alone
   - The bodies a new Emboss or Deboss with no Target Face names leave mesh bodies out, which it cannot change. NuoCAD names every shown body of the component.
@@ -1323,7 +1323,7 @@ NuoCAD's code by reading it, not by running it. What was ported since is in `CHA
 - **Loft and rib** (5): #36036 #36339 #33026 #36499 #36503. 36499 and 36503 came with `solid.rib` and `solid.web` on 2026-12-25
 - **Move/Copy types and handles (Point to Point, following the bodies, several components)** (5): #35643 #35569 #32227 #37543 #34493
 - **Materials and mass** (4): #25386 #34677 #27578 #34030. The namespace and its dialog came on 2026-12-27 (`CHANGELOG.md`)
-- **Construction points, tangent planes, align** (4): #33788 #36319 #36488 #37749
+- **Construction points, tangent planes (both ported 2026-12-27), align** (4): #33788 #36319 #36488 #37749
 - **Dimensions and notes on the 3D model** (4): #35002 #39430 #39550 #38079
 - **Navigation presets, custom navigator, Look At** (4): #35453 #37913 #38919 #33779
 - **Parameters filter and views, named dimensions, export bar** (4): #28726 #34071 #33371 #35250

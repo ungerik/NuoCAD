@@ -686,8 +686,8 @@ interface Origin {
   readonly via?: number;
 }
 
-/** The largest distance of a cubic's inner control points from the segment between its ends (upstream solidcore
- *  cubic_chord_bound): the curve lies within it of its chord. */
+/** The largest distance of a cubic's inner control points from the segment between its ends (upstream solidcore-kernel
+ *  cubic_chord_bound, Apache-2.0, see NOTICE and ATTRIBUTION.md): the curve lies within it of its chord. */
 export function cubicChordBound(p: readonly [Vec2, Vec2, Vec2, Vec2]): number {
   return Math.max(segmentDistance(p[1], p[0], p[3]), segmentDistance(p[2], p[0], p[3]));
 }
