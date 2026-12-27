@@ -21,6 +21,7 @@ import { camera, halfHeight } from "../viewport/camera";
 import { toScreen, view } from "../viewport/view";
 import { conflictHeld, glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
 import { LooseEndMarkers } from "./LooseEnds";
+import { sketchAllowed } from "../viewport/selectMode";
 import { controlPolygons, drawnPoints, pickWire } from "./wires";
 import { asModel, curvePolyline, pickSketch, planeOnScreen, pointAt, standalonePoints } from "../../sketch/geom";
 import { lineMidpoint, lineMidpointAt } from "./midpoints";
@@ -30,15 +31,21 @@ import { parseAngle, parseLength, valueOrExpr } from "./snap";
 import { activeSketch, hidesLinked, projector, useTool } from "./tools";
 import { sketchName } from "../shell/features";
 
-/** The inline dimension editor: the dimension, the text typed, and the text it opened with (Enter on it changes nothing). */
-export const useDimEdit = create<{ id: string | null; text: string; opened?: string; freed?: boolean }>()(() => ({ id: null, text: "" }));
+/** The inline dimension editor: the dimension, the text typed, and the text it opened with (Enter on it changes nothing).
+ *  `sketch` is the finished sketch the dimension is of, shown on the model (viewport/featureDims.ts); null for the open one. */
+export const useDimEdit = create<{ id: string | null; text: string; opened?: string; freed?: boolean; sketch?: string | null }>()(() => ({ id: null, text: "" }));
 
 /** Where the pointer is over a dimension or glyph (screen pixels), for the hovered glyph's label (sketch_tools.rs puts it at
  *  the pointer: a constraint with two glyphs labels the one under it). */
 export const useAnnotationPointer = create<{ at: { x: number; y: number } | null }>()(() => ({ at: null }));
 
+/** Finished sketch `of`, or the open one without it. */
+function sketchOf(of: string | null | undefined): SketchView | null {
+  return of ? (useStore.getState().snapshot?.sketches.find((k) => k.stepId === of) ?? null) : activeSketch();
+}
+
 /** mm per screen pixel at the camera's zoom. */
-function mmPerPx(): number {
+export function mmPerPx(): number {
   return (2 * halfHeight(camera.get())) / Math.max(1, view.height);
 }
 
@@ -66,21 +73,24 @@ export function annotations(sk: SketchView): Annotations {
  *  glyph, else a point, else a curve. Also tells the hovered glyph's label where the pointer is (useAnnotationPointer),
  *  or that it is off the annotations. */
 export function sketchSelAt(sk: SketchView, x: number, y: number, opts: { midpoints?: boolean } = {}): Sel | null {
-  const { glyphs, dims } = annotations(sk);
+  // With no dialog or tool to take it, a pick follows the filters (selectMode.ts): what they leave out is looked through.
+  const st = useStore.getState(), filtered = !st.dialog && !st.tool;
+  const may = (kind: Parameters<typeof sketchAllowed>[0], dimension?: boolean) => !filtered || sketchAllowed(kind, dimension);
+  const laid = annotations(sk), glyphs = may("skcons") ? laid.glyphs : [], dims = may("skcons", true) ? laid.dims : [];
   const a = pickAnnotation(glyphs, dims, x, y);
   const text = a !== null && dims.some((d) => d.id === a);
   // With Projected Geometries off, hidden linked geometry is not picked (upstream dialogs.rs SnapPoints.takes).
   const skipLinked = hidesLinked(sk);
   // A 3D curve or point (wires.ts) is picked as the sketch's own: a 3D point beats a curve, a planar point beats both.
-  const flat = pickSketch(sk, projector(sk), x, y, { preferMovable: true, skipLinked });
-  const spatial = flat?.kind === "point" ? null : pickWire(sk, toScreen, x, y);
+  const flat = pickSketch(sk, projector(sk), x, y, { preferMovable: true, skipLinked, points: may("skpoint"), curves: may("skcurve") });
+  const spatial = flat?.kind === "point" ? null : pickWire(sk, toScreen, x, y, { points: may("skpoint"), curves: may("skcurve") });
   const hit = spatial && (spatial.kind === "point" || !flat) ? spatial : flat;
   // The midpoint wins over a point held there, not over a point nearer the pointer: on a line a few pixels long its
   // ends lie within the midpoint's reach and must stay pickable.
   const at = hit?.kind === "point" ? pointAt(sk, hit.id) : null;
   const s = at ? projector(sk)(at) : null;
   const pointPx = s ? Math.hypot(s.x - x, s.y - y) : Infinity;
-  const near = text || opts.midpoints === false ? null : lineMidpointAt(sk, projector(sk), x, y, skipLinked);
+  const near = text || opts.midpoints === false || !may("skmid") ? null : lineMidpointAt(sk, projector(sk), x, y, skipLinked);
   const mid = near && !(pointPx + 1 < near.d) ? near : null;
   useAnnotationPointer.setState({ at: a && !mid ? { x, y } : null });
   if (mid) return { kind: "skmid", id: mid.line };
@@ -89,13 +99,15 @@ export function sketchSelAt(sk: SketchView, x: number, y: number, opts: { midpoi
   return hit.kind === "point" ? { kind: "skpoint", id: hit.id } : { kind: "skcurve", id: hit.id };
 }
 
-/** The step that placed a dimension, and the amend that sets its value (null when it has none to set). */
-export function dimensionAmend(id: string, value: number): { stepId: string; params: Record<string, unknown> } | null {
+/** The step that placed a dimension of the open sketch, or of finished sketch `of`, and the amend that sets its value
+ *  (null when it has none to set). */
+export function dimensionAmend(id: string, value: number, of?: string | null): { stepId: string; params: Record<string, unknown> } | null {
   const s = useStore.getState();
   const snap = s.snapshot;
   if (!snap) return null;
-  // Ids are numbered per sketch: only the open sketch's steps made this dimension (another sketch has its own k6).
-  const open = new Set(snap.steps.filter((x) => x.params["sketch"] === snap.state.activeSketch).map((x) => x.stepId));
+  // Ids are numbered per sketch: only its own sketch's steps made this dimension (another sketch has its own k6).
+  const owner = of ?? snap.state.activeSketch;
+  const open = new Set(snap.steps.filter((x) => x.params["sketch"] === owner).map((x) => x.stepId));
   // A dimension made driving again by a later sketch.toggle_driven drives at that step's value: the amend goes there,
   // where an amend of the step that placed it would be overridden on replay (or refused, for one placed driven).
   // Only live steps count: Cancel Sketch leaves its session's steps on the path, retracted (state.steps' status).
@@ -119,7 +131,7 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
   // released chain's keeps the offset dimension's id, so the offset step above placed it; the rest, minted by the
   // releasing step, keep the offset's one distance too (upstream release_offsets: they share its parameter), so they
   // amend it as well. Found by the copy they hold (a point or curve the offset step made) and the distance they read.
-  const sk = activeSketch();
+  const sk = sketchOf(of);
   const k = sk?.constraints.find((x) => x.id === id)?.kind;
   if (!sk || (k?.kind !== "point_line_distance" && k?.kind !== "radius_gap")) return null;
   const ofCopy = (made: { points: readonly string[]; curves: readonly string[] }) => (k.kind === "point_line_distance" ? made.points.includes(k.point) : made.curves.includes(k.b));
@@ -182,21 +194,22 @@ function offsetAmend(stepId: string, dims: readonly string[], params: Record<str
  *  Fillet's or a rounded rectangle's radius; upstream changes the parameter every driving dimension has, dim_view.rs
  *  change_value). `flips`: a negative distance may flip to the other side, which sketch.dimension's and an offset's
  *  amend do, and toggle_driven (upstream's parameters.change flips it); a sketch.draw.dimensioned amend takes sizes only.
- *  Null when it has no value to change. */
-export function dimensionEditCall(id: string, value: number | string): { call: OpCall; flips: boolean } | null {
+ *  Of a finished sketch (`of`) sketch.toggle_driven names the sketch, and changes it in one step without opening it. Null
+ *  when it has no value to change. */
+export function dimensionEditCall(id: string, value: number | string, of?: string | null): { call: OpCall; flips: boolean } | null {
   // An expression (a string) goes only where the core evaluates one (exprFields.ts HAND_FIELDS): sketch.dimension's and
   // sketch.toggle_driven's value. An offset's or a typed shape's sizes take numbers (dimensionStep says which step it is).
-  const step = typeof value === "string" ? dimensionStep(id) : null;
-  const amend = typeof value === "number" ? dimensionAmend(id, value) : step && EXPR_STEPS.has(step.command) ? { stepId: step.stepId, params: { value } } : null;
+  const step = typeof value === "string" ? dimensionStep(id, of) : null;
+  const amend = typeof value === "number" ? dimensionAmend(id, value, of) : step && EXPR_STEPS.has(step.command) ? { stepId: step.stepId, params: { value } } : null;
   if (amend) {
     const command = useStore.getState().snapshot?.steps.find((x) => x.stepId === amend.stepId)?.command;
     return { call: { op: "amend", stepId: amend.stepId, params: amend.params }, flips: command === "sketch.dimension" || command === "sketch.offset" || command === "sketch.toggle_driven" };
   }
   if (step) return null;
-  const c = activeSketch()?.constraints.find((x) => x.id === id);
+  const c = sketchOf(of)?.constraints.find((x) => x.id === id);
   // An offset's own distance always drives its copies: toggle_driven refuses it.
   if (!c || !isDimension(c.kind) || c.driven || c.kind.kind === "offset_distance") return null;
-  return { call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value } }, flips: true };
+  return { call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value, ...(of ? { sketch: of } : {}) } }, flips: true };
 }
 
 /** The steps whose dimension value may be an expression (exprFields.ts HAND_FIELDS). */
@@ -204,16 +217,16 @@ const EXPR_STEPS: ReadonlySet<string> = new Set(["sketch.dimension", "sketch.tog
 
 /** The step whose params hold dimension `id`'s value (as dimensionAmend finds it), with its command and its recorded
  *  value, or null when no step holds one. */
-export function dimensionStep(id: string): { stepId: string; command: string; value: unknown } | null {
-  const amend = dimensionAmend(id, 0);
+export function dimensionStep(id: string, of?: string | null): { stepId: string; command: string; value: unknown } | null {
+  const amend = dimensionAmend(id, 0, of);
   if (!amend) return null;
   const step = useStore.getState().snapshot?.steps.find((x) => x.stepId === amend.stepId);
   return step ? { stepId: step.stepId, command: step.command, value: step.params["value"] } : null;
 }
 
 /** The expression a dimension's value was given as (`width / 2`), shown as typed in its editor; null for a number. */
-export function dimensionExpression(id: string): string | null {
-  const step = dimensionStep(id);
+export function dimensionExpression(id: string, of?: string | null): string | null {
+  const step = dimensionStep(id, of);
   return step && EXPR_STEPS.has(step.command) && typeof step.value === "string" ? step.value : null;
 }
 
@@ -225,16 +238,17 @@ export function dropPendingDimensionEdit(): void {
   editTicket++;
 }
 
-export function startDimensionEdit(id: string): void {
+export function startDimensionEdit(id: string, of: string | null = null): void {
   editTicket++;
-  const sk = activeSketch();
+  const sk = sketchOf(of);
   const c = sk?.constraints.find((x) => x.id === id);
   if (!c || !isDimension(c.kind)) return;
+  if (c.driven && of) return useStore.getState().say("A driven (reference) dimension shows a value; edit its sketch to make it driving");
   if (c.driven) return void startFreedEdit(id);
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
   // A value given as an expression opens as typed (decision 50), so Enter without typing changes nothing.
-  const text = dimensionExpression(id) ?? (angle ? `${Number(((c.kind.value * 180) / Math.PI).toFixed(3))} deg` : `${Number(c.kind.value.toFixed(3))} mm`);
-  useDimEdit.setState({ id, text, opened: text, freed: false });
+  const text = dimensionExpression(id, of) ?? (angle ? `${Number(((c.kind.value * 180) / Math.PI).toFixed(3))} deg` : `${Number(c.kind.value.toFixed(3))} mm`);
+  useDimEdit.setState({ id, text, opened: text, freed: false, sketch: of });
 }
 
 /** A driven dimension opens at the value it measures when nothing fixes it any more, so it may drive again (a dry run
@@ -257,7 +271,7 @@ async function startFreedEdit(id: string): Promise<void> {
   const text = angle ? `${Number(((value * 180) / Math.PI).toFixed(3))} deg` : `${Number(value.toFixed(3))} mm`;
   // Opened at the shown text, as a driving one: Enter without typing makes it drive at what it measures (no rounded
   // value sent back), and a switch to another dimension leaves it driven.
-  useDimEdit.setState({ id, text, opened: text, freed: true });
+  useDimEdit.setState({ id, text, opened: text, freed: true, sketch: null });
 }
 
 onDesignLeft(() => {
@@ -280,7 +294,7 @@ export async function switchDimensionEdit(id: string): Promise<void> {
 }
 
 export async function applyDimensionEdit(): Promise<void> {
-  const { id, text, opened, freed } = useDimEdit.getState();
+  const { id, text, opened, freed, sketch: of } = useDimEdit.getState();
   // The shown value is rounded: sending it back unchanged would move the geometry and give the step a value of its own.
   // A freed one drives again at the value it measures.
   const untouched = text === opened;
@@ -292,7 +306,7 @@ export async function applyDimensionEdit(): Promise<void> {
     const now = useDimEdit.getState();
     if (now.id !== id || now.text !== text) return;
   }
-  const sk = activeSketch();
+  const sk = sketchOf(of);
   const c = sk?.constraints.find((x) => x.id === id);
   if (!id || !c || !isDimension(c.kind)) return useDimEdit.setState({ id: null });
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
@@ -306,7 +320,7 @@ export async function applyDimensionEdit(): Promise<void> {
     return;
   }
   // A freed driven dimension drives again at the typed value, in one step.
-  const edit = freed ? { call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value: v } } as OpCall, flips: true } : v === null ? null : dimensionEditCall(id, v);
+  const edit = freed ? { call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value: v } } as OpCall, flips: true } : v === null ? null : dimensionEditCall(id, v, of);
   // A distance with sides takes zero, and a negative value flips it to the other side (upstream #17503) where the call
   // flips it: sketch.dimension's and an offset's amend, and sketch.toggle_driven (a freed dimension's, or one whose step
   // holds no value; upstream's parameters.change). A size must be more than zero.
@@ -363,8 +377,6 @@ export function glyphLabelAt(pointer: { x: number; y: number }, glyph: { x: numb
   return { left: fitX(glyph.x), top: fitY(above) };
 }
 
-/** A dimension's lines, arcs and arrows, and its text on the viewport-coloured box unless `text` is false (the value
- *  editor covers it). */
 /** A dimension's colour: Preferences › Sketch › Dimension color's own colour when set, else the theme's, or text_dim
  *  for a driven one (prefs.rs dimension_colour, upstream c1500382e). Conflicts, selection and hover keep theirs. */
 export function dimensionColour(driven: boolean, p: Prefs = prefs()): string {
@@ -372,7 +384,9 @@ export function dimensionColour(driven: boolean, p: Prefs = prefs()): string {
   return c ? `rgb(${c[0]}, ${c[1]}, ${c[2]})` : driven ? "var(--text_dim)" : "var(--dimension)";
 }
 
-function DimShape({ d, color, text }: { d: DimView; color: string; text: boolean }) {
+/** A dimension's lines, arcs and arrows, and its text on the viewport-coloured box unless `text` is false (the value
+ *  editor covers it). */
+export function DimShape({ d, color, text }: { d: DimView; color: string; text: boolean }) {
   // Preferences › Sketch › Dimension text size (the box was laid out at this scale, annotate.ts layoutDimensions).
   const scale = usePrefs((s) => s.prefs.dimension_text_scale);
   return (
@@ -422,10 +436,6 @@ export function SketchOverlay() {
   const edit = useDimEdit();
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => camera.subscribe(tick), []);
-  const editor = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (edit.id) editor.current?.select();
-  }, [edit.id]);
   void theme;
   const hiddenProjected = useStore((x) => x.hiddenProjected);
   const preview = useStore((s) => s.preview);
@@ -456,7 +466,7 @@ export function SketchOverlay() {
   const held = conflictHeld(sk).points;
   const redundant = new Set(sk.report.redundant);
   const name = sketchName(snap, sk.stepId) ?? "the sketch";
-  const editing = dims.find((d) => d.id === edit.id);
+  const editing = edit.sketch ? undefined : dims.find((d) => d.id === edit.id);
   const draft = liveDim ? draftView(liveDim, p, mmPerPx(), liveDim.typed && preview ? sk : undefined) : null;
   const editorAt = editing ? dimensionBoxAt(editing.at, false, view) : null;
   // A glyph is lit when any constraint it stands for is selected, or when it is hovered; the hovered one (else a
@@ -510,7 +520,7 @@ export function SketchOverlay() {
         {dims.map((d) => {
           const sel = { kind: "skcons" as const, id: d.id };
           const color = conflicting.has(d.id) ? "var(--error)" : lit(sel) || hovered(sel) ? "var(--accent)" : dimensionColour(d.driven, pr);
-          return <DimShape key={d.id} d={d} color={color} text={d.id !== edit.id} />;
+          return <DimShape key={d.id} d={d} color={color} text={d !== editing} />;
         })}
         {/* The Dimension tool's draft, drawn as it will be placed (dim_view.rs show); a pinned value box covers its text. */}
         {draft && <DimShape d={draft} color={dimensionColour(liveDim!.draft!.constraint.driven, pr)} text={!liveDim!.pinned} />}
@@ -565,25 +575,33 @@ export function SketchOverlay() {
       <div className={`dof ${sk.report.status !== "ok" ? "error" : ""}`}>
         {dofLine(name, sk)}
       </div>
-      {editing && editorAt && (
-        <input
-          ref={editor}
-          className="dimeditor"
-          style={editorAt}
-          value={edit.text}
-          placeholder={`Dimension: ${edit.id}`}
-          autoFocus
-          onChange={(e) => useDimEdit.setState({ text: e.target.value })}
-          onPointerDown={(e) => e.stopPropagation()}
-          onBlur={() => useDimEdit.setState({ id: null })}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === "Enter") void applyDimensionEdit();
-            else if (e.key === "Escape") useDimEdit.setState({ id: null });
-          }}
-        />
-      )}
+      {editing && editorAt && <DimensionEditor at={editorAt} />}
     </>
+  );
+}
+
+/** The value of the dimension being edited, typed over its text: Enter changes it, Esc or a press elsewhere leaves it. */
+export function DimensionEditor({ at }: { at: { left: number; top: number } }) {
+  const edit = useDimEdit();
+  const editor = useRef<HTMLInputElement>(null);
+  useEffect(() => editor.current?.select(), [edit.id]);
+  return (
+    <input
+      ref={editor}
+      className="dimeditor"
+      style={at}
+      value={edit.text}
+      placeholder={`Dimension: ${edit.id}`}
+      autoFocus
+      onChange={(e) => useDimEdit.setState({ text: e.target.value })}
+      onPointerDown={(e) => e.stopPropagation()}
+      onBlur={() => useDimEdit.setState({ id: null })}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") void applyDimensionEdit();
+        else if (e.key === "Escape") useDimEdit.setState({ id: null });
+      }}
+    />
   );
 }
 

@@ -531,6 +531,7 @@ describe("a command's description and what it takes", () => {
       "sketch.redefine": [{ sketch: "Plan", plane: "XZ" }],
       "sketch.solve": [{ sketch: "Plan" }],
       "sketch.sweep": [{ sketch: "Plan", dimension: "HEIGHT", from: 4, to: 5 }],
+      "sketch.toggle_driven": [{ sketch: "Plan", constraint: "HEIGHT", driven: false, value: 5 }],
       "solid.coil": [{ sketch: "Plan", axis: "Y", pitch: 10, revolutions: 2 }],
       "solid.engrave": [{ sketch: "Plan", tool: { shape: "ball", diameter: 1, depth: 0.5 } }],
       "solid.hole": [{ sketch: "Plan", diameter: 2 }],

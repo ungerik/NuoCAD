@@ -16,11 +16,10 @@ import { datumMenuItems, datumSel, datumsOf, isStepSel, renameDatum, useDatumRen
 import { canvasMenuItems, editCanvas, renameCanvas, setCanvasVisible, useCanvasRename, useMissingAssets } from "../canvasActions";
 import { Button, Input } from "../components/ui/index.js";
 import { Menu, type MenuItem } from "./Menu";
-import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, showOccurrenceProperties, toggleInMass, start } from "../actions";
+import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, toggleInMass, start } from "../actions";
 import { mirrorBodiesFromParams, moveBodiesFromParams, newMirrorBodies, newMoveBodies } from "../dialogs/bodyMotion";
 import { linePick, picksLine, solidPatternFromParams } from "../dialogs/solidPattern";
 import { isSolidPattern, patternFeatures } from "../../ops/bodyPattern";
-import { newMoveOccurrence } from "../dialogs/occurrenceMove";
 import { ROOT_COMPONENT } from "../../log/document";
 import { referenceBrowserPick } from "../sketch/reference";
 import { axisBrowserPick } from "../sketch/tools";
@@ -29,7 +28,8 @@ import { mirrorPlanePick } from "../viewport/planePick";
 import { onDesignLeft, useStore, type EdgePick, type PlaneName, type Dialog, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
 import { lookAtOpenedSketch } from "../viewTurns";
-import { commandIcon, featureFolder, sketchNames } from "./features";
+import { commandIcon, featureFolder, featureList, sketchNames } from "./features";
+import { featureMenuItems, occurrenceMenuItems, pathsOfOccurrence } from "./itemMenus";
 import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/profiles";
 import type { Vec2 } from "../../kernel/types";
 import { parseFilletEdges } from "../../ops/edgeRefs";
@@ -37,6 +37,7 @@ import { isFullRound } from "../../ops/fullRound";
 import { pickBody, pickedSteps, pickStep } from "../dialogs/bodyPicks";
 import { featurePicks, pickFeature } from "../dialogs/featurePicks";
 import { splitBodyFromParams } from "../dialogs/splitCalls";
+import { showFeatureDims } from "../viewport/featureDims";
 import { splitPick } from "../viewport/splitPick";
 import { stepPicks } from "../dialogs/stepPicks";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
@@ -197,7 +198,11 @@ export function Browser() {
   const isSel = (x: Sel) => selection.some((y) => JSON.stringify(y) === JSON.stringify(x));
   // A body row clicked while a dialog takes bodies (Combine, Extrude's Target Bodies) goes into it, as a click in the view.
   // So does the row of construction geometry, a sketch or a part of the origin while a construction dialog is open.
-  const click = (x: Sel) => (e: React.MouseEvent) => ((x.kind === "body" && pickBody(x.body)) || (x.kind === "feature" && pickFeature(x.step, e.ctrlKey || e.metaKey)) || (x.kind === "feature" && pickStep(x.step)) || planeRowPick(x) || splitRowPick(x, e.ctrlKey || e.metaKey || e.shiftKey) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
+  const selectRow = (x: Sel, toggle: boolean) => {
+    s.select(x, toggle ? "toggle" : "replace");
+    if (!toggle) showFeatureDims(x);
+  };
+  const click = (x: Sel) => (e: React.MouseEvent) => ((x.kind === "body" && pickBody(x.body)) || (x.kind === "feature" && pickFeature(x.step, e.ctrlKey || e.metaKey)) || (x.kind === "feature" && pickStep(x.step)) || planeRowPick(x) || splitRowPick(x, e.ctrlKey || e.metaKey || e.shiftKey) ? undefined : selectRow(x, e.ctrlKey || e.metaKey || e.shiftKey));
 
   // The steps in the open dialog's body field: their rows show as selected.
   const inField = new Set(pickedSteps(useStore((x) => x.dialog)));
@@ -267,59 +272,19 @@ export function Browser() {
     return items;
   };
 
-  // A component's placements (step A1): every row runs an occurrence command through the registry (agent parity).
   const allOccurrences = snap?.state.occurrences ?? [];
-  const pathsOf = (o: (typeof allOccurrences)[number]): string[][] => {
-    const out: string[][] = [];
-    const walk = (comp: string, tail: string[], depth: number) => {
-      if (comp === ROOT_COMPONENT) { out.push(tail); return; }
-      if (depth >= 64) return;
-      for (const p of allOccurrences) {
-        if (p.component === comp) walk(p.parent, [p.id, ...tail], depth + 1);
-      }
-    };
-    walk(o.parent, [o.id], 0);
-    return out;
-  };
-  const pathLabel = (path: readonly string[]) => path.map((id) => allOccurrences.find((x) => x.id === id)?.name ?? id).join("/");
-  const occurrenceMenu = (o: (typeof allOccurrences)[number]): MenuItem[] => {
-    const m = (id: string, params: Record<string, unknown>, intent: string) => void s.mutate({ op: "execute", id, params }, intent);
-    const paths = pathsOf(o);
-    const activePath = snap?.state.activePath ?? [];
-    const preferredPath = paths.length > 1 ? (paths.find((p) => p.length === activePath.length && p.every((x, k) => x === activePath[k])) ?? paths[0]) : paths[0];
-    const pathParam = preferredPath && paths.length > 1 ? { path: preferredPath } : {};
-    const activateItems: MenuItem[] = paths.length > 1
-      ? paths.map((path): MenuItem => ({ label: `Activate ${pathLabel(path)}`, icon: "component", run: () => m("component.activate", { component: o.component, occurrence: o.id, path }, `activate ${pathLabel(path)}`) }))
-      : [{ label: "Activate Placement", icon: "component", run: () => m("component.activate", { component: o.component, occurrence: o.id }, `activate ${o.name}`) }];
-    const items: MenuItem[] = [
-      ...activateItems,
-      { label: "Properties", icon: "measure", run: () => void showOccurrenceProperties(o.id, paths.length > 1 ? preferredPath : undefined) },
-      { label: "Move…", icon: "move", run: () => s.openDialog(newMoveOccurrence(o.id, o.name, [o.transform[3]!, o.transform[7]!, o.transform[11]!], o.grounded, paths.length > 1 ? preferredPath : undefined)) },
-      { label: o.grounded ? "Unground" : "Ground", icon: "component", run: () => m("occurrence.ground", { occurrence: o.id, grounded: !o.grounded }, `${o.grounded ? "unground" : "ground"} ${o.name}`) },
-      { label: "Copy Instance", icon: "component", tip: "place the same component again, on top of this placement: move it after", run: () => m("occurrence.copy", { occurrence: o.id }, `place ${o.name} again`) },
-      { label: "Paste New", icon: "component", tip: "an independent copy of the component and its history", run: () => m("component.paste_new", { component: o.component, occurrence: o.id }, `paste a new copy of ${o.name}`) },
-      { heading: "Mirror" },
-      ...(["YZ", "XZ", "XY"] as const).map((plane): MenuItem => ({ label: `Mirror across ${plane}`, icon: "mirror", tip: "the same part placed where its mirror image stands (a part symmetric about one of its own mid-planes)", run: () => m("component.mirror", { components: [o.id], plane }, `mirror ${o.name} across ${plane}`) })),
-      ...(["YZ", "XZ", "XY"] as const).map((plane): MenuItem => ({ label: `Mirror Opposite Hand across ${plane}`, icon: "mirror", tip: "a new mirrored part that follows this one", run: () => m("component.mirror", { components: [o.id], plane, as: "opposite_hand" }, `mirror ${o.name} across ${plane} as the opposite hand`) })),
-    ];
-    const dests = [{ id: ROOT_COMPONENT, name: rootLabel }, ...allComponents.map((c) => ({ id: c.id, name: c.name }))].filter((d) => d.id !== o.parent && d.id !== o.component);
-    if (dests.length) items.push({ heading: "Move to" }, ...dests.map((d): MenuItem => ({ label: `Move to ${d.name}`, icon: "component", run: () => m("occurrence.reparent", { occurrence: o.id, ...pathParam, parent: d.id }, `move ${o.name} into ${d.name}`) })));
-    const occStep = snap?.steps.find((st) => st.stepId === o.id);
-    if (o.id !== o.component && occStep && occStep.owner === undefined) {
-      items.push({ label: "Remove Placement", icon: "delete", run: () => void s.mutate({ op: "retract", stepId: o.id }, `remove placement ${o.name}`) });
-    }
-    return items;
-  };
-
   const featureMenu = (stepId: string, ownerComp: string): MenuItem[] => {
     const dests: { id: string; name: string }[] = [{ id: ROOT_COMPONENT, name: rootLabel }, ...allComponents.map((c) => ({ id: c.id, name: c.name }))].filter((d) => d.id !== ownerComp);
     const picked = selection.flatMap((x) => (x.kind === "sketch" || isStepSel(x) ? [x.step] : []));
     const targets = picked.includes(stepId) ? [...new Set(picked)] : [stepId];
-    return dests.map((d) => ({
+    // The feature's own menu, but for a construction plane, which has one (planeActions.ts).
+    const f = snap && !allDatums.some((p) => p.id === stepId) ? featureList(snap).find((x) => x.step === stepId) : undefined;
+    const move = dests.map((d): MenuItem => ({
       label: `Move to ${d.name}`,
-      icon: "component" as const,
+      icon: "component",
       run: () => void s.mutate({ op: "execute", id: "component.move_features", params: { features: targets, component: d.id } }, `move ${targets.length === 1 ? "feature" : `${targets.length} features`} to ${d.name}`),
     }));
+    return f ? [...featureMenuItems(f, targets.length === 1), ...(move.length ? ["sep" as const, ...move] : [])] : move;
   };
 
   const rows: ReactNode[] = [];
@@ -441,17 +406,23 @@ export function Browser() {
         if (isOpen(placementsKey, true)) {
           const activePath = snap?.state.activePath ?? [];
           for (const o of placements) {
+            // Its row stands for each place it has: with several, a click takes the active one, else the first.
+            const paths = pathsOfOccurrence(o), path = paths.find((q) => q.join("/") === activePath.join("/")) ?? paths[0];
+            const sel: Sel | null = path ? { kind: "occurrence", path } : null;
             rows.push(
               <Row key={`occ-${o.id}`}
                 depth={depth + 2}
                 icon="component"
                 label={o.name}
                 title={`${o.name}: placed in ${o.parent === ROOT_COMPONENT ? rootLabel : (allComponents.find((c) => c.id === o.parent)?.name ?? o.parent)}${o.grounded ? ", grounded" : ""}`}
-                selected={activePath.at(-1) === o.id}
+                selected={selection.some((x) => x.kind === "occurrence" && x.path.at(-1) === o.id)}
+                lit={activePath.at(-1) === o.id}
+                {...(sel ? { onClick: click(sel), onHover: (on: boolean) => s.setHover(on ? sel : null) } : {})}
                 badges={o.grounded ? <span className="badge" title="Grounded" aria-label="grounded"><Pin /></span> : undefined}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  setMenu({ x: e.clientX, y: e.clientY, items: occurrenceMenu(o) });
+                  if (sel && !isSel(sel)) s.select(sel);
+                  setMenu({ x: e.clientX, y: e.clientY, items: occurrenceMenuItems(o) });
                 }}
               />,
             );

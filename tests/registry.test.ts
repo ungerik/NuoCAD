@@ -181,6 +181,7 @@ describe("read(id, params)", () => {
         "file.save_mesh",
         "file.export_step",
         "inspect.gap",
+        "inspect.edges",
         "inspect.distance_to_body",
         "inspect.parameter_sweep",
         "inspect.parameter_variants",

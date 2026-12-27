@@ -10,6 +10,7 @@
 import { DATUM_COMMANDS, datumKind, isConstructCommand } from "../../ops/construct";
 import type { StepStatus } from "../../ops/replay";
 import type { Snapshot } from "../../runtime/protocol";
+import { sketchNames } from "../../view/sketchNames";
 
 export interface FeatureItem {
   readonly step: string;
@@ -35,13 +36,7 @@ export function featureFolder(snap: Snapshot): FeatureItem[] {
   return featureList(snap).filter((f) => f.command !== "sketch.create" && !isConstructCommand(f.command));
 }
 
-/** Each sketch's name by its sketch.create step id: the name the step was given, else Sketch<n> by its place among the
- *  sketches. */
-export function sketchNames(snap: Pick<Snapshot, "steps" | "sketches">): Map<string, string> {
-  const given = new Map<string, string>();
-  for (const s of snap.steps) if (s.command === "sketch.create" && typeof s.params["name"] === "string") given.set(s.stepId, s.params["name"]);
-  return new Map(snap.sketches.map((k, i) => [k.stepId, given.get(k.stepId) ?? `Sketch${i + 1}`]));
-}
+export { sketchNames };
 
 /** A sketch's name as the browser and timeline show it, or null when it is no sketch of the snapshot. */
 export function sketchName(snap: Pick<Snapshot, "steps" | "sketches">, stepId: string): string | null {

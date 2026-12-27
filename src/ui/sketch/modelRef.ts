@@ -2,6 +2,7 @@
 // which the demo recorder runs without a window (runtime/demo-track.ts), does not load the 3D view.
 
 import type { Snapshot } from "../../runtime/protocol";
+import { sketchName } from "../shell/features";
 import type { Sel } from "../store";
 
 export interface ModelRef {
@@ -33,6 +34,9 @@ export function modelRefIn(sel: Sel, snap: Snapshot | null): ModelRef | { readon
       const named = item.ref.role !== undefined ? { step: item.ref.step, role: item.ref.role } : { step: item.ref.step, index: item.ref.index };
       return { ref: { [sel.kind]: named }, label: item.label, sel };
     }
+    // A finished sketch's curve or point, which Project, Include 3D Geometry and Intersect take.
+    case "excurve": return { ref: { sketch: sel.sketch, curve: sel.id }, label: `curve ${sel.id} of ${(snap && sketchName(snap, sel.sketch)) ?? "a sketch"}`, sel };
+    case "expoint": return { ref: { sketch: sel.sketch, point: sel.id }, label: `point ${sel.id} of ${(snap && sketchName(snap, sel.sketch)) ?? "a sketch"}`, sel };
     default:
       return null;
   }

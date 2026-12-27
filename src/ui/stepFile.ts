@@ -16,6 +16,7 @@ import { isUnmet, type RequirementRow } from "../ops/requirements";
 import type { ExportedStep } from "../ops/commands/file.export_step";
 import { confirmUnmet, pickFile, recordExport, saveExport, STEP_FILES } from "./file";
 import { fileStem } from "./meshExport";
+import { withBodies } from "./picked";
 import { prefs } from "./prefs";
 import { useStore, type Sel } from "./store";
 import { forgetHandle, linkRecordFor } from "./links";
@@ -38,7 +39,7 @@ export async function exportStep(): Promise<void> {
   const snap = s.snapshot;
   if (!snap?.bodies.length) return s.say("Export STEP: there is no body to export yet", true);
   const visibleOnly = prefs().export_visible_only;
-  const bodies = stepExportBodies(s.selection, snap.bodies, visibleOnly ? s.hiddenBodies : undefined);
+  const bodies = stepExportBodies(withBodies(s.selection, snap), snap.bodies, visibleOnly ? s.hiddenBodies : undefined);
   if (!bodies.length) return s.say("Export STEP: every body to export is hidden, and Visible bodies only is ticked in the File menu", true);
   const name = fileStem(s.doc.name);
   // Requirements not met: the person decides (the plan's Q3), before anything is awaited.

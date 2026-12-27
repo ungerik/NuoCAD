@@ -123,6 +123,26 @@ export interface FaceGeometry {
   readonly loops: readonly (readonly EdgeCurve[])[];
 }
 
+/** One edge of a body as the select-by-rule commands read it. `faces`: the faces it bounds, by index (one for an open edge,
+ *  or a seam its face uses twice). `turn` and `convex` only between two faces: how far their outward normals turn across the
+ *  edge, in degrees, at its sharpest point, and whether the material's corner there points outward (null where the faces
+ *  fold back or run on and it cannot be told). */
+export interface EdgeFacts {
+  readonly faces: readonly number[];
+  /** The ends of an exactly straight edge. */
+  readonly line: readonly [Vec3, Vec3] | null;
+  readonly turn: number | null;
+  readonly convex: boolean | null;
+}
+
+/** How a body's edges and faces hang together, in the body's own order (the order `topology(body)` indexes). A face's
+ *  loops list its edges in the order they run round it, the outer loop first; a seam stands twice in its loop. A point
+ *  (a sphere's pole, a cone's tip) is in none. */
+export interface EdgeTopology {
+  readonly edges: readonly EdgeFacts[];
+  readonly faces: readonly { readonly flat: boolean; readonly loops: readonly (readonly number[])[] }[];
+}
+
 /** A body's measures. A surface body (open edges, or a closed shell that is not a solid: `closed` false) encloses no
  *  volume: its `volume_mm3` and `center_of_mass` are null, as upstream's measure leaves them out for a body that is not
  *  closed (inspect.rs measure_sheet). A stitch that closes makes a solid, so `closed` reads the solid, not the shell. */
@@ -883,6 +903,8 @@ export interface GeometryKernel {
   faceGeometry(body: Body, at: Vec3): FaceGeometry | null;
   /** The surface of each face of `body`, in face order (the order its Topology indexes). */
   faceSurfaces(body: Body): FaceSurface[];
+  /** How the body's edges and faces hang together (EdgeTopology). A mesh body has neither: both lists are empty. */
+  edgeTopology(body: Body): EdgeTopology;
   /** Each face of `body`, in face order, as matching faces across two reads of a file needs it (FaceDescriptor). */
   faceDescriptors(body: Body): FaceDescriptor[];
   /** The faces of `body` that hold `at`, within the body's size × 1e-4 (at least 1e-5 mm) of the trimmed face, by index

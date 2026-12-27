@@ -51,6 +51,17 @@ export const BY_ID: ReadonlyMap<string, Command> = new Map(COMMANDS.map((c) => [
 
 /** Commands the core implements (src/ops/cadops.ts KEYS) and the UI can start. */
 export const IMPLEMENTED: ReadonlySet<string> = new Set([
+  "select.all",
+  "select.clear",
+  "select.invert",
+  "select.boundary",
+  "select.edge_loop",
+  "select.parallel_edges",
+  "select.sharp_edges",
+  "select.same_look",
+  "select.mode",
+  "select.filter",
+  "select.dimensions_on_click",
   // Construction planes, axes and points: every construct.* command (src/ops/construct.ts).
   "construct.plane.offset",
   "construct.plane.at_angle",
@@ -237,7 +248,8 @@ const ALL_SKETCH_PANELS = ["CREATE", "MODIFY", "PATTERN", "CONSTRAINTS", "INSPEC
 /** The panels drawn for a tab: all upstream panels in local dev, or only panels with implemented commands in production. */
 export function panelsFor(tab: "SOLID" | "SKETCH"): readonly string[] {
   const all = tab === "SKETCH" ? ALL_SKETCH_PANELS : ALL_SOLID_PANELS;
-  return SHOW_UNPORTED ? all : all.filter((p) => panelCommands(tab, p).length > 0);
+  // SELECT holds the selection mode and the filters, and no command of its own.
+  return SHOW_UNPORTED ? all : all.filter((p) => p === "SELECT" || panelCommands(tab, p).length > 0);
 }
 
 /** Promoted buttons per panel (toolbar.rs:38-47, workspace.rs:109-124); explicit lists where upstream names them. */

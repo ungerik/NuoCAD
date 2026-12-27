@@ -18,7 +18,8 @@ const errorOf = (r: { structured: unknown }) => (r.structured as { error: { code
 
 describe("the ui tool's params", () => {
   it("takes the three kinds of point and fills in the defaults", () => {
-    expect(uiInput("ui.click", { at: { x: 10, y: 20 } })).toEqual({ id: "ui.click", at: { x: 10, y: 20 }, button: "left", double: false, shift: false, ctrl: false, alt: false, meta: false });
+    expect(uiInput("ui.click", { at: { x: 10, y: 20 } })).toEqual({ id: "ui.click", at: { x: 10, y: 20 }, button: "left", double: false, hold: false, shift: false, ctrl: false, alt: false, meta: false });
+    expect(uiInput("ui.click", { at: { x: 10, y: 20 }, hold: true })).toMatchObject({ id: "ui.click", hold: true, double: false });
     expect(uiInput("ui.click", { at: { world: [1, 2, 3] }, button: "right", shift: true })).toMatchObject({ at: { world: [1, 2, 3] }, button: "right", shift: true });
     expect(uiInput("ui.drag", { from: { sketch: [0, 0] }, to: { sketch: [5, 5] }, via: [{ x: 1, y: 1 }] })).toMatchObject({ id: "ui.drag", via: [{ x: 1, y: 1 }], steps: 8 });
     expect(uiInput("ui.key", { key: "Escape", ctrl: true })).toMatchObject({ id: "ui.key", key: "Escape", ctrl: true });
@@ -34,6 +35,8 @@ describe("the ui tool's params", () => {
     ["ui.click", { at: { x: 1, y: 2 }, button: "fourth" }, "/params/button"],
     ["ui.click", { at: { x: 1, y: 2 }, shift: "yes" }, "/params/shift"],
     ["ui.click", { at: { x: 1, y: 2 }, key: "a" }, "/params/key"],
+    ["ui.click", { at: { x: 1, y: 2 }, hold: 600 }, "/params/hold"],
+    ["ui.click", { at: { x: 1, y: 2 }, hold: true, double: true }, "/params/hold"],
     ["ui.drag", { from: { x: 1, y: 1 }, to: { x: 2, y: 2 }, steps: 0 }, "/params/steps"],
     ["ui.drag", { from: { x: 1, y: 1 }, to: { x: 2, y: 2 }, via: [{ x: 1 }] }, "/params/via/0"],
     ["ui.key", { key: "" }, "/params/key"],

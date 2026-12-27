@@ -839,7 +839,8 @@ default layout only.
   of the active sketch first, then vertices, edges, faces, planes, axes; `viewport.rs:1721-1733`).
   **Select Other**: hold the left button for half a second, or right-click › Select Other…, for a
   list of everything under the cursor, the active sketch first; hovering a row highlights it;
-  clicking again on the same spot cycles (`select_other.rs:1-8`). In NuoCAD a pick resolves to a
+  clicking again on the same spot cycles (`select_other.rs:1-8`). NuoCAD has all of these since 2026-12-27
+  (`docs/plans/2026-12-27-selection-tools.md`). In NuoCAD a pick resolves to a
   reference `(stepId, index, role)` through the roles the producing step exposes; the UI never
   stores a point. Upstream picks fast through `pick_index.rs` and a GPU pick buffer; NuoCAD tests only the triangles
   and edges near the pointer (`src/ui/viewport/pickMesh.ts`, 2026-12-22).

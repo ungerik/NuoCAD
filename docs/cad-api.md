@@ -70,7 +70,7 @@ amends only, never against a loaded log (`givenParams` in `src/ops/parameters.ts
 new body (2026-12-25), and `component.apply_link_update`, the registry command
 that matches and applies new copies of linked STEP files in one undo step, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
-`describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.gap`, `requirement.list`,
+`describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,
 `sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
 `sketch.sweep`, `sketch.picture`, `inspect.compare_designs` and `component.apply_link_update`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
 drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
@@ -111,7 +111,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   leaves no log entry, so its operationId becomes `unknown` once the runtime drops the result.
 
 Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
-`inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `requirement.list`, `assembly.intended_contact.list`,
+`inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.edges`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `requirement.list`, `assembly.intended_contact.list`,
 `component.list`, `component.links`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
 `inspect.section.list`, `inspect.section.measure`, `inspect.center_of_mass`, `material.list`, `material.inspect`, `material.properties.validate`, `material.properties.directional` (2026-12-27),
 `parameters.list`, `parameters.users`, `parameters.graph`, `parameters.export`, `parameters.complete`, `expr.evaluate`,
@@ -476,15 +476,29 @@ upstream at `b01cd951`):
   answered by the tab (`src/ui/agent/view.ts`) or, in `nuocad-mcp` on a design of its own and in `nuocad-bridge`
   while no tab is linked, drawn in software (`src/view/headless.ts`).
 - `selection.get` (built 2026-12-20, V3; upstream's command in `crates/engine/src/cmd/selection.rs`, a ledger row now
-  ported): a command of the `view` tool, which `read` also answers: the user's selection as upstream's items, 64 at most; also the
-  `nuocad://selection` resource with change events, and a "Selected in NuoCAD right now" block on replies (upstream's
-  `reply_block`). An agent reads the selection and cannot set it.
+  ported). The `view` tool returns the selection, up to 64 items. In the app, `selection.get` also lists the open
+  dialog's picks after the selected items, without duplicates. The app exposes the selection through `read`,
+  the `nuocad://selection` resource with change events and a "Selected in NuoCAD right now" block on replies.
+- `select.*` (built 2026-12-27; upstream's commands in `crates/engine/src/cmd/edit.rs`, ledger rows ported): commands of
+  the `view` tool. `select.set` takes up to 10,000 `items` in the form `selection.get` returns. These include a finished
+  sketch's regions, curves and points, a placement of a component and construction planes, axes and points.
+  Use `add: true` to keep the selection. Rules include `select.all`, `select.clear`, `select.invert`, `select.boundary`,
+  `select.edge_loop`, `select.parallel_edges`, `select.sharp_edges` and `select.same_look`. In the app these commands
+  set the user's selection or fill the open dialog's input. Without the app, the design's agents share one selection.
+  Only the app takes `select.mode` and `select.filter` (what a click picks) and `select.dimensions_on_click` (whether
+  a click shows dimensions). `select.filter` sets the mode (`face`, `body` or `component`, which selects the innermost
+  placement). It leaves filters alone. See the [selection tools plan](plans/2026-12-27-selection-tools.md).
+- `inspect.edges` (NuoCAD's own read) takes a body by name and returns the faces beside each edge, the angle and
+  direction of the turn between them, straight edges' endpoints and each face's edge loops. A mesh has empty lists.
 - `view` (built 2026-12-20, V2 and V3; NuoCAD's own tool, `{id, params}`): `view.state`, `view.render` and
   `view.highlight` (NuoCAD's own), `view.apply`, `view.fit`, `view.home` and `view.pick` (upstream's commands, ledger
   rows ported; a move turns the agent's own camera, with `target: "user"` the user's view), and `selection.get`. They
   are not registry commands, so `list_commands` does not list them; the tool is not read-only, since a move with
   `target: "user"` changes the user's view. Pixel picks in a model picture follow its cut. A `view.pick` hit
   on a cut face gives the body, `section_cap: true` and the plane id in `section_plane`. It has no `face_ref`.
+  With `through: true`, `view.pick` adds `under`. It lists every body, face, edge and corner under a pixel or along
+  a ray, nearest body first (up to 20 of each kind per body). Hidden bodies count. The picture's cut still applies,
+  and only cut faces of bodies shown in the picture hide faces behind them. Pass items from `under` to `select.set`.
 - `compare_picture` (built 2026-12-20, V5; upstream's tool in `crates/mcp/src/tools.rs`): not a tool of its own but
   `read` of `inspect.compare_picture`, a registry command (ledger row ported) beside `inspect.silhouette`. `reference`
   names a canvas or an image asset; `nuocad-mcp`'s `read` on a design of its own takes a file path there and puts the file in the assets
@@ -498,9 +512,10 @@ upstream at `b01cd951`):
 - `ui` (built 2026-12-20, V8; NuoCAD's own tool after upstream's `ui.click`, `ui.drag`, `ui.key`, `ui.text` and
   `ui.intent` in `docs/control-protocol.md` "UI"): a person's input in the open tab as DOM events, one pointer event a
   frame, at `{x, y}`, `{world}` or `{sketch}` points; `ui.intent {command}` starts a command as its toolbar button does.
-  Off unless development mode or the user's "Let the agent use the mouse and keyboard" (`Disabled` otherwise);
-  `Unavailable` without a tab. Differs: no `ui.move`, `ui.scroll`, hold or chord yet; `ui.intent` takes a command, not
-  a described-UI node.
+  `ui.click` with `hold: true` holds the left button long enough to open Select Other. It cannot be combined with
+  `double: true`. A left-button `ui.drag` from empty space draws a selection box. The tool is off unless development
+  mode or the user's "Let the agent use the mouse and keyboard" is on (`Disabled` otherwise), and `Unavailable`
+  without a tab. Differs: no `ui.move`, `ui.scroll` or chord yet. `ui.intent` takes a command by name.
 - `pending`, `cancel`, `running` (built 2026-12-20, V7; upstream's tools in `docs/mcp.md`, its `control.pending`,
   `control.cancel` and `control.running`): answered by `nuocad-bridge`'s relay itself, after a call past its wait (60
   s, an hour for `batch`) answered the refusal `Running`. `cancel` answers `removed` or `cancellable: false`, never
@@ -632,7 +647,7 @@ constraints), so replay drags again from the sketch as it then stands, its reply
 point per curve), its reply naming the point at the stop (`moved`; 2026-11-17, `tests/sketch-modify.test.ts`), `sketch.trim.path` trimming every piece a path (`points`) crosses as one step that records no decision but the drawn curves it trimmed (`decided.trimmed`; curves an earlier Trim, Break, Extend, fillet, chamfer or rounded rectangle made are left out, as an earlier amend renumbers them), so a replay that would trim other drawn curves fails the step, its reply naming each trim, each removed piece and why crossings were passed over (`trimmed`, `removed`, `skipped`; `get_state` leaves the removed pieces out), and `sketch.break` at an end another curve meets separating the two (2026-11-18, `tests/sketch-modify.test.ts`), `sketch.pattern.rectangular` and `sketch.pattern.circular` making associative copies (500 instances at most) whose reply names the `pattern` and a circular pattern's `center` point, an expression string for a count, spacing or angle refused (`BadParams` naming the key; a pattern's values stay numbers, decision 49 of the extensions plan, 2026-12-20), a deleted or trimmed seed, copy or pattern relation ending the pattern and leaving the geometry, a pattern of one instance refused (a rectangular `count` × `count2` of 1, which upstream accepts and a recorded step still replays, or a circular `count` of 0; since 2026-12-25 a circular `count` of 1 keeps the original alone, `tests/sessions/sketch-pattern-count-one`), `sketch.move` of a copy without its seed refused (a copy moved with its seed goes along), and any change that would carry a copy past ±1,000,000 mm refused, naming the range (2026-11-18, review fixes 2026-11-21, `tests/sketch-pattern.test.ts`), `sketch.offset` making copies of a chain of lines and arcs (at most 500 curves), or of a circle, that follow their sources, each side driven by an `offset_distance` dimension and listed in the reply's `sides` (`sketch.toggle_driven` refuses that dimension: it always drives), an amend of `distance` or `distance2` moving the copies under their ids, and a source change or distance that would take a copy past ±1,000,000 mm refused; a trim that would take a whole offset source away is refused, and a trim along a path passes over that crossing (`skipped`) (2026-11-18, `tests/sketch-offset.test.ts`), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
 waiting for that finish so they rebuild from it, and `sketch.cancel` in a session retracting the step that opened it
 (2026-11-16, `tests/sketch-edit.test.ts`), `sketch.toggle_driven` with `driven: false` and a `value` (mm, or degrees for
-an angle, or since 2026-12-20 an expression over the design's parameters; NuoCAD's, where upstream's dimension editor follows the switch with `parameters.change` in the same undo step)
+an angle, or since 2026-12-20 an expression over the design's parameters; NuoCAD's, where upstream's dimension editor follows the switch with `parameters.change` in the same undo step; since 2026-12-27 `sketch` may name a finished sketch while none is open: it is opened, changed and finished as one undo step, `tests/sessions/finished-sketch-dimension`)
 making a reference drive again at that value in one step, and setting the value of a dimension that already drives,
 refused when the step makes it a reference, for a non-number, or for a size not above zero; a negative distance
 (distance, horizontal, vertical, point to line) flips its free side to the other side of its reference at the magnitude,

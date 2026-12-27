@@ -189,8 +189,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   through a Hugging Face endpoint, a Hugging Face Space or the local `nuocad-bridge`.
 - **Browser CAD app** (`src/ui/`): React + Three.js viewport, an interface on Tailwind CSS v4 and Base UI, built-in
   light and dark themes and imported T3 Code or VS Code colour themes (Preferences › Appearance;
-  [docs/themes.md](docs/themes.md)), live previews,
-  feature timeline, browser tree, preferences, command search, and construction replay bar.
+  [docs/themes.md](docs/themes.md)), live previews, [selection tools](docs/plans/2026-12-27-selection-tools.md)
+  (box, lasso, Select Other, filters and rules), feature timeline, browser tree, preferences, command search and
+  construction replay bar.
 - **Embeddable library, extensions & MCP server** (`src/lib/`, `src/mcp/`, `src/runtime/`,
   [docs/library.md](docs/library.md)): headless runtime (`nuocad`), Web Worker host with
   multi-client `MessagePort` push so an agent and the live viewport share one design
@@ -202,9 +203,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   [docs/plans/2026-12-18-agent-views.md](docs/plans/2026-12-18-agent-views.md)): a local agent (Claude Code, Codex)
   works in the open tab through `nuocad-bridge` (Preferences › Compute & MCP › MCP & Agent access), or in the desktop app's window
   with no bridge (its own listener, the same Agent access), and before a tab links on a
-  design of the bridge's own; `screenshot` and `view` give
-  it pictures from its own camera with labelled bodies, faces, edges and sketch entities and with bodies left out or faded in one picture, picks, highlights and the
-  user's selection. The `section` parameter of `screenshot` cuts just that picture or shows the model whole.
+  design of the bridge's own. With `screenshot` and `view` it can take labelled pictures from its own camera, hide or
+  fade bodies in one picture, pick and highlight geometry, and set the user's selection by item or rule (`select.*`).
+  The `section` parameter of `screenshot` cuts just that picture or shows the model whole.
   `show_design` puts a live 3D view of the design in the chat of a client that shows MCP Apps, which
   follows every change, shows the agent's highlights and tells the agent what the user clicks; `sketch.picture` draws one sketch plane at a known scale and `inspect.compare_picture` scores the
   model's outline against a reference picture; `nuocad-mcp` draws the same pictures in software without a browser, and started with no design

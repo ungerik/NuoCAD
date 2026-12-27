@@ -27,7 +27,6 @@ export const DEVELOPER_WORDING = {
   rollHistory: "rolling the history marker is not ported to NuoCAD yet (timeline.roll_to)",
   renameFeature: "renaming a feature is not ported to NuoCAD yet (timeline.rename)",
   suppressFeatures: "suppressing is not ported to NuoCAD yet (timeline.suppress)",
-  selectionFilter: "the selection filter is not ported to NuoCAD yet",
   extrudeFace: "extruding a face is not ported to NuoCAD yet",
   otherUnits: "Units other than mm are not ported to NuoCAD yet",
   startOffsets: "start offsets are not ported to NuoCAD yet",

@@ -79,10 +79,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - The rest of upstream's navigation around the free orbit (CHANGELOG "Free orbit and roll"): Orbit around (the
     origin, the point under the cursor, the selection) with its mark, the Roll key and Level View, the navigator's
     orbit and roll arrows, and the trackpad twist; `src/ui/viewport/navigation.ts` and `Viewport.tsx`, M.
-  - "Continue the UI port" (3): box selection, Select Other, the selection filter, rename (F2) and the remaining
-    context-menu items (`context_menu.rs`, `select_other.rs`), M to L; splits into box selection with Select Other,
-    and the filter with rename and the menu (both touch `src/ui/viewport/pick.ts` and `menus.ts`: one after the
-    other).
+  - "Continue the UI port" (3): rename (F2) and the remaining context-menu items (`context_menu.rs`), M. Box selection,
+    Select Other and the selection filter landed 2026-12-27 (`docs/plans/2026-12-27-selection-tools.md`).
   - The extrude arrow's rest ("Continue the UI port" (2), the CHANGELOG entry of #34): wheel stepping, the boxes'
     Preferences switch and `merge_regions` for several picked regions, M. To Object, All and Two Sides landed
     2026-12-14 (CHANGELOG "Extrude extents"); the taper handle beside the tip and the face stops are left, S-M.
@@ -143,13 +141,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   which files each group holds keeps the next parallel round from colliding the same way.
 - **Context:** Several agents edit this file at once; a new workspace should name the entry it takes in its first
   commit here, so the next agent reading this file sees it taken. Recommended next round, one from each group: the
-  view settings in the Preferences, box selection with Select Other, projecting ellipses and splines, and
+  view settings in the Preferences, projecting ellipses and splines, and
   incremental replay. Rewrite this entry when a round merges.
 - **Effort:** none itself; per item as named. **Priority:** P1. **Depends on:** nothing.
 
 ## P1 — Continue the UI port (milestone 1, guide §16)
 
-- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16; the rest 2026-11-18), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; the 1e-4 mm end-to-end joins and tangent joins held by point-on-curve constraints (#14256) landed 2026-11-18, and the loose-end markers the same day), the construction drawing mode and line types (Normal and Construction landed 2026-11-18; Centerline and Infinite wait for those line types), and sketch axes as constraint targets (landed 2026-11-22 in the core, with model edges as operands; the UI half is in "Sketch: what the 2026-11-22 round left" below; the overlay's `paramsSchema` for the sketch vocabulary landed 2026-11-18); (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`; ported 2026-11-22 in #34 for One Side, Reverse and Symmetric: what waits for To Object, All, Two Sides and the taper, and the face stops (#2398), wheel stepping and the boxes' Preferences switch, is in its CHANGELOG entry; the arrow's base for several picked regions still differs from upstream's until `merge_regions` is ported onto the outlines: collinear sides are not rejoined at a shared edge's ends and a picked island is not cancelled against its hole); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`; landed 2026-11-22 from 578451de in #37, the settings in memory behind `viewSettings.ts`'s load/store seam; storing them with the Preferences of `src/ui/prefs.ts` under upstream's top-level keys (`perspective`, `auto_ortho_faces`, `visual_style`, `grid`, `perspective_fov`) is next, as they reset on every reload until then; ground shadow, ambient occlusion, the graphics preset, origin axes across the view, view angles, the tool at the cursor and the agent cursor wait, listed disabled in the View menu); (5) saving and opening a document (the log; landed 2026-11-18 as File › New, Open, Save and Save As with the `.nuocad` project file), and Preferences that persist (landed 2026-11-22 in #35: `src/ui/prefs.ts`, a host's storage through `mountNuoCAD`); (6) styled tooltips and the Ubuntu font upstream renders with.
+- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16; the rest 2026-11-18), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; the 1e-4 mm end-to-end joins and tangent joins held by point-on-curve constraints (#14256) landed 2026-11-18, and the loose-end markers the same day), the construction drawing mode and line types (Normal and Construction landed 2026-11-18; Centerline and Infinite wait for those line types), and sketch axes as constraint targets (landed 2026-11-22 in the core, with model edges as operands; the UI half is in "Sketch: what the 2026-11-22 round left" below; the overlay's `paramsSchema` for the sketch vocabulary landed 2026-11-18); (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`; ported 2026-11-22 in #34 for One Side, Reverse and Symmetric: what waits for To Object, All, Two Sides and the taper, and the face stops (#2398), wheel stepping and the boxes' Preferences switch, is in its CHANGELOG entry; the arrow's base for several picked regions still differs from upstream's until `merge_regions` is ported onto the outlines: collinear sides are not rejoined at a shared edge's ends and a picked island is not cancelled against its hole); (3) rename (F2) and the remaining context-menu items (`context_menu.rs`; box selection, Select Other and the selection filter landed 2026-12-27); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`; landed 2026-11-22 from 578451de in #37, the settings in memory behind `viewSettings.ts`'s load/store seam; storing them with the Preferences of `src/ui/prefs.ts` under upstream's top-level keys (`perspective`, `auto_ortho_faces`, `visual_style`, `grid`, `perspective_fov`) is next, as they reset on every reload until then; ground shadow, ambient occlusion, the graphics preset, origin axes across the view, view angles, the tool at the cursor and the agent cursor wait, listed disabled in the View menu); (5) saving and opening a document (the log; landed 2026-11-18 as File › New, Open, Save and Save As with the `.nuocad` project file), and Preferences that persist (landed 2026-11-22 in #35: `src/ui/prefs.ts`, a host's storage through `mountNuoCAD`); (6) styled tooltips and the Ubuntu font upstream renders with.
 - **(6) landed 2026-11-22** (#36): the UI rendered in Ubuntu Light, egui's default face that upstream renders with (later replaced by IBM Plex on 2026-12-07 and T3 Code's Inter stack on 2026-12-21), and every tooltip shows in egui's popup frame with its timing and placement (`src/ui/tooltip.ts`).
 - **Why:** The owner's order is a human-usable app before any AI workflow (uc4c); the user could not sketch by hand until (1) landed. The eight sketch packages merged 2026-11-21 and milestone 1's checks pass (guide §16); what the merges left was fixed on 2026-11-22 (#31) and what that round left on 2026-11-23 (#40), except the UI half in "Sketch: what the 2026-11-22 round left".
 - **Pros:** Each step is a slice a person can test in the browser.
@@ -1272,12 +1270,22 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   design's). Check upstream's `paste_new` first.
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
 
+## P3 — Selection tools: what the port left (2026-12-27)
+
+- **What:** See [what the selection tools port left](docs/plans/2026-12-27-selection-tools.md#left). Select Other
+  stays closed while a constraint tool or Dimension is active in a sketch. Upstream lists what the tool takes
+  (`tool_picks` in `select_other.rs`). `view.pick` names no sketch regions, curves or points, placements or construction
+  geometry. Edit Dimensions only shows values to a person. An agent changes them with `amend` or `sketch.toggle_driven`
+  with `sketch`. The pick filters and lasso have no agent commands either. They only affect clicks and drags, and
+  an agent names what it selects.
+- **Effort:** S each.
+
 ## P2 — Every feature still to build: BenchCAD's needs and all of upstream's `not_started` units (table, 2026-12-22)
 
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
-  table lists all 354 units once each: 325 commands and 29 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 342 units once each: 313 commands and 29 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1345,7 +1353,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Assembly checks | `inspect.free_occurrences`, `inspect.where_used`, `inspect.colored_components`, `inspect.sweep_clearance`, `inspect.tolerance_stack` | 5 | — | — |
 | Model queries | `model.body_features`, `model.control_net`, `model.edges`, `model.faces`, `model.mesh`, `model.select` | 6 | — | — |
 | **Selection, browser and view** | | | | |
-| Selection | `select.all`, `select.clear`, `select.invert`, `select.set`, `select.mode`, `select.filter`, `select.boundary`, `select.edge_loop`, `select.parallel_edges`, `select.sharp_edges`, `select.same_look`, `select.dimensions_on_click` | 12 | — | — |
 | Browser | `browser.find`, `browser.visibility`, `browser.opacity`, `browser.isolate`, `browser.unisolate`, `browser.show_hidden_at`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.group`, `browser.ungroup`, `browser.rename_group`, `browser.move`, `browser.reparent`, `browser.order`, `browser.expand_all`, `browser.collapse_all`, `browser.expand_visible`, `browser.show_all`, `browser.swap_visibility` | 19 | — | — |
 | Camera | `view.front`, `view.back`, `view.left`, `view.right`, `view.top`, `view.bottom`, `view.isometric`, `view.normal_to`, `view.frame`, `view.level`, `view.spin`, `view.navigate`, `view.orbit_mode`, `view.pan_mode`, `view.zoom_mode`, `view.tool`, `view.tool.zoom`, `view.perspective`, `view.set_home`, `view.reset_home`, `view.navigator`, `view.set_compass` | 22 | — | — |
 | Saved views | `view.save`, `view.list`, `view.rename`, `view.delete`, `view.review` | 5 | — | — |
@@ -1378,8 +1385,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **In the dialogs:** Edit Feature cannot change how an axis, point or plane is made (upstream's Type row while
     editing, #30164): delete it and make another. Changing the Type of a new one starts its typed values afresh.
   - **In the view:** the distance arrow, the angle handle and the handle that slides along a path;
-    `view.plane_size` (a plane's own size, dragged by its corners); upstream's list of everything under the pointer, to
-    choose a face behind the plane a click takes (hide the plane by its eye); Find in Browser and in Timeline.
+    `view.plane_size` (a plane's own size, dragged by its corners); Find in Browser and in Timeline. A face behind
+    the plane a click takes is chosen in Select Other's list (2026-12-27).
   - **A sketch whose face is gone** is answered with another flat face, not with a plane, by a person and an agent alike;
     once it has a face, Redefine Sketch Plane puts it on a plane. A sketch on a plane takes either.
   - **Plane Through Axis And Point** can use a circular edge in either input. As the axis it gives the line through
@@ -1454,7 +1461,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   computes), and `running` has no `queued` (the relay does not see the tab's line). V8 (UI input: the `ui` tool's clicks,
   drags, keys, text and toolbar starts, behind the "Let the agent use the mouse and keyboard" preference; input steps
   in calls files, replayed in the browser lane) the same day. Left from V8: `ui.move`, `ui.scroll` and upstream's
-  hold, chord and lasso options; a box selection to drag (not ported). V9 (the port range, `bridge-current.port`,
+  chord and lasso options (`ui.click` takes `hold`, and `ui.drag` draws a selection box, since 2026-12-27). V9 (the port range, `bridge-current.port`,
   `--mcp-setup` reading it, the tab's look for the bridge) the same day. Kept from agents on purpose (AGENTS.md's agent parity): the "Let the agent use the mouse and keyboard" checkbox, since an agent that could turn on its own input would undo the switch (the plan's "Who may send UI input", decided 2026-12-20); and Preferences › Compute's Use It for a bridge found on another port, since it sets the address of the very link an agent reaches the tab through: an agent in the tab never needs it, and one could only use it to point the user's tab at another bridge. V10 (headless to tab: the bridge's own headless
   runtime, `/mcp/status`, `nuocad-mcp`'s auto mode) the same day. Left from V10: the bridge's headless runtime has no
   file handlers, so `file` answers `Unavailable` there; `nuocad-mcp` with `--commands` or `--tools` never moves; a call
@@ -1654,7 +1661,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
       the kernel); 5bbfa5ea6 with the pattern rows in the browser it needs (`sketch_pattern_tree.rs`, about 100 lines);
       a chain double-click for the Project tool (from ba45ae821, reusing `curveChain`).
     - **Waiting for something NuoCAD lacks:** c58781c7c and 491687d4c's spline half (Trim and On for splines), 2014e60ae
-      (offset `instances`, the scope decision), 1720c5684 (the canvas drag arrows), 878339cac (parameters), ba45ae821's box select (a Project dialog and box selection), 718d5a438
+      (offset `instances`, the scope decision), 1720c5684 (the canvas drag arrows), 878339cac (parameters), ba45ae821's box select (a Project dialog; box selection landed 2026-12-27), 718d5a438
       (`sketch.intersection_curve`), 162b3cd4e's Project half (a Project dialog).
   - **With features NuoCAD has not ported:** conics and equation curves (a7048f41a, 5bb3b6717); text (4eaa0adb8, 420785b51, 2e22ff803, 634f0a230); the construction-line toolkit and its X-lines (81cbcef31, 682b547d9, ba341ccd7, 94663f8db, b557f22f9, e0c1b8adb); Centerline and Infinite line types (f87b657c8 keeps the dimension box focused after a line type click); the sketch Transform box (6848c7842, 7b31c0567, 5e4c52a7c); Divide Curve (a2218e8a8); 3D sketches (07b81af7c, 35601da3f, aee57875f, 2863b8057); sketch axes as references (15bf23036, b41c817b1, 1939adba6, abeb232f1, afe7dcd4e; unblocked, the link model landed with #27); snap points (0d7a0c621, 3abae284a, e68c50a21, 2fc2b6eae); a point placed on a midpoint guide held lined up with that midpoint (226a074cf), and the snap onto two guides' meeting (313d2bdb4's sketch_recent_snap, off by default upstream), with Preferences; the two-tangent circle (2cc6615c2); parameters and expressions (236c240ab, f595f38e1, c8c5c882d); design units (9d45fa6b3); the quick menu (4d92af667); tool families that remember their variant (9a7a75788); the tool's icon at the cursor (5dd881028); the docking system and the shell redesign (a30b34707, 90d9c6488, 9c7936498, 58ed90874, d8bf4c9be, 2434640f0, 8e53d5050, 67d505179, 5a477b777); per-sketch view tabs (2790650c2, #18295: cancelling a new sketch closes its view); components, assemblies and joints (31213045a, 280783a7e, 8af20b5e2, dfa9afd39, 2e3448f34); canvases and decals (18ee82f77, 3b3f406c6, 556b1aec6, c688054db, 59faca385); section view (2cc7b6664, f504c8221); construct (e063a7778).
   - **Engine changes found among them, for their command rows:** Move letting go of constraints to fixed geometry with `released` (32528d4dc; M, it needs a check of which constraints still hold), not ported; the drag's reported grab point (1cf7ae8e5) holds in effect, NuoCAD reporting the grabbed entity's own point; the dimension's orientation inputs ported 2026-11-22 (`orientation`, `offset`, `distance_x`, `distance_y`), while its auto orientation from where the text is pulled (278ab40a0, 2841210fb) is `autoOrientation` in `sketchops.ts`. Landed with package 5 (#23): a negative distance dimension (f35909ecb), Concentric with a point and Coincident with `{midpoint}` (24b91bd45, b99d4ddde), point-or-circle to circle dimensions (157c0d68d).
@@ -1956,7 +1963,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     of Perpendicular and Tangent, `sketch.insert_dxf` `three_d`/`layers`/`by_layer`/`flatten`, `file.save_mesh`
     `curved_faces`.
   - **New in-scope ids (not_started rows):** `engine.script_types`, `file.export_face_dxf`, `model.select`,
-    `select.dimensions_on_click`, `solid.living_hinge`, `surface.rebuild` (`parameters.group.*` (4) landed 2026-12-20 in step P1).
+    `solid.living_hinge`, `surface.rebuild` (`parameters.group.*` (4) landed 2026-12-20 in step P1, `select.dimensions_on_click` 2026-12-27).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** S each. **Priority:** P2. **Depends on:** the owner questions named above.
 

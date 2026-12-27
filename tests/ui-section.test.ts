@@ -29,7 +29,8 @@ import { cornerMarkForPicture, edgeMarkForPicture } from "../src/ui/viewport/Age
 import { camera } from "../src/ui/viewport/camera.js";
 import { canvasAt } from "../src/ui/viewport/canvasPick.js";
 import { cutFaceItems } from "../src/ui/planeActions.js";
-import { pickAt, sectionPlaneAt, selects, type PickInput } from "../src/ui/viewport/pick.js";
+import { pickAt, sectionPlaneAt, type PickInput } from "../src/ui/viewport/pick.js";
+import { modelKinds } from "../src/ui/viewport/selectMode.js";
 import { syncCamera, toScreen } from "../src/ui/viewport/view.js";
 import { sectionedScene } from "../src/view/section.js";
 import type { CadRuntime } from "../src/runtime/runtime.js";
@@ -743,6 +744,7 @@ describe("what an agent lit, in a picture with a cut of its own", () => {
 });
 
 describe("a click on a model that is cut", () => {
+  const selects = (sketching: boolean) => modelKinds({ mode: "faces", off: new Set(["vertices"]), lasso: false }, sketching);
   const input = (accept: Sel["kind"][]): PickInput => {
     const s = state(), cut = cutDesign(s);
     return { bodies: s.snapshot!.bodies, meshes: cut.meshes, section: cut.section, hidden: s.hiddenBodies, planeSize: 0, accept: new Set(accept), wireframe: false } as unknown as PickInput;

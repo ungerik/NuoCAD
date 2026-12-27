@@ -23,8 +23,8 @@ const EDGE_PX = 6;
 /** How near (px) a click must land to a body's corner to pick it. */
 const VERTEX_PX = 8;
 /** How near (px) to a construction axis, and to a construction point. */
-const AXIS_PX = 5;
-const POINT_PX = 8;
+export const AXIS_PX = 5;
+export const POINT_PX = 8;
 
 /** A face's outward normal when it is flat (every vertex normal of its triangles the same, within 1e-4), else null:
  *  where Insert Canvas draws the image on a face before the core places it there (sketchplane.ts faceFrame). */
@@ -76,10 +76,6 @@ export interface PickInput {
   readonly wireframe?: boolean;
 }
 
-/** What a click with no dialog open selects. A body is what a section's cut face picks: anywhere else its face or edge
- *  comes first. In an open sketch a cut face is not picked, as it lies under the whole sketch where its Slice cuts. */
-export const selects = (sketching: boolean): readonly Sel["kind"][] => ["edge", "face", ...(sketching ? [] : (["body"] as const)), "plane", "cplane", "caxis", "cpoint"];
-
 export interface Pick {
   readonly sel: Sel;
   readonly point: THREE.Vector3;
@@ -89,18 +85,19 @@ export interface Pick {
 }
 
 /** The face that closes a section's cut, nearest along a ray. */
-interface CapHit {
+export interface CapHit {
   readonly body: BodyView;
   readonly plane: number;
   readonly normal: Vec3;
   readonly distance: number;
 }
 
-function nearestCap(origin: Vec3, dir: Vec3, input: PickInput): CapHit | null {
+/** `only`: of this body, hidden or not, rather than of those shown. */
+export function nearestCap(origin: Vec3, dir: Vec3, input: PickInput, only?: BodyView): CapHit | null {
   let best: CapHit | null = null;
   if (input.section)
-    for (const b of input.bodies)
-      for (const cap of input.hidden.has(b.name) ? [] : (input.section.bodies.get(b)?.caps ?? [])) {
+    for (const b of only ? [only] : input.bodies)
+      for (const cap of !only && input.hidden.has(b.name) ? [] : (input.section.bodies.get(b)?.caps ?? [])) {
         const hit = rayMesh({ origin, dir }, cap);
         if (hit && (!best || hit.t < best.distance)) best = { body: b, plane: cap.plane, normal: cap.normal, distance: hit.t };
       }
@@ -154,12 +151,10 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
       if (input.hidden.has(b.name)) continue;
       (b.vertices ?? []).forEach((v, k) => {
         const s = toScreen(v.point);
-        if (!s || cutAway(input, v.point)) return;
+        if (!s) return;
         const px = Math.hypot(s.x - x, s.y - y);
-        if (px > VERTEX_PX || (best && px >= best.px)) return;
-        const world = new THREE.Vector3(...v.point);
-        if (hides(v.point)) return;
-        best = { body: b, index: k, px, point: world };
+        if (px > VERTEX_PX || (best && px >= best.px) || cutAway(input, v.point) || hides(v.point)) return;
+        best = { body: b, index: k, px, point: new THREE.Vector3(...v.point) };
       });
     }
     if (best) {

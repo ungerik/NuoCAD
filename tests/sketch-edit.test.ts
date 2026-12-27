@@ -234,3 +234,55 @@ describe("sketch names", () => {
     must(loaded.amend(sketches[1]!.stepId, { plane: "XZ", name: "twin" }, meta(loaded, "move the second twin, same name")));
   });
 });
+
+describe("a dimension of a finished sketch", () => {
+  /** A rounded 40 × 20 plate, 10 thick, with an edge rounded after it, and the dimension that holds its corners' radius. */
+  function plate() {
+    const ops = new PilotCadOps(kernel, solver);
+    const sketch = must(ops.sketch.create({ plane: "XY", name: "Outline" }, meta(ops, "a sketch"))).feature;
+    must(ops.sketch.drawDimensioned({ command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 20] }, dimensions: { width: 40, height: 20 } }, meta(ops, "a plate")));
+    const corners = ops.sketches()[0]!.points.filter((p) => p.id !== "origin").map((p) => p.id);
+    const made = must(ops.sketch.fillet({ points: corners, radius: 3 }, meta(ops, "rounded corners")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 10 }, meta(ops, "10 thick")));
+    const radius = ops.sketches()[0]!.constraints.find((c) => made.created!.dimensions.includes(c.id) && (c.kind as { value?: number }).value === 3)!.id;
+    return { ops, sketch, radius };
+  }
+  const volume = (ops: PilotCadOps) => ops.getState().bodies[0]!.measures.volume_mm3!;
+  const rounded = (r: number) => (800 - (4 - Math.PI) * r * r) * 10;
+
+  // Upstream's parameters.change takes a dimension of any sketch, open or not (dim_view.rs change_value).
+  it("sketch.toggle_driven with the sketch's name sets its value without opening it, in one undo step", () => {
+    const { ops, sketch, radius } = plate();
+    expect(volume(ops)).toBeCloseTo(rounded(3), 3);
+    const steps = ops.getState().steps.length;
+    must(ops.execute("sketch.toggle_driven", { constraint: radius, driven: false, value: 5, sketch: "Outline" }, meta(ops, "rounder corners")));
+    expect(ops.getState().activeSketch ?? null).toBeNull();
+    expect(volume(ops)).toBeCloseTo(rounded(5), 3);
+    must(ops.edit.undo(meta(ops, "back")));
+    expect([volume(ops), ops.getState().steps.length]).toEqual([expect.closeTo(rounded(3), 3), steps]);
+    must(ops.edit.redo(meta(ops, "again")));
+    expect(volume(ops)).toBeCloseTo(rounded(5), 3);
+    // The next value amends the step that holds this one.
+    const held = ops.foldedSteps().find((s) => s.command === "sketch.toggle_driven")!;
+    must(ops.amend(held.stepId, { value: 2 }, meta(ops, "less round")));
+    expect(volume(ops)).toBeCloseTo(rounded(2), 3);
+    expect(held.params["sketch"]).toBe(sketch);
+  });
+
+  it("leaves the design as it was when the sketch cannot take the value", () => {
+    const { ops, radius } = plate();
+    const [revision, steps] = [ops.revision, ops.getState().steps.length];
+    refused(ops.sketch.toggleDriven({ constraint: radius, driven: false, value: -1, sketch: "Outline" }, meta(ops, "no radius")), "BadParams");
+    refused(ops.sketch.toggleDriven({ constraint: "k99", driven: false, value: 5, sketch: "Outline" }, meta(ops, "no such dimension")), "BadParams");
+    expect([ops.revision, ops.getState().steps.length, ops.getState().activeSketch ?? null]).toEqual([revision, steps, null]);
+    // With no sketch named and none open, there is still nothing to edit.
+    refused(ops.sketch.toggleDriven({ constraint: radius, driven: false, value: 5 }, meta(ops, "which sketch")), "Disabled");
+  });
+
+  it("refuses another sketch while one is open", () => {
+    const { ops, radius } = plate();
+    must(ops.sketch.create({ plane: "XZ" }, meta(ops, "another")));
+    refused(ops.sketch.toggleDriven({ constraint: radius, driven: false, value: 5, sketch: "Outline" }, meta(ops, "the plate's")), "BadParams");
+  });
+});

@@ -76,6 +76,8 @@ import {
   type ShellNames,
   type ShellOptions,
   type EdgeCurve,
+  type EdgeFacts,
+  type EdgeTopology,
   type EdgeInfo,
   type FaceGeometry,
   type FaceAmong,
@@ -2611,6 +2613,17 @@ export class ReplicadKernel implements GeometryKernel {
       throw explain("facesAmong", e, summary);
     } finally {
       for (const t of temps.reverse()) t.delete();
+    }
+  }
+
+  edgeTopology(body: Body): EdgeTopology {
+    refuseIfTrapped("edgeTopology");
+    if (isMeshBody(body)) return { edges: [], faces: [] };
+    const shape = brep(body, "edgeTopology");
+    try {
+      return withTemps((temps) => edgeTopologyOf(shape.wrapped as unknown as Occ, temps));
+    } catch (e) {
+      throw explain("edgeTopology", e, "body edges");
     }
   }
 
@@ -10554,6 +10567,85 @@ function edgeOwners(faces: readonly Occ[], temps: Occ[]): { edge: Occ; faces: nu
       bucket.push(entry), buckets.set(h, bucket), out.push(entry), temps.push(e);
     }
   });
+  return out;
+}
+
+/** Points along an edge between two faces that are not both flat where their normals are compared (between flat ones they
+ *  are the same all along). */
+const TURN_STATIONS = 9;
+
+/** How the edges and faces of `shape` hang together (EdgeTopology); handles go into `temps`. */
+function edgeTopologyOf(shape: Occ, temps: Occ[]): EdgeTopology {
+  const o = occ(), keep = (x: Occ): Occ => (temps.push(x), x);
+  const edges = distinctEdges(shape), faces = explore(shape, "TopAbs_FACE");
+  temps.push(...edges, ...faces);
+  const buckets = new Map<number, number[]>(), hash = (e: Occ) => Number(o.ReplicadShapeHasher.HashCode(e, HASH_CODE_MAX));
+  edges.forEach((e, k) => {
+    const h = hash(e), at = buckets.get(h);
+    if (at) at.push(k);
+    else buckets.set(h, [k]);
+  });
+  const indexOf = (e: Occ): number => buckets.get(hash(e))?.find((k) => edges[k]!.IsSame(e)) ?? -1;
+  /** Per edge, the faces it bounds, each with whether the edge runs forward along that face's outline. */
+  const uses = edges.map((): { face: number; forward: boolean }[] => []);
+  const planes: (Vec3 | null)[] = [];
+  const outlines = faces.map((f, k) => {
+    planes.push(surfaceKind(f) === "plane" ? unit(tuple((cast(f as never) as unknown as ReplicadFace).normalAt())) : null);
+    const outer = keep(o.BRepTools.OuterWire(keep(o.TopoDS.Face(f)))), wires = explore(f, "TopAbs_WIRE");
+    temps.push(...wires);
+    const loops = wires.map((w) => {
+      const run = explore(w, "TopAbs_EDGE");
+      temps.push(...run);
+      const loop = run.flatMap((e) => {
+        if (isDegenerated(e)) return [];
+        const edge = indexOf(e), forward = e.Orientation() === o.TopAbs_Orientation.TopAbs_FORWARD;
+        uses[edge]!.push({ face: k, forward });
+        const ends = explore(e, "TopAbs_VERTEX");
+        temps.push(...ends);
+        // The explorer turns an edge's corners with the edge: the forward one is where the outline comes in.
+        const from = ends.find((v) => v.Orientation() === o.TopAbs_Orientation.TopAbs_FORWARD), to = ends.find((v) => v !== from);
+        return [{ edge, from: from ?? null, to: to ?? null }];
+      });
+      return { outer: Boolean(w.IsSame(outer)), edges: inOrder(loop) };
+    });
+    return { flat: planes[k] !== null, loops: [...loops.filter((l) => l.outer), ...loops.filter((l) => !l.outer)].map((l) => l.edges).filter((l) => l.length > 0) };
+  });
+  const facts = edges.map((edge, k): EdgeFacts => {
+    const at = uses[k]!, beside = [...new Set(at.map((u) => u.face))];
+    if (!at.length) return { faces: [], line: null, turn: null, convex: null };
+    const e = cast(edge as never) as unknown as ReplicadEdge;
+    const line = e.geomType === "LINE" ? ([tuple(e.startPoint), tuple(e.endPoint)] as const) : null;
+    if (at.length !== 2 || beside.length !== 2) return { faces: beside, line, turn: null, convex: null };
+    const [a, b] = beside as [number, number], forward = at[0]!.forward;
+    const stations = planes[a] && planes[b] ? [0.5] : Array.from({ length: TURN_STATIONS }, (_, i) => (i + 0.5) / TURN_STATIONS);
+    let turn = -1, side = 0;
+    for (const t of stations) {
+      const p = tuple(e.pointAt(t)), na = planes[a] ?? faceNormalNear(faces[a]!, p), nb = planes[b] ?? faceNormalNear(faces[b]!, p);
+      const across = cross(na, nb), angle = (Math.atan2(Math.hypot(...across), dot(na, nb)) * 180) / Math.PI;
+      if (!(angle > turn)) continue;
+      turn = angle;
+      // Seen from outside, a face lies to the left of its outline: `b` facing away from that side is an outer corner.
+      const along = unit(tuple(e.tangentAt(t)));
+      side = dot(nb, cross(na, along)) * (forward ? 1 : -1);
+    }
+    return { faces: beside, line, turn: turn < 0 ? null : turn, convex: turn < 0 || Math.abs(side) < 1e-6 ? null : side < 0 };
+  });
+  return { edges: facts, faces: outlines };
+}
+
+/** The edges of one outline in the order they run round it (the explorer gives them as they were added). Where several
+ *  go on from a corner, a closed one there comes first (a cylinder wall's rim before its seam). */
+function inOrder(run: readonly { readonly edge: number; readonly from: Occ | null; readonly to: Occ | null }[]): number[] {
+  const left = [...run], out: number[] = [];
+  const meets = (a: Occ | null, b: Occ | null) => a !== null && b !== null && Boolean(a.IsSame(b));
+  let end: Occ | null = null;
+  while (left.length) {
+    const on = left.flatMap((e, i) => (meets(end, e.from) ? [i] : []));
+    const next = on.find((i) => meets(left[i]!.from, left[i]!.to)) ?? on.find((i) => left[i]!.edge !== out.at(-1)) ?? on[0] ?? 0;
+    const [e] = left.splice(next, 1);
+    out.push(e!.edge);
+    end = e!.to ?? e!.from;
+  }
   return out;
 }
 

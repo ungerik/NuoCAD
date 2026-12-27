@@ -13,6 +13,7 @@ import { MAX_CHORD, MIN_CHORD, type SavedMesh } from "../ops/commands/file.save_
 import { fromBase64, STL_UNITS, type StlUnit } from "../ops/stl";
 import { THREEMF_UNITS } from "../ops/threemf";
 import { recordExport, saveExport, type FileAccept } from "./file";
+import { withBodies } from "./picked";
 import { prefs, setPrefs, type Prefs } from "./prefs";
 import { useStore, type Sel } from "./store";
 import { errorText } from "../util/error";
@@ -66,7 +67,7 @@ const ZIPS: Readonly<Record<MeshFormat, FileAccept>> = {
 
 /** The dialog as last used (the preferences), Bodies on Selected when bodies are selected now; with File › Visible bodies
  *  only ticked, on Visible unless every selected body is shown (upstream dialogs_save_mesh.rs, #34582). */
-export function newSaveMeshDialog(p: Prefs = prefs(), selection: readonly Sel[] = useStore.getState().selection, hidden: ReadonlySet<string> = useStore.getState().hiddenBodies): SaveMeshState {
+export function newSaveMeshDialog(p: Prefs = prefs(), selection: readonly Sel[] = withBodies(useStore.getState().selection, useStore.getState().snapshot), hidden: ReadonlySet<string> = useStore.getState().hiddenBodies): SaveMeshState {
   const picked = selectedBodies(selection);
   const chosen = picked.length > 0 && !(p.export_visible_only && picked.some((b) => hidden.has(b)));
   return {
