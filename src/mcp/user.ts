@@ -200,7 +200,7 @@ export function askRequest(p: Record<string, unknown>): AskRequest | ToolResult 
 
 const round = (v: number) => Number(v.toFixed(4));
 const valueLine = (v: AnsweredValue) => `${v.label}${v.parameter ? "" : ` (${v.param} of step ${v.step})`}: ${round(v.value)}${v.unit ? ` ${v.unit}` : ""}${v.was === null || v.was === v.value ? " (as it was)".repeat(v.was === null ? 0 : 1) : `, was ${round(v.was)}`}`;
-const itemLine = (x: SelectionItem) => `${x.kind} ${x.label}${x.ref ? ` ref ${JSON.stringify(x.ref)}` : ""}`;
+const itemLine = (x: SelectionItem) => `${x.kind} ${x.label}${x.ref ? ` ref ${JSON.stringify(x.ref)}` : x.ref === null ? " (no command can name it)" : ""}`;
 
 /** An answer as a tool result. */
 function answered(a: AskAnswer): ToolResult {
@@ -365,9 +365,9 @@ export interface UserEventType {
 const object = (properties: Record<string, unknown>, required: readonly string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}) });
 const strings = (description: string, values?: readonly string[]) => ({ type: "array", items: { type: "string", ...(values ? { enum: values } : {}) }, minItems: 1, description });
 const REVISION = { type: "integer", description: "The design's revision after it: read or change the design from there" };
-const ITEMS = { type: "array", items: { type: "object" }, description: "Each item as selection.get gives it: kind, label, and the ref a command takes" };
+const ITEMS = { type: "array", items: { type: "object" }, description: "Each item as selection.get gives it: kind, label, and the ref a command takes, or null where none can name it" };
 const VALUES = { type: "array", items: object({ parameter: { type: "string" }, step: { type: "string" }, param: { type: "string" }, value: { type: ["number", "string", "null"] }, was: { type: ["number", "string", "null"] } }), description: "What was set: a parameter of the design by name, or a param of a step" };
-const LEFT_OUT = { type: "integer", description: "How many more were set than values lists: read them with parameters.list" };
+const LEFT_OUT = { type: "array", items: object({ parameter: { type: "string" }, step: { type: "string" }, param: { type: "string" } }), description: "What else was set, past the 32 that values lists: read it with parameters.list or from the step" };
 /** Whether `wanted` (an argument that lists what to hear of) leaves room for one of `has`. */
 const among = (wanted: unknown, has: readonly unknown[]) => !Array.isArray(wanted) || has.some((x) => wanted.includes(x));
 const records = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRecord) : []);
@@ -377,10 +377,9 @@ export const USER_EVENT_TYPES: readonly UserEventType[] = [
     name: "selection.changed",
     description: "The user selected something else in the open NuoCAD app, or nothing (count 0); once they pause, not at every click. What an agent selects is not told.",
     inputSchema: { ...object({ kinds: strings("Only selections that hold one of these kinds", ASK_KINDS) }), additionalProperties: false },
-    payloadSchema: object({ count: { type: "integer", description: "How many are selected: items lists the first 64" }, items: ITEMS, dialog: { type: ["string", "null"], description: "The dialog open while they picked" }, revision: REVISION }, ["count", "items"]),
+    payloadSchema: object({ count: { type: "integer", description: "How many are selected" }, kinds: { type: "array", items: { type: "string" }, description: "The kinds among them" }, items: { ...ITEMS, description: `${ITEMS.description}; the first 64` }, dialog: { type: ["string", "null"], description: "The dialog open while they picked" }, revision: REVISION }, ["count", "kinds", "items"]),
     payload: (e) => (e.kind === "selection" ? { ...e.data } : null),
-    // More were selected than are listed: one of them may be of the kind.
-    matches: (d, a) => among(a["kinds"], records(d["items"]).map((x) => x["kind"])) || Number(d["count"]) > records(d["items"]).length,
+    matches: (d, a) => among(a["kinds"], Array.isArray(d["kinds"]) ? d["kinds"] : []),
   },
   {
     name: "parameter.changed",
@@ -389,8 +388,8 @@ export const USER_EVENT_TYPES: readonly UserEventType[] = [
     payloadSchema: object({ values: VALUES, values_left_out: LEFT_OUT, command: { type: "string" }, revision: REVISION }, ["values", "revision"]),
     payload: (e) => (e.kind === "change" && records(e.data["values"]).length ? { ...e.data } : null),
     matches: (d, a) => {
-      if ((a["parameters"] === undefined && a["steps"] === undefined) || d["values_left_out"] !== undefined) return true;
-      return records(d["values"]).some((v) => (Array.isArray(a["parameters"]) && a["parameters"].includes(v["parameter"])) || (Array.isArray(a["steps"]) && a["steps"].includes(v["step"])));
+      if (a["parameters"] === undefined && a["steps"] === undefined) return true;
+      return [...records(d["values"]), ...records(d["values_left_out"])].some((v) => (Array.isArray(a["parameters"]) && a["parameters"].includes(v["parameter"])) || (Array.isArray(a["steps"]) && a["steps"].includes(v["step"])));
     },
   },
   {

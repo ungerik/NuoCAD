@@ -83,7 +83,7 @@ async function modern(url: string | null, eventsEveryMs = 60_000) {
   return { ask, send, stream, cancel, events, got, upstream };
 }
 
-const face = { count: 1, items: [{ kind: "face", label: "Body1 · face 3", ref: { step: "s1", role: "top" } }], dialog: null, revision: 4 };
+const face = { count: 1, kinds: ["face"], items: [{ kind: "face", label: "Body1 · face 3", ref: { step: "s1", role: "top" } }], dialog: null, revision: 4 };
 
 describe("the event types", () => {
   it("carry the feed's entries, each narrowed by its arguments", () => {
@@ -97,8 +97,9 @@ describe("the event types", () => {
     expect(type("selection.changed").matches(face, { kinds: ["edge", "face"] })).toBe(true);
     expect(type("request.answered").matches({ ask: "ask-1" }, { ask: "ask-2" })).toBe(false);
     // What an event leaves out may be what was asked for.
-    expect(type("parameter.changed").matches({ ...change.data, values_left_out: 3 }, { parameters: ["len"] })).toBe(true);
-    expect(type("selection.changed").matches({ ...face, count: 65 }, { kinds: ["edge"] })).toBe(true);
+    expect(type("parameter.changed").matches({ ...change.data, values_left_out: [{ parameter: "len" }] }, { parameters: ["len"] })).toBe(true);
+    expect(type("parameter.changed").matches({ ...change.data, values_left_out: [{ parameter: "other" }] }, { parameters: ["len"] })).toBe(false);
+    expect(type("selection.changed").matches({ ...face, count: 65, kinds: ["face", "edge"] }, { kinds: ["edge"] })).toBe(true);
   });
 });
 
@@ -153,7 +154,7 @@ describe("MCP Events over nuocad-mcp", () => {
     const c = await modern(url);
     await c.stream("selection.changed", { kinds: ["face"] });
     await c.stream("parameter.changed");
-    t.did("selection", { ...face, items: [{ kind: "edge" }] });
+    t.did("selection", { ...face, kinds: ["edge"], items: [{ kind: "edge" }] });
     t.did("selection", face);
     t.did("change", { command: "solid.box", revision: 5 });
     t.did("change", { command: "parameters.change", revision: 6, values: [{ parameter: "len", value: 25, was: 20 }] });

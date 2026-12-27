@@ -60,8 +60,7 @@ export function userEventFeed(o: FeedSource): UserEventFeed {
   /** Subscriptions open now, by the id the SDK gives each. */
   const open = new Set<string>();
   /** Streams that were told that the app can't be read, until it can be again; and when it is tried next. */
-  const troubled = new Set<string>();
-  let retryAt = 0;
+  const troubled = new Map<string, number>();
   /** Counts the notices, so that one that comes during a read asks for another. */
   let notices = 0;
   /** The feed's end as read last: nothing is past it until a notice, or until it is old. */
@@ -97,7 +96,10 @@ export function userEventFeed(o: FeedSource): UserEventFeed {
       const recent = (e: UserEvent) => Date.parse(e.at) >= from.at;
       // Of the first feed found nothing is missing unless it dropped events since; of one reloaded the end is lost.
       truncated = from.feed !== "" || (p.truncated && p.events[0] !== undefined && recent(p.events[0]));
-      while (p.more && !p.events.some(recent)) p = (await page(p.cursor)) ?? { ...p, more: false };
+      while (p.more && !p.events.some(recent)) {
+        p = (await page(p.cursor)) ?? { ...p, more: false };
+        truncated ||= p.truncated;
+      }
       events = p.events.filter(recent);
     }
     const wanted = events.flatMap((e) => {
@@ -120,7 +122,7 @@ export function userEventFeed(o: FeedSource): UserEventFeed {
       inputSchema: schema(t.inputSchema),
       payloadSchema: schema(t.payloadSchema),
       async check(ctx, args, cursor) {
-        if (cursor !== null && troubled.has(ctx.subscriptionId) && Date.now() < retryAt) return { events: [], cursor };
+        if (cursor !== null && Date.now() < (troubled.get(ctx.subscriptionId) ?? 0)) return { events: [], cursor };
         try {
           const r = cursor === null ? { events: [], cursor: await start() } : await since(t, args ?? {}, cursor, ctx.maxEvents ?? Infinity);
           troubled.delete(ctx.subscriptionId);
@@ -129,9 +131,9 @@ export function userEventFeed(o: FeedSource): UserEventFeed {
           if (e instanceof NoFeed) throw new EventsError("unsupported", e.message);
           if (e instanceof EventsError || cursor === null || ctx.mode === "poll") throw e;
           // A stream hears once that the app can't be read, not at every look, and goes on by itself when it can be.
-          retryAt = Date.now() + everyMs;
-          if (troubled.has(ctx.subscriptionId)) return { events: [], cursor };
-          troubled.add(ctx.subscriptionId);
+          const told = troubled.has(ctx.subscriptionId);
+          troubled.set(ctx.subscriptionId, Date.now() + everyMs);
+          if (told) return { events: [], cursor };
           throw e;
         }
       },

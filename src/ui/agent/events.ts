@@ -10,12 +10,13 @@
 // values it took back like any other change.
 
 import { EVENTS_PAGE, UserRefused, type UserEvent, type UserEventKind, type UserEventsPage } from "../../mcp/user.js";
+import { MAX_SELECTION_ITEMS } from "../../mcp/view.js";
 import type { ParameterRow } from "../../ops/parameters.js";
 import type { OpCall, Snapshot } from "../../runtime/protocol.js";
 import { selKey } from "../../view/selectRules.js";
 import { agentIsActing, asAgent, onDesignLeft, onStoreAct, useStore, type StoreAct } from "../store.js";
 import { dialogPicks } from "../viewport/dialogPicks.js";
-import { forCommands, selectionNow } from "./selection.js";
+import { forCommands, selected, selectionItem } from "./selection.js";
 import { rawValues } from "./values.js";
 
 /** Events held at most. */
@@ -24,8 +25,12 @@ const HELD = 200;
 export const SETTLE_MS = 250;
 /** Sessions whose place in the feed is kept. */
 const SESSIONS = 32;
-/** Values one change tells at most; an import of a parameter table can set more, which `values_left_out` counts. */
-const MAX_VALUES = 200;
+/** Values one change tells at most; an import of a parameter table can set more, which `values_left_out` names. A page of
+ *  events must stay far below what the bridge takes as one answer (48 MiB), or no reader gets past it. */
+const MAX_VALUES = 32;
+/** A text among them (an expression, a text parameter's words) is cut at this many characters. */
+const MAX_TEXT = 200;
+const clip = <T,>(v: T): T | string => (typeof v === "string" && v.length > MAX_TEXT ? `${v.slice(0, MAX_TEXT)}…` : v);
 
 export class UserFeed {
   /** A page reload starts another feed, whose numbers mean other events. */
@@ -109,7 +114,8 @@ export async function agentActs<T>(act: () => Promise<T>): Promise<T> {
   try {
     return await act();
   } finally {
-    // A click's change is queued, and lands, after the click. What the user does while a slow one computes is theirs.
+    // A click's change is queued, and lands, after the click. What the user does while a slow one computes is theirs; a
+    // dialog of the agent's that closes after that press is then told as the user's selection, of nothing.
     const waiting = new AbortController();
     await Promise.race([useStore.getState().settled(), userPresses(waiting.signal)]);
     waiting.abort();
@@ -200,7 +206,8 @@ class Watch {
         this.timer = setTimeout(() => this.flushSelection(), SETTLE_MS);
       }),
       onDesignLeft(() => this.baseline()),
-      onStoreAct((act) => void (!act.agent && this.act(act))),
+      // What lands a request is the user's Done, whatever an agent does while it lands.
+      onStoreAct((act) => void ((!act.agent || (act.kind === "changed" && act.call === landing?.call)) && this.act(act))),
     ];
   }
 
@@ -229,8 +236,10 @@ class Watch {
     const was = this.reported;
     this.baseline();
     if (this.reported === was) return;
-    const { count, items, dialog } = selectionNow(), revision = useStore.getState().snapshot?.state.revision ?? 0;
-    this.tell("selection", { count, items: forCommands(items), dialog, revision });
+    const s = useStore.getState(), all = selected(s);
+    // The kinds are of all that is selected, the items the first of a long selection.
+    const kinds = [...new Set(all.map((x) => selectionItem(x, s).kind))];
+    this.tell("selection", { count: all.length, kinds, items: forCommands(all.slice(0, MAX_SELECTION_ITEMS), s), dialog: s.dialog?.kind ?? null, revision: s.snapshot?.state.revision ?? 0 });
   }
 
   tell(kind: UserEventKind, data: Record<string, unknown> | Promise<Record<string, unknown>>): void {
@@ -249,7 +258,7 @@ class Watch {
     const parameters = parameterSteps(before) === parameterSteps(after) ? [] : Promise.all([this.table(before), this.table(after)]).then(([old, now]) => changedParameters(old, now));
     const data = async () => {
       const all = [...(await parameters), ...values];
-      return { command, does: intent, ...(command.startsWith("edit.") ? {} : { step: result.feature }), ...(all.length ? { values: all.slice(0, MAX_VALUES) } : {}), ...(all.length > MAX_VALUES ? { values_left_out: all.length - MAX_VALUES } : {}), ...(status === "ok" ? {} : { status }), ...(ask ? { ask } : {}), revision };
+      return { command, does: clip(intent), ...(command.startsWith("edit.") ? {} : { step: result.feature }), ...(all.length ? { values: all.slice(0, MAX_VALUES).map((v) => ({ ...v, value: clip(v.value), was: clip(v.was) })) } : {}), ...(all.length > MAX_VALUES ? { values_left_out: all.slice(MAX_VALUES).map(({ value: _, was: __, ...what }) => what) } : {}), ...(status === "ok" ? {} : { status }), ...(ask ? { ask } : {}), revision };
     };
     this.tell("change", data());
   }

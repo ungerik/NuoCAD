@@ -9,12 +9,12 @@
 import { create } from "zustand";
 import { UserRefused, type AnsweredValue, type AskAnswer, type AskKind, type AskPick, type AskRequest, type AskState, type AskValue, type UserEndpoint } from "../../mcp/user.js";
 import type { SelectionItem } from "../../mcp/view.js";
-import { UNITS } from "../../ops/expr.js";
+import { UNITS, withoutFormulaMarker } from "../../ops/expr.js";
 import type { ParameterRow } from "../../ops/parameters.js";
 import type { OpCall, PreviewSnapshot } from "../../runtime/protocol.js";
 import type { PickMode } from "../../view/selectNames.js";
 import { formatBare, parseAngle, parseLength } from "../sketch/snap.js";
-import { designNow, onDesignLeft, previewKey, useStore, type AppState } from "../store.js";
+import { designNow, onDesignLeft, previewKey, useStore, type AppState, type Sel } from "../store.js";
 import { useSelectMode, type PickFilter } from "../viewport/selectMode.js";
 import { landingAsk, tellAnswer, tellSelection, userFeed } from "./events.js";
 import { forCommands, selected, selectionItem } from "./selection.js";
@@ -148,8 +148,12 @@ export function fieldProblem(f: AskField): string | null {
   return f.spec.max !== undefined && v > f.spec.max ? `at most ${of(f.spec.max)}` : null;
 }
 
-/** The fields the user moved off the design's value. */
-const changed = (o: OpenAsk): AskField[] => o.fields.filter((f) => f.text !== null && fieldValue(f) !== f.was);
+/** The fields to set: those the user moved off the design's value and, once there is one, those they set to the value it has
+ *  by an expression, which the change could move. */
+const changed = (o: OpenAsk): AskField[] => {
+  const moved = (f: AskField) => f.text !== null && fieldValue(f) !== f.was;
+  return o.fields.some(moved) ? o.fields.filter((f) => moved(f) || (f.text !== null && f.expression !== null)) : [];
+};
 
 /** 1, 2 or 5 times a power of ten, at most `v`. */
 function niceStep(v: number): number {
@@ -179,7 +183,7 @@ async function lookUp(spec: AskValue): Promise<Found | string> {
     if (p.source !== "user" || p.read_only) return `${p.name} is read-only: it measures the design`;
     const unit = UNITS.find(([n]) => n === p.unit)?.[1];
     if (p.unit !== "" && unit !== "length" && unit !== "angle") return `${p.name} is no length, angle or plain number`;
-    return { label: p.name, kind: unit === "length" || unit === "angle" ? unit : "number", was: p.value, expression: p.uses.length ? p.expression : null };
+    return { label: p.name, kind: unit === "length" || unit === "angle" ? unit : "number", was: p.value, expression: p.uses.length ? withoutFormulaMarker(p.expression) : null };
   }
   const snap = s.snapshot, at = snap && namedStep(spec.step!, snap);
   if (!at) return `the design has no step ${JSON.stringify(spec.step)}`;
@@ -215,8 +219,9 @@ function triedProblem(o: OpenAsk, p: PreviewSnapshot): string | null {
   const ev = p.result.evaluation, broken = p.broken?.[0], snap = useStore.getState().snapshot;
   if (ev.status === "failed" || ev.status === "conflict") return ev.error?.what ?? ev.conflict?.phrase ?? ev.status;
   if (broken) return `${(snap && namedStep(broken.feature, snap)?.name) ?? "a step"} would fail: ${broken.error}`;
+  const set = changed(o);
   for (const f of o.fields) {
-    const v = f.expression !== null && fieldValue(f) === f.was ? p.result.changed_values?.[f.spec.parameter!] : undefined;
+    const v = f.expression !== null && !set.includes(f) ? p.result.changed_values?.[f.spec.parameter!] : undefined;
     const problem = typeof v === "number" ? fieldProblem({ ...f, text: null, was: v }) : null;
     if (problem) return `${f.label} would be ${formatBare(v!)}${unitOf(f) ? ` ${unitOf(f)}` : ""}: ${problem}`;
   }
@@ -274,10 +279,11 @@ export const setAskNote = (note: string): void => patch({ note: note.slice(0, 10
 const MAX_PICKS = 64;
 
 /** What the user has selected of the kinds asked for. */
-export function askPicks(pick: AskPick, s: AppState = useStore.getState()): readonly SelectionItem[] {
+export const askPicks = (pick: AskPick, s: AppState = useStore.getState()): SelectionItem[] => pickedSels(pick, s).map((x) => selectionItem(x, s));
+function pickedSels(pick: AskPick, s: AppState): Sel[] {
   // A click on a component picks the place clicked, an occurrence, which names its component.
   const asked = (kind: string) => !pick.kinds || (pick.kinds as readonly string[]).includes(kind) || (kind === "occurrence" && pick.kinds.includes("component"));
-  return selected(s).map((x) => selectionItem(x, s)).filter((x) => asked(x.kind));
+  return selected(s).filter((x) => asked(selectionItem(x, s).kind));
 }
 
 /** Why Done can't be pressed yet, or null. */
@@ -328,22 +334,26 @@ async function land(id: string): Promise<string | null> {
 
 /** Done: the values land as one change, and the agent gets them with the picks. */
 export async function answerAsk(): Promise<void> {
-  const o = useAgentAsk.getState().open, { selection } = useStore.getState();
+  const o = useAgentAsk.getState().open, at = useStore.getState();
   if (!o || o.sending || askBlocked(o)) return;
   tellSelection();
-  const picked = o.pick && askPicks(o.pick);
+  const picks = o.pick && pickedSels(o.pick, at);
+  let picked = picks && forCommands(picks, at);
   if (o.fields.length) {
     patch({ sending: true, error: null });
     const why = await land(o.id);
     if (useAgentAsk.getState().open?.id !== o.id) return;
-    if (why !== null) return patch({ sending: false, error: why });
+    if (why !== null) {
+      patch({ sending: false, error: why });
+      // The design may have moved on meanwhile.
+      return preview();
+    }
+    // The picks are those at Done. Where the change rebuilt them, their faces and edges are numbered anew: the refs hold.
+    picked &&= useStore.getState().selection === at.selection ? forCommands(picks!) : picked.map(({ index: _, ...x }) => x as SelectionItem);
   }
   const now = useAgentAsk.getState().open!;
-  const values = now.fields.map((f): AnsweredValue => ({ ...(f.spec.parameter !== undefined ? { parameter: f.spec.parameter } : { step: f.spec.step!, param: f.spec.param! }), label: f.label, unit: unitOf(f), value: fieldValue(f)!, was: f.asked }));
-  // The picks are those at Done. Where the change rebuilt them, their faces and edges are numbered anew: the refs hold.
-  const stands = useStore.getState().selection === selection;
-  const picks = picked && forCommands(stands ? askPicks(o.pick!) : picked.map(({ index: _, ...x }) => x as SelectionItem));
-  settle("answered", { ...(picks ? { picked: picks } : {}), ...(values.length ? { values } : {}), ...outcome(now) });
+  const values = now.fields.map((f): AnsweredValue => ({ ...(f.spec.parameter !== undefined ? { parameter: f.spec.parameter } : { step: f.spec.step!, param: f.spec.param! }), label: f.label, unit: unitOf(f), value: f.was ?? fieldValue(f)!, was: f.asked }));
+  settle("answered", { ...(picked ? { picked } : {}), ...(values.length ? { values } : {}), ...outcome(now) });
 }
 
 /** Decline: the agent hears that the user won't, with their note. */
@@ -428,7 +438,8 @@ export function tabUserEndpoint(): UserEndpoint {
       off();
       const busy = () => {
         const open = useAgentAsk.getState().open;
-        if (open && (open.session !== session || open.sending)) throw new UserRefused("Busy", `the user has another agent's request open ("${open.prompt}")`, `try again once it is answered; if it was yours, from an earlier connection, take it back: user.withdraw {"ask": "${open.id}"}`);
+        if (open?.sending && open.session === session) throw new UserRefused("Busy", "the user has just answered your open request", "call user.answer, then ask");
+        if (open && open.session !== session) throw new UserRefused("Busy", `the user has another agent's request open ("${open.prompt}")`, `try again once it is answered; if it was yours, from an earlier connection, take it back: user.withdraw {"ask": "${open.id}"}`);
       };
       busy();
       const s = useStore.getState();

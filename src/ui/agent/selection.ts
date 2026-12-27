@@ -4,6 +4,7 @@
 
 import { commandRef } from "../../mcp/app/scene.js";
 import { MAX_SELECTION_ITEMS, type SelectionAnswer, type SelectionItem } from "../../mcp/view.js";
+import { rolesTaken } from "../../view/scenePayload.js";
 import { selectionItem } from "../../view/selection.js";
 import { selKey } from "../../view/selectRules.js";
 import { useStore, type Sel } from "../store.js";
@@ -13,9 +14,21 @@ type Store = ReturnType<typeof useStore.getState>;
 
 export { selectionItem };
 
-/** `items` with each ref as a command takes it (commandRef): a face by its role alone, and none for one no command can name.
- *  What user.ask answers and the feed tells is passed on to commands as it stands. */
-export const forCommands = (items: readonly SelectionItem[]): SelectionItem[] => items.map((x) => (x.ref && "step" in x.ref ? { ...x, ref: commandRef({ ref: x.ref }) } : x));
+const PARTS = { face: "faces", edge: "edges", vertex: "vertices" } as const;
+
+/** `sels` as user.ask answers them and the feed tells them, whose refs an agent passes on to commands as they stand: a face
+ *  by its role alone, and null where no command can name it (commandRef), as when another body has a face of the same name. */
+export function forCommands(sels: readonly Sel[], s: Store = useStore.getState()): SelectionItem[] {
+  const taken = s.snapshot && rolesTaken(s.snapshot);
+  return sels.map((sel) => {
+    const x = selectionItem(sel, s);
+    if (!x.ref || !("step" in x.ref)) return x;
+    const part = PARTS[x.kind as keyof typeof PARTS] as (typeof PARTS)[keyof typeof PARTS] | undefined;
+    const by = part && x.ref.role !== undefined ? taken?.(x.ref.step, part).get(x.ref.role) : undefined;
+    const maker = s.snapshot?.bodies.find((b) => b.name === x["body"])?.maker;
+    return { ...x, ref: commandRef({ ref: x.ref, ...(by !== undefined && by !== maker ? { shared: true as const } : {}) }) };
+  });
+}
 
 /** All that is selected, with the open dialog's picks. */
 export function selected(s: Store): Sel[] {

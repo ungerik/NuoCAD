@@ -13,7 +13,7 @@ import { answerAsk, askBlocked, declineAsk, setAskNote, setAskValue, slideAskVal
 import { agentActs, SETTLE_MS, startUserFeed } from "../src/ui/agent/events.js";
 import { AgentAsk, askedPicks } from "../src/ui/viewport/AgentAsk.js";
 import { useSelectMode } from "../src/ui/viewport/selectMode.js";
-import { selectionNow } from "../src/ui/agent/selection.js";
+import { forCommands, selectionNow } from "../src/ui/agent/selection.js";
 import { useStore } from "../src/ui/store.js";
 import { connected, mutated } from "./ui-support.js";
 
@@ -158,6 +158,58 @@ describe("user.ask", () => {
     expect(answerOf(await asked).values).toEqual([expect.objectContaining({ parameter: "len", value: 21, was: 20 }), expect.objectContaining({ parameter: "span", value: 42, was: 40 })]);
     const span = ((await store().read("parameters.list", {})) as { value: { parameters: { name: string; expression: string }[] } }).value.parameters.find((p) => p.name === "span")!;
     expect(span.expression).toBe("len * 2");
+  });
+
+  it("sets a value the user fixed though the design has it by a formula, and answers what the design holds", async () => {
+    await box();
+    await mutated({ op: "execute", id: "parameters.add", params: { name: "span", expression: "=len * 2" } }, "a parameter");
+    const ask = async (set: () => void) => {
+      const asked = user("user.ask", { prompt: "How long?", values: [{ parameter: "len" }, { parameter: "span" }] });
+      await expect.poll(() => open()?.fields.length).toBe(2);
+      set();
+      await answerAsk();
+      return answerOf(await asked).values!.map((v) => v.value);
+    };
+    // Only len: span follows its formula, given with a leading "=".
+    expect(await ask(() => setAskValue(0, "21"))).toEqual([21, 42]);
+    // Both, while another edit makes span come to just what the user typed.
+    let other: Promise<unknown> | null = null;
+    expect(await ask(() => {
+      setAskValue(0, "30");
+      setAskValue(1, "44");
+      other = store().mutate({ op: "execute", id: "parameters.change", params: { name: "len", expression: "22 mm" } }, "elsewhere");
+    })).toEqual([30, 44]);
+    await other;
+    const rows = ((await store().read("parameters.list", {})) as { value: { parameters: { value: number }[] } }).value.parameters;
+    expect(rows.map((p) => p.value)).toEqual([30, 44]);
+  });
+
+  it("answers only the picks made for it, also when a dialog opens and takes others while the values land", async () => {
+    await box();
+    await mutated({ op: "execute", id: "parameters.add", params: { name: "free", expression: "1 mm" } }, "a parameter no body reads");
+    const asked = user("user.ask", { prompt: "Which face?", pick: { kinds: ["face"], max: 1 }, values: [{ parameter: "free" }] });
+    await expect.poll(() => open()).not.toBeNull();
+    store().select({ kind: "face", body: bodyName(), index: 1 });
+    setAskValue(0, "2");
+    const done = answerAsk();
+    store().openDialog({ kind: "measure", items: [{ kind: "face", body: bodyName(), index: 3 }] } as never);
+    await done;
+    expect(answerOf(await asked).picked).toHaveLength(1);
+    store().openDialog(null);
+  });
+
+  it("gives no ref for a face whose name another body has too, as a command would take the other", async () => {
+    const ids: string[] = [];
+    const run = async (id: string, params: object) => (ids.push((await mutated({ op: "execute", id, params } as never, id)).feature), store().snapshot!.bodies);
+    await run("solid.box", { length: 40, width: 40, height: 10, name: "Plate" });
+    await run("solid.cylinder", { radius: 4, height: 30, name: "Pin" });
+    const [plate, pin] = store().snapshot!.bodies.map((b) => b.name);
+    await run("solid.combine", { target: plate, tools: [pin], operation: "cut", keep_tools: true });
+    await run("solid.move", { bodies: [plate, pin], translate: [5, 0, 0] });
+    const sels = store().snapshot!.bodies.flatMap((b) => b.faces.map((_, index) => ({ kind: "face" as const, body: b.name, index })));
+    const named = forCommands(sels).flatMap((x) => (x.ref ? [JSON.stringify(x.ref)] : []));
+    expect(new Set(named).size).toBe(named.length);
+    expect(named.length).toBeLessThan(sels.length);
   });
 
   it("lands no value that breaks another step, and says which", async () => {
@@ -431,14 +483,31 @@ describe("user.events", () => {
     expect(await all()).toEqual([]);
   });
 
-  it("counts the values of one change it leaves out", async () => {
+  it("tells the change of a Done that lands while an agent acts", async () => {
+    const step = await box();
+    await user("user.ask", { prompt: "How high?", values: [{ step, param: "height" }], wait_s: 0 });
+    await all();
+    setAskValue(0, "9");
+    const done = answerAsk();
+    await Promise.all([done, agentActs(async () => void (await done))]);
+    await expect.poll(async () => (await all({ since: "" })).slice(-2).map((e) => e.kind)).toEqual(["change", "answer"]);
+    await user("user.answer");
+  });
+
+  it("names the values of one change it leaves out, and the kinds of all that is selected", async () => {
     await box();
     await all();
     const names = Array.from({ length: 205 }, (_, i) => `p${i}`);
-    await mutated({ op: "execute", id: "parameters.import", params: { text: `name,unit,expression\n${names.map((n, i) => `${n},mm,${i + 1}`).join("\n")}` } } as never, "a table");
+    await mutated({ op: "execute", id: "parameters.import", params: { text: `name,unit,expression\n${names.map((n, i) => `${n},${i ? "mm" : "text"},${i ? i + 1 : "x".repeat(3000)}`).join("\n")}` } } as never, "a table");
     const [e] = await all({ wait_s: 5 });
-    expect(e!.data["values"]).toHaveLength(200);
-    expect(e!.data["values_left_out"]).toBe(5);
+    expect(e!.data["values"]).toHaveLength(32);
+    expect((e!.data["values"] as { value: string }[])[0]!.value).toHaveLength(201);
+    expect(e!.data["values_left_out"]).toHaveLength(173);
+    expect(e!.data["values_left_out"]).toContainEqual({ parameter: "p204" });
+    useStore.setState({ selection: [...Array.from({ length: 64 }, (_, index) => ({ kind: "edge" as const, body: "none", index })), { kind: "body", body: bodyName() }] });
+    const [s] = await all({ wait_s: 5 });
+    expect(s!.data).toMatchObject({ count: 65, kinds: ["edge", "body"] });
+    expect(s!.data["items"]).toHaveLength(64);
   });
 });
 
