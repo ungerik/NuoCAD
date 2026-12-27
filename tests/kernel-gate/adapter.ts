@@ -1,0 +1,32 @@
+// How a second adapter of GeometryKernel is plugged into the tests beside today's (docs/kernel-gate-km0-measuring.md,
+// "Plugging in a second adapter"). KERNEL_SECOND names a TypeScript or JavaScript file, relative to the repository, that
+// exports `openAdapter`.
+
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import type { GeometryKernel } from "../../src/kernel/types.js";
+import type { Method } from "./methods.js";
+
+export interface SecondAdapter {
+  /** What the reports call it. */
+  readonly name: string;
+  /** The methods it implements. A call of any other is stopped by the harness, whatever `kernel` would do with it. */
+  readonly methods: readonly Method[];
+  readonly kernel: Partial<GeometryKernel>;
+  /** Allocates memory that has nothing to do with the next call and keeps some of it, so that the call finds its instance's
+   *  heap in another state: KERNEL_DISTURB=1 runs it before every call. OCCT orders some results by memory address. */
+  readonly disturb?: () => void;
+}
+
+export type OpenAdapter = () => Promise<SecondAdapter>;
+
+const ROOT = path.resolve(import.meta.dirname, "..", "..");
+/** Today's adapter once more, its bodies hidden behind handles: what the harness is checked with. */
+const TODAY = "tests/kernel-gate/today.ts";
+
+export async function openSecond(file: string | undefined = process.env.KERNEL_SECOND): Promise<SecondAdapter> {
+  const from = path.resolve(ROOT, file || TODAY);
+  const { openAdapter } = (await import(/* @vite-ignore */ pathToFileURL(from).href)) as { openAdapter?: OpenAdapter };
+  if (!openAdapter) throw new Error(`${from} exports no openAdapter (tests/kernel-gate/adapter.ts)`);
+  return openAdapter();
+}
