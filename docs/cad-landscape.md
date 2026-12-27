@@ -551,7 +551,8 @@ Browser CAD in TypeScript, Three.js and OCCT 8.0.1 WASM.
 *Note 2026-12-27:* three things moved after this survey, and [rust-kernel-research.md](rust-kernel-research.md)
 has them. solidcraft replaced truck with solidcore, a Rust port of NVIDIA's SMLib. OCCT's vendor published
 CascadeGeometryLight, the interface of a C API over a new kernel, and announced CascadeWorkspace, a CAD workspace
-with AI agents. And OCCT's own documentation advises against keeping BRepGraph ids as durable identifiers.
+with AI agents. And OCCT's own documentation advises against keeping BRepGraph ids as durable identifiers. Since
+then a third party has published a direct Rust port of OCCT, and a public benchmark compares B-rep kernels.
 
 - **OCCT 8.0.0** (2026-05-07):
   - More than 500 changes since 7.9.

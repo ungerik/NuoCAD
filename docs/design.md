@@ -1424,7 +1424,8 @@ Consequences, stated rather than glossed:
 ### Whether the kernel needs its own process at all
 
 *Note 2026-12-27:* `plans/2026-12-27-occt-kernel-module.md` ("Crashes and recovery", step KM6) proposes an answer:
-bodies kept as bytes outside the kernel, and a fresh instance after a trap. It is not built.
+bodies kept as records outside the kernel, and a fresh instance inside the same worker after a trap. It is not
+built, and it does not end an operation that hangs.
 
 **Open, and cheaper to settle than to argue.** An earlier draft asserted that
 replicad-opencascadejs aborts fatally on degenerate input and therefore *must* be isolated.

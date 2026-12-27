@@ -831,7 +831,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   methods end to end, measured against today's adapter, with the owner's go or no-go), KM1 (the API as types, and
   the changes to today's interface), KM2 (the operations in six families, each checked against today's adapter call
   by call), KM3 (the switch), KM4 (remove replicad), KM5 (the procedure for a new OCCT release), KM6 (a fresh kernel
-  after a crash, and the change retried), KM7 (the app's own code on the new API).
+  after a crash, and the same change retried; an operation that hangs is not covered), KM7 (the app's own code on
+  the new API).
 - **Why:** the owner's request of 2026-12-27: the best possible Rust and TypeScript API over the original C++, so
   that upstream's bug fixes keep arriving, with the option to replace the C++ by a Rust kernel later. It makes any
   OCCT class reachable (today's build binds 302), gives failures as data and time limits where OCCT allows them,
@@ -845,8 +846,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   3 (how embedding apps change over from the replicad peer dependencies), 4 (what the gate must show for a go), 5
   (whether upstream solidcraft's Rust may be taken where a gap is filled), 6 (whether to ask OCCT's vendor about
   CascadeGeometryLight), 7 (when this starts), 8 (whether the kernel recovers from crashes by itself, which keeps
-  bodies outside the kernel), 9 (whether to measure solidcore, upstream's Rust kernel, before the operations move).
-- **Effort:** CC M for KM0; CC XL for all steps. **Priority:** P2, a placeholder until decision 7. **Depends on:**
+  a record of every body outside the kernel; with two additions: trying another way after a crash, and ending an
+  operation that hangs), 9 (whether to measure a Rust kernel, solidcore first, on NuoCAD's own parts), 10 (whether
+  the sketch solver PlaneGCS comes under the kernel's API, as a module of its own, when its Rust replacement is
+  ported).
+- **Related, not on `main`:** a research session of 2026-12-23 collected five OCCT bugs with C++ cases and built
+  OCCT 8.0.2 for today's package (`docs/opencascade-bugs.md` on the local branch
+  `research/opencascade-project-health`). Its open questions are where that build is hosted, which decision 2 also
+  answers, and what is reported upstream.
+- **Effort:** CC L for KM0; CC XL for all steps. **Priority:** P2, a placeholder until decision 7. **Depends on:**
   decisions 4 and 7 for KM0.
 
 ## P1 — Features BenchCAD's parts need, each with the BenchCAD tests it lands with (2026-12-21)
