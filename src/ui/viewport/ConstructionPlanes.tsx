@@ -26,7 +26,7 @@ export function ConstructionPlanes({ xray }: { xray: boolean }) {
   const size = useOriginSize();
   const drafted = useStore((s) => (isPlaneDialog(s.dialog) ? (s.dialog.editing ?? s.preview?.snapshot.result.feature) : undefined));
   const dialog = useStore((s) => s.dialog);
-  const picked: readonly unknown[] = isPlaneDialog(dialog) ? pickedDatums(dialog) : dialog?.kind === "redefine" ? [dialog.plane] : [];
+  const picked: readonly unknown[] = isPlaneDialog(dialog) ? pickedDatums(dialog) : dialog?.kind === "redefine" ? [dialog.plane] : dialog?.kind === "mirrorBodies" ? [dialog.plane?.value] : [];
   const cuts = useStore((s) => (s.dialog?.kind === "splitBody" ? s.dialog.tools : undefined));
   const hidden = useStore((s) => s.hiddenPlanes);
   const selection = useStore((s) => s.selection);

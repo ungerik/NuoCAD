@@ -46412,14 +46412,13 @@
       "batchable": true,
       "supportedVariants": [
         "bodies (body names, at least one, each once, of any component; the step records the step that made each) reflected in plane, each image a new body: one step per image, all in one undo; name names a single image (else Body (2))",
-        "plane: XY, XZ or YZ of the active component, {origin, normal}, {origin, x_dir, y_dir}, or {face: {step, role}} (a flat face, which the mirror follows)",
+        "plane: XY, XZ or YZ of the active component, {origin, normal}, {origin, x_dir, y_dir}, {face: {step, role}} (a flat face) or a construction plane by its step id or name, the last two followed as the model changes",
         "combine: true joins each image to its own body, which keeps its name and its faces' names; the image's faces are <mirror step>:<face>",
         "a cosmetic thread is on the image too, of the other hand"
       ],
       "rejectedModes": [
         "features (mirroring features: not ported)",
         "components (component.mirror), placements (one of several placements of a body)",
-        "construction planes (not ported yet)",
         "body_name (name names the new body)",
         "name with combine, or with several bodies",
         "combine of a surface body or of a mesh body",
@@ -46453,11 +46452,9 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": [
-                  "XY",
-                  "XZ",
-                  "YZ"
-                ]
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "XY, XZ, YZ, or a construction plane by its step id or name"
               },
               {
                 "type": "object",
@@ -46570,7 +46567,7 @@
                 }
               }
             ],
-            "description": "the plane to mirror in, in the active component's coordinates, or a flat face of the model"
+            "description": "the plane to mirror in, in the active component's coordinates, a construction plane or a flat face of the model"
           },
           "combine": {
             "type": "boolean",
@@ -47039,7 +47036,7 @@
         "bodies (body names, each once, of any component): one step makes every copy; without join each copy is a body of its own, in its original's component",
         "features (step ids, or feature names, each once): the steps are done again at every place, in the order of the history: a hole is drilled from the face it finds there, a cut or a boss goes to every body it meets or to the ones the feature names, a fillet or chamfer goes on the copy of the edge its own feature made (pattern both), a feature that made a body gives copies of that body; a pattern of features can be repeated too. A copy's faces are named {step: \"<pattern step>\", role: \"<body>:<pattern step>~3:<feature step>:<the face's own name>\"}",
         "faces ({step, role}, all of one solid body, an imported one too): the pocket, hole or boss they belong to repeated on that body, as it stands at the step; a copy's faces are named {step: \"<pattern step>\", role: \"<body>:<pattern step>~3:<the face's own name>\"}",
-        "axis: X, Y or Z of the world, {origin, dir}, {sketch, curve} (a line), {edge: {step, role}} (straight or circular) or {face: {step, role}} (a round face), each followed as the model changes",
+        "axis: X, Y or Z of the world, {origin, dir}, {sketch, curve} (a line), {edge: {step, role}} (straight or circular), {face: {step, role}} (a round face) or a construction axis by its step id or name ({axis: <step id>}), each followed as the model changes",
         "angle: 360 (the default) spreads the copies over the whole circle; less spreads them from the first to the last over that angle",
         "a copy is named in references by its place: {step: \"<pattern step>\", role: \"<pattern step>~3:top\"} is the top of the third one along direction 1, `~3.2` the second along direction 2 beside it, `~3~2` the third one of the second body; it stays that copy when counts, spacings or skips change, and comes back when a lowered count is raised again",
         "join: true joins what touches or overlaps; a joined body keeps the name of the first original in it",
@@ -47052,7 +47049,6 @@
         "components, occurrences (patterns of components are not ported: place a component again with occurrence.copy)",
         "skip_members (leaving out one of several objects of a copy), body_name, body_name_template, body_name_start (give body_names)",
         "more than 1000 instances (upstream: 10,000)",
-        "construction axes (not ported yet)",
         "expressions in the axis"
       ],
       "dependencies": [
@@ -47136,11 +47132,10 @@
           "axis": {
             "anyOf": [
               {
-                "enum": [
-                  "X",
-                  "Y",
-                  "Z"
-                ]
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "X, Y or Z of the world, or a construction axis by its step id or name"
               },
               {
                 "type": "object",
@@ -47279,9 +47274,24 @@
                     ]
                   }
                 }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "axis"
+                ],
+                "properties": {
+                  "axis": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "description": "a construction axis by its step id or name; recorded by its step id"
               }
             ],
-            "description": "what the copies turn about: an axis of the world, a line in space, a line of a sketch (by its step id or name, and the curve's id), an edge or a round face"
+            "description": "what the copies turn about: an axis of the world, a line in space, a line of a sketch (by its step id or name, and the curve's id), an edge, a round face or a construction axis"
           },
           "count": {
             "anyOf": [
@@ -48112,7 +48122,7 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "axis: a sketch line, x|y, X|Y|Z, {type: world|sketch_axis, axis}, {origin, dir}, {sketch, curve}, {edge: {step, role}} (straight or circular), {face: {step, role}} (cylindrical)",
+        "axis: a sketch line, x|y, X|Y|Z, {type: world|sketch_axis, axis}, {origin, dir}, {sketch, curve}, {edge: {step, role}} (straight or circular), {face: {step, role}} (cylindrical), or a construction axis by its step id or name ({axis: <step id>}), which the revolve follows",
         "angle (degrees, default 360; negative turns the other way), angle2 (Two Sides), direction: symmetric|positive (positive is one way, as without it)",
         "to: a point, a plane through the axis, or a flat face through the axis (To Object)",
         "profiles: as solid.extrude's (default the extrude's rule)",
@@ -48123,7 +48133,7 @@
       "rejectedModes": [
         "angle as an expression string (numbers only)",
         "convention: legacy_axis_start",
-        "construction axes, planes and points (axis or to by a construction's name; component origin axes)",
+        "construction planes and points as to; component origin axes",
         "an axis on a cone or torus face",
         "to: a plane or face that does not hold the axis (the solid ending in it)",
         "face / face_body / fixed (a body's flat face as the profile)",
@@ -48209,7 +48219,7 @@
             ]
           },
           "axis": {
-            "description": "what the profile turns about, in the sketch's plane: a line of the sketch by its curve id (construction lines too), x or y (the sketch's axes), X, Y or Z (a world axis through the origin), {type: world, axis} or {type: sketch_axis, axis} (as upstream saves them), {origin, dir} (a line in space, mm), {sketch, curve} (a line of another sketch, by its sketch.create step id, followed as that sketch changes), {edge: {step, role}} (a straight edge, or a circular edge: through its centre along its normal) or {face: {step, role}} (a cylindrical face's axis), each followed as the model changes. Any but the sketch's own must lie in the sketch's plane; an axis through the profile is refused",
+            "description": "what the profile turns about, in the sketch's plane: a line of the sketch by its curve id (construction lines too), x or y (the sketch's axes), X, Y or Z (a world axis through the origin), {type: world, axis} or {type: sketch_axis, axis} (as upstream saves them), {origin, dir} (a line in space, mm), {sketch, curve} (a line of another sketch, by its sketch.create step id, followed as that sketch changes), {edge: {step, role}} (a straight edge, or a circular edge: through its centre along its normal), {face: {step, role}} (a cylindrical face's axis) or a construction axis (its step id or name, alone or as {axis}; a line of the sketch by that id comes first), each followed as the model changes. Any but the sketch's own must lie in the sketch's plane; an axis through the profile is refused",
             "oneOf": [
               {
                 "type": "string",
@@ -48374,6 +48384,21 @@
                     ]
                   }
                 }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "axis"
+                ],
+                "properties": {
+                  "axis": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "description": "a construction axis by its step id or name; recorded by its step id"
               }
             ]
           },
@@ -53991,7 +54016,6 @@
       ],
       "rejectedModes": [
         "angle as an expression string (numbers only)",
-        "construction axes (by name)",
         "an axis on a cone or torus face",
         "whole_curves: false (a face per span)",
         "body_name (name is the body's)"
@@ -54082,7 +54106,7 @@
             ]
           },
           "axis": {
-            "description": "what the profile turns about, in the sketch's plane: a line of the sketch by its curve id (construction lines too), x or y (the sketch's axes), X, Y or Z (a world axis through the origin), {type: world, axis} or {type: sketch_axis, axis} (as upstream saves them), {origin, dir} (a line in space, mm), {sketch, curve} (a line of another sketch, by its sketch.create step id, followed as that sketch changes), {edge: {step, role}} (a straight edge, or a circular edge: through its centre along its normal) or {face: {step, role}} (a cylindrical face's axis), each followed as the model changes. Any but the sketch's own must lie in the sketch's plane; an axis through the profile is refused",
+            "description": "what the profile turns about, in the sketch's plane: a line of the sketch by its curve id (construction lines too), x or y (the sketch's axes), X, Y or Z (a world axis through the origin), {type: world, axis} or {type: sketch_axis, axis} (as upstream saves them), {origin, dir} (a line in space, mm), {sketch, curve} (a line of another sketch, by its sketch.create step id, followed as that sketch changes), {edge: {step, role}} (a straight edge, or a circular edge: through its centre along its normal), {face: {step, role}} (a cylindrical face's axis) or a construction axis (its step id or name, alone or as {axis}; a line of the sketch by that id comes first), each followed as the model changes. Any but the sketch's own must lie in the sketch's plane; an axis through the profile is refused",
             "oneOf": [
               {
                 "type": "string",
@@ -54247,6 +54271,21 @@
                     ]
                   }
                 }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "axis"
+                ],
+                "properties": {
+                  "axis": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "description": "a construction axis by its step id or name; recorded by its step id"
               }
             ]
           },

@@ -10,6 +10,7 @@ import { EDGE_BLENDS } from "./edgeRefs.js";
 import { conflictKey, ROOT_COMPONENT, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import type { Body, Topology, Vec3 } from "../kernel/types.js";
 import { IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, mulMat, tidyMat, type Mat34 } from "../geom/placement.js";
+import { bodyDatum } from "./bodyMotion.js";
 import { constructRefList, datumOfRole, isConstructCommand, refValue, withRefAt } from "./construct.js";
 import { planeRefOf } from "./constructplane.js";
 import { featureIds } from "./featureBodies.js";
@@ -250,6 +251,8 @@ export function withRebinds(s: FoldedStep, folded: Folded): FoldedStep {
     const to = datumOfRole(ref.role) && answer(ref);
     if (to) params = withRefAt(params, at, refValue(to, bare));
   }
+  const datum = bodyDatum(s.command, params), onDatum = datum && answer(datum.ref);
+  if (onDatum) params = { ...params, [datum.key]: refValue(onDatum, datum.key === "plane") };
   // What a sketch edit drew and the files its references were picked on (sources.ts) are kept as recorded.
   const decided: Record<string, unknown> = Object.fromEntries(Object.entries(s.decided ?? {}).map(([k, v]) => [k, k === "sketch" || k === "sources" ? v : walk(v)]));
   const pick = placedPick(s);

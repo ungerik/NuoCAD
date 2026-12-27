@@ -454,7 +454,9 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   `owner:<plane step>:plane`, answered by another construction plane, a flat face or a retract. A plane measured from a face,
   edge or corner refers to it by step and role, as above, in its own component only. A construction axis exposes `axis` and
   a construction point `point` the same way (2026-12-27; `src/ops/construct.ts`): `{axis: <step id>}` and
-  `{construct_point: <step id>}` name them, a conflict on one is answered by another of its kind.
+  `{construct_point: <step id>}` name them, a conflict on one is answered by another of its kind. A revolve and a circular pattern name their axis, and a
+  mirror its plane, the same way (`bodyDatum`, `src/ops/bodyMotion.ts`), in the step's own component only. A revolve reads
+  the axis without its `reverse`, as upstream does.
 - **Roles a move, a copy and a mirror expose** (2026-12-22; `src/ops/bodyMotion.ts`, `Replayer.runMotion`): a body moved
   in place keeps its identity (its maker step) and every name, as upstream's does. The step exposes the moved body's
   roles as they are, and the steps before it are read through the move: replay keeps each body's motions in log order,

@@ -16,7 +16,8 @@ import { MAX_ID_CHARS, type EntityRef } from "../log/document.js";
 import type { Topology, Vec3 } from "../kernel/types.js";
 import { applyDir, applyPoint, columnMajorProblem, determinant, IDENTITY_MAT, invertRigid, isPlacement, MAX_PLACEMENT_MM, MAX_ROTATION_TOLERANCE, mulMat, orthogonalityError, orthonormalised, readMat, reflectionMat, rotationMat, ROTATION_TOLERANCE, translationMat, type Mat34 } from "../geom/placement.js";
 import { isEdgeRef } from "./edgeRefs.js";
-import { parseRevolveAxis } from "./revolve.js";
+import { planeRefOf } from "./constructplane.js";
+import { parseRevolveAxis, REVOLVES } from "./revolve.js";
 import { roleParts } from "./roles.js";
 import { parseFaceRef, resolveFrame } from "./sketchplane.js";
 import type { ThreadInfo } from "./hole.js";
@@ -152,6 +153,20 @@ export function motionRefs(command: string, p: Readonly<Record<string, unknown>>
   return plane && "face" in plane ? [{ key: "plane", path: "/plane/face", kind: "face", ref: plane.face }] : [];
 }
 
+/** The construction axis or plane a revolve or a circular pattern turns about or a mirror reflects in, by its step (a
+ *  call may give its name for the step), or null. */
+export function bodyDatum(command: string, p: Readonly<Record<string, unknown>>): { readonly key: "axis" | "plane"; readonly ref: EntityRef } | null {
+  if (command === "solid.mirror") {
+    const plane = parseMirrorPlane(p["plane"]);
+    return plane && "plane" in plane ? { key: "plane", ref: plane.plane } : null;
+  }
+  const axis = command === "solid.pattern.circular" || REVOLVES.has(command) ? parseRevolveAxis(p["axis"]) : null;
+  return axis?.kind === "axis" ? { key: "axis", ref: axis.ref } : null;
+}
+
+/** `p` with the axis or plane `key` holds given as the construction step `step`. */
+export const withBodyDatum = (p: Readonly<Record<string, unknown>>, key: "axis" | "plane", step: string): Record<string, unknown> => ({ ...p, [key]: key === "axis" ? { axis: step } : step });
+
 const isVec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x));
 const VEC = "[x, y, z] in mm, each a number or an expression";
 
@@ -245,12 +260,15 @@ export function turnedBy(axis: Vec3, degrees: number, origin: Vec3): Mat34 {
 
 // solid.mirror's params.
 
-/** The plane a mirror reflects in: a point and a normal in the step's component, or a flat face of the model. */
-export type MirrorPlane = { readonly origin: Vec3; readonly normal: Vec3 } | { readonly face: EntityRef };
+/** The plane a mirror reflects in: a point and a normal in the step's component, a flat face of the model or a
+ *  construction plane. */
+export type MirrorPlane = { readonly origin: Vec3; readonly normal: Vec3 } | { readonly face: EntityRef } | { readonly plane: EntityRef };
 
-/** A mirror's `plane`: XY, XZ or YZ, `{origin, normal}`, `{origin, x_dir, y_dir}` as a sketch's plane, or `{face: {step,
- *  role}}`; null for anything else. */
+/** A mirror's `plane`: XY, XZ or YZ, `{origin, normal}`, `{origin, x_dir, y_dir}` as a sketch's plane, `{face: {step,
+ *  role}}`, or a construction plane's step id (or, in a call, its name); null for anything else. */
 export function parseMirrorPlane(v: unknown): MirrorPlane | null {
+  const named = planeRefOf(v);
+  if (named) return { plane: named };
   if (v !== null && typeof v === "object" && !Array.isArray(v)) {
     const o = v as Record<string, unknown>;
     const keys = Object.keys(o).sort().join(",");
@@ -272,7 +290,7 @@ export function parseMirrorPlane(v: unknown): MirrorPlane | null {
 export function mirrorParamsError(p: Readonly<Record<string, unknown>>): [string, string, unknown] | null {
   if (p["combine"] !== undefined && typeof p["combine"] !== "boolean") return ["/combine", "true (each image is joined to its own body) or false (each is a body of its own)", p["combine"]];
   const plane = parseMirrorPlane(p["plane"]);
-  if (!plane) return ["/plane", "the plane to mirror in: XY, XZ, YZ, {origin, normal}, {origin, x_dir, y_dir} or {face: {step, role}} (a flat face); construction planes are not ported", p["plane"]];
+  if (!plane) return ["/plane", "the plane to mirror in: XY, XZ, YZ, {origin, normal}, {origin, x_dir, y_dir}, {face: {step, role}} (a flat face) or a construction plane by its step id or name", p["plane"]];
   if ("origin" in plane && plane.origin.some((x) => Math.abs(x) > MAX_PLACEMENT_MM)) return ["/plane", "a plane whose origin is within 1e9 mm", p["plane"]];
   return null;
 }

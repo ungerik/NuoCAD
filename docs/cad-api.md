@@ -312,6 +312,8 @@ Construction axes (`construct.axis.*`), points (`construct.point.*`) and the pla
 A reference is an object that says what it names: `{face}`, `{edge}` or `{vertex}` with `{step, role}`, `{plane}`,
 `{axis}` or `{construct_point}` with a step id or name (`XY`, `X`… for the origin's), `{sketch, point}`, `{sketch, curve}`,
 `{sketch}` (its plane) or `{point: [x, y, z]}`. What is recorded is the step id, so a rename leaves it alone.
+`solid.pattern.circular`, `solid.revolve` and `surface.revolve` take a construction axis as `axis` (recorded as
+`{axis: <step id>}`) and `solid.mirror` a construction plane as `plane` (its step id), of the step's own component.
 `construct.plane`, `construct.axis` and `construct.point` take one to three such `refs` in any order, build with the first
 command that takes them, and answer with its id (`method`); the step is that command's.
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).

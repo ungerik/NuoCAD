@@ -228,7 +228,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 
 Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 
-- **Broader 3D solid modelling**: patterns along a path, and construction axes and points. Of the surface commands,
+- **Broader 3D solid modelling**: patterns along a path. Of the surface commands,
   `surface.morph`, `surface.offset_curve` and `surface.midsurface` are not ported yet, with the reasons in
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md). `surface.edit_face`, `surface.from_net`,
   `surface.inset` and `surface.rebuild` are not ported yet either and are listed in [TODOS.md](TODOS.md).

@@ -195,7 +195,7 @@ describe("solid.mirror", () => {
     const no = (params: Record<string, unknown>, why: RegExp) => expect(refused(ops.execute("solid.mirror", params, meta(ops, "bad")), "BadParams").what).toMatch(why);
     no({ plane: "YZ" }, /bodies/);
     no({ bodies: ["Box"] }, /plane/);
-    no({ bodies: ["Box"], plane: "Mid Plane1" }, /construction planes are not ported/);
+    no({ bodies: ["Box"], plane: "Mid Plane1" }, /a construction plane by its step id or name \(none yet\)/);
     no({ bodies: ["Box"], plane: { origin: [0, 0, 0], normal: [0, 0, 0] } }, /plane/);
     no({ bodies: ["Box"], plane: { face: { step: pin.feature, role: wall } } }, /flat face/);
     no({ bodies: ["Box"], plane: "YZ", combine: "yes" }, /combine/);

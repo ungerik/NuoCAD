@@ -38,7 +38,7 @@ export function ConstructionLines({ xray }: { xray: boolean }) {
   const hover = useStore((s) => s.hover);
   const size = useOriginSize();
   const box = useShownBox();
-  const picked = useMemo(() => new Set(isPlaneDialog(dialog) ? pickedDatums(dialog) : []), [dialog]);
+  const picked = useMemo(() => new Set<unknown>(isPlaneDialog(dialog) ? pickedDatums(dialog) : dialog?.kind === "solidPattern" ? [(dialog.axis?.value as { axis?: unknown } | undefined)?.axis] : []), [dialog]);
   // One being edited shows even when its eye is off, and so does one whose browser row is under the pointer.
   const shown = <T extends AxisView | PointView>(all: readonly T[] | undefined, kind: "caxis" | "cpoint"): readonly T[] => [...shownDatums(all, hidden), ...(all ?? []).filter((x) => hidden.has(x.id) && (x.id === drafted || (hover?.kind === kind && hover.step === x.id)))];
   const look = (id: string, kind: "caxis" | "cpoint"): Look =>

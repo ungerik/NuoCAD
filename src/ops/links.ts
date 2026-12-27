@@ -9,6 +9,7 @@
 
 import type { Body, EdgeCurve, Frame, GeometryKernel, Topology, Vec2, Vec3 } from "../kernel/types.js";
 import { conflictKey, isRefPath, MAX_REF_PATH, type EntityRef } from "../log/document.js";
+import { bodyDatum } from "./bodyMotion.js";
 import { constructRefList, isConstructCommand } from "./construct.js";
 import { planeRefOf } from "./constructplane.js";
 import { addLink, breakLink, geometryPresent, linksShowing, markReference, type LinkGeom, type LinkKind } from "../sketch/link.js";
@@ -740,6 +741,8 @@ export function referenceKind(owner: { readonly stepId: string; readonly command
   // A sketch on a construction plane names the plane.
   if (owner.command === "sketch.create" && planeRefOf(owner.params["plane"])) return "plane";
   if (isConstructCommand(owner.command)) return constructRefList(owner.params).find((x) => conflictKey(owner.stepId, x.ref) === conflictKey(owner.stepId, ref))?.kind ?? "face";
+  const datum = bodyDatum(owner.command, owner.params);
+  if (datum && conflictKey(owner.stepId, datum.ref) === conflictKey(owner.stepId, ref)) return datum.key;
   if (owner.command === "sketch.create" || owner.command === "canvas.insert" || owner.command === "canvas.decal") return "face";
   const refs = stepRefs(owner.command, owner.params);
   if (!refs) return "edge";

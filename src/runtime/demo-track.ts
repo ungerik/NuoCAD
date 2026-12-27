@@ -135,13 +135,13 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
       if (call.id === "solid.move" || call.id === "solid.mirror") {
         const p = (call.params ?? {}) as Record<string, unknown>;
         const bodies = Array.isArray(p["bodies"]) ? p["bodies"].map(String) : [];
-        const d = call.id === "solid.move" ? moveBodiesFromParams("", p, bodies, snap) : mirrorBodiesFromParams("", p, bodies);
+        const d = call.id === "solid.move" ? moveBodiesFromParams("", p, bodies, snap) : mirrorBodiesFromParams("", p, bodies, snap?.planes);
         if (typeof d === "string") return null;
         const { editing: _new, ...made } = d;
         void _new;
         return made;
       }
-      if (isSolidPattern(call.id)) return solidPatternFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["bodies"]) ? call.params["bodies"].map(String) : [], {}, (patternFeatures(call.params ?? {}) ?? []).map((step) => ({ step, label: stepName(snap, step) ?? step })));
+      if (isSolidPattern(call.id)) return solidPatternFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["bodies"]) ? call.params["bodies"].map(String) : [], {}, (patternFeatures(call.params ?? {}) ?? []).map((step) => ({ step, label: stepName(snap, step) ?? step })), snap?.axes);
       if (isPlaneCommand(call.id)) {
         const { editing: _editing, ...card } = editPlaneDialog("", call.id, (call.params ?? {}) as Record<string, unknown>, null);
         return card as Dialog;

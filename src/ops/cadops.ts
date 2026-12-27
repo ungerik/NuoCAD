@@ -68,8 +68,8 @@ import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, 
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
-import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, suffixedName, uniqueBodyName } from "./bodyMotion.js";
-import { featureRefusal, isSolidPattern, namesByPlace, patternFaces, patternFeatures, patternGrid, renamesCopies, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand } from "./bodyPattern.js";
+import { bodyDatum, changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, suffixedName, uniqueBodyName, withBodyDatum } from "./bodyMotion.js";
+import { featureRefusal, isSolidPattern, namesByPlace, patternFaces, patternFeatures, patternGrid, renamesCopies, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand, withNamedAxis } from "./bodyPattern.js";
 import { makerStep, PLACE_MARK, POSITIONAL_ROLE, roleParts } from "./roles.js";
 import { extentOf, isPlaneCommand, parsePlaneAxis, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefOf, sketchAxis, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { autoParamsError, constructRefList, constructSketchList, DATUM_KEYS, DATUM_LABEL, DATUM_ROLE, datumKind, datumOfRole, datumParamsError, isAutoCommand, isConstructCommand, isDatumCommand, methodCalls, methodLabels, refValue, withRefAt, type AutoCommand, type AxisState, type DatumCommand, type DatumKind, type PointState } from "./construct.js";
@@ -6150,6 +6150,7 @@ export class PilotCadOps implements CadOps {
         if (params !== null && typeof params === "object" && isFullRound(target.value.command, { ...base, ...params }) && Array.isArray(params["faces"])) {
           params = { ...params, faces: params["faces"].map((f: unknown) => { const ref = parseFaceRef(f); return (ref && this.refBefore(ref, "faces", stepId)) ?? f; }) };
         }
+        if (params !== null && typeof params === "object") params = withNamedAxis(target.value.command, params);
         const bad = this.amendError(target.value.command, stepId, params);
         if (bad) return fail(bad);
         if (target.value.command === "solid.split_body") return this.amendSplit(stepId, params, meta);
@@ -6162,7 +6163,7 @@ export class PilotCadOps implements CadOps {
         if (REVOLVES.has(target.value.command) && ("axis" in params || "to" in params)) {
           const sent: Record<string, unknown> = {};
           for (const k of ["axis", "to"]) if (params[k] !== undefined && params[k] !== null) sent[k] = params[k];
-          const refs = this.revolveRefs("amend", sent, this.stepComponentOf(stepId));
+          const refs = this.revolveRefs("amend", sent, this.stepComponentOf(stepId), target.value.command, stepId);
           if (!refs.ok) return refs;
           params = { ...params, ...refs.value };
         }
@@ -6365,8 +6366,11 @@ export class PilotCadOps implements CadOps {
       const revolveKind = owner && REVOLVES.has(owner.command) ? revolveRefList(owner.params).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind : undefined;
       const motionKind = owner ? motionRefs(owner.command, owner.params).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind : undefined;
       const splitKind = owner?.command === "solid.split_body" ? splitRefList(owner.params).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind : undefined;
-      const surfaceKind = revolveKind ?? motionKind ?? (splitKind === "face" ? splitKind : undefined) ?? (owner && namesFaces(owner.command, owner.params) ? (surfaceRefList(owner).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind ?? (owner.command === "surface.patch" || owner.command === "surface.extend" ? "edge" : "face")) : undefined);
-      const kind = onFace || onLook || onCanvas ? "face" : onTo ? ("face" in toObject ? "face" : "vertex") : surfaceKind ?? splitKind ?? (owner ? referenceKind(owner, c.ref) : "edge");
+      // The construction axis or plane a body step turns about or mirrors in.
+      const datumIn = owner ? bodyDatum(owner.command, owner.params) : null;
+      const onDatum = datumIn && conflictKey(owner!.stepId, datumIn.ref) === conflictKey(owner!.stepId, c.ref) ? datumIn.key : undefined;
+      const surfaceKind = onDatum ? undefined : revolveKind ?? motionKind ?? (splitKind === "face" ? splitKind : undefined) ?? (owner && namesFaces(owner.command, owner.params) ? (surfaceRefList(owner).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind ?? (owner.command === "surface.patch" || owner.command === "surface.extend" ? "edge" : "face")) : undefined);
+      const kind = onFace || onLook || onCanvas ? "face" : onTo ? ("face" in toObject ? "face" : "vertex") : onDatum ?? surfaceKind ?? splitKind ?? (owner ? referenceKind(owner, c.ref) : "edge");
       const bodyRef = kind === "body" || parseFilletEdges(owner?.params["edges"])?.all === true; // a body, or an {all: <step>} fillet
       if (!isRetractChoice(choice) && !isRebindChoice(choice, bodyRef)) {
         return fail(badParams("resolve", "/choice", bodyRef ? "{retract: true} or {rebind: {step}}" : "{retract: true} or {rebind: {step, role}} or {rebind: {step, index}}", choice));
@@ -6378,7 +6382,7 @@ export class PilotCadOps implements CadOps {
       if ("rebind" in choice && owner && ownerComp !== (owner.component ?? ROOT_COMPONENT)) {
         return fail(badParams("resolve", "/choice/rebind", "an unmoved step (retract the component.move_features that moved this step before rebinding its references)", choice.rebind));
       }
-      const linked = owner !== undefined && (stepRefs(owner.command, owner.params) !== null || owner.command === "sketch.create" || isConstructCommand(owner.command) || splitKind === "plane");
+      const linked = owner !== undefined && (stepRefs(owner.command, owner.params) !== null || owner.command === "sketch.create" || isConstructCommand(owner.command) || splitKind === "plane" || onDatum !== undefined);
       if ("rebind" in choice && onFace) {
         // Checked as the emboss (or engrave) checks its face: a flat-or-not face of a step's body, the body its targets name.
         const targets = owner.params["targets"];
@@ -6415,7 +6419,7 @@ export class PilotCadOps implements CadOps {
         const placement = motionKind === "face" && owner.command === "solid.mirror" ? pickFrame(this.state, ownerComp, this.refComponent(to, "faces")) : null;
         if (placement || canonical(to) !== canonical(choice.rebind)) decided = { rebind: to, ...(placement ? { placement: tidyMat(placement) } : {}) };
       } else if ("rebind" in choice && linked) {
-        const datum = isConstructCommand(owner.command) || splitKind === "plane";
+        const datum = isConstructCommand(owner.command) || splitKind === "plane" || onDatum !== undefined;
         const sketch = datum || owner.command === "sketch.create" ? owner.stepId : String(owner.params["sketch"]);
         const to = this.sketchNamed(kind, choice.rebind, ownerComp);
         // A plane's own reference may become a flat face, which it is then measured from.
@@ -6424,7 +6428,7 @@ export class PilotCadOps implements CadOps {
         if (refused) return fail(refused);
         const ofDatum = datumOfRole(to.role);
         const from = !datum ? ownerComp : ofDatum && as !== "face" ? this.datumStates(ofDatum).get(to.step)?.component : this.refComponent(to, as === "edge" ? "edges" : as === "vertex" ? "vertices" : "faces");
-        if (from !== ownerComp) return fail(badParams("resolve", "/choice/rebind", splitKind ? "a plane or face in the component of the body it splits" : `geometry in the construction ${datumKind(owner.command) ?? "plane"}'s own component`, choice.rebind));
+        if (from !== ownerComp) return fail(badParams("resolve", "/choice/rebind", splitKind ? "a plane or face in the component of the body it splits" : onDatum ? `${onDatum === "axis" ? "an axis" : "a plane or face"} of the step's own component` : `geometry in the construction ${datumKind(owner.command) ?? "plane"}'s own component`, choice.rebind));
         const named = this.namedRebind(as, to) ?? (to === choice.rebind ? undefined : to);
         if (named) decided = { rebind: named };
       } else if ("rebind" in choice) {
@@ -9093,8 +9097,11 @@ export class PilotCadOps implements CadOps {
 
   /** A revolve's axis edge or face and its To face, each recorded by role as a surface tool's are (surfaceRefs), and an
    *  axis's other sketch, checked as the call reads it: a sketch of the active component on the path. */
-  private revolveRefs(id: string, p: Record<string, unknown>, comp: string = this._activeComponent): Result<Record<string, unknown>> {
-    let out = p;
+  private revolveRefs(id: string, p: Record<string, unknown>, comp: string = this._activeComponent, command = id, of?: string): Result<Record<string, unknown>> {
+    const datum = this.bodyDatumNamed(id, command, p, comp, of);
+    if (!datum.ok) return datum;
+    let out = datum.value;
+    p = out;
     for (const { key, path, kind, ref } of revolveRefList(p)) {
       const named = this.surfaceRefs(id, path, kind, [ref], comp);
       if (!named.ok) return named;
@@ -10737,6 +10744,7 @@ export class PilotCadOps implements CadOps {
   /** solid.pattern.rectangular and solid.pattern.circular (bodyPattern.ts): checked, tried, and landed as one step that makes
    *  every copy. */
   private patternOp(id: SolidPatternCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    params = withNamedAxis(id, params);
     const bad = paramsError(id, params);
     if (bad) return fail(bad);
     if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
@@ -10841,10 +10849,32 @@ export class PilotCadOps implements CadOps {
     }
   }
 
+  /** A revolve's or circular pattern's `axis` or a mirror's `plane` that names construction geometry of `comp`, recorded by
+   *  the step that made it, so a rename leaves it alone. A bare text is a construction axis where the revolve's sketch has
+   *  no curve of that id, as upstream reads it. `of`: the step amended, which may only name what was made before it. */
+  private bodyDatumNamed(id: string, command: string, p: Record<string, unknown>, comp: string, of?: string): Result<Record<string, unknown>> {
+    const held = of === undefined ? undefined : this.folded.steps.find((s) => s.stepId === of);
+    const text = REVOLVES.has(command) ? p["axis"] : undefined;
+    const sketch = this.state.sketches.get(String(p["sketch"] ?? held?.params["sketch"]));
+    if (typeof text === "string" && !["X", "Y", "Z", "x", "y"].includes(text) && !sketch?.model.curves.some((c) => c.id === text) && this.datumByKey("axis", text, comp)) p = { ...p, axis: { axis: text } };
+    const datum = bodyDatum(command, p);
+    if (!datum || (held && canonical(held.params[datum.key] ?? null) === canonical(p[datum.key]))) return ok(p);
+    const { key, ref } = datum;
+    const found = this.datumByKey(key, ref.step, comp);
+    const others = key === "axis" ? "X, Y, Z, {origin, dir}, {sketch, curve}, {edge}, {face}" : "XY, XZ, YZ, {origin, normal}, {face: {step, role}}";
+    if (!found) return fail(badParams(id, `/${key}`, `${others} or a construction ${key} by its step id or name (${this.datumChoices(key, comp)})`, ref.step));
+    if (found.component !== comp) return fail(badParams(id, `/${key}`, `a construction ${key} of the step's own component (make the ${key} in that component)`, ref.step));
+    const order = this.folded.steps.map((s) => s.stepId);
+    if (of !== undefined && (order.indexOf(found.stepId) >= order.indexOf(of) || this.dependsOn(found.stepId, of))) return fail(badParams(id, `/${key}`, `a construction ${key} made before step ${of}`, ref.step));
+    return ok(withBodyDatum(p, key, found.stepId));
+  }
+
   /** A move's `about` or a mirror's face plane with its reference checked and named by role (surfaceRefs), on a body of any
    *  component. `stepId`: the step amended, which may only name geometry made before it. */
   private motionRefsNamed(id: string, command: string, params: Record<string, unknown>, stepId?: string): Result<Record<string, unknown>> {
-    let out = params;
+    const datum = this.bodyDatumNamed(id, command, params, stepId === undefined ? this._activeComponent : this.stepComponentOf(stepId), stepId);
+    if (!datum.ok) return datum;
+    let out = datum.value;
     for (const { key, path, kind, ref } of motionRefs(command, params)) {
       const held = stepId === undefined ? undefined : this.folded.steps.find((s) => s.stepId === stepId)?.params[key];
       if (canonical(held ?? null) === canonical(params[key])) continue;

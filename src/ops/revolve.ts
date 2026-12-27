@@ -4,7 +4,7 @@
 // Ported from solidcraft at b01cd951 (MIT): crates/engine/src/cmd/features.rs (revolve, axis_param),
 // crates/engine/src/cmd/surface.rs (surface_revolve), crates/doc/src/eval.rs (revolve_extent_for_handle).
 
-import type { EntityRef } from "../log/document.js";
+import { AXIS_ROLE, type EntityRef } from "../log/document.js";
 import type { Vec3 } from "../kernel/types.js";
 import { isEdgeRef } from "./edgeRefs.js";
 import { parseFaceRef } from "./sketchplane.js";
@@ -27,7 +27,9 @@ export type RevolveAxis =
   /** A straight or circular edge of the model. */
   | { readonly kind: "edge"; readonly ref: EntityRef }
   /** A cylindrical face of the model: about its axis. */
-  | { readonly kind: "face"; readonly ref: EntityRef };
+  | { readonly kind: "face"; readonly ref: EntityRef }
+  /** A construction axis, by its step (`{axis: <step id>}`; a call may give its name). */
+  | { readonly kind: "axis"; readonly ref: EntityRef };
 
 const isVec3 = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x));
 
@@ -45,6 +47,9 @@ export function parseRevolveAxis(v: unknown): RevolveAxis | null {
   if (keys === "dir,origin" && isVec3(o["origin"]) && isVec3(o["dir"]) && Math.hypot(...o["dir"]) > 1e-12) return { kind: "line3", origin: [...o["origin"]], dir: [...o["dir"]] };
   if (keys === "curve,sketch" && typeof o["sketch"] === "string" && o["sketch"].length > 0 && typeof o["curve"] === "string" && o["curve"].length > 0) return { kind: "other", sketch: o["sketch"], curve: o["curve"] };
   if (keys === "edge" && isEdgeRef(o["edge"])) return { kind: "edge", ref: o["edge"] };
+  if (keys === "axis" && typeof o["axis"] === "string" && o["axis"].trim() !== "" && o["axis"].length <= 200) {
+    return o["axis"] === "X" || o["axis"] === "Y" || o["axis"] === "Z" ? { kind: "world", axis: o["axis"] } : { kind: "axis", ref: { step: o["axis"], role: AXIS_ROLE } };
+  }
   if (keys === "face") {
     const f = parseFaceRef(o["face"]);
     return f ? { kind: "face", ref: f } : null;
@@ -95,7 +100,7 @@ export function parseRevolveTo(v: unknown): RevolveTo | null {
 }
 
 const AXIS_WORDS =
-  "a line of the sketch by its id, x or y (the sketch's axes), X, Y or Z (world), {type: world, axis}, {origin, dir}, {sketch, curve} (a line of another sketch, by its sketch.create step id), {edge: {step, role}} (a straight or circular edge) or {face: {step, role}} (a cylindrical face); construction axes are not ported";
+  "a line of the sketch by its id, x or y (the sketch's axes), X, Y or Z (world), {type: world, axis}, {origin, dir}, {sketch, curve} (a line of another sketch, by its sketch.create step id), {edge: {step, role}} (a straight or circular edge), {face: {step, role}} (a cylindrical face) or a construction axis by its step id or name ({axis: id})";
 const TO_WORDS = "[x, y, z] (turn until that point), XY, XZ, YZ, {plane: XY|XZ|YZ}, {origin, normal} (a plane through the axis) or {face: {step, role}} (a planar face through the axis); construction points are not ported";
 
 /** What is wrong with a revolve's params, by the checks that need no document: [pointer, expected, got]. */

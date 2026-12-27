@@ -453,7 +453,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - Not ported, refused by name (`solid.sweep` has its twist since 2026-12-23): twist, rails and `rail_fit` (MakePipeShell's auxiliary-spine modes), a body's edges as
     a sweep path, path curves of several sketches, a body face as a profile or section, `tip: tangent`, centerline,
     connectors, `leave`, continuity above g0 and crown (a fitted loft), `sampled_ends`, angle and scale expressions,
-    construction axes, cone or torus face axes, `new_component`, `keep_removed`.
+    cone or torus face axes, `new_component`, `keep_removed`.
   - A path whose line meets an arc at a corner is swept with OCCT's transformed transition (its mitre fails there);
     upstream mitres the corner.
   - Profiles swept or lofted apart become one body; upstream makes one per region.
@@ -1018,7 +1018,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   as it is, as upstream's command takes it: it does not follow the edge.
 - **Where to start:** `src/ops/bodyPattern.ts` (`PATTERN_LEFT_OUT`), `src/ui/dialogs/solidPattern.ts`; upstream
   `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/pattern_skip.rs`.
-- **Effort:** S to M per item. **Priority:** P3. **Depends on:** nothing; construction axes for an axis by name.
+- **Effort:** S to M per item. **Priority:** P3. **Depends on:** nothing.
 
 ## P3 — Moving and mirroring bodies: what the 2026-12-22 port left
 
@@ -1030,9 +1030,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     `origin` beside `about` (upstream keeps it as a fallback for a lost `about`; NuoCAD puts the step in conflict, to be
     answered by another edge or face), an `about` on a cone or a torus.
   - `solid.mirror`: `features` (upstream's Mirror of features; patterns of features, 2026-12-25, can now replay a feature's
-    tool elsewhere), `components` (`component.mirror` does that), `placements` (one of several placements of a body), and
-    a construction plane as `plane` (the planes are ported since: read it as a sketch's `plane` is, `parseMirrorPlane` in
-    `src/ops/bodyMotion.ts`).
+    tool elsewhere), `components` (`component.mirror` does that), and `placements` (one of several placements of a
+    body).
   - An amend cannot turn a move into a copy, or a joined mirror into a new body, or back: retract the step and make another.
 - **The dialogs:** upstream's Move/Copy also has the Free Move, Point to Point and Point to Position types, the triad
   in the view and the switch to moving components. NuoCAD's has typed distances, an angle and a picked axis line. A move
@@ -1367,10 +1366,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** all of upstream's `construct.*` commands are ported (`src/ops/constructplane.ts`, `src/ops/construct.ts`;
   solidcraft `0b976da3`): each plane, axis and point is one step that holds references, so it and what is made from it
   follow an edit. Refused by name, or not there yet:
-  - **The commands that take an axis, a point or a plane upstream and do not here yet:** the `axis` of `solid.revolve`,
-    `surface.revolve` and `solid.pattern.circular` and a move's `about` (`parseRevolveAxis`, `parseMoveAbout`), the `plane`
-    of `solid.mirror` (`parseMirrorPlane`), `canvas.*`, `sketch.project` of a plane, axis or point, sketch mirrors, trims,
-    an extrude's and a revolve's To Object, and Measure.
+  - **The commands that take an axis, a point or a plane upstream and do not here yet:** `canvas.*`, `component.mirror`,
+    `sketch.project` of a plane, axis or point, sketch mirrors, trims, an extrude's and a revolve's To Object, and Measure.
+    (`solid.revolve`, `surface.revolve`, `solid.pattern.circular` and `solid.mirror` take them since 2026-12-27. A move's
+    `about` takes an edge or a face only, as upstream's does.)
   - **Faces by a world point** (`{face: [x, y, z]}`, `body`, `index`) and upstream's frozen pick (`fixed`, "Use fixed
     plane"): construction geometry names its face by step and role.
   - **Other components:** construction geometry is made from geometry of its own component (a sketch may use a plane of

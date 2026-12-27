@@ -64,7 +64,7 @@ import { axisSpan, shownDatums } from "../../view/datums";
 import { planeQuad, planesInScene, shownPlanes } from "../../view/planes";
 import { ConstructionLines } from "./ConstructionLines";
 import { ConstructionPlanes } from "./ConstructionPlanes";
-import { planeDialogClick, planeDialogHover } from "./planePick";
+import { mirrorPlanePick, planeDialogClick, planeDialogHover } from "./planePick";
 import { choosesPiece, splitAccepts, splitDialogClick, splitDialogHover } from "./splitPick";
 import { holdsFace } from "../dialogs/splitCalls";
 import { datumMenuItems } from "../planeActions";
@@ -207,8 +207,8 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "extrude" && s.dialog.pickTo ? ["vertex", "face"]
     : s.dialog?.kind === "appearance" && s.dialog.faces ? ["face"]
     : s.dialog?.kind === "moveBodies" && s.dialog.active === "about" ? ["edge", "face"]
-    : s.dialog?.kind === "mirrorBodies" && s.dialog.active === "plane" ? ["face"]
-    : picksLine(s.dialog) ? (s.dialog.active === "axis" ? ["edge", "face"] : ["edge"])
+    : s.dialog?.kind === "mirrorBodies" && s.dialog.active === "plane" ? ["plane", "cplane", "face"]
+    : picksLine(s.dialog) ? (s.dialog.active === "axis" ? ["edge", "face", "caxis"] : ["edge"])
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
     : ["edge", "face", "plane", "cplane", "caxis", "cpoint"];
@@ -228,7 +228,7 @@ function pickInput(): PickInput | null {
     planes: planesInScene(shownPlanes(s.snapshot.planes, s.hiddenPlanes).filter(others), size, s),
     axes: shownDatums(s.snapshot.axes, s.hiddenPlanes).filter(others).map((a) => ({ id: a.id, ends: axisSpan(a, size, view.bounds) })),
     points: shownDatums(s.snapshot.points, s.hiddenPlanes).filter(others),
-    axesXray: constructing !== null,
+    axesXray: constructing !== null || (picksLine(s.dialog) && s.dialog.active === "axis"),
     ...(constructing ? { takes: (body, kind, index) => dialogTakes(constructing, body, kind, index) } : {}),
     planeSize: showPlanes ? size : 0,
     accept: new Set(kinds),
@@ -333,6 +333,7 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     return;
   }
   if ((d?.kind === "moveBodies" && d.active === "about") || (d?.kind === "mirrorBodies" && d.active === "plane")) {
+    if (p && mirrorPlanePick(p.sel)) return;
     if (p?.sel.kind === "face" || p?.sel.kind === "edge") pickMotionRef(d, p.sel);
     return;
   }
@@ -1262,7 +1263,7 @@ export function Viewport() {
         {(activeFrame ? sketchGridOn : showGrid) && <Grid frame={activeFrame} />}
         {(showOrigin || planesXray || canvasPlane) && <Origin xray={planesXray} hover={hover} />}
         <ConstructionPlanes xray={planesXray} />
-        <ConstructionLines xray={isPlaneDialog(dialog)} />
+        <ConstructionLines xray={isPlaneDialog(dialog) || (picksLine(dialog) && dialog.active === "axis")} />
         <CanvasImages />
         {bodies.map(({ view: b, tint, added }) => {
           const m = meshOf(b.meshId);

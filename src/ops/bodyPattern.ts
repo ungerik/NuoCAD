@@ -356,7 +356,13 @@ function skipError(v: unknown): PatternProblem | null {
 
 // The checks that need no document.
 
-export const AXIS_WORDS = "the axis to turn about: X, Y, Z, {origin, dir}, {sketch, curve} (a line), {edge: {step, role}} (a straight or circular edge) or {face: {step, role}} (a round face); construction axes are not ported";
+export const AXIS_WORDS = "the axis to turn about: X, Y, Z, {origin, dir}, {sketch, curve} (a line), {edge: {step, role}} (a straight or circular edge), {face: {step, role}} (a round face) or a construction axis by its step id or name ({axis: id})";
+
+/** `p` with a bare text as a ring's axis read as a construction axis's step id or name, as upstream reads it. */
+export function withNamedAxis(command: string, p: Record<string, unknown>): Record<string, unknown> {
+  const text = command === "solid.pattern.circular" ? p["axis"] : undefined;
+  return typeof text === "string" && !["X", "Y", "Z"].includes(text) ? { ...p, axis: { axis: text } } : p;
+}
 
 /** The sketch a ring's axis is a line of. */
 export function patternSketch(command: string, p: Readonly<Record<string, unknown>>): { sketch: string; curve: string } | null {

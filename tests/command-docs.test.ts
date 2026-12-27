@@ -260,7 +260,7 @@ const CASES: readonly Case[] = [
       return {
         ops,
         takes: [{ bodies, axis: "Z", count: 4 }, { bodies, axis: { edge: edge("side:l1") }, count: "2 + 1", angle: "90 deg", alignment: "left" }, { bodies, axis: { origin: [100, 0, 0], dir: [0, 0, 1] }, count: 5, reversed: true, skip: [3] }],
-        refuses: [{ bodies, count: 4 }, { bodies, axis: "Z" }, { bodies, axis: "W", count: 4 }, { bodies, axis: "Z", count: 1001 }, { bodies, axis: "Z", count: 4, skip_members: [] }],
+        refuses: [{ bodies, count: 4 }, { bodies, axis: "Z" }, { bodies, axis: { step: "Nowhere" }, count: 4 }, { bodies, axis: "Z", count: 1001 }, { bodies, axis: "Z", count: 4, skip_members: [] }],
       };
     },
   },

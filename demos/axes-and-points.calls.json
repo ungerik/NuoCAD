@@ -220,7 +220,7 @@
     },
     {
       "intent": "four stays round the mast",
-      "say": "Circular Pattern repeats the stay round the mast, four in all.",
+      "say": "Circular Pattern repeats the stay about the mast's axis, four in all.",
       "call": {
         "op": "execute",
         "id": "solid.pattern.circular",
@@ -229,10 +229,7 @@
             "$12"
           ],
           "axis": {
-            "face": {
-              "step": "$1",
-              "role": "$0:$1:side"
-            }
+            "axis": "$2"
           },
           "count": 4
         }

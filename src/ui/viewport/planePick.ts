@@ -7,11 +7,12 @@ import { curvePolyline, pickSketch } from "../../sketch/geom";
 import { consumedSketches } from "../../ops/views";
 import { dialogSketchTakes, planeDialogPatch, sketchPatch } from "../dialogs/planePicks";
 import { isPlaneDialog, type PlanePick } from "../dialogs/planes";
+import { planeTool } from "../dialogs/splitCalls";
 import { linePick, picksLine, sketchLinePick } from "../dialogs/solidPattern";
 import { sketchName } from "../shell/features";
 import { useReference, type ReferenceHover } from "../sketch/reference";
 import { projector } from "../sketch/tools";
-import { useStore, type Dialog } from "../store";
+import { useStore, type Dialog, type Sel } from "../store";
 import type { Pick } from "./pick";
 import { pickWire } from "../sketch/wires";
 import { toWorld } from "./scene";
@@ -93,5 +94,15 @@ export function planeDialogClick(x: number, y: number, model: () => Pick | null)
   const patch = own ? sketchPatch(d, own.pick) : on && planeDialogPatch(d, on.sel, { point: on.point.toArray() as Point, placement: on.placement });
   if (patch && "refused" in patch) s.say(patch.refused as string, true);
   else if (patch) s.patchDialog(patch);
+  return true;
+}
+
+/** An origin plane or a construction plane picked, in the view, the browser or the timeline, while Mirror takes its
+ *  plane; whether it was one. */
+export function mirrorPlanePick(sel: Sel): boolean {
+  const s = useStore.getState();
+  const plane = s.dialog?.kind === "mirrorBodies" && s.dialog.active === "plane" ? planeTool(sel, s.snapshot) : null;
+  if (plane?.kind !== "plane") return false;
+  s.patchDialog({ plane: { value: plane.value, label: sel.kind === "plane" ? sel.name : plane.label } });
   return true;
 }

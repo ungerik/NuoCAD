@@ -125,6 +125,11 @@ and a rename changes nothing.
   their dialogs the Type row says which one was taken and changes it.
 - **Offset Plane** goes through a construction point or a fixed point, and **Plane at Angle** turns about a construction
   axis, a cone's or a torus's axis, and pivots on a construction point.
+- **Circular Pattern** turns about a construction axis, **Mirror** reflects in a construction plane, and **Revolve** and
+  **Surface Revolve** (agents only, as they have no dialog yet) turn about a construction axis. Each follows the axis or
+  plane when it is edited and stays with it when it is renamed; when it is gone, another one answers the conflict. As
+  upstream, reversing an axis turns a circular pattern the other way and leaves a revolve as it was, and a move turns about
+  an edge or a round face only.
 - **In the app:** axes are dashed lines and points stars, picked in the view like planes and listed in the browser's
   Construction folder, each with its eye, its menu and Edit Feature.
 - **For agents:** `component.list` lists the axes and points with the planes, and pictures, `view.fit`, `view.highlight` and the

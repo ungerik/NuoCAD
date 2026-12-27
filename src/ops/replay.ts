@@ -50,7 +50,7 @@ import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { parseRevolveAxis, parseRevolveTo, revolveParamsError, revolveRefList, revolveSpan, REVOLVES } from "./revolve.js";
 import { extraSketches, loftParamsError, loftSections, parseSweepOrientation, sweepParamsError, type LoftSectionParam } from "./sweeploft.js";
 import { canHaveBodies, FEATURE_SELECTIONS, featureIds, featureParamsError, generatedBy, namesTargets, type FeatureBodies, type FeatureFrame } from "./featureBodies.js";
-import { changesInPlace, copiedNames, handedOn, mirrorMotion, mirrorParamsError, MOTION_COMMANDS, motionRefs, motionSince, movedThread, movedTopology, moveMotion, moveParamsError, parseMirrorPlane, parseMoveAbout, rolesThrough, sameThread, uniqueBodyName, type BodyMotion } from "./bodyMotion.js";
+import { bodyDatum, changesInPlace, copiedNames, handedOn, mirrorMotion, mirrorParamsError, MOTION_COMMANDS, motionRefs, motionSince, movedThread, movedTopology, moveMotion, moveParamsError, parseMirrorPlane, parseMoveAbout, rolesThrough, sameThread, uniqueBodyName, type BodyMotion } from "./bodyMotion.js";
 import { featureRefusal, isSolidPattern, MAX_SOLID_INSTANCES, patternFaces, patternFeatures, namesByPlace, patternGrid, patternIndex, patternMaker, solidPatternError, patternSketch, patternSlots, patternSource, SOLID_PATTERNS, sourceNumbers, type PatternProblem, type PatternSlot, type PatternSpace, type SolidPatternCommand } from "./bodyPattern.js";
 import { makerStep } from "./roles.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
@@ -1302,7 +1302,9 @@ export class Replayer {
   private producersOf(step: FoldedStep, folded: Folded): string[] {
     const p = step.params;
     const compDep = step.component && step.component !== ROOT_COMPONENT ? [step.component] : [];
-    const withComp = (deps: string[]) => (compDep.length ? [...compDep, ...deps] : deps);
+    // The construction axis or plane a body step turns about or mirrors in.
+    const datum = bodyDatum(step.command, p);
+    const withComp = (deps: string[]) => (compDep.length || datum ? [...compDep, ...(datum ? [resolvedStep(step, folded, datum.ref)] : []), ...deps] : deps);
     // A constraint or dimension on model geometry reads it as a projection does.
     if (isLinkCommand(step.command) || (isSketchEdit(step.command) && stepRefs(step.command, p))) {
       const links = this.linkProducers(step, folded);
@@ -1935,6 +1937,15 @@ export class Replayer {
         if (!own) return fail(`face ${located.info.role} of step ${located.ref.step} is curved: a mirror needs a flat face`);
         const rel = this.pickedFrame(ctx, pickedPlacement(folded, step, given.face, "placement"), ownComp, located.component);
         plane = rel ? { origin: applyPoint(rel, own.origin), normal: applyDir(rel, own.normal) } : own;
+      } else if ("plane" in given) {
+        const located = this.locatePlane(step, given.plane, folded, ctx);
+        if ("retracted" in located) {
+          ctx.onPath.delete(step.stepId);
+          return stepRetracted(step);
+        }
+        if ("result" in located) return located;
+        if (located.component !== ownComp) return fail("the mirror plane belongs to another component: make the plane in the mirror's own");
+        plane = { origin: located.frame.origin, normal: located.frame.normal };
       } else plane = given;
     } else {
       const about = parseMoveAbout(p["about"]);
@@ -2722,7 +2733,7 @@ export class Replayer {
    *  component; null for an axis given by its numbers. */
   private patternLine(step: FoldedStep, folded: Folded, ctx: Ctx, ownComp: string): { origin: Vec3; dir: Vec3 } | { result: StepResult } | { retracted: true } | null {
     const fail = (error: string) => stepFailed(step, error);
-    const sketch = patternSketch(step.command, step.params), ref = motionRefs(step.command, step.params)[0];
+    const sketch = patternSketch(step.command, step.params), ref = motionRefs(step.command, step.params)[0], datum = bodyDatum(step.command, step.params);
     let line: { origin: Vec3; dir: Vec3; component: string };
     if (sketch) {
       const sk = ctx.sketches.get(sketch.sketch);
@@ -2736,6 +2747,10 @@ export class Replayer {
         const b = this.namedBody(ctx, typeof maker === "string" ? maker : undefined, name, step.stepId);
         return "error" in b ? fail(`${what}: ${b.error}`) : b;
       });
+      if (!("origin" in found)) return found;
+      line = found;
+    } else if (datum) {
+      const found = this.locateDatum(step, datum.ref, "axis", ctx.axes, folded, ctx);
       if (!("origin" in found)) return found;
       line = found;
     } else return null;
@@ -4662,12 +4677,12 @@ export class Replayer {
 
   /** A revolve's axis in its sketch's plane (upstream eval.rs revolve_axis): a line of the sketch, the sketch's x or y, a
    *  world axis through the origin, a line in space, a line of another sketch, a straight or circular edge (through its
-   *  centre along its normal) or a cylindrical face's axis. Any but the sketch's own must lie in the sketch's plane. */
+   *  centre along its normal), a cylindrical face's axis or a construction axis. Any but the sketch's own must lie in the sketch's plane. */
   private revolveAxisIn(step: FoldedStep, folded: Folded, ctx: Ctx, target: SketchState, ownComp: string): { axis: PlanarAxis } | { result: StepResult } | { retracted: true } {
     const base = { stepId: step.stepId, command: step.command };
     const fail = (error: string) => stepFailed(base, error);
     const a = parseRevolveAxis(step.params["axis"]);
-    if (!a) return fail("axis must be a line of the sketch, x, y, X, Y, Z, {origin, dir}, {sketch, curve}, {edge} or {face}");
+    if (!a) return fail("axis must be a line of the sketch, x, y, X, Y, Z, {origin, dir}, {sketch, curve}, {edge}, {face} or a construction axis");
     const frame = target.frame;
     const lineOf = (model: SketchModel, curve: string): [Vec2, Vec2] | string => {
       const c = model.curves.find((x) => x.id === curve);
@@ -4718,6 +4733,15 @@ export class Replayer {
       case "face": {
         const line = this.modelLine(step, folded, ctx, a, () => fail("a face"));
         return "origin" in line ? inPlane(line.origin, line.dir) : line;
+      }
+      case "axis": {
+        const line = this.locateDatum(step, a.ref, "axis", ctx.axes, folded, ctx);
+        if (!("origin" in line)) return line;
+        if (line.component !== ownComp) return fail(`construction axis ${line.name} belongs to another component; cross-component references wait for step A2`);
+        // A revolve turns its own way, by its direction: Reverse direction on its axis leaves it as it was (upstream
+        // construction_axis_unreversed_in).
+        const back = folded.steps.find((s) => s.stepId === line.stepId)?.params["reverse"] === true ? -1 : 1;
+        return inPlane(line.origin, [line.dir[0] * back, line.dir[1] * back, line.dir[2] * back]);
       }
     }
   }
@@ -9664,6 +9688,8 @@ function stepsBehind(folded: Folded, byId: ReadonlyMap<string, FoldedStep>, ids:
         queue.push(res && "rebind" in res ? res.rebind.step : r.step);
       }
     }
+    const datum = bodyDatum(s.command, s.params);
+    if (datum) queue.push(resolvedStep(s, folded, datum.ref));
     if (isConstructCommand(s.command)) queue.push(...constructRefList(s.params).map(({ ref }) => resolvedStep(s, folded, ref)));
     if (s.command === "solid.split_body") queue.push(...splitMakers(s), ...splitRefList(s.params).map(({ ref }) => resolvedStep(s, folded, ref)));
     if (s.command === "solid.split_piece" && typeof s.params["split"] === "string") queue.push(s.params["split"]);
@@ -9885,6 +9911,8 @@ function namedReads(s: FoldedStep, folded: Folded, ctx: Ctx): { readonly steps: 
     if (bound !== null) steps.push(bound);
   }
   for (const { ref } of motionRefs(s.command, p)) steps.push(resolved(ref));
+  const datum = bodyDatum(s.command, p);
+  if (datum) steps.push(resolved(datum.ref));
   if (s.command === "solid.split_body") {
     makers.push(...splitMakers(s));
     steps.push(...splitRefList(p).map(({ ref }) => resolved(ref)));

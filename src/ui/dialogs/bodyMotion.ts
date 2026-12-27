@@ -45,7 +45,7 @@ export interface MoveBodiesState {
 export interface MirrorBodiesState {
   readonly kind: "mirrorBodies";
   readonly bodies: readonly string[];
-  /** The plane: one of the origin planes, a flat face, or an edited step's own (`kept`); null until picked. */
+  /** The plane: one of the origin planes, a construction plane, a flat face, or an edited step's own (`kept`); null until picked. */
   readonly plane: { readonly value: unknown; readonly label: string } | null;
   /** Operation: Join (each image into its own body) or New Body. */
   readonly combine: boolean;
@@ -132,7 +132,7 @@ export function mirrorOkNote(d: MirrorBodiesState): string | null {
 /** The solid.mirror call the fields make (an amend of the edited step), or why they make none yet. */
 export function mirrorBodiesCall(d: MirrorBodiesState): OpCall | string {
   if (!d.bodies.length) return "select the bodies to mirror";
-  if (!d.plane) return "select the mirror plane: an origin plane, or click a flat face";
+  if (!d.plane) return "select the mirror plane: an origin plane, or click a flat face or a construction plane";
   const params = { bodies: [...d.bodies], plane: d.plane.value };
   if (d.editing !== undefined) return { op: "amend", stepId: d.editing, params };
   return { op: "execute", id: "solid.mirror", params: { ...params, ...(d.combine ? { combine: true } : {}) } };
@@ -171,11 +171,11 @@ export function moveBodiesFromParams(step: string, p: Readonly<Record<string, un
   };
 }
 
-/** Edit Feature of a solid.mirror step. */
-export function mirrorBodiesFromParams(step: string, p: Readonly<Record<string, unknown>>, bodies: readonly string[]): MirrorBodiesState {
+/** Edit Feature of a solid.mirror step (`planes`: the design's construction planes, whose names it shows). */
+export function mirrorBodiesFromParams(step: string, p: Readonly<Record<string, unknown>>, bodies: readonly string[], planes?: Snapshot["planes"]): MirrorBodiesState {
   const plane = p["plane"];
   const face = refOf((plane as { face?: unknown } | null)?.face);
-  return { kind: "mirrorBodies", bodies, plane: { value: plane, label: typeof plane === "string" ? plane : face ? refLabel("Face", face) : "Plane by its point and normal" }, combine: p["combine"] === true, active: "plane", editing: step };
+  return { kind: "mirrorBodies", bodies, plane: { value: plane, label: typeof plane === "string" ? (planes?.find((x) => x.id === plane)?.name ?? plane) : face ? refLabel("Face", face) : "Plane by its point and normal" }, combine: p["combine"] === true, active: "plane", editing: step };
 }
 
 /** A body clicked while the bodies input is active: in, or out again. A copy or a new-body mirror being edited keeps one
