@@ -2427,5 +2427,1109 @@
   "svg-import.nuocad": "extrude measure tessellate faceSurfaces",
   "three-bodies-fillet.nuocad": "primitive extrude boolean transform measure tessellate faceSurfaces fillet",
   "trim-path.nuocad": "extrude measure tessellate faceSurfaces"
+ },
+ "checks": {
+  "agent-views.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > agent-views.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > agent-views.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > agent-views.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > agent-views.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > agent-views.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > agent-views.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > agent-views.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "amend-current-names.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > amend-current-names.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > amend-current-names.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > amend-current-names.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > amend-current-names.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > amend-current-names.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > amend-current-names.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > amend-current-names.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > amend-current-names.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "basic-solids-battery-holder.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > basic-solids-battery-holder.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > basic-solids-battery-holder.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > basic-solids-battery-holder.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > basic-solids-battery-holder.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > basic-solids-battery-holder.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > basic-solids-battery-holder.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > basic-solids-battery-holder.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "basic-solids-table.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > basic-solids-table.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > basic-solids-table.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > basic-solids-table.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > basic-solids-table.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > basic-solids-table.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > basic-solids-table.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > basic-solids-table.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "benchcad-battery_holder_cylinder_radius_f130.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > benchcad-battery_holder_cylinder_radius_f130.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > benchcad-battery_holder_cylinder_radius_f130.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > benchcad-battery_holder_cylinder_radius_f130.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > benchcad-battery_holder_cylinder_radius_f130.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > benchcad-battery_holder_cylinder_radius_f130.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > benchcad-battery_holder_cylinder_radius_f130.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > benchcad-battery_holder_cylinder_radius_f130.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "benchcad-t2med_dovetail_slide.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > benchcad-t2med_dovetail_slide.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > benchcad-t2med_dovetail_slide.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > benchcad-t2med_dovetail_slide.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > benchcad-t2med_dovetail_slide.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > benchcad-t2med_dovetail_slide.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > benchcad-t2med_dovetail_slide.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > benchcad-t2med_dovetail_slide.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "benchcad-t3medplus_pipe_flange_compound_z45_x30.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > benchcad-t3medplus_pipe_flange_compound_z45_x30.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > benchcad-t3medplus_pipe_flange_compound_z45_x30.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > benchcad-t3medplus_pipe_flange_compound_z45_x30.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > benchcad-t3medplus_pipe_flange_compound_z45_x30.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > benchcad-t3medplus_pipe_flange_compound_z45_x30.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > benchcad-t3medplus_pipe_flange_compound_z45_x30.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > benchcad-t3medplus_pipe_flange_compound_z45_x30.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "benchcad-t3medplus_tee_nut_array_x2_close.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > benchcad-t3medplus_tee_nut_array_x2_close.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > benchcad-t3medplus_tee_nut_array_x2_close.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > benchcad-t3medplus_tee_nut_array_x2_close.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > benchcad-t3medplus_tee_nut_array_x2_close.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > benchcad-t3medplus_tee_nut_array_x2_close.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > benchcad-t3medplus_tee_nut_array_x2_close.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > benchcad-t3medplus_tee_nut_array_x2_close.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "bom.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > bom.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > bom.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > bom.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > bom.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > bom.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > bom.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > bom.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > bom.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "boolean-kernel-faults.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > boolean-kernel-faults.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > boolean-kernel-faults.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > boolean-kernel-faults.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > boolean-kernel-faults.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > boolean-kernel-faults.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > boolean-kernel-faults.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > boolean-kernel-faults.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "canvas-trace.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > canvas-trace.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > canvas-trace.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > canvas-trace.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > canvas-trace.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > canvas-trace.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > canvas-trace.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > canvas-trace.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > canvas-trace.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "circle-touch-doubled-side.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > circle-touch-doubled-side.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > circle-touch-doubled-side.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > circle-touch-doubled-side.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > circle-touch-doubled-side.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > circle-touch-doubled-side.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > circle-touch-doubled-side.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > circle-touch-doubled-side.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "compare-designs.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > compare-designs.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > compare-designs.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > compare-designs.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > compare-designs.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > compare-designs.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > compare-designs.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > compare-designs.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > compare-designs.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "components.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > components.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > components.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > components.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > components.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > components.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > components.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > components.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > components.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "demos/basic-solids.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > demos/basic-solids.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > demos/basic-solids.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > demos/basic-solids.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > demos/basic-solids.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > demos/basic-solids.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > demos/basic-solids.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > demos/basic-solids.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "demos/components.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > demos/components.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > demos/components.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > demos/components.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > demos/components.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > demos/components.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > demos/components.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > demos/components.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "demos/constraints.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > demos/constraints.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > demos/constraints.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > demos/constraints.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > demos/constraints.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > demos/constraints.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > demos/constraints.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > demos/constraints.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "demos/moving-and-mirroring.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > demos/moving-and-mirroring.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > demos/moving-and-mirroring.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > demos/moving-and-mirroring.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > demos/moving-and-mirroring.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > demos/moving-and-mirroring.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > demos/moving-and-mirroring.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > demos/moving-and-mirroring.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "demos/shapes-and-curves.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > demos/shapes-and-curves.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > demos/shapes-and-curves.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > demos/shapes-and-curves.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > demos/shapes-and-curves.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > demos/shapes-and-curves.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > demos/shapes-and-curves.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > demos/shapes-and-curves.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "demos/sketch-basics.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > demos/sketch-basics.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > demos/sketch-basics.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > demos/sketch-basics.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > demos/sketch-basics.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > demos/sketch-basics.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > demos/sketch-basics.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > demos/sketch-basics.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "demos/sketch-editing.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > demos/sketch-editing.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > demos/sketch-editing.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > demos/sketch-editing.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > demos/sketch-editing.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > demos/sketch-editing.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > demos/sketch-editing.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > demos/sketch-editing.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "design-properties.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > design-properties.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > design-properties.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > design-properties.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > design-properties.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > design-properties.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > design-properties.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > design-properties.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > design-properties.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "edit-feature-all.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > edit-feature-all.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > edit-feature-all.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > edit-feature-all.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > edit-feature-all.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > edit-feature-all.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > edit-feature-all.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > edit-feature-all.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > edit-feature-all.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "ellipses.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > ellipses.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > ellipses.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > ellipses.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > ellipses.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > ellipses.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > ellipses.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > ellipses.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "extrude-arrow.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > extrude-arrow.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > extrude-arrow.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > extrude-arrow.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > extrude-arrow.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > extrude-arrow.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > extrude-arrow.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > extrude-arrow.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "extrude-crossing-outline.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > extrude-crossing-outline.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > extrude-crossing-outline.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > extrude-crossing-outline.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > extrude-crossing-outline.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > extrude-crossing-outline.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > extrude-crossing-outline.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > extrude-crossing-outline.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > extrude-crossing-outline.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "extrude-drawn-profiles.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > extrude-drawn-profiles.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > extrude-drawn-profiles.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > extrude-drawn-profiles.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > extrude-drawn-profiles.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > extrude-drawn-profiles.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > extrude-drawn-profiles.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > extrude-drawn-profiles.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > extrude-drawn-profiles.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "faces-lost.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > faces-lost.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > faces-lost.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > faces-lost.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > faces-lost.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > faces-lost.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > faces-lost.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > faces-lost.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "join-placements.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > join-placements.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > join-placements.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > join-placements.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > join-placements.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > join-placements.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > join-placements.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > join-placements.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > join-placements.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "mirrored-part-other-sketch.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > mirrored-part-other-sketch.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > mirrored-part-other-sketch.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > mirrored-part-other-sketch.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > mirrored-part-other-sketch.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > mirrored-part-other-sketch.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > mirrored-part-other-sketch.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > mirrored-part-other-sketch.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "mirrored-part-reopened.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > mirrored-part-reopened.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > mirrored-part-reopened.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > mirrored-part-reopened.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > mirrored-part-reopened.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > mirrored-part-reopened.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > mirrored-part-reopened.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > mirrored-part-reopened.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "modify-solid.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > modify-solid.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > modify-solid.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > modify-solid.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > modify-solid.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > modify-solid.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > modify-solid.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > modify-solid.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > modify-solid.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "occurrences.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > occurrences.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > occurrences.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > occurrences.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > occurrences.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > occurrences.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > occurrences.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > occurrences.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > occurrences.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "parameters.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > parameters.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > parameters.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > parameters.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > parameters.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > parameters.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > parameters.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > parameters.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > parameters.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "pictures.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > pictures.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > pictures.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > pictures.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > pictures.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > pictures.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > pictures.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > pictures.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "plate.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > plate.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > plate.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > plate.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > plate.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > plate.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > plate.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > plate.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "preferences-sketch.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > preferences-sketch.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > preferences-sketch.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > preferences-sketch.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > preferences-sketch.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > preferences-sketch.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > preferences-sketch.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > preferences-sketch.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "sketch-3d.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > sketch-3d.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > sketch-3d.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > sketch-3d.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > sketch-3d.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > sketch-3d.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > sketch-3d.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > sketch-3d.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > sketch-3d.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "sketch-align-points.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > sketch-align-points.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > sketch-align-points.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > sketch-align-points.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > sketch-align-points.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > sketch-align-points.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > sketch-align-points.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > sketch-align-points.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "sketch-corners.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > sketch-corners.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > sketch-corners.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > sketch-corners.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > sketch-corners.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > sketch-corners.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > sketch-corners.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > sketch-corners.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "sketch-drag-held-radius.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > sketch-drag-held-radius.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > sketch-drag-held-radius.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > sketch-drag-held-radius.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > sketch-drag-held-radius.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > sketch-drag-held-radius.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > sketch-drag-held-radius.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > sketch-drag-held-radius.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "sketch-draw.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > sketch-draw.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > sketch-draw.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > sketch-draw.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > sketch-draw.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > sketch-draw.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > sketch-draw.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > sketch-draw.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "sketch-move-copy.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > sketch-move-copy.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > sketch-move-copy.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > sketch-move-copy.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > sketch-move-copy.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > sketch-move-copy.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > sketch-move-copy.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > sketch-move-copy.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "sketch-names.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > sketch-names.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > sketch-names.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > sketch-names.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > sketch-names.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > sketch-names.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > sketch-names.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > sketch-names.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > sketch-names.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "sketch-offset-dimension.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > sketch-offset-dimension.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > sketch-offset-dimension.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > sketch-offset-dimension.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > sketch-offset-dimension.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > sketch-offset-dimension.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > sketch-offset-dimension.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > sketch-offset-dimension.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > sketch-offset-dimension.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "sketch-offset-overrun.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > sketch-offset-overrun.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > sketch-offset-overrun.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > sketch-offset-overrun.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > sketch-offset-overrun.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > sketch-offset-overrun.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > sketch-offset-overrun.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > sketch-offset-overrun.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "sketch-offset-rounded.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > sketch-offset-rounded.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > sketch-offset-rounded.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > sketch-offset-rounded.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > sketch-offset-rounded.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > sketch-offset-rounded.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > sketch-offset-rounded.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > sketch-offset-rounded.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > sketch-offset-rounded.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "sketch-offset.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > sketch-offset.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > sketch-offset.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > sketch-offset.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > sketch-offset.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > sketch-offset.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > sketch-offset.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > sketch-offset.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > sketch-offset.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "sketch-pattern-count-one.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > sketch-pattern-count-one.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > sketch-pattern-count-one.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > sketch-pattern-count-one.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > sketch-pattern-count-one.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > sketch-pattern-count-one.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > sketch-pattern-count-one.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > sketch-pattern-count-one.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "sketch-pattern.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > sketch-pattern.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > sketch-pattern.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > sketch-pattern.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > sketch-pattern.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > sketch-pattern.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > sketch-pattern.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > sketch-pattern.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "solid-remove.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > solid-remove.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > solid-remove.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > solid-remove.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > solid-remove.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > solid-remove.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > solid-remove.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > solid-remove.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > solid-remove.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "splines.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > splines.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > splines.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > splines.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > splines.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > splines.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > splines.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > splines.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "step-import-placed.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > step-import-placed.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > step-import-placed.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > step-import-placed.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > step-import-placed.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > step-import-placed.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > step-import-placed.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > step-import-placed.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "stl-export.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > stl-export.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > stl-export.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > stl-export.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > stl-export.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > stl-export.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > stl-export.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > stl-export.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "svg-import.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > svg-import.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > svg-import.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > svg-import.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > svg-import.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > svg-import.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > svg-import.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > svg-import.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > svg-import.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "three-bodies-fillet.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > three-bodies-fillet.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > three-bodies-fillet.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > three-bodies-fillet.nuocad > reads back and writes again unchanged",
+    "recorded sessions (golden, file, path) > three-bodies-fillet.nuocad > builds the same design from its final path alone"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > three-bodies-fillet.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > three-bodies-fillet.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > three-bodies-fillet.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > three-bodies-fillet.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  },
+  "trim-path.nuocad": {
+   "tests/sessions-backwards.test.ts": [
+    "recorded sessions (backwards) > trim-path.nuocad > builds the end cold, and steps back to the start through the recorded designs"
+   ],
+   "tests/sessions-golden.test.ts": [
+    "recorded sessions (golden, file, path) > trim-path.nuocad > builds what it recorded, entry by entry",
+    "recorded sessions (golden, file, path) > trim-path.nuocad > reads back and writes again unchanged"
+   ],
+   "tests/sessions-reopen.test.ts": [
+    "recorded sessions (reopen) > trim-path.nuocad > stays the same when a sketch is opened again and finished unchanged, each sketch in turn"
+   ],
+   "tests/sessions-rerecord.test.ts": [
+    "recorded sessions (rerecord) > trim-path.nuocad > records the same log again from its calls"
+   ],
+   "tests/sessions-undo-runtime.test.ts": [
+    "recorded sessions (undo, runtime) > trim-path.nuocad > undoes every step and redoes them all back to the same design",
+    "recorded sessions (undo, runtime) > trim-path.nuocad > opens in the app's runtime as the recorded design"
+   ]
+  }
  }
 }
