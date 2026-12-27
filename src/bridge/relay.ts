@@ -68,6 +68,7 @@ import { appendNote, BATCH_WAIT_MS, busyRefusal, CALL_WAIT_MS, CANCEL_METHOD, ch
 import { listTools, refusal, type ToolAnnotations } from "../mcp/tool.js";
 import { defaultInstructions, nuocadTools } from "../mcp/tools.js";
 import { uiTools } from "../mcp/ui.js";
+import { USER_INSTRUCTIONS, userResources, userTools } from "../mcp/user.js";
 import { SCENE_TOOL, VIEW_INSTRUCTIONS, viewResources, viewTools } from "../mcp/view.js";
 import { modelTools } from "../mcp/apps.js";
 import { viewerResource } from "../mcp/app/resource.js";
@@ -124,7 +125,7 @@ export interface TabLink {
   readonly id: string;
   /** The tab's answer to a request (`{id, result, revision?}` or `{id, error}`): whether one waited for it. */
   answer(body: unknown): boolean;
-  /** The tab's runtime changed: "revision", "commands" or "selection"; false for anything else. */
+  /** Something changed in the tab (TAB_EVENTS); false for anything else. */
   event(changed: unknown): boolean;
   /** The link ended on the tab's side (its stream closed, the window reloaded or closed): its requests answer
    *  Unavailable at once. */
@@ -171,7 +172,9 @@ export interface Relay {
 }
 
 /** What a tab tells the relay changed in its runtime. */
-export type TabEvent = "revision" | "commands" | "selection";
+export const TAB_EVENTS = ["revision", "commands", "selection", "user"] as const;
+export type TabEvent = (typeof TAB_EVENTS)[number];
+const isTabEvent = (v: unknown): v is TabEvent => (TAB_EVENTS as readonly unknown[]).includes(v);
 
 /** A tab's answer: the result, and the revision around a tool call when the tab says. A call that answered Running
  *  carries the answer it still gets (`later`), for the tap. */
@@ -254,10 +257,10 @@ const NO_TAB = "no NuoCAD tab is linked to the bridge: ask the user to open NuoC
 const ANSWER_LEEWAY_MS = 15 * 60_000;
 
 /** The server instructions the relay sends on initialize (shared with debug.ts's transcript export). */
-export const RELAY_INSTRUCTIONS = `${defaultInstructions()}\n${VIEW_INSTRUCTIONS}\n${LONG_CALL_INSTRUCTIONS}`;
+export const RELAY_INSTRUCTIONS = `${defaultInstructions()}\n${VIEW_INSTRUCTIONS}\n${USER_INSTRUCTIONS}\n${LONG_CALL_INSTRUCTIONS}`;
 
-/** The package's fallback tool set (default tools, views and ui), before any tab has linked. */
-const fallbackTabTools = () => [...nuocadTools(), ...viewTools(null), ...uiTools(null)];
+/** The package's fallback tool set (default tools, views, ui and user), before any tab has linked. */
+const fallbackTabTools = () => [...nuocadTools(), ...viewTools(null), ...uiTools(null), ...userTools(null)];
 
 /** The list an agent gets before any tab linked: NuoCAD's tools as the tab serves them (the view tools too), their
  *  command lists empty. */
@@ -355,7 +358,7 @@ export function createRelay(options: RelayOptions): Relay {
   const noLink = options.noLink ?? NO_TAB;
   const maxSessions = options.maxSessions ?? 64;
   // The resources' URIs and what changes them are the package's own, the same in every tab: subscriptions are kept here.
-  const resources: readonly Resource[] = [...nuocadResources(), ...viewResources(null)];
+  const resources: readonly Resource[] = [...nuocadResources(), ...viewResources(null), ...userResources(null)];
   // The live 3D view's HTML (V11) is the relay's own to serve, tab or none: the tab's bundle does not carry it.
   const appResources: readonly Resource[] = [viewerResource()];
   const ownPage = (uri: string) => appResources.some((r) => r.uri === uri);
@@ -846,7 +849,7 @@ export function createRelay(options: RelayOptions): Relay {
       id: t.id,
       answer: (body) => settle(t.id, body),
       event: (what) => {
-        if (tab !== t || (what !== "revision" && what !== "commands" && what !== "selection")) return false;
+        if (tab !== t || !isTabEvent(what)) return false;
         changed(what);
         return true;
       },
@@ -892,7 +895,7 @@ export function createRelay(options: RelayOptions): Relay {
         }
         const b = isRecord(body) ? body : {};
         if (!tab || b["tabId"] !== tab.id) return sendJson(res, 409, { error: { code: "malformed", message: "this tab does not hold the agent link" } });
-        if (b["changed"] !== "revision" && b["changed"] !== "commands" && b["changed"] !== "selection") return sendJson(res, 400, { error: { code: "malformed", message: 'send {"tabId", "changed": "revision" | "commands" | "selection"}' } });
+        if (!isTabEvent(b["changed"])) return sendJson(res, 400, { error: { code: "malformed", message: `send {"tabId", "changed": ${TAB_EVENTS.map((x) => `"${x}"`).join(" | ")}}` } });
         changed(b["changed"]);
         return sendJson(res, 200, { ok: true });
       }

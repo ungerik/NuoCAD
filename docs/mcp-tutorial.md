@@ -242,6 +242,7 @@ NuoCAD exposes a compact, strongly typed set of MCP tools built over the same co
 | `execute`, `batch` | Run one or more parametric mutations (`sketch.*`, `solid.*`, `surface.*`, `parameters.*`, `component.*`, `material.*`, `requirement.*`) with `intent` and `expected_revision`, or cut the view open to see inside (`inspect.section`, which leaves the bodies whole). |
 | `amend`, `retract`, `resolve` | Edit earlier steps parametrically, delete steps, or resolve downstream reference conflicts explicitly. |
 | `screenshot`, `view` | Render pictures from the agent's own camera with optional face/edge/body/sketch labels, with some bodies hidden or see-through, or the model cut open (`section`), in that one picture, inspect the user's viewport, pick entities, set the selection by item or rule (`select.*`), or highlight geometry for you. |
+| `user` | Ask you in the app: `user.ask` opens a card where you pick a face, an edge or a body, or drag a value, and the agent goes on with your answer. `user.events` tells it what you selected and changed. NuoCAD 0.12.0 and older do not offer it. |
 | `show_design` | Open a live 3D view of the design in the chat, in clients that show MCP Apps: it follows every change, shows what the agent highlights, and a click on a face, an edge or a corner tells the agent which one you mean. Other clients get a few lines of text. An older `nuocad-bridge` does not offer it. |
 | `file` | In the live app: updates linked STEP files (`component.update_links`). In standalone headless `nuocad-mcp`: also opens/saves `.nuocad` files (`doc.open`, `file.save`) and writes STEP/STL/3MF/DXF exports to disk with export evidence. In both: makes a link that holds the design (`doc.link`) and opens one (`doc.open_link`). |
 | `ui` | Optional UI automation (`ui.click`, `ui.drag`, `ui.key`, `ui.text`, `ui.intent`) for testing — enabled automatically in development mode (`bun run dev`), otherwise off unless you enable **Let the agent use the mouse and keyboard** in Preferences. |
@@ -249,6 +250,25 @@ NuoCAD exposes a compact, strongly typed set of MCP tools built over the same co
 
 > [!TIP]
 > **You stay in control of the camera.** An agent always renders `screenshot` from its own private camera. It only animates *your* viewport when you allow **Let the agent move my view to show its work** (and never while you are orbiting), and the top bar's **Agent** chip announces why it moved.
+
+## Let the agent ask you
+
+Some choices are yours: which face, how thick. Ask the agent to leave them to you, for example:
+
+> Round the edges I pick, and let me set the plate's thickness between 3 and 12 mm.
+
+A card with the question opens over the model. Select the geometry, or drag the slider and watch the design follow, add a note if you like, and press **Done**. The agent gets what you picked and set, and goes on. **Decline** tells it no. A value you set is one step to undo.
+
+### Events: the agent reacts to what you do
+
+An agent can also follow along without a question ("whenever I change the width, check that the volume stays below 20 cm³"). `nuocad-mcp` offers this through the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview), so the client has to support it. In Claude Code (2.1.345 or newer, signed in with a claude.ai plan) events are still experimental. Turn them on when you start it:
+
+```sh
+claude mcp add nuocad -- npx nuocad-mcp
+CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
+```
+
+Claude asks before it subscribes, and `/tasks` lists and stops subscriptions. Other clients, and any client connected over the HTTP address, use the `user` tool instead: `user.events` can wait for the next thing you do.
 
 ## Inspecting calls with the MCP Debug Window
 

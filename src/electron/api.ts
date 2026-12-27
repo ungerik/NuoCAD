@@ -166,7 +166,7 @@ export interface DesktopAgent {
   link(down: (m: AgentDown) => void): void;
   unlink(): void;
   answer(body: unknown): Promise<AgentDelivered>;
-  event(changed: "revision" | "commands" | "selection"): void;
+  event(changed: "revision" | "commands" | "selection" | "user"): void;
   /** Opens the MCP debug window: null, or why it did not open. */
   openDebugWindow(): Promise<string | null>;
   /** Copies the commands that add NuoCAD to Claude Code and Codex whole to the clipboard, and returns them with

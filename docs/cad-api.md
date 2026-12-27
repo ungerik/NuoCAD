@@ -548,6 +548,19 @@ upstream at `b01cd951`):
   the model: the meshes, looks, refs, sketches, planes, axes and points, what `view.highlight` lit, whether changes are unsaved, and
   `replaying: true` while the tab plays a replay. In
   `src/mcp/view.ts`; the scene in `src/view/scenePayload.ts`, the page in `src/mcp/app/viewer/`.
+- `user` (built 2026-12-27, V12; NuoCAD's own, upstream has none; `{id, params}`): asks the user in the open app and tells
+  what they did there. `Unavailable` without a tab.
+  - `user.ask` `{prompt, pick?: {kinds?, min?, max?}, values?, wait_s?}` shows a card and waits (45 s, at most 50). `kinds`
+    are those of `selection.get`. A value is `{parameter}` or `{step, param}`, with `label?`, `min?`, `max?` and `by?` (the
+    slider's step); `param` is `distance`, `translate/0`, a sketch dimension's `value`, or `dimensions/width` of a shape
+    drawn at typed sizes. All are parameters, or all of one step, and land as one undo step.
+  - `user.answer` `{ask?, wait_s?}` waits on. `state` is `waiting`, `answered` (`picked`, `values`, `note`), `declined`,
+    `withdrawn` or `closed` (`why`). `user.withdraw` `{ask?}` takes a request back.
+  - `user.events` `{kinds?, since?, wait_s?}`: `selection`, `change`, `design` and `answer`, oldest first, never what an
+    agent did. The app holds the latest 200; `truncated` says that some before are gone.
+  - The feed is also the resource `nuocad://user/events` (`/{since}` after a cursor), with updates for a subscriber, and
+    `nuocad-mcp` in auto mode offers it by the MCP Events extension (protocol revision 2026-07-28) as `selection.changed`,
+    `parameter.changed`, `design.changed`, `design.opened` and `request.answered`. In `src/mcp/user.ts` and `events.ts`.
 - A ref given to `view.fit`, `view.highlight` or `show_design` may be older than the last change of its body: it finds the
   same face, edge or corner as it is named now, every piece of a face since split, and nothing where the entity is gone or
   not certain, or where the step never gave that name (`src/view/names.ts`). Of a step that changed several bodies it may

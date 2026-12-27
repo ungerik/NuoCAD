@@ -48,9 +48,9 @@ export interface AgentLinkOptions {
 
 export interface AgentLink {
   stop(): void;
-  /** Tells the bridge something the runtime does not push changed in the tab (the user's selection), so subscribed
+  /** Tells the bridge something the runtime does not push changed in the tab (the user's selection, what the user did), so subscribed
    *  agents are told. */
-  tell(changed: "selection"): void;
+  tell(changed: "selection" | "user"): void;
 }
 
 export function startAgentLink(o: AgentLinkOptions): AgentLink {

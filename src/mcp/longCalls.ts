@@ -9,6 +9,7 @@
 import type { ErrorBase } from "../ops/errors.js";
 import { answer, defineTool, refusal, type Tool, type ToolAnnotations, type ToolResult } from "./tool.js";
 import { isRecord } from "../util/json.js";
+import { USER_TOOL } from "./user.js";
 import { viewTools } from "./view.js";
 
 /** What the relay's instructions add about long calls. */
@@ -55,12 +56,13 @@ export const isLongCallTool = (name: string): name is LongCallTool => LONG_CALL_
 
 let viewNames: ReadonlySet<string> | null = null;
 
-/** Whether a tool changes the design (or a file): one not read-only that is no view tool and no long-call tool
- *  (`cancel` changes no design; camera moves change no design). These wait their turn in the tab, and are refused Busy
- *  while their session has a call pending. */
+/** Whether a tool changes the design (or a file): one not read-only that is no view tool, no long-call tool
+ *  (`cancel` changes no design; camera moves change no design) and not `user`, whose changes are the user's own. These wait
+ *  their turn in the tab, and are refused Busy while their session has a call pending: a `user` call that waits for the
+ *  user must hold up no agent's change. */
 export function changesDesign(t: { readonly name: string; readonly annotations?: ToolAnnotations }): boolean {
   viewNames ??= new Set(viewTools(null).map((v) => v.name));
-  return t.annotations?.readOnlyHint !== true && !viewNames.has(t.name) && !isLongCallTool(t.name);
+  return t.annotations?.readOnlyHint !== true && !viewNames.has(t.name) && !isLongCallTool(t.name) && t.name !== USER_TOOL;
 }
 
 /** Whether a design-changing call's answer may have changed the design: it succeeded, or its refusal does not say

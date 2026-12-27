@@ -51,6 +51,18 @@ user's own NuoCAD when they let agents in there. Its instructions explain the to
 7. **Save** with the `file` tool: `file.save` with a `path` ending in `.nuocad`, relative to the server's working
    folder. `doc.open` opens one from there. In the user's open NuoCAD neither is available: the user saves there.
 
+## Asking the user
+
+When the next step hangs on something only the user can point at or judge (which face, how thick) and the server has a
+`user` tool (after NuoCAD 0.12.0; it needs their open NuoCAD), ask there with `user` instead of guessing or describing faces in words:
+
+- A pick: `{"id": "user.ask", "params": {"prompt": "Which edges should be rounded?", "pick": {"kinds": ["edge"]}}}`
+- A value: `{"id": "user.ask", "params": {"prompt": "How thick should the plate be?", "values": [{"step": "<the extrude's step id>", "param": "distance", "min": 3, "max": 12, "by": 0.5}]}}`
+
+The answer has the refs to give the next command. A value they set is in the design already: take the revision from the
+answer and don't amend it again. `state: "waiting"` means the card is still open: call `user.answer` to wait on.
+`Unavailable` means no NuoCAD is open: ask in the chat.
+
 ## Changing a design
 
 - Change a step with `amend` (its `step_id` from `get_state`, and the params that change); later steps rebuild. After

@@ -11,6 +11,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { askRequest } from "../src/mcp/user.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PLUGIN = path.join(ROOT, "plugins/nuocad");
@@ -572,6 +573,15 @@ describe("the skills' worked examples", () => {
     }
     expect(checked).toBeGreaterThan(20);
   }, 120_000);
+
+  // Value: protects=the requests design-part shows for asking the user, which need an open app and so are not run with
+  // the other examples; fails_when=a param of user.ask is renamed and the skill still teaches it; why_new=user.ask is
+  // new; seam=askRequest. no_claim=the card.
+  it("design-part asks the user with params user.ask takes", () => {
+    const asks = [...skills().find((x) => x.dir === "design-part")!.body.matchAll(/`(\{"id": "user\.ask".*\})`/g)].map((m) => JSON.parse(m[1]!) as { params: Record<string, unknown> });
+    expect(asks).toHaveLength(2);
+    for (const a of asks) expect(askRequest(a.params)).toMatchObject({ prompt: a.params["prompt"] });
+  });
 
   // Value: protects=design-part's example as an agent sends it: one batch builds the plate (the fillet naming the
   // extrude's edges by "$3"), the screenshot answers a picture, the volume is the plate's (60 × 40 × 5 less four

@@ -17,6 +17,7 @@ import { sectionedScene } from "../../view/section.js";
 import type { PictureShown } from "../../mcp/view.js";
 import type { ViewScene } from "../../view/scene.js";
 import { shownSection } from "../section/shown.js";
+import { agentActs } from "./events.js";
 import { setAgentMarks, useAgentMarks } from "./marks.js";
 import { storeAt, WAIT_MS, watchChange } from "./userView.js";
 import { pushesShown, unsaved, useStore } from "../store.js";
@@ -119,7 +120,8 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
     async select(id, params, _edges, revision) {
       await caughtUp(revision);
       if (id === "select.dimensions_on_click") return setDimensionsOnClick(params);
-      return id === "select.mode" || id === "select.filter" ? setMode(id, params) : runOnSelection(id, params);
+      // What an agent selects is not told as a pick of the user's (events.ts).
+      return id === "select.mode" || id === "select.filter" ? setMode(id, params) : agentActs(() => runOnSelection(id, params));
     },
 
     async highlight(refs: readonly unknown[] | null, note: string | null, revision?: number): Promise<HighlightAnswer> {

@@ -1474,6 +1474,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   sessions (a worker thread); a session counts as having reached the tab when its call is sent, so a tab that lost its
   pairing leaves it answering `Unavailable` rather than working headless; after a move `nuocad-mcp` keeps the headless
   server's instructions.
+- **V12 (asking the user, and events for what they do) built 2026-12-27**: the `user` tool and its card, the feed
+  `nuocad://user/events`, and MCP Events in `nuocad-mcp`. Left: MCP Events over the bridge's HTTP address and the desktop
+  app's, since the extension needs protocol revision 2026-07-28, which has no sessions, and the bridge keeps an agent's
+  camera, pending calls and request to the user by session (those clients have the `user` tool and the resource); a run
+  by hand with a live subscription in Claude Code (`CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1`, an interactive session).
 - **V11 (the live 3D view in the chat, an MCP App) built 2026-12-23**: `show_design`, the page's own tool `design_scene`
   and the page (`src/mcp/app/viewer/`), `view.highlight` shown there with or without a tab, the user's clicks sent to
   the model. Run by hand in T3 Code with Claude Code 2.1.354 the same day. Left: the plan's open decisions (editing from

@@ -15,6 +15,7 @@ import { errorText } from "../../util/error.js";
 import { toolContext, type ToolContext } from "../../mcp/context.js";
 import { nuocadResources } from "../../mcp/resources.js";
 import { nuocadTools } from "../../mcp/tools.js";
+import { userResources, userTools, withUserAnswer, type UserEndpoint } from "../../mcp/user.js";
 import { viewResources, viewTools, withSelection, withUserView } from "../../mcp/view.js";
 import { wrapTools } from "../../mcp/tool.js";
 import { useStore } from "../store.js";
@@ -26,6 +27,8 @@ import { tabViewEndpoint } from "./view.js";
 import { uiTools } from "../../mcp/ui.js";
 import { tabUiEndpoint } from "./input.js";
 import { appDesignLinkHandlers } from "./designLinks";
+import { startAsking, tabUserEndpoint } from "./ask.js";
+import { agentActs, startUserFeed } from "./events.js";
 import { APP_FILE_TOOL, appLinkHandlers, withAppLinkStates } from "./links.js";
 import { startWindowLink } from "./windowLink.js";
 import { desktop } from "../desktop.js";
@@ -73,7 +76,7 @@ export function sayShowing(why: string): void {
 
 /** The worker the app runs on: the agent's session is a further client of it. */
 let runtime: Transport | Worker | null = null;
-let running: { readonly link: AgentLink; readonly client: RuntimeClient; readonly ctx: ToolContext; readonly url: string; readonly token: string; readonly offSelection: () => void } | null = null;
+let running: { readonly link: AgentLink; readonly client: RuntimeClient; readonly ctx: ToolContext; readonly url: string; readonly token: string; readonly stopWatching: () => void } | null = null;
 
 /** A session of its own on the app's runtime, or null when the runtime is not a worker that takes further clients. */
 function agentSession(): { client: RuntimeClient; ctx: ToolContext } | null {
@@ -96,7 +99,7 @@ function stop(): void {
   if (!running) return;
   const r = running;
   running = null;
-  r.offSelection();
+  r.stopWatching();
   r.link.stop();
   r.ctx.dispose();
   void r.client.close();
@@ -104,8 +107,12 @@ function stop(): void {
 }
 
 /** The tools an agent works with in this tab. */
-function agentTools(endpoint: ReturnType<typeof tabViewEndpoint>, files: ReturnType<typeof appLinkHandlers>) {
-  return wrapTools([...nuocadTools({ files, override: { file: APP_FILE_TOOL } }), ...viewTools(endpoint), ...uiTools(tabUiEndpoint())], withSelection(endpoint), withUserView(endpoint), withAppLinkStates);
+function agentTools(endpoint: ReturnType<typeof tabViewEndpoint>, user: UserEndpoint, files: ReturnType<typeof appLinkHandlers>) {
+  const ui = tabUiEndpoint();
+  // Its clicks and keys are the agent's, not the user's, whatever they select or change (events.ts).
+  const input = { input: (i: Parameters<typeof ui.input>[0]) => agentActs(() => ui.input(i)) };
+  // The user tool answers what the user did and nothing the design holds, so it needs no note on either.
+  return [...wrapTools([...nuocadTools({ files, override: { file: APP_FILE_TOOL } }), ...viewTools(endpoint), ...uiTools(input)], withSelection(endpoint), withUserView(endpoint), withAppLinkStates, withUserAnswer(user)), ...userTools(user)];
 }
 
 function start(s: ComputeSettings, takeover: boolean): void {
@@ -115,14 +122,16 @@ function start(s: ComputeSettings, takeover: boolean): void {
     return;
   }
   const endpoint = tabViewEndpoint({ onShow: sayShowing });
+  const user = tabUserEndpoint();
   const files = { ...appLinkHandlers(), ...appDesignLinkHandlers() };
   // The view tools look through this tab's viewport, a camera per MCP session (V2); every reply carries the user's
   // selection while something is selected, and every change's reply whether the user can see what it made (V3).
-  // The ui tool sends a person's input, when the user allows it (V8).
+  // The ui tool sends a person's input, when the user allows it (V8). The user tool asks the user on a card over the
+  // model, and tells what they did (V12).
   // Linked STEP files (step A3a): the app is their host, as the MCP server is (agent/links.ts): component.links with
   // what the page finds of each file, and component.update_links through the file tool. The same in the desktop app's
   // window, whose link carries them over IPC.
-  const surface = { tools: agentTools(endpoint, files), resources: [...nuocadResources({ files }), ...viewResources(endpoint)], context: session.ctx };
+  const surface = { tools: agentTools(endpoint, user, files), resources: [...nuocadResources({ files }), ...viewResources(endpoint), ...userResources(user)], context: session.ctx };
   const onCall = (call: AgentCall | null) => useAgent.setState({ call });
   const d = desktopAgent();
   const link = d
@@ -146,7 +155,18 @@ function start(s: ComputeSettings, takeover: boolean): void {
     if (n.selection === p.selection || told) return;
     told = setTimeout(() => ((told = null), link.tell("selection")), 100);
   });
-  running = { link, ...session, url: s.bridgeUrl, token: s.bridgeToken, offSelection: () => (offSelection(), told && clearTimeout(told)) };
+  // What the user did: subscribed agents are told that there is more, at most every 50 ms.
+  let more: ReturnType<typeof setTimeout> | null = null;
+  const endFeed = startUserFeed(() => (more ??= setTimeout(() => ((more = null), link.tell("user")), 50)));
+  const stopAsking = startAsking();
+  const stopWatching = () => {
+    offSelection();
+    // An open request closes first: whoever waits for it hears why.
+    stopAsking();
+    endFeed();
+    for (const t of [told, more]) if (t) clearTimeout(t);
+  };
+  running = { link, ...session, url: s.bridgeUrl, token: s.bridgeToken, stopWatching };
 }
 
 /** The port the desktop's listener was last asked for, on or off (null: not asked yet). */

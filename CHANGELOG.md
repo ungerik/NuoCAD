@@ -4,6 +4,22 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the agent asks you, and hears what you do (2026-12-27)
+
+NuoCAD's own, no port. **An agent can ask in the app** for what only you can point at or judge.
+
+- **Pick or set.** A card over the model shows the agent's question. Select the face, edge or body it asks for, or drag
+  a slider or type a value while the design follows. Done gives the agent your answer, and a value lands as one step to
+  undo. You can add a note, or decline.
+- **For agents.** The new `user` tool: `user.ask`, `user.answer`, `user.withdraw`, and `user.events` for what you
+  selected, changed or opened. What agents do is left out.
+- **MCP Events.** `nuocad-mcp` offers the same by the
+  [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview), so a client that supports it wakes
+  the agent when you select or change something. In Claude Code this is experimental; the
+  [tutorial](docs/mcp-tutorial.md#events-the-agent-reacts-to-what-you-do) says how to turn it on.
+- **Still to come.** MCP Events for clients connected over the HTTP address of `nuocad-bridge` or the desktop app. They
+  have the `user` tool.
+
 ## Unreleased: design links (2026-12-27)
 
 NuoCAD's own, no port. **A link opens a design**, in the browser and in the desktop app. Everything stands after the `#`,

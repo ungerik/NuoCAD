@@ -304,6 +304,11 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   three.js inside, which needs no network. Any `ToolDef` or `ResourceDef` may carry `_meta`, listed as it is, the
   page's own tools too: a client keeps those from its model. If you hand a list to a model yourself, `modelTools(list)`
   leaves them out.
+- **Asking the user** (V12): `userTools(endpoint)` gives the `user` tool, for a host with a person at the design. Its
+  `UserEndpoint` shows a request (`ask`), answers how it stands (`answer`, `withdraw`), and holds the feed of what the user
+  did (`events`); it refuses with `UserRefused`. `userTools(null)` lists the tool and answers `Unavailable`.
+  `userResources(endpoint)` gives the feed as `nuocad://user/events`, `withUserAnswer(endpoint)` says on other replies
+  that an answer waits, and `USER_INSTRUCTIONS` tell an agent when to ask.
 - **Picking commands:** `commands` takes ids and prefixes ending in `*`. Outside them `read` and `execute` refuse an
   id as unknown, naming the nearest inside; `list_commands` and `describe_command` do not show it; `amend` and
   `retract` refuse a step of such a command, and `resolve` a conflict of one.
@@ -453,6 +458,11 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   bridge session opens once a tab is linked again, never a design of its own. It exits when the client closes its
   stdin or sends SIGTERM. `--headless` turns auto mode off: with no design file it serves an empty design of its own
   and never moves. For Claude Code: `claude mcp add nuocad -- npx nuocad-mcp`.
+
+  In auto mode it speaks MCP protocol revision 2026-07-28 beside the older ones, and offers the **MCP Events** extension:
+  a client subscribes to what the user does in the linked tab (`selection.changed`, `parameter.changed`,
+  `design.changed`, `design.opened`, `request.answered`). The part of the MCP SDK's v2 this takes is bundled in the
+  command. `nuocad-mcp design.nuocad` and `--headless` have no user to hear, and offer none.
 
 ## Building and checking the package
 
