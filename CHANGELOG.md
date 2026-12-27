@@ -15,9 +15,15 @@ This is no port iteration, so it names no solidcraft commit.
   uses it). React, Electron and the OpenCascade kernel were at their newest releases.
 - **The live 3D view agents show** draws bodies slightly paler, by at most 16 of 255 levels in two designs compared: in
   `three` 0.188 ambient light also reflects off its material. The app's own viewport has no such material.
-- **An app that embeds NuoCAD** needs `three` 0.188 and `replicad` 1.2.2 or newer 1.x: the peer ranges moved with them.
-- **The agent plugin** installs the same `replicad` and MCP SDK; it still installs NuoCAD v0.12.0.
+- **An app that embeds NuoCAD** needs `replicad` 1.2.2 or a newer 1.x release. Only the full editor needs `three` 0.188.
+  The peer dependency ranges changed for both packages.
+- **`nuocad/ui/style.css`** grew by about 130 KB to 646 KB because Inter 6 adds an `extra` subset and the library build
+  inlines the font files. The web app still loads subsets on demand.
+- **The agent plugin** installs the same `replicad` and MCP SDK as the app. It still installs NuoCAD v0.12.0, which
+  brings in `fflate` 0.8.2, so the plugin gets the unzip fix when it moves to the next NuoCAD release.
 - **CI** runs on Bun 1.5 and Node 26 instead of Bun 1.3 and Node 22. The versions NuoCAD supports did not change.
+- Fixed an intermittent failure in the release package check that reported files in the tarball as missing.
+  The token-counting script shows the API's request ID in errors again.
 - `NOTICE` and `ATTRIBUTION.md` carry the copyright lines of the new `fflate` and Inter releases.
 
 ## Unreleased: the agent plugin installs v0.12.0 (2026-12-26)
