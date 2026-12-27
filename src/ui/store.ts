@@ -35,6 +35,8 @@ import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
 import type { SaveMeshState } from "./meshExport";
 import type { AppearanceState } from "./appearanceDialog";
+import type { CenterOfMassState } from "./centerOfMass";
+import type { MaterialState } from "./materialDialog";
 import type { InsertMeshState } from "./meshImport";
 import type { UpdateLinksState } from "./links";
 import type { DesignPropertiesState } from "./designProperties";
@@ -449,6 +451,11 @@ export type Dialog =
   /** Appearance (ui-egui dialogs_appearance.rs, src/ui/appearanceDialog.ts): a library look or a colour and opacity, on
    *  the bodies or faces picked. */
   | AppearanceState
+  /** Physical Material (ui-egui dialogs_library.rs, src/ui/materialDialog.ts): the bodies picked or a component, the
+   *  material chosen, and a material being made or changed. */
+  | MaterialState
+  /** Center of Mass (src/ui/centerOfMass.ts): the bodies picked, all when none. */
+  | CenterOfMassState
   /** Intersect (dialogs.rs SketchIntersect): the picked geometry or bodies, as the references the command takes, the
    *  selection filter (Geometry or Bodies) and Projection Link. */
   | { readonly kind: "intersect"; readonly items: readonly { readonly ref: unknown; readonly label: string }[]; readonly bodies: boolean; readonly projectionLink: boolean }

@@ -278,8 +278,7 @@
         "{body}, {body, face: index}, {component}"
       ],
       "rejectedModes": [
-        "a placed copy's name (no occurrences yet)",
-        "the material step holds no look until material.* is ported"
+        "a placed copy's name (no occurrences yet)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -873,8 +872,7 @@
         "body, active_only"
       ],
       "rejectedModes": [
-        "a placed copy's name (no occurrences yet)",
-        "material looks (material.* is not ported)"
+        "a placed copy's name (no occurrences yet)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -2072,10 +2070,10 @@
         "show_purchased_contents",
         "bom types normal, phantom, reference, purchased, inseparable (component.metadata.set)",
         "bom_quantity as pieces or a length",
+        "mass (what each part and the assembly weigh, in grams)",
         "format csv|json, the file's text answered as `text`"
       ],
       "rejectedModes": [
-        "mass (bodies have no physical material until material.* is ported)",
         "path (NuoCAD's core writes no files: the text comes back as `text`)",
         "occurrence bom types (occurrence.bom_type is not ported with A1)"
       ],
@@ -2157,9 +2155,9 @@
             "description": "accepted; NuoCAD has no configurations that switch a part off, so it changes nothing"
           },
           "mass": {
-            "const": false,
-            "x-kind": "literal",
-            "description": "refused unless false: bodies have no physical material in NuoCAD yet (material.* is not ported)"
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "weigh the parts: mass_g on each row, what one of its parts weighs with what is placed inside it, and total_mass_g for the assembly; a body without a material counts as Default (1.29 g/cm³), one left out by body.mass as 0"
           },
           "format": {
             "enum": [
@@ -2215,7 +2213,7 @@
           "mass": {
             "type": "boolean",
             "x-kind": "flag",
-            "description": "always false"
+            "description": "whether the parts were weighed"
           },
           "rows": {
             "type": "array",
@@ -2231,6 +2229,37 @@
             "x-kind": "integer",
             "description": "every placement listed, children included"
           },
+          "total_mass_g": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "with mass: what the assembly weighs, grams, but for reference parts; null when it isn't known (a body encloses no volume, or there is none)"
+          },
+          "without_material": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "with mass: the bodies weighed that have no material: they count as Default (1.29 g/cm³), whatever a typed-in material says, so the masses they are part of are a guess"
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "with mass: the bodies listed that body.mass left out: they count as 0"
+          },
           "numbered": {
             "type": "boolean",
             "x-kind": "flag",
@@ -2244,7 +2273,7 @@
           "text": {
             "type": "string",
             "x-kind": "text",
-            "description": "the file's text: CSV columns item, part_number, description, revision, count, definition, material, quantity, finish; or JSON {rows, total_occurrences}"
+            "description": "the file's text: CSV columns item, part_number, description, revision, count, definition, material, quantity, finish, and mass_g with mass; or JSON {rows, total_occurrences, total_mass_g with mass}"
           }
         },
         "required": [
@@ -2475,14 +2504,91 @@
       "toolName": "body_mass",
       "method": "ops.body.mass",
       "namespace": "body",
+      "summary": "Leaves bodies out of the mass, or counts them again; they keep their material and look.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "include false: weighs nothing in component.properties, inspect.center_of_mass and assembly.bom; include true: counts again",
+        "one of body, bodies or component (its own bodies)"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "include": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "false leaves the bodies out of the mass (a cable drawn only to be seen), true counts them"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "body-ref",
+                "description": "one body"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "bodies": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "body-ref",
+                  "description": "a body's name"
+                },
+                "maxItems": 10000,
+                "x-kind": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "integer",
+                    "x-kind": "integer"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "or a component: its own bodies"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "include"
+        ],
+        "x-kind": "object"
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "body.print_face": {
       "canonicalId": "body.print_face",
@@ -6046,14 +6152,129 @@
       "toolName": "component_physical_override",
       "method": "ops.component.physicalOverride",
       "namespace": "component",
+      "summary": "Keeps the mass a component has in reality (kg), with its centre of mass and inertia if known, or takes it away.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "mass, with com (mm, the component's frame) and inertia (kg m²) if known",
+        "without mass: the override is taken away",
+        "component.properties answers it as physical_override; NuoCAD exports no robot files, and as upstream no mass here or in the bill of materials uses it"
+      ],
+      "rejectedModes": [
+        "the design itself (root)",
+        "a component without a closed body, unless inertia is given"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text"
+              },
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the component whose own bodies it is for (not the design)"
+          },
+          "mass": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number",
+                "description": "the mass in kg, above 0 and at most 1000000000; without it the override is taken away"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "com": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "the centre of mass in mm, in the component's own coordinates (needs mass)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "inertia": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  }
+                ],
+                "minItems": 6,
+                "maxItems": 6,
+                "items": false,
+                "x-kind": "tuple",
+                "description": "the inertia about the centre of mass in kg m²: [xx, yy, zz, xy, xz, yz] (needs mass)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "component"
+        ],
+        "x-kind": "object"
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "component.properties": {
       "canonicalId": "component.properties",
@@ -6064,11 +6285,11 @@
       "batchable": false,
       "supportedVariants": [
         "component: id, name or 0/\"root\" (default active component)",
-        "descendants: include nested child components (default true)"
+        "descendants: include nested child components (default true)",
+        "mass by each body's physical material (material.assign), Default (1.29 g/cm³) for a body without one"
       ],
       "rejectedModes": [
-        "about: inertia tensors wait for material.* and kernel inertia",
-        "material density, mass_g and inertia_g_mm2 (material.* not ported)",
+        "about and inertia_g_mm2: the kernel gives no inertia",
         "pending moves (every move is captured: Capture Position is not ported)"
       ],
       "dependencies": [],
@@ -6114,7 +6335,7 @@
             "maxItems": 3,
             "items": false,
             "x-kind": "point3",
-            "description": "point [x, y, z] in mm for inertia calculation (not ported yet)"
+            "description": "point [x, y, z] in mm for inertia calculation (not ported: the kernel gives no inertia)"
           }
         },
         "x-kind": "object"
@@ -6281,6 +6502,37 @@
                   "type": "integer",
                   "x-kind": "integer",
                   "description": "edge count"
+                },
+                "material": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its physical material (material.assign), else Default"
+                },
+                "density_g_cm3": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "the material's density; null for open bodies"
+                },
+                "mass_g": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "grams; null for open bodies"
                 }
               },
               "required": [
@@ -6292,12 +6544,24 @@
                 "center_of_mass",
                 "bbox",
                 "faces",
-                "edges"
+                "edges",
+                "material",
+                "density_g_cm3",
+                "mass_g"
               ],
               "x-kind": "object"
             },
             "x-kind": "array",
             "description": "per-body measurements"
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "bodies left out of the mass (body.mass): not measured here"
           },
           "total": {
             "type": "object",
@@ -6343,7 +6607,7 @@
                   }
                 ],
                 "x-kind": "nullable",
-                "description": "volume-weighted centre of mass of closed bodies in mm; null when volume is zero"
+                "description": "centre of mass of closed bodies in mm, weighted by their materials' densities; null when nothing weighs"
               },
               "bbox": {
                 "anyOf": [
@@ -6403,6 +6667,30 @@
                 "x-kind": "nullable",
                 "description": "bounding box of all bodies; null when empty"
               },
+              "mass_g": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "total mass of closed bodies in grams"
+              },
+              "first_moment_g_mm": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "mass times centre of mass, g·mm"
+              },
               "faces": {
                 "type": "integer",
                 "x-kind": "integer",
@@ -6420,10 +6708,76 @@
               "area_mm2",
               "center_of_mass",
               "bbox",
+              "mass_g",
+              "first_moment_g_mm",
               "faces",
               "edges"
             ],
             "x-kind": "object"
+          },
+          "physical_override": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "mass": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "kg"
+              },
+              "com": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "centre of mass in the component's own frame, mm; null: the one worked out"
+              },
+              "inertia": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "minItems": 6,
+                    "maxItems": 6,
+                    "x-kind": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "[xx, yy, zz, xy, xz, yz] about the centre of mass, kg·m²; null: the one worked out"
+              }
+            },
+            "required": [
+              "mass",
+              "com",
+              "inertia"
+            ],
+            "x-kind": "object",
+            "description": "the mass a robot's file gives the component (component.physical_override); the masses here do not use it"
           }
         },
         "required": [
@@ -6433,6 +6787,7 @@
           "descendants",
           "body_count",
           "bodies",
+          "left_out",
           "total"
         ],
         "x-kind": "object"
@@ -11397,12 +11752,206 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "bodies: a list or one name (default: all)",
+        "a body without a material counts as Default (1.29 g/cm³)",
+        "a part that counts as a reference in the bill of materials is weighed too, as upstream (component.properties and assembly.bom leave it out of their totals)"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bodies": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "body-ref",
+                      "description": "a body's name"
+                    },
+                    "maxItems": 10000,
+                    "x-kind": "array"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "body-ref",
+                    "description": "a body's name"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "only these bodies, or this one (default: all of them)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "center": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "the centre of mass in mm, in world coordinates"
+          },
+          "volume": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "the volume of the bodies counted, mm³"
+          },
+          "mass_g": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "what the bodies counted weigh together, grams"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the placement, occurrence ids from the design down; given when the body's component stands in more than one place"
+                },
+                "center": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3",
+                  "description": "its own centre of mass, mm"
+                },
+                "volume": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "mm³"
+                },
+                "material": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its physical material"
+                },
+                "mass_g": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "grams"
+                }
+              },
+              "required": [
+                "body",
+                "center",
+                "volume",
+                "material",
+                "mass_g"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "without_material": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the bodies that have no material: they count as Default (1.29 g/cm³), so the mass and the centre are a guess"
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the placement, occurrence ids from the design down; given when the body's component stands in more than one place"
+                },
+                "reason": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it does not count"
+                }
+              },
+              "required": [
+                "body",
+                "reason"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "center",
+          "volume",
+          "mass_g",
+          "bodies",
+          "without_material",
+          "skipped"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.classify_points": {
       "canonicalId": "inspect.classify_points",
@@ -15420,11 +15969,50 @@
                     "edges"
                   ],
                   "x-kind": "object"
+                },
+                "material": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what it is made of: its physical material (material.assign), else Default"
+                },
+                "density_g_cm3": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "the material's density; null for a surface body"
+                },
+                "mass_g": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "its volume times the density, in grams; 0 when body.mass left it out, null for a surface body"
+                },
+                "left_out": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "true when body.mass left it out of the mass; else missing"
                 }
               },
               "required": [
                 "name",
-                "measures"
+                "measures",
+                "material",
+                "density_g_cm3",
+                "mass_g"
               ],
               "x-kind": "object"
             },
@@ -15883,7 +16471,7 @@
         "baseline: the design as it is"
       ],
       "rejectedModes": [
-        "mass_g (material.* not ported)",
+        "mass_g (not worked out for a candidate yet; inspect.center_of_mass weighs the design as it is)",
         "joints_lost, joints_flipped (joints not ported)",
         "folded (the solver does not report it)"
       ],
@@ -16763,56 +17351,401 @@
       "toolName": "material_assign",
       "method": "ops.material.assign",
       "namespace": "material",
+      "summary": "Gives bodies, or a component's own bodies, a physical material: their mass and, unless something else gives one, their look.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "material: built-in or the design's own, by name in any case (material.list); Default takes the material away",
+        "bodies, or component for all its own bodies",
+        "a pattern's, mirror's or other copy of a body has the material of the body it was made of until it is given one"
+      ],
+      "rejectedModes": [
+        "entry (a material library's, library.* is not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "material": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "x-kind": "text",
+            "description": "a material's name (material.list); Default takes the material away"
+          },
+          "bodies": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "body-ref",
+                  "description": "a body by name (bound to the step that made it: a rename keeps the material)"
+                },
+                "maxItems": 10000,
+                "x-kind": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "integer",
+                    "x-kind": "integer"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "instead of bodies: a component, whose own bodies all get it (not those of the components inside it)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "material"
+        ],
+        "x-kind": "object"
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "material.create": {
       "canonicalId": "material.create",
       "toolName": "material_create",
       "method": "ops.material.create",
       "namespace": "material",
+      "summary": "Defines a material of this design's own, with its density and, if given, a look and an engineering card.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "name and density_g_cm3: what a body made of it weighs with",
+        "appearance (a library look) or color, with opacity: what its bodies show when nothing else gives them a look",
+        "physical_card: engineering values with their sources, checked and kept; they never change the mass"
+      ],
+      "rejectedModes": [
+        "pbr (NuoCAD's looks are a colour, an opacity and a name)",
+        "a built-in material's name, or one the design has"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "x-kind": "text",
+            "description": "the new material's name: 1–128 bytes, not a built-in material's or another one of the design"
+          },
+          "density_g_cm3": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "the density in g/cm³ its bodies' mass is worked out with, above 0 and at most 1000"
+          },
+          "appearance": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "x-kind": "text",
+                "description": "the look its bodies show when nothing else gives them one: a library appearance's name (appearance.library)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "a colour: \"#rrggbb\" or [r, g, b] with values 0–255"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "or a colour, \"#rrggbb\" or [r, g, b] with values 0–255; null: no look"
+          },
+          "opacity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number",
+                "description": "0 (clear) to 1 (opaque); alone it changes the look the material has"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "physical_card": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {},
+                "x-kind": "object",
+                "description": "an engineering card, values in SI units with the source of each: {schema_version: 1, 2 or 3 (the lowest that holds the card), designation, family: wood|polymer|glass|metal|other, sources: [{id, title, kind: user_supplied|measurement|public_reference|illustrative, license?, reference?}], properties: [{data: {kind, …}, source_id, conditions?, basis?}]}. Kinds: density, elasticity, tensile_strength, compressive_strength, yield_strength, shear_strength, thermal_conductivity, thermal_expansion, specific_heat, elongation_break, proof_stress, hardness, heat_deflection, flexural_strength, flexural_modulus, tensile_modulus, compressive_yield_strength, bearing_ultimate_strength, bearing_yield_strength, compression_modulus, shear_modulus. E.g. {kind: \"density\", kg_m3: 2700}, {kind: \"yield_strength\", pa: 2.75e8}, {kind: \"elasticity\", model: {symmetry: \"isotropic\", young_modulus_pa: 6.9e10, poisson_ratio: 0.33}}"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "name",
+          "density_g_cm3"
+        ],
+        "x-kind": "object"
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "material.delete": {
       "canonicalId": "material.delete",
       "toolName": "material_delete",
       "method": "ops.material.delete",
       "namespace": "material",
+      "summary": "Deletes one of the design's own materials; bodies that use it get the material named in replace.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "replace: a built-in or own material for the bodies that use it, required when there are any"
+      ],
+      "rejectedModes": [
+        "a built-in material"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "material": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "x-kind": "text",
+            "description": "a material this design defines, by name"
+          },
+          "replace": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "x-kind": "text",
+                "description": "the material its bodies get instead (needed when bodies use it)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "material"
+        ],
+        "x-kind": "object"
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "material.edit": {
       "canonicalId": "material.edit",
       "toolName": "material_edit",
       "method": "ops.material.edit",
       "namespace": "material",
+      "summary": "Changes one of the design's own materials: its name, density, look or engineering card; its bodies follow.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "name: the bodies keep the material under its new name",
+        "density_g_cm3",
+        "appearance, or color with opacity; opacity alone keeps the look; color null takes the look away",
+        "physical_card: a new card, or null for none"
+      ],
+      "rejectedModes": [
+        "a built-in material",
+        "pbr (NuoCAD's looks are a colour, an opacity and a name)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "material": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "x-kind": "text",
+            "description": "a material this design defines, by name"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "x-kind": "text",
+                "description": "a new name; its bodies keep it"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "density_g_cm3": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "the density in g/cm³ its bodies' mass is worked out with, above 0 and at most 1000"
+          },
+          "appearance": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "x-kind": "text",
+                "description": "the look its bodies show when nothing else gives them one: a library appearance's name (appearance.library)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "a colour: \"#rrggbb\" or [r, g, b] with values 0–255"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "or a colour, \"#rrggbb\" or [r, g, b] with values 0–255; null: no look"
+          },
+          "opacity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number",
+                "description": "0 (clear) to 1 (opaque); alone it changes the look the material has"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "physical_card": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {},
+                "x-kind": "object",
+                "description": "an engineering card, values in SI units with the source of each: {schema_version: 1, 2 or 3 (the lowest that holds the card), designation, family: wood|polymer|glass|metal|other, sources: [{id, title, kind: user_supplied|measurement|public_reference|illustrative, license?, reference?}], properties: [{data: {kind, …}, source_id, conditions?, basis?}]}. Kinds: density, elasticity, tensile_strength, compressive_strength, yield_strength, shear_strength, thermal_conductivity, thermal_expansion, specific_heat, elongation_break, proof_stress, hardness, heat_deflection, flexural_strength, flexural_modulus, tensile_modulus, compressive_yield_strength, bearing_ultimate_strength, bearing_yield_strength, compression_modulus, shear_modulus. E.g. {kind: \"density\", kg_m3: 2700}, {kind: \"yield_strength\", pa: 2.75e8}, {kind: \"elasticity\", model: {symmetry: \"isotropic\", young_modulus_pa: 6.9e10, poisson_ratio: 0.33}}"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "a new engineering card; null takes it away"
+          }
+        },
+        "required": [
+          "material"
+        ],
+        "x-kind": "object"
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "material.inspect": {
       "canonicalId": "material.inspect",
@@ -16821,12 +17754,266 @@
       "namespace": "material",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "a built-in material or one of the design, whatever the case of its name"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "material": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "x-kind": "text",
+            "description": "a built-in material or one of the design, by name"
+          }
+        },
+        "required": [
+          "material"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "density_g_cm3": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "g/cm³"
+          },
+          "appearance": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "the look's name"
+                  },
+                  "color": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "\"#rrggbb\""
+                  },
+                  "opacity": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "0 (clear) to 1 (opaque)"
+                  }
+                },
+                "required": [
+                  "name",
+                  "color",
+                  "opacity"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the look a body shows when nothing else gives it one"
+          },
+          "user": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether the design defines it"
+          },
+          "physical_card": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {},
+                "x-kind": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "null: no engineering data, which means unknown"
+          },
+          "physical_validation": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "schema_version": {
+                    "type": "integer",
+                    "x-kind": "integer"
+                  },
+                  "property_kinds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array"
+                  },
+                  "isotropic_moduli": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "shear_pa": {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          "bulk_pa": {
+                            "type": "number",
+                            "x-kind": "number"
+                          }
+                        },
+                        "required": [
+                          "shear_pa",
+                          "bulk_pa"
+                        ],
+                        "x-kind": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "x-kind": "nullable",
+                    "description": "worked out from an isotropic elasticity; null without one"
+                  },
+                  "unspecified_conditions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array",
+                    "description": "the properties that leave a condition open, by label (kind, then what tells repeats apart)"
+                  },
+                  "missing_condition_fields": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {},
+                    "x-kind": "object",
+                    "description": "label → the conditions left open"
+                  },
+                  "unspecified_basis": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array",
+                    "description": "the properties that do not say what their value promises (minimum, typical…)"
+                  },
+                  "source_review_required": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array",
+                    "description": "the sources used, by id: nobody has checked them for you"
+                  },
+                  "analysis_solver_available": {
+                    "type": "boolean",
+                    "x-kind": "flag",
+                    "description": "always false: nothing here analyses a part"
+                  },
+                  "rendering_properties_available": {
+                    "type": "boolean",
+                    "x-kind": "flag",
+                    "description": "always false"
+                  }
+                },
+                "required": [
+                  "schema_version",
+                  "property_kinds",
+                  "isotropic_moduli",
+                  "unspecified_conditions",
+                  "missing_condition_fields",
+                  "unspecified_basis",
+                  "source_review_required",
+                  "analysis_solver_available",
+                  "rendering_properties_available"
+                ],
+                "x-kind": "object",
+                "description": "what the checks found: that the numbers agree with each other, not that a source is right"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "density_comparison": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "assigned_density_kg_m3": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "the material's density, which the mass is worked out with"
+                  },
+                  "card_density_kg_m3": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "the card's, which changes no mass"
+                  },
+                  "relative_difference": {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  "matches_within_relative_tolerance": {
+                    "type": "boolean",
+                    "x-kind": "flag"
+                  },
+                  "relative_tolerance": {
+                    "type": "number",
+                    "x-kind": "number"
+                  }
+                },
+                "required": [
+                  "assigned_density_kg_m3",
+                  "card_density_kg_m3",
+                  "relative_difference",
+                  "matches_within_relative_tolerance",
+                  "relative_tolerance"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "name",
+          "density_g_cm3",
+          "appearance",
+          "user",
+          "physical_card",
+          "physical_validation",
+          "density_comparison"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "material.list": {
       "canonicalId": "material.list",
@@ -16835,12 +18022,242 @@
       "namespace": "material",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "upstream's thirteen built-in materials and Default (1.29 g/cm³), what a body without a material weighs as",
+        "the design's own (material.create)"
+      ],
+      "rejectedModes": [
+        "material libraries (library.* is not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "materials": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "density_g_cm3": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "g/cm³"
+                },
+                "appearance": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the look's name"
+                        },
+                        "color": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "\"#rrggbb\""
+                        },
+                        "opacity": {
+                          "type": "number",
+                          "x-kind": "number",
+                          "description": "0 (clear) to 1 (opaque)"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "color",
+                        "opacity"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "user": {
+                  "const": true,
+                  "x-kind": "literal",
+                  "description": "a material the design defines (material.edit, material.delete)"
+                },
+                "physical_card": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {},
+                  "x-kind": "object",
+                  "description": "its engineering card"
+                },
+                "physical_validation": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "schema_version": {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    },
+                    "property_kinds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    "isotropic_moduli": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "shear_pa": {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            "bulk_pa": {
+                              "type": "number",
+                              "x-kind": "number"
+                            }
+                          },
+                          "required": [
+                            "shear_pa",
+                            "bulk_pa"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "worked out from an isotropic elasticity; null without one"
+                    },
+                    "unspecified_conditions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "the properties that leave a condition open, by label (kind, then what tells repeats apart)"
+                    },
+                    "missing_condition_fields": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "properties": {},
+                      "x-kind": "object",
+                      "description": "label → the conditions left open"
+                    },
+                    "unspecified_basis": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "the properties that do not say what their value promises (minimum, typical…)"
+                    },
+                    "source_review_required": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "the sources used, by id: nobody has checked them for you"
+                    },
+                    "analysis_solver_available": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "always false: nothing here analyses a part"
+                    },
+                    "rendering_properties_available": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "always false"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "property_kinds",
+                    "isotropic_moduli",
+                    "unspecified_conditions",
+                    "missing_condition_fields",
+                    "unspecified_basis",
+                    "source_review_required",
+                    "analysis_solver_available",
+                    "rendering_properties_available"
+                  ],
+                  "x-kind": "object",
+                  "description": "what the checks found: that the numbers agree with each other, not that a source is right"
+                },
+                "density_comparison": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "assigned_density_kg_m3": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "the material's density, which the mass is worked out with"
+                    },
+                    "card_density_kg_m3": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "the card's, which changes no mass"
+                    },
+                    "relative_difference": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "matches_within_relative_tolerance": {
+                      "type": "boolean",
+                      "x-kind": "flag"
+                    },
+                    "relative_tolerance": {
+                      "type": "number",
+                      "x-kind": "number"
+                    }
+                  },
+                  "required": [
+                    "assigned_density_kg_m3",
+                    "card_density_kg_m3",
+                    "relative_difference",
+                    "matches_within_relative_tolerance",
+                    "relative_tolerance"
+                  ],
+                  "x-kind": "object"
+                }
+              },
+              "required": [
+                "name",
+                "density_g_cm3"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "materials"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "material.properties.directional": {
       "canonicalId": "material.properties.directional",
@@ -16849,12 +18266,211 @@
       "namespace": "material",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "isotropic and orthotropic elasticity"
+      ],
+      "rejectedModes": [
+        "a direction in a body's axes (a card is not laid on a body)",
+        "a load on a part (there is no solver)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "card": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {},
+            "x-kind": "object",
+            "description": "an engineering card, values in SI units with the source of each: {schema_version: 1, 2 or 3 (the lowest that holds the card), designation, family: wood|polymer|glass|metal|other, sources: [{id, title, kind: user_supplied|measurement|public_reference|illustrative, license?, reference?}], properties: [{data: {kind, …}, source_id, conditions?, basis?}]}. Kinds: density, elasticity, tensile_strength, compressive_strength, yield_strength, shear_strength, thermal_conductivity, thermal_expansion, specific_heat, elongation_break, proof_stress, hardness, heat_deflection, flexural_strength, flexural_modulus, tensile_modulus, compressive_yield_strength, bearing_ultimate_strength, bearing_yield_strength, compression_modulus, shear_modulus. E.g. {kind: \"density\", kg_m3: 2700}, {kind: \"yield_strength\", pa: 2.75e8}, {kind: \"elasticity\", model: {symmetry: \"isotropic\", young_modulus_pa: 6.9e10, poisson_ratio: 0.33}}"
+          },
+          "direction": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "the direction in the card's own axes: three numbers, not all 0; its length does not matter"
+          }
+        },
+        "required": [
+          "card",
+          "direction"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "number",
+                "x-kind": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "tuple",
+            "description": "the direction as a unit vector"
+          },
+          "axes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "material123",
+                  "wood_lrt"
+                ],
+                "x-kind": "one-of"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "which axes the card's are; null: the same in every direction"
+          },
+          "young_modulus_pa": {
+            "type": "number",
+            "x-kind": "number"
+          },
+          "validation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "schema_version": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "property_kinds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "x-kind": "array"
+              },
+              "isotropic_moduli": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "shear_pa": {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      "bulk_pa": {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    },
+                    "required": [
+                      "shear_pa",
+                      "bulk_pa"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "worked out from an isotropic elasticity; null without one"
+              },
+              "unspecified_conditions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "the properties that leave a condition open, by label (kind, then what tells repeats apart)"
+              },
+              "missing_condition_fields": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {},
+                "x-kind": "object",
+                "description": "label → the conditions left open"
+              },
+              "unspecified_basis": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "the properties that do not say what their value promises (minimum, typical…)"
+              },
+              "source_review_required": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "the sources used, by id: nobody has checked them for you"
+              },
+              "analysis_solver_available": {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "always false: nothing here analyses a part"
+              },
+              "rendering_properties_available": {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "always false"
+              }
+            },
+            "required": [
+              "schema_version",
+              "property_kinds",
+              "isotropic_moduli",
+              "unspecified_conditions",
+              "missing_condition_fields",
+              "unspecified_basis",
+              "source_review_required",
+              "analysis_solver_available",
+              "rendering_properties_available"
+            ],
+            "x-kind": "object",
+            "description": "what the checks found: that the numbers agree with each other, not that a source is right"
+          }
+        },
+        "required": [
+          "direction",
+          "axes",
+          "young_modulus_pa",
+          "validation"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "material.properties.validate": {
       "canonicalId": "material.properties.validate",
@@ -16863,12 +18479,150 @@
       "namespace": "material",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "card schemas 1, 2 and 3, values in SI units"
+      ],
+      "rejectedModes": [
+        "an analysis with the card's values (there is no solver)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "card": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {},
+            "x-kind": "object",
+            "description": "an engineering card, values in SI units with the source of each: {schema_version: 1, 2 or 3 (the lowest that holds the card), designation, family: wood|polymer|glass|metal|other, sources: [{id, title, kind: user_supplied|measurement|public_reference|illustrative, license?, reference?}], properties: [{data: {kind, …}, source_id, conditions?, basis?}]}. Kinds: density, elasticity, tensile_strength, compressive_strength, yield_strength, shear_strength, thermal_conductivity, thermal_expansion, specific_heat, elongation_break, proof_stress, hardness, heat_deflection, flexural_strength, flexural_modulus, tensile_modulus, compressive_yield_strength, bearing_ultimate_strength, bearing_yield_strength, compression_modulus, shear_modulus. E.g. {kind: \"density\", kg_m3: 2700}, {kind: \"yield_strength\", pa: 2.75e8}, {kind: \"elasticity\", model: {symmetry: \"isotropic\", young_modulus_pa: 6.9e10, poisson_ratio: 0.33}}"
+          }
+        },
+        "required": [
+          "card"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "valid": {
+            "const": true,
+            "x-kind": "literal"
+          },
+          "validation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "schema_version": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "property_kinds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "x-kind": "array"
+              },
+              "isotropic_moduli": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "shear_pa": {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      "bulk_pa": {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    },
+                    "required": [
+                      "shear_pa",
+                      "bulk_pa"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "worked out from an isotropic elasticity; null without one"
+              },
+              "unspecified_conditions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "the properties that leave a condition open, by label (kind, then what tells repeats apart)"
+              },
+              "missing_condition_fields": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {},
+                "x-kind": "object",
+                "description": "label → the conditions left open"
+              },
+              "unspecified_basis": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "the properties that do not say what their value promises (minimum, typical…)"
+              },
+              "source_review_required": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "the sources used, by id: nobody has checked them for you"
+              },
+              "analysis_solver_available": {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "always false: nothing here analyses a part"
+              },
+              "rendering_properties_available": {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "always false"
+              }
+            },
+            "required": [
+              "schema_version",
+              "property_kinds",
+              "isotropic_moduli",
+              "unspecified_conditions",
+              "missing_condition_fields",
+              "unspecified_basis",
+              "source_review_required",
+              "analysis_solver_available",
+              "rendering_properties_available"
+            ],
+            "x-kind": "object",
+            "description": "what the checks found: that the numbers agree with each other, not that a source is right"
+          }
+        },
+        "required": [
+          "valid",
+          "validation"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "mesh.convert": {
       "canonicalId": "mesh.convert",
@@ -17826,9 +19580,8 @@
         "placement: in_parent and world, each {position, axis, angle_deg, matrix}"
       ],
       "rejectedModes": [
-        "about: inertia tensors wait for material.* and kernel inertia",
-        "with: other placements measured together (not ported yet)",
-        "material density, mass_g and inertia_g_mm2 (material.* not ported)"
+        "about and inertia_g_mm2: the kernel gives no inertia",
+        "with: other placements measured together (not ported yet)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -17877,7 +19630,7 @@
             "maxItems": 3,
             "items": false,
             "x-kind": "point3",
-            "description": "point [x, y, z] in mm for inertia calculation (not ported yet)"
+            "description": "point [x, y, z] in mm for inertia calculation (not ported: the kernel gives no inertia)"
           },
           "with": {
             "type": "array",
@@ -18230,6 +19983,37 @@
                   "type": "integer",
                   "x-kind": "integer",
                   "description": "edge count"
+                },
+                "material": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its physical material (material.assign), else Default"
+                },
+                "density_g_cm3": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "the material's density; null for open bodies"
+                },
+                "mass_g": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "grams; null for open bodies"
                 }
               },
               "required": [
@@ -18241,12 +20025,24 @@
                 "center_of_mass",
                 "bbox",
                 "faces",
-                "edges"
+                "edges",
+                "material",
+                "density_g_cm3",
+                "mass_g"
               ],
               "x-kind": "object"
             },
             "x-kind": "array",
             "description": "per-body measurements"
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "bodies left out of the mass (body.mass): not measured here"
           },
           "total": {
             "type": "object",
@@ -18292,7 +20088,7 @@
                   }
                 ],
                 "x-kind": "nullable",
-                "description": "volume-weighted centre of mass of closed bodies in mm; null when volume is zero"
+                "description": "centre of mass of closed bodies in mm, weighted by their materials' densities; null when nothing weighs"
               },
               "bbox": {
                 "anyOf": [
@@ -18352,6 +20148,30 @@
                 "x-kind": "nullable",
                 "description": "bounding box of all bodies; null when empty"
               },
+              "mass_g": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "total mass of closed bodies in grams"
+              },
+              "first_moment_g_mm": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "mass times centre of mass, g·mm"
+              },
               "faces": {
                 "type": "integer",
                 "x-kind": "integer",
@@ -18369,6 +20189,8 @@
               "area_mm2",
               "center_of_mass",
               "bbox",
+              "mass_g",
+              "first_moment_g_mm",
               "faces",
               "edges"
             ],
@@ -18386,6 +20208,7 @@
           "placement",
           "body_count",
           "bodies",
+          "left_out",
           "total"
         ],
         "x-kind": "object"

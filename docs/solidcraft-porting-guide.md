@@ -215,8 +215,8 @@ means an asset.
    `docs/generated/cad-tools.md` and `src/runtime/generated/command-docs.json`, and its `--check` fails while either is missing.
    A command defined in the registry (§4 rule 4) gets no authored schema: `gen-catalogue.ts` writes its entry from the
    definition (`"registry": true`, `"authored": false`). One implemented by hand whose params `src/ops` checks with the
-   schema builder (`CODE_SCHEMAS` in `gen-catalogue.ts`: three `appearance.*` commands and the two that change intended
-   contacts) gets its `paramsSchema` from there and needs only the `summary`.
+   schema builder (`CODE_SCHEMAS` in `gen-catalogue.ts`: three `appearance.*` commands, the six that change materials and masses, and
+   the two that change intended contacts) gets its `paramsSchema` from there and needs only the `summary`.
    `tests/params-schema.test.ts` fails a sketch command the ledger shows `ported` or `reconciled` without one,
    checks the schema's keys against the command's, and validates every call the recorded sessions and oracle
    cases make; `tests/hostile-params.test.ts` sends upstream's hostile values to every command with a schema. A

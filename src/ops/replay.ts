@@ -70,6 +70,7 @@ import { applyParameterCall, drivenOf, EMPTY_TABLE, evaluateTable, isParameterCo
 import { decidedDimensionIsAngle, dimensionKindProblem, evaluateStep, HAND_FIELDS } from "./exprFields.js";
 import type { Lookup } from "./expr.js";
 import { applyComponentMetadataStep } from "./partprops.js";
+import { addSeed, applyMaterialStep, assignedMaterial, bodyMaterial, copyLeftOut, emptyMaterials, isMaterialStep, materialDecidedError, type MaterialTable } from "./materials.js";
 import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearances, importedLook, isAppearanceStep, type Appearances, type BodyLooks, type FaceLook, type ImportedPaint, type Look } from "./appearance.js";
 import { canonical } from "../util/json.js";
 import { readStepText, stepPaints, stepPartProperties, type StepPaint, type StepProduct as StepFileProduct, type StepText } from "./step.js";
@@ -288,6 +289,9 @@ export interface ReplayState {
   /** The looks the appearance steps on the path give (appearance.ts): bodies by maker, faces, components by id. They
    *  build no geometry. */
   readonly appearances: Readonly<Appearances>;
+  /** What the material steps on the path give (materials.ts): the design's materials, the bodies' by maker, the bodies left
+   *  out of the mass, the mass overrides by component. They build no geometry. */
+  readonly materials: Readonly<MaterialTable>;
   /** What each body shows, by its name (appearance.ts BodyLooks): only bodies that show a look of the design's. */
   readonly looks: ReadonlyMap<string, BodyLooks>;
 }
@@ -559,6 +563,11 @@ interface Ctx {
   contacts: IntendedContact[];
   /** ReplayState.appearances. */
   appearances: Appearances;
+  /** ReplayState.materials. */
+  materials: MaterialTable;
+  /** What the pass's steps do to `materials`, each at its step's place in the log (materialsAt): applied in that order at
+   *  the end of the pass, as a body and its copies may be built after later steps (a sketch opened again). */
+  readonly materialChanges: { readonly at: number; readonly apply: (t: MaterialTable) => void }[];
   /** What each import step's file paints its body with, by the step (the body's maker). */
   importedPaint: Map<string, ImportedPaint>;
   /** Threads recorded by tapped holes and solid.thread so far. */
@@ -837,7 +846,7 @@ export class Replayer {
   private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>, trialStart: TrialStart | undefined, certain: ReadonlySet<string>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null; needed: string[] } {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), splitPieces: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), applied: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), splitPieces: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), applied: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), materials: emptyMaterials(), materialChanges: [], importedPaint: new Map(), threads: [] };
     const results = new Map<string, StepResult>();
     // The parameter steps on the path are folded first, in their order (parameters.ts): the table is design-wide, so a
     // change appended at the end is what every step before it reads too. A step that no longer applies fails at its place.
@@ -1171,7 +1180,8 @@ export class Replayer {
       if (!this.hasThreadWall(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
+    for (const c of ctx.materialChanges.sort((a, b) => a.at - b.at)) c.apply(ctx.materials);
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, materials: ctx.materials, looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved, needed };
@@ -1807,6 +1817,7 @@ export class Replayer {
     if (taken && taken.maker !== step.stepId) return stepFailed(step, `a body named ${name} exists already`);
     const m = ownReflection(axis);
     ctx.copied.set(step.stepId, maker);
+    materialsAt(ctx, step.stepId, (t) => addSeed(t, step.stepId, maker));
     const topology = ctx.topologyOf.get(source.body);
     const key = hash([step.command, ctx.stepHash.get(source.step) ?? source.step, maker, axis]);
     return this.buildBody(step, ctx, key, name, step.stepId, () => {
@@ -1962,7 +1973,10 @@ export class Replayer {
         body: copyOf(),
         topology: copiedNames(movedTopology(named(source), m), step.stepId, (r) => qualified(ctx, r)),
       }));
-      if (made.result.status === "ok") this.copyCarries(ctx, source, { name, maker: step.stepId, topology: made.result.topology! }, m);
+      if (made.result.status === "ok") {
+        this.copyCarries(ctx, source, { name, maker: step.stepId, topology: made.result.topology! }, m);
+        if (!mirror) materialsAt(ctx, step.stepId, (t) => copyLeftOut(t, { maker: step.stepId, name }, source.maker));
+      }
       return made;
     }
     if (!mirror) {
@@ -2076,6 +2090,8 @@ export class Replayer {
     });
     if (made.result.status !== "ok") return made;
     copies.forEach((c, k) => this.patternCopyCarries(ctx, step, bodies[c.source]!, c, moves[k]!));
+    // Copies of several bodies joined with each other are of no one of them, and count; so do those of a pattern of features.
+    if (!join || bodies.length === 1) for (const c of copies) if (ctx.bodies.get(c.name)?.maker === c.maker) materialsAt(ctx, step.stepId, (t) => copyLeftOut(t, c, bodies[c.source]!.maker));
     this.joinedKeepThreads(ctx, step, bodies);
     return made;
   }
@@ -2089,6 +2105,8 @@ export class Replayer {
     if (step.params["join"] !== true && own) return this.copyCarries(ctx, source, { name: copy.name, maker: copy.maker, topology: copy.topology ?? ctx.topologyOf.get(own.body)! }, m, threads);
     const holder = own ?? this.joinedInto(ctx, step, copy.maker);
     if (!holder) return;
+    // Copies joined into a body of the step's own follow the material of all they are of (upstream's unanimous seeds).
+    if (makerStep(holder.maker) === step.stepId) materialsAt(ctx, step.stepId, (t) => addSeed(t, holder.maker, source.maker));
     const look = own ? ctx.appearances.bodies.get(source.maker) : undefined;
     if (look && !ctx.appearances.bodies.has(copy.maker)) ctx.appearances.bodies.set(copy.maker, { look: look.look, body: copy.name });
     const rel = relativeFrame(ctx, holder.component, source.component);
@@ -2803,6 +2821,7 @@ export class Replayer {
   private copyCarries(ctx: Ctx, source: ResolvedBody, copy: { readonly name: string; readonly maker: string; readonly topology: Topology }, m: Mat34, threads: (t: ThreadInfo) => boolean = () => true): void {
     const step = makerStep(copy.maker);
     const a = ctx.appearances;
+    materialsAt(ctx, step, (t) => addSeed(t, copy.maker, source.maker));
     const look = a.bodies.get(source.maker);
     if (look && !a.bodies.has(copy.maker)) a.bodies.set(copy.maker, { look: look.look, body: copy.name });
     // The copy's faces are the source's, in the same order.
@@ -3203,7 +3222,7 @@ export class Replayer {
     // Every step belongs to one component (left out for root) and runs chronologically;
     // component.move_features transfers ownership at its own place in the log.
     // Design-wide metadata and intended-contact steps always run in root scope.
-    const ownComp = isContactCommand(step.command) || isMetadataCommand(step.command) || isAppearanceStep(step.command) ? ROOT_COMPONENT : (step.component ?? ROOT_COMPONENT);
+    const ownComp = isContactCommand(step.command) || isMetadataCommand(step.command) || isAppearanceStep(step.command) || isMaterialStep(step.command) ? ROOT_COMPONENT : (step.component ?? ROOT_COMPONENT);
     if (step.command !== "component.create" && ownComp !== ROOT_COMPONENT && !ctx.components.has(ownComp)) {
       if (folded.retracted.has(ownComp) || ctx.deletedSteps.has(ownComp) || ctx.componentsOff.has(ownComp)) {
         ctx.onPath.delete(step.stepId);
@@ -3282,6 +3301,14 @@ export class Replayer {
         decided = { ...decided, faces: now };
       }
       applyAppearanceStep(step.command, decided, ctx.appearances);
+      return { result: { ...base, status: "ok", memoHit: false } };
+    }
+    // So does a material made, changed, deleted or given, a body left out of the mass and a mass override (materials.ts).
+    if (isMaterialStep(step.command)) {
+      const malformed = materialDecidedError(step.command, step.decided);
+      if (malformed) return stepFailed(base, malformed);
+      const command = step.command, decided = step.decided!;
+      materialsAt(ctx, step.stepId, (t) => applyMaterialStep(command, step.stepId, decided, t));
       return { result: { ...base, status: "ok", memoHit: false } };
     }
     if (isMetadataCommand(step.command)) {
@@ -7011,6 +7038,10 @@ export class Replayer {
     if (built.result.status === "ok" && carried) {
       const a = ctx.appearances;
       if (carried.look && !a.bodies.has(step.stepId)) a.bodies.set(step.stepId, { look: carried.look, body: name });
+      materialsAt(ctx, id, (t) => {
+        const material = assignedMaterial(t, split.source);
+        if (material) t.bodies.set(step.stepId, { material, body: name });
+      });
       const roles = new Map(made.topology.faces.map((f) => [f.role, f.index]));
       const now = (role: string) => built.result.topology!.faces.find((f) => f.index === roles.get(role))!.role;
       a.faces.push(...carried.faces.map((f) => ({ maker: step.stepId, body: name, ref: { step: step.stepId, role: now(f.role) }, point: f.point, look: f.look })));
@@ -8439,16 +8470,16 @@ export class Replayer {
     return this.pairRead(a, b, key, () => directionalGap((shift) => this.kernel.distance(a, b, aFaces, bFaces, shift), { a: this.measure(a).bbox, b: this.measure(b).bbox }, dir));
   }
 
-  /** What each body shows at the end of the path (appearance.ts BodyLooks): its own look or its component's, and each
-   *  face's own look, a later entry winning on a face two name. A body that shows none of the design's is left out. */
+  /** What each body shows at the end of the path (appearance.ts BodyLooks): its own look, its component's or its
+   *  material's, and each face's own look, a later entry winning on a face two name. A body that shows none of the design's is left out. */
   private resolveLooks(state: ReplayState, ctx: Ctx): Map<string, BodyLooks> {
     const a = ctx.appearances;
     const out = new Map<string, BodyLooks>();
-    if (!a.bodies.size && !a.faces.length && !a.components.size && !ctx.importedPaint.size) return out;
+    if (!a.bodies.size && !a.faces.length && !a.components.size && !ctx.importedPaint.size && !ctx.materials.bodies.size) return out;
     for (const [name, b] of ctx.bodies) {
-      const own = bodyLookOf(a, b.maker, b.component);
+      const own = bodyLookOf(a, b.maker, b.component, bodyMaterial(ctx.materials, b.maker).look);
       // The file's colours are a fallback (upstream display_look_with_look, imported_face_colors): the body's under any look
-      // the design gives the body or its component, its faces' unless the design gives the body a look of its own.
+      // the design gives the body, its component or its material, its faces' unless the design gives the body a look of its own.
       const paint = ctx.importedPaint.get(b.maker);
       const { look, source } = own.look || !paint?.body ? own : { look: paint.body, source: "imported" as const };
       const faces = new Map<number, Look>();
@@ -9233,6 +9264,11 @@ function renamedOutcome(o: Outcome, from: readonly string[], to: readonly string
     ...(o.split ? { split: o.split } : {}),
     ...(o.applied ? { applied: o.applied } : {}),
   };
+}
+
+/** Has step `stepId` do `apply` to the materials at its place in the log, whenever it is built. */
+function materialsAt(ctx: Ctx, stepId: string, apply: (t: MaterialTable) => void): void {
+  ctx.materialChanges.push({ at: ctx.order.get(stepId) ?? 0, apply });
 }
 
 /** Whether `s` builds, changes, moves or removes bodies. */

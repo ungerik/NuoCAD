@@ -6,7 +6,7 @@
 // refusals and result fields are upstream's.
 //
 // Where NuoCAD differs:
-// - No joints and no materials: `joints_lost`, `joints_flipped` and `mass_g` are left out, so no reply reads as if they
+// - No joints and no masses yet: `joints_lost`, `joints_flipped` and `mass_g` are left out, so no reply reads as if they
 //   had been checked. The solver does not tell a solve that turned a triangle over, so `folded` is left out too.
 // - `failed` holds every step that builds now and does not at the candidate: failed, skipped, or in conflict because what
 //   it refers to is gone.
@@ -200,7 +200,7 @@ export const inspectParameterVariants = defineCommand({
   params: variantsParams,
   result: variantsResult,
   supported: ["variants (1 to 12: name, and set of 1 to 16 existing parameters, each a number or an expression)", "baseline: the design as it is"],
-  rejected: ["mass_g (material.* not ported)", "joints_lost, joints_flipped (joints not ported)", "folded (the solver does not report it)"],
+  rejected: ["mass_g (not worked out for a candidate yet; inspect.center_of_mass weighs the design as it is)", "joints_lost, joints_flipped (joints not ported)", "folded (the solver does not report it)"],
   check: (p) => {
     const seen = new Set<string>();
     for (const [i, v] of p.variants.entries()) {

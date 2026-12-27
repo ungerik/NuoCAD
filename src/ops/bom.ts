@@ -11,8 +11,8 @@
 // - A placement is an occurrence (step A1): a part placed four times counts four, as upstream's. A design given without
 //   its occurrences (a unit test's) has each component once in its parent. Occurrence bom types (occurrence.bom_type,
 //   not ported with A1), patterns copying a part's bodies (`copied_parts`) and linked designs (A3) wait.
-// - Bodies have no physical material until material.* is ported: a row's material is its static material (the part
-//   property `material`) or empty, and `mass` is refused.
+// - A row's mass is null for whatever reason it isn't known (some body encloses no volume, there is nothing to weigh, or
+//   the row's definitions differ), as upstream's reply gives it; the reason is not kept.
 // - No configurations switch a part off, so `show_suppressed_parts` changes nothing; item numbers are positional (the
 //   numbering commands, assembly.bom.renumber and assembly.bom.item.set, are not ported) and `numbered` is false.
 // - The core writes no files: `path` is refused, and `format` (csv or json) returns the file's text as `text`.
@@ -43,6 +43,8 @@ export interface BomRequest {
   readonly fold: boolean;
   /** In all levels, a purchased part's contents are listed under it too. */
   readonly purchasedContents: boolean;
+  /** Weigh each row's part and the assembly. */
+  readonly mass?: boolean;
 }
 
 /** A row's quantity (upstream Quantity): no part has a bom_quantity, pieces, a length in mm, or unknown. */
@@ -51,7 +53,7 @@ export type Quantity = { readonly kind: "count" } | { readonly kind: "pieces"; r
 /** What one of a row's parts stands for (upstream Holds). */
 type Holds = "all" | "own" | "all_but_purchased";
 
-/** One row of a view (upstream Row, without its keys and mass). */
+/** One row of a view (upstream Row, without its keys). */
 export interface BomRow {
   item: number;
   readonly bomType: BomType;
@@ -68,6 +70,8 @@ export interface BomRow {
   readonly each: number;
   readonly quantity: Quantity;
   readonly holds: Holds;
+  /** What one of the row's parts weighs, grams: null when it isn't known, missing when the request didn't ask. */
+  mass?: number | null;
   children: BomRow[];
 }
 
@@ -75,13 +79,26 @@ export interface Bom {
   readonly source: string;
   readonly rows: BomRow[];
   readonly totalOccurrences: number;
+  /** What the assembly weighs, grams, but for reference parts: weighed on its own, never added up from the rows. */
+  readonly totalMass?: number | null;
 }
+
+/** A body as a bill of materials reads it. */
+export interface BomBody {
+  readonly component: string;
+  /** Its physical material's name. */
+  readonly material?: string;
+  /** What it weighs, grams (0 for one left out of the mass); null when that isn't known. Asked once, with `mass` only. */
+  readonly grams?: () => number | null;
+}
+
+/** What something weighs and how many bodies that is; null when one of them can't be weighed (upstream Weighed). */
+type Weighed = { readonly grams: number; readonly bodies: number } | null;
 
 /** The design as a bill of materials reads it. */
 export interface BomDesign {
   readonly components: ReadonlyMap<string, Readonly<ComponentState>>;
-  /** Each body's component. */
-  readonly bodies: ReadonlyMap<string, { readonly component: string }>;
+  readonly bodies: ReadonlyMap<string, BomBody>;
   readonly metadata: Metadata;
   readonly rootName: string;
   /** Each placement (step A1): the component placed and the component it is placed in. Without it, each component sits
@@ -103,7 +120,9 @@ interface Member {
 /** The design's structure, looked up once (upstream Tree). */
 class Tree {
   readonly children = new Map<string, Member[]>();
-  readonly bodies = new Set<string>();
+  /** Each component's own bodies, in the design's order. */
+  readonly bodies = new Map<string, BomBody[]>();
+  private readonly weighed = new Map<string, Weighed>();
   readonly amounts = new Map<string, Amount | null>();
   constructor(readonly design: BomDesign) {
     const placements = design.occurrences ? [...design.occurrences.values()] : [...design.components.values()].map((c) => ({ component: c.id, parent: c.parent }));
@@ -121,7 +140,11 @@ class Tree {
         this.amounts.set(c.id, "error" in a ? null : a);
       }
     }
-    for (const b of design.bodies.values()) this.bodies.add(b.component);
+    for (const b of design.bodies.values()) {
+      const own = this.bodies.get(b.component);
+      if (own) own.push(b);
+      else this.bodies.set(b.component, [b]);
+    }
   }
   contents(id: string): readonly Member[] {
     return this.children.get(id) ?? [];
@@ -141,7 +164,8 @@ class Tree {
   adding(id: string, holds: Holds): Member[] {
     return this.contents(id).filter((m) => adds(holds, m.bomType));
   }
-  /** The materials of what one of `id` stands for: static materials only, as bodies have none yet (upstream made_of). */
+  /** The materials of what one of `id` stands for, each once (upstream made_of): its static material when it has bodies
+   *  of its own, else those bodies'; then of what is placed in it. */
   madeOf(id: string, holds: Holds, depth: number, memo: Map<string, string[]>): string[] {
     const key = `${id}\u0000${holds}`;
     const known = memo.get(key);
@@ -149,7 +173,10 @@ class Tree {
     if (depth > MAX_PLACEMENT_DEPTH) throw new Error(tooBig());
     const names: string[] = [];
     const own = this.staticMaterial(id);
-    if (own !== null && this.bodies.has(id)) pushOnce(names, own);
+    const bodies = this.bodies.get(id) ?? [];
+    if (own !== null) {
+      if (bodies.length) pushOnce(names, own);
+    } else for (const b of bodies) if (b.material !== undefined) pushOnce(names, b.material);
     if (holds !== "own") {
       for (const child of this.adding(id, holds)) {
         const m = this.staticMaterial(child.component);
@@ -160,6 +187,36 @@ class Tree {
     memo.set(key, names);
     return names;
   }
+  /** What one of `id` weighs as `holds` says (upstream weigh): its own bodies, and of what is placed in it everything
+   *  that adds to it. Each definition is weighed once for each kind of row. */
+  weigh(id: string, holds: Holds, depth = 0): Weighed {
+    const key = `${id}\u0000${holds}`;
+    const known = this.weighed.get(key);
+    if (known !== undefined) return known;
+    if (depth > MAX_PLACEMENT_DEPTH) throw new Error(tooBig());
+    const parts: Weighed[] = holds === "own"
+      ? (this.bodies.get(id) ?? []).map((b) => {
+          const grams = b.grams?.() ?? null;
+          return grams === null ? null : { grams, bodies: 1 };
+        })
+      : [this.weigh(id, "own", depth), ...this.adding(id, holds).map((c) => this.weigh(c.component, holds, depth + 1))];
+    const total = parts.reduce<Weighed>((t, p) => t && p && { grams: t.grams + p.grams, bodies: t.bodies + p.bodies }, { grams: 0, bodies: 0 });
+    const weighed = total && Number.isFinite(total.grams) ? total : null;
+    this.weighed.set(key, weighed);
+    return weighed;
+  }
+}
+
+/** Two measures of one part, modelled apart, are the same within this share (upstream MEASURE_ACCURACY). */
+const MEASURE_ACCURACY = 1e-4;
+
+/** What one of a row's parts weighs, from what each of its definitions weighs: known when each one is, has something to
+ *  weigh, and they agree (upstream agree). */
+function agree(weighed: readonly Weighed[]): number | null {
+  const first = weighed[0];
+  if (!first) return null;
+  const same = (w: Weighed): boolean => w !== null && w.bodies > 0 && Math.abs(w.grams - first.grams) <= MEASURE_ACCURACY * Math.max(Math.abs(w.grams), Math.abs(first.grams));
+  return weighed.every(same) ? first.grams : null;
 }
 
 function pushOnce(names: string[], name: string): void {
@@ -400,7 +457,13 @@ export function bomList(design: BomDesign, request: BomRequest): Bom {
   };
   nameMaterials(rows);
   const deep = rowsDeep(rows);
-  return { source: request.source, rows, totalOccurrences: deep.reduce((n, [, r]) => n + r.count, 0) };
+  if (request.mass) for (const [, r] of deep) r.mass = agree(r.components.map((c) => tree.weigh(c, r.holds)));
+  return {
+    source: request.source,
+    rows,
+    totalOccurrences: deep.reduce((n, [, r]) => n + r.count, 0),
+    ...(request.mass ? { totalMass: agree([tree.weigh(request.source, "all")]) } : {}),
+  };
 }
 
 /** Every row, each followed by the rows listed under it (1, 1.1, 1.2, 2…), with its item numbers from the top. */
@@ -431,6 +494,7 @@ export function rowJson(r: BomRow, item: readonly number[], nested: boolean): Re
     finish: r.finish,
     ...(item.length <= 1 ? { components: [...r.components], properties: { ...r.properties } } : {}),
   };
+  if (r.mass !== undefined) v["mass_g"] = r.mass;
   if (r.quantity.kind === "pieces" || r.quantity.kind === "length") Object.assign(v, { quantity: r.quantity.value, quantity_unit: r.quantity.kind === "pieces" ? "pieces" : "mm" });
   else if (r.quantity.kind === "unknown") Object.assign(v, { quantity: null, quantity_unknown: r.quantity.why });
   if (r.statics.length) v["static"] = [...r.statics];
@@ -455,14 +519,14 @@ export function csvQuoted(text: string): string {
   return `"${guarded.replace(/"/g, '""')}"`;
 }
 
-/** The bill of materials as CSV (upstream csv, without mass): fixed columns, every field quoted, each row followed by the
- *  rows listed under it. */
+/** The bill of materials as CSV (upstream csv): fixed columns, every field quoted, each row followed by the rows listed
+ *  under it. With mass, `mass_g` ends each row, empty where it isn't known. */
 export function bomCsv(list: Bom): string {
-  const header = ["item", "part_number", "description", "revision", "count", "definition", "material", "quantity", "finish"];
+  const header = ["item", "part_number", "description", "revision", "count", "definition", "material", "quantity", "finish", ...(list.totalMass !== undefined ? ["mass_g"] : [])];
   let out = `${header.map(csvQuoted).join(",")}\n`;
   for (const [item, r] of rowsDeep(list.rows)) {
     const quantity = r.quantity.kind === "pieces" ? String(r.quantity.value) : r.quantity.kind === "length" ? `${r.quantity.value} mm` : "";
-    out += `${[item.join("."), r.partNumber, r.description, r.revision, String(r.count), r.names.join("; "), r.materials.join("; "), quantity, r.finish].map(csvQuoted).join(",")}\n`;
+    out += `${[item.join("."), r.partNumber, r.description, r.revision, String(r.count), r.names.join("; "), r.materials.join("; "), quantity, r.finish, ...(list.totalMass !== undefined ? [r.mass == null ? "" : String(r.mass)] : [])].map(csvQuoted).join(",")}\n`;
   }
   return out;
 }

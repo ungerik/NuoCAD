@@ -10,6 +10,7 @@
 import { MODEL_RANGE_MM } from "../sketch/model";
 import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
 import { MAX_EXPRESSION_BYTES } from "../ops/parameters";
+import { readCard } from "../ops/materialCard";
 import { choiceLabel } from "./compareDesigns";
 import { CHAMFER_CORNERS, CHAMFER_TYPES } from "./dialogs/calls";
 import { SHELL_DIRECTIONS } from "./dialogs/shellCalls";
@@ -244,6 +245,10 @@ export function dialogFields(d: Dialog): [string, string][] {
       ];
     case "interference":
       return [["Bodies", d.bodies.join(", ") || "All bodies"], ["Clearance", d.clearance]];
+    case "centerOfMass":
+      return [["Bodies", d.bodies.join(", ") || "All bodies"]];
+    case "material":
+      return [[d.component !== null ? "Component" : "Bodies", d.component ?? (d.bodies.join(", ") || "none")], ["Material", d.material ?? "as it is"], ...(d.draft ? [["Name", d.draft.name], ["Density", d.draft.density]] as [string, string][] : [])];
     case "compareBodies":
       return [["First", d.a ?? "none"], ["Second", d.b ?? "none"], ["Tolerance", d.tolerance]];
     case "compareDesigns":
@@ -355,6 +360,8 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   compareDesigns: "Compare Designs",
   moveOccurrence: "Move",
   appearance: "Appearance",
+  material: "Physical Material",
+  centerOfMass: "Center of Mass",
   updateLinks: "Update Links",
 };
 
@@ -648,6 +655,14 @@ function dialogShapeOk(d: unknown): boolean {
     case "compareDesigns": {
       const choice = (v: unknown) => obj(v) && (v["from"] === "now" || v["from"] === "saved" || (v["from"] === "revision" && num(v["revision"])) || (v["from"] === "file" && str(v["asset"]) && str(v["name"]) && (v["name"] as string).length <= 500));
       return choice(d["a"]) && choice(d["b"]) && str(d["tolerance"]) && (d["tolerance"] as string).length <= 500 && (d["body"] === null || str(d["body"]));
+    }
+    case "centerOfMass":
+      return list(d["bodies"]) && (d["bodies"] as unknown[]).every((b) => str(b) && (b as string).length <= 200);
+    case "material": {
+      const m = d["draft"], name = (v: unknown) => v === null || (str(v) && (v as string).length <= 512);
+      return list(d["bodies"]) && (d["bodies"] as unknown[]).every((b) => str(b) && (b as string).length <= 200)
+        && ["component", "material", "replace"].every((k) => name(d[k]))
+        && (m === null || (obj(m) && name(m["of"]) && ["name", "density", "color"].every((k) => str(m[k]) && (m[k] as string).length <= 512) && typeof m["shown"] === "boolean" && num(m["opacity"]) && (m["card"] === undefined || !("error" in readCard(m["card"])))));
     }
     case "appearance": {
       const spot = (v: unknown) => obj(v) && ((str(v["step"]) && str(v["role"])) || (str(v["body"]) && v3(v["point"])));

@@ -6,12 +6,12 @@
 
 import type { Measures } from "../../kernel/types.js";
 import { defineCommand } from "../registry.js";
-import { array, bodyRef, count, flag, integer, nullable, number, object, optional, point3, text } from "../schema.js";
+import { array, bodyRef, count, flag, integer, nullable, number, object, optional, point3, string, text } from "../schema.js";
 
 export const inspectMeasure = defineCommand({
   id: "inspect.measure",
   effects: "read-only",
-  summary: "The bodies' measures: whether each is closed, volume, surface area, centre of mass, bounding box, and face and edge counts (a surface body has no volume or centre of mass).",
+  summary: "The bodies' measures: whether each is closed, volume, surface area, centre of mass, bounding box, face and edge counts, material and mass (a surface body has no volume, centre of mass or mass).",
   params: object({
     body: optional(bodyRef("one body by name; default all")),
     count_only: optional(flag("only body_count of the matching bodies, nothing listed or measured; default false")),
@@ -34,6 +34,10 @@ export const inspectMeasure = defineCommand({
           faces: integer(),
           edges: integer(),
         }),
+        material: string("what it is made of: its physical material (material.assign), else Default"),
+        density_g_cm3: nullable(number(), "the material's density; null for a surface body"),
+        mass_g: nullable(number(), "its volume times the density, in grams; 0 when body.mass left it out, null for a surface body"),
+        left_out: optional(flag("true when body.mass left it out of the mass; else missing")),
       }),
       {},
       "each matching body measured; left out with count_only",
@@ -60,11 +64,19 @@ export interface MeasuredCount {
   body_count: number;
 }
 
+/** What a body is made of and weighs. */
+export interface BodyWeight {
+  material: string;
+  density_g_cm3: number | null;
+  mass_g: number | null;
+  left_out?: true;
+}
+
 /** The reply without count_only; offset and truncated only with limit or offset. */
 export interface MeasuredBodies {
   /** How many bodies match (all of them with no body named), whatever the page. */
   body_count: number;
-  bodies: { name: string; measures: Measures }[];
+  bodies: ({ name: string; measures: Measures } & BodyWeight)[];
   offset?: number;
   truncated?: boolean;
 }

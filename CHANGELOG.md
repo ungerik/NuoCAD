@@ -4,6 +4,46 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: materials and mass (2026-12-27)
+
+**solidcraft commit:** `0b976da3bc2406ccde5b057f049805e1a13a8ab6`, the ledger pin (`material.*`, `body.mass`,
+`component.physical_override`, `inspect.center_of_mass`).
+
+- **A body has a material, and NuoCAD says what it weighs.** Open SOLID › MODIFY › Physical Material or right-click
+  a body or component in the browser. Choose from thirteen materials or create your own with a density and an
+  optional colour. The dialog previews the mass before you press OK. Only the component's own bodies get the material.
+  The commands are `material.assign`, `material.create`, `material.edit`, `material.delete`, `material.list` and
+  `material.inspect`.
+- **Center of Mass** (SOLID › INSPECT) weighs the design or the bodies you pick. It counts every placement of a
+  component and marks the centre with a cross. Measure shows each body's mass. A component's Properties show its
+  mass and centre of mass. The commands are `inspect.center_of_mass`, `inspect.measure`, `component.properties` and
+  `occurrence.properties` (for one placement).
+- **NuoCAD flags estimates and exclusions.** A solid without a material weighs as "Default" (1.29 g/cm³), as in
+  solidcraft. Use Include in Mass on a body's row (`body.mass`) to leave out a body such as a cable drawn only
+  for show. Later copies made by Move or a body pattern stay out too. Mirrored bodies, additional pieces of a split
+  and copies of several bodies joined together count unless you exclude them.
+- **The bill of materials** now shows each part's physical materials, or "Default" where the column used to be empty
+  for an unassigned body. A material typed into the part's properties takes precedence in this column only.
+  With `mass: true`, `assembly.bom` reports the mass of one part per row and the assembly total in grams. It lists
+  bodies weighed as Default and those left out, even when you typed in a material.
+- **Materials survive renames, Split Body and Paste New.** Copies made by a pattern, Mirror or Move follow the
+  original's material until you assign them their own. A material's colour shows wherever the face, body or component
+  has no appearance of its own. The colour carries over to 3MF and STEP files.
+- **Use the built-in densities for estimates.** They come from solidcraft, which lists no source for them.
+  For example, Titanium uses 4.43 g/cm³, the density of the alloy Ti-6Al-4V. When the weight matters, make a
+  material with your supplier's density.
+- **Engineering cards** store strength, stiffness and thermal values with their sources. `material.properties.validate`
+  checks the values for consistency. `material.properties.directional` gives the stiffness along a direction in the
+  card's axes. NuoCAD uses the material's density for mass, even if the card lists a different density.
+- **The design property `material`** (File › Design Properties…) remains free text for the title block.
+- **The "Materials and mass" demo** shows a desk lamp of steel, aluminium, oak and glass.
+- **A failed appearance or material change** no longer makes every design requirement read "unknown".
+- **Older designs open as before.** Keep a copy before saving material or mass changes if you need to go back.
+  Older versions refuse files whose history contains these commands, even after Undo.
+- **Limits.** NuoCAD cannot yet calculate moments of inertia, exchange physical materials in STEP files or use
+  solidcraft's material libraries and physically based rendering settings. `component.physical_override` stores a
+  measured mass for robot files, which NuoCAD does not yet write. Properties shows it beside the calculated mass.
+
 ## Unreleased: a sketch opened again keeps the part (2026-12-27)
 
 This is no port iteration, so it names no solidcraft commit.

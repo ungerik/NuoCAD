@@ -1,0 +1,19 @@
+{
+  "description": "A steel bar copied by a pattern and by a move, then left out of the mass, split and made of oak (found 2026-12-27): its sketch opened again and finished unchanged builds the bar and its copies after those steps, and what each body is made of and what counts stay as they were.",
+  "calls": [
+    {"intent": "the bar's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Section"}}},
+    {"intent": "its outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [10, 10]}}},
+    {"intent": "the outline drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the bar", "call": {"op": "solid.extrude", "params": {"distance": 10, "name": "Bar"}}},
+    {"intent": "steel for the bar", "call": {"op": "execute", "id": "material.assign", "params": {"bodies": ["Bar"], "material": "Steel"}}},
+    {"intent": "a second bar", "call": {"op": "execute", "id": "solid.pattern.rectangular", "params": {"bodies": ["Bar"], "dir1": [1, 0, 0], "count1": 2, "spacing1": 20}}},
+    {"intent": "a third one, moved away", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Bar"], "translate": [0, 30, 0], "copy": true, "name": "Spare"}}},
+    {"intent": "the first bar left out of the mass, the copies count", "call": {"op": "execute", "id": "body.mass", "params": {"body": "Bar", "include": false}}},
+    {"intent": "the first bar cut in two", "call": {"op": "execute", "id": "solid.split_body", "params": {"body": "Bar", "plane": {"origin": [0, 0, 5], "normal": [0, 0, 1]}}}},
+    {"intent": "oak for the lower half: the copies follow it, the upper half stays of steel", "call": {"op": "execute", "id": "material.assign", "params": {"bodies": ["Bar"], "material": "Oak"}}},
+    {"intent": "what it weighs", "read": "component.properties", "params": {"component": "root"}, "expect": {"left_out": ["Bar"], "total": {"mass_g": 5.425}}, "tolerance": 1e-06},
+    {"intent": "the bar's sketch opened again", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$0"}}},
+    {"intent": "finished as it was", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "it weighs the same", "read": "component.properties", "params": {"component": "root"}, "expect": {"left_out": ["Bar"], "total": {"mass_g": 5.425}}, "tolerance": 1e-06}
+  ]
+}

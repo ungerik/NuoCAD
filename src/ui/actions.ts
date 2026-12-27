@@ -19,7 +19,14 @@ import { newPatternDialog } from "./dialogs/pattern";
 import { newMoveDialog } from "./dialogs/sketchMove";
 import { newCompareDialog } from "./compareBodies";
 import { newCompareDesignsDialog } from "./compareDesigns";
+import { DEFAULT_MATERIAL } from "../ops/materials";
+import type { ComponentPropertiesResult } from "../ops/commands/component.properties";
+import type { OccurrencePropertiesResult } from "../ops/commands/occurrence.properties";
+import { centerText, newCenterOfMassDialog } from "./centerOfMass";
+import type { Vec3 } from "../kernel/types";
 import { newInterferenceDialog } from "./interference";
+import { newDraft, newMaterialDialog } from "./materialDialog";
+import { listed, massText, readWeights } from "./weights";
 import { newHoleDialog } from "./dialogs/calls";
 import { dialogComponent, pickFrames } from "./dialogs/frames";
 import { coilFromWall, newCoilDialog, newThreadDialog } from "./dialogs/helixCalls";
@@ -49,7 +56,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.rib", "solid.web", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.rib", "solid.web", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "inspect.center_of_mass", "material.assign", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -105,14 +112,38 @@ export async function deleteComponent(id: string, label: string): Promise<void> 
   await useStore.getState().mutate({ op: "execute", id: "component.delete", params: { component: id } }, `delete ${label}`);
 }
 
+/** Include in Mass: leaves `bodies` out of the mass (body.mass), or counts them again when every one is left out. */
+export async function toggleInMass(bodies: readonly string[]): Promise<void> {
+  const s = useStore.getState();
+  const w = await readWeights();
+  if ("error" in w) return s.say(`Include in Mass: ${w.error}`, true);
+  const include = bodies.every((b) => w.bodies.get(b)?.out === true);
+  const names = bodies.join(", ");
+  const r = await s.mutate({ op: "execute", id: "body.mass", params: { bodies: [...bodies], include } }, `${include ? "count" : "leave"} ${[...names].length <= 200 ? names : `${bodies.length} bodies`} ${include ? "in" : "out of"} the mass`);
+  if (r.ok) s.say(`${listed(bodies)}: ${include ? "counted in the mass again" : "left out of the mass"}`);
+}
+
+/** What the properties of a component or a placement say of its mass: how much, where its centre is, which bodies of it are
+ *  a guess or left out, and the mass a robot's file gives it instead. */
+function massLine(v: { total: { mass_g: number; center_of_mass: Vec3 | null }; bodies: readonly { name: string; material: string; mass_g: number | null }[]; left_out: readonly string[]; physical_override?: { mass: number } }): string {
+  const guessed = [...new Set(v.bodies.filter((b) => b.mass_g !== null && b.material === DEFAULT_MATERIAL).map((b) => b.name))];
+  const notes = [
+    ...(guessed.length ? [`no material, weighed as Default: ${listed(guessed, 3)}`] : []),
+    ...(v.left_out.length ? [`left out: ${listed(v.left_out, 3)}`] : []),
+    ...(v.physical_override ? [`a robot's file gives it ${v.physical_override.mass} kg`] : []),
+  ];
+  const center = v.total.center_of_mass ? `, center of mass ${centerText(v.total.center_of_mass)}` : "";
+  return `, mass ${massText(v.total.mass_g)}${center}${notes.length ? ` (${notes.join("; ")})` : ""}`;
+}
+
 /** Reads occurrence.properties and announces the summary in the status bar. */
 export async function showOccurrenceProperties(occurrence: string, path?: readonly string[]): Promise<void> {
   const s = useStore.getState();
   const r = await s.read("occurrence.properties", { occurrence, ...(path ? { path: [...path] } : {}) });
   if (!r.ok) return s.say(`Occurrence Properties: ${r.error.what}`, true);
-  const v = r.value as { name: string; body_count: number; placement: { world: { position: readonly number[] } }; total: { volume_mm3: number; area_mm2: number } };
+  const v = r.value as OccurrencePropertiesResult;
   const [x, y, z] = v.placement.world.position;
-  s.say(`${v.name}: at (${x!.toFixed(1)}, ${y!.toFixed(1)}, ${z!.toFixed(1)}) mm, ${v.body_count} ${v.body_count === 1 ? "body" : "bodies"}, volume ${v.total.volume_mm3.toFixed(1)} mm³, area ${v.total.area_mm2.toFixed(1)} mm²`);
+  s.say(`${v.name}: at (${x!.toFixed(1)}, ${y!.toFixed(1)}, ${z!.toFixed(1)}) mm, ${v.body_count} ${v.body_count === 1 ? "body" : "bodies"}, volume ${v.total.volume_mm3.toFixed(1)} mm³, area ${v.total.area_mm2.toFixed(1)} mm²${massLine(v)}`);
 }
 
 /** Reads component.properties and announces the summary in the status bar. */
@@ -120,8 +151,8 @@ export async function showComponentProperties(id: string): Promise<void> {
   const s = useStore.getState();
   const r = await s.read("component.properties", { component: id });
   if (!r.ok) return s.say(`Component Properties: ${r.error.what}`, true);
-  const v = r.value as { name: string; body_count: number; total: { volume_mm3: number; area_mm2: number } };
-  s.say(`${v.name}: ${v.body_count} ${v.body_count === 1 ? "body" : "bodies"}, volume ${v.total.volume_mm3.toFixed(1)} mm³, area ${v.total.area_mm2.toFixed(1)} mm²`);
+  const v = r.value as ComponentPropertiesResult;
+  s.say(`${v.name}: ${v.body_count} ${v.body_count === 1 ? "body" : "bodies"}, volume ${v.total.volume_mm3.toFixed(1)} mm³, area ${v.total.area_mm2.toFixed(1)} mm²${massLine(v)}`);
 }
 
 /** The regions an extrude without profiles takes on the sketch, by their picks: every profile of the drawn curves,
@@ -235,6 +266,12 @@ export function disabledReason(id: string): string | null {
       return state.bodies.length >= 2 ? null : "comparing needs two bodies";
     case "inspect.compare_designs":
       return null;
+    case "material.assign":
+      return state.bodies.length ? null : "there is no body to give a material yet";
+    case "body.mass":
+      return s.selection.some((x) => x.kind === "body" || x.kind === "face" || x.kind === "edge") ? null : "select the bodies to count in the mass or leave out of it";
+    case "inspect.center_of_mass":
+      return state.bodies.length ? null : "no body to weigh yet";
     case "appearance.assign":
       return state.bodies.length ? null : "there is no body to give a look yet";
     case "file.save_mesh":
@@ -645,6 +682,29 @@ export async function start(id: string): Promise<void> {
       if (sketching && !(await finishSketch())) return;
       const now = useStore.getState();
       s.openDialog(newAppearanceDialog(now.selection, now.snapshot?.bodies ?? [], (id) => now.meshes.get(id)), true);
+      return;
+    }
+    case "material.assign":
+    case "material.create":
+    case "material.edit":
+    case "material.delete":
+    case "material.list":
+    case "material.inspect": {
+      // The bodies selected become its Bodies; a click in the view adds more. A sketch being edited is finished first.
+      if (sketching && !(await finishSketch())) return;
+      const d = newMaterialDialog(useStore.getState().selection);
+      s.openDialog(id === "material.create" ? { ...d, draft: newDraft() } : d, true);
+      return;
+    }
+    case "body.mass": {
+      const bodies = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      if (sketching && !(await finishSketch())) return;
+      return toggleInMass(bodies);
+    }
+    case "inspect.center_of_mass": {
+      const d = newCenterOfMassDialog(s.selection);
+      s.select(null);
+      s.openDialog(d);
       return;
     }
     case "inspect.interference": {

@@ -3,6 +3,8 @@
 // imports it). The map by id lives here rather than in registry.ts, which the definitions import.
 
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
+import { inspectCenterOfMass } from "./inspect.center_of_mass.js";
+import { materialDirectional, materialInspect, materialList, materialValidate } from "./material.js";
 import { appearanceChain, appearanceCopy, appearanceFavorite, appearanceLibrary, appearanceList, appearancePaint, appearancePickUp } from "./appearance.js";
 import { componentList } from "./component.list.js";
 import { componentApplyLinkUpdate, componentBreakLink, componentLinks, componentRelink, componentUpdateLinks } from "./component.links.js";
@@ -81,6 +83,11 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   appearancePickUp,
   appearancePaint,
   appearanceFavorite,
+  materialList,
+  materialInspect,
+  materialValidate,
+  materialDirectional,
+  inspectCenterOfMass,
   inspectSilhouette,
   inspectComparePicture,
   inspectCompare,

@@ -14,7 +14,7 @@ import { planeMenuItems, renamePlane, usePlaneRename } from "../planeActions";
 import { canvasMenuItems, editCanvas, renameCanvas, setCanvasVisible, useCanvasRename, useMissingAssets } from "../canvasActions";
 import { Button, Input } from "../components/ui/index.js";
 import { Menu, type MenuItem } from "./Menu";
-import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, showOccurrenceProperties, start } from "../actions";
+import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, showOccurrenceProperties, toggleInMass, start } from "../actions";
 import { mirrorBodiesFromParams, moveBodiesFromParams, newMirrorBodies, newMoveBodies } from "../dialogs/bodyMotion";
 import { linePick, picksLine, solidPatternFromParams } from "../dialogs/solidPattern";
 import { isSolidPattern, patternFeatures } from "../../ops/bodyPattern";
@@ -37,6 +37,7 @@ import { splitBodyFromParams } from "../dialogs/splitCalls";
 import { splitPick } from "../viewport/splitPick";
 import { stepPicks } from "../dialogs/stepPicks";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
+import { newMaterialDialog } from "../materialDialog";
 import { isUnmet } from "../../ops/requirements";
 import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
 import { coilDialogFromParams, threadDialogFromParams } from "../dialogs/helixCalls";
@@ -221,6 +222,7 @@ export function Browser() {
     items.push({ label: "New Component", icon: "component", run: () => void s.mutate({ op: "execute", id: "component.create", params: { parent: compId } }, "new component") });
     items.push({ label: "Rename", icon: "rename", run: () => setRenamingComp(compId) });
     items.push({ label: "Properties", icon: "measure", run: () => void showComponentProperties(compId) });
+    if (snap?.state.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === compId)) items.push({ label: "Physical Material…", icon: "material", tip: "what the component's own bodies are made of", run: () => s.openDialog(newMaterialDialog([], compId)) });
     // A linked import (decision 56): Update Links… from a Changed or Missing one, Relink… and Break Link from any.
     const link = linkOf.get(compId);
     if (link) {
@@ -250,6 +252,8 @@ export function Browser() {
     const bodies = picked.includes(bodyName) ? [...new Set(picked)] : [bodyName];
     items.push({ label: "Move/Copy…", icon: "move", run: () => s.openDialog(newMoveBodies(bodies)) });
     items.push({ label: "Mirror…", icon: "mirror", run: () => s.openDialog(newMirrorBodies(bodies)) });
+    items.push({ label: "Physical Material…", icon: "material", tip: "what they are made of, for the mass and the look", run: () => s.openDialog(newMaterialDialog(bodies.map((body) => ({ kind: "body", body })))) });
+    items.push({ label: "Include in Mass", icon: "measure", tip: "leave them out of the mass, or count them again", run: () => void toggleInMass(bodies) });
     items.push({ label: "Remove", icon: "delete", run: () => void s.mutate({ op: "execute", id: "solid.remove", params: { bodies } }, `remove ${bodies.join(", ")}`) });
     return items;
   };

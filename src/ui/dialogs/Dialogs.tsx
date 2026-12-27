@@ -27,7 +27,11 @@ import { SaveMeshDialog } from "./SaveMeshDialog";
 import { InsertMeshDialog } from "./InsertMeshDialog";
 import { CompareBodiesDialog } from "./CompareBodiesDialog";
 import { CompareDesignsDialog } from "./CompareDesignsDialog";
+import { CenterOfMassDialog } from "./CenterOfMassDialog";
 import { InterferenceDialog } from "./InterferenceDialog";
+import { MaterialDialog } from "./MaterialDialog";
+import { DEFAULT_MATERIAL } from "../../ops/materials";
+import { massText, useWeights } from "../weights";
 import { UpdateLinksDialog } from "./UpdateLinksDialog";
 import { AppearanceDialog } from "./AppearanceDialog";
 import { CoilDialog, ThreadDialog } from "./HelixDialogs";
@@ -849,6 +853,7 @@ function MeasureDialog({ d }: { d: Extract<Dialog, { kind: "measure" }> }) {
   const snap = useStore((x) => x.snapshot);
   const bodies = [...new Set(d.items.map((i) => (i.kind === "body" || i.kind === "face" || i.kind === "edge" ? i.body : null)).filter(Boolean))] as string[];
   const f = (v: number) => v.toFixed(2);
+  const w = useWeights();
   return (
     <Frame title="MEASURE" cancelLabel="Close">
       <span className="lbl">Items</span>
@@ -858,11 +863,14 @@ function MeasureDialog({ d }: { d: Extract<Dialog, { kind: "measure" }> }) {
         {bodies.map((name) => {
           const m = snap?.state.bodies.find((b) => b.name === name)?.measures;
           if (!m) return null;
+          const made = w?.bodies.get(name);
           return (
             <div key={name} style={{ marginBottom: 6 }}>
               <b>{name}</b>
               <div><span className="k">Volume</span>{m.volume_mm3 === null ? "none (a surface body)" : `${f(m.volume_mm3)} mm³`}</div>
               <div><span className="k">Area</span>{f(m.area_mm2)} mm²</div>
+              {made && <div><span className="k">Material</span>{made.material === DEFAULT_MATERIAL ? "none given (weighs as Default)" : made.material}</div>}
+              {made && made.mass !== null && <div><span className="k">Mass</span>{made.out ? "left out of the mass" : massText(made.mass)}</div>}
               {m.center_of_mass && <div><span className="k">Centre of mass</span>{m.center_of_mass.map(f).join(", ")}</div>}
               <div><span className="k">Size</span>{m.bbox.max.map((v, i) => f(v - m.bbox.min[i]!)).join(" × ")} mm</div>
               <div><span className="k">Faces / edges</span>{m.faces} / {m.edges}</div>
@@ -1131,6 +1139,8 @@ export function DialogDock() {
     case "compareBodies": return <CompareBodiesDialog key={gen} d={d} />;
     case "compareDesigns": return <CompareDesignsDialog key={gen} d={d} />;
     case "appearance": return <AppearanceDialog key={gen} d={d} />;
+    case "material": return <MaterialDialog key={gen} d={d} />;
+    case "centerOfMass": return <CenterOfMassDialog key={gen} d={d} />;
     case "moveOccurrence": return <MoveOccurrenceDialog key={gen} d={d} />;
     case "moveBodies": return <MoveBodiesDialog key={gen} d={d} />;
     case "mirrorBodies": return <MirrorBodiesDialog key={gen} d={d} />;

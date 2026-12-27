@@ -77,7 +77,7 @@ describe("STEP colours (AP3)", () => {
   // Value: protects=the design's looks beat the file's: a component look hides the file's body colour but keeps its face
   // colours, a body look hides both, a face look beats the file's face colour, and the export writes what shows;
   // fails_when=imported paint outranks an assignment, or a component look clears the file's faces (upstream keeps them);
-  // why_new=AP3; seam=Replayer.resolveLooks; no_claim=material looks (not ported).
+  // why_new=AP3; seam=Replayer.resolveLooks; no_claim=material looks (tests/materials.test.ts).
   it("lets the design's looks win over the file's", () => {
     const { ops } = paintedBox();
     const { ops: back, body, feature } = imported(must(ops.file.exportStep({})).data);

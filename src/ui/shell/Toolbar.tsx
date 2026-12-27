@@ -67,6 +67,8 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   // Its own command: activeCommand reads it from the dialog.
   solidPattern: "solid.pattern.rectangular",
   appearance: "appearance.assign",
+  material: "material.assign",
+  centerOfMass: "inspect.center_of_mass",
   updateLinks: "component.update_links",
   offsetPlane: "construct.plane.offset",
   anglePlane: "construct.plane.at_angle",
