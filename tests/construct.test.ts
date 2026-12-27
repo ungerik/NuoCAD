@@ -657,6 +657,20 @@ describe("a construction step in the design", () => {
     along(axis(ops, "edge", { edge: top }).now().dir, [1, 0, 0]);
     expect(refusal(ops, "construct.point.along_path", { path: top, t: 0.5 })).toContain("a later step cut it in two");
     expectClose([...point(ops, "along_path", { path: top, t: 0.5, chain: true }).now()], [50, 0, 10]);
+
+    // The same at a cusp, where a curve has no direction to tell it by.
+    const other = new PilotCadOps(kernel, solver);
+    const profile = run(other, "sketch.create", { plane: "XY" }).feature;
+    run(other, "sketch.spline.control_point", { points: [[-20, 0], [20, 30], [-20, 30], [20, 0]] });
+    run(other, "sketch.line", { points: [[20, 0], [20, 60], [-20, 60], [-20, 0]] });
+    run(other, "sketch.finish", {});
+    const block = run(other, "solid.extrude", { sketch: profile, distance: 10, operation: "new", name: "B" }).feature;
+    const cusp = topology(other, block).edges.find((e) => Math.hypot(e.midpoint[0], e.midpoint[1] - 22.5, e.midpoint[2] - 10) < 1e-6)!;
+    const wedge = run(other, "sketch.create", { plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }).feature;
+    run(other, "sketch.line", { points: [[0, 22.5], [5, 35], [-5, 35]], closed: true });
+    run(other, "sketch.finish", {});
+    run(other, "solid.extrude", { sketch: wedge, distance: 5, operation: "join", targets: ["B"] });
+    expect(refusal(other, "construct.point.along_path", { path: { edge: { step: block, role: cusp.role } }, t: 0.5 })).toContain("a later step cut it in two");
   });
 
   it("starts at the face's centre when a plane it was made from is answered by a face", () => {

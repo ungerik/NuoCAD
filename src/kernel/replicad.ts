@@ -138,7 +138,7 @@ import {
 } from "./types.js";
 import { hasRoom, measureTriangles, solidBehindWalls, type FaceTriangles } from "./shellSamples.js";
 import { errorText } from "../util/error.js";
-import { add, cross, dist3, dot, sub } from "../geom/vec3.js";
+import { add, cross, dist3, dot, len3, sub } from "../geom/vec3.js";
 
 interface ReplicadBody extends Body {
   readonly shape: Shape3D;
@@ -2657,7 +2657,9 @@ export class ReplicadKernel implements GeometryKernel {
       return readAndFree(new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[], (found) =>
         found.map((e) => {
           const t = [0, 1, 0.5].find((t) => dist3(tuple(e.pointAt(t)), at) <= 1e-6);
-          return { mid: tuple(e.pointAt(0.5)), curve: curveOf(e), pieces: piecesOf(e), ends: t === 0 || t === 1, ...(t === undefined ? {} : { dir: unit(tuple(e.tangentAt(t))) }) };
+          // A curve has no direction in a cusp.
+          const dir = t === undefined ? null : tuple(e.tangentAt(t));
+          return { mid: tuple(e.pointAt(0.5)), curve: curveOf(e), pieces: piecesOf(e), ends: t === 0 || t === 1, ...(dir && len3(dir) > 1e-9 ? { dir: unit(dir) } : {}) };
         }),
       );
     } catch (e) {
