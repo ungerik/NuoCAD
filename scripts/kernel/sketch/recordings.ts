@@ -4,7 +4,7 @@
 //
 //   node --import tsx scripts/kernel/sketch/recordings.ts <out dir> [--jobs <n>] [--build solidcore|plain]
 //
-// It writes solves.<job>.jsonl (a line per solve, compare.ts) and designs.<job>.jsonl (a line per recording).
+// <out dir> is new or empty. It writes solves.<job>.jsonl (a line per solve, compare.ts) and designs.<job>.jsonl (a line per recording).
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -22,7 +22,7 @@ import type { SketchSolver } from "../../../src/sketch/solver.js";
 import { toleranceOf } from "./bar.js";
 import { apart, Beside } from "./compare.js";
 import { misses } from "./constraint-error.js";
-import { moduleFile, RustSolver, SketchModule } from "./rust-solver.js";
+import { buildOf, moduleFile, RustSolver, SketchModule, type Build } from "./rust-solver.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 export const recordings = ["tests/sessions", "demos"].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith(".nuocad")).sort().map((f) => `${d}/${f}`));
@@ -60,7 +60,7 @@ export interface Design {
 const sketchesOf = (ops: PilotCadOps): Map<string, { model: SketchModel; dof: number }> => new Map([...(ops as unknown as { readonly state: ReplayState }).state.sketches].map(([id, s]) => [id, { model: s.model, dof: s.report.dof }] as const));
 const bodiesOnly = (f: Fingerprint): Fingerprint => ({ revision: 0, head: 0, steps: [], bodies: f.bodies, sketches: [], conflicts: [] });
 
-async function job(out: string, k: number, of: number, build: "solidcore" | "plain"): Promise<void> {
+async function job(out: string, k: number, of: number, build: Build): Promise<void> {
   const kernel = await initReplicadKernel(), planegcs = await initPlanegcsSolver();
   const rust = new RustSolver(SketchModule.load(moduleFile(build)));
   let where = "", solves = 0;
@@ -105,10 +105,11 @@ if (process.argv[1] === import.meta.filename) {
   const [out, ...args] = process.argv.slice(2);
   const arg = (name: string, or: string) => (args.includes(name) ? args[args.indexOf(name) + 1]! : or);
   if (!out) throw new Error("usage: recordings.ts <out dir> [--jobs <n>] [--build solidcore|plain]");
-  const jobs = Number(arg("--jobs", "8")), build = arg("--build", "solidcore") as "solidcore" | "plain", k = arg("--job", "");
+  const jobs = Number(arg("--jobs", "8")), build = buildOf(args), k = arg("--job", "");
   fs.mkdirSync(out, { recursive: true });
   if (k) await job(out, Number(k), jobs, build);
   else {
+    if (fs.readdirSync(out).length) throw new Error(`${out} is not empty: the records of two runs would be counted together`);
     const ended = await Promise.all(
       Array.from({ length: jobs }, (_, i) => new Promise<number>((done) => spawn(process.execPath, ["--import", "tsx", import.meta.filename, out, "--jobs", `${jobs}`, "--build", build, "--job", `${i}`], { stdio: "inherit" }).on("exit", (code) => done(code ?? 1)))),
     );

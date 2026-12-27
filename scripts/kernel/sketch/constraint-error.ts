@@ -7,11 +7,12 @@
 // curvatures part over the shorter one's length.
 
 import type { Vec2 } from "../../../src/kernel/types.js";
+import { refreshOffsets } from "../../../src/sketch/offset.js";
 import { patternImage } from "../../../src/sketch/pattern.js";
 import { endLeg, fitEndDirection, sharedEnd } from "../../../src/sketch/spline.js";
 import { nearestOnEllipse } from "../../../src/sketch/ellipse.js";
 import { splinePieces } from "../../../src/sketch/spline.js";
-import { centerOf, curveById, dist, isDimension, lineEnds, measureDimension, pointById, radiusOf, reflect, type SketchConstraint, type SketchCurve, type SketchEllipse, type SketchModel } from "../../../src/sketch/model.js";
+import { centerOf, curveById, curvePoints, dist, isDimension, lineEnds, measureDimension, pointById, radiusOf, reflect, type SketchConstraint, type SketchCurve, type SketchEllipse, type SketchModel } from "../../../src/sketch/model.js";
 
 const at = (m: SketchModel, id: string): Vec2 => pointById(m, id).pos;
 const cross = (a: Vec2, b: Vec2) => a[0] * b[1] - a[1] * b[0];
@@ -203,19 +204,25 @@ export interface Miss {
   readonly error: number;
 }
 
-/** How far each copy of an offset lies from where its source and the distance put it (`<copy>#offset`). The offset's own
- *  dimension says nothing of that: it is the distance the copies were made with. A copied line is measured at its two ends,
- *  a round one by its radius and its centre. */
+/** How far each copy of an offset lies from where NuoCAD puts it from its source, its distance and its side
+ *  (`<copy>#offset`; offset.ts refreshOffsets). The offset's own dimension says nothing of that: it is the distance the
+ *  copies were made with. */
 export function offsetMisses(m: SketchModel): Miss[] {
-  return (m.offsets ?? []).flatMap((o) =>
-    o.sources.flatMap((s, i): Miss[] => {
-      if (o.roles?.[i]!.retired) return [];
-      const from = curveById(m, s.curve), to = curveById(m, o.roles ? o.roles[i]!.output : o.outputs[i]!), d = Math.abs(o.distance);
-      const error =
-        from.type === "line" && to.type === "line"
-          ? Math.max(...lineEnds(m, to).map((q) => Math.abs(offLine(m, from.id, q) - d)))
-          : Math.max(dist(centerOf(m, from), centerOf(m, to)), Math.abs(Math.abs(radiusOf(m, to) - radiusOf(m, from)) - d));
-      return [{ id: `${to.id}#offset`, kind: "offset", error }];
+  if (!m.offsets?.length) return [];
+  const right = structuredClone(m);
+  try {
+    refreshOffsets(right);
+  } catch {
+    return [{ id: "#offsets", kind: "offset", error: NaN }];
+  }
+  const places = (s: SketchModel, c: SketchCurve) => curvePoints(c).map((id) => at(s, id));
+  return m.offsets.flatMap((o) =>
+    (o.roles ? o.roles.flatMap((r) => (r.retired ? [] : [r.output])) : o.outputs).map((id): Miss => {
+      const is = curveById(m, id), should = right.curves.find((c) => c.id === id);
+      if (!should) return { id: `${id}#offset`, kind: "offset", error: NaN };
+      const to = places(right, should);
+      const round = is.type === "circle" && should.type === "circle" ? Math.abs(is.r - should.r) : 0;
+      return { id: `${id}#offset`, kind: "offset", error: Math.max(round, ...places(m, is).map((p, i) => dist(p, to[i]!))) };
     }),
   );
 }

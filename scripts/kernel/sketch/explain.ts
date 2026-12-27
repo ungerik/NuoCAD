@@ -11,18 +11,17 @@ import path from "node:path";
 import { initPlanegcsSolver } from "../../../src/sketch/planegcs.js";
 import type { SketchModel } from "../../../src/sketch/model.js";
 import type { SketchSolver, SolveOptions } from "../../../src/sketch/solver.js";
-import type { Record_ } from "./compare.js";
-import { moduleFile, RustSolver, SketchModule } from "./rust-solver.js";
+import type { Compared } from "./compare.js";
+import { buildOf, moduleFile, RustSolver, SketchModule } from "./rust-solver.js";
 
 const [dir, ...args] = process.argv.slice(2);
 if (!dir) throw new Error("usage: explain.ts <out dir> [--build solidcore|plain]");
-const build = (args[args.indexOf("--build") + 1] as "solidcore" | "plain" | undefined) ?? "solidcore";
-const planegcs = await initPlanegcsSolver(), rust = new RustSolver(SketchModule.load(moduleFile(build)));
-const records = new Map<string, Record_>();
+const planegcs = await initPlanegcsSolver(), rust = new RustSolver(SketchModule.load(moduleFile(buildOf(args))));
+const records = new Map<string, Compared>();
 for (const f of fs.readdirSync(dir).filter((f) => f.startsWith("solves."))) {
   for (const line of fs.readFileSync(path.join(dir, f), "utf8").split("\n")) {
     if (!line) continue;
-    const r = JSON.parse(line) as Record_;
+    const r = JSON.parse(line) as Compared;
     if (r.call === "solve" && r.model && (r.differs.includes("redundant") || r.differs.includes("conflicting"))) records.set(r.input, r);
   }
 }
@@ -35,7 +34,7 @@ const dof = (solver: SketchSolver, m: SketchModel, o: SolveOptions): number | nu
 const kindOf = (m: SketchModel, id: string) => m.constraints.find((c) => c.id === id)?.kind.kind ?? (m.curves.some((c) => c.id === id) ? "its own arc or ellipse" : "?");
 
 const count = new Map<string, { calls: number; kinds: Set<string>; first: string }>();
-const add = (what: string, r: Record_, kinds: readonly string[]) => {
+const add = (what: string, r: Compared, kinds: readonly string[]) => {
   const c = count.get(what) ?? { calls: 0, kinds: new Set(), first: `${r.where} #${r.n} ${r.input}` };
   c.calls++;
   kinds.forEach((k) => c.kinds.add(k));

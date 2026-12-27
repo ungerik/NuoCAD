@@ -21,5 +21,5 @@ export default mergeConfig(base, {
       },
     },
   ],
-  test: { setupFiles: [path.join(import.meta.dirname, "where.ts")] },
+  test: { setupFiles: [path.join(import.meta.dirname, "setup.ts")] },
 });

@@ -6,20 +6,23 @@
 // - Upstream names points and curves by index, NuoCAD by id.
 // - Upstream's Fix holds a point where it is, NuoCAD's at a place: the point is put there first. A second Fix of a point, or
 //   one of a point that is fixed anyway, ties it to a fixed point instead, so that two places are a conflict.
-// - `radius_gap` is upstream's nested distance of two circles, which for circles about one centre is the gap of the radii.
+// - `radius_gap` is upstream's nested distance of two circles, which for circles about one centre is the gap of the radii. For
+//   circles whose centres may part, the second is stood in for by a helper circle about the first one's centre, equal to it.
 // - An offset's arc shares its source's centre in upstream's sketch and has its own in NuoCAD's: the copy's centre is read as
 //   the source's. NuoCAD's own loop around a solve then moves the copies after their sources (offset.ts), as it does for
 //   PlaneGCS.
 // - Pattern copies are solved with their seeds, and then placed exactly by NuoCAD's own rule (pattern.ts).
 // - Upstream holds the radii of circles and ellipses only; an arc's, which its three points give, is held by a radius of its own.
+// - A point held for one solve that is not where its Fix puts it fails the solve, as with PlaneGCS.
 // - SolveOptions.toward is upstream's way to drag: put there and held, or walked toward as near as the constraints allow.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { offsetDetermination, offsetSolveTerms, solveFollowingSources } from "../../../src/sketch/offset.js";
 import { followPatternSeeds, prunePatterns } from "../../../src/sketch/pattern.js";
-import { curvePoints, dist, MODEL_RANGE_MM, pointById, refreshDriven, type SketchModel } from "../../../src/sketch/model.js";
+import { curvePoints, dist, MODEL_RANGE_MM, pointById, radiusOf, refreshDriven, type SketchModel } from "../../../src/sketch/model.js";
 import { COPY_OUT_OF_RANGE } from "../../../src/sketch/planegcs.js";
+import { TOLERANCE_MM } from "./bar.js";
 import type { Determination, Freedoms, SketchSolver, SolveOptions, SolveReport } from "../../../src/sketch/solver.js";
 
 export const SOLVER_NAME = "solidcraft";
@@ -29,6 +32,10 @@ const NEARBY_STEP = 1e-4;
 
 /** The ids of the radii that hold arcs. */
 const HELD = "#held.";
+/** The ids of the helper circles of `radius_gap`. */
+const GAP = "#gap.";
+
+export type Build = "solidcore" | "plain";
 
 type Json = Record<string, unknown>;
 
@@ -84,7 +91,7 @@ export function toUpstream(m: SketchModel): Upstream {
     return i;
   };
   const points: Json[] = m.points.map((p) => ({ id: p.id, pos: p.pos, fixed: p.fixed }));
-  const constraints: Json[] = [];
+  const constraints: Json[] = [], helpers: Json[] = [];
   const { ignored } = offsetSolveTerms(m);
   const fixedAt = new Set<number>();
   for (const c of m.constraints) {
@@ -132,7 +139,18 @@ export function toUpstream(m: SketchModel): Upstream {
       case "line_circle_distance": push(k.kind, { l: curve(k.a), c: curve(k.b), value: k.value, inside: k.inside ?? false, far: k.far ?? false }); break;
       case "point_circle_distance": push(k.kind, { p: point(k.point), c: curve(k.curve), value: k.value, inside: k.inside ?? false, far: k.far ?? false, axis: k.axis ?? "aligned" }); break;
       case "circle_distance": push("circle_circle_distance", { a: curve(k.a), b: curve(k.b), value: k.value, circles: k.circles ?? "apart", axis: k.axis ?? "aligned" }); break;
-      case "radius_gap": push("circle_circle_distance", { a: curve(k.a), b: curve(k.b), value: k.value, circles: "nested" }); break;
+      case "radius_gap": {
+        const a = curves.get(k.a)!, b = curves.get(k.b)!;
+        let second = curve(k.b);
+        const about = m.constraints.some(({ kind: x, driven }) => !driven && x.kind === "concentric" && ((x.a === k.a && x.b === k.b) || (x.a === k.b && x.b === k.a)));
+        if ("center" in a && "center" in b && point(a.center) !== point(b.center) && !about) {
+          second = m.curves.length + helpers.length;
+          helpers.push({ id: `${GAP}${c.id}`, construction: true, type: "circle", c: point(a.center), r: radiusOf(m, b) });
+          constraints.push({ id: `${GAP}${c.id}`, type: "equal", a: curve(k.b), b: second });
+        }
+        push("circle_circle_distance", { a: curve(k.a), b: second, value: k.value, circles: "nested" });
+        break;
+      }
       case "pattern_point": {
         const directions = [0, 1].map((i) => {
           const d = k.directions[i];
@@ -163,7 +181,7 @@ export function toUpstream(m: SketchModel): Upstream {
     // A rounded convex outline's copy: NuoCAD keeps its roles itself; upstream only has to know that it is one.
     ...(o.roles ? { topology: { version: 1, id: `offset${i}`, roles: [] } } : {}),
   }));
-  return { sketch: { points, curves: upstreamCurves, constraints, ...(offsets.length ? { offsets } : {}) }, point, curve };
+  return { sketch: { points, curves: [...upstreamCurves, ...helpers], constraints, ...(offsets.length ? { offsets } : {}) }, point, curve };
 }
 
 interface Exports {
@@ -213,7 +231,11 @@ export class SketchModule {
       const len = e.call(at, bytes.length);
       return JSON.parse(new TextDecoder().decode(new Uint8Array(e.memory.buffer, e.answer(), len))) as T;
     } catch (thrown) {
-      if (!(thrown instanceof WebAssembly.RuntimeError)) throw thrown;
+      // `stop` threw through the running solve: nothing of the instance is to be trusted.
+      if (!(thrown instanceof WebAssembly.RuntimeError)) {
+        this.exports = this.instance();
+        throw thrown;
+      }
       const said = new TextDecoder().decode(new Uint8Array(e.memory.buffer, e.panicked(), e.panicked_len()));
       this.crashes++;
       this.exports = this.instance();
@@ -240,13 +262,15 @@ export class RustSolver implements SketchSolver {
     const { points = [], radii = [] } = options.toward ?? {};
     const answer =
       points.length || radii.length
-        ? this.module.request<Answer>({ op: "toward", sketch: up.sketch, hold, points: points.map(([id, at]) => [up.point(id), at]), radii: radii.map(([id, r]) => [up.curve(id), r]), ...more })
+        ? this.module.request<Answer>({ op: "toward", sketch: up.sketch, hold, hold_radii, points: points.map(([id, at]) => [up.point(id), at]), radii: radii.map(([id, r]) => [up.curve(id), r]), ...more })
         : this.module.request<Answer>({ op: "solve", sketch: up.sketch, hold, hold_radii, ...more });
     if (answer.error !== undefined) throw new Error(`the sketch solver did not read the sketch: ${answer.error}`);
     return answer;
   }
 
   private once(model: SketchModel, options: SolveOptions): SolveReport {
+    const elsewhere = model.constraints.flatMap(({ id, kind: k, driven }) => (!driven && k.kind === "fix" && options.hold?.includes(k.point) && !(dist(pointById(model, k.point).pos, k.at) <= TOLERANCE_MM) ? [id] : []));
+    if (elsewhere.length) return { status: "failed", dof: -1, redundant: [], conflicting: elsewhere, solver: SOLVER_NAME };
     const up = toUpstream(model);
     for (const id of options.holdRadii ?? []) {
       const c = model.curves[up.curve(id)]!;
@@ -255,8 +279,8 @@ export class RustSolver implements SketchSolver {
     const held = options.hold?.length || options.holdRadii?.length || options.toward;
     const answer = this.ask(up, options, this.edit && !held ? { old: {} } : {});
     const failed = (reason?: string): SolveReport => {
-      const known = new Set(model.constraints.map((c) => c.id));
-      return { status: "failed", dof: -1, redundant: [], conflicting: reason === COPY_OUT_OF_RANGE ? [] : [...new Set([...answer.failing, ...answer.folded])].filter((id) => known.has(id)), solver: SOLVER_NAME, ...(reason === undefined ? {} : { reason }) };
+      const known = new Set(model.constraints.map((c) => c.id)), own = (id: string) => (id.startsWith(GAP) ? id.slice(GAP.length) : id);
+      return { status: "failed", dof: -1, redundant: [], conflicting: reason === COPY_OUT_OF_RANGE ? [] : [...new Set([...answer.failing, ...answer.folded].map(own))].filter((id) => known.has(id)), solver: SOLVER_NAME, ...(reason === undefined ? {} : { reason }) };
     };
     if (answer.oversized != null) return failed(`${answer.oversized} unknowns in one connected group are more than the sketch solver takes`);
     // `folded`: solved by turning part of the sketch over, which upstream's commands refuse.
@@ -273,7 +297,7 @@ export class RustSolver implements SketchSolver {
       return failed(COPY_OUT_OF_RANGE);
     }
     refreshDriven(model);
-    return { status: "ok", dof: answer.dof, redundant: answer.redundant.filter((id) => !id.startsWith(HELD)), conflicting: [], solver: SOLVER_NAME };
+    return { status: "ok", dof: answer.dof, redundant: answer.redundant.filter((id) => !id.startsWith(HELD) && !id.startsWith(GAP)), conflicting: [], solver: SOLVER_NAME };
   }
 
   determined(model: SketchModel): Determination {
@@ -336,6 +360,13 @@ export function write(model: SketchModel, up: Upstream, answer: Answer): void {
 }
 
 /** The built module's file: KS0_WASM, or the build with upstream's kernel (`plain`: without). */
-export function moduleFile(build: "solidcore" | "plain" = "solidcore"): string {
+export function moduleFile(build: Build = "solidcore"): string {
   return process.env["KS0_WASM"] ?? path.resolve(import.meta.dirname, "../../../kernel/gate-sketch/target", build, "wasm32-unknown-unknown/release/nuocad_gate_sketch.wasm");
+}
+
+/** The value of `--build` in `args`. */
+export function buildOf(args: readonly string[]): Build {
+  const build = args.includes("--build") ? args[args.indexOf("--build") + 1] : "solidcore";
+  if (build !== "solidcore" && build !== "plain") throw new Error("--build is solidcore or plain");
+  return build;
 }

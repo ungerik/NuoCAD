@@ -61,6 +61,8 @@ struct Toward {
     sketch: Sketch,
     #[serde(default)]
     hold: Vec<usize>,
+    #[serde(default)]
+    hold_radii: Vec<usize>,
     points: Vec<(usize, [f64; 2])>,
     radii: Vec<(usize, f64)>,
 }
@@ -169,9 +171,9 @@ fn toward(mut request: Toward) -> Answer {
     let before: Vec<_> = sketch.points.iter().map(|p| p.pos).collect();
     let fixed: Vec<usize> = sketch.constraints.iter().filter_map(|c| if let ConstraintKind::Fix { p } = c.kind { Some(p) } else { None }).collect();
     let mut trial = sketch.clone();
-    let mut hold = Hold { points: request.hold.clone(), radii: Vec::new() };
-    // Upstream's Fix holds a point where it is, so a fixed point is not put anywhere.
-    let stuck = |p: usize| fixed.contains(&p);
+    let mut hold = Hold { points: request.hold.clone(), radii: request.hold_radii.clone() };
+    // Upstream's Fix holds a point where it is, so a fixed point is not put anywhere, and neither is a held one.
+    let stuck = |p: usize| fixed.contains(&p) || request.hold.contains(&p);
     for (p, at) in &request.points {
         if !trial.points[*p].fixed && !stuck(*p) {
             trial.points[*p].pos = (*at).into();
@@ -179,7 +181,10 @@ fn toward(mut request: Toward) -> Answer {
         hold.points.push(*p);
     }
     for (c, radius) in &request.radii {
-        if let CurveKind::Circle { r, .. } | CurveKind::Ellipse { r, .. } = &mut trial.curves[*c].kind {
+        // A linked curve's radius is its source's.
+        if trial.curves[*c].link.is_none()
+            && !request.hold_radii.contains(c)
+            && let CurveKind::Circle { r, .. } | CurveKind::Ellipse { r, .. } = &mut trial.curves[*c].kind {
             *r = *radius;
         }
         hold.radii.push(*c);
@@ -188,7 +193,7 @@ fn toward(mut request: Toward) -> Answer {
     let mut met = held.ok();
     if met {
         *sketch = trial;
-    } else if request.hold.is_empty() && request.radii.is_empty() {
+    } else if request.hold.is_empty() && request.hold_radii.is_empty() && request.radii.is_empty() {
         let walked = match request.points[..] {
             [(p, at)] => {
                 let step = apart([before[p].x, before[p].y], at);
@@ -212,7 +217,7 @@ fn toward(mut request: Toward) -> Answer {
         met = false;
         return Answer { met: Some(met), ..answer(sketch, held, &Budget::full()) };
     }
-    let hold = Hold { points: request.hold, radii: Vec::new() };
+    let hold = Hold { points: request.hold, radii: request.hold_radii };
     let report = solidcraft_sketch::solve_with(sketch, &hold, None, Analysis::Full, None);
     Answer { met: Some(met), ..answer(sketch, report, &Budget::full()) }
 }

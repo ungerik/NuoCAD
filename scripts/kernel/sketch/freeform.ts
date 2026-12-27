@@ -6,12 +6,14 @@
 // each constraint that can name one, solved by the build with upstream's kernel, by the one without, and by PlaneGCS where
 // NuoCAD has the curve. What a solve came to is measured here, from the points it gives: how far the point is from the
 // curve, how far the line misses touching it, the angle and the bend at a joint. `--check` ends with 1 when the build with
-// the kernel misses one it calls solved.
+// the kernel fails one that has a solution, or misses it by more than the gate's tolerance (a tangent away from the curve's
+// ends: 0.001 mm; a bend: 0.00002 mm).
 
 import type { Vec2 } from "../../../src/kernel/types.js";
 import { addLine, addPoint, addSpline, curveById, emptySketch, pointById, type ConstraintKind, type SketchModel, type SketchSpline } from "../../../src/sketch/model.js";
 import { splinePieces } from "../../../src/sketch/spline.js";
 import { initPlanegcsSolver } from "../../../src/sketch/planegcs.js";
+import { TOLERANCE_MM } from "./bar.js";
 import { misses } from "./constraint-error.js";
 import { moduleFile, RustSolver, SketchModule, toUpstream, write } from "./rust-solver.js";
 
@@ -26,26 +28,46 @@ const KINDS: Kind[] = [
 ];
 const AT: Vec2[] = [[0, 0], [10, 14], [24, 10], [34, -8], [48, 2]];
 
-/** The curve's points at parameter t, 0 to 1, by NuoCAD's pieces, or by de Boor's rule over homogeneous points. */
-function curveOf(m: SketchModel, s: SketchSpline, nurbs?: Nurbs): (t: number) => Vec2 {
+/** A number that changes with t: its value, and its first and half its second derivative there. */
+type Jet = readonly [number, number, number];
+const add = (a: Jet, b: Jet): Jet => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const times = (a: Jet, b: Jet): Jet => [a[0] * b[0], a[0] * b[1] + a[1] * b[0], a[0] * b[2] + a[1] * b[1] + a[2] * b[0]];
+const over = (a: Jet, b: Jet): Jet => {
+  const q = a[0] / b[0], r = (a[1] - q * b[1]) / b[0];
+  return [q, r, (a[2] - q * b[2] - r * b[1]) / b[0]];
+};
+/** From `a` at 0 to `b` at 1, at `f`. */
+const mix = (a: Jet, b: Jet, f: Jet): Jet => add(times([1 - f[0], -f[1], -f[2]], a), times(f, b));
+const still = (x: number): Jet => [x, 0, 0];
+
+/** A curve: its point at parameter t, 0 to 1, and x and y there with their derivatives. */
+interface Curve { readonly at: (t: number) => Vec2; readonly jet: (t: number) => [Jet, Jet] }
+
+/** The curve by NuoCAD's pieces, or by de Boor's rule over homogeneous points. */
+function curveOf(m: SketchModel, s: SketchSpline, nurbs?: Nurbs): Curve {
+  const jet = jetOf(m, s, nurbs);
+  return { jet, at: (t) => { const [x, y] = jet(t); return [x[0], y[0]]; } };
+}
+
+function jetOf(m: SketchModel, s: SketchSpline, nurbs?: Nurbs): (t: number) => [Jet, Jet] {
   if (nurbs) {
     const { knots: u, weights: w } = nurbs, d = s.degree, c = s.points.map((p, i) => [pointById(m, p).pos[0] * w[i]!, pointById(m, p).pos[1] * w[i]!, w[i]!]);
     return (t) => {
       let k = d;
       while (k < c.length - 1 && t >= u[k + 1]!) k++;
-      const q = Array.from({ length: d + 1 }, (_, j) => c[j + k - d]!);
+      const q = Array.from({ length: d + 1 }, (_, j) => c[j + k - d]!.map(still));
       for (let r = 1; r <= d; r++) for (let j = d; j >= r; j--) {
-        const a = (t - u[j + k - d]!) / (u[j + 1 + k - r]! - u[j + k - d]!);
-        q[j] = q[j]!.map((x, i) => (1 - a) * q[j - 1]![i]! + a * x);
+        const wide = u[j + 1 + k - r]! - u[j + k - d]!, a: Jet = [(t - u[j + k - d]!) / wide, 1 / wide, 0];
+        q[j] = q[j]!.map((x, i) => mix(q[j - 1]![i]!, x, a));
       }
-      return [q[d]![0]! / q[d]![2]!, q[d]![1]! / q[d]![2]!];
+      return [over(q[d]![0]!, q[d]![2]!), over(q[d]![1]!, q[d]![2]!)];
     };
   }
   const pieces = splinePieces(m, s);
   return (t) => {
-    const x = Math.min(t * pieces.length, pieces.length), i = Math.min(Math.floor(x), pieces.length - 1), f = x - i;
-    let row = pieces[i]!.map((p) => [p[0], p[1]] as Vec2);
-    while (row.length > 1) row = row.slice(1).map((p, j): Vec2 => [row[j]![0] * (1 - f) + p[0] * f, row[j]![1] * (1 - f) + p[1] * f]);
+    const x = Math.min(t * pieces.length, pieces.length), i = Math.min(Math.floor(x), pieces.length - 1), f: Jet = [x - i, pieces.length, 0];
+    let row = pieces[i]!.map((p): [Jet, Jet] => [still(p[0]), still(p[1])]);
+    while (row.length > 1) row = row.slice(1).map((p, j): [Jet, Jet] => [mix(row[j]![0], p[0], f), mix(row[j]![1], p[1], f)]);
     return row[0]!;
   };
 }
@@ -85,7 +107,7 @@ function touching(at: (t: number) => Vec2, a: Vec2, b: Vec2): number {
   return best;
 }
 
-interface Case { readonly name: string; readonly open?: true; /** NuoCAD's own measure refuses it. */ readonly own?: true; /** Has no solution with a control spline held: only a fit spline ends without a bend. */ readonly unsolvable?: true; readonly build: (m: SketchModel, s: SketchSpline) => void; readonly missed: (m: SketchModel, at: (t: number) => Vec2) => number }
+interface Case { readonly name: string; readonly open?: true; /** NuoCAD's own measure refuses it. */ readonly own?: true; /** What it may be missed by in the build with the kernel, in mm, where that is more than the gate's tolerance. */ readonly close?: number; /** Has no solution with a control spline held: only a fit spline ends without a bend. */ readonly unsolvable?: true; readonly build: (m: SketchModel, s: SketchSpline) => void; readonly missed: (m: SketchModel, curve: Curve) => number }
 const hold = (m: SketchModel, ids: readonly string[]) => void (m.points = m.points.map((p) => (ids.includes(p.id) ? { ...p, fixed: true } : p)));
 /** Without NuoCAD's own check, which refuses what PlaneGCS cannot solve (a point on a spline, splineRefusal). */
 const constrain = (m: SketchModel, kind: ConstraintKind) => void (m.constraints = [...m.constraints, { id: `k${m.constraints.length + 1}`, kind, driven: false } as SketchModel["constraints"][number]]);
@@ -95,47 +117,46 @@ const CASES: Case[] = [
   {
     name: "Point on curve",
     build: (m, s) => void constrain(m, { kind: "point_on_curve", point: addPoint(m, [17, 5], "q").id, curve: s.id }),
-    missed: (m, at) => least((t) => Math.hypot(at(t)[0] - pos(m, "q")[0], at(t)[1] - pos(m, "q")[1])),
+    missed: (m, { at }) => least((t) => Math.hypot(at(t)[0] - pos(m, "q")[0], at(t)[1] - pos(m, "q")[1])),
   },
   {
     name: "Tangent to a line that does not meet its end",
     own: true,
+    // Upstream finds the place where the line touches on a polyline of the curve.
+    close: 1e-3,
     build: (m, s) => {
       const l = addLine(m, addPoint(m, [-5, 20]).id, addPoint(m, [40, 21]).id, false, "l");
       hold(m, [l.start]);
       constrain(m, { kind: "tangent", a: l.id, b: s.id });
     },
-    missed: (m, at) => touching(at, ...ends(m, "l")),
+    missed: (m, { at }) => touching(at, ...ends(m, "l")),
   },
   {
     name: "Tangent to a line at its end",
     open: true,
     build: (m, s) => void constrain(m, { kind: "tangent", a: addLine(m, s.points[0]!, addPoint(m, [-14, -9]).id, false, "l").id, b: s.id }),
-    missed: (m, at) => {
-      const [a, b] = ends(m, "l"), h = 1e-3, [p, q, r, s] = [at(0), at(h), at(2 * h), at(3 * h)];
-      const u = [0, 1].map((i) => -11 * p[i]! + 18 * q[i]! - 9 * r[i]! + 2 * s[i]!), v = [b[0] - a[0], b[1] - a[1]];
-      return Math.abs((u[0]! * v[1]! - u[1]! * v[0]!) / Math.hypot(u[0]!, u[1]!));
+    missed: (m, { jet }) => {
+      const [a, b] = ends(m, "l"), [x, y] = jet(0);
+      return Math.abs((x[1] * (b[1] - a[1]) - y[1] * (b[0] - a[0])) / Math.hypot(x[1], y[1]));
     },
   },
   {
     name: "Smooth with a line at its end",
     open: true,
     unsolvable: true,
+    // Upstream measures the bend by a finite step (docs/kernel-gate-ks0.md, question 2).
+    close: 2e-5,
     build: (m, s) => void constrain(m, { kind: "smooth", a: addLine(m, s.points[0]!, addPoint(m, [-14, -9]).id, false, "l").id, b: s.id }),
-    missed: (m, at) => {
-      const [a, b] = ends(m, "l"), l = Math.hypot(b[0] - a[0], b[1] - a[1]), h = 1e-3;
-      const [p, q, r, s] = [at(0), at(h), at(2 * h), at(3 * h)];
-      const d1 = [0, 1].map((i) => (-11 * p[i]! + 18 * q[i]! - 9 * r[i]! + 2 * s[i]!) / (6 * h)), d2 = [0, 1].map((i) => (2 * p[i]! - 5 * q[i]! + 4 * r[i]! - s[i]!) / (h * h));
-      const speed = Math.hypot(d1[0]!, d1[1]!), bend = Math.abs(d1[0]! * d2[1]! - d1[1]! * d2[0]!) / speed ** 3;
-      return Math.max(Math.abs((d1[0]! * (b[1] - a[1]) - d1[1]! * (b[0] - a[0])) / speed), (bend * l * l) / 2);
+    missed: (m, { jet }) => {
+      const [a, b] = ends(m, "l"), l = Math.hypot(b[0] - a[0], b[1] - a[1]), [x, y] = jet(0);
+      const speed = Math.hypot(x[1], y[1]), bend = (2 * Math.abs(x[1] * y[2] - y[1] * x[2])) / speed ** 3;
+      return Math.max(Math.abs((x[1] * (b[1] - a[1]) - y[1] * (b[0] - a[0])) / speed), (bend * l * l) / 2);
     },
   },
 ];
 
 const planegcs = await initPlanegcsSolver();
 const solidcore = new RustSolver(SketchModule.load(moduleFile("solidcore"))), plain = new RustSolver(SketchModule.load(moduleFile("plain")));
-/** What the build with the kernel is held to, in mm: a line touching a spline is found on a polyline of it. */
-const CLOSE_MM = 1e-3;
 let wrong = 0;
 console.log("How far the constraint is missed, in mm, by the points each solver gives.\n");
 console.log("| Curve | Constraint | Curve held | PlaneGCS | With the kernel | Without it |\n|---|---|---|---|---|---|");
@@ -167,7 +188,7 @@ for (const kind of KINDS) for (const c of CASES) for (const held of [true, false
       const off = c.missed(own, curveOf(own, own.curves[0] as SketchSpline, kind.nurbs));
       // Where NuoCAD has the curve, the gate's own measure has to say the same.
       const also = kind.nurbs || c.own ? off : (misses(own)[0]?.error ?? 0);
-      if (solver === solidcore && !(off < CLOSE_MM)) wrong++;
+      if (solver === solidcore && !(off <= (c.close ?? TOLERANCE_MM))) wrong++;
       return `${off.toExponential(1)}${off < 1e-6 !== also < 1e-6 ? ` (${also.toExponential(1)} by constraint-error.ts)` : ""}, ${dof} free`;
     } catch (e) {
       if (solver === solidcore) wrong++;
@@ -177,6 +198,6 @@ for (const kind of KINDS) for (const c of CASES) for (const held of [true, false
   console.log(`| ${kind.name} | ${c.name} | ${held ? "yes" : "no"} | ${shown("planegcs")} | ${shown(solidcore)} | ${shown(plain)} |`);
 }
 if (process.argv.includes("--check") && wrong) {
-  console.log(`\nWRONG: ${wrong} constraints fail in the build with the kernel, or are missed by more than ${CLOSE_MM} mm`);
+  console.log(`\nWRONG: ${wrong} constraints fail in the build with the kernel, or are missed by more than the check allows`);
   process.exitCode = 1;
 }

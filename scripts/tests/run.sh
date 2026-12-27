@@ -206,6 +206,11 @@ expect "gen-ledger-units: a feature kind's stale line makes the ledger stale" 1 
 D=$(scratch mcptut); printf '\n// stale\n' >> "$D/src/ui/generated/mcp-tutorial.ts"
 expect_later "check-port-docs: stale mcp-tutorial render → E_STALE_RENDER" 1 "E_STALE_RENDER" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
+# --- the sketch solver gate (no cargo: the pin is checked before it is looked for) -----------------------
+D=$(scratch kspin); mkdir -p "$D/kernel/gate-sketch"; cp "$ROOT/kernel/gate-sketch/Cargo.toml" "$ROOT/kernel/gate-sketch/Cargo.lock" "$D/kernel/gate-sketch/"
+jq '.pin = "0000000000000000000000000000000000000000"' "$ROOT/docs/solidcraft-port-ledger.json" > "$D/docs/solidcraft-port-ledger.json"
+expect "lane-sketch: a crate at another commit than the ledger's pin" 1 "not at the ledger's pin" -- "$D/scripts/kernel/lane-sketch.sh" --build-only
+
 # --- D12 redaction and dry run ----------------------------------------------------------------------------
 expect "count-tool-tokens: --dry-run needs no key" 0 "dry run:" -- env -u ANTHROPIC_API_KEY bun "$S/count-tool-tokens.ts" --dry-run
 expect "count-tool-tokens: E_NO_API_KEY without a key" 3 "E_NO_API_KEY" -- env -u ANTHROPIC_API_KEY bun "$S/count-tool-tokens.ts"

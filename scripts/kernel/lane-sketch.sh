@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The sketch solver gate's lane (docs/plans/2026-12-27-occt-kernel-module.md, step KS0): builds upstream's Rust sketch
 # solver as a WebAssembly file, with and without upstream's kernel, and runs it beside PlaneGCS. scripts/test.sh --kernel
-# runs it; it needs cargo and, once, the network. Nothing it builds is published.
+# runs it; it needs cargo and, once, the network: the first run downloads about 3 GB and compiles for about 12 minutes, a
+# later one takes about 7. Nothing it builds is published.
 # Exit 0 ok · 1 a check failed · 2 usage · 3 environment.
 #
 #   scripts/kernel/lane-sketch.sh [--build-only]
@@ -16,21 +17,21 @@ BUILD_ONLY=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --build-only) BUILD_ONLY=yes; shift ;;
-    -h|--help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) usage_fail "usage: scripts/kernel/lane-sketch.sh [--build-only]" "unknown argument: $1" ;;
   esac
 done
-need_tool cargo "https://rustup.rs (rustup reads the version from kernel/gate-sketch/rust-toolchain.toml)"
 need_tool jq "brew install jq (≥ 1.7)"
-need_tool node "brew install node (≥ 22)"
 
 CRATE=$ROOT/kernel/gate-sketch
 PIN=$(jq -r '.pin' "$ROOT/docs/solidcraft-port-ledger.json")
 # Moving the ledger's pin moves this crate's, or the gate would measure another solver than the one the port follows.
 if ! grep -qF "rev = \"$PIN\"" "$CRATE/Cargo.toml" || ! grep -qF "?rev=$PIN#" "$CRATE/Cargo.lock"; then
-  echo "kernel/gate-sketch is not at the ledger's pin $PIN: set rev in its Cargo.toml and run cargo update there" >&2
+  echo "kernel/gate-sketch is not at the ledger's pin $PIN: set rev in its Cargo.toml and run cargo update -p solidcraft-sketch there (docs/solidcraft-porting-guide.md §13.4)" >&2
   exit 1
 fi
+need_tool cargo "https://rustup.rs (rustup reads the version from kernel/gate-sketch/rust-toolchain.toml)"
+need_tool node "brew install node (≥ 22)"
 
 # The two builds have a target directory each, so that they can run side by side.
 build() { # name, cargo arguments...

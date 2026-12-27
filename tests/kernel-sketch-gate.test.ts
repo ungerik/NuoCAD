@@ -2,12 +2,15 @@
 // docs/plans/2026-12-27-occt-kernel-module.md). This checks that measure against sketches whose error is known, with
 // PlaneGCS alone: the Rust solver's module is built by scripts/kernel/lane-sketch.sh only.
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { run, solvesDiffer } from "../scripts/kernel/sketch/compare.js";
 import { constraintError, misses, offsetMisses } from "../scripts/kernel/sketch/constraint-error.js";
-import { toUpstream } from "../scripts/kernel/sketch/rust-solver.js";
+import { RustSolver, toUpstream, type SketchModule } from "../scripts/kernel/sketch/rust-solver.js";
 import { timingSet, unknownsOf } from "../scripts/kernel/sketch/timing-set.js";
 import { addCircle, addConstraint, addLine, addPoint, curvePoints, emptySketch, type ConstraintKind, type SketchModel } from "../src/sketch/model.js";
+import { applyOffset } from "../src/sketch/offset.js";
 import { initPlanegcsSolver, type PlanegcsSolver } from "../src/sketch/planegcs.js";
 import type { SketchSolver } from "../src/sketch/solver.js";
 
@@ -50,7 +53,18 @@ describe("how far a sketch misses its constraints, as the sketch solver gate cou
     expect(misses(model)[0]!.error).toBeLessThan(1e-6);
     const copies = new Set(model.offsets!.flatMap((o) => o.outputs).flatMap((id) => curvePoints(model.curves.find((c) => c.id === id)!)));
     for (const p of model.points) if (copies.has(p.id)) p.pos = [p.pos[0] + 5, p.pos[1] + 5];
-    expect(misses(model)[0]!).toMatchObject({ kind: "offset", error: expect.closeTo(5, 6) });
+    expect(misses(model)[0]!).toMatchObject({ kind: "offset", error: expect.closeTo(5 * Math.SQRT2, 6) });
+  });
+
+  it("finds a copy that lies at the right distance on the wrong side of its source", () => {
+    const m = emptySketch(), c = addPoint(m, [0, 0], "c").id;
+    addCircle(m, { ref: c, pos: [0, 0] }, 10, "k1");
+    const [copy] = applyOffset(m, { curves: ["k1"], side: [0, 1], distance: 2 })[0]!.curves;
+    expect(misses(m)[0]!.error).toBeLessThan(1e-12);
+    const k = m.curves.find((x) => x.id === copy)! as { r: number };
+    expect(k.r).toBeCloseTo(8, 12);
+    k.r = 12;
+    expect(misses(m)[0]!).toMatchObject({ kind: "offset", error: expect.closeTo(4, 9) });
   });
 
   it("calls a position that is no number, and a line shrunk to nothing, a difference", () => {
@@ -78,5 +92,30 @@ describe("how far a sketch misses its constraints, as the sketch solver gate cou
       expect(sketch.points.length, t.name).toBeGreaterThanOrEqual(t.model.points.length);
       expect(sketch.constraints.length, t.name).toBeGreaterThan(0);
     }
+  });
+
+  it("stands in for the second circle of a gap of radii whose centres may part", () => {
+    const m = drawn();
+    addConstraint(m, { kind: "radius_gap", a: "c1", b: "c2", value: 3 });
+    const helped = toUpstream(m).sketch;
+    expect(helped.curves).toHaveLength(m.curves.length + 1);
+    expect(helped.constraints.map((c) => c["type"])).toEqual(["equal", "circle_circle_distance"]);
+    addConstraint(m, { kind: "concentric", a: "c1", b: "c2" });
+    expect(toUpstream(m).sketch.curves).toHaveLength(m.curves.length);
+  });
+
+  it("refuses to hold a point for a solve where its Fix does not put it, without asking the module", () => {
+    const m = drawn(), fix = addConstraint(m, { kind: "fix", point: "p2", at: [30, 4] }).id;
+    const module = { request: () => { throw new Error("asked"); } } as unknown as SketchModule;
+    expect(new RustSolver(module).solve(m, { hold: ["p2"] })).toMatchObject({ status: "failed", conflicting: [fix] });
+  });
+});
+
+describe("the crate of the sketch solver gate", () => {
+  it("is at the ledger's pin, in its manifest and its lock file (docs/solidcraft-porting-guide.md §13.4)", () => {
+    const read = (f: string) => readFileSync(path.resolve(import.meta.dirname, "..", f), "utf8");
+    const { pin } = JSON.parse(read("docs/solidcraft-port-ledger.json")) as { pin: string };
+    expect(read("kernel/gate-sketch/Cargo.toml")).toContain(`rev = "${pin}"`);
+    expect(read("kernel/gate-sketch/Cargo.lock")).toContain(`?rev=${pin}#`);
   });
 });

@@ -13,12 +13,12 @@ import { initReplicadKernel } from "../../../src/kernel/replicad.js";
 import type { SketchSolver, SolveOptions } from "../../../src/sketch/solver.js";
 import { SESSIONS_FACTOR, SINGLE_SOLVE_FACTOR, SINGLE_SOLVE_FREE_MS, TIMING_LIMIT_MS, TIMING_RUNS, TIMING_WARM_UP } from "./bar.js";
 import { load, recordings } from "./recordings.js";
-import { moduleFile, RustSolver, SketchModule } from "./rust-solver.js";
+import { buildOf, moduleFile, RustSolver, SketchModule } from "./rust-solver.js";
 import { RECORDED, timingSet, unknownsOf, type Timed } from "./timing-set.js";
 
 const args = process.argv.slice(2);
 const arg = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-const build = (arg("--build") ?? "solidcore") as "solidcore" | "plain", only = arg("--only");
+const build = buildOf(args), only = arg("--only");
 const median = (ms: number[]) => [...ms].sort((a, b) => a - b)[ms.length >> 1]!;
 
 /** One solve of a copy of `model`, in ms; a solve that throws counts as long as it took. */

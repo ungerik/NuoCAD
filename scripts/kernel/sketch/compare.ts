@@ -24,7 +24,7 @@ export interface Outcome {
 }
 
 /** One solve by both, as a line of the record. */
-export interface Record_ {
+export interface Compared {
   readonly where: string;
   /** The solve's number in its place, from 1. */
   readonly n: number;
@@ -66,13 +66,14 @@ function shows(report: SolveReport, before: SketchModel, after: SketchModel): Pi
   return { ...(worst ? { worst } : {}), ...(collapsed(before, after) ? { collapsed: true } : {}) };
 }
 
-export function run(solver: SketchSolver, model: SketchModel, options?: SolveOptions): Outcome {
+export function run(solver: SketchSolver, model: SketchModel, options?: SolveOptions, caught?: (thrown: unknown) => void): Outcome {
   const before = structuredClone(model), t = performance.now();
   try {
     const report = solver.solve(model, options);
     const ms = performance.now() - t;
     return { report, ms, ...shows(report, before, model) };
   } catch (e) {
+    caught?.(e);
     return { thrown: String(e).slice(0, 300), ms: performance.now() - t };
   }
 }
@@ -86,7 +87,7 @@ function sides(planegcs: Iterable<string>, rust: Iterable<string>): { planegcs: 
 }
 
 /** What differs between two solves of one input: `a` and `b` are the input after each. */
-export function solvesDiffer(pg: Outcome, rs: Outcome, a: SketchModel, b: SketchModel): Pick<Record_, "differs" | "mm" | "ids" | "tolerance"> {
+export function solvesDiffer(pg: Outcome, rs: Outcome, a: SketchModel, b: SketchModel): Pick<Compared, "differs" | "mm" | "ids" | "tolerance"> {
   const differs: string[] = [], ids: Record<string, { planegcs: string[]; rust: string[] }> = {};
   const tolerance = toleranceOf(a);
   const list = (what: string, p: readonly string[], r: readonly string[]) => {
@@ -126,13 +127,13 @@ export class Beside implements SketchSolver {
    *  `determine` points, after every solve. */
   constructor(private readonly planegcs: Required<SketchSolver>, private readonly rust: Required<SketchSolver>, private readonly file: string, private readonly where: () => string, private readonly determine = 0) {}
 
-  private record(call: Record_["call"], input: SketchModel, options: SolveOptions | undefined, found: Partial<Record_> & Pick<Record_, "differs" | "tolerance">): void {
+  private record(call: Compared["call"], input: SketchModel, options: SolveOptions | undefined, found: Partial<Compared> & Pick<Compared, "differs" | "tolerance">): void {
     const where = this.where();
     if (where !== this.place) (this.place = where), (this.n = 0);
     if (call === "solve") this.n++;
     const { counters: _, ...content } = input;
     const keep = found.differs.some((d) => d !== "moved");
-    const line: Record_ = {
+    const line: Compared = {
       where, n: this.n, call,
       input: createHash("sha256").update(JSON.stringify([call, content, options ?? {}])).digest("hex").slice(0, 16),
       points: input.points.length, constraints: input.constraints.length,
@@ -146,16 +147,8 @@ export class Beside implements SketchSolver {
 
   solve(model: SketchModel, options?: SolveOptions): SolveReport {
     const input = structuredClone(model), beside = structuredClone(model);
-    const t = performance.now();
-    let pg: Outcome, thrown: unknown;
-    try {
-      const report = this.planegcs.solve(model, options);
-      const ms = performance.now() - t;
-      pg = { report, ms, ...shows(report, input, model) };
-    } catch (e) {
-      thrown = e;
-      pg = { thrown: String(e).slice(0, 300), ms: performance.now() - t };
-    }
+    let thrown: unknown;
+    const pg = run(this.planegcs, model, options, (e) => (thrown = e));
     const rs = run(this.rust, beside, options);
     this.record("solve", input, options, { planegcs: pg, rust: rs, ...solvesDiffer(pg, rs, model, beside) });
     if (!pg.report) throw thrown;

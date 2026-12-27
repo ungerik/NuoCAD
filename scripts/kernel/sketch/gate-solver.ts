@@ -10,11 +10,10 @@ import { initPlanegcsSolver as init } from "../../../src/sketch/planegcs.js";
 import type { SketchSolver } from "../../../src/sketch/solver.js";
 import { Beside } from "./compare.js";
 import { moduleFile, RustSolver, SketchModule } from "./rust-solver.js";
+import { WHERE } from "./where.js";
 
 export * from "../../../src/sketch/planegcs.js";
 
-/** The running test, set by where.ts. */
-export const WHERE = Symbol.for("ks0.where");
 const where = () => ((globalThis as Record<symbol, unknown>)[WHERE] as string | undefined) ?? "outside a test";
 
 export async function initPlanegcsSolver(options?: Parameters<typeof init>[0]): Promise<SketchSolver> {
@@ -22,5 +21,5 @@ export async function initPlanegcsSolver(options?: Parameters<typeof init>[0]): 
   if (process.env["KS0_MODE"] === "rust") return rust;
   const out = process.env["KS0_OUT"];
   if (process.env["KS0_MODE"] !== "beside" || !out) throw new Error("KS0_MODE is rust, or beside with KS0_OUT");
-  return new Beside(await init(options), rust, path.join(out, `solves.${process.pid}.jsonl`), where);
+  return new Beside(await init(options), rust, path.join(out, `solves.${process.pid}.jsonl`), where, 100);
 }

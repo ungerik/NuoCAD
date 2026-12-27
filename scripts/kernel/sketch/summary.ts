@@ -4,11 +4,13 @@
 //
 // --check fails when the recordings differ in anything but what docs/kernel-gate-ks0.md accounts for: for each
 // difference the recordings that show it and on how many inputs, how far constraints are missed, and the recordings that come
-// out as another design, as expected.json holds them. --write writes it.
+// out as another design, at the end or at an entry before it, as expected.json holds them. A recording that is new or was
+// recorded again since is named and left out. --write writes expected.json.
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { Record_ } from "./compare.js";
+import type { Compared } from "./compare.js";
 import type { Design } from "./recordings.js";
 
 const [dir, flag, wanted] = process.argv.slice(2);
@@ -16,15 +18,22 @@ if (!dir) throw new Error("usage: summary.ts <out dir> [--list <difference> | --
 const lines = <T>(prefix: string): T[] => fs.readdirSync(dir).filter((f) => f.startsWith(prefix)).flatMap((f) => fs.readFileSync(path.join(dir, f), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as T));
 
 const file = path.join(import.meta.dirname, "expected.json");
-let records = lines<Record_>("solves."), designs = lines<Design>("designs.");
+const ROOT = path.resolve(import.meta.dirname, "../../..");
+const hash = (f: string) => createHash("sha256").update(fs.readFileSync(path.join(ROOT, f))).digest("hex").slice(0, 12);
+/** Recordings that expected.json holds and that are not checked. */
+let leave = new Set<string>();
+let records = lines<Compared>("solves."), designs = lines<Design>("designs.");
 if (flag === "--check") {
-  const known = new Set((JSON.parse(fs.readFileSync(file, "utf8")) as { recordings: string[] }).recordings);
+  const was = (JSON.parse(fs.readFileSync(file, "utf8")) as { recordings: Record<string, string> }).recordings;
+  const known = new Set(designs.map((d) => d.file).filter((f) => was[f] === hash(f)));
   const later = designs.filter((d) => !known.has(d.file)).map((d) => d.file);
-  if (later.length) console.log(`not in the report, so not checked: ${later.join(", ")}`);
+  if (later.length) console.log(`new or recorded again since the report, so not checked: ${later.join(", ")}`);
+  // Those whose file is another now, or gone, are not expected.
+  leave = new Set(Object.keys(was).filter((f) => !known.has(f) && (later.includes(f) || !fs.existsSync(path.join(ROOT, f)))));
   (records = records.filter((r) => known.has(r.where))), (designs = designs.filter((d) => known.has(d.file)));
 }
-const short = (r: Record_) => {
-  const of = (o: Record_["planegcs"]) => (o ? (o.thrown ?? `${o.report!.status} dof ${o.report!.dof}, worst ${o.worst ? `${o.worst.error.toExponential(1)} (${o.worst.kind} ${o.worst.id})` : "-"}, ${o.ms.toFixed(1)} ms`) : "");
+const short = (r: Compared) => {
+  const of = (o: Compared["planegcs"]) => (o ? (o.thrown ?? `${o.report!.status} dof ${o.report!.dof}, worst ${o.worst ? `${o.worst.error.toExponential(1)} (${o.worst.kind} ${o.worst.id})` : "-"}, ${o.ms.toFixed(1)} ms`) : "");
   return `${r.where} #${r.n} ${r.call} ${r.input} [${r.points} pts, ${r.constraints} constraints] ${r.differs.join(", ")}${r.mm === undefined ? "" : ` ${r.mm.toExponential(2)} mm`} ${r.options.slice(0, 120)}\n    planegcs: ${of(r.planegcs)}\n    rust:     ${of(r.rust)}\n    ${JSON.stringify(r.ids ?? {})}`;
 };
 if (flag === "--check" || flag === "--write") {
@@ -45,12 +54,27 @@ if (flag === "--check" || flag === "--write") {
     missed: sorted(missed),
     positionsOther: files((d) => d.moved.length > 0),
     bodiesOther: files((d) => d.endsOther),
+    // At any entry, the last or not.
+    positionsEver: files((d) => d.movedEver > 0),
+    otherEntries: Object.fromEntries(designs.filter((d) => d.other.length).sort((a, b) => (a.file < b.file ? -1 : 1)).map((d) => [d.file, { all: d.other.length, bodies: d.other.filter((o) => o.bodies).length }])),
     thrown: files((d) => d.thrown !== undefined),
-    recordings: files(() => true),
+    // Each with the hash of its file.
+    recordings: Object.fromEntries(files(() => true).map((f) => [f, hash(f)])),
   };
   // A miss may be up to twice as far as written: how far rounding differs between processors. The rest has to be the same.
-  const same = (was: typeof found): boolean =>
-    JSON.stringify({ ...was, missed: 0 }) === JSON.stringify({ ...found, missed: 0 }) && Object.entries(missed).every(([what, mm]) => mm <= 2 * (was.missed[what] ?? 0)) && Object.keys(was.missed).every((what) => what in missed);
+  const without = <T>(of: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(of).filter(([f]) => !leave.has(f)));
+  const checked = (was: typeof found): typeof found => ({
+    inputs: Object.fromEntries(Object.entries(was.inputs).map(([d, of]) => [d, without(of)] as const).filter(([, of]) => Object.keys(of).length)),
+    missed: was.missed,
+    positionsOther: was.positionsOther.filter((f) => !leave.has(f)),
+    bodiesOther: was.bodiesOther.filter((f) => !leave.has(f)),
+    positionsEver: was.positionsEver.filter((f) => !leave.has(f)),
+    otherEntries: without(was.otherEntries),
+    thrown: was.thrown.filter((f) => !leave.has(f)),
+    recordings: without(was.recordings),
+  });
+  const same = (all: typeof found, was = checked(all)): boolean =>
+    JSON.stringify({ ...was, missed: 0 }) === JSON.stringify({ ...found, missed: 0 }) && Object.entries(missed).every(([what, mm]) => mm <= 2 * (was.missed[what] ?? 0)) && (leave.size > 0 || Object.keys(was.missed).every((what) => what in missed));
   const text = `${JSON.stringify(found, null, 2)}\n`;
   if (flag === "--write") fs.writeFileSync(file, text);
   else if (!same(JSON.parse(fs.readFileSync(file, "utf8")) as typeof found)) {
@@ -70,7 +94,7 @@ if (flag === "--check" || flag === "--write") {
     if (!of.length) continue;
     const distinct = new Map(of.map((r) => [r.input, r]));
     console.log(`${call}: ${of.length} calls, ${distinct.size} different inputs, ${new Set(of.map((r) => r.where)).size} places`);
-    const count = (rs: Iterable<Record_>) => {
+    const count = (rs: Iterable<Compared>) => {
       const n = new Map<string, number>();
       for (const r of rs) for (const d of r.differs) n.set(d, (n.get(d) ?? 0) + 1);
       return n;
