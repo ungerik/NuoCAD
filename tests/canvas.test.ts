@@ -208,10 +208,10 @@ describe("canvas.insert", () => {
     expect(refused(run(ops, "canvas.insert", { data: "bm9wZQ==" }), "BadParams").what).toContain("absent");
     expect(refused(run(ops, "canvas.insert", { path: a, resolution: 300 }), "BadParams").what).toContain("PNG");
     // A face by a point needs a face there (canvas-decal.test.ts places on one); upstream's `fixed` copy of a face is not
-    // ported, nor are construction planes.
+    // ported, nor is a construction plane taken.
     expect(refused(run(ops, "canvas.insert", { path: a, plane: { face: [20, 15, 10] } }), "BadParams").what).toContain("no face of a body is at [20, 15, 10]");
     expect(refused(run(ops, "canvas.insert", { path: a, plane: { face: { step: "x", role: "top" }, fixed: true } }), "BadParams").what).toContain("{face: {step, role}}");
-    expect(refused(run(ops, "canvas.insert", { path: a, plane: "Reference" }), "BadParams").what).toContain("construction planes are not ported");
+    expect(refused(run(ops, "canvas.insert", { path: a, plane: "Reference" }), "BadParams").what).toContain("a construction plane is not taken here yet");
     refused(run(ops, "canvas.insert", { path: a, plane: { face: { step: "x", role: "top" } } }), "UnresolvedReference");
     for (const width of [0, -1, 1e7, "wide"]) refused(run(ops, "canvas.insert", { path: a, width }), "BadParams");
     expect(refused(run(ops, "canvas.insert", { path: a, frame: "yes" }), "BadParams").what).toContain('true, false or "auto"');

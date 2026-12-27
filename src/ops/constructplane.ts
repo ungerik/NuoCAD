@@ -62,7 +62,10 @@ export type PlanePoint =
   | { readonly kind: "sketch"; readonly sketch: string; readonly point: string }
   /** A construction point: its step id as recorded; a call may give its name. */
   | { readonly kind: "point"; readonly point: string }
-  | { readonly kind: "fixed"; readonly at: Vec3 };
+  | { readonly kind: "fixed"; readonly at: Vec3 }
+  /** The centre of a round edge, of a sphere or torus, or of a sketch's circle or arc. */
+  | { readonly kind: "edge" | "face"; readonly ref: EntityRef }
+  | { readonly kind: "sketchCurve"; readonly sketch: string; readonly curve: string };
 
 /** construct.plane.offset's params. `offset` and at_angle's `angle` take an expression too (exprFields.ts). */
 export interface PlaneOffsetParams {
@@ -127,7 +130,10 @@ export function parsePlanePoint(v: unknown): PlanePoint | null {
   if (keysOf(v) === "point,sketch" && isText(v["sketch"]) && isText(v["point"])) return { kind: "sketch", sketch: v["sketch"], point: v["point"] };
   if (keysOf(v) === "construct_point" && isText(v["construct_point"])) return { kind: "point", point: v["construct_point"] };
   if (keysOf(v) === "point" && isVec3(v["point"])) return { kind: "fixed", at: [...v["point"]] };
-  return null;
+  if (keysOf(v) === "edge" && isEdgeRef(v["edge"])) return { kind: "edge", ref: v["edge"] };
+  if (keysOf(v) === "curve,sketch" && isText(v["sketch"]) && isText(v["curve"])) return { kind: "sketchCurve", sketch: v["sketch"], curve: v["curve"] };
+  const face = keysOf(v) === "face" ? parseFaceRef(v["face"]) : null;
+  return face && { kind: "face", ref: face };
 }
 
 /** The reference a sketch keeps to the construction plane it is on (a `plane` that is no origin plane's name), as a
@@ -138,7 +144,7 @@ export function planeRefOf(plane: unknown): EntityRef | null {
 
 const BASE_WORDS = "XY, XZ, YZ, a construction plane by its step id or name, {face: {step, role}} (a flat face)";
 const AXIS_WORDS = "X, Y or Z, a construction axis by its step id or name, {origin: [x, y, z], dir: [x, y, z]}, {edge: {step, role}} (a straight or circular edge), {face: {step, role}} (a cylinder, cone or torus) or {sketch, curve} (a line of a sketch)";
-const POINT_WORDS = "{vertex: {step, role}} (a corner of a body), {construct_point: id or name} (a construction point), {sketch, point} (a point of a sketch) or {point: [x, y, z]}";
+const POINT_WORDS = "{vertex: {step, role}} (a corner of a body), {construct_point: id or name} (a construction point), {sketch, point} (a point of a sketch), {point: [x, y, z]}, or the centre of a round {edge: {step, role}}, of a sphere's or torus's {face: {step, role}} or of {sketch, curve} (a circle or arc)";
 
 /** What is wrong with a plane command's params, by the checks that need no document: [pointer, expected, got]. `range` is
  *  the most a length or coordinate may be, in mm. */
@@ -327,12 +333,6 @@ export function sketchAxis(sketch: SketchAt, curve: string, along?: boolean): (P
   const [a, b] = lineEnds(sketch.model, c).map((p) => toWorld(sketch.frame, p)) as [Vec3, Vec3];
   const d = sub(b, a);
   return Math.hypot(...d) > 1e-9 ? { origin: a, ...way(d), sketch: sketch.frame } : `\`${curve}\` has no length`;
-}
-
-/** Where a point of a sketch is (a point id, or `<curve>.start`, `.end`, `.center`), or why there is none. */
-export function sketchPointAt(sketch: SketchAt, point: string): Vec3 | string {
-  const id = resolvePoint(sketch.model, point);
-  return id === null ? `unknown sketch point \`${point}\`` : toWorld(sketch.frame, pointById(sketch.model, id).pos);
 }
 
 /** The axis an edge gives: a straight edge's line, a circular one's through its centre along its normal; null for any

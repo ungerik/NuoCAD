@@ -2,7 +2,7 @@
   "title": "Axes and points",
   "group": "Reference geometry",
   "order": 6.6,
-  "description": "A foot for a mast: an axis through the mast and points at its head, its foot and the plate's corner aim a stay at the head, three more stays follow round the mast, a pin hole and a cable groove lie on planes through the axis, and one edit of the mast's height moves all of it.",
+  "description": "A foot for a mast: an axis through the mast and points at its head, its foot and the plate's corner aim a stay at the head, three more stays follow round the mast, a pin hole and a cable groove lie on planes through the axis, and one edit of the plate's size moves the anchor, the stays and the cable groove with it.",
   "calls": [
     {
       "intent": "the foot plate, 120 by 90 by 8",

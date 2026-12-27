@@ -102,6 +102,22 @@ describe("construct.axis", () => {
     along(a.dir, [0, 0, 1]);
   });
 
+  // The kernel gives a cone by two circles 10 mm apart along its side: with a small one the second lies past the tip.
+  it.each([20, 5, 3, 1.5])("goes through a 1 mm chamfer of a cylinder of radius %d, and a plane touches it", (radius) => {
+    const ops = new PilotCadOps(kernel, solver);
+    const c = run(ops, "solid.cylinder", { base: [0, 0, 0], radius, height: 10, name: "Pin" }).feature;
+    const bevel = run(ops, "solid.chamfer", { edges: [edge(ops, c, [0, 0, 10]).edge], distance: 1 }).feature;
+    const cone = { face: { step: bevel, role: topology(ops, bevel).faces.find((f) => f.center[2] > 9.1 && f.center[2] < 9.9)!.role } };
+    const a = axis(ops, "through_cylinder", { face: cone }).now();
+    // From the tip to where it opens: down.
+    expectClose([a.origin[0], a.origin[1], ...a.dir], [0, 0, 0, 0, -1]);
+    const h = Math.SQRT1_2, on = XYZ(radius - 0.5, 0, 9.5);
+    const t = plane(ops, "tangent", { face: cone, at: on }).now();
+    expectClose([...t.normal, ...t.origin], [h, 0, h, ...on]);
+    const n = axis(ops, "normal_to_face", { face: cone, point: { point: [on[0] + 1, 0, on[2] + 1] } }).now();
+    expectClose([...n.dir, ...n.origin], [h, 0, h, ...on]);
+  });
+
   it("stands square on a face, a round face or a plane, through a point", () => {
     const p = part();
     const on = axis(p.ops, "normal_to_face", { face: top(p), point: { point: [10, 10, 25] } }).now();
@@ -447,6 +463,10 @@ describe("construct.plane, construct.axis and construct.point choose their comma
     const cases: [string, unknown[], Params | undefined, string][] = [
       ["construct.plane", [top(p)], { offset: 5 }, "construct.plane.offset"],
       ["construct.plane", [corner(p, 40, 30, 20), { plane: "XY" }], undefined, "construct.plane.offset"],
+      // The centre of something round is a point the plane goes through.
+      ["construct.plane", [edge(p.ops, p.c, [60, 0, 10]), { plane: "XY" }], undefined, "construct.plane.offset"],
+      ["construct.plane", [p.ball, top(p)], undefined, "construct.plane.offset"],
+      ["construct.plane", [{ plane: "XY" }, edge(p.ops, p.b, [20, 0, 20])], undefined, "construct.plane.perpendicular"],
       ["construct.plane", [{ plane: "XY" }, top(p)], undefined, "construct.plane.midplane"],
       ["construct.plane", [{ axis: "Z" }], { angle: 30 }, "construct.plane.at_angle"],
       ["construct.plane", [{ plane: "XY" }, { axis: "X" }], { angle: 30 }, "construct.plane.at_angle"],
@@ -474,6 +494,26 @@ describe("construct.plane, construct.axis and construct.point choose their comma
     expect(refusal(p.ops, "construct.point", { refs: [{ plane: "XY" }] })).toContain("pick a point, vertex or sketch point");
     expect(refusal(p.ops, "construct.plane", { refs: [top(p)], with: { offset: 5, sideways: 1 } })).toContain("Midplane");
     expect(refusal(p.ops, "construct.plane", { refs: [] })).toContain("one to three references");
+    // Plane at Angle is not what was asked for without an angle, so its missing angle is not the reason.
+    expect(refusal(p.ops, "construct.plane", { refs: [{ plane: "XY" }, { plane: "XZ" }, { plane: "YZ" }] })).toContain("pick a point, vertex or sketch point");
+    expect(refusal(p.ops, "construct.plane", { refs: [p.side, { plane: "XY" }] })).toContain("the face is not a sphere or torus");
+    // A face that is not there is the reason, not the offset it would need; for a plane that is there, the offset is.
+    const gone = p.ops.execute("construct.plane", { refs: [{ face: { step: p.b, role: "nope" } }] }, meta(p.ops, "gone"));
+    expect(gone).toMatchObject({ ok: false, error: { code: "UnresolvedReference" } });
+    expect(refusal(p.ops, "construct.plane", { refs: [{ plane: "XY" }] })).toContain("/offset");
+  });
+
+  it("touches a face where the reference says it was picked", () => {
+    const p = part();
+    const { feature, method } = run(p.ops, "construct.plane", { refs: [{ ...p.side, at: [65, 0, 5] }] });
+    expect(method).toBe("construct.plane.tangent");
+    const f = p.ops.getState().planes!.find((x) => x.id === feature)!.frame;
+    expectClose([...f.origin, ...f.normal], [65, 0, 5, 1, 0, 0]);
+    expect(p.ops.foldedSteps().find((s) => s.stepId === feature)!.params).toMatchObject({ face: p.side, at: [65, 0, 5] });
+    // Another command takes the face alone; another tool, and another kind of reference, has no such place.
+    expect(run(p.ops, "construct.plane", { refs: [{ ...top(p), at: [1, 1, 20] }], with: { offset: 2 } }).method).toBe("construct.plane.offset");
+    expect(refusal(p.ops, "construct.axis", { refs: [{ ...p.side, at: [65, 0, 5] }] })).toContain("/refs/0");
+    expect(refusal(p.ops, "construct.plane", { refs: [{ ...p.side, at: [65, 0] }] })).toContain("/refs/0");
   });
 });
 

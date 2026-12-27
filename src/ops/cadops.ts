@@ -293,7 +293,7 @@ export interface OpResult extends ParameterReply {
    *  imports it left as they were (their one body not found again, a file that does not read). */
   readonly link_update?: { readonly report: readonly LinkReport[]; readonly failed: readonly { readonly component: string; readonly name: string; readonly step: string; readonly error: string }[]; readonly warnings?: readonly string[] };
   /** component.break_link: upstream's BreakLinkResult; a STEP link brings no history in. */
-  readonly break_link?: { readonly component: string; readonly path: string; readonly history: boolean; readonly features: readonly string[]; readonly components: number; readonly parameters: readonly string[]; readonly reat_parameters: readonly { from: string; to: string }[]; readonly nested_links: readonly string[]; readonly notices: readonly string[]; readonly warnings: readonly string[] };
+  readonly break_link?: { readonly component: string; readonly path: string; readonly history: boolean; readonly features: readonly string[]; readonly components: number; readonly parameters: readonly string[]; readonly renamed_parameters: readonly { from: string; to: string }[]; readonly nested_links: readonly string[]; readonly notices: readonly string[]; readonly warnings: readonly string[] };
   /** component.paste_new (upstream PasteNewResult.frozen_bodies): the bodies copied as frozen geometry, their features left
    *  with the original (step PN3 of the extensions plan's Paste New of moved work), by their names in the original. */
   readonly frozen_bodies?: readonly string[];
@@ -6159,7 +6159,8 @@ export class PilotCadOps implements CadOps {
         // A revolve's axis edge or face and its To face too, checked as the call checks them.
         if (REVOLVES.has(target.value.command) && ("axis" in params || "to" in params)) {
           const sent: Record<string, unknown> = {};
-          for (const k of ["axis", "to"]) if (params[k] !== undefined && params[k] !== null) sent[k] = params[k];
+          // The sketch too: it says whether a bare text is one of its lines or a construction axis.
+          for (const k of ["sketch", "axis", "to"]) if (params[k] !== undefined && params[k] !== null) sent[k] = params[k];
           const refs = this.revolveRefs("amend", sent, this.stepComponentOf(stepId), target.value.command, stepId);
           if (!refs.ok) return refs;
           params = { ...params, ...refs.value };
@@ -7745,7 +7746,7 @@ export class PilotCadOps implements CadOps {
     const name = this.componentNameOf(c.id);
     const r = this.rebuildExtension(REGISTRY.get("file.insert_step")!, step.stepId, { link: null }, meta);
     if (!r.ok) return r;
-    return ok({ ...r.value, component: c.id, break_link: { component: c.id, path: (link as LinkRecord).file, history: false, features: [], components: 0, parameters: [], reat_parameters: [], nested_links: [], notices: [`${name} was linked to a file a STEP reader or an importer read, which has no history: it keeps its bodies as imported bodies`], warnings: [] } });
+    return ok({ ...r.value, component: c.id, break_link: { component: c.id, path: (link as LinkRecord).file, history: false, features: [], components: 0, parameters: [], renamed_parameters: [], nested_links: [], notices: [`${name} was linked to a file a STEP reader or an importer read, which has no history: it keeps its bodies as imported bodies`], warnings: [] } });
   }
 
   private retractExtension(stepId: string, meta: Meta): Result<OpResult> {
@@ -9445,12 +9446,15 @@ export class PilotCadOps implements CadOps {
       const command = call.id as PlaneCommand | DatumCommand;
       const r = this.expressed(command, call.params, meta, (p, m) => {
         const unfit = paramsError(command, p);
-        // A param beside the references that is missing or wrong is what to say: the command does take these references.
-        fits = unfit === null || !constructRefKeys(command).includes(String(unfit.context?.["pointer"]).split("/")[1] ?? "");
+        // A param beside the references that is wrong, or an offset that is missing, is what to say: the command does take
+        // these references. Without an angle a plane at an angle is not what was asked for (upstream requires it there).
+        const key = String(unfit?.context?.["pointer"]).split("/")[1] ?? "";
+        fits = unfit === null || !(constructRefKeys(command).includes(key) || (key === "angle" && p["angle"] === undefined));
         return unfit ? fail(unfit) : this.constructOp(command, p, m);
       });
       if (r.ok) return ok({ ...r.value, method: command });
-      if (fits) first ??= r.error;
+      // A reference that names nothing comes before a value that is missing: no command takes it.
+      if (fits && (!first || (first.code === "BadParams" && r.error.code === "UnresolvedReference"))) first = r.error;
     }
     return fail(first ?? badParams(id, "/refs", `references one of its commands takes (${methodLabels(id)})`, params["refs"]));
   }
@@ -9495,7 +9499,7 @@ export class PilotCadOps implements CadOps {
 
   /** A construction plane that built, by its step id or by its name in `comp`. */
   private planeByKey(key: string, comp: string = this._activeComponent): Readonly<PlaneState> | null {
-    return this.state.planes.get(key) ?? [...this.state.planes.values()].find((x) => x.component === comp && x.name === key) ?? null;
+    return this.datumByKey("plane", key, comp) as Readonly<PlaneState> | null;
   }
 
   /** What the refusal of an unknown construction plane lists. */
@@ -9545,7 +9549,7 @@ export class PilotCadOps implements CadOps {
       out = withRefAt(out, path, sk.stepId);
       if (curve !== undefined) {
         // A plane at an angle turns about a line; the other commands say themselves which curves they take.
-        const axis = isPlaneCommand(command) ? sketchAxis(sk, curve) : null;
+        const axis = isPlaneCommand(command) && at === "/axis" ? sketchAxis(sk, curve) : null;
         if (typeof axis === "string") return fail(badParams(id, `${at}/curve`, `a line of sketch ${sketch} (${axis})`, curve));
         const curves = [...sk.model.curves, ...wiresOf(sk.model)].map((c) => c.id);
         if (!curves.includes(curve)) return fail(badParams(id, `${at}/curve`, `a curve of sketch ${sketch} (${curves.slice(0, 40).join(", ")})`, curve));
@@ -11852,7 +11856,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
   const listed = featureParamsError(id, p);
   if (listed) return badParams(id, listed[0], listed[1], brief(listed[2]));
   if (isDatumCommand(id) || isAutoCommand(id)) {
-    const wrong = isAutoCommand(id) ? autoParamsError(p) : datumParamsError(id, p, MODEL_RANGE_MM);
+    const wrong = isAutoCommand(id) ? autoParamsError(id, p) : datumParamsError(id, p, MODEL_RANGE_MM);
     return wrong && badParams(id, wrong[0], wrong[1], brief(wrong[2]));
   }
   switch (id) {

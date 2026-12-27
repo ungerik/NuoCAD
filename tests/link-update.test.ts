@@ -443,7 +443,7 @@ describe("component.break_link", () => {
     const { ops, r } = linked(stepOf(twoBoxes), stepOf(holed(20)));
     const before = bodies(ops);
     const b = must(ops.execute("component.break_link", { component: r.component! }, meta(ops, "unlink")));
-    expect(b.break_link).toMatchObject({ component: r.component, path: LINK.file, history: false, notices: [expect.stringContaining("which has no history: it keeps its bodies as imported bodies")] });
+    expect(b.break_link).toMatchObject({ component: r.component, path: LINK.file, history: false, renamed_parameters: [], notices: [expect.stringContaining("which has no history: it keeps its bodies as imported bodies")] });
     expect(bodies(ops)).toEqual(before);
     expect(must(ops.read("component.links", {}))).toEqual({ links: [] });
     refusedAt(ops.execute("component.break_link", { component: r.component! }, meta(ops, "again")), "/component");

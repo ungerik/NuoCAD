@@ -1,7 +1,7 @@
 // component.list (upstream crates/engine/src/cmd/component.rs `list` and crates/engine/src/schema/component.rs
 // ListResult at b01cd9515700fedc2f2bc2051b472dc93859d65e, MIT OR Apache-2.0, taken under MIT; see NOTICE and
 // ATTRIBUTION.md): lists the design (root) and every component as a tree with its bodies, features, sketches,
-// construction planes and child components, and which component is active; with step A1 (occurrences) where each
+// construction geometry and child components, and which component is active; with step A1 (occurrences) where each
 // component is placed and the active placement. pending_moves is always empty: every move is captured (Capture Position
 // is not ported).
 
@@ -36,7 +36,7 @@ const componentNode = object({
 });
 
 export const componentListParams = object({
-  compact: optional(flag("counts of bodies, features, sketches and construction planes instead of their names (default false)")),
+  compact: optional(flag("counts of bodies, features, sketches and construction geometry instead of their names (default false)")),
   bodies: optional(flag("with compact: body names instead of their count (default false)")),
 });
 

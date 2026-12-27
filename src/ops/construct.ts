@@ -144,6 +144,13 @@ export function parseGeoRef(v: unknown): GeoRef | null {
   }
 }
 
+/** A reference of construct.plane's `refs`: a face may say where on it the pick was (`at`), for the command that touches it
+ *  there (Tangent Plane). */
+export function pickedRef(v: unknown): { readonly ref: unknown; readonly at?: Vec3 } {
+  if (!isObject(v) || keysOf(v) !== "at,face" || !isVec3(v["at"])) return { ref: v };
+  return { ref: { face: v["face"] }, at: [...v["at"]] };
+}
+
 /** The params that hold references: of the commands above, and of construct.plane.offset and .at_angle, whose `axis` may be
  *  a bare name. */
 const REF_KEYS: readonly string[] = [...new Set(["base", "axis", "through", "pivot", ...DATUM_COMMANDS.flatMap((id) => slotsOf(id).map((s) => s.key))])];
@@ -378,11 +385,11 @@ export function roundSurface(s: FaceSurface | undefined): RoundSurface | null {
   const run = sub(b, a), h = Math.hypot(...run);
   if (!(h > 0)) return null;
   if (/cone/i.test(s.type)) {
-    // Two of its circles: the axis runs from the apex to where the cone opens.
-    if (!(Math.abs(q - r) > 0)) return null;
-    const axis = scale(run, (q > r ? 1 : -1) / h), halfAngle = Math.atan(Math.abs(q - r) / h);
-    const height = r / Math.tan(halfAngle);
-    return { kind: "cone", apex: [a[0] - axis[0] * height, a[1] - axis[1] * height, a[2] - axis[2] * height], axis, halfAngle };
+    // Two of its circles, the second one's radius negative where it lies past the apex: the axis runs from the apex to where
+    // the cone opens.
+    const wider = q - r;
+    if (!(Math.abs(wider) > 0)) return null;
+    return { kind: "cone", apex: sub(a, scale(run, r / wider)), axis: scale(run, Math.sign(wider) / h), halfAngle: Math.atan(Math.abs(wider) / h) };
   }
   if (/torus/i.test(s.type)) {
     // Its circles where the tube is at 0 and at 1 radian.
@@ -484,7 +491,7 @@ function centreOf(src: DatumSource, g: GeoRef): Vec3 {
 }
 
 /** A reference as a point: a corner, a point of a sketch, a construction point, a fixed point, or a round thing's centre. */
-function pointOf(src: DatumSource, g: GeoRef): Vec3 {
+export function pointOf(src: DatumSource, g: GeoRef): Vec3 {
   if (g.kind === "fixed") return framePoint(src.own, g.at);
   if (g.kind === "vertex") return src.vertex(g.ref);
   if (g.kind === "point") return src.point({ step: g.step, role: POINT_ROLE });
@@ -818,8 +825,9 @@ export function methodCalls(tool: AutoCommand, refs: readonly unknown[], other: 
         if (!slots.every((s, i) => s.optional || at.includes(i))) return;
         const params: Record<string, unknown> = { ...other };
         refs.forEach((r, k) => {
-          const { key, bare } = slots[at[k]!]!;
-          params[key] = bare && isObject(r) && keysOf(r) === bare ? r[bare] : r;
+          const { key, bare } = slots[at[k]!]!, picked = pickedRef(r), ref = picked.ref;
+          params[key] = bare && isObject(ref) && keysOf(ref) === bare ? ref[bare] : ref;
+          if (picked.at && id === "construct.plane.tangent" && key === "face") params["at"] ??= picked.at;
         });
         out.push({ id, params });
         return;
@@ -834,10 +842,10 @@ export function methodCalls(tool: AutoCommand, refs: readonly unknown[], other: 
 }
 
 /** What is wrong with a call of construct.plane, .axis or .point, or null. */
-export function autoParamsError(p: Readonly<Record<string, unknown>>): [string, string, unknown] | null {
+export function autoParamsError(id: AutoCommand, p: Readonly<Record<string, unknown>>): [string, string, unknown] | null {
   const refs = p["refs"];
   if (!Array.isArray(refs) || refs.length < 1 || refs.length > 3) return ["/refs", "one to three references, in any order", refs];
-  for (const [i, r] of refs.entries()) if (!parseGeoRef(r)) return [`/refs/${i}`, `a reference: ${GEO_WORDS}`, r];
+  for (const [i, r] of refs.entries()) if (!parseGeoRef(id === "construct.plane" ? pickedRef(r).ref : r)) return [`/refs/${i}`, `a reference: ${GEO_WORDS}`, r];
   if (p["with"] !== undefined && !isObject(p["with"])) return ["/with", "an object of the command's other params: offset, angle, t, name…", p["with"]];
   return null;
 }

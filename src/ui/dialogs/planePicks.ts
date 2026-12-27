@@ -20,8 +20,8 @@ type Refused = { readonly refused: string };
 const ACCEPTS: Readonly<Record<Input, readonly Sel["kind"][]>> = {
   base: ["plane", "cplane", "face"],
   axis: ["edge", "face", "caxis"],
-  through: ["vertex", "cpoint"],
-  pivot: ["vertex", "cpoint"],
+  through: NEED_ACCEPTS.point,
+  pivot: NEED_ACCEPTS.point,
 };
 
 const activeInput = (d: DatumDialogState): DatumInput => datumInputs(d.command).find((x) => x.key === d.active)!;
@@ -36,7 +36,7 @@ export function dialogAccepts(d: PlaneDialogState): readonly Sel["kind"][] {
 /** What a click on a sketch may pick for the dialog's active input. */
 export function dialogSketchTakes(d: PlaneDialogState): ReturnType<typeof sketchTakes> {
   if (d.kind === "datum") return sketchTakes(d.command, activeInput(d).need);
-  return d.active === "base" ? [] : d.active === "axis" ? ["line"] : ["point"];
+  return d.active === "base" ? [] : d.active === "axis" ? ["line"] : ["point", "circle"];
 }
 
 /** The dialog waits for a plane: the origin planes show, and planes are drawn and picked through the bodies. */
@@ -61,8 +61,8 @@ function shapeAt(body: BodyView, kind: "face" | "edge", index: number): "flat" |
 /** Whether the active input takes the face or edge: a point needs a round edge, a line no flat face. What it does not
  *  take is not lit and not picked. */
 export function dialogTakes(d: PlaneDialogState, body: BodyView, kind: "face" | "edge", index: number): boolean {
-  if (d.kind !== "datum") return !(kind === "face" && d.active === "axis" && shapeAt(body, kind, index) === "flat");
   const shape = shapeAt(body, kind, index);
+  if (d.kind !== "datum") return d.active === "through" || d.active === "pivot" ? fits({ [kind]: { step: body.maker, role: "x" } }, "point", () => shape) : !(kind === "face" && d.active === "axis" && shape === "flat");
   if (d.command === "construct.plane.tangent" && d.active === "face" && shape === "flat") return false;
   return fits({ [kind]: { step: body.maker, role: "x" } }, activeInput(d).need, () => shape);
 }
@@ -97,7 +97,9 @@ export function planePickOf(sel: Sel, input: Input, snap: Snapshot | null = useS
     }
   }
   if (!ACCEPTS[input].includes(sel.kind)) return null;
-  return bodyPick(sel);
+  const pick = bodyPick(sel);
+  // A point is a corner, or the centre of something round.
+  return pick && "ref" in pick && (input === "through" || input === "pivot") && !fits(pick.ref, "point", shapeOf) ? null : pick;
 }
 
 const ORIGIN_PICK: PlanePick = { ref: { point: [0, 0, 0] }, label: "origin" };
@@ -136,7 +138,8 @@ export function planeDialogPatch(d: PlaneDialogState, sel: Sel, at?: ClickedAt):
     const pick = geoPickOf(sel, snap);
     if (!pick || "refused" in pick) return pick;
     if (!fits(pick.ref, input.need, shapeOf) || (d.command === "construct.plane.tangent" && input.key === "face" && sel.kind !== "face")) return null;
-    return putDatumPick(d, pick, shapeOf, at && snap && sel.kind === "face" ? inDialog(snap, d, sel.body, at) : undefined);
+    const clicked = at && snap && sel.kind === "face" ? inDialog(snap, d, sel.body, at) : undefined;
+    return putDatumPick(d, clicked ? { ...pick, at: clicked } : pick, shapeOf);
   }
   // Plane at Angle takes a sketch's plane from Offset Plane only (construct.plane.at_angle's base).
   const pick = planePickOf(sel, d.active);
@@ -166,7 +169,7 @@ export function planePreselection(kind: MeasuredPlaneState["kind"], selection: r
   };
   const base = first("base");
   if (kind === "offsetPlane") {
-    const through = first("through");
+    const through = first("through", base);
     return newOffsetPlane({ ...(base ? { base } : {}), ...(through ? { through } : {}) });
   }
   // The face that is the plane is not the axis too: what else is selected may be (an edge of it, a round face).

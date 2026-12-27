@@ -6,7 +6,8 @@
 
 import type { OpCall, Snapshot } from "../../runtime/protocol";
 import type { Vec3 } from "../../kernel/types";
-import { constructionRefs, isAutoCommand, isDatumCommand, methodLabel, methodsOf, parseGeoRef, slotsOf, type AutoCommand, type DatumCommand, type Need } from "../../ops/construct";
+import { constructionRefs, isAutoCommand, isDatumCommand, methodLabel, methodsOf, parseGeoRef, pickedRef, slotsOf, type AutoCommand, type DatumCommand, type Need } from "../../ops/construct";
+import { isObj } from "../../view/names";
 import { parseAngle, parseLength, valueOrExpr } from "../sketch/snap";
 import type { Sel } from "../store";
 import { fieldText, OR_EXPR } from "./calls";
@@ -20,8 +21,6 @@ export interface DatumDialogState {
   readonly picks: Readonly<Record<string, readonly PlanePick[]>>;
   /** The param the next click fills. */
   readonly active: string;
-  /** Where the plane touches, in its component's coordinates (Tangent Plane): the point of the face that was clicked. */
-  readonly at?: Vec3 | undefined;
   /** The values, as typed; absent while they stand at their defaults. */
   readonly t?: string;
   readonly angle?: string;
@@ -117,7 +116,9 @@ function firstTry(command: DatumDialogState["command"], picks: readonly PlanePic
   if (command !== "construct.plane" || !picks.length || picks.length > 2) return undefined;
   const plane = picks.findIndex((x) => fits(x.ref, "plane", shapeOf)), other = picks.find((_, i) => i !== plane);
   if (picks.length === 1) return plane === 0 ? "construct.plane.offset" : lineAlone(picks[0]!.ref, shapeOf) ? "construct.plane.at_angle" : undefined;
-  return plane >= 0 && fits(other!.ref, "line", shapeOf) ? "construct.plane.at_angle" : undefined;
+  // A round edge beside a plane is the point the plane goes through (Offset Plane takes it before an angle is needed).
+  const round = parseGeoRef(other!.ref)?.kind === "edge" && shapeOf?.(other!.ref) === "round";
+  return plane >= 0 && !round && fits(other!.ref, "line", shapeOf) ? "construct.plane.at_angle" : undefined;
 }
 
 /** An axis or a straight edge, which places a plane by itself. */
@@ -203,8 +204,8 @@ export function newDatum(command: DatumDialogState["command"], selected: readonl
 }
 
 /** The dialog with `pick` in its active input: in place of the one there, or beside those of a list (out of it when it is
- *  there already). `at`: where the face was clicked. */
-export function putDatumPick(d: DatumDialogState, pick: PlanePick, shapeOf?: Shape, at?: Vec3): Partial<DatumDialogState> {
+ *  there already). */
+export function putDatumPick(d: DatumDialogState, pick: PlanePick, shapeOf?: Shape): Partial<DatumDialogState> {
   const input = datumInputs(d.command).find((x) => x.key === d.active)!;
   const has = d.picks[d.active] ?? [], same = (x: PlanePick) => JSON.stringify(x.ref) === JSON.stringify(pick.ref);
   const now = input.max === 1 ? [pick] : has.some(same) ? has.filter((x) => !same(x)) : [...has, pick].slice(-input.max);
@@ -212,7 +213,6 @@ export function putDatumPick(d: DatumDialogState, pick: PlanePick, shapeOf?: Sha
   return {
     picks,
     active: nextInput(d.command, picks, d.active),
-    ...(d.command === "construct.plane.tangent" && d.active === "face" ? { at } : {}),
     // Other picks may call for another method, which has other values.
     ...(isAutoCommand(d.command) ? { method: firstTry(d.command, now, shapeOf) } : {}),
   };
@@ -224,7 +224,6 @@ export function clearDatumPick(d: DatumDialogState, key: string, i: number, shap
   return {
     picks: { ...d.picks, [key]: now },
     active: key,
-    ...(key === "face" ? { at: undefined } : {}),
     ...(isAutoCommand(d.command) ? { method: firstTry(d.command, now, shapeOf) } : {}),
   };
 }
@@ -329,7 +328,7 @@ export function datumCall(d: DatumDialogState): OpCall | string {
   const given = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));
   if (auto) {
     const other = given(values);
-    return { op: "execute", id: d.command, params: { refs: d.picks["refs"]!.map((x) => x.ref), ...(Object.keys(other).length ? { with: other } : {}) } };
+    return { op: "execute", id: d.command, params: { refs: d.picks["refs"]!.map((x) => (x.at && d.command === "construct.plane" && isObj(x.ref) ? { ...x.ref, at: [...x.at] } : x.ref)), ...(Object.keys(other).length ? { with: other } : {}) } };
   }
   const params: Record<string, unknown> = {};
   for (const x of datumInputs(d.command)) {
@@ -338,7 +337,8 @@ export function datumCall(d: DatumDialogState): OpCall | string {
   }
   if (d.command === "construct.plane.tangent") {
     // The point decides where the plane touches by itself.
-    params["at"] = params["point"] === null && d.at ? [...d.at] : null;
+    const at = d.picks["face"]?.[0]?.at;
+    params["at"] = params["point"] === null && at ? [...at] : null;
     if (params["reference"] === null) params["angle"] = null;
   }
   Object.assign(params, values);
@@ -358,12 +358,11 @@ export function editDatumDialog(step: string | undefined, command: DatumCommand,
   for (const x of datumInputs(command)) {
     const v = p[x.key];
     const refs = (x.max === Infinity ? (Array.isArray(v) ? v : []) : v === undefined ? [] : [v]).filter((r) => parseGeoRef(r) !== null);
-    if (refs.length) picks[x.key] = refs.map((ref) => ({ ref, label: planePickLabel(typeof ref === "string" ? { plane: ref } : ref, snap) }));
+    const at = x.key === "face" && Array.isArray(p["at"]) ? { at: p["at"] as unknown as Vec3 } : {};
+    if (refs.length) picks[x.key] = refs.map((ref) => ({ ref, label: planePickLabel(typeof ref === "string" ? { plane: ref } : ref, snap), ...at }));
   }
-  const at = p["at"];
   return {
     kind: "datum", command, picks, active: nextInput(command, picks),
-    ...(Array.isArray(at) ? { at: at as unknown as Vec3 } : {}),
     ...(p["t"] !== undefined ? { t: fieldText(p["t"], "").trim() } : {}),
     ...(p["angle"] !== undefined ? { angle: fieldText(p["angle"], "deg") } : {}),
     ...(p["chain"] === true ? { chain: true } : {}),
@@ -376,5 +375,8 @@ export function editDatumDialog(step: string | undefined, command: DatumCommand,
 
 /** A construct.plane, .axis or .point call as its dialog (a demo's card). */
 export function autoDialogOf(command: AutoCommand, p: Readonly<Record<string, unknown>>, snap: Snapshot | null): DatumDialogState {
-  return newDatum(command, constructionRefs(command, p).map((ref) => ({ ref, label: planePickLabel(typeof ref === "string" ? { plane: ref } : ref, snap) })));
+  return newDatum(command, constructionRefs(command, p).map((given) => {
+    const { ref, at } = pickedRef(given);
+    return { ref, label: planePickLabel(typeof ref === "string" ? { plane: ref } : ref, snap), ...(at ? { at } : {}) };
+  }));
 }

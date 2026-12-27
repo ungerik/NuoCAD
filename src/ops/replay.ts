@@ -57,8 +57,8 @@ import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } f
 import { featureCurves, freedAt, freedBy, isFreed, markReference, OUTLINE_BEFORE, placeFreed, type LinkGeom } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
-import { buildPlane, edgeAxis, isPlaneCommand, lineInFrame, originAt, outlinePoints, parsePlaneAxis, parsePlaneBase, parsePlanePoint, PLANE_ROLE, placeBase, placeLine, planeParamsError, planeRefOf, sketchAxis, sketchCentrePlane, sketchPointAt, canonicalDirection, type MeasuredPlane, type PlaneCommand, type PlaneInputs, type PlaneState } from "./constructplane.js";
-import { constructRefList, constructSketchList, DATUM_LABEL, DATUM_COMMANDS, datumKind, datumParamsError, DatumError, isConstructCommand, isDatumCommand, resolveAxis, resolvePlane, placedCurve, placedSurface, resolvePointAt, roundAxis, roundSurface, type AxisState, type DatumCommand, type DatumSource, type FoundEdge, type FoundFace, type FoundPlane, type PointState } from "./construct.js";
+import { buildPlane, edgeAxis, isPlaneCommand, lineInFrame, originAt, outlinePoints, parsePlaneAxis, parsePlaneBase, PLANE_ROLE, placeBase, placeLine, planeParamsError, planeRefOf, sketchAxis, sketchCentrePlane, canonicalDirection, type MeasuredPlane, type PlaneCommand, type PlaneInputs, type PlaneState } from "./constructplane.js";
+import { type AxisState, constructRefList, constructSketchList, DATUM_COMMANDS, DATUM_LABEL, type DatumCommand, DatumError, datumKind, datumParamsError, type DatumSource, type FoundEdge, type FoundFace, type FoundPlane, isConstructCommand, isDatumCommand, parseGeoRef, placedCurve, placedSurface, pointOf, type PointState, resolveAxis, resolvePlane, resolvePointAt, roundAxis, roundSurface } from "./construct.js";
 import { DATUM_LINEAR, DatumRefusal } from "../geom/datum.js";
 import { placedPiece as pieceAt, reversePieces, tangentChain } from "./datumPath.js";
 import type { CanvasState } from "./canvas.js";
@@ -4757,7 +4757,7 @@ export class Replayer {
       if (!curve) return fail(`edge ${edge.role} is no longer on ${edge.body.name}: a later step changed it`);
       if (curve.kind === "line") return { origin: curve.a, dir: sub(curve.b, curve.a), component: edge.body.component };
       if (curve.kind === "circle" || curve.kind === "arc") return { origin: curve.center, dir: curve.normal, component: edge.body.component };
-      return fail(`edge ${edge.role} is neither straight nor circular: the axis is a straight edge, a circular edge (through its centre) or a cylindrical face`);
+      return fail(`edge ${edge.role} is neither straight nor circular: the axis is a straight edge, a circular edge (through its centre) or the axis of a cylinder, cone or torus`);
     }
     const located = this.locateFace(step, a.ref, folded, ctx);
     if ("retracted" in located || "result" in located) return located;
@@ -5331,27 +5331,11 @@ export class Replayer {
       from = placeBase(relativeFrame(ctx, comp, located.component), at);
     }
     let point: Vec3 | null = null;
-    const at = parsePlanePoint(p["through"] ?? p["pivot"]);
-    if (at?.kind === "vertex") {
-      const located = this.locateVertex(step, at.ref, folded, ctx);
-      if ("retracted" in located) return off();
-      if ("result" in located) return located;
-      const rel = relativeFrame(ctx, comp, located.component);
-      point = rel ? applyPoint(rel, located.point) : located.point;
-    } else if (at?.kind === "fixed") point = framePoint(own, at.at);
-    else if (at?.kind === "point") {
-      const located = this.locateDatum(step, { step: at.point, role: POINT_ROLE }, "point", ctx.points, folded, ctx);
-      if ("retracted" in located) return off();
-      if ("result" in located) return located;
-      const rel = relativeFrame(ctx, comp, located.component);
-      point = rel ? applyPoint(rel, located.at) : located.at;
-    } else if (at) {
-      const s = sketchOf(at.sketch);
-      if ("result" in s) return s;
-      const q = sketchPointAt(s, at.point);
-      if (typeof q === "string") return fail(`${q} in sketch ${at.sketch}`);
-      const rel = relativeFrame(ctx, comp, s.component);
-      point = rel ? applyPoint(rel, q) : q;
+    const at = p["through"] ?? p["pivot"];
+    if (at !== undefined) {
+      const found = this.fromReferences(step, ctx, () => pointOf(this.datumSource(step, folded, ctx), parseGeoRef(at)!));
+      if ("result" in found) return found;
+      point = found.value;
     }
     let axis: PlaneInputs["axis"];
     const a = command === "construct.plane.at_angle" ? parsePlaneAxis(p["axis"]) : null;
@@ -5384,7 +5368,7 @@ export class Replayer {
       const curve = this.reads.edgeCurve(edge.body.body, edge.at);
       if (!curve) return fail(`edge ${edge.role} is no longer on ${edge.body.name}: a later step changed it`);
       const line = edgeAxis(curve);
-      if (!line) return fail(`edge ${edge.role} is neither straight nor circular: the axis is a straight edge, a circular edge (through its centre) or a cylindrical face`);
+      if (!line) return fail(`edge ${edge.role} is neither straight nor circular: the axis is a straight edge, a circular edge (through its centre) or the axis of a cylinder, cone or torus`);
       const rel = relativeFrame(ctx, comp, edge.body.component);
       axis = placeLine(rel, line);
       if (!from) {
@@ -5528,6 +5512,19 @@ export class Replayer {
     };
   }
 
+  /** What `read` takes from a construction step's references (datumSource), or what the step is when one gives nothing. */
+  private fromReferences<T>(step: FoldedStep, ctx: Ctx, read: () => T): { readonly value: T } | { readonly result: StepResult } {
+    try {
+      return { value: read() };
+    } catch (e) {
+      if (e instanceof DatumError || e instanceof DatumRefusal) return stepFailed(step, e.message);
+      if (!(e instanceof DatumStop)) throw e;
+      if ("result" in e.stop) return e.stop;
+      ctx.onPath.delete(step.stepId);
+      return stepRetracted(step);
+    }
+  }
+
   /** The step of a construction plane, axis or point made from picked geometry (construct.ts): the references its params
    *  name, then what they come to. Nothing is recorded: each replay takes it afresh. */
   private constructDatum(step: FoldedStep, command: DatumCommand, folded: Folded, ctx: Ctx): { result: StepResult } {
@@ -5536,7 +5533,7 @@ export class Replayer {
     if (malformed) return stepFailed(step, `${malformed[0].slice(1)} must be ${malformed[1]}`);
     const { stepId } = step, component = readerOf(ctx, step);
     const own = { stepId, name: typeof p["name"] === "string" ? p["name"] : stepId, component };
-    try {
+    const made = this.fromReferences(step, ctx, () => {
       const source = this.datumSource(step, folded, ctx);
       const kind = datumKind(command);
       if (kind === "axis") {
@@ -5552,13 +5549,8 @@ export class Replayer {
         ctx.planes.set(stepId, { ...own, frame: plane.frame, outline: plane.outline });
         ctx.stepHash.set(stepId, hash([stepId, plane.frame]));
       }
-    } catch (e) {
-      if (e instanceof DatumError || e instanceof DatumRefusal) return stepFailed(step, e.message);
-      if (!(e instanceof DatumStop)) throw e;
-      if ("result" in e.stop) return e.stop;
-      ctx.onPath.delete(stepId);
-      return stepRetracted(step);
-    }
+    });
+    if ("result" in made) return made;
     return { result: { stepId, command, status: "ok", memoHit: false } };
   }
 
@@ -10994,6 +10986,13 @@ function componentOfBody(ctx: Ctx, name: string, at: string): string {
   return bodyEntryAt(ctx, name, at)?.component ?? ctx.bodies.get(name)?.component ?? ROOT_COMPONENT;
 }
 
+/** What a construction step is when a reference of it gives nothing (datumSource). */
+class DatumStop extends Error {
+  constructor(readonly stop: { retracted: true } | { result: StepResult }) {
+    super("a reference of a construction step gives nothing");
+  }
+}
+
 /**
  * The placement that carries geometry from `source`'s own coordinates into `reader`'s (step A2, upstream
  * `component_transform_in` read live, `profile_in_frame` and `state_in_frame` at b01cd951): inv(W(reader)) · W(source),
@@ -11004,13 +11003,6 @@ function componentOfBody(ctx: Ctx, name: string, at: string): string {
  * every replay, so a read follows both placements. Null when it is the identity (one component, or two at the same
  * place): such a read is not moved, and its memo key and result are what they were before placements were read.
  */
-/** What a construction step is when a reference of it gives nothing (datumSource). */
-class DatumStop extends Error {
-  constructor(readonly stop: { retracted: true } | { result: StepResult }) {
-    super("a reference of a construction step gives nothing");
-  }
-}
-
 function relativeFrame(ctx: Ctx, reader: string, source: string, path?: readonly string[]): Mat34 | null {
   if (reader === source) {
     // Upstream's default (strict_occurrence_references off): a read of the reader's own component stays an ordinary

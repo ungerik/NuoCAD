@@ -63,6 +63,13 @@ describe("a revolve about a construction axis", () => {
     run(ops, "construct.axis.two_points", through([0, 0, 0], [0, 30, 0], line));
     const own = run(ops, "solid.revolve", { sketch, axis: line, operation: "new" }).feature;
     expect(recorded(ops, own)["axis"]).toBe(line);
+    // One edit to that sketch and its line: the new sketch says what the text is.
+    const other = run(ops, "sketch.create", { plane: "XY" }).feature;
+    run(ops, "sketch.circle.center", { center: [20, 0], radius: 2 });
+    run(ops, "sketch.finish", {});
+    const moved = run(ops, "solid.revolve", { sketch: other, axis: "y", operation: "new" }).feature;
+    amend(ops, moved, { sketch, axis: line });
+    expect(recorded(ops, moved)["axis"]).toBe(line);
     expect(why(ops.execute("solid.revolve", { sketch, axis: "Up", operation: "new" }, meta(ops, "out of plane")))).toContain("the revolve axis does not lie in the sketch plane");
     expect(why(ops.execute("solid.revolve", { sketch, axis: { axis: "Nowhere" }, operation: "new" }, meta(ops, "unknown")))).toContain("a construction axis by its step id or name (Up");
   });

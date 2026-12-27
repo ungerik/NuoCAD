@@ -125,7 +125,7 @@ export function suffixedName(base: string, suffix: string): string {
 
 // solid.move's params.
 
-/** What a move turns about, picked on the model (`about`): a straight or circular edge, or a cylindrical face. */
+/** What a move turns about, picked on the model (`about`): a straight or circular edge, or a cylinder, cone or torus face. */
 export type MoveAbout = { readonly kind: "edge" | "face"; readonly ref: EntityRef };
 
 /** A move's `about`, or null when it is no edge or face reference. */
@@ -212,7 +212,7 @@ export function moveParamsError(p: Readonly<Record<string, unknown>>): [string, 
   }
   if (p["angle"] !== undefined && !(typeof p["angle"] === "number" && Number.isFinite(p["angle"]))) return ["/angle", "a number of degrees, or an expression", p["angle"]];
   if (p["about"] !== undefined) {
-    if (!parseMoveAbout(p["about"])) return ["/about", "{edge: {step, role}} (a straight or circular edge) or {face: {step, role}} (a cylindrical face): what the move turns about", p["about"]];
+    if (!parseMoveAbout(p["about"])) return ["/about", "{edge: {step, role}} (a straight or circular edge) or {face: {step, role}} (a cylinder, cone or torus): what the move turns about", p["about"]];
     for (const k of ["axis", "angle"]) if (p[k] === undefined) return [`/${k}`, "a value: `about` needs `axis` (which way round the turn goes) and `angle`", p[k]];
     if (p["origin"] !== undefined) return ["/origin", "absent with about: the edge or face is where the turn's axis runs", p["origin"]];
   }

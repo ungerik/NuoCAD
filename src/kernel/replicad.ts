@@ -4537,13 +4537,13 @@ function descriptorOf(f: ReplicadFace): FaceDescriptor {
   });
 }
 
-/** The circle a surface round an axis has at `v`: its centre, on the axis, and its radius. Read from three points a third of
- *  a turn apart: the kernel's build has no cone or torus to ask, and a cut can turn the place its turn starts at. */
-function circleAt(adaptor: SurfaceAdaptor, v: number): { center: Vec3; radius: number } {
+/** The circle a surface round an axis has at `v`: its centre, on the axis, its radius, and the way from the centre to where its
+ *  turn starts. Read from three points a third of a turn apart: the kernel's build has no cone or torus to ask, and a cut can turn the place its turn starts at. */
+function circleAt(adaptor: SurfaceAdaptor, v: number): { center: Vec3; radius: number; arm: Vec3 } {
   const from = adaptor.FirstUParameter();
   const [a, b, c] = [0, 1, 2].map((k) => surfacePoint(adaptor, from + (k * 2 * Math.PI) / 3, v)) as [Vec3, Vec3, Vec3];
   const center: Vec3 = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
-  return { center, radius: dist(a, center) };
+  return { center, radius: dist(a, center), arm: sub(a, center) };
 }
 
 function surfacePoint(adaptor: SurfaceAdaptor, u: number, v: number): Vec3 {
@@ -4557,11 +4557,15 @@ function surfaceMarks(f: ReplicadFace, type: string): { marks: Vec3[]; sizes: nu
   const o = getOC() as unknown as OcSurface;
   const adaptor = new o.BRepAdaptor_Surface(f.wrapped, false);
   return readAndFree([adaptor], () => {
-    // A sphere's equator (its centre), a cone's circles at two heights, a torus's outer circle and one off its plane.
+    // A sphere's equator (its centre), a cone's circles at two heights, a torus's outer circle and one off its plane. A
+    // cone's second circle can lie past its tip (a small chamfer): its radius is negative then, so the two still tell which
+    // way the cone opens. Where the first circle is the tip itself, the face tells which side of it counts.
     const heights = type === "SPHERE" ? [0] : type === "CONE" ? [0, 10] : type === "TORUS" ? [0, 1] : null;
     if (heights) {
       const circles = heights.map((v) => circleAt(adaptor, v));
-      return { marks: circles.map((c) => c.center), sizes: circles.map((c) => c.radius) };
+      const [first, second] = circles;
+      const past = type === "CONE" && (first!.radius > 1e-7 ? dot(first!.arm, second!.arm) < 0 : adaptor.FirstVParameter() + adaptor.LastVParameter() < 0);
+      return { marks: circles.map((c) => c.center), sizes: circles.map((c, i) => (i === 1 && past ? -c.radius : c.radius)) };
     }
     // A direction without an end (an extruded curve's length) is read from its own zero, in mm.
     const at = (t: number, first: number, last: number) => (Math.abs(first) < 1e50 && Math.abs(last) < 1e50 ? first + (last - first) * t : t * 10);

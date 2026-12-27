@@ -194,19 +194,18 @@ describe("a construction dialog", () => {
     await start("construct.plane.tangent");
     const on = { ...(state().dialog as DatumDialogState) };
     state().patchDialog(planeDialogPatch(on, wall, { point: [25, 15, 26] }) as Partial<Dialog>);
-    expect(datum().at).toEqual([25, 15, 26]);
+    expect(datum().picks["face"]).toMatchObject([{ at: [25, 15, 26] }]);
     expect(sent(datumCall(datum())).params).toMatchObject({ face: { face: { step: pin } }, at: [25, 15, 26] });
     const f = () => snap().planes!.at(-1)!.frame;
     const p = await ok();
     expect(f().origin[0]).toBeCloseTo(25, 6);
     // Opened again with a reference: the angle shows and is sent.
     await editFeature(p);
-    expect(datum()).toMatchObject({ editing: p, at: [25, 15, 26] });
+    expect(datum()).toMatchObject({ editing: p, picks: { face: [{ at: [25, 15, 26] }] } });
     state().patchDialog({ active: "reference" } as never);
     click({ kind: "plane", name: "XZ" });
     state().patchDialog({ angle: "90" } as never);
-    state().patchDialog({ at: undefined } as never);
-    expect(datumCall(datum())).toMatchObject({ op: "amend", stepId: p, params: { reference: { plane: "XZ" }, angle: 90, at: null, point: null, reverse: null } });
+    expect(datumCall(datum())).toMatchObject({ op: "amend", stepId: p, params: { reference: { plane: "XZ" }, angle: 90, at: [25, 15, 26], point: null, reverse: null } });
     await ok();
     expect(Math.abs(f().normal[0])).toBeCloseTo(1, 9);
   });
@@ -227,6 +226,17 @@ describe("a construction dialog", () => {
 });
 
 describe("Plane, Axis and Point", () => {
+  it("touches a round face where it was clicked, also once the Type row names Tangent Plane", async () => {
+    const { pin, wall } = await model();
+    await start("construct.plane");
+    state().patchDialog(planeDialogPatch(datum(), wall, { point: [25, 15, 26] }) as Partial<Dialog>);
+    expect(sent(datumCall(datum())).params).toEqual({ refs: [{ face: { step: pin, role: expect.any(String) }, at: [25, 15, 26] }] });
+    expect(sent(datumCall(withMethod(datum(), "construct.plane", "construct.plane.tangent") as DatumDialogState)).params).toMatchObject({ at: [25, 15, 26] });
+    const p = await ok();
+    expect(snap().steps.at(-1)!.command).toBe("construct.plane.tangent");
+    expect(snap().planes!.find((x) => x.id === p)!.frame.origin[0]).toBeCloseTo(25, 6);
+  });
+
   it("finds the method from the picks, names it, and shows its values", async () => {
     const { edge, rim } = await model();
     await act(() => start("construct.plane"));

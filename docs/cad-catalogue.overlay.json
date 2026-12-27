@@ -5130,7 +5130,7 @@
           "compact": {
             "type": "boolean",
             "x-kind": "flag",
-            "description": "counts of bodies, features, sketches and construction planes instead of their names (default false)"
+            "description": "counts of bodies, features, sketches and construction geometry instead of their names (default false)"
           },
           "bodies": {
             "type": "boolean",
@@ -9696,6 +9696,15 @@
                           ]
                         }
                       ]
+                    },
+                    "at": {
+                      "type": "array",
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "where on the face the pick was, mm: a tangent plane touches it there"
                     }
                   },
                   "description": "a face"
@@ -10146,7 +10155,7 @@
         "axis: X|Y|Z, a construction axis by step id or name, {origin, dir}, {edge: {step, role}} (straight or circular), {face: {step, role}} (a cylinder, cone or torus, with base), {sketch, curve} (a line)",
         "angle (degrees by the right-hand rule; a number or an expression)",
         "through_axis: true (the base is first brought onto the axis)",
-        "direction_only: true with pivot (the axis's direction laid into the base, through pivot or the base's origin)",
+        "direction_only: true with pivot, as construct.plane.offset's `through` (the axis's direction laid into the base, through pivot or the base's origin)",
         "reverse: true (the plane faces the other way, in the same place)",
         "name"
       ],
@@ -10219,7 +10228,7 @@
                 "description": "a flat face of a body; the plane follows it"
               }
             ],
-            "description": "the plane the angle is measured from. Absent: for a sketch line, the plane through it square to its sketch; for a straight edge, a flat face along it; for a cylindrical face or a world or explicit axis, XY brought onto it (XZ for an upright one). A circular edge has none: give a base"
+            "description": "the plane the angle is measured from. Absent: for a sketch line, the plane through it square to its sketch; for a straight edge, a flat face along it; for a world, explicit or construction axis, XY brought onto it (XZ for an upright one). A round face or edge has none: give a base"
           },
           "axis": {
             "oneOf": [
@@ -10487,9 +10496,120 @@
                   }
                 },
                 "description": "a fixed point, mm"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)",
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "description": "a round edge: its centre"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)",
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "description": "a sphere or torus: its centre"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sketch",
+                  "curve"
+                ],
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "curve": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "description": "a circle or arc: its centre"
               }
             ],
-            "description": "with direction_only: a corner of a body, a construction point, a sketch point or a fixed point the turn goes through (default the base's origin)"
+            "description": "with direction_only: a corner of a body, a construction point, a sketch point, a fixed point or the centre of something round the turn goes through (default the base's origin)"
           },
           "through_axis": {
             "type": "boolean",
@@ -11274,7 +11394,7 @@
       "supportedVariants": [
         "base: XY|XZ|YZ, a construction plane by step id or name, {face: {step, role}} (flat), {sketch: id|name} (its plane, centred on what is drawn)",
         "offset (mm along the base's normal, negative the other way; a number or an expression)",
-        "through: {vertex: {step, role}}, {construct_point: id|name}, {sketch, point} or {point: [x, y, z]}, instead of offset",
+        "through: {vertex: {step, role}}, {construct_point: id|name}, {sketch, point}, {point: [x, y, z]}, or the centre of {edge} (round), {face} (a sphere or torus) or {sketch, curve} (a circle or arc), instead of offset",
         "centred: false (a face's plane keeps the world origin laid onto it instead of the face's centre)",
         "reverse: true (the plane faces the other way, in the same place)",
         "name"
@@ -11478,9 +11598,120 @@
                   }
                 },
                 "description": "a fixed point, mm"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)",
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "description": "a round edge: its centre"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)",
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "description": "a sphere or torus: its centre"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sketch",
+                  "curve"
+                ],
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "curve": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "description": "a circle or arc: its centre"
               }
             ],
-            "description": "a point the plane goes through, instead of offset: a corner of a body, a construction point, a sketch point (its id, or <curve>.start, .end, .center) or a fixed point"
+            "description": "a point the plane goes through, instead of offset: a corner of a body, a construction point, a sketch point (its id, or <curve>.start, .end, .center), a fixed point, or the centre of a round edge, a sphere, a torus or a sketch's circle or arc"
           },
           "centred": {
             "type": "boolean",
@@ -33296,7 +33527,7 @@
         "offset",
         "frame: world|component (an explicit plane is in the active component's coordinates)",
         "activate_part (component.activate first, to sketch in another component)",
-        "plane: a datum, through-point, axis-and-point or turned tangent plane (PlaneRef variants added at 22aa00d00726; construct.* first)"
+        "plane: a datum, through-point, axis-and-point or turned tangent plane written out in place (PlaneRef variants added at 22aa00d00726): make it with construct.plane.* and name that"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -46616,7 +46847,7 @@
         "body_features (step ids, beside or in place of bodies): every body each step made or changed that stands where this step runs, worked out at each rebuild, never recorded; a listed body or step with nothing to give is left out with a warning, and with none left the step fails rather than take every body. The reply's `taken` lists the bodies taken from each step",
         "translate ([x, y, z] in mm along the world's axes, each a number or an expression), after the turn",
         "angle (degrees, or an expression) about axis (a direction in the world, default +Z) through origin (a world point, default the origin of the body's own component)",
-        "about ({edge: {step, role}}, a straight or circular edge, or {face: {step, role}}, a cylindrical face) in place of origin: the turn runs about its axis; axis says which way round and is required",
+        "about ({edge: {step, role}}, a straight or circular edge, or {face: {step, role}}, a cylindrical, cone or torus face) in place of origin: the turn runs about its axis; axis says which way round and is required",
         "matrix (a rigid transform in the world: 12 numbers, three rows of four, or a 4x4), alone; tolerance for one that is slightly off a rotation",
         "copy: true leaves the bodies and makes a new body of each: one step per copy, all in one undo; name names a single copy (else Body (2))"
       ],
@@ -46626,7 +46857,6 @@
         "body_name, body_names (name names a single copy)",
         "name without copy, or with several bodies",
         "origin with about (upstream keeps origin as a fallback for a lost about; NuoCAD puts the step in conflict)",
-        "about a cone or a torus (an edge that is a line or a circle, or a cylindrical face)",
         "a matrix that scales, shears or mirrors (solid.mirror mirrors)",
         "bodies as one bare name (upstream also takes a string): give a list",
         "an amend that changes copy: make a new step",
@@ -46799,7 +47029,7 @@
                         "minimum": 0
                       }
                     },
-                    "description": "a cylindrical face, by the step that made it",
+                    "description": "a cylindrical, cone or torus face, by the step that made it",
                     "oneOf": [
                       {
                         "required": [
@@ -46816,7 +47046,7 @@
                 }
               }
             ],
-            "description": "what the turn runs about, on the model: the line of an edge, the axis of a circular edge or of a cylindrical face; needs axis and angle"
+            "description": "what the turn runs about, on the model: the line of an edge, the axis of a circular edge or of a cylindrical, cone or torus face; needs axis and angle"
           },
           "matrix": {
             "anyOf": [
@@ -48122,7 +48352,7 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "axis: a sketch line, x|y, X|Y|Z, {type: world|sketch_axis, axis}, {origin, dir}, {sketch, curve}, {edge: {step, role}} (straight or circular), {face: {step, role}} (cylindrical), or a construction axis by its step id or name ({axis: <step id>}), which the revolve follows",
+        "axis: a sketch line, x|y, X|Y|Z, {type: world|sketch_axis, axis}, {origin, dir}, {sketch, curve}, {edge: {step, role}} (straight or circular), {face: {step, role}} (a cylinder, cone or torus), or a construction axis by its step id or name ({axis: <step id>}), which the revolve follows",
         "angle (degrees, default 360; negative turns the other way), angle2 (Two Sides), direction: symmetric|positive (positive is one way, as without it)",
         "to: a point, a plane through the axis, or a flat face through the axis (To Object)",
         "profiles: as solid.extrude's (default the extrude's rule)",
@@ -48134,7 +48364,6 @@
         "angle as an expression string (numbers only)",
         "convention: legacy_axis_start",
         "construction planes and points as to; component origin axes",
-        "an axis on a cone or torus face",
         "to: a plane or face that does not hold the axis (the solid ending in it)",
         "face / face_body / fixed (a body's flat face as the profile)",
         "operation: new_component, component_name, new_component",
@@ -54016,7 +54245,6 @@
       ],
       "rejectedModes": [
         "angle as an expression string (numbers only)",
-        "an axis on a cone or torus face",
         "whole_curves: false (a face per span)",
         "body_name (name is the body's)"
       ],
@@ -55304,7 +55532,7 @@
         "keep given as picks of faces (points are what upstream takes too)",
         "extend: true on a mutual trim (not supported yet: Extend the short surface up to the other first)",
         "curves direction face_normal (OCCT's normal projection is not in NuoCAD's build)",
-        "construction planes as the plane (not ported yet)",
+        "construction planes as the plane (not taken here yet)",
         "with as a list, keep_with per surface (more than two sheets at once; upstream #35036 at 0b976da3bc24)"
       ],
       "dependencies": [

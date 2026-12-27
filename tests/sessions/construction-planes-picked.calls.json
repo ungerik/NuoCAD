@@ -1,5 +1,5 @@
 {
-  "description": "The construct.plane.* commands that build from picked geometry (upstream at 0b976da3): a midplane, planes through two edges, an axis and a point and three points, square to a plane and to a line, tangent where picked, turned from a reference and at a point, across and along a path; construct.plane, which finds the command; sketches and a boss on them; refusals; then the bodies, a parameter and a point edited under them, a plane turned over, undo and redo.",
+  "description": "The construct.plane.* commands that build from picked geometry (upstream at 0b976da3): a midplane, planes through two edges, an axis and a point and three points, square to a plane and to a line, tangent where picked, turned from a reference and at a point, across and along a path; construct.plane, which finds the command; sketches and a boss on them; refusals; then the bodies, a parameter and a point edited under them, a plane turned over, undo and redo; a small chamfer touched where it is picked, its axis, and a plane through a round edge's centre.",
   "calls": [
     {
       "intent": "a box 40 x 30 x 20",
@@ -581,6 +581,112 @@
       "intent": "redo",
       "call": {
         "op": "redo"
+      }
+    },
+    {
+      "intent": "a pin",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "base": [
+            100,
+            0,
+            0
+          ],
+          "radius": 3,
+          "height": 10,
+          "name": "Pin",
+          "operation": "new"
+        }
+      }
+    },
+    {
+      "intent": "its top edge broken by a small chamfer",
+      "call": {
+        "op": "execute",
+        "id": "solid.chamfer",
+        "params": {
+          "edges": [
+            {
+              "step": "$36",
+              "role": "side|top"
+            }
+          ],
+          "distance": 1
+        }
+      }
+    },
+    {
+      "intent": "Plane touches the chamfer where it is picked",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane",
+        "params": {
+          "refs": [
+            {
+              "face": {
+                "step": "$37",
+                "role": "$37:blend(side|top)"
+              },
+              "at": [
+                102.5,
+                0,
+                9.5
+              ]
+            }
+          ],
+          "with": {
+            "name": "Bevel"
+          }
+        }
+      }
+    },
+    {
+      "intent": "the chamfer's axis",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.through_cylinder",
+        "params": {
+          "face": {
+            "face": {
+              "step": "$37",
+              "role": "$37:blend(side|top)"
+            }
+          },
+          "name": "Pin axis"
+        }
+      }
+    },
+    {
+      "intent": "level through the centre of the pin's foot",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.offset",
+        "params": {
+          "base": "XY",
+          "through": {
+            "edge": {
+              "step": "$36",
+              "role": "bottom|side"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "the pin raised and thicker: its planes and its axis follow",
+      "call": {
+        "op": "amend",
+        "stepId": "$36",
+        "params": {
+          "base": [
+            100,
+            0,
+            4
+          ],
+          "radius": 5
+        }
       }
     }
   ]

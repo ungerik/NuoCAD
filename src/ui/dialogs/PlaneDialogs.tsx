@@ -97,7 +97,7 @@ function TypeRow({ d, tool }: { d: PlaneDialogState; tool: AutoCommand }) {
 }
 
 const PLANE_TIP = "click a plane or a flat face in the viewport, or a plane in the browser";
-const POINT_TIP = "click a corner of a body, a construction point or a point of a sketch";
+const POINT_TIP = "click a corner of a body, a round edge (its centre), a construction point or a point of a sketch";
 
 export function OffsetPlaneDialog({ d }: { d: OffsetPlaneState }) {
   const s = useStore.getState();

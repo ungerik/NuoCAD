@@ -124,6 +124,40 @@ describe("construct.plane.offset", () => {
     expectClose(planeOf(ops, q).frame.origin, [50, 0, 0]);
   });
 
+  // Upstream's reading of a round edge, a sphere, a torus and a sketch's circle as a point (construct.rs `centre`).
+  it("goes through the centre of what is round, and follows it", () => {
+    const ops = fresh();
+    const rod = run(ops, "solid.cylinder", { base: [60, 5, 0], radius: 5, height: 10, name: "Rod" }).feature;
+    const ball = run(ops, "solid.sphere", { center: [0, 0, 60], radius: 5, name: "Ball", operation: "new" }).feature;
+    const ring = run(ops, "solid.torus", { center: [0, 60, 3], major: 10, minor: 2, name: "Ring", operation: "new" }).feature;
+    const topo = (step: string) => ops.getState().steps.find((x) => x.stepId === step)!.topology!;
+    const rim = { edge: { step: rod, role: topo(rod).edges.find((e) => e.midpoint[2] > 9.9)!.role } };
+    const only = (step: string) => ({ face: { step, role: topo(step).faces[0]!.role } });
+    const sketch = run(ops, "sketch.create", { plane: "XY" }).feature;
+    const circle = run(ops, "sketch.circle.center", { center: [7, -8], radius: 3 }).created!.curves[0]!;
+    const line = run(ops, "sketch.line", { points: [[20, 0], [30, 0]] }).created!.curves[0]!;
+    run(ops, "sketch.finish", {});
+    const through = (base: string, point: unknown) => {
+      const { feature } = offset(ops, { base, through: point });
+      return () => planeOf(ops, feature).frame.origin;
+    };
+    const onRim = through("XY", rim);
+    expectClose(onRim(), [0, 0, 10]);
+    expectClose(through("XY", only(ball))(), [0, 0, 60]);
+    expectClose(through("XY", only(ring))(), [0, 0, 3]);
+    expectClose(through("YZ", { sketch, curve: circle })(), [7, 0, 0]);
+    // A pivot reads them the same way: the plane turns about a line through the rod's axis.
+    const turned = run(ops, "construct.plane.at_angle", { base: "XY", axis: "Y", angle: 90, direction_only: true, pivot: rim }).feature;
+    expectClose(planeOf(ops, turned).frame.normal, [1, 0, 0]);
+    expectClose(planeOf(ops, turned).frame.origin[0], 60);
+    amend(ops, rod, { height: 25 });
+    expectClose(onRim(), [0, 0, 25]);
+    const straight = { edge: { step: solid(ops, [40, 30], 20).body, index: 0 } };
+    expect(refusal(ops, "construct.plane.offset", { base: "XY", through: straight })).toContain("the edge is not circular");
+    expect(refusal(ops, "construct.plane.offset", { base: "XY", through: { face: { step: rod, role: topo(rod).faces.find((f) => Math.abs(f.center[2] - 12.5) < 1e-6)!.role } } })).toContain("the face is not a sphere or torus");
+    expect(refusal(ops, "construct.plane.offset", { base: "XY", through: { sketch, curve: line } })).toContain("is not a circle or arc");
+  });
+
   it("refuses what it cannot measure from, and logs nothing", () => {
     const ops = fresh();
     const s = solid(ops, [40, 30], 20);

@@ -9,6 +9,7 @@ import { parsePlaneAxis, parsePlaneBase, parsePlanePoint } from "../../ops/const
 import { sketchName } from "../shell/features";
 import { parseAngle, parseLength, valueOrExpr } from "../sketch/snap";
 import type { AutoCommand } from "../../ops/construct";
+import type { Vec3 } from "../../kernel/types";
 import type { Dialog } from "../store";
 import type { DatumDialogState } from "./datums";
 import { fieldText } from "./calls";
@@ -17,6 +18,8 @@ import { fieldText } from "./calls";
 export interface PlanePick {
   readonly ref: unknown;
   readonly label: string;
+  /** Where a face was clicked, in the coordinates of the step's component: a plane that touches it does so there. */
+  readonly at?: Vec3;
 }
 
 export interface OffsetPlaneState {

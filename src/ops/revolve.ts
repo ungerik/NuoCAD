@@ -100,8 +100,8 @@ export function parseRevolveTo(v: unknown): RevolveTo | null {
 }
 
 const AXIS_WORDS =
-  "a line of the sketch by its id, x or y (the sketch's axes), X, Y or Z (world), {type: world, axis}, {origin, dir}, {sketch, curve} (a line of another sketch, by its sketch.create step id), {edge: {step, role}} (a straight or circular edge), {face: {step, role}} (a cylindrical face) or a construction axis by its step id or name ({axis: id})";
-const TO_WORDS = "[x, y, z] (turn until that point), XY, XZ, YZ, {plane: XY|XZ|YZ}, {origin, normal} (a plane through the axis) or {face: {step, role}} (a planar face through the axis); construction points are not ported";
+  "a line of the sketch by its id, x or y (the sketch's axes), X, Y or Z (world), {type: world, axis}, {origin, dir}, {sketch, curve} (a line of another sketch, by its sketch.create step id), {edge: {step, role}} (a straight or circular edge), {face: {step, role}} (a cylinder, cone or torus) or a construction axis by its step id or name ({axis: id})";
+const TO_WORDS = "[x, y, z] (turn until that point), XY, XZ, YZ, {plane: XY|XZ|YZ}, {origin, normal} (a plane through the axis) or {face: {step, role}} (a planar face through the axis); a construction plane or point is not taken here yet";
 
 /** What is wrong with a revolve's params, by the checks that need no document: [pointer, expected, got]. */
 export function revolveParamsError(id: "solid.revolve" | "surface.revolve", p: Record<string, unknown>): [string, string, unknown] | null {
