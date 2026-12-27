@@ -19,10 +19,19 @@ the reason.
 
 # Versions
 
-The `VERSION` file holds NuoCAD's version and `package.json` repeats it. Only a release changes them, by the steps in
-`docs/release.md`: a new version on `main` before its release is published breaks the install link on nuocad.com. Every
-other pull request leaves both alone, whatever a skill says (gstack's `/gstack-ship`: Step 12 with `--keep-current`), and
-adds its section at the top of `CHANGELOG.md`, above the last release's heading.
+Every merged pull request is a version of its own, which the merge publishes and deploys (`docs/release.md`). The `VERSION`
+file holds NuoCAD's version and `package.json` repeats it. The number is given when the pull request is merged, as the last
+commit on its branch. Until then it leaves both alone, whatever a skill says (gstack's `/gstack-ship`: Step 12 with
+`--keep-current`), as open pull requests would all take the same one, and adds its section at the top of `CHANGELOG.md`.
+Push no tag: publishing makes it.
+
+# Secrets
+
+The repository is public. No client secret, token or key of a storage provider or any other service goes into a file of
+it, a commit message, a pull request or a test: `tests/secrets.test.ts` looks for them, also in files not committed yet, so
+run it before committing work on sign-ins. Secrets of this computer go into `.env.local`, which git ignores, and those a
+release needs into the repository's secrets. A client ID is public. A secret that was pushed is replaced at its provider;
+taking it out of the history is not enough.
 
 # Reviews
 

@@ -5,7 +5,9 @@
 // file (the File System Access API), Save writes the same file again; elsewhere it downloads a copy.
 
 import { assetsOf, newProject, PROJECT_EXTENSION, ProjectBoundsError, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project, type ReadBounds } from "../project/container";
+import { applyAutoPreview } from "../project/screenshots";
 import type { WorkerWrite } from "../project/worker";
+import { getStorageHooks } from "./dialogs/storageState";
 import { endTool } from "./sketch/tools";
 import { startReplay, stopReplay } from "./replay";
 import { dropVoice, settleVoice, voiceBusy } from "./voice";
@@ -58,7 +60,9 @@ export interface FileIO extends FolderIO {
 /** The STEP files Insert STEP, Relink… and Export STEP pick and save (ISO 10303-21's media type). */
 export const STEP_FILES: FileAccept = { description: "STEP file", mime: "model/step", extensions: [".step", ".stp"] };
 
+/** The tests' stand-in, or null: then the browser's, and the storage dialogs open for Save As… and Open…. */
 let io: FileIO | null = null;
+let browser: FileIO | null = null;
 
 /** Asks the person for a line of text; null when they cancel (or nothing can ask). */
 export async function askUser(text: string): Promise<string | null> {
@@ -73,7 +77,7 @@ export function confirmUnmet(what: string, unmet: readonly RequirementRow[]): bo
 }
 /** Which design is open (AppState.designs): a Save that returns after another took its place must not name that one (two
  *  Saves of the same design leave it as it is). */
-const openNow = (): number => useStore.getState().designs;
+export const openNow = (): number => useStore.getState().designs;
 
 // A voice note under way belongs to the design that closed, whoever opened the other one.
 onDesignLeft(dropVoice);
@@ -84,7 +88,7 @@ export function setFileIO(x: FileIO | null): void {
 }
 
 function fileIO(): FileIO {
-  return (io ??= browserIO());
+  return io ?? (browser ??= browserIO());
 }
 
 /** A picked file's design, read where the IO reads it (the browser's: a worker). */
@@ -146,8 +150,53 @@ let saves = 0;
  *  back on the design. A later Save cancelled, or still at its picker, has written nothing and stops none of that. */
 let lastWritten = 0;
 
-/** Save (or Save As…, `as`): the design to its file. */
-export async function saveDesign(as = false): Promise<boolean> {
+/** The order of the Saves that write elsewhere (src/ui/storage.ts), which is the same: a slow upload that ends after a
+ *  later Save As… to a file must not move the design back. */
+export const saveOrder = {
+  next: (): number => ++saves,
+  written: (seq: number): void => void (lastWritten = Math.max(lastWritten, seq)),
+  /** Whether a Save started after `seq` has written the design. */
+  passed: (seq: number): boolean => lastWritten > seq,
+};
+
+/** File > Save (Ctrl+S): the design back to where it was loaded from or last saved (its local file, or a
+ *  StorageBackend such as GitHub); a design saved nowhere yet opens the Save dialog, as Save As… does. With a FileIO
+ *  stand-in (tests) or no dialogs registered, the local file's Save. */
+export async function saveCommand(): Promise<boolean> {
+  const hooks = getStorageHooks();
+  if (io !== null || !hooks || useStore.getState().doc.handle !== null) return saveDesign();
+  const handled = await hooks.saveCurrent();
+  if (handled !== null) return handled;
+  hooks.openDialog("save");
+  return false;
+}
+
+/** File > Save As… (Ctrl+Shift+S): the Save dialog (Browser Workspace, local file or folder, GitHub, Dropbox, …); with
+ *  a FileIO stand-in (tests) or no dialogs registered, the local file picker. */
+export async function saveAsCommand(): Promise<boolean> {
+  const hooks = getStorageHooks();
+  if (io !== null || !hooks) return saveDesign(true);
+  hooks.openDialog("save");
+  return false;
+}
+
+/** File > Open… (Ctrl+O): the Open Design dialog (LoadDialog.tsx); with a FileIO stand-in (tests) or no dialogs registered, the file picker. */
+export async function loadCommand(): Promise<boolean> {
+  const hooks = getStorageHooks();
+  if (io !== null || !hooks) return openDesign();
+  hooks.openDialog("load");
+  return false;
+}
+
+/** Save (or Save As…, `as`): the design to its file (or its active StorageBackend when opened from one). */
+export async function saveDesign(as = false, override?: { readonly name?: string | undefined; readonly previewPng?: Uint8Array | null | undefined }): Promise<boolean> {
+  // When saving directly (not Save As) in the real browser (no test FileIO stand-in) for a design loaded from a
+  // StorageBackend (OPFS, GitHub, Dropbox, Google Drive, OneDrive, S3), save back to that backend.
+  const hooks = getStorageHooks();
+  if (!as && io === null && !override && useStore.getState().doc.handle === null && hooks) {
+    const handled = await hooks.saveCurrent();
+    if (handled !== null) return handled;
+  }
   const seq = ++saves;
   const s = useStore.getState();
   const r = await s.fetchLog();
@@ -165,17 +214,20 @@ export async function saveDesign(as = false): Promise<boolean> {
   // The linked files' handles this log names are kept for good from now on (src/ui/links.ts, pruning's rule 2): marked
   // before the write, as a cancelled Save only keeps more.
   await markSavedHandles(r.log);
+  const previewPng = override ? override.previewPng : io === null ? await hooks?.freshPreview() : undefined;
+  if (previewPng !== undefined) project = applyAutoPreview(project, previewPng);
   // Also save as (src/ui/alsoExport.ts): the design's formats, made at the state this Save writes.
   const snap = useStore.getState().snapshot?.state;
   const state = snap && snap.revision === r.revision ? snap : null;
   const formats = alsoExportOf(state?.metadata ?? s.snapshot?.state.metadata ?? {});
-  const io = fileIO();
+  const currentIo = fileIO();
+  const suggestedBase = override?.name?.trim() || doc.name;
   let written: { name: string; handle: unknown } | null;
   try {
     // The bytes are made before this Save's turn (a STEP file deflates for seconds), so no other Save's write waits on them.
     const bytes = await writeOff(project);
     written = await inTurn(async () => {
-      const w = await io.save(`${doc.name}${PROJECT_EXTENSION}`, bytes, as ? null : doc.handle);
+      const w = await currentIo.save(`${suggestedBase}${PROJECT_EXTENSION}`, bytes, as ? null : doc.handle);
       if (w) lastWritten = Math.max(lastWritten, seq);
       return w;
     });
@@ -189,13 +241,13 @@ export async function saveDesign(as = false): Promise<boolean> {
   // the last word: either way nothing more of this Save is written.
   let alsoSaid: AlsoSaid | null = null;
   if (formats.length && openNow() === design) {
-    const also = await prepareAlsoSave(io, formats, written.name, written.handle, state, project);
+    const also = await prepareAlsoSave(currentIo, formats, written.name, written.handle, state, project);
     if (also) {
       const handle = written.handle;
       const name = written.name;
       const out = await also.finish(
         () => (openNow() !== design ? "opened" : lastWritten > seq ? "later" : null),
-        async (p) => (await io.save(name, await writeOff(p), handle)) !== null,
+        async (p) => (await currentIo.save(name, await writeOff(p), handle)) !== null,
       );
       alsoSaid = out.said;
       if (out.project) project = out.project;
@@ -214,6 +266,7 @@ export async function saveDesign(as = false): Promise<boolean> {
   // index then is that export's, and the next Save writes it without them).
   const index = latest?.files.get(EVIDENCE_INDEX) === doc.project?.files.get(EVIDENCE_INDEX) ? project.files.get(EVIDENCE_INDEX) : undefined;
   const kept: Project = meanwhile ? { ...latest, log: r.log, files: new Map([...latest.files, ...[...files].filter(([name]) => name.startsWith("sessions/")), ...(index ? [[EVIDENCE_INDEX, index] as const] : [])]) } : project;
+  if (as) getStorageHooks()?.clearCurrent();
   useStore.getState().setDoc({ name: designName(written.name), savedRevision: r.revision, project: kept, handle: written.handle, ...(meanwhile ? { changed: true } : {}) });
   // The track goes with the file wherever it is shared: Save says so (Save a Copy Without Sessions… leaves it out).
   const said = track ? `Saved ${written.name} (with this sitting's session: the view, picks and dialogs)` : `Saved ${written.name}`;
@@ -227,21 +280,21 @@ export async function saveDesign(as = false): Promise<boolean> {
 export async function chooseAlsoSaveFolder(): Promise<boolean> {
   const s = useStore.getState();
   const io = fileIO();
-  if (!io.pickFolder || !io.holds) return s.say("Also save as: this browser gives a page no folder to write in (Chromium-based browsers do)", true), false;
+  if (!io.pickFolder || !io.holds) return s.say("Export on save: this browser does not let a page write into a folder (Chromium-based browsers do)", true), false;
   const handle = s.doc.handle;
   let r: { folder: unknown; name: string } | null;
   try {
     r = await io.pickFolder(handle);
     if (r && handle && !(await io.holds(r.folder, handle))) {
       const own = (handle as { name?: unknown }).name;
-      return s.say(`Also save as: ${r.name} does not hold ${typeof own === "string" ? own : "the design file"}; choose the folder it is saved in`, true), false;
+      return s.say(`Export on save: ${r.name} does not contain ${typeof own === "string" ? own : "the design file"}; choose the folder it is saved in`, true), false;
     }
   } catch (e) {
-    return s.say(`Also save as: ${errorText(e)}`, true), false;
+    return s.say(`Export on save: ${errorText(e)}`, true), false;
   }
   if (!r) return false; // cancelled
   grantFolder(r.folder, r.name);
-  s.say(`Also save as writes into ${r.name} at each Save, while this page is open`);
+  s.say(`Each Save now also exports into ${r.name}, while this page is open`);
   return true;
 }
 
@@ -337,7 +390,7 @@ export async function openLinked(project: Project, name: string, asked: { readon
 /** Another design in place of the open one (Open, Take over, New Design): its linked files looked at (src/ui/links.ts),
  *  a notice naming those changed, gone or not checked (none for a design without links); nothing is read in. The
  *  handles kept for the design that closed and never saved go (pruning's rules 3 and 4). */
-function linksReplaced(log: string): void {
+export function linksReplaced(log: string): void {
   void noticeLinksOnOpen();
   void pruneLinkHandles(log);
 }
@@ -361,14 +414,15 @@ export async function watchRecording(): Promise<boolean> {
  *  open design as an unsaved design `name` with no file to write back to, so Save asks where. It counts as saved as it
  *  opens: leaving it untouched asks nothing. The replay ends only once the person agreed to drop their changes; a
  *  refusal leaves it running where it was. The answer: the warnings of opening it (a canvas image the file lacks), or null
- *  when it did not open. */
-export async function openHandedOver(project: Project, name: string): Promise<readonly string[] | null> {
-  if (!(await dropChanges("Take over"))) return null;
+ *  when it did not open. Open Demo Design (src/ui/demos.ts openDemoDesign) opens a whole demo the same way, named `action` in what it
+ *  asks and says. */
+export async function openHandedOver(project: Project, name: string, action = "Take over"): Promise<readonly string[] | null> {
+  if (!(await dropChanges(action))) return null;
   await stopReplay();
   endTool();
   const s = useStore.getState();
   const r = await s.replaceDocument({ kind: "open", log: project.log, assets: assetsOf(project) });
-  if (!r.ok) return s.say(`Take over: ${r.error.what}`, true), null;
+  if (!r.ok) return s.say(`${action}: ${r.error.what}`, true), null;
   useStore.getState().setDoc({ name, savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project, handle: null });
   recorder.start();
   linksReplaced(project.log);
@@ -391,7 +445,7 @@ export async function newDesign(): Promise<boolean> {
 
 /** Whether the design may be replaced: nothing unsaved, or the user agrees to drop it. Asked once the edits already queued
  *  have landed and a voice note under way is part of the design, so an edit or a note still on its way is counted. */
-async function dropChanges(what: string): Promise<boolean> {
+export async function dropChanges(what: string): Promise<boolean> {
   await useStore.getState().settled();
   await settleVoice();
   const s = useStore.getState();

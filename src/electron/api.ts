@@ -6,6 +6,8 @@
 import type { TabEvent } from "../compute/bridgeProtocol.js";
 import type { ComputeErrorCode } from "../compute/errors.js";
 import type { Progress } from "../compute/types.js";
+import type { CloudTokens, SignInProvider } from "../storage/signIn.js";
+import type { StorageErrorCode } from "../storage/types.js";
 import type { Delivered } from "../ui/agent/answerer.js";
 
 /** The IPC channels, each one way and named here only. */
@@ -30,6 +32,19 @@ export const CHANNELS = {
   computeCheck: "nuocad:compute.check",
   /** renderer → main: NuoCAD › Quit NuoCAD. */
   quit: "nuocad:quit",
+  /** renderer ⇄ main: the storage credentials the page remembers (src/electron/secrets.ts), read back at start. */
+  secretsLoad: "nuocad:secrets.load",
+  /** renderer ⇄ main: keep (or, with null, forget) them in the keychain; answers where they are kept. */
+  secretsSave: "nuocad:secrets.save",
+  /** renderer ⇄ main: sign in to a storage service in the user's browser (src/electron/cloudSignIn.ts); answers its
+   *  tokens or why not. */
+  cloudSignIn: "nuocad:cloud.sign-in",
+  /** main → renderer: the code a GitHub sign-in's user types into GitHub's page. */
+  cloudCode: "nuocad:cloud.code",
+  /** renderer → main: stop waiting for that sign-in. */
+  cloudCancel: "nuocad:cloud.cancel",
+  /** renderer ⇄ main: new tokens for a sign-in's refresh token. */
+  cloudRefresh: "nuocad:cloud.refresh",
   /** main → renderer: a design the system asked the app to open (a `.nuocad` file opened with it, EL4). */
   openFile: "nuocad:open-file",
   /** main → renderer: a nuocad:// link the system asked the app to open. */
@@ -123,6 +138,45 @@ export interface TokenState {
   readonly problem?: string;
 }
 
+/** Whether the main process keeps the storage credentials (secrets.ts), and how. */
+export interface SecretsState {
+  readonly kept: boolean;
+  /** The operating system's keychain encrypts them (safeStorage); false: a file only the user's account may read. */
+  readonly encrypted: boolean;
+  /** Keeping or forgetting them on disk failed: what to tell the user. */
+  readonly problem?: string;
+}
+
+/** The storage credentials read back: `text` null when none are kept, or, with a `problem` to tell the user, when some
+ *  are and could not be read now. */
+export interface SecretsRead {
+  readonly text: string | null;
+  /** False: they are in a file only the user's account may read, as the system has no keychain. */
+  readonly encrypted?: false;
+  readonly problem?: string;
+}
+
+/** The storage credentials the page remembers (GitHub, Dropbox, Google Drive, OneDrive tokens, S3 keys), as one text
+ *  the page writes and reads: kept in the keychain by the main process instead of the page's localStorage. */
+export interface DesktopSecrets {
+  load(): Promise<SecretsRead>;
+  save(text: string | null): Promise<SecretsState>;
+}
+
+/** What a sign-in or its renewal came to. "Unauthorized" for a renewal: the sign-in has ended. */
+export type SignInAnswer = { readonly ok: true; readonly tokens: CloudTokens } | { readonly ok: false; readonly code: StorageErrorCode; readonly message: string };
+
+/** Signing in to Dropbox, OneDrive, Google Drive and GitHub through the user's own browser. The page keeps the tokens (it calls the services)
+ *  and has the main process renew them. */
+export interface DesktopCloud {
+  /** Whether this build can sign in to Google Drive: it needs the client secret (vite.electron.config.ts). */
+  readonly googleDrive: boolean;
+  /** `onCode` gets a GitHub sign-in's code, for the user to type into GitHub's page. */
+  signIn(provider: SignInProvider, onCode?: (userCode: string) => void): Promise<SignInAnswer>;
+  cancel(): void;
+  refresh(provider: SignInProvider, refreshToken: string): Promise<SignInAnswer>;
+}
+
 /** A running job's progress, as compute/types.ts Progress has it. */
 export type JobProgress = Progress;
 
@@ -199,6 +253,10 @@ export interface DesktopApi {
   fetchDesign(url: string): Promise<{ readonly bytes: Uint8Array } | { readonly error: string }>;
   readonly updates: DesktopUpdates;
   readonly agent: DesktopAgent;
+  /** The storage credentials, in the keychain (absent in a preload older than this page). */
+  readonly secrets?: DesktopSecrets;
+  /** Signing in to storage services (absent in a preload older than this page). */
+  readonly cloud?: DesktopCloud;
 }
 
 declare global {

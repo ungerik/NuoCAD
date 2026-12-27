@@ -1313,10 +1313,12 @@ echo '<script type="module" src="/assets/index-0a1b2c3d.js"></script><link rel="
 echo 'export {}' > "$out/assets/index-0a1b2c3d.js"
 printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\nWritten offer of source (LGPL 2.1, section 6(c))\n... name the source release %s.\n' "$FAKE_TAG" "$FAKE_TAG" > "$out/licences.txt"
 echo icon > "$out/favicon.ico"
+echo callback > "$out/oauth-callback.html"
 echo occt > "$out/assets/replicad_single-0a1b2c3d.wasm"
 case "$FAKE_BUILD" in
   no-notices) rm "$out/licences.txt" ;;
   no-favicon) rm "$out/favicon.ico" ;;
+  no-callback) rm "$out/oauth-callback.html" ;;
   no-release) echo notices > "$out/licences.txt" ;;
   no-offer) printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\n' "$FAKE_TAG" > "$out/licences.txt" ;;
   link) ln -s index-0a1b2c3d.js "$out/assets/again.js" ;;
@@ -1335,6 +1337,7 @@ expect "release: the stand-in build passes every check" 0 "release $REL_SHA" -- 
 expect "release: a failed build fails the release" 1 "the build failed" -- fake_release fail
 expect "release: a build without licences.txt is refused" 1 "public/licences.txt is missing" -- fake_release no-notices
 expect "release: a build without favicon.ico is refused" 1 "public/favicon.ico is missing" -- fake_release no-favicon
+expect "release: a build without the page a sign-in comes back to is refused" 1 "public/oauth-callback.html is missing" -- fake_release no-callback
 expect "release: notices that do not link the source release are refused" 1 "does not link the source archives' release lgpl-sources-" -- fake_release no-release
 expect "release: notices without the written offer of source are refused" 1 "does not carry the written offer of source for lgpl-sources-" -- fake_release no-offer
 expect "release: a link in public/ is refused" 1 "holds something other than files and directories" -- fake_release link

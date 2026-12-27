@@ -20,7 +20,7 @@ import { AUDIO_INDEX } from "../project/audio";
 import { LINK_CAMERAS, type LinkCamera } from "../project/link";
 import { errorText } from "../util/error";
 
-export { closeDemos, openDemos, useDemos } from "./dialogs/demosState";
+export { chooseDemoDesign, closeDemos, openDemos, useDemos } from "./dialogs/demosState";
 
 /** A demo as the gallery lists it. */
 export interface Demo {
@@ -216,6 +216,27 @@ export async function watchDesign(demo: Watched, read: (bytes: Uint8Array) => Pr
   } finally {
     begun();
   }
+}
+
+/** File › Open Demo Design…: the demo's finished design, without its replay, as an unsaved design "<title> (from demo)" with
+ *  no file (Save asks where), whose undo walks back through the demo's steps. False (the status line says why) when it
+ *  could not be read, or the person kept their own changes. */
+export async function openDemoDesign(demo: Demo, read: (bytes: Uint8Array) => Promise<DesignRead> = async (b) => readDesignFile(b)): Promise<boolean> {
+  closeDemos();
+  const s = useStore.getState();
+  let bytes: Uint8Array;
+  try {
+    bytes = await demo.load();
+  } catch (e) {
+    return s.say(`Open Demo Design ${demo.title}: ${errorText(e)}`, true), false;
+  }
+  const r = await read(bytes);
+  if (!r.ok) return s.say(`Open Demo Design ${demo.title}: ${r.code}: ${r.what}`, true), false;
+  const warnings = await openHandedOver(r.project, `${demo.title} (from demo)`, "Open Demo Design");
+  if (warnings === null) return false;
+  useStore.getState().requestFit();
+  useStore.getState().say(`Opened the demo design ${demo.title}; undo walks back through its steps${warnings.length ? ` (${warnings.join("; ")})` : ""}`);
+  return true;
 }
 
 /** Each camera of a link by its place in STANDARD_VIEWS. */

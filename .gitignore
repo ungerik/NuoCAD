@@ -7,3 +7,7 @@ node_modules/
 # Vite build
 dist/
 .gstack/
+
+# Values of this computer only, such as NUOCAD_GOOGLE_DESKTOP_SECRET (vite.electron.config.ts)
+.env.local
+.env.*.local

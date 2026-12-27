@@ -495,8 +495,9 @@ main process holds the tokens, which the renderer then never sees:
   waits its turn while its adapter runs its `concurrency` jobs already. A program started there is stopped with
   everything it started (its process group; on Windows its process tree, by `taskkill`) when its job is cancelled or
   runs past `timeoutSeconds`, and when the app quits, which waits until they have gone.
-- **The page's policy** lets it reach no web server any more, and no local port either: since EL6 agents reach the
-  window over IPC from the main process's own MCP listener (`src/electron/agentServer.ts`), not through nuocad-bridge.
+- **The page's policy** allows HTTPS requests to the [storage services](desktop/reference.md#storage-hosts)
+  listed in `STORAGE_HOSTS` (`src/electron/appFiles.ts`). It allows no local ports. Agents reach the window
+  over IPC from the main process's own MCP listener (`src/electron/agentServer.ts`).
 - **Agents** (EL6): the main process serves the MCP relay itself (above, "MCP relay": `/mcp`, `/mcp/status`, `/debug`,
   the Host check and the client credential), on the port Preferences › Compute & MCP › MCP & Agent access names (8765 by default),
   and its window answers over IPC as a linked tab does. No pairing and no `/v1/tab/` or `/v1/jobs` routes;

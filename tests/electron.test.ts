@@ -15,7 +15,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { appFile, CONTENT_SECURITY_POLICY, contentType, designLinks, designPaths, isAppUrl, opensInWindow, opensOutside, relaunchOptions, reloadsPage } from "../src/electron/appFiles.js";
+import { appFile, CONTENT_SECURITY_POLICY, contentType, designLinks, designPaths, isAppUrl, opensInWindow, opensOutside, relaunchOptions, reloadsPage, STORAGE_HOSTS } from "../src/electron/appFiles.js";
 import { electronNotice, lgplSources } from "../vite.config.js";
 import { desktop, desktopDownload, downloadUrl, visitorSystem } from "../src/ui/desktop.js";
 import type { DesktopApi } from "../src/electron/api.js";
@@ -116,8 +116,12 @@ describe("app files", () => {
     expect(CONTENT_SECURITY_POLICY).not.toContain("'unsafe-eval'");
     expect(CONTENT_SECURITY_POLICY).toContain("object-src 'none'");
     expect(CONTENT_SECURITY_POLICY).toContain("frame-ancestors 'none'");
-    // Compute runs in the main process: the page reaches no web server.
-    expect(CONTENT_SECURITY_POLICY).not.toMatch(/https:/);
+    // Compute runs in the main process: the page reaches the storage services, by name, and no other web server.
+    const connect = CONTENT_SECURITY_POLICY.split("; ").find((d) => d.startsWith("connect-src "))!;
+    expect(connect).toBe(`connect-src 'self' data: blob: ${STORAGE_HOSTS.join(" ")}`);
+    expect(CONTENT_SECURITY_POLICY.replace(connect, "")).not.toMatch(/https:/);
+    for (const h of STORAGE_HOSTS) expect(h).toMatch(/^https:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/);
+    for (const h of ["https://api.github.com", "https://api.dropboxapi.com", "https://content.dropboxapi.com", "https://graph.microsoft.com", "https://www.googleapis.com"]) expect(STORAGE_HOSTS).toContain(h);
     // Agents reach the window over IPC (EL6): the page reaches no local port either.
     expect(CONTENT_SECURITY_POLICY).not.toMatch(/127\.0\.0\.1|localhost/);
   });

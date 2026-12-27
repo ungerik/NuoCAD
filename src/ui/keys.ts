@@ -4,7 +4,7 @@
 // ESCAPE_TWICE_MS finishes the open sketch (a blank one, nothing left in it, is taken away instead); Enter edits the selected feature outside a sketch; command keys start their command; arrows turn the view 15° (Shift 90°), and held
 // past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once; an open menu or a focused
 // window keeps the arrows.
-// Ctrl+A selects all (selectAll.ts); Esc first ends a nav-bar mode. Ctrl+S saves (Ctrl+Shift+S: Save As), Ctrl+O opens and Ctrl+N starts a new design, Ctrl+, opens Preferences, from a text field too, before the
+// Ctrl+A selects all (selectAll.ts); Esc first ends a nav-bar mode. Ctrl+S saves (Ctrl+Shift+S: Save As…), Ctrl+O loads and Ctrl+N starts a new design, Ctrl+, opens Preferences, from a text field too, before the
 // browser saves or opens a page; leaving the page asks first while the design has changes its file does not hold.
 
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
@@ -13,6 +13,7 @@ import { SHOW_UNPORTED } from "./unported";
 import { openPreferences } from "./dialogs/prefsPages";
 import { inViewer } from "./inViewer";
 import { anyModalOpen } from "./modals";
+import { useStorageDialog } from "./dialogs/storageState";
 import { useExporting } from "./exporting";
 import { prefs } from "./prefs";
 import { editFeature } from "./shell/Browser";
@@ -28,7 +29,7 @@ import { deleteCanvases, selectedCanvases, setCanvasVisible, useCanvasRename } f
 import { datumById, deleteDatum, isStepSel, selectedDatums, useDatumRename } from "./planeActions";
 import { renameSectionRow, toggleSectionRow } from "./section/actions";
 import { closeSectionCard } from "./section/SectionStatus";
-import { newDesign, openDesign, saveDesign } from "./file";
+import { loadCommand, newDesign, saveAsCommand, saveCommand } from "./file";
 import { pause, play, stopReplay } from "./replay";
 import { unsaved, useStore } from "./store";
 import { voiceBusy } from "./voice";
@@ -106,16 +107,17 @@ export function installKeys(): () => void {
     if (inViewer(e) || !(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase();
     // Ctrl+, opens Preferences (prefs.rs; NuoCAD › Preferences… names the key), also from a field.
-    const run = k === "s" ? () => saveDesign(e.shiftKey) : e.shiftKey ? null : k === "o" ? openDesign : k === "n" ? newDesign : k === "," ? () => openPreferences() : null;
+    const run = k === "s" ? (e.shiftKey ? saveAsCommand : saveCommand) : e.shiftKey ? null : k === "o" ? loadCommand : k === "n" ? newDesign : k === "," ? () => openPreferences() : null;
     if (!run) return;
     e.preventDefault();
-    // Not behind any modal window (Preferences, Demos, About, MCP Tutorial): Ctrl+, there would start Preferences over
-    // at its first page. This listener runs before the windows' own, so they cannot stop it.
+    // Not behind any modal window (Preferences, Demos, About, MCP Tutorial, the storage Save and Open dialogs): Ctrl+,
+    // there would start Preferences over at its first page. This listener runs before the windows' own, so they cannot stop it.
     if (!e.repeat && !anyModalOpen()) void run();
   };
   const WINDOW_KEYS = new Set(["Escape", "Enter", "Delete", "Backspace", " "]);
   const key = (e: KeyboardEvent) => {
     if (inViewer(e)) return;
+    if (useStorageDialog.getState().dialog) return;
     const s = useStore.getState();
     const t = e.target as HTMLElement;
     if (
