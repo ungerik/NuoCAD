@@ -13,4 +13,3 @@ nuocad-kernel-api.workspace = true
 nuocad-kernel-geom.workspace = true
 nuocad-kernel-geom-solidcore.workspace = true
 nuocad-kernel-occt.workspace = true
-serde_json.workspace = true

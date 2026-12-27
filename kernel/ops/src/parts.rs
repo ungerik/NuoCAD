@@ -5,7 +5,7 @@ use crate::fault::Result;
 use nuocad_kernel_api::Vec3;
 use nuocad_kernel_geom::js;
 use nuocad_kernel_geom::points::{EPS, PointCells};
-use nuocad_kernel_geom::vec3::{add, along, cross, dist, unit};
+use nuocad_kernel_geom::vec3::{along, cross, dist, unit};
 use nuocad_kernel_occt::{Kind, QuickBox, Shape, Shapes, compound};
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -273,9 +273,4 @@ pub fn spread_points(face: &Shape, most: usize) -> Result<Vec<Vec3>> {
 /// The unit normal at the point of a face's surface nearest `at`. A cone's comes from OCCT with the length of its radius.
 pub fn normal_near(face: &Shape, at: Vec3) -> Result<Vec3> {
     Ok(unit(face.normal_near(at)?))
-}
-
-/// A sum over points, divided by their number.
-pub fn mean(points: &[Vec3]) -> Vec3 {
-    points.iter().fold([0.0; 3], |m, p| add(m, *p)).map(|x| x / points.len() as f64)
 }

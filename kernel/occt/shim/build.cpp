@@ -3,6 +3,7 @@
 // The recipes are those of NuoCAD's adapter (src/kernel/replicad.ts). Lines, arcs, circles, wires, flat faces and prisms
 // are made as replicad 1.2.2 makes them (shapeHelpers.ts, addThickness.ts; MIT, Copyright (c) 2021 QuaroTech Sàrl; see
 // ATTRIBUTION.md), its sentences for a wire or face that fails included.
+#include "copies.hxx"
 #include "guard.hxx"
 
 #include <BRepAlgoAPI_Common.hxx>
@@ -39,6 +40,8 @@
 
 struct nk_boolean {
   std::unique_ptr<BRepAlgoAPI_BooleanOperation> builder;
+  // Of the inputs, which OCCT works on.
+  nk::Copies copies;
 };
 struct nk_fillet {
   std::unique_ptr<BRepFilletAPI_MakeFillet> builder;
@@ -188,14 +191,14 @@ int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, co
     if (kind == NK_FUSE) made->builder = std::make_unique<BRepAlgoAPI_Fuse>();
     else if (kind == NK_CUT) made->builder = std::make_unique<BRepAlgoAPI_Cut>();
     else made->builder = std::make_unique<BRepAlgoAPI_Common>();
+    nk::step("copy the inputs");
     NCollection_List<TopoDS_Shape> a, t;
-    for (uint32_t i = 0; i < arg_count; i++) a.Append(args[i]->shape);
-    for (uint32_t i = 0; i < tool_count; i++) t.Append(tools[i]->shape);
+    for (uint32_t i = 0; i < arg_count; i++) a.Append(made->copies.of(args[i]->shape));
+    for (uint32_t i = 0; i < tool_count; i++) t.Append(made->copies.of(tools[i]->shape));
     BRepAlgoAPI_BooleanOperation& b = *made->builder;
     b.SetArguments(a);
     b.SetTools(t);
     b.SetRunParallel(false);
-    b.SetNonDestructive(true);
     b.SetToFillHistory(history != 0);
     if (fuzzy > 0) b.SetFuzzyValue(fuzzy);
     nk::step("build");
@@ -207,17 +210,26 @@ int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, co
 }
 
 int nk_boolean_simplify(nk_boolean* made, int faces, double angle) {
-  NK_RECIPE({ made->builder->SimplifyResult(true, faces != 0, angle); });
-}
-
-int nk_boolean_shape(const nk_boolean* made, nk_shape** out) {
-  NK_RECIPE({ *out = new nk_shape{made->builder->Shape()}; });
-}
-
-int nk_boolean_image(nk_boolean* made, const nk_shape* part, int* gone, nk_shapes** out) {
   NK_RECIPE({
-    *gone = made->builder->IsDeleted(part->shape);
-    *out = *gone ? new nk_shapes() : listed(made->builder->Modified(part->shape));
+    made->copies.changed();
+    made->builder->SimplifyResult(true, faces != 0, angle);
+  });
+}
+
+int nk_boolean_shape(nk_boolean* made, nk_shape** out) {
+  NK_RECIPE({ *out = new nk_shape{made->copies.restored(made->builder->Shape())}; });
+}
+
+int nk_boolean_image(nk_boolean* made, const nk_shape* face, int* gone, nk_shapes** out) {
+  NK_RECIPE({
+    const TopoDS_Shape given = made->copies.face(face->shape);
+    auto list = std::make_unique<nk_shapes>();
+    *gone = made->builder->IsDeleted(given);
+    if (!*gone) {
+      for (const TopoDS_Shape& s : made->builder->Modified(given)) list->add(made->copies.restored(s));
+      if (list->items.empty()) list->add(made->copies.restored(given));
+    }
+    *out = list.release();
   });
 }
 

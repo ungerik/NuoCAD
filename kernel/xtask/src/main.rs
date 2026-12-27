@@ -5,7 +5,7 @@
 //! cargo run -p xtask -- module [--variant <name>]   compile the shim and the crates and link the module
 //! cargo run -p xtask -- ffi    [--check]            write kernel/occt/src/ffi.rs, or fail where it is out of date
 //! cargo run -p xtask -- types  [--check]            write src/kernel/generated/, or fail where it is out of date
-//! cargo run -p xtask -- size                        the module's size: raw, gzip and brotli
+//! cargo run -p xtask -- size                        the links that scripts/kernel/size.ts measures
 //! cargo run -p xtask -- key    [--variant <name>]   the name of OCCT's build, for a cache
 //! ```
 //!
@@ -37,7 +37,7 @@ fn run(args: &[String]) -> Outcome {
         Some("module") => module::link(&Build::new(variant)?),
         Some("ffi") => ffi::write(args.iter().any(|a| a == "--check")),
         Some("types") => types::write(args.iter().any(|a| a == "--check")),
-        Some("size") => size::report(&Build::new(variant)?),
+        Some("size") => size::links(&Build::new(variant)?),
         Some("key") => {
             println!("{}", Build::new(variant)?.key()?);
             Ok(())

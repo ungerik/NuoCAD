@@ -1,6 +1,7 @@
 // NuoCAD's own kernel module as the second adapter (adapter.ts), from where `cargo run -p xtask -- module` left it or
 // from the folder NUOCAD_KERNEL_MODULE names. scripts/kernel/lane-occt.sh builds and copies it.
 
+import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { StartModule } from "../../src/kernel/client/instance.js";
@@ -12,7 +13,8 @@ export const MODULE_FOLDER = path.resolve(import.meta.dirname, "../..", process.
 
 export async function openModule(): Promise<ModuleKernel> {
   const { default: start } = (await import(/* @vite-ignore */ pathToFileURL(path.join(MODULE_FOLDER, "nuocad-kernel.js")).href)) as { default: StartModule };
-  return initModuleKernel(start);
+  // Read here: in a test's browser environment the module would ask the page's server for its file.
+  return initModuleKernel(start, { module: WebAssembly.compile(fs.readFileSync(path.join(MODULE_FOLDER, "nuocad-kernel.wasm"))) });
 }
 
 /** Pieces of memory of changing sizes, some kept for a while: the next shape lands elsewhere. */

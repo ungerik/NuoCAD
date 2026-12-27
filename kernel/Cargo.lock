@@ -22,7 +22,6 @@ dependencies = [
  "nuocad-kernel-geom",
  "nuocad-kernel-geom-solidcore",
  "nuocad-kernel-occt",
- "serde_json",
 ]
 
 [[package]]

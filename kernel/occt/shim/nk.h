@@ -231,13 +231,14 @@ int nk_closed_solid(const nk_shape* const* faces, uint32_t count, double toleran
 #define NK_CUT 1
 #define NK_COMMON 2
 typedef struct nk_boolean nk_boolean;
-/* A boolean, built and not yet simplified. OCCT is told to change none of its inputs. */
+/* A boolean, built and not yet simplified. OCCT works on copies of the inputs (copies.hxx), for it changes them. */
 int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, const nk_shape* const* tools, uint32_t tool_count, double fuzzy, int history, nk_boolean** out);
 /* Joins the edges, and with `faces` the faces, that lie side by side on one curve or surface. */
 int nk_boolean_simplify(nk_boolean* made, int faces, double angle);
-int nk_boolean_shape(const nk_boolean* made, nk_shape** out);
-/* What became of an input's part: `gone`, else the parts it was changed into, none where it is as it was. */
-int nk_boolean_image(nk_boolean* made, const nk_shape* part, int* gone, nk_shapes** out);
+int nk_boolean_shape(nk_boolean* made, nk_shape** out);
+/* What became of an input's face: `gone`, else the parts of the result it became, which can be itself.
+ */
+int nk_boolean_image(nk_boolean* made, const nk_shape* face, int* gone, nk_shapes** out);
 void nk_boolean_free(nk_boolean* made);
 
 typedef struct nk_fillet nk_fillet;

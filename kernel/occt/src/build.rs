@@ -108,7 +108,8 @@ fn image(call: impl FnOnce(*mut i32, *mut *mut ffi::nk_shapes) -> i32) -> Result
     })
 }
 
-/// A boolean that was built, with its record of what became of the inputs' parts. OCCT changes none of them.
+/// A boolean that was built, with its record of what became of the inputs' parts. OCCT works on copies of the inputs, so an
+/// image is never `Same`: it is the part in the result.
 pub struct Boolean(NonNull<ffi::nk_boolean>);
 
 impl Boolean {

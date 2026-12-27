@@ -24,7 +24,7 @@ const LINK: &[&str] = &[
 ];
 
 /// The functions JavaScript calls (kernel/wasm/src/lib.rs), and the shim's debug area.
-const EXPORTS: &[&str] = &[
+pub const EXPORTS: &[&str] = &[
     "nuocad_start",
     "nuocad_alloc",
     "nuocad_free",
@@ -49,24 +49,35 @@ pub fn made(build: &Build) -> Made {
     Made { js: folder.join("nuocad-kernel.js"), wasm: folder.join("nuocad-kernel.wasm") }
 }
 
-pub fn link(build: &Build) -> Outcome {
+/// What the final link takes.
+pub struct Parts {
+    pub occt: PathBuf,
+    shim: Vec<PathBuf>,
+    crates: PathBuf,
+}
+
+/// Compiles the shim and the crates.
+pub fn prepared(build: &Build) -> Outcome<Parts> {
     build.emscripten()?;
     let occt = build.installed()?;
     if !occt.join("complete").is_file() {
         return Err("OCCT is not built: cargo run -p xtask -- occt".into());
     }
-    let shim = shim(build, &occt)?;
-    let crates = crates(build)?;
+    Ok(Parts { shim: shim(build, &occt)?, crates: crates(build)?, occt })
+}
+
+pub fn link(build: &Build) -> Outcome {
+    let parts = prepared(build)?;
     let made = made(build);
-    let folder = made.js.parent().ok_or("no folder")?;
-    fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    link_as(build, &occt, &shim, &crates, &made.js, &[])?;
+    fs::create_dir_all(made.js.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
+    link_with(build, &parts, &made.js, EXPORTS, &[])?;
     eprintln!("xtask: {} bytes in {}", fs::metadata(&made.wasm).map_err(|e| e.to_string())?.len(), made.wasm.display());
     Ok(())
 }
 
-/// The final link. `extra` are further arguments, for the second link that measures OCCT's share.
-pub fn link_as(build: &Build, occt: &Path, shim: &[PathBuf], crates: &Path, js: &Path, extra: &[String]) -> Outcome {
+/// The final link. What none of `exports` needs is left out. `extra` are further arguments, for the links that measure sizes.
+pub fn link_with(build: &Build, parts: &Parts, js: &Path, exports: &[&str], extra: &[String]) -> Outcome {
+    let Parts { occt, shim, crates } = parts;
     let mut libraries: Vec<PathBuf> = fs::read_dir(occt.join("lib"))
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -76,7 +87,7 @@ pub fn link_as(build: &Build, occt: &Path, shim: &[PathBuf], crates: &Path, js: 
     let mut link = Command::new("em++");
     // With the compiler's -g the linked module would keep the DWARF of every object.
     link.args(build.variant.cxx().iter().filter(|f| !f.starts_with("-g"))).args(LINK);
-    link.arg(format!("-sEXPORTED_FUNCTIONS={}", EXPORTS.iter().map(|e| format!("_{e}")).collect::<Vec<_>>().join(",")));
+    link.arg(format!("-sEXPORTED_FUNCTIONS={}", exports.iter().map(|e| format!("_{e}")).collect::<Vec<_>>().join(",")));
     link.args(optimized(build.variant));
     link.args(shim).arg(crates).args(extra);
     // OCCT's toolkits need each other both ways.
@@ -97,7 +108,7 @@ fn optimized(variant: Variant) -> &'static [&'static str] {
 }
 
 /// The shim's objects, compiled anew where a file is younger than its object.
-pub fn shim(build: &Build, occt: &Path) -> Outcome<Vec<PathBuf>> {
+fn shim(build: &Build, occt: &Path) -> Outcome<Vec<PathBuf>> {
     let from = build.kernel.join("occt/shim");
     let to = build.out.join(format!("shim-{}", build.variant.name()));
     fs::create_dir_all(&to).map_err(|e| e.to_string())?;

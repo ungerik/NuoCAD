@@ -90,6 +90,11 @@ fn face_edge_points(shape: &Shape) -> Result<Vec<Vec<EdgePoints>>> {
     faces_of(shape)?.iter().map(|f| edges_of(f)?.iter().map(|e| Ok(EdgePoints { mid: e.middle()?, ends: e.ends()? })).collect()).collect()
 }
 
+/// Per face of a shape the middles of its edges.
+pub fn face_mids(shape: &Shape) -> Result<Vec<Vec<Vec3>>> {
+    faces_of(shape)?.iter().map(|f| edges_of(f)?.iter().map(|e| Ok(e.middle()?)).collect()).collect()
+}
+
 /// Sorted by name, and numbered anew in that order.
 fn by_role<T: Named>(items: &mut [T], mut set: impl FnMut(&mut T, u32)) {
     items.sort_by(|a, b| compare(a.role(), b.role()));
