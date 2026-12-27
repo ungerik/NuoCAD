@@ -11,7 +11,7 @@ import { toolContext } from "../src/mcp/context.js";
 import { nodeFileHandlers } from "../src/mcp/files.js";
 import { assetName, writeProject, type Project } from "../src/project/container.js";
 import { createIgnoreMatcher } from "../src/project/ignore.js";
-import { entryDigests, folderUse, planFolderSave, projectToEntries } from "../src/project/tree.js";
+import { entryDigests, foldersOf, folderUse, planFolderSave, projectToEntries } from "../src/project/tree.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { DropboxBackend } from "../src/storage/dropbox.js";
 import { gdriveLocator, GoogleDriveBackend } from "../src/storage/gdrive.js";
@@ -94,6 +94,25 @@ describe("a folder's own files", () => {
 });
 
 describe("a save into a project folder", () => {
+  // macOS and Windows: there `Notes.txt` would be written into the user's `notes.txt`.
+  it("takes names that differ only in case for the same file", () => {
+    const entries = projectToEntries(project({ "Notes.txt": text("x"), "docs/a.txt": text("x"), "new.txt": text("x") }));
+    const plan = planFolderSave({ entries, there: new Map([["notes.txt", 1], ["Docs/a.txt", 1]]), project: false, ignores: () => false });
+    expect(plan.write).toEqual(["new.txt", "log.jsonl", "manifest.json"].sort((a, b) => plan.write.indexOf(a) - plan.write.indexOf(b)));
+    expect(foldersOf(entries).has("docs")).toBe(true);
+    expect(folderUse(["Manifest.json"], null)).toBe("foreign");
+  });
+
+  it("writes an asset again that someone changed in place", async () => {
+    const dir = folder();
+    const loc = localLocator(dir, "directory");
+    const design = project({ [assetName(STEP, "step")]: STEP });
+    const saved = await local.save(loc, design);
+    fs.writeFileSync(path.join(dir, assetName(STEP, "step")), "ISO-10303-21; edited");
+    await local.save(loc, { ...design, log: '{"schema":1,"x":1}\n' }, { previous: saved });
+    expect((await local.load(loc)).project.files.get(assetName(STEP, "step"))).toEqual(STEP);
+  });
+
   const local = new LocalFsBackend();
 
   it("writes a whole project where someone deleted it, or a part of it", async () => {
@@ -119,7 +138,7 @@ describe("a save into a project folder", () => {
 
   it("overwrites every file when told to, and leaves tracks that are only left out", () => {
     const entries = projectToEntries(project(), undefined, { includeSessions: false });
-    const there = new Set(["log.jsonl", "manifest.json", "audio.jsonl", "sessions/s1.jsonl", "sessions/mine.txt", "notes.txt"]);
+    const there = new Map(["log.jsonl", "manifest.json", "audio.jsonl", "sessions/s1.jsonl", "sessions/mine.jsonl", "notes.txt"].map((f) => [f, null]));
     const plan = (o: object) => planFolderSave({ entries, there, project: true, ignores: () => false, includeSessions: false, ...o });
     const previous = entryDigests(entries);
     expect(plan({ previous })).toMatchObject({ write: [], remove: [] });
@@ -191,6 +210,27 @@ describe("local Git, beside the user's own work", () => {
     await backend.save(loc, changed(mine, '{"schema":1,"mine":2}\n'), { previous: saved });
   });
 
+  it("refuses records another program added or removed, and another design's place", async () => {
+    const { repo, backend } = start();
+    const loc = localGitLocator({ repoPath: repo, subpath: "part" }, "directory");
+    const saved = await backend.save(loc, project());
+    await expect(backend.save(loc, project())).rejects.toMatchObject({ code: "Conflict", message: expect.stringContaining("already a design") });
+    fs.writeFileSync(path.join(repo, "part/audio.jsonl"), "{}\n");
+    await expect(backend.save(loc, project({ "audio.jsonl": text("mine") }), { previous: saved })).rejects.toMatchObject({ code: "Conflict" });
+  });
+
+  it("can save again after a commit that failed, and starts a repository around the user's files", async () => {
+    const { repo, git, backend } = start();
+    fs.writeFileSync(path.join(repo, "README.md"), "my own\n");
+    const loc = localGitLocator({ repoPath: repo, subpath: "part" }, "directory");
+    fs.writeFileSync(path.join(repo, ".git/hooks/pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    await expect(backend.initAndSave(loc, project())).rejects.toMatchObject({ code: "IO" });
+    fs.rmSync(path.join(repo, ".git/hooks/pre-commit"));
+    await backend.initAndSave(loc, changed(project(), '{"schema":1,"x":1}\n'));
+    expect(git("ls-files")).toContain("part/log.jsonl");
+    expect([read(repo, "README.md"), read(repo, ".gitignore")]).toEqual(["my own\n", "sessions/\n"]);
+  });
+
   it("leaves session tracks it is not asked for out of the commit, ignored by Git or not", async () => {
     const { repo, git, backend } = start();
     const loc = localGitLocator({ repoPath: repo, subpath: "part" }, "directory");
@@ -212,7 +252,7 @@ describe("local Git, beside the user's own work", () => {
     const loc = localGitLocator({ repoPath: repo, subpath: "part", branch: "main" }, "directory");
     await backend.save(loc, project());
     git("checkout", "-q", "-b", "other");
-    await backend.save(localGitLocator({ repoPath: repo, subpath: "part", branch: "other" }, "directory"), changed(project(), '{"schema":1,"other":1}\n'));
+    await backend.save(localGitLocator({ repoPath: repo, subpath: "part", branch: "other" }, "directory"), changed(project(), '{"schema":1,"other":1}\n'), { force: true });
     expect(await backend.load(loc)).toMatchObject({ readOnly: true, project: { log: project().log } });
   });
 });
@@ -328,6 +368,11 @@ describe("cloud services", () => {
       const late = expect(safeFetch(hung as never, "https://api.example.com/x?token=1")).rejects.toMatchObject({ code: "Network", message: "api.example.com did not answer in time" });
       await vi.advanceTimersByTimeAsync(61_000);
       await late;
+      // Headers and then nothing: a body that doesn't end would hold up every later save.
+      const half = new Response(new ReadableStream({ start: (c) => c.enqueue(text("{")) }));
+      const stalled = expect(safeFetch(async () => half, "https://api.example.com").then((r) => r.text())).rejects.toBeDefined();
+      await vi.advanceTimersByTimeAsync(61_000);
+      await stalled;
       const stop = new AbortController();
       const stopped = expect(safeFetch(hung as never, "https://api.example.com", { signal: stop.signal })).rejects.toMatchObject({ code: "Cancelled" });
       stop.abort();
@@ -414,6 +459,24 @@ describe("S3", () => {
     const first = await blind.save(loc, project());
     expect(first.warnings).toEqual([expect.stringContaining("ETag")]);
     expect((await blind.save(loc, project(), { previous: first })).warnings).toHaveLength(1); // saved all the same
+  });
+
+  it("takes no newer revision for the one it read", async () => {
+    const b = bucket({ etag: false });
+    let after = () => undefined as void;
+    const fetch = (async (u: string, init?: RequestInit) => {
+      const res = await (b.fetch as (u: string, init?: RequestInit) => Promise<Response>)(u, init);
+      if (init?.method === "GET" && !u.includes("list-type")) after();
+      return res;
+    }) as never;
+    const s3 = new S3Backend({ getConfig: () => cfg, fetch });
+    const loc = s3Locator("a", "parts", cfg.endpoint);
+    await s3.save(loc, project());
+    after = () => {
+      after = () => undefined;
+      b.objects.set("a.nuocad", { bytes: writeProject({ ...project(), log: '{"schema":1,"theirs":1}\n' }), rev: 2 });
+    };
+    expect(await s3.load(loc)).toMatchObject({ revisionToken: '"2"', project: { log: '{"schema":1,"theirs":1}\n' } });
   });
 
   it("compares before a save back where the server knows no conditions", async () => {

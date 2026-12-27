@@ -87,7 +87,7 @@ describe("the desktop edition's storage credentials", () => {
     const no = async () => { throw new Error("User denied access"); };
     const refusing = createStorageSecrets({ userData: dir, box: { ...keychain, encrypt: no, decrypt: no } });
     expect(await refusing.load()).toEqual({ text: null, problem: "The remembered sign-ins could not be read from this computer (User denied access). They are still kept: restart NuoCAD to try again." });
-    expect(await refusing.save("{}")).toMatchObject({ kept: false, problem: expect.stringContaining("could not be kept") });
+    expect(await refusing.save(JSON.stringify({ dropboxToken: "new" }))).toMatchObject({ kept: false, problem: expect.stringContaining("could not be kept") });
     expect(await createStorageSecrets({ userData: dir, box: keychain }).load()).toEqual({ text: CREDENTIALS });
     // Forgetting them is still possible.
     expect(await refusing.save(null)).toEqual({ kept: false, encrypted: false });
@@ -106,9 +106,33 @@ describe("the desktop edition's storage credentials", () => {
     expect(fs.readdirSync(dir)).toEqual(["storage-secrets.json"]);
     // A Forget takes those set aside too.
     await locked.load();
-    await locked.save("{}");
+    await locked.save(JSON.stringify({ onedriveToken: "x" }));
+    expect(fs.readdirSync(dir)).toHaveLength(2);
     await locked.save(null);
     expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("brings back, after several starts that could not read, all but the services disconnected since", async () => {
+    const dir = tmp();
+    const locked = () => createStorageSecrets({ userData: dir, box: { ...keychain, decrypt: async () => { throw new Error("locked"); } } });
+    await createStorageSecrets({ userData: dir, box: keychain }).save(JSON.stringify({ gdriveSignIn: { accessToken: "g" }, githubToken: "old", s3AccessKeyId: "id", s3SecretAccessKey: "key" }));
+    const first = locked();
+    await first.load();
+    await first.save(JSON.stringify({ dropboxToken: "d", githubSignIn: { accessToken: "new" } }));
+    const second = locked();
+    await second.load();
+    await second.save(JSON.stringify({ onedriveToken: "o", githubSignIn: { accessToken: "newer" } }));
+    await second.save(JSON.stringify({ onedriveToken: "o", githubToken: "" })); // disconnected from GitHub
+    await second.save("{}"); // and from OneDrive: none left
+    const { text } = await createStorageSecrets({ userData: dir, box: keychain }).load();
+    expect(JSON.parse(text!)).toEqual({ gdriveSignIn: { accessToken: "g" }, dropboxToken: "d", s3AccessKeyId: "id", s3SecretAccessKey: "key" });
+  });
+
+  it("never asks the keychain for having nothing to keep", async () => {
+    const dir = tmp();
+    let asked = 0;
+    const secrets = createStorageSecrets({ userData: dir, box: { ...keychain, available: async () => (asked++, true) } });
+    expect([await secrets.load(), await secrets.save("{}"), asked]).toEqual([{ text: null }, { kept: false, encrypted: false }, 0]);
   });
 
   // A full disk, or a keychain that refuses, while one sign-in is renewed. But a service the user disconnected must not

@@ -79,7 +79,8 @@ export async function throwHttpError(res: Response, context: string, codeOverrid
 
 export type SafeFetchInit = Omit<RequestInit, "signal"> & { readonly signal?: AbortSignal | null | undefined };
 
-/** How long a service may take to begin its answer, besides the time a slow line needs for the request's body. */
+/** How long a service may take to begin its answer, besides the time a slow line needs for the request's body, and to go on
+ *  with it. */
 const ANSWER_MS = 60_000;
 const SLOWEST_BYTES_PER_MS = 20;
 
@@ -90,7 +91,6 @@ export async function safeFetch(fetchFn: FetchLike, url: string, init?: SafeFetc
   const { signal, ...rest } = init ?? {};
   const body = rest.body;
   const bytes = typeof body === "string" ? body.length : body instanceof Uint8Array ? body.byteLength : 0;
-  // Stopped by `signal` for as long as the answer is read, and by the time only until it begins.
   const stop = new AbortController();
   if (signal?.aborted) stop.abort();
   signal?.addEventListener("abort", () => stop.abort(), { once: true });
@@ -98,7 +98,7 @@ export async function safeFetch(fetchFn: FetchLike, url: string, init?: SafeFetc
   const timer = setTimeout(() => ((late = true), stop.abort()), ANSWER_MS + bytes / SLOWEST_BYTES_PER_MS);
   const host = URL.canParse(url) ? new URL(url).host : url;
   try {
-    return await fetchFn(url, { ...rest, cache: "no-store", signal: stop.signal });
+    return withoutStall(await fetchFn(url, { ...rest, cache: "no-store", signal: stop.signal }), host, () => stop.abort());
   } catch (e) {
     if (late) throw new StorageError("Network", `${host} did not answer in time`, { cause: e });
     if (e instanceof Error && e.name === "AbortError") throw new StorageError("Cancelled", "request cancelled", { cause: e });
@@ -106,4 +106,27 @@ export async function safeFetch(fetchFn: FetchLike, url: string, init?: SafeFetc
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** `res`, whose body fails as "Network" when nothing more of it arrives for ANSWER_MS. */
+function withoutStall(res: Response, host: string, stop: () => void): Response {
+  if (!res.body) return res;
+  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(c) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const stalled = new Promise<never>((_, no) => (timer = setTimeout(() => (no(new StorageError("Network", `${host} stopped answering`)), stop()), ANSWER_MS)));
+      try {
+        const { done, value } = await Promise.race([reader.read(), stalled]);
+        if (done) c.close();
+        else c.enqueue(value);
+      } catch (e) {
+        c.error(e);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    cancel: (why) => reader.cancel(why),
+  });
+  return new Response(body as BodyInit, { status: res.status, statusText: res.statusText, headers: res.headers });
 }

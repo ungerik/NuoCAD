@@ -159,25 +159,24 @@ function parseParams(locator: ProjectLocator): LocalGitParams {
   return { repoPath: path.resolve(repoPath), subpath: clean, ...(typeof branch === "string" && branch ? { branch } : {}) };
 }
 
-/** Whether the design at `target` is no longer as `previous` has it: edited there without a commit, which HEAD doesn't
- *  tell. One not there any more is no change to lose. */
-function changedOnDisk(target: string, previous: ReadonlyMap<string, string>): boolean {
-  if (!fs.existsSync(target)) return false;
-  let now: ReadonlyMap<string, string>;
+/** The digests of the records of the design at `target` now, or null when there is none. */
+function recordsAt(target: string): ReadonlyMap<string, string> | "unreadable" | null {
+  if (!fs.existsSync(target)) return null;
   if (fs.statSync(target).isDirectory()) {
-    const files = REVISION_FILES.map((name) => [name, path.join(target, name)] as const).filter(([name, file]) => previous.has(name) && fs.existsSync(file));
-    now = new Map(files.map(([name, file]) => [name, sha256Bytes(new Uint8Array(fs.readFileSync(file)))]));
-  } else {
-    const read = readProject(new Uint8Array(fs.readFileSync(target)));
-    if (!read.ok) return true;
-    now = entryDigests(projectToEntries(read.project));
+    const files = REVISION_FILES.map((name) => [name, path.join(target, name)] as const).filter(([, file]) => fs.existsSync(file));
+    return files.length ? new Map(files.map(([name, file]) => [name, sha256Bytes(new Uint8Array(fs.readFileSync(file)))])) : null;
   }
-  return REVISION_FILES.some((name) => now.has(name) && previous.has(name) && now.get(name) !== previous.get(name));
+  const read = readProject(new Uint8Array(fs.readFileSync(target)));
+  return read.ok ? entryDigests(projectToEntries(read.project)) : "unreadable";
 }
+
+const sameRecords = (a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean => REVISION_FILES.every((name) => a.get(name) === b.get(name));
 
 export class LocalGitBackend implements VersionedStorageBackend {
   readonly id = LOCAL_GIT_BACKEND_ID;
   readonly label = "Local Git Repository";
+  /** What a save wrote whose commit then failed, by its place: another try is no conflict with it. */
+  private readonly uncommitted = new Map<string, ReadonlyMap<string, string>>();
   readonly capabilities: StorageCapabilities = {
     encodings: ["directory", "zip"],
     defaultEncoding: "directory",
@@ -370,15 +369,20 @@ export class LocalGitBackend implements VersionedStorageBackend {
 
     const repoReal = fs.realpathSync(p.repoPath);
     const target = p.subpath ? path.join(repoReal, ...p.subpath.split("/")) : repoReal;
-    if (!options?.force && options?.previous?.entryDigests && changedOnDisk(target, options.previous.entryDigests)) {
-      throw new StorageError("Conflict", `${target} changed on disk since it was opened or saved here`, { remoteRevision: currentHead ?? undefined });
+    if (p.subpath) assertRepoRelPath(repoReal, p.subpath);
+    if (!options?.force) {
+      // An edit nobody committed doesn't move HEAD.
+      const now = recordsAt(target);
+      const ours = [options?.previous?.entryDigests, this.uncommitted.get(target)].filter((d) => d !== undefined);
+      if (now === "unreadable" || (now && (options?.previous?.entryDigests || now.has(LOG_FILE)) && !ours.some((d) => sameRecords(now, d)))) {
+        throw new StorageError("Conflict", options?.previous ? `${target} changed on disk since it was opened or saved here` : `There is already a design at ${target}`, { remoteRevision: currentHead ?? undefined });
+      }
     }
     const stagePaths: string[] = [];
     let digests: ReadonlyMap<string, string>;
 
     if (locator.encoding === "zip") {
       if (!p.subpath) throw new StorageError("BadFormat", "zip project in Git requires a filename in subpath (e.g. part.nuocad)");
-      const safeTarget = assertRepoRelPath(repoReal, p.subpath);
       let bytes: Uint8Array;
       try {
         bytes = writeProject(project, undefined, { includeSessions });
@@ -386,12 +390,11 @@ export class LocalGitBackend implements VersionedStorageBackend {
         if (e instanceof ProjectBoundsError) throw new StorageError("TooLarge", e.message, { cause: e });
         throw new StorageError("IO", errorText(e), { cause: e });
       }
-      fs.mkdirSync(path.dirname(safeTarget), { recursive: true });
-      writeFileAtomicGit(safeTarget, bytes);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      writeFileAtomicGit(target, bytes);
       stagePaths.push(p.subpath);
       digests = entryDigests(projectToEntries(project, undefined, { includeSessions }));
     } else {
-      if (p.subpath) assertRepoRelPath(repoReal, p.subpath);
       const prefix = p.subpath ? `${p.subpath}/` : "";
       const entries = projectToEntries(project, undefined, { includeSessions, maxPngCompression: true });
       // saveDirectory never writes a hidden path, such as a `.git/config` in a design from a stranger.
@@ -418,10 +421,13 @@ export class LocalGitBackend implements VersionedStorageBackend {
       digests = savedDir.entryDigests!;
     }
 
-    // Write & stage optional template files at repo root.
+    this.uncommitted.set(target, digests);
+
+    // Write & stage optional template files at repo root, where the user has none of their own.
     if (options?.templateFiles) {
       for (const [rel, bytes] of options.templateFiles) {
         const abs = assertRepoRelPath(repoReal, rel);
+        if (fs.existsSync(abs)) continue;
         fs.mkdirSync(path.dirname(abs), { recursive: true });
         writeFileAtomicGit(abs, bytes);
         stagePaths.push(rel);
@@ -473,6 +479,7 @@ export class LocalGitBackend implements VersionedStorageBackend {
       await this.gitText(p.repoPath, ["commit", "-m", message, "--", ...existingOrTracked]);
       commitSha = (await this.headSha(p.repoPath)) ?? undefined;
     }
+    this.uncommitted.delete(target);
 
     return {
       locator,

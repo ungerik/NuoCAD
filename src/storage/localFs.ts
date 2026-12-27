@@ -18,6 +18,7 @@ import {
   entriesToProject,
   entryDigests,
   foldersOf,
+  foldName,
   folderToken,
   folderUse,
   LOG_FILE,
@@ -34,6 +35,7 @@ import {
   type Project,
 } from "../project/tree.js";
 import { errorText } from "../util/error.js";
+import { withLeftovers } from "./folder.js";
 import {
   StorageError,
   type LoadedProject,
@@ -445,13 +447,14 @@ export function directoryUse(dirPath: string): "project" | "foreign" | "free" {
 }
 
 /** The files in a directory, in the folders a save looks at (foldersOf), without following links to directories. */
-function filesThere(rootReal: string, folders: ReadonlySet<string>): Set<string> {
-  const out = new Set<string>();
+function filesThere(rootReal: string, folders: ReadonlySet<string>): Map<string, number | null> {
+  const out = new Map<string, number | null>();
   const look = (rel: string): void => {
     for (const item of fs.readdirSync(path.join(rootReal, ...rel.split("/").filter(Boolean)), { withFileTypes: true })) {
       const at = rel ? `${rel}/${item.name}` : item.name;
-      if (!item.isDirectory()) out.add(at);
-      else if (folders.has(at)) look(at);
+      if (item.isFile()) out.set(at, fs.statSync(path.join(rootReal, ...at.split("/")), { throwIfNoEntry: false })?.size ?? null);
+      else if (!item.isDirectory()) out.set(at, null);
+      else if (folders.has(foldName(at))) look(at);
     }
   };
   look("");
@@ -549,6 +552,7 @@ export function saveDirectory(
   }
 
   const removedPaths: string[] = [];
+  const left: string[] = [];
   for (const rel of plan.remove) {
     if (templateKeys.has(rel)) continue;
     assertConfinedWritePath(rootReal, rel);
@@ -566,7 +570,7 @@ export function saveDirectory(
       }
     } catch (e) {
       if (e instanceof StorageError) throw e;
-      // Best-effort cleanup for ENOENT
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") left.push(rel);
     }
   }
 
@@ -586,7 +590,7 @@ export function saveDirectory(
 
   let totalBytes = 0;
   for (const bytes of entries.values()) totalBytes += bytes.length;
-  return { locator, revisionToken: directoryToken(rootReal), entryDigests: plan.digests, totalBytes, writtenPaths: plan.write, removedPaths };
+  return { locator, revisionToken: directoryToken(rootReal), ...withLeftovers(plan.digests, left), totalBytes, writtenPaths: plan.write, removedPaths };
 }
 
 /** Refuses writing into `.git` metadata or through any existing symlink (including broken symlinks) escaping `rootReal`. */

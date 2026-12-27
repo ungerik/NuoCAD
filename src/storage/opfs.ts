@@ -135,7 +135,7 @@ export class OpfsBackend implements StorageBackend {
     return { ...(await readFolder(dir, key)), locator };
   }
 
-  async save(locator: ProjectLocator, project: Project, options?: SaveOptions): Promise<SavedState> {
+  async save(locator: ProjectLocator, project: Project, options?: SaveOptions, signal?: AbortSignal): Promise<SavedState> {
     const ws = await this.workspace(true);
     if (!ws) throw new StorageError("Unsupported", "Browser Workspace (OPFS) is unavailable");
     const key = this.keyOf(locator);
@@ -159,6 +159,7 @@ export class OpfsBackend implements StorageBackend {
         if (e instanceof ProjectBoundsError) throw new StorageError("TooLarge", e.message, { cause: e });
         throw new StorageError("IO", errorText(e), { cause: e });
       }
+      if (signal?.aborted) throw new StorageError("Cancelled", "cancelled");
       const fh = await ws.getFileHandle(key, { create: true });
       await writeFile(fh, bytes);
       const f = await fh.getFile();
@@ -170,7 +171,7 @@ export class OpfsBackend implements StorageBackend {
     }
 
     const dir = await ws.getDirectoryHandle(key, { create: true });
-    const { files: _files, ...saved } = await writeFolder(dir, locator.displayPath, project, options);
+    const { files: _files, ...saved } = await writeFolder(dir, locator.displayPath, project, options, signal);
     return { ...saved, locator };
   }
 

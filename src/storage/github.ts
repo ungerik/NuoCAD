@@ -728,12 +728,12 @@ export class GitHubBackend implements VersionedStorageBackend {
         if (e instanceof ProjectBoundsError) throw new StorageError("TooLarge", e.message, { cause: e });
         throw e;
       }
-      const there = new Set([...existingBlobs.keys()].filter((f) => f.startsWith(prefix)).map((f) => f.slice(prefix.length)));
+      const there = new Map([...existingBlobs.keys()].filter((f) => f.startsWith(prefix)).map((f) => [f.slice(prefix.length), null]));
       const readBlob = async (path: string): Promise<Uint8Array | null> => {
         const sha = existingBlobs.get(path);
         return sha ? this.fetchBlob(p.owner, p.repo, sha, signal) : null;
       };
-      const use = folderUse(there, await readBlob(`${prefix}${MANIFEST_FILE}`));
+      const use = folderUse(there.keys(), await readBlob(`${prefix}${MANIFEST_FILE}`));
       if (use === "foreign" && !options?.force) throw new StorageError("Conflict", `${at} is no NuoCAD project, but holds files a project's would overwrite (such as ${MANIFEST_FILE})`);
       const ignore = (await readBlob(`${prefix}${NUOCAD_IGNORE_FILE}`)) ?? (await readBlob(NUOCAD_IGNORE_FILE));
       const matcher = createIgnoreMatcher({ ignoreFileText: ignore && ignore.length <= MAX_IGNORE_BYTES ? new TextDecoder().decode(ignore) : null });

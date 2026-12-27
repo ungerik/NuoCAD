@@ -7,6 +7,7 @@ import {
   entriesToProject,
   entryDigests,
   foldersOf,
+  foldName,
   folderToken,
   folderUse,
   MANIFEST_FILE,
@@ -81,7 +82,8 @@ export async function useOfFolder(dir: FolderHandle): Promise<{ readonly use: "p
 export async function readFolder(dir: FolderHandle, label: string): Promise<Omit<LoadedProject, "locator">> {
   const matcher = await matcherOf(dir);
   const entries = new Map<string, Uint8Array>();
-  const stamps = new Map<string, string>();
+  // As a save takes it, also of files the ignore rules leave out; ahead of reading, so a change meanwhile counts.
+  const revisionToken = await tokenOf(dir);
   let total = 0;
   const walk = async (handle: FolderHandle, prefix: string): Promise<void> => {
     for await (const [name, child] of handle.entries()) {
@@ -96,19 +98,18 @@ export async function readFolder(dir: FolderHandle, label: string): Promise<Omit
       if (f.size > MAX_PART_BYTES) throw new StorageError("TooLarge", `${rel} is ${f.size} bytes, more than the ${MAX_PART_BYTES} a part may be`);
       total += f.size;
       if (total > MAX_TOTAL_BYTES) throw new StorageError("TooLarge", `${label} is larger than the ${MAX_TOTAL_BYTES} bytes a project may be`);
-      if (!prefix) stamps.set(name, stampOf(f));
       entries.set(rel, new Uint8Array(await f.arrayBuffer()));
     }
   };
   await walk(dir, "");
   const read = entriesToProject(entries);
   if (!read.ok) throw new StorageError("BadFormat", `${label}: ${read.error.code}: ${read.error.what}`);
-  return { project: read.project, revisionToken: folderToken((name) => stamps.get(name) ?? null), entryDigests: entryDigests(entries) };
+  return { project: read.project, revisionToken, entryDigests: entryDigests(entries) };
 }
 
 /** Writes the project into `dir`: only what changed, `log.jsonl` and `manifest.json` last. Refuses with a Conflict when it
- *  isn't as this design was last loaded or saved there. */
-export async function writeFolder(dir: FolderHandle, label: string, project: Project, options?: SaveOptions): Promise<Omit<SavedState, "locator"> & { readonly files: number }> {
+ *  isn't as this design was last loaded or saved there, or holds other files of a project's names. */
+export async function writeFolder(dir: FolderHandle, label: string, project: Project, options?: SaveOptions, signal?: AbortSignal): Promise<Omit<SavedState, "locator"> & { readonly files: number }> {
   let entries: Map<string, Uint8Array>;
   try {
     entries = projectToEntries(project, undefined, { includeSessions: options?.includeSessions, maxPngCompression: true });
@@ -122,21 +123,26 @@ export async function writeFolder(dir: FolderHandle, label: string, project: Pro
     throw new StorageError("Conflict", `${label} changed since it was opened or saved here`, { remoteRevision: now });
   }
 
+  const { use } = await useOfFolder(dir);
+  if (!force && use === "foreign") {
+    throw new StorageError("Conflict", previous ? `${label} changed since it was opened or saved here` : `${label} is no NuoCAD project, but holds files a project's would overwrite (such as ${MANIFEST_FILE})`);
+  }
+
   const matcher = await matcherOf(dir);
   const folders = foldersOf(entries);
-  const there = new Set<string>();
+  const there = new Map<string, number>();
   const look = async (handle: FolderHandle, prefix: string): Promise<void> => {
     for await (const [name, child] of handle.entries()) {
       const rel = prefix ? `${prefix}/${name}` : name;
-      if (child.kind === "file") there.add(rel);
-      else if (folders.has(rel)) await look(child, rel);
+      if (child.kind === "file") there.set(rel, (await child.getFile()).size);
+      else if (folders.has(foldName(rel))) await look(child, rel);
     }
   };
   await look(dir, "");
   const plan = planFolderSave({
     entries,
     there,
-    project: (await useOfFolder(dir)).use === "project",
+    project: use === "project",
     ignores: (rel) => matcher.ignores(rel),
     previous: previous?.entryDigests,
     force,
@@ -149,19 +155,28 @@ export async function writeFolder(dir: FolderHandle, label: string, project: Pro
     for (const part of parts.slice(0, -1)) at = await at.getDirectoryHandle(part, { create });
     return [at, parts.at(-1)!];
   };
+  if (signal?.aborted) throw new StorageError("Cancelled", "cancelled");
   for (const rel of plan.write) {
     const [at, name] = await parentOf(rel, true);
     await writeFile(await at.getFileHandle(name, { create: true }), entries.get(rel)!);
   }
+  const left: string[] = [];
   for (const rel of plan.remove) {
     try {
       const [at, name] = await parentOf(rel, false);
       await at.removeEntry(name);
-    } catch {
-      // Gone already, or in use: a stale file does the project no harm.
+    } catch (e) {
+      if (!(e instanceof Error && e.name === "NotFoundError")) left.push(rel);
     }
   }
-  return { revisionToken: await tokenOf(dir), entryDigests: plan.digests, files: entries.size };
+  return { revisionToken: await tokenOf(dir), ...withLeftovers(plan.digests, left), files: entries.size };
+}
+
+/** What a save says of files it should have deleted and could not: the user is told, as opening the project reads them
+ *  again, and the next save tries once more. */
+export function withLeftovers(digests: ReadonlyMap<string, string>, left: readonly string[]): Pick<SavedState, "entryDigests" | "warnings"> {
+  if (left.length === 0) return { entryDigests: digests };
+  return { entryDigests: new Map([...digests, ...left.map((rel) => [rel, ""] as const)]), warnings: [`could not delete ${left.join(", ")}, which is no longer part of the design`] };
 }
 
 export async function writeFile(fh: FolderFileHandle, bytes: Uint8Array): Promise<void> {

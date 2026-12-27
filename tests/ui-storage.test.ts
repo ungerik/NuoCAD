@@ -14,7 +14,7 @@ import { MAX_PART_BYTES } from "../src/project/tree.js";
 import type { Transport } from "../src/runtime/client.js";
 import type { Envelope, Request } from "../src/runtime/protocol.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import { OpfsBackend, s3Locator, StorageError, StorageRegistry, opfsLocator, type ProjectLocator, type OpfsDirHandle, type OpfsFileHandle, type StorageBackend } from "../src/storage/index.js";
+import { GITHUB_BACKEND_ID, githubLocator, OpfsBackend, s3Locator, type SaveOptions, StorageError, StorageRegistry, opfsLocator, type ProjectLocator, type OpfsDirHandle, type OpfsFileHandle, type StorageBackend } from "../src/storage/index.js";
 import { loadCommand, openHandedOver, saveAsCommand, saveCommand, saveDesign, setFileIO } from "../src/ui/file.js";
 import { configurePrefsStorage, type PrefsStorage } from "../src/ui/prefs.js";
 import {
@@ -676,6 +676,18 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
       expect(dir.files.get("log.jsonl")).not.toBe(theirs);
       expect(questions).toHaveLength(1);
 
+      // A folder whose log is gone and whose manifest.json is another program's by now.
+      questions.splice(0);
+      answer = false;
+      const ours = dir.files.get("manifest.json")!;
+      dir.files.delete("log.jsonl");
+      dir.files.set("manifest.json", new TextEncoder().encode("{}"));
+      expect(await saveCommand()).toBe(false);
+      expect([questions.length, dir.files.has("log.jsonl")]).toEqual([1, false]);
+      answer = true;
+      expect(await saveCommand()).toBe(true);
+      expect(dir.files.get("manifest.json")).toEqual(ours);
+
       // Picked for a design that isn't from there.
       questions.splice(0);
       answer = false;
@@ -690,6 +702,39 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     } finally {
       [g.showDirectoryPicker, g.confirm] = before;
     }
+  });
+
+  it("a cancelled Save that waits for its turn ends at once, and is never written", async () => {
+    const b = await heldBackend();
+    const first = saveDesignToBackend(opfsLocator("First", "directory"));
+    await b.until(1);
+    const stop = new AbortController();
+    const second = saveDesignToBackend(opfsLocator("Second", "directory"), undefined, stop.signal);
+    stop.abort();
+    expect(await second).toMatchObject({ ok: false, code: "Cancelled" });
+    b.finish(0);
+    expect((await first).ok).toBe(true);
+    const third = saveDesignToBackend(opfsLocator("Third", "directory"));
+    await b.until(2);
+    b.finish(1);
+    expect((await third).ok).toBe(true);
+    expect(b.written).toEqual(["First", "Third"]);
+  });
+
+  // Decision D7: a track shows how someone worked, and a repository may be public.
+  it("a track in a repository doesn't make Save add this sitting's, but having asked for it does", async () => {
+    await heldBackend();
+    const sent: (boolean | undefined)[] = [];
+    const reg = new StorageRegistry();
+    reg.register({ id: GITHUB_BACKEND_ID, label: "GitHub", capabilities: {}, save: async (loc: ProjectLocator, _p: unknown, o?: SaveOptions) => (sent.push(o?.includeSessions), { locator: loc, revisionToken: "1", entryDigests: new Map([["sessions/s1.jsonl", "x"]]) }) } as unknown as StorageBackend, { isDefault: true });
+    setStorageRegistry(reg);
+    const loc = githubLocator({ owner: "a", repo: "b", branch: "main", subpath: "" }, "directory", "b");
+    useStorageUI.getState().setCurrentSaved({ locator: loc, revisionToken: "1", entryDigests: new Map([["sessions/s1.jsonl", "x"]]) });
+    await saveDesignToBackend(loc);
+    await saveDesignToBackend(loc, { includeSessions: true });
+    await saveDesignToBackend(loc);
+    await saveDesignToBackend(loc);
+    expect(sent).toEqual([false, true, true, true]);
   });
 
   it("Save says that Export on save wrote nothing outside a local file", async () => {

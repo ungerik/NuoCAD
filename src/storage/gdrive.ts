@@ -177,7 +177,7 @@ export class GoogleDriveBackend implements StorageBackend {
       if (!checkRes.ok) await throwHttpError(checkRes, `Google Drive metadata ${fileId}`);
       const cur = (await checkRes.json()) as DriveRevision & { readonly trashed?: boolean };
       // Drive writes into a file in its trash too, and deletes it there after 30 days.
-      if (cur.trashed) throw new StorageError("NotFound", `${name} is in Google Drive's trash: restore it there, or use Save As… for another place`);
+      if (cur.trashed) throw new StorageError("NotFound", `${name} is in Google Drive's trash: restore it there, or use Save As… with another name`);
       const remote = revisionOf(cur);
       if (!options?.force && options?.previous?.revisionToken && remote && remote !== options.previous.revisionToken) {
         throw new StorageError("Conflict", `${name} was modified in Google Drive since it was loaded`, { remoteRevision: remote });

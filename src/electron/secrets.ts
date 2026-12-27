@@ -14,7 +14,7 @@ import type { SecretsRead, SecretsState } from "./api.js";
 import { writeWhole, type SecretBox } from "./compute.js";
 
 const SECRETS_FILE = "storage-secrets.json";
-/** What could not be read when new credentials had to be kept, for a later start that can. */
+/** What could not be read when new credentials had to be kept, for a later start that can (SetAside). */
 const UNREAD_FILE = "storage-secrets-unread.json";
 /** The largest text the page may keep: a few tokens and keys, with room to spare. */
 export const MAX_SECRETS_BYTES = 64 * 1024;
@@ -22,7 +22,8 @@ export const MAX_SECRETS_BYTES = 64 * 1024;
 export interface StorageSecrets {
   /** The text kept, or null when none is; with a problem when there is one that could not be read now. */
   load(): Promise<SecretsRead>;
-  /** Keeps `text`, or with null forgets what was kept; answers where it is kept. */
+  /** Keeps `text` in place of what was kept; null forgets everything, also what could not be read. Answers where it is
+   *  kept. */
   save(text: unknown): Promise<SecretsState>;
 }
 
@@ -35,6 +36,22 @@ function credentialsIn(text: string | null): Record<string, unknown> {
     return {};
   }
 }
+
+/** What the files hold: the credentials' text, encrypted by the keychain or not. */
+interface Kept {
+  readonly encrypted: boolean;
+  readonly data: string;
+}
+
+/** The kept texts that could not be read, the oldest first, and the services disconnected since: theirs don't come back. */
+interface SetAside {
+  readonly kept: readonly Kept[];
+  readonly without: readonly string[];
+}
+
+/** The service a credential is for: its token and its sign-in, or both keys of S3, stand for each other. */
+const serviceOf = (name: string): string => name.replace(/(Token|SignIn|AccessKeyId|SecretAccessKey)$/, "");
+const servicesIn = (text: string | null): Set<string> => new Set(Object.entries(credentialsIn(text)).flatMap(([k, v]) => (v ? [serviceOf(k)] : [])));
 
 export function createStorageSecrets(o: { readonly userData: string; readonly box: SecretBox }): StorageSecrets {
   const file = path.join(o.userData, SECRETS_FILE);
@@ -50,30 +67,63 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
   /** The text the file holds, as last read or written; null: none, or not known. */
   let known: string | null = null;
 
+  const setAside = (): SetAside => {
+    try {
+      const p = JSON.parse(fs.readFileSync(unreadFile, "utf8")) as SetAside;
+      if (Array.isArray(p.kept) && Array.isArray(p.without)) return p;
+    } catch {
+      // None.
+    }
+    return { kept: [], without: [] };
+  };
+  /** The services `known` has and `text` doesn't: disconnected in between. */
+  const goneFrom = (text: string): string[] => {
+    const now = servicesIn(text);
+    return [...servicesIn(known)].filter((x) => !now.has(x));
+  };
+  /** Sets the file aside when it could not be read, ahead of writing `text` in its place. */
+  const keepUnread = (text: string): void => {
+    const old = setAside();
+    const more: Kept[] = [];
+    if (unread && fs.existsSync(file)) {
+      const now = JSON.parse(fs.readFileSync(file, "utf8")) as Kept;
+      if (!old.kept.some((k) => k.data === now.data)) more.push(now);
+    }
+    const gone = goneFrom(text).filter((x) => !old.without.includes(x));
+    if (more.length || (old.kept.length && gone.length)) writeWhole(unreadFile, JSON.stringify({ kept: [...old.kept, ...more], without: [...old.without, ...gone] } satisfies SetAside));
+  };
+
   const write = async (text: string): Promise<boolean> => {
     const encrypted = await keychain();
     const data = encrypted ? (await o.box.encrypt(text)).toString("base64") : text;
     fs.mkdirSync(o.userData, { recursive: true });
-    if (unread && fs.existsSync(file)) fs.copyFileSync(file, unreadFile);
-    writeWhole(file, JSON.stringify({ encrypted, data }));
+    keepUnread(text);
+    writeWhole(file, JSON.stringify({ encrypted, data } satisfies Kept));
     [unread, known] = [false, text];
     return encrypted;
   };
 
-  /** `text` with the credentials set aside unread before, where it has none of its own, once they can be read. */
+  /** `text` with the credentials set aside before, of the services it has none of, once they can be read. */
   const withUnread = async (text: string | null): Promise<string | null> => {
-    let old: Record<string, unknown>;
-    try {
-      const saved = JSON.parse(fs.readFileSync(unreadFile, "utf8")) as { data: string; encrypted?: unknown };
-      old = credentialsIn(saved.encrypted === true ? await o.box.decrypt(Buffer.from(saved.data, "base64")) : saved.data);
-    } catch {
-      return text; // none, or still not to be read
+    const { kept, without } = setAside();
+    if (kept.length === 0) return text;
+    let all: Record<string, unknown> = Object.fromEntries(Object.entries(credentialsIn(text)).filter(([, v]) => v));
+    const still: Kept[] = [];
+    for (const k of [...kept].reverse()) {
+      try {
+        const old = credentialsIn(k.encrypted ? await o.box.decrypt(Buffer.from(k.data, "base64")) : k.data);
+        const has = servicesIn(JSON.stringify(all));
+        all = { ...all, ...Object.fromEntries(Object.entries(old).filter(([name, v]) => v && !has.has(serviceOf(name)) && !without.includes(serviceOf(name)))) };
+      } catch {
+        still.unshift(k);
+      }
     }
-    const now = credentialsIn(text);
-    const both = JSON.stringify({ ...now, ...Object.fromEntries(Object.entries(old).filter(([k, v]) => v && !now[k])) });
+    if (still.length === kept.length) return text;
+    const both = Object.keys(all).length ? JSON.stringify(all) : null;
     try {
-      await write(both);
-      fs.rmSync(unreadFile, { force: true });
+      if (both) await write(both);
+      if (still.length) writeWhole(unreadFile, JSON.stringify({ kept: still, without } satisfies SetAside));
+      else fs.rmSync(unreadFile, { force: true });
     } catch {
       // Tried again at the next start.
     }
@@ -129,15 +179,20 @@ export function createStorageSecrets(o: { readonly userData: string; readonly bo
             known = null;
             return { kept: false, encrypted: false };
           }
+          if (servicesIn(text).size === 0) {
+            // None left. The keychain isn't asked for that: it may ask the user for the password.
+            if (fs.existsSync(unreadFile)) keepUnread(text);
+            if (!unread) fs.rmSync(file, { force: true });
+            known = null;
+            return { kept: false, encrypted: false };
+          }
           return { kept: true, encrypted: await write(text) };
         } catch (e) {
           if (text === null) return { kept: true, encrypted: false, problem: `The remembered credentials could not be removed from this computer (${errorText(e)}).` };
           // What was kept before stays, or a full disk while one sign-in is renewed would end them all. Unless one of them
           // is gone now: a service the user disconnected must not come back at the next start.
-          const now = credentialsIn(text);
-          const removed = Object.entries(credentialsIn(known)).some(([k, v]) => v && !now[k]);
           try {
-            if (!unread && removed) fs.rmSync(file, { force: true });
+            if (!unread && goneFrom(text).length) fs.rmSync(file, { force: true });
           } catch {
             // Left as it was: the next start reads the credentials kept before.
           }

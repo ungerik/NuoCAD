@@ -234,7 +234,8 @@ function persistSettings(s: StorageSettings): void {
   // The desktop edition keeps remembered credentials in the keychain, so its localStorage never holds them.
   if (box) {
     if (!s.rememberCredentials) keepSecrets(box, null);
-    else if (secretsRead === "done") keepSecrets(box, secretsText(s));
+    // None left is not forgetting: what the keychain couldn't read before stays set aside there.
+    else if (secretsRead === "done") keepSecrets(box, secretsText(s) ?? "{}");
     // New credentials after a failed read: the kept ones are read once more, to keep both.
     else if (secretsRead === "failed" && secretsText(s) !== null) queueMicrotask(() => void loadRememberedSecrets(true));
   }
@@ -521,11 +522,12 @@ export function setStorageRegistry(next: StorageRegistry | null): void {
   githubSingleton = (next?.get(GITHUB_BACKEND_ID) as GitHubBackend | undefined) ?? null;
 }
 
-/** Builds the current `Project` snapshot from the live runtime log, assets, session track, and optional `preview.png`. */
+/** Builds the current `Project` snapshot from the live runtime log, assets, session track, and optional `preview.png`.
+ *  `from`: the open design's, which it is made of, to tell what changed since. */
 export async function buildCurrentProject(options?: {
   readonly previewPng?: Uint8Array | null | undefined;
   readonly includeSessions?: boolean | undefined;
-}): Promise<{ readonly ok: true; readonly project: Project; readonly revision: number } | { readonly ok: false; readonly error: string }> {
+}): Promise<{ readonly ok: true; readonly project: Project; readonly from: Project | null; readonly revision: number } | { readonly ok: false; readonly error: string }> {
   const s = useStore.getState();
   const r = await s.fetchLog();
   if (!r.ok) return { ok: false, error: r.error.what };
@@ -542,7 +544,7 @@ export async function buildCurrentProject(options?: {
   }
   // The linked files' handles this log names are kept from now on, as a Save to a file does (src/ui/links.ts).
   await markSavedHandles(r.log);
-  return { ok: true, project, revision: r.revision };
+  return { ok: true, project, from: doc.project, revision: r.revision };
 }
 
 export type BackendSaveResult =
@@ -563,9 +565,9 @@ function serializeBackendSave<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** `work`, or a Cancelled error once `signal` says so, whatever `work` still waits for (the keychain's own dialog). */
-function cancellable<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) return work;
+/** `work`, or a Cancelled error once `signal` says so, whatever `work` still waits for: its turn, or the keychain's own
+ *  dialog. */
+function cancellable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const stop = () => reject(new StorageError("Cancelled", "cancelled; what was sent already may still have been saved"));
     if (signal.aborted) return stop();
@@ -634,46 +636,60 @@ interface SaveJob<T extends BackendSaveResult & { ok: true }> {
 
 const asked = () => ({ design: openNow(), seq: saveOrder.next() });
 
-/** Saves the open design outside a local file, one Save at a time. */
+/** Saves the open design outside a local file, one Save at a time. A cancelled one is over for the user at once, writes
+ *  nothing it had not begun to, and the next waits until it has let go of its place. */
 function saveOpenDesign<T extends BackendSaveResult & { ok: true }>(job: SaveJob<T>): Promise<T | (BackendSaveResult & { ok: false })> {
-  return serializeBackendSave(async () => {
-    const s = useStore.getState();
-    const previewPng = job.previewPng === "fresh" ? await freshPreview() : job.previewPng;
-    const built = await buildCurrentProject({ previewPng, includeSessions: job.includeSessions?.() });
-    if (!built.ok) {
-      s.say(`${job.verb}: ${built.error}`, true);
-      return built;
-    }
-    if (openNow() !== job.design) {
-      const error = "another design was opened meanwhile, so nothing was written";
-      s.say(`${job.verb}: ${error}`, true);
-      return { ok: false, error };
-    }
-    const origProject = useStore.getState().doc.project;
-    try {
-      const done = await cancellable(job.write(built.project), job.signal);
-      const { name, said } = job.landed(done);
-      if (openNow() !== job.design) {
-        s.say(`${said}; another design was opened meanwhile and keeps its own file`);
-        return done;
-      }
-      if (saveOrder.passed(job.seq)) {
-        s.say(`${said}; a later Save wrote the design since`);
-        return done;
-      }
-      saveOrder.written(job.seq);
-      job.place(done);
-      const { project: kept, meanwhile } = mergeMeanwhileProject(origProject, built.project);
-      useStore.getState().setDoc({ name: designName(name), savedRevision: built.revision, project: kept, handle: null, ...(meanwhile ? { changed: true } : {}) });
-      const exports = alsoExportOf(useStore.getState().snapshot?.state.metadata ?? {}).length > 0;
-      s.say(exports ? `${said}; Export on save wrote nothing, as it works only for a design saved as a local .nuocad file` : said);
-      return done;
-    } catch (e) {
-      const failure = { ok: false as const, error: errorText(e), ...(e instanceof StorageError ? { code: e.code } : {}), ...job.failed?.(e) };
-      s.say(`${job.verb}: ${failure.error}`, true);
-      return failure;
-    }
+  const work = serializeBackendSave(() => runSave(job));
+  if (!job.signal) return work;
+  return cancellable(work, job.signal).catch((e: unknown) => {
+    const error = errorText(e);
+    useStore.getState().say(`${job.verb}: ${error}`, true);
+    return { ok: false as const, error, code: "Cancelled" as const };
   });
+}
+
+async function runSave<T extends BackendSaveResult & { ok: true }>(job: SaveJob<T>): Promise<T | (BackendSaveResult & { ok: false })> {
+  const s = useStore.getState();
+  /** Told to the user already. */
+  const cancelled = { ok: false as const, error: "cancelled", code: "Cancelled" as const };
+  if (job.signal?.aborted) return cancelled;
+  const previewPng = job.previewPng === "fresh" ? await freshPreview() : job.previewPng;
+  const built = await buildCurrentProject({ previewPng, includeSessions: job.includeSessions?.() });
+  if (job.signal?.aborted) return cancelled;
+  if (!built.ok) {
+    s.say(`${job.verb}: ${built.error}`, true);
+    return built;
+  }
+  if (openNow() !== job.design) {
+    const error = "another design was opened meanwhile, so nothing was written";
+    s.say(`${job.verb}: ${error}`, true);
+    return { ok: false, error };
+  }
+  try {
+    const done = await job.write(built.project);
+    if (job.signal?.aborted) return done;
+    const { name, said } = job.landed(done);
+    if (openNow() !== job.design) {
+      s.say(`${said}; another design was opened meanwhile and keeps its own file`);
+      return done;
+    }
+    if (saveOrder.passed(job.seq)) {
+      s.say(`${said}; a later Save wrote the design since`);
+      return done;
+    }
+    saveOrder.written(job.seq);
+    job.place(done);
+    const { project: kept, meanwhile } = mergeMeanwhileProject(built.from, built.project);
+    useStore.getState().setDoc({ name: designName(name), savedRevision: built.revision, project: kept, handle: null, ...(meanwhile ? { changed: true } : {}) });
+    const exports = alsoExportOf(useStore.getState().snapshot?.state.metadata ?? {}).length > 0;
+    s.say(exports ? `${said}; Export on save wrote nothing, as it works only for a design saved as a local .nuocad file` : said);
+    return done;
+  } catch (e) {
+    if (job.signal?.aborted) return cancelled;
+    const failure = { ok: false as const, error: errorText(e), ...(e instanceof StorageError ? { code: e.code } : {}), ...job.failed?.(e) };
+    s.say(`${job.verb}: ${failure.error}`, true);
+    return failure;
+  }
 }
 
 /** Whether a design is kept at `locator` already, for the backends that would replace it without asking (the others
@@ -689,6 +705,9 @@ async function isTaken(locator: ProjectLocator): Promise<boolean> {
   }
 }
 
+/** The places the user had this sitting's session track saved to. */
+const withTracks = new WeakSet<SavedState>();
+
 /** Saves the open design through a registered StorageBackend (OPFS, GitHub, Dropbox, Google Drive, OneDrive, S3). */
 export function saveDesignToBackend(
   locator: ProjectLocator,
@@ -700,8 +719,12 @@ export function saveDesignToBackend(
     const cur = useStorageUI.getState().currentSaved;
     return cur && sameLocator(cur.locator, locator) ? { revisionToken: cur.revisionToken, entryDigests: cur.entryDigests } : undefined;
   };
-  // Tracks go to GitHub only when asked for (Decision D7), and then also with every later Save there.
-  const includeSessions = () => options?.includeSessions ?? (locator.backend !== GITHUB_BACKEND_ID || [...(known()?.entryDigests?.keys() ?? [])].some((f) => f.startsWith("sessions/")));
+  // Tracks go to GitHub only when asked for (Decision D7), and then also with every later Save of this sitting there. Ones
+  // already there say nothing about this sitting's, which may be another person's.
+  const includeSessions = () => {
+    const cur = useStorageUI.getState().currentSaved;
+    return options?.includeSessions ?? (locator.backend !== GITHUB_BACKEND_ID || (cur !== null && withTracks.has(cur) && sameLocator(cur.locator, locator)));
+  };
   const taken = `There is already a design at ${locator.displayPath}`;
   let previous: ReturnType<typeof known>;
   return saveOpenDesign({
@@ -713,8 +736,12 @@ export function saveDesignToBackend(
     write: async (project) => {
       previous = known();
       if (!previous && !options?.force && (await isTaken(locator))) throw new StorageError("Conflict", taken);
+      if (signal?.aborted) throw new StorageError("Cancelled", "cancelled");
+      const tracks = includeSessions();
       const { previewPng: _preview, ...rest } = options ?? {};
-      return { ok: true as const, saved: await getStorageRegistry().save(locator, project, { ...rest, includeSessions: includeSessions(), previous }, signal) };
+      const saved = await getStorageRegistry().save(locator, project, { ...rest, includeSessions: tracks, previous }, signal);
+      if (tracks) withTracks.add(saved);
+      return { ok: true as const, saved };
     },
     landed: ({ saved }) => ({ name: saved.locator.displayName, said: `Saved ${saved.locator.displayPath}${saved.warnings?.length ? ` (${saved.warnings.join("; ")})` : ""}` }),
     place: ({ saved }) => useStorageUI.getState().setCurrentSaved(saved),
@@ -724,6 +751,7 @@ export function saveDesignToBackend(
     },
   });
 }
+
 /** Creates a new GitHub repository with template files and saves the open design into it (Decision D3). */
 export function createGitHubRepoAndSaveDesign(
   input: CreateGitHubRepoInput,
@@ -736,7 +764,11 @@ export function createGitHubRepoAndSaveDesign(
     previewPng: options?.previewPng,
     includeSessions: () => input.includeSessions ?? false,
     signal,
-    write: async (project) => ({ ok: true as const, saved: await getGitHubBackend().createRepoAndSave(input, project, signal) }),
+    write: async (project) => {
+      const saved = await getGitHubBackend().createRepoAndSave(input, project, signal);
+      if (input.includeSessions) withTracks.add(saved);
+      return { ok: true as const, saved };
+    },
     landed: ({ saved }) => ({ name: saved.locator.displayName, said: `Created ${saved.locator.displayPath}` }),
     place: ({ saved }) => useStorageUI.getState().setCurrentSaved(saved),
   });
@@ -847,7 +879,7 @@ export async function saveLocalDirectoryInBrowser(previewPng?: Uint8Array | null
             ? null
             : `Save Folder: "${dir.name}" already contains files and is not a NuoCAD project folder. Write project files into it anyway?`;
     if (question && !agreed(question)) return false;
-    return await saveToFolder({ dir, saved: {} }, order, previewPng);
+    return await saveToFolder({ dir, saved: {} }, order, previewPng, use !== "free");
   } catch (e) {
     if (e instanceof Error && e.name === "AbortError") return false;
     s.say(`Save Folder: ${errorText(e)}`, true);
@@ -856,8 +888,8 @@ export async function saveLocalDirectoryInBrowser(previewPng?: Uint8Array | null
 }
 
 /** Saves the open design into `folder`. When it was changed there since (another program, a `git pull`), the user says
- *  whether to replace that. */
-async function saveToFolder(folder: FolderPlace, order: ReturnType<typeof asked>, previewPng: Uint8Array | null | undefined | "fresh"): Promise<boolean> {
+ *  whether to replace that; `replace`: they did. */
+async function saveToFolder(folder: FolderPlace, order: ReturnType<typeof asked>, previewPng: Uint8Array | null | undefined | "fresh", replace = false): Promise<boolean> {
   const { dir } = folder;
   const save = (force: boolean) =>
     saveOpenDesign({
@@ -871,10 +903,10 @@ async function saveToFolder(folder: FolderPlace, order: ReturnType<typeof asked>
         const { files, ...saved } = await writeFolder(dir, dir.name, project, { force, ...(previous.entryDigests ? { previous } : {}) });
         return { ok: true as const, files, saved: { ...saved, locator: { backend: "folder", encoding: "directory" as const, displayName: dir.name, displayPath: dir.name, params: {} } } };
       },
-      landed: ({ files }) => ({ name: dir.name, said: `Saved unpacked project to folder ${dir.name} (${files} files)` }),
+      landed: ({ files, saved }) => ({ name: dir.name, said: `Saved unpacked project to folder ${dir.name} (${[`${files} files`, ...(saved.warnings ?? [])].join("; ")})` }),
       place: ({ saved }) => useStorageUI.getState().setCurrentFolder({ dir, saved }),
     });
-  const r = await save(false);
+  const r = await save(replace);
   if (r.ok || r.code !== "Conflict") return r.ok;
   if (!agreed(`Save Folder: the design in "${dir.name}" was changed since it was opened or saved here. Replace it with this one?`)) return false;
   return (await save(true)).ok;

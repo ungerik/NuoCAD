@@ -147,9 +147,20 @@ export class S3Backend implements StorageBackend {
     const cfg = await this.config(locator);
     const key = keyOf(locator);
     const url = this.objectUrl(cfg, key);
-    const headers = await signS3Request("GET", url, new Uint8Array(), cfg, this.now());
-    const res = await safeFetch(this.fetchFn, url.toString(), { method: "GET", headers, signal });
-    if (!res.ok) await throwHttpError(res, `S3 GET ${key}`);
+    const get = async (): Promise<Response> => {
+      const headers = await signS3Request("GET", url, new Uint8Array(), cfg, this.now());
+      const res = await safeFetch(this.fetchFn, url.toString(), { method: "GET", headers, signal });
+      if (!res.ok) await throwHttpError(res, `S3 GET ${key}`);
+      return res;
+    };
+    let res = await get();
+    const revisionToken = await this.revisionOf(res, cfg, key, signal);
+    // A revision from the bucket's list may be newer than what was read ahead of it, so that is read again: a change made
+    // since then is a conflict at the next save, never taken for this one's.
+    if (revisionToken && !res.headers.get("etag")) {
+      await res.body?.cancel();
+      res = await get();
+    }
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.length > MAX_PART_BYTES) throw new StorageError("TooLarge", `${key} exceeds ${MAX_PART_BYTES} bytes`);
     const read = readProject(bytes);
@@ -157,7 +168,7 @@ export class S3Backend implements StorageBackend {
     return {
       project: read.project,
       locator: s3Locator(key, cfg.bucket, cfg.endpoint),
-      revisionToken: await this.revisionOf(res, cfg, key, signal),
+      revisionToken,
       entryDigests: entryDigests(projectToEntries(read.project)),
     };
   }
