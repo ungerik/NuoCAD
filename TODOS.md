@@ -614,16 +614,42 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Faults found while scripting the demos (2026-12-14)
 
-- **What:** six behaviours the demo scripts had to work around, each to reproduce in a session and then fix or confirm against upstream:
+- **What:** behaviours the demo scripts had to work around (six; the last is fixed), each to reproduce in a session and then fix or confirm against upstream:
   1. **Concentric with a fixed arc centre distorts the sketch:** `sketch.constraint.concentric` with `{a: <circle>, b: <arc>}` while the arc's centre is fixed threw the outline far out of shape (a notch about 150 mm off); `{a: <arc>, b: <circle>}` works. The operand order should not matter.
   2. **Move/Copy of a rounded rectangle's curves leaves its centre point behind:** `sketch.move` given only the curves of a `sketch.rectangle.rounded` distorts it (40 × 24 moved by (155, 50) came out about 23 × 8, misplaced), as the centre point tied to its construction diagonal stays; moving its points works. Move should take the centre along, or refuse.
   3. **A face sketch is refused after a Combine Join through that face:** a 40 × 40 box joined with a cylinder centred on its top (radius 12, through the top), then `sketch.create` on `{face: {step: <box>, role: "top"}}` is refused with `UnresolvedReference`; with the cylinder at the box's edge it works (`booleans.calls.json`). The top face with a hole in it should keep its role.
   4. **Tangent Arc's `created.points` order follows the arc's direction:** for a clockwise tangent arc `created.points.0` is its end, for an anticlockwise one `created.points.1`; a script closing an outline on `.1` closed it at the arc's centre without a word. Compare with upstream (`sketch.arc.center_point` stores clockwise arcs reversed on purpose).
   5. **AutoConstrain adds constraints already implied** (a vertical on a polygon side that Polygon and Perpendicular fix, a length on a side Equal ties), leaving the solve at a borderline rank: the constraints demo recorded differently under Bun and Node until it was rewritten. The solver's freedom count takes such an implied constraint (a length on a Polygon side whose size is fixed, a second length under an Equal) as removing a freedom. Arcs add to it: their radius and angles go through `Math.hypot`/`Math.atan2` on every solve, which Bun and Node may round differently in the last digit, so a sketch whose arcs move while solving can record differently under the two.
-  6. **Edit Sketch after a Combine and a Fillet silently drops later features** (the worst of the six): fillet the base's corners after a Combine Join, reopen the base's first sketch (`sketch.edit`), add two circles and finish; the fillet, the bolt pads and their hole cut drop out of the part (26 faces to 16) while every step still reports `ok` and no conflict. Without the Combine before the fillet, or without the fillet, the same reopen works. The solid-modeling demo fillets after its Edit Sketch to avoid it.
+  6. ~~Edit Sketch after a Combine and a Fillet silently drops later features~~ (fixed 2026-12-27: the fillet was built before the steps between it and the extrude whose edge it names; the session is `reopened-sketch`). The other five have other causes.
 - **Why:** each turns a reasonable script or UI action into a distorted or refused design.
-- **Context:** found by the agents that wrote `demos/` (2026-12-14); none is fixed yet. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
+- **Context:** found by the agents that wrote `demos/` (2026-12-14); 1 to 5 are open. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
 - **Effort:** CC S to M each. **Priority:** P2. **Depends on:** nothing.
+
+## P2 — A cut in a mirrored body fails once its part gets another step (2026-12-27)
+
+- **What:** in a component make a 20 mm cube named `Block`, mirror the component as the opposite hand, cut a 5 × 5 mm hole
+  through `Block (mirror)` from the root, then add any step to the part, such as a 3 mm box beside the cube or a sketch.
+  The cut fails: “the body step … made is not in the design”. Deleting the added step brings the cut back.
+- **Why:** a mirrored part cannot be worked on from outside and then changed. The failure is shown, on `main` too.
+- **Context:** the mirrored body waits for the part's last step, and `solid.box` with `operation: "cut"` does not wait for
+  the mirrored body it names (`producersOf`, `src/ops/replay.ts`). Waiting for it is not enough: a join in the part waits
+  for every body step before it, the cut in the mirror among them, which would close a circle, and the mirror would then
+  be built without the join and without a word.
+- **Effort:** CC M. **Priority:** P2. **Depends on:** nothing.
+
+## P3 — A sketch nothing uses can bring a cut into a mirrored part (2026-12-27)
+
+- **What:** a part mirrored for the other hand is built after the last step of the part it mirrors, and has the cuts and
+  moves made to that part's bodies from outside it up to there. Any later step of the part moves that place, also one
+  that changes no body. To see it: in a component make a 20 mm cube named `Block`, mirror the component as the opposite
+  hand, and cut a 5 × 5 mm hole through `Block` from the root: the mirror stays whole (8000 mm³). Add a sketch to the
+  part and use it for nothing: the mirror now has the hole (7500 mm³).
+- **Why:** which cuts the other hand has should not depend on a sketch nothing uses. Opening a sketch again no longer
+  moves the place (fixed 2026-12-27, session `mirrored-part-other-sketch`).
+- **Context:** `producersOf`, case `component.mirror.body`, and `placeOf` in `src/ops/replay.ts`. Counting only the steps
+  that change bodies would take such cuts out of the mirror in saved designs (2 of 128 random designs), so the owner
+  decides first whether a cut from outside belongs in the other hand at all.
+- **Effort:** CC S. **Priority:** P3. **Depends on:** that decision.
 
 ## P2 — Other places that tell faces apart by their centre alone (2026-12-24)
 
@@ -1749,17 +1775,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     A move records where a listed step's bodies stood in components it has not met yet only when the owner of generated
     steps is rebuilt (`recordGrownFrames`, `src/ops/cadops.ts`). To see it otherwise: move a cut by its step, amend the
     cut to take a body of another component too, then turn that component: the body's share of the move turns along.
-    A fault with a move by name that designs without lists of steps have as well (found 2026-12-25; `movesAffecting`,
-    `src/ops/replay.ts`): a thicken can take its sheet from before a move of it: two sheets A and B, a move of A, one of B,
-    a thicken of A, then the moves amended to B and to A, then an edit of an earlier sketch: the wall misses the second
-    move. The fix needs a version in the file or a migration, since it changes what designs saved before build; a move by
-    steps waits (`reads` there).
     A sketch edited after a move to use an edge of a body reads the edge as it stood before the move whenever a shape
     drawn from the sketch stands before the move, also where the move takes another body than the shape's (`openEdited`,
     `src/ops/replay.ts`): a move waits for every solid step before it. To see it: a block with a pocket, another body
     moved 50 mm, then the pocket's sketch edited to project an edge of that body; the edge shows where the body is while
-    the sketch is open and goes back 50 mm at Finish Sketch, without a word. Either a move by name waits only for steps
-    that can change its bodies, which changes the order saved designs build in, or the step says so in a warning.
+    the sketch is open and goes back 50 mm at Finish Sketch, which since 2026-12-27 warns of it (`staleOutlines`). To
+    keep the edge where it shows, a move by name would wait only for steps that can change its bodies, which changes the
+    order saved designs build in.
   - **New functionality worth a plan of its own:** Solid Sweep (#33511), STEP files stored as triangles (#36700), Helix
     (#33821), Inset Surface (#36052), 3D constraints (#30619, #33351).
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.

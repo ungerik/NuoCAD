@@ -3,7 +3,7 @@
 
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { alignmentMenuItems, cancelSketch, start } from "../src/ui/actions.js";
+import { alignmentMenuItems, cancelSketch, finishSketch, start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, glyphLabelAt, sketchSelAt, startDimensionEdit, switchDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
@@ -29,6 +29,7 @@ import { wheelAction } from "../src/ui/viewport/gestures.js";
 import { missingPick } from "../src/ui/dialogs/Dialogs.js";
 import { COMMAND_HELP } from "../src/ui/commands.js";
 import { useNavMode } from "../src/ui/viewport/NavBar.js";
+import { OUTLINE_BEFORE } from "../src/sketch/link.js";
 import { connected, mutated, screenOf, sketchOnXY, standInKeys } from "./ui-support.js";
 import { expectClose } from "./support.js";
 import { inferenceConstraint, lines, tangent, throughCenter } from "../src/ui/sketch/inference.js";
@@ -1874,5 +1875,24 @@ describe("the sketch context menu's Horizontal and Vertical rows", () => {
       for (const id of ["p2", "p3"]) expect(at(id)).toBeCloseTo(at("p1"), 6);
       expect((at("l1.start") + at("l1.end")) / 2).toBeCloseTo(at("p1"), 6);
     }
+  });
+});
+
+describe("Finish Sketch of a sketch opened again", () => {
+  // The pocket drawn from the sketch comes before the fillet, so the projected edge is the one before the fillet once the
+  // sketch is finished (Replayer staleOutlines): the status line says so, as an agent's reply does.
+  it("says in the status line that what the sketch projects changed", async () => {
+    const rt = await connected();
+    const plate = (await mutated({ op: "execute", id: "solid.box", params: { length: 60, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" } }, "a plate")).feature;
+    const sketch = (await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch")).feature;
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [20, 10], p1: [40, 20] } }, "its outline");
+    await finishSketch();
+    await mutated({ op: "execute", id: "solid.extrude", params: { sketch, distance: 5, operation: "cut", targets: ["Plate"], profiles: [{ point: [30, 15] }] } }, "a pocket");
+    const fillet = (await mutated({ op: "execute", id: "solid.fillet", params: { edges: [{ step: plate, role: "+x|-y" }], radius: 5 } }, "a rounded corner")).feature;
+    await mutated({ op: "execute", id: "sketch.edit", params: { sketch } }, "the sketch again");
+    await mutated({ op: "sketch.edit", command: "sketch.project", params: { refs: [{ edge: { step: plate, role: "+z|-y" } }] } }, "the front edge");
+    expect(await finishSketch()).toBe(true);
+    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining(`${OUTLINE_BEFORE} step ${fillet} (solid.fillet)`) });
+    expect(rt.ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
   });
 });

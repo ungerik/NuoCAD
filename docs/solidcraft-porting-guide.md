@@ -497,9 +497,10 @@ The vocabulary below is what the pilot settled; the open points are listed at th
 - **Resolutions are entries**: `{ rebind: ref }` or `{ retract: true }`, keyed by `conflictKey`,
   latest on the path wins. A rebind may name a producer that sits **later** on the path than the
   consumer (the repair "retract the extrude, extrude again, point the fillet at the new one"): the
-  replayer defers a step until its declared producers have run, so the dependency graph, not the
-  log order, decides execution (design.md "Replay": each op declares the entity set it consumes;
-  `Replayer.producersOf`). A rebind of a projection, of a sketch's face or plane, or of what a construction plane is measured
+  replayer defers a step until its declared producers have run (`Replayer.producersOf`). A step that reads or changes
+  bodies also waits for earlier steps still waiting to change bodies or place another copy of a component, unless
+  that would close a cycle (see the 2026-12-27 note in [Replay](design.md#replay)).
+  A rebind of a projection, of a sketch's face or plane, or of what a construction plane is measured
   from is tried before it lands and refused when the step would fail or be skipped there (a sketch rebound onto a curved
   face; 2026-11-21, construction planes 2026-12-22).
 - Sketch entity ids are ported as-is: `p1`, `l1`, `c1`, `d1`, per-kind counters, never reused.

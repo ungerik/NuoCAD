@@ -1,0 +1,20 @@
+{
+  "description": "A part mirrored for the other hand, a post joined to the part afterwards, a slot cut from the root through the part and another through its mirror, and the part's sketch opened again and finished unchanged: the mirror waits for the join, the slots for both, so each solid keeps its own slot (found in review, 2026-12-27).",
+  "calls": [
+    {"intent": "a part", "call": {"op": "execute", "id": "component.create", "params": {"name": "Part"}}},
+    {"intent": "into the part", "call": {"op": "execute", "id": "component.activate", "params": {"component": "$0"}}},
+    {"intent": "the block's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "its outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [10, 0], "p1": [30, 20]}}},
+    {"intent": "the outline drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the block", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$2", "distance": 20, "name": "Block"}}},
+    {"intent": "back to the root", "call": {"op": "execute", "id": "component.activate", "params": {"component": "root"}}},
+    {"intent": "the part for the other hand", "call": {"op": "execute", "id": "component.mirror", "params": {"components": ["Part:1"], "plane": "YZ", "as": "opposite_hand"}}},
+    {"intent": "into the part", "call": {"op": "execute", "id": "component.activate", "params": {"component": "$0"}}},
+    {"intent": "a post joined to the block: its mirror follows", "call": {"op": "execute", "id": "solid.box", "params": {"length": 5, "width": 5, "height": 30, "corner": [10, 0, 0], "operation": "join", "targets": ["Block"]}}},
+    {"intent": "back to the root", "call": {"op": "execute", "id": "component.activate", "params": {"component": "root"}}},
+    {"intent": "a slot through the block alone", "call": {"op": "execute", "id": "solid.box", "params": {"length": 5, "width": 5, "height": 30, "corner": [16, 6, -5], "operation": "cut", "targets": ["Block"]}}},
+    {"intent": "a slot through its mirror alone", "call": {"op": "execute", "id": "solid.box", "params": {"length": 6, "width": 6, "height": 60, "corner": [-23, 5, -5], "operation": "cut", "targets": ["Block (mirror)"]}}},
+    {"intent": "the block's sketch opened again", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$2"}}},
+    {"intent": "finished as it was: each keeps its own slot", "call": {"op": "sketch.finish", "params": {}}}
+  ]
+}

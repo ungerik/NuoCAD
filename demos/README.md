@@ -7,11 +7,11 @@ empty design links there too) and plays the one picked at the demo pace; File â€
 plays it too. Every demo here is in the gallery: the app bundles this folder (`src/ui/demoCatalog.ts`).
 
 Every demo is also a test. `tests/sessions-recorded.ts` gives each one the recorded sessions' checks (golden, file round
-trip, backwards, cold, path where its log left steps behind, undo/redo, the app's Open, re-record from its calls and the
-same generated track), and
-`tests/sessions.test.ts` the demos' own: a title, a group and an order, a caption on every step, no refused call, no failed step and no open conflict
-at any entry, a track made for its log, its picture drawn again with at most 0.5 % of the pixels moved, and a line in
-the table below. `tests/handover.test.ts` opens each one cut at its first, middle and last step, as Take over does.
+trip, backwards, cold, path where its log left steps behind, undo/redo, each sketch opened again and finished unchanged,
+the app's Open, re-record from its calls and the same generated track). `tests/sessions.test.ts` checks that each demo
+has a title, a group and an order, a caption on every step, no refused call, no failed step and no open conflict at
+any entry, a track made for its log, its picture drawn again with at most 0.5 % of the pixels moved, and a line in the
+table below. `tests/handover.test.ts` opens each one cut at its first, middle and last step, as Take over does.
 
 ## A demo against a session
 

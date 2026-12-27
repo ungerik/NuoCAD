@@ -8,6 +8,7 @@ import type { Snapshot } from "../runtime/protocol";
 import { ROOT_COMPONENT, type EntityRef } from "../log/document";
 import { BY_ID, IMPLEMENTED, label } from "./commands";
 import { consumedSketches } from "../ops/views";
+import { OUTLINE_BEFORE } from "../sketch/link";
 import { unported } from "./unported";
 import { applyGridChoice } from "./sketch/grid";
 import { activeSketch, endTool, preselectionCall, resetToolPending, seedPicks, startTool, TOOLS, useTool, keepsLineChain, rejoinLineChain } from "./sketch/tools";
@@ -945,6 +946,9 @@ export async function finishSketch(): Promise<boolean> {
   const r = await s.mutate({ op: "sketch.finish", params: {} }, "finish the sketch");
   // The view goes where Preferences › Sketch › "When a sketch ends" says (viewTurns.ts).
   if (r.ok && id) sketchEnded(id);
+  // This sketch, or one it reads, follows a body as it was before a later step: what it projects changed as it was finished.
+  const before = r.ok ? r.result.warnings.find((w) => w.includes(OUTLINE_BEFORE)) : undefined;
+  if (before) s.say(before, true);
   const now = useStore.getState();
   return now.designs === s.designs && now.snapshot?.state.activeSketch == null;
 }

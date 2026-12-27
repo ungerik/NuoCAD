@@ -16,7 +16,8 @@ BenchCAD's files exactly. The plan is `docs/plans/2026-12-21-benchcad-corpus.md`
    The core holds at most 40 cases of at most 2 s each. A slower case, or one the core has no room for, goes in
    `tests/bench/sessions/` instead.
 4. **Record it**, on Node: `node scripts/project-node.mjs record tests/sessions/benchcad-<record_id>.calls.json`.
-5. **Check it:** `scripts/test.sh --bench <record_id>` runs every check of the case and prints the seconds it takes.
+5. **Check it:** `scripts/test.sh --bench <record_id>` prints the seconds the case takes and runs every check except
+   opening each sketch again and finishing it unchanged. The regular suite runs that check on the core cases only.
    A removal names the faces it took away: when the failure lists exactly those, copy them into `case.json` as
    `lost_faces`.
 6. **Update the selection:** `uv run scripts/benchcad-lift.py selection`. It reads the port ledger too, so the records

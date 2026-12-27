@@ -1,0 +1,26 @@
+{
+  "description": "A notch cut from the end of a bar, a loft from the notch's sketch to a sketch above it, the notch's sketch opened again to project a line of a third sketch and the upper one to project the bar's edge, which the notch shortened. The third sketch opened again and finished unchanged: the upper sketch keeps the shortened edge, and a sheet drawn from it its length.",
+  "calls": [
+    {"intent": "the bar", "call": {"op": "execute", "id": "solid.box", "params": {"length": 100, "width": 20, "height": 10, "corner": [0, 0, 0], "name": "Bar"}}},
+    {"intent": "a third sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "a square", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [200, 0], "p1": [210, 10]}}},
+    {"intent": "the square drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the notch's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "its outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [90, -5], "p1": [110, 5]}}},
+    {"intent": "the outline drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the notch", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$4", "distance": 20, "operation": "cut", "targets": ["Bar"], "profiles": [{"point": [100, 0]}]}}},
+    {"intent": "the upper sketch", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 40], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}}}},
+    {"intent": "its outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [92, -3], "p1": [108, 3]}}},
+    {"intent": "the outline drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a loft from the notch's sketch to the upper one", "call": {"op": "execute", "id": "solid.loft", "params": {"sections": [{"sketch": "$4", "profiles": [{"point": [100, 0]}]}, {"sketch": "$8", "profiles": [{"point": [100, 0]}]}], "name": "Loft"}}},
+    {"intent": "the notch's sketch opened again", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$4"}}},
+    {"intent": "a line of the third sketch projected", "call": {"op": "sketch.edit", "command": "sketch.project", "params": {"refs": [{"sketch": "$1", "curve": "l1"}]}}},
+    {"intent": "finished", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the upper sketch opened again", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$8"}}},
+    {"intent": "the bar's front edge projected: it ends at the notch", "call": {"op": "sketch.edit", "command": "sketch.project", "params": {"refs": [{"edge": {"step": "$0", "role": "+z|-y"}}]}}},
+    {"intent": "finished", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a sheet as long as the projected edge", "call": {"op": "execute", "id": "surface.extrude", "params": {"sketch": "$8", "curves": ["$16.created.curves.0"], "distance": 10, "name": "Sheet"}}},
+    {"intent": "the third sketch opened again", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$1"}}},
+    {"intent": "finished as it was: the projected edge still ends at the notch, and the sheet with it", "call": {"op": "sketch.finish", "params": {}}}
+  ]
+}

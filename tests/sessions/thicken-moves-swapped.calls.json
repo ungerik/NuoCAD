@@ -1,0 +1,24 @@
+{
+  "description": "A wall thickened on a sheet after two moves, the moves then given each other's sheet, and the sketch of a third sheet, drawn between the moves, opened again and finished unchanged (found 2026-12-25 and 2026-12-27): the thicken did not wait for the second move and left the wall 200 mm below its sheet while every step was ok.",
+  "calls": [
+    {"intent": "sheet A's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "its line", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 0], [10, 0]]}}},
+    {"intent": "the line drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "sheet A", "call": {"op": "execute", "id": "surface.extrude", "params": {"curves": ["$1.created.curves.0"], "distance": 10, "name": "A"}}},
+    {"intent": "sheet B's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "its line", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 50], [10, 50]]}}},
+    {"intent": "the line drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "sheet B", "call": {"op": "execute", "id": "surface.extrude", "params": {"curves": ["$5.created.curves.0"], "distance": 10, "name": "B"}}},
+    {"intent": "A moved aside", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["A"], "translate": [100, 0, 0]}}},
+    {"intent": "sheet C's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "its line", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 90], [10, 90]]}}},
+    {"intent": "the line drawn", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "sheet C", "call": {"op": "execute", "id": "surface.extrude", "params": {"curves": ["$10.created.curves.0"], "distance": 10, "name": "C"}}},
+    {"intent": "B lifted", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["B"], "translate": [0, 0, 200]}}},
+    {"intent": "a wall on A", "call": {"op": "execute", "id": "surface.thicken", "params": {"bodies": ["A"], "thickness": 2, "name": "Wall"}}},
+    {"intent": "the first move takes B", "call": {"op": "amend", "stepId": "$8", "params": {"bodies": ["B"]}}},
+    {"intent": "the second takes A: the wall is lifted with it", "call": {"op": "amend", "stepId": "$13", "params": {"bodies": ["A"]}}},
+    {"intent": "sheet C's sketch opened again", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$9"}}},
+    {"intent": "finished as it was: the wall stays on A", "call": {"op": "sketch.finish", "params": {}}}
+  ]
+}

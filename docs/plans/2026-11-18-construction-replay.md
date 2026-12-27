@@ -403,8 +403,8 @@ and a later entry may need what was undone. "Branch from a replay point" stays o
 
 #### The checks
 
-- `tests/sessions.test.ts` takes its recordings from `tests/sessions/` and `demos/`, so every demo gets the golden,
-  file, backwards, cold, path, undo/redo, runtime and re-record checks.
+- `tests/sessions-recorded.ts` takes its recordings from `tests/sessions/` and `demos/`, so every demo gets the golden,
+  file, backwards, cold, path, undo/redo, reopen (finish each sketch again unchanged), runtime and re-record checks.
 - Demo-only checks: no `refused` call and no failed step; the generated track re-generates the same; for a few
   positions (first step, middle, last) the hand-over's truncated log opens to the fingerprint the replay showed there.
 - A demo coverage gate beside the sessions' one: every command the toolbar offers appears in some demo, less a listed
