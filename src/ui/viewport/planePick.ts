@@ -1,19 +1,19 @@
-// What a click in the view picks for Offset Plane and Plane at Angle (dialogs/planes.ts) and for the direction or axis of a
-// pattern of bodies (dialogs/solidPattern.ts): the planes, faces, edges and
-// corners pick.ts finds, and beside them a line of a finished sketch as an axis and a sketch's point to go through or turn
-// about. A sketch entity under the pointer is ringed or traced by ReferenceOverlay, as Project's are.
+// What a click in the view picks for the dialogs of construction planes, axes and points (dialogs/planes.ts, datums.ts) and
+// for the direction or axis of a pattern of bodies (dialogs/solidPattern.ts): what pick.ts finds, and beside it the lines,
+// curves and points of finished sketches where the input takes them. A sketch entity under the pointer is ringed or traced by ReferenceOverlay, as Project's are.
 
 import type { SketchView } from "../../ops/cadops";
 import { curvePolyline, pickSketch } from "../../sketch/geom";
 import { consumedSketches } from "../../ops/views";
-import { planeDialogPatch } from "../dialogs/planePicks";
-import { isPlaneDialog, putPick, type PlanePick } from "../dialogs/planes";
+import { dialogSketchTakes, planeDialogPatch, sketchPatch } from "../dialogs/planePicks";
+import { isPlaneDialog, type PlanePick } from "../dialogs/planes";
 import { linePick, picksLine, sketchLinePick } from "../dialogs/solidPattern";
 import { sketchName } from "../shell/features";
 import { useReference, type ReferenceHover } from "../sketch/reference";
 import { projector } from "../sketch/tools";
 import { useStore, type Dialog } from "../store";
 import type { Pick } from "./pick";
+import { pickWire } from "../sketch/wires";
 import { toWorld } from "./scene";
 import { toScreen } from "./view";
 
@@ -27,28 +27,42 @@ export function shownSketches(): readonly SketchView[] {
 
 type Point = [number, number, number];
 
-/** The sketch line (for an axis or a direction) or sketch point (for a point input) under (x, y), and how it is lit. */
-function sketchPickAt(x: number, y: number): { pick: PlanePick; hover: ReferenceHover; line?: { sketch: string; curve: string; a: Point; b: Point } } | null {
+interface SketchPick {
+  readonly pick: PlanePick;
+  readonly hover: ReferenceHover;
+  /** A straight line's ends, which give a pattern its direction. */
+  readonly line?: { readonly sketch: string; readonly curve: string; readonly a: Point; readonly b: Point };
+}
+
+/** The sketch curve or point under (x, y) that the dialog's active input takes, and how it is lit. */
+function sketchPickAt(x: number, y: number): SketchPick | null {
   const s = useStore.getState();
   const d = s.dialog;
-  if (!(isPlaneDialog(d) && d.active !== "base") && !picksLine(d)) return null;
-  const lines = picksLine(d) || d.active === "axis";
+  const takes = picksLine(d) ? ["line"] : isPlaneDialog(d) ? dialogSketchTakes(d) : [];
+  if (!takes.length) return null;
+  const points = takes.includes("point"), curves = takes.some((t) => t !== "point");
   for (const k of shownSketches()) {
-    const hit = pickSketch(k, projector(k), x, y, { points: !lines, active: false });
+    const flat = pickSketch(k, projector(k), x, y, { points, curves, active: false });
+    const wire = flat || !curves ? null : pickWire(k, toScreen, x, y, { active: false });
+    const hit = flat ?? (wire?.kind === "curve" ? wire : null);
+    if (!hit) continue;
     const name = (s.snapshot && sketchName(s.snapshot, k.stepId)) ?? "a sketch";
-    if (lines) {
-      const line = hit?.kind === "curve" ? k.curves.find((c) => c.id === hit.id && c.type === "line") : undefined;
-      if (!line) continue;
-      const label = `line ${line.id} of ${name}`;
-      const world = curvePolyline(k, line).map((p) => toWorld(k.frame, p).toArray() as Point);
-      return { pick: { ref: { sketch: k.stepId, curve: line.id }, label }, hover: { x, y, label, polyline: world.flatMap((p) => toScreen(p) ?? []) }, line: { sketch: k.stepId, curve: line.id, a: world[0]!, b: world.at(-1)! } };
+    if (hit.kind === "point") {
+      const point = k.points.find((p) => p.id === hit.id)!;
+      const at = toScreen(toWorld(k.frame, point.pos).toArray() as Point), label = `point ${point.id} of ${name}`;
+      if (at) return { pick: { ref: { sketch: k.stepId, point: point.id }, label }, hover: { ...at, label } };
+      continue;
     }
-    const point = hit?.kind === "point" ? k.points.find((p) => p.id === hit.id) : undefined;
-    const at = point && toScreen(toWorld(k.frame, point.pos).toArray() as [number, number, number]);
-    if (point && at) {
-      const label = `point ${point.id} of ${name}`;
-      return { pick: { ref: { sketch: k.stepId, point: point.id }, label }, hover: { ...at, label } };
-    }
+    const curve = wire ? null : k.curves.find((c) => c.id === hit.id)!;
+    const world = curve ? curvePolyline(k, curve).map((p) => toWorld(k.frame, p).toArray() as Point) : k.wires!.find((w) => w.id === hit.id)!.pts.map((p) => [...p] as Point);
+    const type = curve ? (curve.type === "arc" ? "circle" : curve.type) : world.length === 2 ? "line" : "wire";
+    if (!takes.some((t) => t === "curve" || t === type)) continue;
+    const label = `${type === "line" ? "line" : "curve"} ${hit.id} of ${name}`;
+    return {
+      pick: { ref: { sketch: k.stepId, curve: hit.id }, label },
+      hover: { x, y, label, polyline: world.flatMap((p) => toScreen(p) ?? []) },
+      ...(type === "line" ? { line: { sketch: k.stepId, curve: hit.id, a: world[0]!, b: world.at(-1)! } } : {}),
+    };
   }
   return null;
 }
@@ -75,8 +89,8 @@ export function planeDialogClick(x: number, y: number, model: () => Pick | null)
   }
   if (!isPlaneDialog(d)) return false;
   const own = sketchPickAt(x, y);
-  const sel = own ? null : (model()?.sel ?? null);
-  const patch = own ? putPick(d, own.pick) : sel && planeDialogPatch(d, sel);
+  const on = own ? null : model();
+  const patch = own ? sketchPatch(d, own.pick) : on && planeDialogPatch(d, on.sel, { point: on.point.toArray() as Point, placement: on.placement });
   if (patch && "refused" in patch) s.say(patch.refused as string, true);
   else if (patch) s.patchDialog(patch);
   return true;

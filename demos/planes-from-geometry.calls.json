@@ -1,0 +1,580 @@
+{
+  "title": "Planes from geometry",
+  "group": "Reference geometry",
+  "order": 6.7,
+  "description": "A desk console with a sloped front: points at its corners give the slope, planes and axes made from the slope carry the knob and its flat, the visor above it and the cable notch, and an edit of the case's height tilts the front with everything on it.",
+  "calls": [
+    {
+      "intent": "the case, 90 by 60 by 45",
+      "say": "A small desk console starts as a Box, 90 by 60 by 45 mm. Its front should slope.",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            0,
+            0,
+            0
+          ],
+          "length": 90,
+          "width": 60,
+          "height": 45,
+          "name": "Console"
+        }
+      }
+    },
+    {
+      "intent": "a point at the left front corner",
+      "say": "Three points give a slope. The first is at the front's lower left: Point Through Two Edges, where two edges meet.",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.two_edges",
+        "params": {
+          "a": {
+            "edge": {
+              "step": "$0",
+              "role": "-y|-z"
+            }
+          },
+          "b": {
+            "edge": {
+              "step": "$0",
+              "role": "-x|-y"
+            }
+          },
+          "name": "Left"
+        }
+      }
+    },
+    {
+      "intent": "a point at the right front corner",
+      "say": "The second at the lower right: Point Through Three Planes takes the three faces that meet there.",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.three_planes",
+        "params": {
+          "a": {
+            "face": {
+              "step": "$0",
+              "role": "+x"
+            }
+          },
+          "b": {
+            "face": {
+              "step": "$0",
+              "role": "-y"
+            }
+          },
+          "c": {
+            "face": {
+              "step": "$0",
+              "role": "-z"
+            }
+          },
+          "name": "Right"
+        }
+      }
+    },
+    {
+      "intent": "a point halfway along the top",
+      "say": "And the third halfway along the top's left edge: Point Along Path.",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.along_path",
+        "params": {
+          "path": {
+            "edge": {
+              "step": "$0",
+              "role": "+z|-x"
+            }
+          },
+          "t": 0.5,
+          "name": "Top"
+        }
+      }
+    },
+    {
+      "intent": "the sloped plane",
+      "say": "Plane Through Three Points is the slope of the front.",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.three_points",
+        "params": {
+          "a": {
+            "construct_point": "$1"
+          },
+          "b": {
+            "construct_point": "$2"
+          },
+          "c": {
+            "construct_point": "$3"
+          },
+          "name": "Slope"
+        }
+      }
+    },
+    {
+      "intent": "a sketch on the slope",
+      "say": "Draw on the slope what is cut away.",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "$4",
+          "name": "Front cut"
+        }
+      }
+    },
+    {
+      "intent": "larger than the front",
+      "say": "2-Point Rectangle, a little larger than the front.",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.rectangle.two_point",
+        "params": {
+          "p0": [
+            -1,
+            -1
+          ],
+          "p1": [
+            91,
+            80
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "say": "Finish Sketch.",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the front cut along the slope",
+      "say": "Extrude Cut takes off everything in front of it.",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "sketch": "$5",
+          "distance": 40,
+          "operation": "cut",
+          "targets": [
+            "Console"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the plane halfway between the sides",
+      "say": "Midplane lies halfway between the two sides, and stays there when the console gets wider.",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.midplane",
+        "params": {
+          "a": {
+            "face": {
+              "step": "$0",
+              "role": "-x"
+            }
+          },
+          "b": {
+            "face": {
+              "step": "$0",
+              "role": "+x"
+            }
+          },
+          "name": "Middle"
+        }
+      }
+    },
+    {
+      "intent": "a sketch on the slope",
+      "say": "The knob sits on the slope, so its sketch does too.",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "$4",
+          "name": "Knob outline"
+        }
+      }
+    },
+    {
+      "intent": "the knob's circle",
+      "say": "Center Diameter Circle, 18 mm across.",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.circle.center",
+        "params": {
+          "center": [
+            45,
+            26
+          ],
+          "radius": 9
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "say": "Finish Sketch.",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the knob, 12 mm out",
+      "say": "Extrude it 12 mm out of the slope.",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "sketch": "$10",
+          "distance": 12,
+          "operation": "join",
+          "targets": [
+            "Console"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a plane touching the knob's side",
+      "say": "A flat on the knob shows which way it points. Tangent Plane touches its round side, turned to face as the middle plane does.",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.tangent",
+        "params": {
+          "face": {
+            "face": {
+              "step": "$13",
+              "role": "$0:$13:side:c1"
+            }
+          },
+          "at": [
+            54,
+            9,
+            25
+          ],
+          "reference": {
+            "plane": "$9"
+          },
+          "name": "Grip"
+        }
+      }
+    },
+    {
+      "intent": "a sketch on the touching plane",
+      "say": "The flat's outline goes on the plane, clear of the slope.",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "$14",
+          "name": "Flat"
+        }
+      }
+    },
+    {
+      "intent": "wider than the knob",
+      "say": "3-Point Rectangle, tilted along the slope.",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.rectangle.three_point",
+        "params": {
+          "p0": [
+            -4.2,
+            -11.6
+          ],
+          "p1": [
+            9.1,
+            8.4
+          ],
+          "p2": [
+            -0.8,
+            15
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "say": "Finish Sketch.",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the flat, 2.5 mm deep",
+      "say": "Extrude Cut goes 2.5 mm into the knob.",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "sketch": "$15",
+          "distance": 2.5,
+          "direction": "negative",
+          "operation": "cut",
+          "targets": [
+            "Console"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the slope's top line",
+      "say": "Axis Through Two Planes is the line where the slope meets the top.",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.two_planes",
+        "params": {
+          "a": {
+            "plane": "$4"
+          },
+          "b": {
+            "face": {
+              "step": "$18",
+              "role": "$0:+z"
+            }
+          },
+          "name": "Ridge"
+        }
+      }
+    },
+    {
+      "intent": "a plane square to the slope along it",
+      "say": "A visor keeps the light off the front. Perpendicular Plane stands square to the slope along that line.",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.perpendicular",
+        "params": {
+          "plane": {
+            "plane": "$4"
+          },
+          "line": {
+            "axis": "$19"
+          },
+          "name": "Visor plane"
+        }
+      }
+    },
+    {
+      "intent": "a sketch on the plane square to the slope",
+      "say": "A sketch on it, as wide as the console.",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "$20",
+          "name": "Visor outline"
+        }
+      }
+    },
+    {
+      "intent": "90 by 14 mm",
+      "say": "2-Point Rectangle, 14 mm out from the slope.",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.rectangle.two_point",
+        "params": {
+          "p0": [
+            22.5,
+            0
+          ],
+          "p1": [
+            -67.5,
+            14
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "say": "Finish Sketch.",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the visor, 3 mm thick",
+      "say": "Extrude it 3 mm and join it.",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "sketch": "$21",
+          "distance": 3,
+          "direction": "negative",
+          "operation": "join",
+          "targets": [
+            "Console"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "an axis along the bottom's back edge",
+      "say": "Axis Through Edge along the bottom's back edge.",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.edge",
+        "params": {
+          "edge": {
+            "edge": {
+              "step": "$24",
+              "role": "$0:+y|$0:-z"
+            }
+          },
+          "name": "Heel"
+        }
+      }
+    },
+    {
+      "intent": "a plane leaning 12 degrees about it",
+      "say": "Plane at Angle turns the back by 12 degrees about that axis.",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.at_angle",
+        "params": {
+          "base": {
+            "face": {
+              "step": "$24",
+              "role": "$0:+y"
+            }
+          },
+          "axis": "$25",
+          "angle": 12,
+          "name": "Back"
+        }
+      }
+    },
+    {
+      "intent": "a sketch on the leaning plane",
+      "say": "And a sketch on the leaning plane.",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "$26",
+          "name": "Back cut"
+        }
+      }
+    },
+    {
+      "intent": "larger than the back",
+      "say": "2-Point Rectangle, larger than the back.",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.rectangle.two_point",
+        "params": {
+          "p0": [
+            1,
+            -1
+          ],
+          "p1": [
+            -91,
+            70
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "say": "Finish Sketch.",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the back cut along it",
+      "say": "Extrude Cut leans the back forward.",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "sketch": "$27",
+          "distance": 25,
+          "operation": "cut",
+          "targets": [
+            "Console"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a plane across the back's bottom edge",
+      "say": "The cable leaves in the middle of the bottom's back edge. Plane Along Path stands across that edge, halfway along.",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.along_path",
+        "params": {
+          "path": {
+            "edge": {
+              "step": "$30",
+              "role": "$0:-z|$0:$30:bottom"
+            }
+          },
+          "t": 0.5,
+          "name": "Notch plane"
+        }
+      }
+    },
+    {
+      "intent": "a sketch on the plane across the edge",
+      "say": "The notch's section goes on it.",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "$31",
+          "name": "Notch"
+        }
+      }
+    },
+    {
+      "intent": "a circle on the edge",
+      "say": "Center Diameter Circle at its origin, which is on the edge.",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.circle.center",
+        "params": {
+          "center": [
+            0,
+            0
+          ],
+          "radius": 5
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "say": "Finish Sketch.",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the notch, 10 mm wide",
+      "say": "Extrude Cut, symmetric, 10 mm wide.",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "sketch": "$32",
+          "distance": 10,
+          "extent": "symmetric",
+          "operation": "cut",
+          "targets": [
+            "Console"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a taller case: the front is steeper",
+      "say": "Now the case grows from 45 to 52 mm. The third point rises with the top, the slope gets steeper, and the knob, its flat and the visor lean with it.",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "height": 52
+        }
+      }
+    }
+  ]
+}

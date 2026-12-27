@@ -1,0 +1,644 @@
+{
+  "description": "The construct.axis.* and construct.point.* commands (upstream at 0b976da3): every axis and point made from a box, a cylinder, a sphere, a torus and a sketch, and from each other; construct.axis and construct.point, which find the command; refusals; then the bodies, the sketch and a parameter edited under them, a rename, an axis the others need deleted and answered with another, undo and redo.",
+  "calls": [
+    {
+      "intent": "a box 40 x 30 x 20",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            0,
+            0,
+            0
+          ],
+          "length": 40,
+          "width": 30,
+          "height": 20,
+          "name": "Box"
+        }
+      }
+    },
+    {
+      "intent": "a cylinder beside it",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "base": [
+            60,
+            0,
+            0
+          ],
+          "radius": 5,
+          "height": 10,
+          "name": "Cylinder",
+          "operation": "new"
+        }
+      }
+    },
+    {
+      "intent": "a sphere",
+      "call": {
+        "op": "execute",
+        "id": "solid.sphere",
+        "params": {
+          "center": [
+            0,
+            0,
+            60
+          ],
+          "radius": 5,
+          "name": "Sphere",
+          "operation": "new"
+        }
+      }
+    },
+    {
+      "intent": "a torus",
+      "call": {
+        "op": "execute",
+        "id": "solid.torus",
+        "params": {
+          "center": [
+            0,
+            60,
+            0
+          ],
+          "major": 10,
+          "minor": 2,
+          "name": "Torus",
+          "operation": "new"
+        }
+      }
+    },
+    {
+      "intent": "a sketch beside them",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Path"
+        }
+      }
+    },
+    {
+      "intent": "a circle",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.circle.center",
+        "params": {
+          "center": [
+            80,
+            10
+          ],
+          "radius": 3
+        }
+      }
+    },
+    {
+      "intent": "a line",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.line",
+        "params": {
+          "points": [
+            [
+              90,
+              0
+            ],
+            [
+              95,
+              5
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the cylinder's axis",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.through_cylinder",
+        "params": {
+          "face": {
+            "face": {
+              "step": "$1",
+              "role": "side"
+            }
+          },
+          "name": "Spindle"
+        }
+      }
+    },
+    {
+      "intent": "the torus's axis",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.through_cylinder",
+        "params": {
+          "face": {
+            "face": {
+              "step": "$3",
+              "role": "side"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "square on the box's top through a point",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.normal_to_face",
+        "params": {
+          "face": {
+            "face": {
+              "step": "$0",
+              "role": "+z"
+            }
+          },
+          "point": {
+            "point": [
+              10,
+              10,
+              25
+            ]
+          }
+        }
+      }
+    },
+    {
+      "intent": "where the front plane and the box's right side meet",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.two_planes",
+        "params": {
+          "a": {
+            "plane": "XZ"
+          },
+          "b": {
+            "face": {
+              "step": "$0",
+              "role": "+x"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "from one corner of the box to the opposite one",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.two_points",
+        "params": {
+          "a": {
+            "vertex": {
+              "step": "$0",
+              "role": "-x|-y|-z"
+            }
+          },
+          "b": {
+            "vertex": {
+              "step": "$0",
+              "role": "+x|+y|+z"
+            }
+          },
+          "name": "Diagonal"
+        }
+      }
+    },
+    {
+      "intent": "along the box's front top edge, the other way",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.edge",
+        "params": {
+          "edge": {
+            "edge": {
+              "step": "$0",
+              "role": "+z|-y"
+            }
+          },
+          "reverse": true
+        }
+      }
+    },
+    {
+      "intent": "along the sketch's line",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.edge",
+        "params": {
+          "edge": {
+            "sketch": "$4",
+            "curve": "$6.created.curves.0"
+          }
+        }
+      }
+    },
+    {
+      "intent": "at a corner of the box",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.vertex",
+        "params": {
+          "point": {
+            "vertex": {
+              "step": "$0",
+              "role": "+x|+y|+z"
+            }
+          },
+          "name": "Corner"
+        }
+      }
+    },
+    {
+      "intent": "where two edges of the box meet",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.two_edges",
+        "params": {
+          "a": {
+            "edge": {
+              "step": "$0",
+              "role": "-y|-z"
+            }
+          },
+          "b": {
+            "edge": {
+              "step": "$0",
+              "role": "+x|-z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "where three faces of the box meet",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.three_planes",
+        "params": {
+          "a": {
+            "face": {
+              "step": "$0",
+              "role": "-x"
+            }
+          },
+          "b": {
+            "face": {
+              "step": "$0",
+              "role": "+y"
+            }
+          },
+          "c": {
+            "face": {
+              "step": "$0",
+              "role": "+z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "the centre of the cylinder's top rim",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.center",
+        "params": {
+          "of": {
+            "edge": {
+              "step": "$1",
+              "role": "side|top"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "the sphere's centre",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.center",
+        "params": {
+          "of": {
+            "face": {
+              "step": "$2",
+              "role": "side"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "where the cylinder's axis meets the plane of the box's top",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.edge_plane",
+        "params": {
+          "edge": {
+            "axis": "Spindle"
+          },
+          "plane": {
+            "face": {
+              "step": "$0",
+              "role": "+z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "where the circle crosses a plane, the other of the two places",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.edge_plane",
+        "params": {
+          "edge": {
+            "sketch": "$4",
+            "curve": "$5.created.curves.0"
+          },
+          "plane": {
+            "plane": {
+              "origin": [
+                80,
+                0,
+                0
+              ],
+              "normal": [
+                1,
+                0,
+                0
+              ]
+            }
+          },
+          "other_side": true
+        }
+      }
+    },
+    {
+      "intent": "a parameter for a place along an edge",
+      "call": {
+        "op": "execute",
+        "id": "parameters.add",
+        "params": {
+          "name": "part",
+          "expression": "1 / 4",
+          "unit": ""
+        }
+      }
+    },
+    {
+      "intent": "a part of the way along the box's front edge",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.along_path",
+        "params": {
+          "path": {
+            "edge": {
+              "step": "$0",
+              "role": "-y|-z"
+            }
+          },
+          "t": "part"
+        }
+      }
+    },
+    {
+      "intent": "the average of a corner, a point and a fixed point",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.average",
+        "params": {
+          "points": [
+            {
+              "construct_point": "Corner"
+            },
+            {
+              "construct_point": "$23"
+            },
+            {
+              "point": [
+                0,
+                0,
+                40
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "intent": "Axis finds the command: two points",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis",
+        "params": {
+          "refs": [
+            {
+              "construct_point": "Corner"
+            },
+            {
+              "construct_point": "$19"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "intent": "Point finds the command: an edge and a plane",
+      "call": {
+        "op": "execute",
+        "id": "construct.point",
+        "params": {
+          "refs": [
+            {
+              "edge": {
+                "step": "$0",
+                "role": "+x|+y"
+              }
+            },
+            {
+              "plane": "XY"
+            }
+          ],
+          "with": {
+            "name": "Foot"
+          }
+        }
+      }
+    },
+    {
+      "intent": "a flat face has no axis",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.through_cylinder",
+        "params": {
+          "face": {
+            "face": {
+              "step": "$0",
+              "role": "+z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "parallel planes do not meet",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.two_planes",
+        "params": {
+          "a": {
+            "plane": "XY"
+          },
+          "b": {
+            "face": {
+              "step": "$0",
+              "role": "+z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "a reserved name",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.edge",
+        "params": {
+          "edge": {
+            "axis": "Z"
+          },
+          "name": "X"
+        }
+      }
+    },
+    {
+      "intent": "one point has no average",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.average",
+        "params": {
+          "points": [
+            {
+              "point": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a straight edge has no centre",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.center",
+        "params": {
+          "of": {
+            "edge": {
+              "step": "$0",
+              "role": "-y|-z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "the box larger: its axes and points follow",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "length": 50,
+          "height": 26
+        }
+      }
+    },
+    {
+      "intent": "the cylinder moved: its axis, and the point on it, follow",
+      "call": {
+        "op": "amend",
+        "stepId": "$1",
+        "params": {
+          "base": [
+            70,
+            5,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "intent": "halfway along the edge now",
+      "call": {
+        "op": "execute",
+        "id": "parameters.change",
+        "params": {
+          "name": "part",
+          "expression": "1 / 2"
+        }
+      }
+    },
+    {
+      "intent": "the first axis renamed: the point on it keeps it",
+      "call": {
+        "op": "amend",
+        "stepId": "$8",
+        "params": {
+          "name": "Shaft"
+        }
+      }
+    },
+    {
+      "intent": "the corner point at another corner: what was made from it follows",
+      "call": {
+        "op": "amend",
+        "stepId": "$15",
+        "params": {
+          "point": {
+            "vertex": {
+              "step": "$0",
+              "role": "+x|+z|-y"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "undo",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "redo",
+      "call": {
+        "op": "redo"
+      }
+    },
+    {
+      "intent": "the shaft's axis deleted: the point on it is in conflict",
+      "call": {
+        "op": "retract",
+        "stepId": "$8"
+      }
+    }
+  ]
+}

@@ -5,7 +5,7 @@
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
 import type { Mat34 } from "../geom/placement.js";
 import type { DisplayTessellation, Measures, Vec3 } from "../kernel/types.js";
-import type { BatchStep, BodyLookView, ExtrudeParams, HistoryLine, HistoryStepView, OperationStatus, OpResult, PlaneView, SketchEditParams, SketchView, State } from "../ops/cadops.js";
+import type { AxisView, BatchStep, BodyLookView, ExtrudeParams, HistoryLine, HistoryStepView, OperationStatus, OpResult, PlaneView, PointView, SketchEditParams, SketchView, State } from "../ops/cadops.js";
 import type { ErrorBase } from "../ops/errors.js";
 import type { SolidFilletParams } from "../ops/fullRound.js";
 import type { History } from "../ops/player.js";
@@ -135,6 +135,9 @@ export interface Snapshot {
   /** The construction planes where they are drawn (a component's at its placement, as its sketches); absent when the
    *  design has none. `state.planes` holds them in their component's own coordinates. */
   readonly planes?: readonly PlaneView[];
+  /** The construction axes and points, as `planes`. */
+  readonly axes?: readonly AxisView[];
+  readonly points?: readonly PointView[];
   readonly bodies: readonly BodyView[];
   /** The bodies a step used up (a combine's tool), by name with the step that made each: an edit of a step before it may
    *  still name them. Absent when there is none. */
@@ -173,6 +176,8 @@ export interface PreviewSnapshot {
   readonly mirrorMeets?: boolean;
   readonly sketches: readonly SketchView[];
   readonly planes?: readonly PlaneView[];
+  readonly axes?: readonly AxisView[];
+  readonly points?: readonly PointView[];
   readonly bodies: readonly BodyView[];
   readonly meshes: Readonly<Record<string, DisplayTessellation>>;
 }

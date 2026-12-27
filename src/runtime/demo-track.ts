@@ -28,6 +28,8 @@ import { shellDialogFromParams } from "../ui/dialogs/shellCalls.js";
 import { splitBodyFromParams } from "../ui/dialogs/splitCalls.js";
 import { stepName, stepPicks } from "../ui/dialogs/stepPicks.js";
 import { editPlaneDialog } from "../ui/dialogs/planes.js";
+import { autoDialogOf, editDatumDialog } from "../ui/dialogs/datums.js";
+import { constructionRefs, isAutoCommand, isDatumCommand } from "../ops/construct.js";
 import type { Dialog } from "../ui/store.js";
 import type { TrackEvent } from "../ui/track.js";
 import type { BodyView, OpCall, Snapshot } from "./protocol.js";
@@ -144,6 +146,9 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
         const { editing: _editing, ...card } = editPlaneDialog("", call.id, (call.params ?? {}) as Record<string, unknown>, null);
         return card as Dialog;
       }
+      // Names are read from the design the call runs on.
+      if (isDatumCommand(call.id)) return editDatumDialog(undefined, call.id, (call.params ?? {}) as Record<string, unknown>, snap ?? null);
+      if (isAutoCommand(call.id)) return autoDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>, snap ?? null);
       if (call.id === "solid.chamfer") {
         const p = (call.params ?? {}) as Record<string, unknown>;
         const picked = parseFilletEdges(p["edges"]);
@@ -298,6 +303,8 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
   const at = (ref: unknown): V3 | null => {
     // A construction plane, by step id or name: the middle of the face it covers, else its origin.
     if (typeof ref === "string") {
+      const axis = (before.axes ?? []).find((q) => q.id === ref || q.name === ref);
+      if (axis) return v3(axis.origin);
       const plane = (before.planes ?? []).find((q) => q.id === ref) ?? (before.planes ?? []).find((q) => q.name === ref);
       if (!plane) return null;
       const [x0, y0, x1, y1] = plane.face ?? [0, 0, 0, 0];
@@ -309,6 +316,12 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
     if ("face" in r) return part("faces", o(r["face"]));
     if ("edge" in r) return part("edges", o(r["edge"]));
     if ("body" in r) return middle(bodyBuiltBy(before, o(r["body"])["step"]));
+    // Construction geometry under its key: an axis and a plane at their points, a point where it is.
+    if (typeof r["plane"] === "string" || typeof r["axis"] === "string") return at(r["plane"] ?? r["axis"]);
+    if (typeof r["construct_point"] === "string") {
+      const point = (before.points ?? []).find((q) => q.id === r["construct_point"] || q.name === r["construct_point"]);
+      return point ? v3(point.at) : null;
+    }
     if ("vertex" in r) {
       const want = o(r["vertex"]);
       const v = before.bodies.flatMap((b) => b.vertices ?? []).find((x) => x.ref?.step === want["step"] && x.ref?.role === want["role"]);
@@ -336,6 +349,7 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       if (call.id === "sketch.redefine") out.push(at(p["plane"]));
       // A construction plane's inputs, in the order its dialog asks for them.
       if (isPlaneCommand(call.id)) out.push(at(p["base"]), at(p["axis"]), at(p["through"]), at(p["pivot"]));
+      if (isDatumCommand(call.id) || isAutoCommand(call.id)) for (const ref of constructionRefs(call.id, p)) out.push(at(ref));
       if (call.id === "solid.chamfer") for (const e of Array.isArray(p["edges"]) ? p["edges"] : []) out.push(at(e));
       // Thicken's surface body and its targets, picked in the model as Combine's bodies are.
       if (call.id === "surface.thicken") for (const b of [...(Array.isArray(p["bodies"]) ? p["bodies"] : []), ...(Array.isArray(p["targets"]) ? p["targets"] : [])]) out.push(named(b));

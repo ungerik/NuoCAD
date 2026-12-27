@@ -124,6 +124,7 @@ import {
   type SegmentChain,
   type SpacePath,
   type SpacePiece,
+  type EdgeEnds,
   type SweepOrientation,
   type SweepSection,
   type Tessellation,
@@ -2638,6 +2639,62 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  edgePieces(body: Body, at: Vec3): SpacePiece[] | null {
+    refuseIfTrapped("edgePieces");
+    const shape = brep(body, "edgePieces");
+    try {
+      return readAndFree(new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[], (found) => (found[0] ? piecesOf(found[0]) : null));
+    } catch (e) {
+      throw explain("edgePieces", e, `edge at ${JSON.stringify(at)}`);
+    }
+  }
+
+  edgeEnds(body: Body): EdgeEnds[] {
+    refuseIfTrapped("edgeEnds");
+    const shape = brep(body, "edgeEnds");
+    try {
+      return withTemps((temps) =>
+        uniqueEdges(shape.wrapped as unknown as Occ, temps).flatMap((x): EdgeEnds[] => {
+          // The tip of a cone or the pole of a sphere is an edge without a curve.
+          const edge = occ().TopoDS.Edge(x);
+          temps.push(edge);
+          if (occ().BRep_Tool.Degenerated(edge)) return [];
+          const e = cast(x as never) as unknown as ReplicadEdge;
+          const dir = (t: number) => unit(tuple(e.tangentAt(t)));
+          return [{ mid: tuple(e.pointAt(0.5)), start: tuple(e.pointAt(0)), startDir: dir(0), end: tuple(e.pointAt(1)), endDir: dir(1) }];
+        }),
+      );
+    } catch (e) {
+      throw explain("edgeEnds", e, "the body's edges");
+    }
+  }
+
+  faceNearest(body: Body, index: number, at: Vec3): { readonly at: Vec3; readonly normal: Vec3 } | null {
+    refuseIfTrapped("faceNearest");
+    const shape = brep(body, "faceNearest");
+    const temps: Occ[] = [];
+    try {
+      const faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+      temps.push(...faces);
+      const face = faces[index], near = face && nearestOn(face, at);
+      return near ? { at: near, normal: faceNormalNear(face, near) } : null;
+    } catch (e) {
+      throw explain("faceNearest", e, `face ${index}`);
+    } finally {
+      for (const t of temps.reverse()) t.delete();
+    }
+  }
+
+  smoothFaces(body: Body, index: number): number[] {
+    refuseIfTrapped("smoothFaces");
+    const shape = brep(body, "smoothFaces");
+    try {
+      return smoothChain(shape, [], [index]);
+    } catch (e) {
+      throw explain("smoothFaces", e, `face ${index}`);
+    }
+  }
+
   faceGeometry(body: Body, at: Vec3): FaceGeometry | null {
     refuseIfTrapped("faceGeometry");
     const shape = brep(body, "faceGeometry");
@@ -4294,6 +4351,48 @@ function curveOf(e: ReplicadEdge): EdgeCurve {
     return { kind: "arc", center, normal: unit(cross(sub(a, center), sub(mid, center))), a, b, mid };
   }
   return (e.geomType === "BSPLINE_CURVE" && namedCurve(splinePoints(e))) || { kind: "other", type: e.geomType, points: Array.from({ length: OTHER_SAMPLES + 1 }, (_, i) => at(i / OTHER_SAMPLES)) };
+}
+
+/** An edge's exact pieces (edgePieces): a line, circle or arc as curveOf reads it, so an edge is one thing to every reader,
+ *  and any other curve as the Bézier pieces of its B-spline between the edge's ends. */
+function piecesOf(e: ReplicadEdge): SpacePiece[] {
+  const c = curveOf(e), curveId = "edge";
+  if (c.kind === "line") return [{ kind: "line", from: c.a, to: c.b, curveId }];
+  if (c.kind === "circle" || c.kind === "arc") {
+    const from = c.kind === "arc" ? c.a : tuple(e.pointAt(0)), radius = dist(from, c.center), x = unit(sub(from, c.center)), y = cross(c.normal, x);
+    const to = c.kind === "arc" ? sub(c.b, c.center) : null;
+    const end = to ? (((Math.atan2(dot(to, y), dot(to, x)) * 180) / Math.PI) + 360) % 360 : 360;
+    return [{ kind: "arc", center: c.center, x, y, radius, start: 0, end, curveId }];
+  }
+  return withTemps((temps) => {
+    const o = getOC() as unknown as OcSplineCurve;
+    const keep = <T>(x: T): T => (temps.push(x as Occ), x);
+    const edge = keep(occ().TopoDS.Edge((e as unknown as { wrapped: Occ }).wrapped));
+    const { returnValue: curve, First, Last } = o.BRep_Tool.Curve(edge, 0, 0);
+    keep(curve);
+    const s = keep(o.GeomConvert.CurveToBSplineCurve(keep(new o.Geom_TrimmedCurve(curve, First, Last))));
+    if (s.IsPeriodic()) s.SetNotPeriodic();
+    // Every knot inside as often as the degree: each span's poles are then a Bézier piece's own points.
+    const degree = s.Degree(), spans = s.NbKnots() - 1;
+    s.IncreaseMultiplicity(1, spans + 1, degree);
+    const pole = (i: number): Vec3 => readAndFree([s.Pole(i)], ([p]) => [p!.X(), p!.Y(), p!.Z()]);
+    return Array.from({ length: spans }, (_, k): SpacePiece => {
+      const own = Array.from({ length: degree + 1 }, (_, i) => k * degree + i + 1);
+      return { kind: "bezier", points: own.map(pole), ...(s.IsRational() ? { weights: own.map((i) => s.Weight(i)) } : {}), curveId };
+    });
+  });
+}
+
+/** The OCCT classes piecesOf reads a curve with. */
+interface OcSplineCurve {
+  BRep_Tool: { Curve(edge: unknown, first: number, last: number): { returnValue: unknown; First: number; Last: number } };
+  Geom_TrimmedCurve: new (curve: unknown, from: number, to: number) => unknown;
+  GeomConvert: {
+    CurveToBSplineCurve(curve: unknown): {
+      IsPeriodic(): boolean; SetNotPeriodic(): void; Degree(): number; NbKnots(): number; IncreaseMultiplicity(from: number, to: number, m: number): void;
+      Pole(i: number): { X(): number; Y(): number; Z(): number; delete(): void }; IsRational(): boolean; Weight(i: number): number;
+    };
+  };
 }
 
 /** Points along a B-spline edge, the way it runs: four times its degree in every span between its knots, which is more

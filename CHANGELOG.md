@@ -108,6 +108,33 @@ This is no port iteration, so it names no solidcraft commit. The plugin for Clau
 `v0.11.1` until now. Its agents get what `v0.12.0` brought: patterns, ribs and webs, Split Body, full-round fillets, steps
 that take every body of another step, Compare Designs, and checks of a design that don't change it.
 
+## Construction axes, points and planes, solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6` (2026-12-27)
+
+The rest of upstream's construction geometry: axes, points and eight more ways to make a plane, by hand and for agents
+through the same commands. Each is a step that holds what it was made from by reference, so it moves when that is edited,
+and a rename changes nothing.
+
+- **Axes** (`construct.axis.*`): Axis Through Cylinder/Cone/Torus, Axis Perpendicular To Face or Plane, Axis Through Two
+  Planes, Axis Through Two Points and Axis Through Edge.
+- **Points** (`construct.point.*`): Point At Vertex, Point Through Two Edges, Point Through Three Planes, Point At Center Of
+  Circle/Sphere/Torus, Point At Edge And Plane, Point Along Path and Point at Average of Points.
+- **Planes** (`construct.plane.*`): Midplane, Plane Through Two Edges, Plane Through Axis And Point, Plane Through Three
+  Points, Tangent Plane, Plane Along Path, Perpendicular Plane and Plane Through Point, Square To Line, beside Offset Plane
+  and Plane at Angle.
+- **Plane, Axis and Point** (`construct.plane`, `construct.axis`, `construct.point`) find the way from what is picked. In
+  their dialogs the Type row says which one was taken and changes it.
+- **Offset Plane** goes through a construction point or a fixed point, and **Plane at Angle** turns about a construction
+  axis, a cone's or a torus's axis, and pivots on a construction point.
+- **In the app:** axes are dashed lines and points stars, picked in the view like planes and listed in the browser's
+  Construction folder, each with its eye, its menu and Edit Feature.
+- **For agents:** `component.list` lists the axes and points with the planes, and pictures, `view.fit`, `view.highlight` and the
+  chat's 3D view show them.
+- **Golden files** of recorded sessions now hold where construction geometry stands; the ten recordings with planes were
+  written again for that alone.
+- **What is left** is in `TODOS.md`, "Construction geometry: what the ports of 2026-12-22 and 2026-12-27 left".
+
+Two demos show them: Axes and points (a foot for a mast) and Planes from geometry (a desk console).
+
 ## v0.12.0 (2026-12-26): patterns, ribs and webs, Split Body, and comparing designs
 
 Bodies, features and faces repeat in rows, grids and rings. Ribs and webs build thin supporting walls, Split Body cuts a

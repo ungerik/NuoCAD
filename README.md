@@ -125,8 +125,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   copying whole bodies and mirroring them in a plane (`solid.move`, `solid.mirror`, with their Move/Copy and Mirror dialogs), rows, grids and rings of bodies,
   of features, or of a pocket, hole or boss by its picked faces
   (`solid.pattern.rectangular`, `solid.pattern.circular`, with their dialogs),
-  construction planes at a distance or an angle (`construct.plane.offset`, `construct.plane.at_angle`, with their Offset
-  Plane and Plane at Angle dialogs) that the sketches on them follow,
+  construction planes, axes and points made from faces, edges, corners, sketches and each other (`construct.plane.*`,
+  `construct.axis.*`, `construct.point.*`, each with its dialog; `construct.plane`, `construct.axis` and `construct.point`
+  find the way from what is picked), which follow what they are made from as the sketches on them do,
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product, and a design with

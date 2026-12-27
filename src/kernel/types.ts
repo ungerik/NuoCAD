@@ -301,6 +301,15 @@ export type SpacePiece =
   | { readonly kind: "arc"; readonly center: Vec3; readonly x: Vec3; readonly y: Vec3; readonly radius: number; readonly start: number; readonly end: number; readonly curveId: string }
   | { readonly kind: "bezier"; readonly points: readonly Vec3[]; readonly weights?: readonly number[]; readonly curveId: string };
 
+/** The two ends of an edge, and the unit direction its curve runs at each. */
+export interface EdgeEnds {
+  readonly mid: Vec3;
+  readonly start: Vec3;
+  readonly startDir: Vec3;
+  readonly end: Vec3;
+  readonly endDir: Vec3;
+}
+
 /** A path in space: pieces end to end, each starting where the one before it ends (within the kernel's tolerance).
  *  Closed when the last piece ends where the first starts. */
 export interface SpacePath {
@@ -832,6 +841,17 @@ export interface GeometryKernel {
   tessellate<P extends TessellationPurpose>(body: Body, purpose: P, tolerance?: number): TessellationFor<P>;
   /** The edge of `body` that passes through `at` (a point an edge's topology reported), as a curve; null when none does. */
   edgeCurve(body: Body, at: Vec3): EdgeCurve | null;
+  /** The exact curve of the edge of `body` through `at`, as pieces end to end the way the edge's own curve runs: a line, an
+   *  arc or whole circle, or the Bézier pieces of anything else. Null when no edge passes there. */
+  edgePieces(body: Body, at: Vec3): SpacePiece[] | null;
+  /** Both ends of every edge of `body` that has a curve, with the way it runs there (as edgePieces has it) and its
+   *  midpoint, by which edgePieces finds it again. */
+  edgeEnds(body: Body): EdgeEnds[];
+  /** The point of face `index` of `body`, as it is trimmed, nearest `at`, and which way the face faces there, out of a
+   *  solid; null when the body has no such face. */
+  faceNearest(body: Body, index: number, at: Vec3): { readonly at: Vec3; readonly normal: Vec3 } | null;
+  /** Face `index` of `body` and every face joined to it across smooth edges, one after another. */
+  smoothFaces(body: Body, index: number): number[];
   /** A point on face `index` of `body` itself (its centre may lie in a hole), by which faceGeometry and section find
    *  it again; null when the body has no such face. Asked for only where a face is read, never for every face. */
   faceInside(body: Body, index: number): Vec3 | null;

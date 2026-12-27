@@ -109,6 +109,10 @@ export function kernelReads(k: typeof kernel): Pick<
   | "faceStays"
   | "facesAt"
   | "faceNormal"
+  | "edgePieces"
+  | "edgeEnds"
+  | "faceNearest"
+  | "smoothFaces"
   | "faceSlab"
   | "wrap"
   | "sweep"
@@ -176,6 +180,10 @@ export function kernelReads(k: typeof kernel): Pick<
     faceStays: k.faceStays.bind(k),
     facesAt: k.facesAt.bind(k),
     faceNormal: k.faceNormal.bind(k),
+    edgePieces: k.edgePieces.bind(k),
+    edgeEnds: k.edgeEnds.bind(k),
+    faceNearest: k.faceNearest.bind(k),
+    smoothFaces: k.smoothFaces.bind(k),
     faceSlab: k.faceSlab.bind(k),
     wrap: k.wrap.bind(k),
     sweep: k.sweep.bind(k),

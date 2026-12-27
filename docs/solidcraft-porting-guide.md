@@ -452,7 +452,9 @@ The vocabulary below is what the pilot settled; the open points are listed at th
 - **A construction plane exposes one role, `plane`** (2026-12-22; `src/ops/constructplane.ts`). A sketch's `plane` and
   another plane's `base` name it by its bare step id. When it is gone, the step that names it is a `conflict` keyed
   `owner:<plane step>:plane`, answered by another construction plane, a flat face or a retract. A plane measured from a face,
-  edge or corner refers to it by step and role, as above, in its own component only.
+  edge or corner refers to it by step and role, as above, in its own component only. A construction axis exposes `axis` and
+  a construction point `point` the same way (2026-12-27; `src/ops/construct.ts`): `{axis: <step id>}` and
+  `{construct_point: <step id>}` name them, a conflict on one is answered by another of its kind.
 - **Roles a move, a copy and a mirror expose** (2026-12-22; `src/ops/bodyMotion.ts`, `Replayer.runMotion`): a body moved
   in place keeps its identity (its maker step) and every name, as upstream's does. The step exposes the moved body's
   roles as they are, and the steps before it are read through the move: replay keeps each body's motions in log order,
@@ -673,9 +675,9 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Sweep` | `solid.sweep`, `solid.pipe` via `Pipe` (`features.rs`) | `sweep`, `sweep_with`, `sweep_path` (`sweepPath`: OCCT's `BRepOffsetAPI_MakePipeShell` along a `SpacePath`; since 2026-12-25 upstream's own mitres, `src/kernel/mitre.ts`, at the corners OCCT gets wrong) | `op solid.sweep {sketch, profiles, path_sketch, path, orientation, operation, targets, name}` (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`); `twist` since 2026-12-23 (`src/kernel/twist.ts`: B-spline walls of the motion itself, not OCCT's pipe shell; refused round corners); `scale` and `rails` refused |
 | `Shell` | `solid.shell` (`features.rs`) | `shell` (`shell`: OCCT's `BRepOffsetAPI_MakeThickSolid` with sharp corners, each result checked against the body) | `op solid.shell {faces, body, thickness, direction, tangent_chain}` (2026-12-23); faces by reference; a result in pieces stays one body with a warning |
 | `Draft` | `solid.draft` (`features.rs`) | `draft` (`draft`) | `op solid.draft {faces: refs, angle, neutral, pull}` |
-| `ConstructionPlane` | `construct.plane.*` (8 commands; `construct.rs`) | none (geometry only) | `op construct.plane.<kind>`; exposes role `plane`. `offset` and `at_angle` ported 2026-12-22 (`src/ops/constructplane.ts`), their `reverse` 2026-12-25: references, never a frame; a sketch's `plane` is the plane's step id |
-| `ConstructionAxis` | `construct.axis.*` (5; `construct.rs`) | none | `op construct.axis.<kind>`; role `axis` |
-| `ConstructionPoint` | `construct.point.*` (6; `construct.rs`) | none | `op construct.point.<kind>`; role `point` |
+| `ConstructionPlane` | `construct.plane.*` (8 commands; `construct.rs`) | none (geometry only) | `op construct.plane.<kind>`; exposes role `plane`. `offset` and `at_angle` ported 2026-12-22 (`src/ops/constructplane.ts`), their `reverse` 2026-12-25: references, never a frame; a sketch's `plane` is the plane's step id. The other eight, and `construct.plane` which finds the command from what is picked, 2026-12-27 (`src/ops/construct.ts`) |
+| `ConstructionAxis` | `construct.axis.*` (5; `construct.rs`) | none | `op construct.axis.<kind>`; role `axis`. Ported 2026-12-27 (`src/ops/construct.ts`): references, never a line |
+| `ConstructionPoint` | `construct.point.*` (7; `construct.rs`) | none | `op construct.point.<kind>`; role `point`. Ported 2026-12-27 (`src/ops/construct.ts`): references, never a position |
 | `Split` | `solid.split_body` (`features.rs`) | `split_by_plane`, `split_body` (`split`) | `op solid.split_body {body, plane \| trim_planes, trim_piece \| tool, tool_plane, tool_sheet, tool_faces, tool_bodies \| sketch, line \| curves, extend; keep_name_at, body_names}`, and an `op solid.split_piece {split, name}` per further piece (2026-12-25; `split`, OCCT's `BRepAlgoAPI_Splitter`) |
 | `SplitFace` | `solid.split_face` (`features.rs`) | `split_faces` (later seam method) | `op solid.split_face` |
 | `Scale` | `solid.scale` (`features.rs`) | `transform` (scale matrix) | `op solid.scale {bodies, factor, center}` |

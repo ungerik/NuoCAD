@@ -4,7 +4,7 @@
 
 import type { BodyView, Snapshot } from "../../runtime/protocol";
 import { featureRefusal } from "../../ops/bodyPattern";
-import { PLANE_COMMANDS } from "../../ops/constructplane";
+import { isConstructCommand } from "../../ops/construct";
 import { featureList } from "../shell/features";
 import { useStore, type Dialog, type Sel } from "../store";
 import type { SolidPatternState } from "./solidPattern";
@@ -54,7 +54,7 @@ export function pickFeature(id: string, toggle: boolean): boolean {
   const s = useStore.getState(), d = s.dialog, snap = s.snapshot;
   if (d?.kind !== "solidPattern" || d.active !== "objects" || !snap) return false;
   if (d.objects === "faces" || (d.objects === "bodies" && d.editing !== undefined)) return false;
-  if (PLANE_COMMANDS.has(snap.steps.find((x) => x.stepId === id)?.command ?? "")) return false;
+  if (isConstructCommand(snap.steps.find((x) => x.stepId === id)?.command ?? "")) return false;
   const refused = refusalOf(id, snap, d.editing);
   if (refused) return s.say(`Pattern: ${refused}`, true), true;
   const has = d.features.some((f) => f.step === id);

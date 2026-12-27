@@ -954,7 +954,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     2026-12-23 port left".
   - **P2 offset and angled construction planes: done 2026-12-22, commands and cases.** CadQuery's
     `transformed(offset=…, rotate=…)` workplanes, in **8,283 parts of 62 families**, are `construct.plane.offset` and
-    `construct.plane.at_angle`; what the port left is in "Construction planes: what the 2026-12-22 port left". The
+    `construct.plane.at_angle`; what the port left is in "Construction geometry: what the ports of
+    2026-12-22 and 2026-12-27 left". The
     cases whose edit moves an offset plane: `pan_head_screw_extrude_f130` (T1, the slot's depth),
     `t2med_pan_head_screw` (T3, the shank from the head) and `t2med_table` (T3, the legs from the top's length). No
     case turns an angled plane: the one record that does, `t_pipe_fitting_cylinder_radius_f90_rev`, is dropped in
@@ -1292,7 +1293,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | **BenchCAD's parts need these** | | | | |
 | Chamfer of a solid's corner | `solid.vertex_chamfer` | 1 | not counted apart (`solid.chamfer`, ported 2026-12-22, covered the 5,010 parts) | P3 |
 | Align a body | `solid.align`, `Align` (feature) | 2 | — (BenchCAD's 115 whole-part edits need `solid.move`, ported 2026-12-22) | — |
-| Construction planes, axes and points | `construct.plane`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 25 | —. The offset and angled planes BenchCAD uses (8,283 parts, 62 families) are ported | — |
 | Cone and wedge | `solid.cone`, `Cone` (feature), `solid.wedge` | 3 | — (BenchCAD uses neither; the box, cylinder, sphere and torus, ported 2026-12-23, covered the 11,431 parts) | P3 |
 | **Solid features** | | | | |
 | Pattern along a path | `solid.pattern.path` | 1 | — (rows, grids and rings of bodies, features and picked faces ported 2026-12-25; see "Solid patterns: what the port left") | — |
@@ -1362,29 +1362,31 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Document units, revision, certification | `document.units`, `document.revision`, `document.inspect`, `document.certify_geometry` | 4 | — | — |
 | Engine introspection | `engine.commands`, `engine.describe`, `engine.script_types` | 3 | — | — |
 
-## P2 — Construction planes: what the 2026-12-22 port left
+## P2 — Construction geometry: what the ports of 2026-12-22 and 2026-12-27 left
 
-- **What:** `construct.plane.offset` and `construct.plane.at_angle` are ported (`src/ops/constructplane.ts`, solidcraft
-  `b01cd951`): each plane is one step that holds references, so it and every sketch on it follow an edit. Refused by
-  name, or not there yet:
-  - **Construction axes and points as inputs:** `axis` as a construction axis, `through` and `pivot` as a construction
-    point or a raw `[x, y, z]`. They come with `construct.axis.*` and `construct.point.*`; the other
-    `construct.plane.*` commands build the same record and join `PLANE_COMMANDS`.
+- **What:** all of upstream's `construct.*` commands are ported (`src/ops/constructplane.ts`, `src/ops/construct.ts`;
+  solidcraft `0b976da3`): each plane, axis and point is one step that holds references, so it and what is made from it
+  follow an edit. Refused by name, or not there yet:
+  - **The commands that take an axis, a point or a plane upstream and do not here yet:** the `axis` of `solid.revolve`,
+    `surface.revolve` and `solid.pattern.circular` and a move's `about` (`parseRevolveAxis`, `parseMoveAbout`), the `plane`
+    of `solid.mirror` (`parseMirrorPlane`), `canvas.*`, `sketch.project` of a plane, axis or point, sketch mirrors, trims,
+    an extrude's and a revolve's To Object, and Measure.
   - **Faces by a world point** (`{face: [x, y, z]}`, `body`, `index`) and upstream's frozen pick (`fixed`, "Use fixed
-    plane"): a plane names its face by step and role.
-  - **An axis from a cone or a torus face;** a cylinder's is taken.
-  - **Other components:** a plane is measured from geometry of its own component (a sketch may use a plane of any).
-    Upstream's `path` (which placement of a face), component origin planes and axes, and datums are refused with it.
+    plane"): construction geometry names its face by step and role.
+  - **Other components:** construction geometry is made from geometry of its own component (a sketch may use a plane of
+    any). Upstream's `path` (which placement of a face), component origin planes, axes and points are refused with it.
   - **`axis.origin` as expressions:** numbers only.
-  - **The commands that take a plane upstream and here take only an origin plane or a face:** `canvas.*`,
-    `sketch.project` of a plane, trims and mirrors, an extrude's To Object, and Measure.
-  - **In the view:** the distance arrow and the angle handle on the plane; a sketch's 3D wire points as `through`;
+  - **Paste New** (`component.paste_new`) brings no construction geometry from outside the copied component.
+  - **In the dialogs:** Edit Feature cannot change how an axis, point or plane is made (upstream's Type row while
+    editing, #30164): delete it and make another. Changing the Type of a new one starts its typed values afresh.
+  - **In the view:** the distance arrow, the angle handle and the handle that slides along a path;
     `view.plane_size` (a plane's own size, dragged by its corners); upstream's list of everything under the pointer, to
-    choose a face behind the plane a click takes (hide the plane by its eye).
+    choose a face behind the plane a click takes (hide the plane by its eye); Find in Browser and in Timeline.
   - **A sketch whose face is gone** is answered with another flat face, not with a plane, by a person and an agent alike;
     once it has a face, Redefine Sketch Plane puts it on a plane. A sketch on a plane takes either.
-  - **For agents:** `view.pick` answers a body's faces, edges and corners, never a plane, because its hit names a body. The
-    planes are in `component.list`, the selection, a picture, and `view.fit` and `view.highlight` (`{plane: …}`).
+  - **For agents:** `view.pick` answers a body's faces, edges and corners, never construction geometry, because its hit
+    names a body. It is in `component.list`, the selection, a picture, and `view.fit` and `view.highlight` (`{plane: …}`,
+    `{axis: …}`, `{construct_point: …}`).
 - **As upstream, though it can surprise:** a plane made on a body stays when the body is moved afterwards (`solid.move`,
   whose `carry` is not ported); and a model edge's or cylinder's line runs in the direction whose largest component is
   positive, read again on every rebuild, so an edit that turns the body far enough makes a plane at an angle about it
@@ -1643,7 +1645,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Fillet picks:** a tangent join beside the pick is not a second edge (20c15af4e, #12215), and one 2° angle decides a tangent chain (e988252c1, #15445). OCCT decides chains with its own tolerance; compare when the fillet dialog takes chains.
   - **Done 2026-11-18 (package 5), first-dimension scaling:** dimension text positions scale about the pivot too.
   - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`; `ui.baseline` is now `b01cd951`).
-  - **New in-scope ids:** `construct.axis`, `construct.plane`, `construct.plane.axis_point`, `construct.point` (the `construct.` prefix; `not_started`).
+  - **New in-scope ids:** `construct.axis`, `construct.plane`, `construct.plane.axis_point`, `construct.point` (the `construct.` prefix): ported 2026-12-27.
   - **Done 2026-11-16 (#8): the sync tool's report was noisy.** Ported units are now grouped per source file (one entry for the 22 sketch commands), and params keys follow the `key?:` / clause-start `key:` grammar (143 type-level changes at 0.42 became 118 real ones). Filtering a file's commits by the command's spec or `fn` lines was not done.
 - **Why:** The ledger tracks command contracts; behaviour inside them, UI commits and new test data are easy to lose between pin moves.
 - **Context:** Upstream replaced its kernel (truck) with solidcore, its Rust port of NVIDIA's SMLib (Apache-2.0), between the pins; NuoCAD is unaffected (OCCT), and solidcore's face splitting (one cylindrical face per through-hole) is closer to OCCT's than truck's was. `17-loft`'s expected value moved from FreeCAD's 35125.50 mm³ to an analytic ruled loft of 35080.73 mm³: when `solid.loft` is ported, check which ruling OCCT's loft makes before choosing the tolerance.

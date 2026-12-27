@@ -1,0 +1,587 @@
+{
+  "description": "The construct.plane.* commands that build from picked geometry (upstream at 0b976da3): a midplane, planes through two edges, an axis and a point and three points, square to a plane and to a line, tangent where picked, turned from a reference and at a point, across and along a path; construct.plane, which finds the command; sketches and a boss on them; refusals; then the bodies, a parameter and a point edited under them, a plane turned over, undo and redo.",
+  "calls": [
+    {
+      "intent": "a box 40 x 30 x 20",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            0,
+            0,
+            0
+          ],
+          "length": 40,
+          "width": 30,
+          "height": 20,
+          "name": "Box"
+        }
+      }
+    },
+    {
+      "intent": "a cylinder beside it",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "base": [
+            60,
+            0,
+            0
+          ],
+          "radius": 5,
+          "height": 10,
+          "name": "Cylinder",
+          "operation": "new"
+        }
+      }
+    },
+    {
+      "intent": "a sphere",
+      "call": {
+        "op": "execute",
+        "id": "solid.sphere",
+        "params": {
+          "center": [
+            0,
+            0,
+            60
+          ],
+          "radius": 5,
+          "name": "Sphere",
+          "operation": "new"
+        }
+      }
+    },
+    {
+      "intent": "the plane midway up the box",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.midplane",
+        "params": {
+          "a": {
+            "face": {
+              "step": "$0",
+              "role": "-z"
+            }
+          },
+          "b": {
+            "face": {
+              "step": "$0",
+              "role": "+z"
+            }
+          },
+          "name": "Middle"
+        }
+      }
+    },
+    {
+      "intent": "the plane halving the angle of two sides",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.midplane",
+        "params": {
+          "a": {
+            "face": {
+              "step": "$0",
+              "role": "+x"
+            }
+          },
+          "b": {
+            "face": {
+              "step": "$0",
+              "role": "+y"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "through two opposite edges",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.two_edges",
+        "params": {
+          "a": {
+            "edge": {
+              "step": "$0",
+              "role": "-y|-z"
+            }
+          },
+          "b": {
+            "edge": {
+              "step": "$0",
+              "role": "+y|+z"
+            }
+          },
+          "name": "Slope"
+        }
+      }
+    },
+    {
+      "intent": "a construction point to hang a plane on",
+      "call": {
+        "op": "execute",
+        "id": "construct.point.vertex",
+        "params": {
+          "point": {
+            "vertex": {
+              "step": "$0",
+              "role": "+x|+y|+z"
+            }
+          },
+          "name": "Corner"
+        }
+      }
+    },
+    {
+      "intent": "the cylinder's axis",
+      "call": {
+        "op": "execute",
+        "id": "construct.axis.through_cylinder",
+        "params": {
+          "face": {
+            "face": {
+              "step": "$1",
+              "role": "side"
+            }
+          },
+          "name": "Spindle"
+        }
+      }
+    },
+    {
+      "intent": "through the axis and the point",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.axis_point",
+        "params": {
+          "axis": {
+            "axis": "Spindle"
+          },
+          "point": {
+            "construct_point": "Corner"
+          }
+        }
+      }
+    },
+    {
+      "intent": "through three corners",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.three_points",
+        "params": {
+          "a": {
+            "vertex": {
+              "step": "$0",
+              "role": "-x|-y|-z"
+            }
+          },
+          "b": {
+            "vertex": {
+              "step": "$0",
+              "role": "+x|-y|-z"
+            }
+          },
+          "c": {
+            "vertex": {
+              "step": "$0",
+              "role": "+x|+y|+z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "upright along the box's front edge",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.perpendicular",
+        "params": {
+          "plane": {
+            "face": {
+              "step": "$0",
+              "role": "-z"
+            }
+          },
+          "line": {
+            "edge": {
+              "step": "$0",
+              "role": "-y|-z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "square to the axis at the point",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.square_to_line",
+        "params": {
+          "line": {
+            "axis": "Spindle"
+          },
+          "point": {
+            "construct_point": "Corner"
+          },
+          "name": "Level"
+        }
+      }
+    },
+    {
+      "intent": "touching the cylinder where it is picked",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.tangent",
+        "params": {
+          "face": {
+            "face": {
+              "step": "$1",
+              "role": "side"
+            }
+          },
+          "at": [
+            65,
+            0,
+            5
+          ],
+          "name": "Touch"
+        }
+      }
+    },
+    {
+      "intent": "a parameter for the turn",
+      "call": {
+        "op": "execute",
+        "id": "parameters.add",
+        "params": {
+          "name": "lean",
+          "expression": "30 deg"
+        }
+      }
+    },
+    {
+      "intent": "touching the cylinder, turned from the front plane",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.tangent",
+        "params": {
+          "face": {
+            "face": {
+              "step": "$1",
+              "role": "side"
+            }
+          },
+          "at": [
+            60,
+            5,
+            5
+          ],
+          "reference": {
+            "plane": "XZ"
+          },
+          "angle": "lean"
+        }
+      }
+    },
+    {
+      "intent": "touching the sphere at a point on it",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.tangent",
+        "params": {
+          "face": {
+            "face": {
+              "step": "$2",
+              "role": "side"
+            }
+          },
+          "point": {
+            "point": [
+              0,
+              0,
+              65
+            ]
+          }
+        }
+      }
+    },
+    {
+      "intent": "across the box's front edge, a quarter along",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.along_path",
+        "params": {
+          "path": {
+            "edge": {
+              "step": "$0",
+              "role": "-y|-z"
+            }
+          },
+          "t": 0.25
+        }
+      }
+    },
+    {
+      "intent": "along the cylinder's rim, out of its side",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.along_path",
+        "params": {
+          "path": {
+            "edge": {
+              "step": "$1",
+              "role": "side|top"
+            }
+          },
+          "t": 0.3,
+          "orientation": "along"
+        }
+      }
+    },
+    {
+      "intent": "Plane finds the command: a line and a point",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane",
+        "params": {
+          "refs": [
+            {
+              "axis": "Z"
+            },
+            {
+              "construct_point": "Corner"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a sketch on the tangent plane",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "$12",
+          "name": "Boss outline"
+        }
+      }
+    },
+    {
+      "intent": "the boss's circle",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.circle.center",
+        "params": {
+          "center": [
+            0,
+            0
+          ],
+          "radius": 2
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the boss, 6 mm out of the cylinder",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "sketch": "$19",
+          "distance": 6,
+          "operation": "new",
+          "name": "Boss"
+        }
+      }
+    },
+    {
+      "intent": "a plane measured from the middle, through the point",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.offset",
+        "params": {
+          "base": "Middle",
+          "through": {
+            "construct_point": "Corner"
+          }
+        }
+      }
+    },
+    {
+      "intent": "a plane leaning about the axis",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.at_angle",
+        "params": {
+          "base": "XZ",
+          "axis": "Z",
+          "angle": 20,
+          "through_axis": true
+        }
+      }
+    },
+    {
+      "intent": "edges that are not in one plane",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.two_edges",
+        "params": {
+          "a": {
+            "edge": {
+              "step": "$0",
+              "role": "-y|-z"
+            }
+          },
+          "b": {
+            "edge": {
+              "step": "$0",
+              "role": "+x|+z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "three points on one line",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.three_points",
+        "params": {
+          "a": {
+            "point": [
+              0,
+              0,
+              0
+            ]
+          },
+          "b": {
+            "point": [
+              1,
+              1,
+              1
+            ]
+          },
+          "c": {
+            "point": [
+              3,
+              3,
+              3
+            ]
+          }
+        }
+      }
+    },
+    {
+      "intent": "a line square to the plane",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.perpendicular",
+        "params": {
+          "plane": {
+            "plane": "XY"
+          },
+          "line": {
+            "axis": "Z"
+          }
+        }
+      }
+    },
+    {
+      "intent": "a turn with no reference",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "construct.plane.tangent",
+        "params": {
+          "face": {
+            "face": {
+              "step": "$1",
+              "role": "side"
+            }
+          },
+          "angle": 30
+        }
+      }
+    },
+    {
+      "intent": "the box taller and longer: its planes follow",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "length": 50,
+          "height": 30
+        }
+      }
+    },
+    {
+      "intent": "the cylinder thicker: the boss moves out with its side",
+      "call": {
+        "op": "amend",
+        "stepId": "$1",
+        "params": {
+          "radius": 8
+        }
+      }
+    },
+    {
+      "intent": "the turn steeper",
+      "call": {
+        "op": "execute",
+        "id": "parameters.change",
+        "params": {
+          "name": "lean",
+          "expression": "45 deg"
+        }
+      }
+    },
+    {
+      "intent": "the point elsewhere: the planes on it follow",
+      "call": {
+        "op": "amend",
+        "stepId": "$6",
+        "params": {
+          "point": {
+            "point": [
+              20,
+              40,
+              35
+            ]
+          }
+        }
+      }
+    },
+    {
+      "intent": "the boss's plane turned over: the boss goes in",
+      "call": {
+        "op": "amend",
+        "stepId": "$12",
+        "params": {
+          "reverse": true
+        }
+      }
+    },
+    {
+      "intent": "undo",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "redo",
+      "call": {
+        "op": "redo"
+      }
+    }
+  ]
+}

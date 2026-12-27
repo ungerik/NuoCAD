@@ -6,8 +6,8 @@
 // A plane is one step that keeps references, never the frame it came to: the plane it is measured from (by step id, so a
 // rename leaves it alone), the face or edge by `{step, role}`, the sketch by step id. Replay takes the frame afresh each
 // time, and a sketch on the plane names the plane's step, so both follow what the plane is measured from. The other
-// construct.plane.* commands build the same PlaneState and join PLANE_COMMANDS; an axis or a point (construct.axis.*,
-// construct.point.*) is a step of its own that a `through` or an `axis` names by step id in the same way.
+// construct.plane.* commands, which build the same PlaneState, and the axes and points (construct.axis.*,
+// construct.point.*), steps of their own that a `through` or an `axis` names by step id in the same way, are construct.ts.
 //
 // Ported from solidcraft at b01cd951 (MIT): crates/engine/src/cmd/features.rs (plane_offset, plane_angle,
 // plane_angle_from_line), crates/doc/src/document.rs (resolve_plane_in, angle_axis_plane), solidcore/crates/cad-geom/src/affine.rs (plane_onto_line),
@@ -23,6 +23,7 @@ import { lineEnds, pointById, resolvePoint, type SketchCurve, type SketchModel }
 import { splineCurve } from "../sketch/spline.js";
 import { isLineWire, wireById } from "../sketch/wire.js";
 import { isEdgeRef } from "./edgeRefs.js";
+import { datumNameError } from "./construct.js";
 import { NAMED_FRAMES, parseFaceRef } from "./sketchplane.js";
 
 /** The commands that make a construction plane. */
@@ -47,6 +48,8 @@ export type PlaneBase =
 
 /** What a plane at an angle turns about. */
 export type PlaneAxis =
+  /** A construction axis: its step id as recorded; a call may give its name. */
+  | { readonly kind: "axis"; readonly axis: string }
   | { readonly kind: "world"; readonly axis: "X" | "Y" | "Z" }
   | { readonly kind: "line3"; readonly origin: Vec3; readonly dir: Vec3 }
   | { readonly kind: "sketch"; readonly sketch: string; readonly curve: string }
@@ -54,7 +57,12 @@ export type PlaneAxis =
   | { readonly kind: "face"; readonly ref: EntityRef };
 
 /** A point a plane goes through, or turns about. */
-export type PlanePoint = { readonly kind: "vertex"; readonly ref: EntityRef } | { readonly kind: "sketch"; readonly sketch: string; readonly point: string };
+export type PlanePoint =
+  | { readonly kind: "vertex"; readonly ref: EntityRef }
+  | { readonly kind: "sketch"; readonly sketch: string; readonly point: string }
+  /** A construction point: its step id as recorded; a call may give its name. */
+  | { readonly kind: "point"; readonly point: string }
+  | { readonly kind: "fixed"; readonly at: Vec3 };
 
 /** construct.plane.offset's params. `offset` and at_angle's `angle` take an expression too (exprFields.ts). */
 export interface PlaneOffsetParams {
@@ -99,6 +107,7 @@ export function parsePlaneBase(v: unknown): PlaneBase | null {
 
 export function parsePlaneAxis(v: unknown): PlaneAxis | null {
   if (v === "X" || v === "Y" || v === "Z") return { kind: "world", axis: v };
+  if (isText(v)) return { kind: "axis", axis: v };
   if (!isObject(v)) return null;
   const keys = keysOf(v);
   if (keys === "dir,origin" && isVec3(v["origin"]) && isVec3(v["dir"]) && isLength(Math.hypot(...v["dir"]))) return { kind: "line3", origin: [...v["origin"]], dir: [...v["dir"]] };
@@ -116,6 +125,8 @@ export function parsePlanePoint(v: unknown): PlanePoint | null {
   // A corner is named as an edge is: {step, role} or {step, index}.
   if (keysOf(v) === "vertex" && isEdgeRef(v["vertex"])) return { kind: "vertex", ref: v["vertex"] };
   if (keysOf(v) === "point,sketch" && isText(v["sketch"]) && isText(v["point"])) return { kind: "sketch", sketch: v["sketch"], point: v["point"] };
+  if (keysOf(v) === "construct_point" && isText(v["construct_point"])) return { kind: "point", point: v["construct_point"] };
+  if (keysOf(v) === "point" && isVec3(v["point"])) return { kind: "fixed", at: [...v["point"]] };
   return null;
 }
 
@@ -125,48 +136,17 @@ export function planeRefOf(plane: unknown): EntityRef | null {
   return isText(plane) && !Object.hasOwn(NAMED_FRAMES, plane) ? { step: plane, role: PLANE_ROLE } : null;
 }
 
-export type PlaneRefKind = "plane" | "face" | "edge" | "vertex";
-
-/** The planes, faces, edges and corners a construction plane's params name, each with the pointer to it. */
-export function planeRefList(p: Readonly<Record<string, unknown>>): { readonly path: string; readonly kind: PlaneRefKind; readonly ref: EntityRef }[] {
-  const out: { path: string; kind: PlaneRefKind; ref: EntityRef }[] = [];
-  const base = parsePlaneBase(p["base"]);
-  if (base?.kind === "plane") out.push({ path: "/base", kind: "plane", ref: { step: base.plane, role: PLANE_ROLE } });
-  if (base?.kind === "face") out.push({ path: "/base/face", kind: "face", ref: base.ref });
-  const axis = parsePlaneAxis(p["axis"]);
-  if (axis?.kind === "edge" || axis?.kind === "face") out.push({ path: `/axis/${axis.kind}`, kind: axis.kind, ref: axis.ref });
-  for (const key of ["through", "pivot"]) {
-    const point = parsePlanePoint(p[key]);
-    if (point?.kind === "vertex") out.push({ path: `/${key}/vertex`, kind: "vertex", ref: point.ref });
-  }
-  return out;
-}
-
-/** The sketches a construction plane's params name (step ids as recorded), each with the pointer to it. */
-export function planeSketchList(p: Readonly<Record<string, unknown>>): { readonly path: string; readonly sketch: string }[] {
-  const out: { path: string; sketch: string }[] = [];
-  const base = parsePlaneBase(p["base"]);
-  if (base?.kind === "sketch") out.push({ path: "/base/sketch", sketch: base.sketch });
-  const axis = parsePlaneAxis(p["axis"]);
-  if (axis?.kind === "sketch") out.push({ path: "/axis/sketch", sketch: axis.sketch });
-  for (const key of ["through", "pivot"]) {
-    const point = parsePlanePoint(p[key]);
-    if (point?.kind === "sketch") out.push({ path: `/${key}/sketch`, sketch: point.sketch });
-  }
-  return out;
-}
-
 const BASE_WORDS = "XY, XZ, YZ, a construction plane by its step id or name, {face: {step, role}} (a flat face)";
-const AXIS_WORDS = "X, Y or Z, {origin: [x, y, z], dir: [x, y, z]}, {edge: {step, role}} (a straight or circular edge), {face: {step, role}} (a cylindrical face) or {sketch, curve} (a line of a sketch)";
-const POINT_WORDS = "{vertex: {step, role}} (a corner of a body) or {sketch, point} (a point of a sketch)";
+const AXIS_WORDS = "X, Y or Z, a construction axis by its step id or name, {origin: [x, y, z], dir: [x, y, z]}, {edge: {step, role}} (a straight or circular edge), {face: {step, role}} (a cylinder, cone or torus) or {sketch, curve} (a line of a sketch)";
+const POINT_WORDS = "{vertex: {step, role}} (a corner of a body), {construct_point: id or name} (a construction point), {sketch, point} (a point of a sketch) or {point: [x, y, z]}";
 
 /** What is wrong with a plane command's params, by the checks that need no document: [pointer, expected, got]. `range` is
  *  the most a length or coordinate may be, in mm. */
 export function planeParamsError(id: PlaneCommand, p: Readonly<Record<string, unknown>>, range: number): [string, string, unknown] | null {
   const flag = (key: string): [string, string, unknown] | null => (p[key] === undefined || typeof p[key] === "boolean" ? null : [`/${key}`, "true or false", p[key]]);
-  const point = (key: string): [string, string, unknown] | null => (p[key] === undefined || parsePlanePoint(p[key]) ? null : [`/${key}`, `${POINT_WORDS}; construction points are not ported yet`, p[key]]);
+  const point = (key: string): [string, string, unknown] | null => (p[key] === undefined || parsePlanePoint(p[key]) ? null : [`/${key}`, POINT_WORDS, p[key]]);
   const base = p["base"] === undefined ? null : parsePlaneBase(p["base"]);
-  const name = p["name"] === undefined ? null : planeNameError(p["name"]);
+  const name = p["name"] === undefined ? null : datumNameError("plane", p["name"]);
   if (name) return ["/name", name, p["name"]];
   if (id === "construct.plane.offset") {
     if (!base) return ["/base", `${BASE_WORDS} or {sketch: id or name} (the plane a sketch is on)`, p["base"]];
@@ -176,12 +156,16 @@ export function planeParamsError(id: PlaneCommand, p: Readonly<Record<string, un
     if (p["through"] === undefined && !(typeof p["offset"] === "number" && Number.isFinite(p["offset"]) && Math.abs(p["offset"]) <= range)) {
       return ["/offset", `a distance in mm within ±${range} along the base's normal, or an expression that comes to one (or \`through\`: a point the plane goes through)`, p["offset"]];
     }
+    const through = parsePlanePoint(p["through"]);
+    if (through?.kind === "fixed" && through.at.some((x) => Math.abs(x) > range)) return ["/through/point", `[x, y, z] in mm within ±${range}`, through.at];
     if (p["centred"] !== undefined && base.kind !== "face") return ["/centred", "absent: only a plane from a face has an origin to centre", p["centred"]];
     return null;
   }
   if (p["base"] !== undefined && (!base || base.kind === "sketch")) return ["/base", `${BASE_WORDS}, or absent: the plane goes through the axis`, p["base"]];
   const axis = parsePlaneAxis(p["axis"]);
-  if (!axis) return ["/axis", `${AXIS_WORDS}; construction axes are not ported yet`, p["axis"]];
+  if (!axis) return ["/axis", AXIS_WORDS, p["axis"]];
+  const pivot = parsePlanePoint(p["pivot"]);
+  if (pivot?.kind === "fixed" && pivot.at.some((x) => Math.abs(x) > range)) return ["/pivot/point", `[x, y, z] in mm within ±${range}`, pivot.at];
   if (axis.kind === "line3" && axis.origin.some((x) => Math.abs(x) > range)) return ["/axis/origin", `[x, y, z] in mm within ±${range}`, axis.origin];
   if (!(typeof p["angle"] === "number" && Number.isFinite(p["angle"]))) return ["/angle", "degrees about the axis by the right-hand rule, or an expression that comes to them", p["angle"]];
   const bad = flag("direction_only") ?? flag("through_axis") ?? flag("reverse") ?? point("pivot");
@@ -192,17 +176,6 @@ export function planeParamsError(id: PlaneCommand, p: Readonly<Record<string, un
   if (p["pivot"] !== undefined && !only) return ["/pivot", "absent: `pivot` needs `direction_only`: true", p["pivot"]];
   if (p["through_axis"] === true && only) return ["/through_axis", "absent with `direction_only`: pick one", true];
   return null;
-}
-
-/** The names a construction plane may not take, which mean an origin plane (upstream origin_plane_alias), in capitals. */
-const ORIGIN_NAMES: Readonly<Record<string, string>> = { XY: "XY", XZ: "XZ", YZ: "YZ", TOP: "XY", FRONT: "XZ", RIGHT: "YZ" };
-
-/** Why `name` is no name for a construction plane, or null. */
-export function planeNameError(name: unknown): string | null {
-  if (typeof name !== "string" || !name.trim() || name.length > 200) return "a non-empty string of at most 200 characters";
-  if (name !== name.trim()) return "a name without spaces around it";
-  const origin = ORIGIN_NAMES[name.toUpperCase()];
-  return origin ? `another name: ${name} is reserved for an origin plane (${origin})` : null;
 }
 
 /** A rectangle in a plane's own coordinates, `[x0, y0, x1, y1]`. */

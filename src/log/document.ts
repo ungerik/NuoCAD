@@ -146,12 +146,22 @@ export function conflictKey(ownerStepId: string, ref: EntityRef): string {
   return `${ownerStepId}:${ref.step}:${ref.role ?? `#${ref.index ?? "?"}`}`;
 }
 
-/** The role a construction plane's step exposes (porting guide §8.3): a conflict about a plane that is gone names it. */
+/** The roles a construction plane's, axis's and point's step exposes (porting guide §8.3): a conflict about one that is gone
+ *  names it. */
 export const PLANE_ROLE = "plane";
+export const AXIS_ROLE = "axis";
+export const POINT_ROLE = "point";
 
-/** Whether a step's params name the construction plane `ref`: by its bare step id, as a sketch's `plane` or another
- *  plane's `base`. */
-const holdsPlane = (params: Readonly<Record<string, unknown>>, ref: EntityRef): boolean => ref.role === PLANE_ROLE && (params["plane"] === ref.step || params["base"] === ref.step);
+/** Whether a step's params name the construction step `ref`: by its bare step id, as a sketch's `plane` or another plane's
+ *  `base` or `axis`, or in an object, as `{plane: id}`, `{axis: id}` or `{construct_point: id}` (src/ops/construct.ts). */
+function holdsDatum(params: Readonly<Record<string, unknown>>, ref: EntityRef): boolean {
+  if (ref.role !== PLANE_ROLE && ref.role !== AXIS_ROLE && ref.role !== POINT_ROLE) return false;
+  const bare = ref.role === PLANE_ROLE ? ["plane", "base"] : ref.role === AXIS_ROLE ? ["axis"] : [];
+  if (bare.some((key) => params[key] === ref.step)) return true;
+  const key = ref.role === POINT_ROLE ? "construct_point" : ref.role;
+  const holds = (v: unknown): boolean => (Array.isArray(v) ? v.some(holds) : v !== null && typeof v === "object" && (v as Record<string, unknown>)[key] === ref.step);
+  return Object.values(params).some(holds);
+}
 
 /** Whether `params` name `ref` anywhere: an object whose `step` is the ref's and whose `role` (or `index`) is too. */
 function holdsRef(v: unknown, ref: EntityRef, depth: number): boolean {
@@ -338,7 +348,7 @@ export class DocumentLog {
             // back (a linked file's matching rebinds by the reference's key, step A3a).
             for (const key of [...resolutions.keys()]) {
               const ref = key.startsWith(`${e.stepId}:`) ? refOfConflictKey(key, e.stepId) : null;
-              if (!ref || holdsRef(steps[i]!.params, ref, 0) || holdsPlane(steps[i]!.params, ref)) continue;
+              if (!ref || holdsRef(steps[i]!.params, ref, 0) || holdsDatum(steps[i]!.params, ref)) continue;
               resolutions.delete(key);
               resolutionSources.delete(key);
               resolutionMatch.delete(key);

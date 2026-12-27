@@ -50,16 +50,16 @@ function Dots({ points }: { points: readonly (readonly [number, number, number])
   return <primitive object={obj} renderOrder={10} />;
 }
 
-/** A construction plane's edges where the view draws them now. */
-function PlaneOutline({ plane }: { plane: Found }) {
+/** A construction plane's edges, or a construction axis, where the view draws them now. */
+function DatumOutline({ of }: { of: Found }) {
   const size = useOriginSize();
   const snapshot = useStore((s) => s.snapshot);
   const meshes = useStore((s) => s.meshes);
   const positions = useMemo(() => {
-    const [a, b, c, d] = pointsOf(plane, useStore.getState(), camera.get());
-    return a && b && c && d ? [a, b, b, c, c, d, d, a].flat() : null;
-    // The zoom, the design and its meshes decide the square.
-  }, [plane, size, snapshot, meshes]);
+    const [a, b, c, d] = pointsOf(of, useStore.getState(), camera.get());
+    return a && b ? (c && d ? [a, b, b, c, c, d, d, a] : [a, b]).flat() : null;
+    // The zoom, the design and its meshes decide the square, and how long the axis is.
+  }, [of, size, snapshot, meshes]);
   return positions && <Lines positions={positions} />;
 }
 
@@ -83,8 +83,10 @@ export function AgentMarks3D() {
           }
           return pos.length ? <Lines key={key} positions={pos} /> : null;
         }
-        if (f.kind === "cplane") {
-          return <PlaneOutline key={key} plane={f} />;
+        if (f.kind === "cplane" || f.kind === "caxis") return <DatumOutline key={key} of={f} />;
+        if (f.kind === "cpoint") {
+          const p = snapshot.points?.find((x) => x.id === f.step);
+          return p ? <Dots key={key} points={[p.at]} /> : null;
         }
         const b = snapshot.bodies.find((x) => x.name === f.body);
         if (!b) return null;

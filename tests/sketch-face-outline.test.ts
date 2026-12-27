@@ -234,7 +234,7 @@ describe("the face's outline when the sketch moves", () => {
     expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
   });
 
-  // TODOS.md, "Construction planes: what the 2026-12-22 port left": a sketch made on a face is answered with a face.
+  // TODOS.md, "Construction geometry: what the ports of 2026-12-22 and 2026-12-27 left": a sketch made on a face is answered with a face.
   it("does not take a construction plane as the answer to its lost face", () => {
     const { ops, plate } = onTop((o) => must(o.execute("construct.plane.offset", { base: "XY", offset: 7 }, meta(o, "a plane"))));
     must(ops.sketch.finish({}, meta(ops, "done")));

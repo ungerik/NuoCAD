@@ -305,8 +305,15 @@ A construction plane (`construct.plane.offset` and `construct.plane.at_angle`, b
 plane or a flat face; `construct.plane.offset` also takes a sketch's plane. Since 2026-12-25 `reverse: true` turns
 either plane to face the other way in the same place, its x axis kept. The step holds those references, so
 `sketch.create`'s and `sketch.redefine`'s `plane: "<step id or name>"` puts a sketch where the plane is now; the plane is recorded by its step id, so a rename leaves it alone. When the plane is gone, what names it
-is a conflict, answered by another construction plane or a flat face. `component.list` names a component's planes
+is a conflict, answered by another construction plane or a flat face. `component.list` names a component's planes, axes and points
 (`construction`).
+Construction axes (`construct.axis.*`), points (`construct.point.*`) and the planes made from picked geometry (the other
+`construct.plane.*`, all built 2026-12-27, upstream `0b976da3`; `src/ops/construct.ts`) are steps that hold references too.
+A reference is an object that says what it names: `{face}`, `{edge}` or `{vertex}` with `{step, role}`, `{plane}`,
+`{axis}` or `{construct_point}` with a step id or name (`XY`, `X`… for the origin's), `{sketch, point}`, `{sketch, curve}`,
+`{sketch}` (its plane) or `{point: [x, y, z]}`. What is recorded is the step id, so a rename leaves it alone.
+`construct.plane`, `construct.axis` and `construct.point` take one to three such `refs` in any order, build with the first
+command that takes them, and answer with its id (`method`); the step is that command's.
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch

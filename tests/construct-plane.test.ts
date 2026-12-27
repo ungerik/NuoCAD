@@ -136,7 +136,7 @@ describe("construct.plane.offset", () => {
       [{ base: { face: [0, 0, 20] }, offset: 5 }, /\/base/],
       [{ base: face(s.body, "nope"), offset: 5 }, /nope/],
       [{ base: "XY", offset: 5, centred: true }, /centred/],
-      [{ base: "XY", through: [0, 0, 5] }, /construction points are not ported/],
+      [{ base: "XY", through: [0, 0, 5] }, /construct_point/],
       [{ base: "XY", through: { sketch: s.sketch, point: "l9.start" } }, /l9\.start/],
       [{ base: "XY", offset: 5, name: "Top" }, /reserved/],
       [{ base: "XY", offset: 1e9 }, /\/offset/],

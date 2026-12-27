@@ -13,6 +13,8 @@ import { MAX_EXPRESSION_BYTES } from "../ops/parameters";
 import { readCard } from "../ops/materialCard";
 import { choiceLabel } from "./compareDesigns";
 import { CHAMFER_CORNERS, CHAMFER_TYPES } from "./dialogs/calls";
+import { datumInputs, datumLabel, datumValues, defaultAngle, DEFAULTS } from "./dialogs/datums";
+import { isAutoCommand, isDatumCommand, MAX_AVERAGE } from "../ops/construct";
 import { SHELL_DIRECTIONS } from "./dialogs/shellCalls";
 import { CUT_WITH, moreInput } from "./dialogs/splitCalls";
 import { useStore, type Dialog, type Sel } from "./store";
@@ -243,6 +245,21 @@ export function dialogFields(d: Dialog): [string, string][] {
         ...(d.directionOnly ? ([["Use axis direction only", "yes"], ["Pivot", d.pivot?.label ?? "the plane's origin"]] as [string, string][]) : d.base && d.throughAxis ? ([["Through the axis", "yes"]] as [string, string][]) : []),
         ...(d.reverse ? ([["Reverse normal", "yes"]] as [string, string][]) : []),
       ];
+    case "datum":
+      return [
+        ...datumInputs(d.command).flatMap((x): [string, string][] => (x.optional && !d.picks[x.key]?.length ? [] : [[x.label, (d.picks[x.key] ?? []).map((p) => p.label).join(", ") || "none"]])),
+        ...datumValues(d).map((v): [string, string] => {
+          switch (v) {
+            case "t": return ["Position", d.t ?? DEFAULTS.t];
+            case "angle": return ["Angle", d.angle ?? defaultAngle(d.method ?? d.command)];
+            case "distance": return ["Distance", d.distance ?? DEFAULTS.distance];
+            case "chain": return ["Tangent chain", d.chain ? "yes" : "no"];
+            case "along": return ["Orientation", d.along ? "Along the path" : "Across the path"];
+            case "otherSide": return ["Other crossing", d.otherSide ? "yes" : "no"];
+          }
+        }),
+        ...(d.reverse ? ([[d.command.startsWith("construct.axis") ? "Reverse direction" : "Reverse normal", "yes"]] as [string, string][]) : []),
+      ];
     case "interference":
       return [["Bodies", d.bodies.join(", ") || "All bodies"], ["Clearance", d.clearance]];
     case "centerOfMass":
@@ -317,7 +334,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 
 /** The dialog titles a replay names. */
 /** A dialog's title: its kind's, and Insert DXF for Insert SVG's dialog holding a DXF. */
-export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : d.kind === "primitive" ? PRIMITIVE_FIELDS[d.command].title : d.kind === "rib" && d.command === "solid.web" ? "Web" : (DIALOG_TITLES[d.kind] ?? d.kind));
+export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : d.kind === "datum" ? datumLabel(d.command) : d.kind === "primitive" ? PRIMITIVE_FIELDS[d.command].title : d.kind === "rib" && d.command === "solid.web" ? "Web" : (DIALOG_TITLES[d.kind] ?? d.kind));
 
 export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   createSketch: "Create Sketch",
@@ -346,6 +363,8 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   redefine: "Redefine Sketch Plane",
   offsetPlane: "Offset Plane",
   anglePlane: "Plane at Angle",
+  // Its title says which (dialogTitle).
+  datum: "Construction",
   intersect: "Intersect",
   insertSvg: "Insert SVG",
   insertCanvas: "Insert Canvas",
@@ -421,6 +440,8 @@ const stepsOk = (v: unknown): boolean => v === undefined || (list(v) && (v as un
 const pathPicksOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((p) => obj(p) && str(p["sketch"]) && (p["sketch"] as string).length <= 200 && str(p["curve"]) && (p["curve"] as string).length <= 200);
 /** A pick of the plane dialogs: none, or what the command takes with its label. */
 const planePickOk = (v: unknown): boolean => v === null || (obj(v) && (str(v["ref"]) || obj(v["ref"])) && str(v["label"]) && (v["label"] as string).length <= 300);
+/** Offset Plane and Plane at Angle chosen in Plane's Type row. */
+const planeToolOk = (v: unknown): boolean => v === undefined || v === "construct.plane";
 /** A dialog's Operation and Target Bodies (Extrude's, the Pipe's and the Sweep's). */
 const operationOk = (d: Record<string, unknown>): boolean =>
   (d["operation"] === undefined || d["operation"] === "new" || d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
@@ -429,7 +450,7 @@ const operationOk = (d: Record<string, unknown>): boolean =>
   && (d["pickTargets"] === undefined || typeof d["pickTargets"] === "boolean");
 /** The farthest a recorded camera may stand (mm): the model range and then some. */
 const MAX_CAMERA_DISTANCE = 1e7;
-const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "cplane", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons", "skmid", "canvas"]);
+const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "cplane", "caxis", "cpoint", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons", "skmid", "canvas"]);
 
 /** Whether a recorded event has the shape its kind needs (what the player and the overlay read of it). */
 export function eventShapeOk(e: TrackEvent): boolean {
@@ -613,11 +634,22 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["active"] === null || (Number.isInteger(d["active"]) && (d["active"] as number) >= 0 && (d["active"] as number) < (d["points"] as unknown[]).length));
     case "offsetPlane":
       return planePickOk(d["base"]) && planePickOk(d["through"]) && str(d["distance"]) && (d["distance"] as string).length <= 200
-        && (d["active"] === "base" || d["active"] === "through") && (d["centredOn"] === undefined || str(d["centredOn"])) && (d["reverse"] === undefined || typeof d["reverse"] === "boolean") && (d["editing"] === undefined || str(d["editing"]));
+        && (d["active"] === "base" || d["active"] === "through") && (d["centredOn"] === undefined || str(d["centredOn"])) && (d["reverse"] === undefined || typeof d["reverse"] === "boolean") && (d["editing"] === undefined || str(d["editing"])) && planeToolOk(d["tool"]);
     case "anglePlane":
       return ["base", "axis", "pivot"].every((k) => planePickOk(d[k])) && str(d["angle"]) && (d["angle"] as string).length <= 200
         && typeof d["directionOnly"] === "boolean" && typeof d["throughAxis"] === "boolean" && (d["reverse"] === undefined || typeof d["reverse"] === "boolean")
-        && ["base", "axis", "pivot"].includes(d["active"] as string) && (d["editing"] === undefined || str(d["editing"]));
+        && ["base", "axis", "pivot"].includes(d["active"] as string) && (d["editing"] === undefined || str(d["editing"])) && planeToolOk(d["tool"]);
+    case "datum": {
+      const command = d["command"], picks = d["picks"];
+      if (!str(command) || !(isAutoCommand(command) || isDatumCommand(command)) || !obj(picks)) return false;
+      const inputs = datumInputs(command);
+      const text = (k: string) => d[k] === undefined || (str(d[k]) && (d[k] as string).length <= 200);
+      return Object.entries(picks).every(([k, v]) => inputs.some((x) => x.key === k) && list(v) && (v as unknown[]).length <= MAX_AVERAGE && (v as unknown[]).every((p) => p !== null && planePickOk(p)))
+        && inputs.some((x) => x.key === d["active"]) && ["t", "angle", "distance", "method", "editing"].every(text)
+        && ["chain", "along", "otherSide", "reverse"].every((k) => d[k] === undefined || typeof d[k] === "boolean")
+        && (d["tool"] === undefined || (str(d["tool"]) && isAutoCommand(d["tool"] as string)))
+        && (d["at"] === undefined || (Array.isArray(d["at"]) && d["at"].length === 3 && d["at"].every(num)));
+    }
     case "redefine":
       return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && ["keep", "plane", "x", "y"].includes(d["flip"] as string);
     case "intersect":

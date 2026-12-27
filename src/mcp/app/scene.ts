@@ -101,6 +101,22 @@ export interface ScenePlane {
   readonly hidden: boolean;
 }
 
+/** A construction axis as the viewport draws it, from end to end (datums.ts axisSpan). */
+export interface SceneAxis {
+  readonly id: string;
+  readonly name: string;
+  readonly ends: readonly [Vec3, Vec3];
+  readonly hidden: boolean;
+}
+
+/** A construction point. */
+export interface ScenePoint {
+  readonly id: string;
+  readonly name: string;
+  readonly at: Vec3;
+  readonly hidden: boolean;
+}
+
 export interface ScenePayload {
   readonly units: "mm";
   /** Which design it is (Snapshot.design): another after Open or New Design, though its steps may have the same ids. */
@@ -116,6 +132,9 @@ export interface ScenePayload {
   /** The sketches a feature used up, which the viewport does not show: drawn only as the agent's mark on one. */
   readonly usedSketches: readonly SceneSketch[];
   readonly planes: readonly ScenePlane[];
+  /** Absent while the design has none. */
+  readonly axes?: readonly SceneAxis[];
+  readonly points?: readonly ScenePoint[];
   /** What is left out, since it does not fit in one answer (scenePayload.ts MAX_SCENE_CHARS): bodies by their names, and
    *  sketches as `sketch <step id>`. */
   readonly omitted?: readonly string[];
@@ -123,9 +142,9 @@ export interface ScenePayload {
   readonly built: Built;
 }
 
-/** What the agent lit (view.highlight; a body and a plane held by their steps, refs.ts heldRefs), each ref resolved as the
+/** What the agent lit (view.highlight; a body and construction geometry held by their steps, refs.ts heldRefs), each ref resolved as the
  *  app's marks draw it (AgentMarks.tsx): a body's or a face's faces tinted, an edge rimmed, a corner a dot, a sketch's
- *  curves, a plane's outline; and the agent's note. */
+ *  curves, a plane's outline, an axis as a line, a point as a dot; and the agent's note. */
 export interface SceneMarks {
   readonly note: string | null;
   readonly found: readonly SceneFound[];
@@ -290,7 +309,7 @@ export function repick(p: Picked, before: PickedIn, after: ScenePayload): Picked
  *  sketch a feature used up). `steps`: the design's, whose topology says which roles each gave; the scene does not hold
  *  them, so the view leaves out what the reply of show_design calls missing. */
 export const resolveInScene = (ref: unknown, s: ScenePayload, steps: Named["steps"] = []): SceneFound[] =>
-  resolveIn(ref, { bodies: s.bodies, sketches: s.sketches.map((k) => k.step), planes: s.planes, built: s.built, steps });
+  resolveIn(ref, { bodies: s.bodies, sketches: s.sketches.map((k) => k.step), planes: s.planes, axes: s.axes, points: s.points, built: s.built, steps });
 
 /** A typed array's bytes as base64. */
 export const arrayToBase64 = (a: Float32Array | Uint32Array): string => toBase64(new Uint8Array(a.buffer, a.byteOffset, a.byteLength));

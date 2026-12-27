@@ -16,7 +16,7 @@ import { combineCall, embossCall, engraveCall, extrudeCall, FULL_ROUND_TIP, fill
 import { grooveWidth, toolSection, type EngraveTool } from "../../ops/engrave";
 import { featureList } from "../shell/features";
 import { SHOW_UNPORTED, unported } from "../unported";
-import { AnglePlaneDialog, OffsetPlaneDialog } from "./PlaneDialogs";
+import { AnglePlaneDialog, DatumDialog, OffsetPlaneDialog } from "./PlaneDialogs";
 import { PatternDialog } from "./PatternDialog";
 import { SketchMoveDialog } from "./SketchMoveDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
@@ -1121,6 +1121,7 @@ export function DialogDock() {
     case "primitive": return <PrimitiveDialog key={gen} d={d} />;
     case "offsetPlane": return <OffsetPlaneDialog key={gen} d={d} />;
     case "anglePlane": return <AnglePlaneDialog key={gen} d={d} />;
+    case "datum": return <DatumDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;
     case "redefine": return <RedefineDialog key={gen} d={d} />;
     case "intersect": return <IntersectDialog key={gen} d={d} />;
