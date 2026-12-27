@@ -140,11 +140,17 @@ export class Comparison {
     a.forEach((s, i) => this.surface(`face ${i}`, s, b[i]!));
   }
 
-  /** Two meshes of one body: every face's and edge's part of it in the same place, and the same volume enclosed. Two
-   *  meshers may cut a face into other triangles; that is counted (`sameMeshes`) and no difference. */
+  /** Two meshes of one body: every face's and edge's part of it in the same place, each face's triangles facing the same
+   *  way with the same area, about as many triangles, and the same volume enclosed. Two meshers may cut a face into other
+   *  triangles; that is counted (`sameMeshes`) and no difference. */
   mesh(a: Tessellation, b: Tessellation, tolerance: number): void {
     this.exact("purpose", a.purpose, b.purpose);
     this.tally.meshes++;
+    const faults = [faultOf(a), faultOf(b)];
+    if (faults[0] || faults[1]) return void this.say(`the mesh can't be compared: ${faults[0] ?? "nothing wrong"}, the second adapter's: ${faults[1] ?? "nothing wrong"}`);
+    // The same OCCT meshes alike. Far fewer triangles are a mesh coarser than was asked for, which nothing below sees.
+    const most = Math.max(2, a.indices.length / 3 / 10);
+    if (!(Math.abs(a.indices.length - b.indices.length) / 3 <= most)) this.say(`${a.indices.length / 3} triangles, the second adapter ${b.indices.length / 3}`);
     const close = (x: Float32Array, y: Float32Array, t: number) => x.length === y.length && x.every((v, i) => Math.abs(v - y[i]!) <= Math.max(t, 1e-6 * Math.abs(v)));
     const display = a.purpose === "display" && b.purpose === "display";
     if (close(a.positions, b.positions, TOLERANCES.mm) && a.indices.length === b.indices.length && a.indices.every((v, i) => v === b.indices[i]) && (!display || (close((a as DisplayTessellation).normals, (b as DisplayTessellation).normals, 1e-4) && close((a as DisplayTessellation).lines, (b as DisplayTessellation).lines, TOLERANCES.mm)))) this.tally.sameMeshes++;
@@ -157,13 +163,21 @@ export class Comparison {
         this.mm(`meshed ${what} ${i}, its middle`, f.middle, g.middle);
         const p = boxOf(a, f, point), q = boxOf(b, g, point);
         if (!p || !q) return void this.exact(`meshed ${what} ${i}, whether it has a part of the mesh`, !!p, !!q);
-        if (p.some((v, k) => Math.abs(v - q[k]!) > reach(p))) this.say(`meshed ${what} ${i} spans ${at(p)}, the second adapter's ${at(q)}`);
+        if (!p.every((v, k) => Math.abs(v - q[k]!) <= reach(p))) this.say(`meshed ${what} ${i} spans ${at(p)}, the second adapter's ${at(q)}`);
       });
     };
     parts("face", a.faces.map((f) => ({ ...f, middle: f.center })), b.faces.map((f) => ({ ...f, middle: f.center })), (m, k) => vertex(m.positions, m.indices[k]!));
     if (display) parts("edge", a.edges.map((e) => ({ ...e, middle: e.midpoint })), b.edges.map((e) => ({ ...e, middle: e.midpoint })), (m, k) => vertex((m as DisplayTessellation).lines, k));
+    // What a face's triangles add up to as vectors depends on its outline alone, which each mesh meets within `tolerance`:
+    // one turned over or missing shows, on whichever face it is.
+    if (a.faces.length === b.faces.length) a.faces.forEach((f, i) => {
+      const p = facing(a, f), q = facing(b, b.faces[i]!), box = boxOf(a, f, (m, k) => vertex(m.positions, m.indices[k]!));
+      if (!box) return;
+      const round = 4 * Math.hypot(box[3]! - box[0]!, box[4]! - box[1]!, box[5]! - box[2]!), off = 2 * tolerance * round + 1e-4 * Math.max(1, p[3]!);
+      if (!p.every((v, k) => Math.abs(v - q[k]!) <= off)) this.say(`meshed face ${i} faces ${at(p.slice(0, 3))} with ${p[3]!.toPrecision(6)} mm², the second adapter's ${at(q.slice(0, 3))} with ${q[3]!.toPrecision(6)} mm²`);
+    });
     const x = enclosed(a), y = enclosed(b);
-    if (Math.abs(x.volume - y.volume) > 2 * tolerance * Math.max(x.area, y.area) + 1e-4 * Math.max(1, Math.abs(x.volume))) this.say(`the mesh encloses ${x.volume.toPrecision(8)} mm³, the second adapter's ${y.volume.toPrecision(8)}`);
+    if (!(Math.abs(x.volume - y.volume) <= 2 * tolerance * Math.max(x.area, y.area) + 1e-4 * Math.max(1, Math.abs(x.volume)))) this.say(`the mesh encloses ${x.volume.toPrecision(8)} mm³, the second adapter's ${y.volume.toPrecision(8)}`);
   }
 }
 
@@ -181,6 +195,38 @@ function boxOf(m: Tessellation, range: { readonly start: number; readonly count:
     });
   }
   return box;
+}
+
+/** Why a mesh can't be read, or null: a place that is no number, a triangle on a point that isn't there, or faces that
+ *  don't share out the triangles among them. */
+function faultOf(m: Tessellation): string | null {
+  const points = m.positions.length / 3;
+  if (!Number.isInteger(points) || !m.positions.every(Number.isFinite)) return "its points are no numbers";
+  if (m.indices.length % 3 || !m.indices.every((k) => k < points)) return "a triangle names a point that is not there";
+  let next = 0;
+  for (const f of m.faces.filter((f) => f.count).sort((f, g) => f.start - g.start)) {
+    if (f.start !== next || f.count % 3) return "two faces share triangles, or some belong to none";
+    next += f.count;
+  }
+  if (next !== m.indices.length) return "two faces share triangles, or some belong to none";
+  if (m.purpose !== "display") return null;
+  const d = m as DisplayTessellation;
+  if (d.normals.length !== d.positions.length || !d.normals.every(Number.isFinite)) return "its normals are not one for each point";
+  if (!d.lines.every(Number.isFinite) || d.edges.some((e) => 3 * (e.start + e.count) > d.lines.length)) return "its edges' points are not there";
+  return null;
+}
+
+/** The sum of a face's triangles as vectors, half the cross product of two sides each, and the sum of their areas. */
+function facing(m: Tessellation, f: { readonly start: number; readonly count: number }): number[] {
+  const sum = [0, 0, 0, 0];
+  for (let i = f.start; i < f.start + f.count; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k): number[] => vertex(m.positions, m.indices[i + k]!)) as [number[], number[], number[]];
+    const u = a.map((v, d) => b[d]! - v), w = a.map((v, d) => c[d]! - v);
+    const n = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!];
+    n.forEach((v, d) => (sum[d]! += v / 2));
+    sum[3]! += Math.hypot(...n) / 2;
+  }
+  return sum;
 }
 
 /** A mesh's area and what its triangles enclose, counted from its first point: triangles turned inside out count against it. */

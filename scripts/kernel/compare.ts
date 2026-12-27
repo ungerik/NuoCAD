@@ -21,8 +21,15 @@ import { isRecordedPart } from "../../tests/shards.js";
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const args = process.argv.slice(2);
 const flag = (name: string): boolean => args.includes(name) && !!args.splice(args.indexOf(name), 1);
-const option = (name: string): string | undefined => (args.includes(name) ? args.splice(args.indexOf(name), 2)[1] : undefined);
+const option = (name: string): string | undefined => {
+  if (!args.includes(name)) return undefined;
+  const v = args.splice(args.indexOf(name), 2)[1];
+  if (!v || v.startsWith("--")) throw new Error(`${name} needs a file`);
+  return v;
+};
 const second = option("--second"), json = option("--json"), isAlone = flag("--alone"), disturb = flag("--disturb");
+const unknown = args.find((a) => a.startsWith("--"));
+if (unknown) throw new Error(`no option ${unknown}`);
 
 const set = frozenSet();
 const parts = fs.readdirSync(path.join(ROOT, "tests")).map((f) => `tests/${f}`).filter(isRecordedPart);
@@ -77,13 +84,18 @@ for (const f of result.testResults) if (f.status === "failed" && !f.assertionRes
 for (const t of failed) console.log(`\nFAILED ${t.file}: ${t.fullName}\n${(differing.find((d) => d.file === t.file && plain(d.name) === plain(t.fullName))?.differs ?? t.failureMessages?.[0] ?? "").slice(0, 1200)}`);
 // A frozen test that did not run is no agreement: renamed, removed, skipped, or in a file that failed to load. Vitest's own
 // result says so, with a title's parts joined by a space.
-if (!args.length) {
+{
   const ran = new Set(all.filter((t) => t.status === "passed" || t.status === "failed").map((t) => `${t.file}: ${plain(t.fullName)}`));
-  const missing = Object.entries(set.tests).flatMap(([f, ts]) => Object.keys(ts).map((n) => `${f}: ${plain(n)}`).filter((n) => !ran.has(n)));
-  missing.push(...Object.keys(set.sessions).filter((s) => ![...ran].some((n) => n.includes(`) ${s} `))));
+  const wanted = Object.entries(set.tests).filter(([f]) => !args.length || args.some((a) => f.includes(a.replace(/^\.\//, ""))));
+  const missing = wanted.flatMap(([f, ts]) => Object.keys(ts).map((n) => `${f}: ${plain(n)}`).filter((n) => !ran.has(n)));
+  if (!args.length) missing.push(...Object.keys(set.sessions).filter((s) => ![...ran].some((n) => n.includes(`) ${s} `))));
   for (const m of missing) console.log(`\nNOT RUN ${m}`);
   if (missing.length) process.exitCode = 1;
+  if (!ran.size) {
+    console.log("\nNO TEST of the frozen set ran");
+    process.exitCode = 1;
+  }
 }
 if (json) fs.writeFileSync(json, `${JSON.stringify({ second: reports[0]?.second, alone: isAlone, disturb, passed, failed: failed.map((t) => ({ file: t.file, name: t.fullName })), differing, methods: total }, null, 1)}\n`);
 fs.rmSync(dir, { recursive: true, force: true });
-if (run.status !== 0) process.exitCode = 1;
+if (run.status !== 0 || differing.length) process.exitCode = 1;

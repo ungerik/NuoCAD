@@ -12,6 +12,7 @@ export interface SecondAdapter {
   readonly name: string;
   /** The methods it implements. A call of any other is stopped by the harness, whatever `kernel` would do with it. */
   readonly methods: readonly Method[];
+  /** Its bodies are objects of its own with `__brand: "Body"`, by which the harness finds them in arguments and results. */
   readonly kernel: Partial<GeometryKernel>;
   /** Allocates memory that has nothing to do with the next call and keeps some of it, so that the call finds its instance's
    *  heap in another state: KERNEL_DISTURB=1 runs it before every call. OCCT orders some results by memory address. */
@@ -35,5 +36,6 @@ export async function adapterFile(file: string): Promise<OpenAdapter> {
 }
 
 export async function openSecond(file: string | undefined = process.env.KERNEL_SECOND): Promise<SecondAdapter> {
-  return (await adapterFile(file || TODAY))();
+  if (file === "") throw new Error("KERNEL_SECOND names no file");
+  return (await adapterFile(file ?? TODAY))();
 }
