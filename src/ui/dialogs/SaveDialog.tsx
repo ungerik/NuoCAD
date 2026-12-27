@@ -24,6 +24,7 @@ import { saveDesign } from "../file";
 import { useStore } from "../store";
 import {
   addOpenDesignScreenshot,
+  cloudConnected,
   createGitHubRepoAndSaveDesign,
   DROPBOX_BACKEND_ID,
   GDRIVE_BACKEND_ID,
@@ -41,6 +42,7 @@ import {
   saveLocalDirectoryInBrowser,
   useStorageUI,
 } from "../storage";
+import { CloudAccount } from "./CloudAccount";
 import { PreviewViewport, type PreviewViewportHandle } from "../viewport/PreviewViewport";
 
 const FULL_SHOT_WIDTH = 1280;
@@ -116,7 +118,7 @@ export function SaveDialog() {
   }, [open, doc.name, activeBackend]);
 
   const loadGitHubRepos = useCallback(async () => {
-    if (!useStorageUI.getState().settings.githubToken) return;
+    if (!cloudConnected(useStorageUI.getState().settings, "github")) return setGhRepos([]);
     const req = ++ghFetchReqRef.current;
     setGhReposLoading(true);
     setError(null);
@@ -140,7 +142,7 @@ export function SaveDialog() {
 
   // Load repositories only when opening the GitHub tab with an existing token (not on every PAT keystroke).
   useEffect(() => {
-    if (open && tab === GITHUB_BACKEND_ID && useStorageUI.getState().settings.githubToken) {
+    if (open && tab === GITHUB_BACKEND_ID) {
       void loadGitHubRepos();
     }
   }, [open, tab, loadGitHubRepos]);
@@ -247,6 +249,7 @@ export function SaveDialog() {
                 : `${subTrimmed}/${stem}.nuocad`
               : subTrimmed;
         if (ghMode === "new") {
+          if (settings.githubSignIn) return setError("Create the repository on GitHub, then choose it under Existing repository.");
           const repoName = ghNewRepoName.trim();
           if (!repoName) return setError("Enter a repository name.");
           applySaveResult(
@@ -413,24 +416,16 @@ export function SaveDialog() {
             )}
 
             {tab === "local-file" && (
-              <p className="storage-note">Saves a single `.nuocad` ZIP file at maximum compression with uncompressed `preview.png`.</p>
+              <p className="storage-note">Saves a single .nuocad ZIP file at maximum compression with uncompressed preview.png.</p>
             )}
 
             {tab === "local-dir" && (
-              <p className="storage-note">Saves unpacked project files (`manifest.json`, `log.jsonl`, `preview.png`, `assets/`) into a local folder for debugging or Git.</p>
+              <p className="storage-note">Saves unpacked project files (manifest.json, log.jsonl, preview.png, assets/) into a local folder for debugging or Git.</p>
             )}
 
             {tab === GITHUB_BACKEND_ID && (
               <div className="storage-group">
-                <label className="storage-field">
-                  <span>GitHub Token (PAT)</span>
-                  <div className="storage-row">
-                    <input type="password" placeholder="github_pat_..." value={settings.githubToken} onChange={(e) => updateSettings({ githubToken: e.target.value })} />
-                    <button type="button" className="btn" disabled={ghReposLoading || !settings.githubToken} onClick={() => void loadGitHubRepos()}>
-                      {ghReposLoading ? "Loading…" : "Load Repos"}
-                    </button>
-                  </div>
-                </label>
+                <CloudAccount key={tab} provider="github" action="Load Repos" busy={ghReposLoading} onChange={() => void loadGitHubRepos()} />
 
                 <div className="storage-radio-row">
                   <label><input type="radio" checked={ghMode === "existing"} onChange={() => setGhMode("existing")} /> Existing repository</label>
@@ -455,6 +450,12 @@ export function SaveDialog() {
                       <input value={ghBranch} onChange={(e) => setGhBranch(e.target.value)} />
                     </label>
                   </>
+                ) : settings.githubSignIn ? (
+                  <p className="storage-note">
+                    A GitHub sign-in doesn't let NuoCAD create repositories.{" "}
+                    <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">Create one on GitHub</a> with a README, allow NuoCAD to use it with
+                    Choose Repositories…, then pick it under Existing repository.
+                  </p>
                 ) : (
                   <>
                     <label className="storage-field">
@@ -471,7 +472,7 @@ export function SaveDialog() {
                     </label>
                     <label className="storage-check">
                       <input type="checkbox" checked={ghUseTemplate} onChange={(e) => setGhUseTemplate(e.target.checked)} />
-                      <span>Commit default template (`README.md`, `.gitignore`, `.gitattributes`, `.nuocad-ignore`)</span>
+                      <span>Commit default template (README.md, .gitignore, .gitattributes, .nuocad-ignore)</span>
                     </label>
                   </>
                 )}
@@ -503,17 +504,14 @@ export function SaveDialog() {
 
                 <label className="storage-check">
                   <input type="checkbox" checked={ghIncludeSessions} onChange={(e) => setGhIncludeSessions(e.target.checked)} />
-                  <span>Include session tracks (`sessions/`)</span>
+                  <span>Include session tracks (sessions/)</span>
                 </label>
               </div>
             )}
 
             {tab === DROPBOX_BACKEND_ID && (
               <div className="storage-group">
-                <label className="storage-field">
-                  <span>Dropbox Access Token</span>
-                  <input type="password" value={settings.dropboxToken} onChange={(e) => updateSettings({ dropboxToken: e.target.value })} />
-                </label>
+                <CloudAccount key={tab} provider="dropbox" />
                 <label className="storage-field">
                   <span>Dropbox path (.nuocad zip)</span>
                   <input value={cloudPath} onChange={(e) => setCloudPath(e.target.value)} placeholder="/design.nuocad" />
@@ -524,19 +522,16 @@ export function SaveDialog() {
             {tab === GDRIVE_BACKEND_ID && (
               <div className="storage-group">
                 <label className="storage-field">
-                  <span>Google Drive Access Token (`drive.file`)</span>
+                  <span>Google Drive Access Token (drive.file)</span>
                   <input type="password" value={settings.gdriveToken} onChange={(e) => updateSettings({ gdriveToken: e.target.value })} />
                 </label>
-                <p className="storage-note">Saves as `{name || "Untitled"}.nuocad` in Google Drive.</p>
+                <p className="storage-note">Saves as {name || "Untitled"}.nuocad in Google Drive.</p>
               </div>
             )}
 
             {tab === ONEDRIVE_BACKEND_ID && (
               <div className="storage-group">
-                <label className="storage-field">
-                  <span>OneDrive Access Token</span>
-                  <input type="password" value={settings.onedriveToken} onChange={(e) => updateSettings({ onedriveToken: e.target.value })} />
-                </label>
+                <CloudAccount key={tab} provider="onedrive" />
                 <label className="storage-field">
                   <span>OneDrive path (.nuocad zip)</span>
                   <input value={cloudPath} onChange={(e) => setCloudPath(e.target.value)} placeholder="design.nuocad" />
@@ -588,7 +583,7 @@ export function SaveDialog() {
                     <button type="button" className="btn" disabled={busy} onClick={() => void handleSave(true)}>
                       Force Overwrite
                     </button>
-                    {currentSaved && (
+                    {currentSaved?.locator.backend === tab && !error.startsWith("There is already") && (
                       <button type="button" className="btn" disabled={busy} onClick={() => void handleReloadLatest()}>
                         Reload Latest
                       </button>

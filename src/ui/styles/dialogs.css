@@ -2467,7 +2467,7 @@
     gap: 4px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--color-border);
-    background: color-mix(in oklch, var(--color-muted) 55%, transparent);
+    background: color-mix(in srgb, var(--color-muted) 55%, transparent);
   }
 
   .storage-tab {
@@ -2692,8 +2692,30 @@
     align-items: center;
   }
 
-  .storage-row > input {
+  .storage-row > input,
+  .cloud-account {
     flex: 1;
+  }
+
+  .cloud-account,
+  .cloud-token {
+    font-size: 12px;
+  }
+
+  .cloud-code {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    letter-spacing: 0.08em;
+    user-select: all;
+  }
+
+  .cloud-token > summary {
+    cursor: pointer;
+    color: var(--color-muted-foreground);
+  }
+
+  .cloud-token[open] > summary {
+    margin-bottom: 6px;
   }
 
   .storage-radio-row {
@@ -2738,6 +2760,13 @@
     align-items: flex-start;
     gap: 10px;
     padding: 12px 0;
+  }
+
+  .load-github,
+  .load-cloud-creds {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
 
   .load-gh-top {

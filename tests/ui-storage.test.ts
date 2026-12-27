@@ -339,6 +339,7 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     expect(html).toContain("Google Drive");
     expect(html).toContain("OneDrive");
     expect(html).toContain("S3-compatible");
+    expect(html).toContain("sign in");
     expect(html).toContain("Remember tokens in browser storage");
     // The desktop edition's checkbox, as rememberLabel() words it there.
     expect(html).toContain("Remember tokens in this computer's keychain");
@@ -381,6 +382,11 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     // Ctrl+S (no custom FileIO set) routes through registered storageHooks.saveCurrent() back to OPFS.
     setFileIO(null);
     expect(await saveDesign(false)).toBe(true);
+
+    // A design that did not come from there is not put over it, unless the user says so.
+    useStorageUI.getState().setCurrentSaved(null);
+    expect(await saveDesignToBackend(loc)).toEqual({ ok: false, code: "Conflict", error: "There is already a design at Browser Workspace/Bracket" });
+    expect((await saveDesignToBackend(loc, { force: true })).ok).toBe(true);
 
     // 3. Remove screenshot and reload from OPFS into a fresh runtime.
     expect(removeOpenDesignScreenshot(added.id)).toBe(true);

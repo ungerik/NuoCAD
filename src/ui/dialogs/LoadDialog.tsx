@@ -16,8 +16,10 @@ import {
   type ProjectSummary,
 } from "../../storage/index";
 import { errorText } from "../../util/error";
+import { canSignIn } from "../cloudSignIn";
 import { openDesign } from "../file";
 import {
+  cloudConnected,
   DROPBOX_BACKEND_ID,
   GDRIVE_BACKEND_ID,
   getGitHubBackend,
@@ -31,6 +33,8 @@ import {
   S3_BACKEND_ID,
   useStorageUI,
 } from "../storage";
+
+import { CloudAccount } from "./CloudAccount";
 
 type LoadTab =
   | typeof OPFS_BACKEND_ID
@@ -60,9 +64,9 @@ function locatorKey(locator: ProjectLocator): string {
 
 function cloudConfigured(tab: LoadTab): boolean {
   const s = useStorageUI.getState().settings;
-  if (tab === DROPBOX_BACKEND_ID) return Boolean(s.dropboxToken);
+  if (tab === DROPBOX_BACKEND_ID) return cloudConnected(s, "dropbox");
   if (tab === GDRIVE_BACKEND_ID) return Boolean(s.gdriveToken);
-  if (tab === ONEDRIVE_BACKEND_ID) return Boolean(s.onedriveToken);
+  if (tab === ONEDRIVE_BACKEND_ID) return cloudConnected(s, "onedrive");
   if (tab === S3_BACKEND_ID) return Boolean(s.s3.endpoint && s.s3.bucket && s.s3.accessKeyId && s.s3.secretAccessKey);
   return true;
 }
@@ -164,7 +168,7 @@ export function LoadDialog() {
       setGhInspection(null);
       if (targetTab === "local-file" || targetTab === "local-dir") return;
       if (targetTab === GITHUB_BACKEND_ID) {
-        if (!useStorageUI.getState().settings.githubToken) {
+        if (!cloudConnected(useStorageUI.getState().settings, "github")) {
           setGhRepos([]);
           return;
         }
@@ -296,14 +300,14 @@ export function LoadDialog() {
         <div className="load-body">
           {tab === "local-file" && (
             <div className="load-local-box">
-              <p>Load a `.nuocad` zip archive or bare `.jsonl` log from your computer.</p>
+              <p>Load a .nuocad zip archive or bare .jsonl log from your computer.</p>
               <button type="button" className="btn ok" onClick={() => { close(); void openDesign(); }}>Choose File…</button>
             </div>
           )}
 
           {tab === "local-dir" && (
             <div className="load-local-box">
-              <p>Load an unpacked NuoCAD project directory (`manifest.json` + `log.jsonl`). Dotfiles, OS hidden files, and `.nuocad-ignore` entries are automatically ignored.</p>
+              <p>Load an unpacked NuoCAD project directory (manifest.json + log.jsonl). Dotfiles, OS hidden files, and .nuocad-ignore entries are automatically ignored.</p>
               <button type="button" className="btn ok" onClick={() => { close(); void loadLocalDirectoryInBrowser(); }}>Choose Project Folder…</button>
             </div>
           )}
@@ -311,13 +315,7 @@ export function LoadDialog() {
           {tab === GITHUB_BACKEND_ID && (
             <div className="load-github">
               <div className="load-gh-top">
-                <label className="storage-field">
-                  <span>GitHub Token (optional for public repos)</span>
-                  <div className="storage-row">
-                    <input type="password" placeholder="github_pat_..." value={settings.githubToken} onChange={(e) => updateSettings({ githubToken: e.target.value })} />
-                    <button type="button" className="btn" onClick={() => void refreshList(GITHUB_BACKEND_ID, true)}>Load My Repos</button>
-                  </div>
-                </label>
+                <CloudAccount key={tab} provider="github" action="Load My Repos" busy={loading} onChange={() => void refreshList(GITHUB_BACKEND_ID, true)} />
                 <label className="storage-field">
                   <span>Open any public repository</span>
                   <div className="storage-row">
@@ -350,7 +348,13 @@ export function LoadDialog() {
                   )}
                   {filteredRepos.length === 0 ? (
                     <p className="storage-note">
-                      {settings.githubToken ? (loading ? "Loading repositories…" : "No repositories matched.") : "Add a GitHub token to list your repositories, or enter any public owner/repo above."}
+                      {!cloudConnected(settings, "github")
+                        ? "Connect to GitHub or add a token to list your repositories, or enter any public owner/repo above."
+                        : loading
+                          ? "Loading repositories…"
+                          : settings.githubSignIn && ghRepos.length === 0
+                            ? "NuoCAD may not use any of your repositories yet: pick some with Choose Repositories…, then click Load My Repos."
+                            : "No repositories matched."}
                     </p>
                   ) : (
                     <div className="repo-list">
@@ -370,10 +374,7 @@ export function LoadDialog() {
           {isCloudTab && (
             <div className="load-cloud-creds">
               {tab === DROPBOX_BACKEND_ID && (
-                <div className="storage-row">
-                  <input type="password" placeholder="Dropbox access token" value={settings.dropboxToken} onChange={(e) => updateSettings({ dropboxToken: e.target.value })} />
-                  <button type="button" className="btn" onClick={() => void refreshList(tab, true)}>Refresh</button>
-                </div>
+                <CloudAccount key={tab} provider="dropbox" onChange={() => void refreshList(tab)} />
               )}
               {tab === GDRIVE_BACKEND_ID && (
                 <div className="storage-row">
@@ -382,10 +383,7 @@ export function LoadDialog() {
                 </div>
               )}
               {tab === ONEDRIVE_BACKEND_ID && (
-                <div className="storage-row">
-                  <input type="password" placeholder="OneDrive access token" value={settings.onedriveToken} onChange={(e) => updateSettings({ onedriveToken: e.target.value })} />
-                  <button type="button" className="btn" onClick={() => void refreshList(tab, true)}>Refresh</button>
-                </div>
+                <CloudAccount key={tab} provider="onedrive" onChange={() => void refreshList(tab)} />
               )}
               {tab === S3_BACKEND_ID && (
                 <div className="storage-group">
@@ -416,7 +414,7 @@ export function LoadDialog() {
             loading ? (
               <p className="storage-note">Loading…</p>
             ) : isCloudTab && !configured ? (
-              <p className="storage-note">Enter your credentials above and click Refresh to list saved designs.</p>
+              <p className="storage-note">{(tab === DROPBOX_BACKEND_ID || tab === ONEDRIVE_BACKEND_ID) && canSignIn(tab) ? "Connect above to list your saved designs." : "Enter your credentials above and click Refresh to list saved designs."}</p>
             ) : projects.length === 0 ? (
               <p className="storage-note">No saved designs found here yet.</p>
             ) : (

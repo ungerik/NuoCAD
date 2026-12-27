@@ -66,6 +66,10 @@ fallback to `index.html` (Caddy has none), at a port other than nuocad-bridge's 
   host that compresses for each visitor has time for a low level only: 7.3 MB. At 20 Mbit/s the first solid can be built
   a second earlier (`scripts/bench-startup.ts`: 3.0 instead of 4.0 s). Without that setting the file is only unused, and
   a browser that does not take Brotli gets what it got before.
+- `/oauth-callback.html`: where Dropbox and OneDrive send a visitor back who signed in (`src/ui/cloudSignIn.ts`). The
+  address `https://nuocad.com/oauth-callback.html` is registered at both, so the page stays at that path. It hands the
+  answer to the open app and sends nothing to the server beyond the request for the page itself, whose address holds a
+  one-time code that is useless without the secret the app keeps; the host keeps no access log.
 - No cross-origin isolation headers are needed, and nothing is loaded from another site. The app reaches another
   address only when the visitor turns it on: Agent access and the Local bridge (nuocad-bridge on `127.0.0.1`), a
   Hugging Face Space or Endpoint for Vectorize (Preferences › Compute & MCP), or an external storage provider chosen in Load
@@ -124,7 +128,7 @@ The privacy policy says what the site and the app do: the host keeps no access l
 designs stay on the visitor's computer (in the browser's Origin Private File System or local files/folders),
 preferences are in the browser's localStorage, voice notes are saved in the design, nuocad-bridge on `127.0.0.1` is
 reached only when the visitor turns it on, and a Vectorize service or external storage provider (GitHub, Dropbox,
-Google Drive, OneDrive, S3) receives data only when the visitor chooses one (with API tokens kept in memory unless
+Google Drive, OneDrive, S3) receives data only when the visitor chooses one (with sign-ins and API tokens kept in memory unless
 explicitly remembered in browser storage). Its section on the desktop app says the same for the app, where preferences
 live in the app's own data folder, the main process keeps the service's token and the remembered storage credentials (in
 the keychain, `src/electron/secrets.ts`), This computer runs nuocad-bridge's programs, and automatic updates check GitHub

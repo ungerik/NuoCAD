@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex">
+    <meta name="color-scheme" content="light dark">
+    <title>NuoCAD sign-in</title>
+    <style>
+      body { font: 16px/1.6 system-ui, sans-serif; max-width: 32rem; margin: 20vh auto; padding: 0 1.25rem; }
+    </style>
+  </head>
+  <body>
+    <!-- Where Dropbox and OneDrive send the browser after a sign-in (src/ui/cloudSignIn.ts). It hands the answer to the
+         NuoCAD page that waits for it, on this site's own channel, and takes it out of the address bar and the history.
+         The answer is a code only that page can use: it holds the secret the code was asked with. -->
+    <p id="text">You can close this window and return to NuoCAD.</p>
+    <script>
+      if (location.search) {
+        const channel = new BroadcastChannel("nuocad-oauth");
+        channel.postMessage({ search: location.search });
+        channel.close();
+        history.replaceState(null, "", location.pathname);
+        window.close();
+      }
+    </script>
+  </body>
+</html>

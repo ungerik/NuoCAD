@@ -41,9 +41,9 @@ import { LocalFsBackend, localLocator } from "../src/storage/localFs.js";
 import { LocalGitBackend, localGitLocator } from "../src/storage/git.js";
 import { OpfsBackend, opfsLocator, type OpfsDirHandle, type OpfsFileHandle } from "../src/storage/opfs.js";
 import { GitHubBackend, githubLocator, parseGitHubRepoInput } from "../src/storage/github.js";
-import { createDropboxAuthUrl, DropboxBackend, dropboxLocator } from "../src/storage/dropbox.js";
+import { DropboxBackend, dropboxLocator } from "../src/storage/dropbox.js";
 import { createGoogleDriveAuthUrl, GDRIVE_SCOPE, gdriveLocator, GoogleDriveBackend } from "../src/storage/gdrive.js";
-import { createOneDriveAuthUrl, OneDriveBackend, onedriveLocator } from "../src/storage/onedrive.js";
+import { OneDriveBackend, onedriveLocator } from "../src/storage/onedrive.js";
 import { parseListObjectsXml, S3Backend, s3Locator, signS3Request } from "../src/storage/s3.js";
 import { StorageError, StorageRegistry } from "../src/storage/types.js";
 import { base64ToBytes, bytesToBase64, httpStatusToCode, safeFetch, throwHttpError } from "../src/storage/http.js";
@@ -616,9 +616,6 @@ describe("GitHubBackend: new repo with templates, root vs subdir discovery, atom
 
 describe("Cloud API backends (Dropbox, Google Drive, OneDrive, S3) as .nuocad zip (D4)", () => {
   it("DropboxBackend saves, lists, loads, and previews via direct HTTP API", async () => {
-    const auth = await createDropboxAuthUrl({ clientId: "dbx_id", redirectUri: "https://nuocad.com/cb" });
-    expect(auth.url).toContain("code_challenge_method=S256");
-
     const store = new Map<string, { bytes: Uint8Array; rev: string }>();
     const dbx = new DropboxBackend({
       getToken: () => "dbx_tok",
@@ -664,6 +661,36 @@ describe("Cloud API backends (Dropbox, Google Drive, OneDrive, S3) as .nuocad zi
     expect((await dbx.load(loc)).project.log).toBe(proj.log);
   });
 
+  it("Dropbox and OneDrive refuse to put a new design over a file of its name, unless forced", async () => {
+    const asked: string[] = [];
+    const dbx = new DropboxBackend({
+      getToken: () => "t",
+      fetch: async (_u, init) => {
+        const { mode } = JSON.parse((init?.headers as Record<string, string>)["Dropbox-API-Arg"]!) as { mode: string | { ".tag": string } };
+        asked.push(typeof mode === "string" ? mode : mode[".tag"]);
+        return mode === "add" ? new Response(JSON.stringify({ error_summary: "path/conflict/file/." }), { status: 409 }) : new Response(JSON.stringify({ rev: "r2" }), { status: 200 });
+      },
+    });
+    const proj = sampleProject(true);
+    await expect(dbx.save(dropboxLocator("/wing.nuocad"), proj)).rejects.toMatchObject({ code: "Conflict" });
+    await dbx.save(dropboxLocator("/wing.nuocad"), proj, { previous: { revisionToken: "r1" } });
+    await dbx.save(dropboxLocator("/wing.nuocad"), proj, { force: true });
+    expect(asked).toEqual(["add", "update", "overwrite"]);
+
+    const urls: string[] = [];
+    const od = new OneDriveBackend({
+      getToken: () => "t",
+      fetch: async (u) => {
+        urls.push(new URL(String(u)).search);
+        return String(u).includes("conflictBehavior=fail") ? new Response(JSON.stringify({ error: { code: "nameAlreadyExists", message: "exists" } }), { status: 409 }) : new Response(JSON.stringify({ id: "1", name: "wing.nuocad", eTag: "e" }), { status: 200 });
+      },
+    });
+    await expect(od.save(onedriveLocator("wing"), proj)).rejects.toMatchObject({ code: "Conflict" });
+    await od.save(onedriveLocator("wing", "1"), proj, { previous: { revisionToken: "e" } });
+    await od.save(onedriveLocator("wing"), proj, { force: true });
+    expect(urls).toEqual(["?@microsoft.graph.conflictBehavior=fail", "", ""]);
+  });
+
   it("GoogleDriveBackend uses drive.file scope and saves/lists/loads/previews via REST v3", async () => {
     const auth = await createGoogleDriveAuthUrl({ clientId: "g_id", redirectUri: "https://nuocad.com/cb" });
     expect(auth.url).toContain(encodeURIComponent(GDRIVE_SCOPE));
@@ -706,16 +733,13 @@ describe("Cloud API backends (Dropbox, Google Drive, OneDrive, S3) as .nuocad zi
   });
 
   it("OneDriveBackend saves, lists, loads, and previews via Microsoft Graph API", async () => {
-    const auth = await createOneDriveAuthUrl({ clientId: "ms_id", redirectUri: "https://nuocad.com/cb" });
-    expect(auth.url).toContain("Files.ReadWrite.AppFolder");
-
     const items = new Map<string, { id: string; name: string; bytes: Uint8Array; eTag: string }>();
     const od = new OneDriveBackend({
       getToken: () => "ms_tok",
       fetch: async (input, init) => {
         const url = String(input);
         const method = (init?.method ?? "GET").toUpperCase();
-        if (method === "PUT" && url.endsWith("/content")) {
+        if (method === "PUT" && url.includes("/content")) {
           const bytes = new Uint8Array(init?.body as Uint8Array);
           const item = { id: "od_1", name: "rib.nuocad", bytes, eTag: '"etag1"' };
           items.set(item.id, item);

@@ -6,7 +6,7 @@
 
 import { readProject, readZipPreview, writeProject } from "../project/container.js";
 import { entryDigests, MAX_PART_BYTES, PROJECT_EXTENSION, ProjectBoundsError, projectToEntries, type Project } from "../project/tree.js";
-import { createPkcePair, safeFetch, throwHttpError, type FetchLike } from "./http.js";
+import { safeFetch, throwHttpError, type FetchLike } from "./http.js";
 import {
   StorageError,
   type LoadedProject,
@@ -28,26 +28,6 @@ export interface OneDriveBackendOptions {
   readonly rootKind?: "approot" | "root";
   readonly apiBase?: string;
   readonly fetch?: FetchLike;
-}
-
-/** Builds a Microsoft Entra ID OAuth 2.0 PKCE authorization URL for OneDrive (`Files.ReadWrite.AppFolder`). */
-export async function createOneDriveAuthUrl(options: {
-  readonly clientId: string;
-  readonly redirectUri: string;
-  readonly scope?: string;
-  readonly state?: string;
-}): Promise<{ readonly url: string; readonly codeVerifier: string }> {
-  const { verifier, challenge } = await createPkcePair();
-  const qs = new URLSearchParams({
-    client_id: options.clientId,
-    response_type: "code",
-    redirect_uri: options.redirectUri,
-    scope: options.scope ?? "Files.ReadWrite.AppFolder offline_access",
-    code_challenge: challenge,
-    code_challenge_method: "S256",
-    ...(options.state ? { state: options.state } : {}),
-  });
-  return { url: `https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?${qs.toString()}`, codeVerifier: verifier };
 }
 
 /** Creates a `ProjectLocator` for a `.nuocad` zip file in OneDrive. */
@@ -179,6 +159,8 @@ export class OneDriveBackend implements StorageBackend {
     }
 
     const base = this.itemUrl(locator);
+    // Without a revision to replace, or the file's id, a file of that name is another design: Graph answers 409 then.
+    const onlyNew = !options?.force && !options?.previous?.revisionToken && !locator.params["itemId"];
     let saved: { id: string; name: string; eTag?: string };
 
     if (bytes.length <= SIMPLE_PUT_MAX) {
@@ -187,7 +169,7 @@ export class OneDriveBackend implements StorageBackend {
         "Content-Type": "application/zip",
       };
       if (!options?.force && options?.previous?.revisionToken) headers["If-Match"] = options.previous.revisionToken;
-      const res = await safeFetch(this.fetchFn, `${base}/content`, {
+      const res = await safeFetch(this.fetchFn, `${base}/content${onlyNew ? "?@microsoft.graph.conflictBehavior=fail" : ""}`, {
         method: "PUT",
         headers,
         body: bytes as BodyInit,
@@ -210,7 +192,7 @@ export class OneDriveBackend implements StorageBackend {
       const sessRes = await safeFetch(this.fetchFn, `${base}/createUploadSession`, {
         method: "POST",
         headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }),
+        body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": onlyNew ? "fail" : "replace" } }),
         signal,
       });
       if (!sessRes.ok) await throwHttpError(sessRes, `OneDrive createUploadSession ${locator.displayPath}`);

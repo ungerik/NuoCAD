@@ -5,7 +5,7 @@
 
 import { contextBridge, ipcRenderer } from "electron";
 import { version } from "../version.js";
-import { CHANNELS, MAX_TITLE, type AgentDelivered, type AgentDown, type AgentServerState, type DesktopApi, type GivenFile, type JobAnswer, type JobProgress, type SecretsState, type TokenState, type UpdateState } from "./api.js";
+import { CHANNELS, MAX_TITLE, type AgentDelivered, type AgentDown, type AgentServerState, type DesktopApi, type GivenFile, type JobAnswer, type JobProgress, type SecretsState, type SignInAnswer, type TokenState, type UpdateState } from "./api.js";
 
 let readySent = false;
 /** The progress listener of each running job. */
@@ -28,6 +28,10 @@ let agentStateListener: ((state: AgentServerState) => void) | null = null;
 ipcRenderer.on(CHANNELS.agentState, (_e, state: AgentServerState) => agentStateListener?.(state));
 let agentDown: ((m: AgentDown) => void) | null = null;
 ipcRenderer.on(CHANNELS.agentDown, (_e, m: AgentDown) => agentDown?.(m));
+
+/** The page's listener for the code of the GitHub sign-in it asked for. */
+let codeListener: ((userCode: string) => void) | null = null;
+ipcRenderer.on(CHANNELS.cloudCode, (_e, code: unknown) => typeof code === "string" && codeListener?.(code));
 
 const api: DesktopApi = {
   edition: "desktop",
@@ -76,6 +80,18 @@ const api: DesktopApi = {
     },
     save(text) {
       return ipcRenderer.invoke(CHANNELS.secretsSave, typeof text === "string" ? text : null) as Promise<SecretsState>;
+    },
+  },
+  cloud: {
+    signIn(provider, onCode) {
+      codeListener = typeof onCode === "function" ? onCode : null;
+      return ipcRenderer.invoke(CHANNELS.cloudSignIn, String(provider)) as Promise<SignInAnswer>;
+    },
+    cancel() {
+      ipcRenderer.send(CHANNELS.cloudCancel);
+    },
+    refresh(provider, refreshToken) {
+      return ipcRenderer.invoke(CHANNELS.cloudRefresh, String(provider), String(refreshToken)) as Promise<SignInAnswer>;
     },
   },
   onOpenFile(open) {

@@ -77,8 +77,9 @@ No step here departs from a decided section.
   localStorage and the File System Access permissions persist in the app's user data, and the module worker and WASM
   load as on `https`. `file://` is never the page's origin.
 - **The policy.** The HTML is served with `script-src 'self' 'wasm-unsafe-eval'` (OCCT and planegcs compile WASM;
-  no `unsafe-eval`), no frames, no plugins, no form posts, and `connect-src` reaches nothing past the app: since EL3 the
-  compute providers are reached from the main process, and since EL6 agents reach the window over IPC.
+  no `unsafe-eval`), no frames, no plugins, no form posts, and `connect-src` reaches the storage services by name
+  (`STORAGE_HOSTS`, docs/plans/2026-12-21-file-storage.md) and nothing else past the app: since EL3 the compute
+  providers are reached from the main process, and since EL6 agents reach the window over IPC.
 - **Run.** `bun run electron` builds and opens the app; `bun run electron:dev` opens it on Vite's dev server, which only
   an unpackaged app follows (`NUOCAD_DEV_URL`). `--smoke` opens the window on a fresh profile and exits 0 once the
   CAD runtime answered, 1 with the reason otherwise.

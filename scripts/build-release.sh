@@ -50,11 +50,11 @@ done
 cp -R "$ROOT/site/." "$STAGE/public/"
 
 # The checks the host would otherwise find at upload, or a visitor afterwards: the app, its notices, its favicon.ico (the
-# legal pages link no icon) and its legal pages are there, the notices linking the source archives' release and offering
+# legal pages link no icon), the page a sign-in comes back to and its legal pages are there, the notices linking the source archives' release and offering
 # their source; the tar holds only directories and plain files (the host refuses a link); and every file index.html
 # loads, with either quote or none, is the build's own and there: licences.txt or a file directly below assets/ (the
 # files cached for a year), at least one of them a script.
-for file in index.html licences.txt favicon.ico legal-notice/index.html privacy/index.html; do
+for file in index.html licences.txt favicon.ico oauth-callback.html legal-notice/index.html privacy/index.html; do
   [ -f "$STAGE/public/$file" ] || { echo "public/$file is missing" >&2; exit 1; }
 done
 tag=$("$HERE/lgpl-sources.sh" tag)

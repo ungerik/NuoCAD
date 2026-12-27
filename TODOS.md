@@ -181,10 +181,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
        Save/Load dialogs, while MCP `file.save` / `doc.open` covers local `.nuocad` ZIPs and unpacked directories. Reason:
        remote-backend credentials live in the host/browser, and multi-backend MCP scoping requires a host-configured
        backend allowlist so agents cannot exfiltrate designs to arbitrary endpoints.
-  2. **Browser OAuth 2.0 PKCE & Google Picker UX:** Dropbox, Google Drive (`drive.file`), OneDrive, and GitHub
-     currently accept access tokens / PATs in the browser SPA (with `rememberCredentials` defaulting to memory-only).
-     Add 1-click OAuth 2.0 PKCE popup sign-in (and GitHub Device Flow in Electron / `nuocad-bridge`, plus Google Picker
-     for Drive) once app client IDs / redirect URIs are registered for `nuocad.com`.
+  2. **Signing in, what is left** (Dropbox, OneDrive and, in the desktop app, GitHub are built: the plan's 2.5a):
+     - Google Drive takes a pasted access token until NuoCAD has client IDs there (a web and a desktop one, and the
+       Google Picker's key).
+     - GitHub in the browser takes a personal access token: its token endpoint answers no web page, so a sign-in there
+       needs a server.
+     - Signing in is UI-only: an agent can't sign in as a person, and gets no tool that would show it a token.
+     - An S3-compatible server at an address of its own can't be reached from the desktop app, whose policy names the
+       hosts the page may reach (`STORAGE_HOSTS`, `src/electron/appFiles.ts`). Its requests would have to go through the
+       main process, for the endpoint the user typed only.
   3. **Electron IPC & native OS thumbnail providers (`QLThumbnailProvider`, `IThumbnailProvider`, `.thumbnailer`) and
      opt-in Git-safe folder icons:** Split onto stacked branch `feat/os-thumbnail-providers` (depends on Electron edition
      PR #83 landing).

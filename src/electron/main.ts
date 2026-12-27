@@ -27,6 +27,7 @@ import { bridgeStateFile } from "../bridge/config.js";
 import { isValidPort } from "../compute/bridgeProtocol.js";
 import { createDesktopCompute, linuxKeychain, type SecretBox } from "./compute.js";
 import { createStorageSecrets } from "./secrets.js";
+import { createCloudSignIn } from "./cloudSignIn.js";
 import { createSmokeDriver } from "./smoke.js";
 import { createUpdates, parseMode, type Updater } from "./updates.js";
 import { errorText } from "../util/error.js";
@@ -83,6 +84,7 @@ function pageGone(why: string): void {
   pageGeneration++;
   unlinkWindow(why);
   compute.cancelAll();
+  cloudSignIn.cancel();
 }
 
 /** Hands the page the designs the system asked the app to open, once it can take them: each read here, at most
@@ -326,6 +328,19 @@ ipcMain.handle(CHANNELS.computeCheck, (e) => (fromApp(e) ? compute.check() : ref
 const storageSecrets = createStorageSecrets({ userData: app.getPath("userData"), box: keychainBox });
 ipcMain.handle(CHANNELS.secretsLoad, (e) => (fromApp(e) ? storageSecrets.load() : null));
 ipcMain.handle(CHANNELS.secretsSave, (e, text: unknown) => (fromApp(e) ? storageSecrets.save(text) : { kept: false, encrypted: false }));
+
+// Signing in to Dropbox, OneDrive and GitHub: in the user's browser, back to a listener open only meanwhile.
+const cloudSignIn = createCloudSignIn({ fetch: (input, init) => net.fetch(String(input), init), openExternal: (url) => shell.openExternal(url) });
+const notOurs = { ok: false, code: "Forbidden", message: "not the app's own page" } as const;
+ipcMain.handle(CHANNELS.cloudSignIn, async (e, provider: unknown) => {
+  if (!fromApp(e)) return notOurs;
+  const answer = await cloudSignIn.signIn(provider, (code) => !e.sender.isDestroyed() && e.sender.send(CHANNELS.cloudCode, code));
+  // The browser is in front now: the app comes back with the answer.
+  if (answer.ok && win && !win.isDestroyed()) win.focus();
+  return answer;
+});
+ipcMain.on(CHANNELS.cloudCancel, (e) => fromApp(e) && cloudSignIn.cancel());
+ipcMain.handle(CHANNELS.cloudRefresh, (e, provider: unknown, refreshToken: unknown) => (fromApp(e) ? cloudSignIn.refresh(provider, refreshToken) : notOurs));
 
 // Updates (EL5): what this build may do is its build.json's (scripts/electron-package.ts); an unpackaged app and the
 // smoke run never update.

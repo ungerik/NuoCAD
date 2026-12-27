@@ -104,13 +104,21 @@ img-src 'self' data: blob:;
 media-src 'self' data: blob:;
 font-src 'self' data:;
 worker-src 'self' blob:;
-connect-src 'self' data: blob:;
+connect-src 'self' data: blob: <the storage services: STORAGE_HOSTS>;
 object-src 'none';
 base-uri 'none';
 form-action 'none';
 frame-src 'none';
 frame-ancestors 'none'
 ```
+
+`STORAGE_HOSTS` are GitHub's API, Dropbox's two, Google's, Microsoft Graph with OneDrive's file hosts, and the hosts of Amazon S3, Cloudflare R2, Backblaze B2, DigitalOcean Spaces and Wasabi.
+
+### Storage Sign-In (`src/electron/cloudSignIn.ts`)
+
+- **Port:** `47615` on `127.0.0.1` and `::1`, open only while a Dropbox or OneDrive sign-in waits (at most 10 minutes). The port is registered at both services, so it is fixed: while another program holds it, signing in says so.
+- **Answers:** `GET /oauth/callback` with the `state` of the sign-in that waits; anything else gets `400` or `404` and changes nothing.
+- **GitHub:** no port; the app shows a code and asks GitHub for the answer.
 
 ### Window Guards and Permissions (`src/electron/main.ts`)
 

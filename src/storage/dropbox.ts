@@ -1,13 +1,13 @@
 // Dropbox direct HTTP API StorageBackend (docs/plans/2026-12-21-file-storage.md, Decision D4).
 //
-// Uses Dropbox's CORS-enabled REST APIs (`api.dropboxapi.com` & `content.dropboxapi.com`) with OAuth 2.0 PKCE so it
-// works directly in a static browser SPA (`nuocad.com`) as well as Electron/Node with zero SDK dependencies.
+// Uses Dropbox's CORS-enabled REST APIs (`api.dropboxapi.com` & `content.dropboxapi.com`) with a token from
+// signIn.ts (OAuth 2.0 PKCE), so it works directly in a static browser SPA (`nuocad.com`) as well as Electron/Node with zero SDK dependencies.
 // Stores designs as `.nuocad` ZIP archives (max compression, uncompressed `preview.png`), using `rev` optimistic
 // concurrency and automatic upload sessions for files larger than 150 MiB.
 
 import { readProject, readZipPreview, writeProject } from "../project/container.js";
 import { entryDigests, MAX_PART_BYTES, PROJECT_EXTENSION, ProjectBoundsError, projectToEntries, type Project } from "../project/tree.js";
-import { createPkcePair, safeFetch, throwHttpError, type FetchLike } from "./http.js";
+import { safeFetch, throwHttpError, type FetchLike } from "./http.js";
 import {
   StorageError,
   type LoadedProject,
@@ -28,47 +28,6 @@ export interface DropboxBackendOptions {
   readonly apiBase?: string;
   readonly contentBase?: string;
   readonly fetch?: FetchLike;
-}
-
-/** Builds a Dropbox OAuth 2.0 PKCE authorization URL (works directly in a static SPA without a client secret). */
-export async function createDropboxAuthUrl(options: {
-  readonly clientId: string;
-  readonly redirectUri: string;
-  readonly state?: string;
-}): Promise<{ readonly url: string; readonly codeVerifier: string }> {
-  const { verifier, challenge } = await createPkcePair();
-  const qs = new URLSearchParams({
-    client_id: options.clientId,
-    response_type: "code",
-    redirect_uri: options.redirectUri,
-    code_challenge: challenge,
-    code_challenge_method: "S256",
-    token_access_type: "offline",
-    ...(options.state ? { state: options.state } : {}),
-  });
-  return { url: `https://www.dropbox.com/oauth2/authorize?${qs.toString()}`, codeVerifier: verifier };
-}
-
-/** Exchanges a Dropbox OAuth 2.0 PKCE authorization code for an access (and optional refresh) token. */
-export async function exchangeDropboxCode(
-  options: { readonly clientId: string; readonly redirectUri: string; readonly code: string; readonly codeVerifier: string },
-  fetchFn: FetchLike = globalThis.fetch.bind(globalThis),
-): Promise<{ readonly accessToken: string; readonly refreshToken?: string | undefined; readonly expiresIn?: number | undefined }> {
-  const body = new URLSearchParams({
-    code: options.code,
-    grant_type: "authorization_code",
-    client_id: options.clientId,
-    redirect_uri: options.redirectUri,
-    code_verifier: options.codeVerifier,
-  });
-  const res = await safeFetch(fetchFn, "https://api.dropboxapi.com/oauth2/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
-  });
-  if (!res.ok) await throwHttpError(res, "Dropbox OAuth token exchange");
-  const data = (await res.json()) as { access_token: string; refresh_token?: string; expires_in?: number };
-  return { accessToken: data.access_token, refreshToken: data.refresh_token, expiresIn: data.expires_in };
 }
 
 /** Creates a `ProjectLocator` for a `.nuocad` zip file in Dropbox (e.g. `"/bracket.nuocad"` inside App Folder). */
@@ -219,10 +178,8 @@ export class DropboxBackend implements StorageBackend {
       throw e;
     }
 
-    const mode =
-      !options?.force && options?.previous?.revisionToken
-        ? { ".tag": "update", update: options.previous.revisionToken }
-        : "overwrite";
+    // Without a revision to replace, a file of that name is another design: Dropbox answers "conflict" then.
+    const mode = options?.force ? "overwrite" : options?.previous?.revisionToken ? { ".tag": "update", update: options.previous.revisionToken } : "add";
 
     let rev: string | undefined;
     if (bytes.length <= SIMPLE_UPLOAD_MAX) {

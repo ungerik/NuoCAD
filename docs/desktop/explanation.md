@@ -36,7 +36,7 @@ The desktop edition ships the exact same built browser app (`dist/app`) inside a
   ┌─────────────────── Renderer (Sandboxed Chromium) ── src/ui/ ──────────────────────┐
   │  Identical browser UI + CAD runtime Module Worker (OCCT WASM + PlaneGCS WASM)     │
   │  Agent link (windowLink.ts → answerer.ts → mcp/dispatch.ts) over IPC              │
-  │  Zero network/loopback egress (CSP connect-src 'self' data: blob:)                │
+  │  Reaches the storage services by name (CSP connect-src), no other host, no port   │
   │  Never sees HF tokens or the MCP client bearer credential                         │
   └───────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -50,7 +50,11 @@ Loading `index.html` over `file://` gives the page an opaque (`null`) origin, wh
 Moving `ComputeHost` into the main process (`src/electron/compute.ts`) achieves two properties at once:
 1. **Zero secrets in the renderer.** The Hugging Face token is sent across IPC once when the user clicks **Keep** and is never returned to the page. Main stores it encrypted via Electron's `safeStorage` (or an owner-only `0600` file where no OS keychain exists; on Linux, Chromium's `basic_text` fallback is deliberately treated as *no keychain* because its key is compiled into Chromium).
 2. **Destination-pinned tokens.** Because the renderer (or an agent interacting with Preferences via the `ui` tool) controls the provider URL field, a naive main process could be tricked into sending the stored HF token to an arbitrary third-party server or a malicious Hugging Face Space. `tokenFor()` restricts the token to `*.huggingface.co`, the built-in default Space, or the single origin active when the user clicked **Keep**, over HTTPS only (or loopback HTTP). Changing to a different endpoint requires **Forget Token** and re-saving.
-3. **Zero-egress renderer CSP.** Because cloud compute runs in main and local agents reach the window over IPC, the renderer's `Content-Security-Policy` allows no `https:` and no `127.0.0.1`/`localhost` connections at all.
+3. **A renderer CSP that names its hosts.** Because cloud compute runs in main and local agents reach the window over IPC, the renderer's `Content-Security-Policy` allows no `127.0.0.1`/`localhost` connection, and `https:` only to the storage services the page saves designs to and opens them from (`STORAGE_HOSTS`, `src/electron/appFiles.ts`). An S3-compatible server at an address of its own is out of the desktop app's reach.
+
+### Why Signing In Runs in the Main Process
+
+Dropbox and OneDrive send the user back to an address when they signed in. For the desktop app that is `http://localhost:47615/oauth/callback`: `src/electron/cloudSignIn.ts` opens the service's page in the user's own browser (where they can see whose page it is) and listens on that port only while a sign-in waits. The main process also trades the code for tokens and renews them, since Microsoft gives a desktop app tokens only for requests without a web origin, and GitHub's token endpoint answers no page at all. GitHub needs no listener: the user types a code the app shows into GitHub's page. The tokens go to the page, which calls the storage services, and are kept as every storage credential is (`src/electron/secrets.ts`).
 
 ### Why Electron Fuses Are Locked Down
 

@@ -404,6 +404,29 @@ Every storage and screenshot feature is designed to work through MCP as well as 
 | Git / GitHub commit, branch, history | Git status bar, Commit dialog, GitHub repo browser | `git.status`, `git.commit`, `git.history`, `git.open_at`, `git.branches` via host handlers in `nuocad-mcp` / `nuocad-bridge` / Electron MCP |
 | Interactive OAuth sign-in (GitHub / Dropbox / Drive) | Preferences › Storage / Connect account button | **UI-only (human auth)** — noted explicitly here and in `TODOS.md` when built; agents use the already-connected account or host-configured token, never handle raw credentials. |
 
+### 2.5a Signing in *(built 2026-12-27)*
+
+NuoCAD has an app of its own at Dropbox, Microsoft and GitHub (owner, 2026-12-27). Their client IDs are public and in
+`src/storage/signIn.ts`; no app has a secret in the code, and none needs one.
+
+| Service | How | Browser edition | Desktop edition | Reaches |
+|---|---|---|---|---|
+| Dropbox | OAuth 2.0 with PKCE | a window, back to `/oauth-callback.html` | the user's browser, back to `http://localhost:47615/oauth/callback` | the app's own folder |
+| OneDrive | the same, personal and work or school accounts (`common`), scope `Files.ReadWrite.AppFolder` | the same | the same | the app's own folder |
+| GitHub | GitHub App, device flow: a code typed into GitHub's page | not possible: github.com's token endpoint sends no CORS headers; a personal access token instead | yes | the files of the repositories the user chose for the app |
+| Google Drive | not yet: no client ID | access token | access token | |
+
+- **Addresses.** Each service sends people back only to registered addresses: `https://nuocad.com`, the dev server on
+  ports 5173 and 5174, and the desktop app's. Anywhere else (an embedding app, another port) the dialogs show the field
+  for an access token.
+- **The answer in the browser** crosses a `BroadcastChannel`, not `window.opener`: the services' pages cut that link.
+- **How long it lasts.** Access tokens are renewed five minutes before they end. Microsoft lets a browser app renew for
+  24 hours, after which the user connects again; a desktop sign-in and Dropbox have no such end.
+- **GitHub can't create a repository** for a signed-in user: that takes the permission "Administration", which would
+  also let NuoCAD delete repositories. The dialog points to GitHub's own page; a personal access token still can.
+- **Disconnect** forgets the sign-in, and ends it at Dropbox. Microsoft and GitHub end it in the account's settings.
+- **UI only**, for want of an agent that could sign in as a person (`TODOS.md`).
+
 ### 2.6 Privacy & `nuocad.com` deployment contract (`docs/deploy.md`)
 
 - Local storage (ZIP, directory, OPFS, local Git via Electron/`nuocad-bridge`) sends nothing off the user's machine.

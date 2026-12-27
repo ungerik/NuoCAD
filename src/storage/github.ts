@@ -78,6 +78,16 @@ export interface GitHubBackendOptions {
   readonly fetch?: FetchLike;
 }
 
+interface GitHubRepoJson {
+  readonly name: string;
+  readonly full_name: string;
+  readonly description: string | null;
+  readonly private: boolean;
+  readonly default_branch: string;
+  readonly updated_at: string;
+  readonly owner: { readonly login: string };
+}
+
 export interface GitHubLocatorParams {
   readonly owner: string;
   readonly repo: string;
@@ -246,17 +256,9 @@ export class GitHubBackend implements VersionedStorageBackend {
 
   /** Lists repositories accessible to the authenticated GitHub user (Decision D3). */
   async listUserRepos(signal?: AbortSignal): Promise<readonly GitHubRepoSummary[]> {
-    const raw = await this.requestJson<
-      Array<{
-        name: string;
-        full_name: string;
-        description: string | null;
-        private: boolean;
-        default_branch: string;
-        updated_at: string;
-        owner: { login: string };
-      }>
-    >("/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member", {}, true, signal);
+    const raw = (await this.getToken())?.startsWith("ghu_")
+      ? await this.installedRepos(signal)
+      : await this.requestJson<GitHubRepoJson[]>("/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member", {}, true, signal);
     return raw.map((r) => ({
       owner: r.owner.login,
       repo: r.name,
@@ -266,6 +268,21 @@ export class GitHubBackend implements VersionedStorageBackend {
       defaultBranch: r.default_branch,
       updatedAt: r.updated_at,
     }));
+  }
+
+  /** The repositories a GitHub App's user token (`ghu_`, a sign-in of signIn.ts) can write: those the App is installed
+   *  on, in each account. `/user/repos` would name others too, whose saves GitHub refuses. */
+  private async installedRepos(signal?: AbortSignal): Promise<readonly GitHubRepoJson[]> {
+    const { installations } = await this.requestJson<{ installations: ReadonlyArray<{ id: number }> }>("/user/installations?per_page=100", {}, true, signal);
+    const repos: GitHubRepoJson[] = [];
+    for (const { id } of installations) {
+      for (let page = 1; ; page++) {
+        const r = await this.requestJson<{ total_count: number; repositories: readonly GitHubRepoJson[] }>(`/user/installations/${id}/repositories?per_page=100&page=${page}`, {}, true, signal);
+        repos.push(...r.repositories);
+        if (r.repositories.length === 0 || page * 100 >= r.total_count) break;
+      }
+    }
+    return repos.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   }
 
   /** Inspects any GitHub repository (authenticated user's or another user's public repo) and detects whether it holds a

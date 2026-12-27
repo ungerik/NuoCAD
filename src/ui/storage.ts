@@ -51,7 +51,9 @@ import {
   type S3Credentials,
   type StorageErrorCode,
 } from "../storage/index";
+import { cloudTokensOf, SIGN_IN_PROVIDERS, type CloudTokens, type SignInProvider } from "../storage/signIn";
 import { errorText } from "../util/error";
+import { renewSignIn, signInTo } from "./cloudSignIn";
 import { designName, openNow, dropChanges, linksReplaced } from "./file";
 import { registerStorageHooks, useStorageDialog } from "./dialogs/storageState";
 import type { DesktopSecrets } from "../electron/api.js";
@@ -72,8 +74,16 @@ export interface StorageSettings {
   readonly dropboxToken: string;
   readonly gdriveToken: string;
   readonly onedriveToken: string;
+  /** Signed in to a service (cloudSignIn.ts): used before a pasted token, and kept as the tokens are. */
+  readonly dropboxSignIn: CloudTokens | null;
+  readonly onedriveSignIn: CloudTokens | null;
+  readonly githubSignIn: CloudTokens | null;
   readonly s3: S3Credentials;
 }
+
+/** Where the settings hold each service's sign-in, and its pasted token. */
+export const SIGN_IN_KEYS = { dropbox: "dropboxSignIn", onedrive: "onedriveSignIn", github: "githubSignIn" } as const satisfies Record<SignInProvider, keyof StorageSettings>;
+export const TOKEN_KEYS = { dropbox: "dropboxToken", onedrive: "onedriveToken", github: "githubToken" } as const satisfies Record<SignInProvider, keyof StorageSettings>;
 
 const DEFAULT_SETTINGS: StorageSettings = {
   rememberCredentials: false,
@@ -81,6 +91,9 @@ const DEFAULT_SETTINGS: StorageSettings = {
   dropboxToken: "",
   gdriveToken: "",
   onedriveToken: "",
+  dropboxSignIn: null,
+  onedriveSignIn: null,
+  githubSignIn: null,
   s3: { endpoint: "", bucket: "", region: "auto", accessKeyId: "", secretAccessKey: "", prefix: "" },
 };
 
@@ -97,6 +110,9 @@ function readSettings(): StorageSettings {
       dropboxToken: remember && typeof p.dropboxToken === "string" ? p.dropboxToken : "",
       gdriveToken: remember && typeof p.gdriveToken === "string" ? p.gdriveToken : "",
       onedriveToken: remember && typeof p.onedriveToken === "string" ? p.onedriveToken : "",
+      dropboxSignIn: remember ? cloudTokensOf(p.dropboxSignIn) : null,
+      onedriveSignIn: remember ? cloudTokensOf(p.onedriveSignIn) : null,
+      githubSignIn: remember ? cloudTokensOf(p.githubSignIn) : null,
       s3: {
         endpoint: typeof s3Raw.endpoint === "string" ? s3Raw.endpoint : "",
         bucket: typeof s3Raw.bucket === "string" ? s3Raw.bucket : "",
@@ -123,7 +139,7 @@ export function rememberLabel(): string {
 
 /** The credentials of `s` as the keychain keeps them, or null when there are none. */
 function secretsText(s: StorageSettings): string | null {
-  const v = { githubToken: s.githubToken, dropboxToken: s.dropboxToken, gdriveToken: s.gdriveToken, onedriveToken: s.onedriveToken, s3AccessKeyId: s.s3.accessKeyId, s3SecretAccessKey: s.s3.secretAccessKey };
+  const v = { githubToken: s.githubToken, dropboxToken: s.dropboxToken, gdriveToken: s.gdriveToken, onedriveToken: s.onedriveToken, dropboxSignIn: s.dropboxSignIn, onedriveSignIn: s.onedriveSignIn, githubSignIn: s.githubSignIn, s3AccessKeyId: s.s3.accessKeyId, s3SecretAccessKey: s.s3.secretAccessKey };
   return Object.values(v).some(Boolean) ? JSON.stringify(v) : null;
 }
 
@@ -142,6 +158,9 @@ function withSecrets(s: StorageSettings, text: string): StorageSettings {
     dropboxToken: pick(s.dropboxToken, "dropboxToken"),
     gdriveToken: pick(s.gdriveToken, "gdriveToken"),
     onedriveToken: pick(s.onedriveToken, "onedriveToken"),
+    dropboxSignIn: s.dropboxSignIn ?? cloudTokensOf(p["dropboxSignIn"]),
+    onedriveSignIn: s.onedriveSignIn ?? cloudTokensOf(p["onedriveSignIn"]),
+    githubSignIn: s.githubSignIn ?? cloudTokensOf(p["githubSignIn"]),
     s3: { ...s.s3, accessKeyId: pick(s.s3.accessKeyId, "s3AccessKeyId"), secretAccessKey: pick(s.s3.secretAccessKey, "s3SecretAccessKey") },
   };
 }
@@ -195,6 +214,9 @@ function persistSettings(s: StorageSettings): void {
             dropboxToken: "",
             gdriveToken: "",
             onedriveToken: "",
+            dropboxSignIn: null,
+            onedriveSignIn: null,
+            githubSignIn: null,
             s3: {
               endpoint: s.s3.endpoint,
               bucket: s.s3.bucket,
@@ -286,6 +308,71 @@ onStorageChanged(() => {
 });
 void loadRememberedSecrets();
 
+/** An access token is renewed this long before it ends, so one handed out lasts through a slow upload. */
+const RENEW_BEFORE_MS = 5 * 60_000;
+/** The renewals under way, by the sign-in they renew: a list and its previews ask at once. */
+const renewing = new Map<CloudTokens, Promise<CloudTokens>>();
+
+/** The access token for a service: the sign-in's, renewed when it ends, else the pasted one, else null. */
+export async function cloudToken(provider: SignInProvider): Promise<string | null> {
+  const key = SIGN_IN_KEYS[provider];
+  const now = useStorageUI.getState().settings;
+  const signIn = now[key];
+  if (!signIn) return now[TOKEN_KEYS[provider]] || null;
+  if (signIn.expiresAt - RENEW_BEFORE_MS > Date.now()) return signIn.accessToken;
+  const { label } = SIGN_IN_PROVIDERS[provider];
+  /** The sign-in is over: forgotten, unless it was replaced meanwhile. */
+  const ended = (cause?: unknown): StorageError => {
+    if (useStorageUI.getState().settings[key] === signIn) useStorageUI.getState().updateSettings({ [key]: null });
+    return new StorageError("Unauthorized", `Your ${label} sign-in has ended. Connect to ${label} again.`, { cause });
+  };
+  if (!signIn.refreshToken) {
+    if (signIn.expiresAt > Date.now()) return signIn.accessToken;
+    throw ended();
+  }
+  let renewal = renewing.get(signIn);
+  if (!renewal) {
+    renewal = renewSignIn(provider, signIn.refreshToken).then((tokens) => {
+      // Disconnected, or connected to another account, while it was renewed: these are not wanted any more.
+      if (useStorageUI.getState().settings[key] === signIn) useStorageUI.getState().updateSettings({ [key]: tokens });
+      return tokens;
+    });
+    renewing.set(signIn, renewal);
+    const done = () => void renewing.delete(signIn);
+    renewal.then(done, done);
+  }
+  try {
+    await renewal;
+  } catch (e) {
+    if (e instanceof StorageError && e.code === "Unauthorized") throw ended(e);
+    // It could not be renewed now (offline), but may have a few minutes left.
+    if (signIn.expiresAt > Date.now() && useStorageUI.getState().settings[key] === signIn) return signIn.accessToken;
+    throw e;
+  }
+  return useStorageUI.getState().settings[key]?.accessToken ?? null;
+}
+
+/** Signs in to a service (cloudSignIn.ts) and keeps the sign-in as the settings say. Called from a click. */
+export async function connectCloud(provider: SignInProvider, signal: AbortSignal, onCode?: (userCode: string) => void): Promise<void> {
+  const tokens = await signInTo(provider, signal, onCode);
+  useStorageUI.getState().updateSettings({ [SIGN_IN_KEYS[provider]]: tokens, [TOKEN_KEYS[provider]]: "" });
+}
+
+/** Whether there is a sign-in or a pasted token for a service. */
+export function cloudConnected(s: StorageSettings, provider: SignInProvider): boolean {
+  return s[SIGN_IN_KEYS[provider]] !== null || s[TOKEN_KEYS[provider]] !== "";
+}
+
+/** Forgets a service's sign-in here. Dropbox is also told to end it; Microsoft offers
+ *  apps no way to, and GitHub only ones with a secret. */
+export function disconnectCloud(provider: SignInProvider): void {
+  const signIn = useStorageUI.getState().settings[SIGN_IN_KEYS[provider]];
+  useStorageUI.getState().updateSettings({ [SIGN_IN_KEYS[provider]]: null, [TOKEN_KEYS[provider]]: "" });
+  if (signIn && provider === "dropbox") {
+    void fetch("https://api.dropboxapi.com/2/auth/token/revoke", { method: "POST", headers: { Authorization: `Bearer ${signIn.accessToken}` } }).catch(() => undefined);
+  }
+}
+
 let registry: StorageRegistry | null = null;
 let githubSingleton: GitHubBackend | null = null;
 
@@ -294,11 +381,11 @@ export function getStorageRegistry(): StorageRegistry {
   if (registry) return registry;
   const r = new StorageRegistry();
   r.register(new OpfsBackend(), { isDefault: true });
-  githubSingleton = new GitHubBackend({ getToken: () => useStorageUI.getState().settings.githubToken || null });
+  githubSingleton = new GitHubBackend({ getToken: () => cloudToken("github") });
   r.register(githubSingleton);
-  r.register(new DropboxBackend({ getToken: () => useStorageUI.getState().settings.dropboxToken || null }));
+  r.register(new DropboxBackend({ getToken: () => cloudToken("dropbox") }));
   r.register(new GoogleDriveBackend({ getToken: () => useStorageUI.getState().settings.gdriveToken || null }));
-  r.register(new OneDriveBackend({ getToken: () => useStorageUI.getState().settings.onedriveToken || null }));
+  r.register(new OneDriveBackend({ getToken: () => cloudToken("onedrive") }));
   r.register(new S3Backend({ getConfig: () => useStorageUI.getState().settings.s3 }));
   registry = r;
   return r;
@@ -376,6 +463,14 @@ function mergeMeanwhileProject(origProject: Project | null, savedProject: Projec
   return { project: { ...latest, log: savedProject.log, files: mergedFiles }, meanwhile: true };
 }
 
+/** Whether a design is kept at `locator` already, for the backends that would replace it without asking (Dropbox and
+ *  OneDrive refuse by themselves, Google Drive adds a second file, GitHub adds a commit). */
+async function isTaken(locator: ProjectLocator): Promise<boolean> {
+  if (locator.backend !== OPFS_BACKEND_ID && locator.backend !== S3_BACKEND_ID) return false;
+  const there = await getStorageRegistry().get(locator.backend)?.list?.(locator.backend === S3_BACKEND_ID ? { prefix: locator.params["key"] } : undefined);
+  return there?.some((x) => sameLocator(x.locator, locator)) ?? false;
+}
+
 /** Saves the open design through a registered StorageBackend (OPFS, GitHub, Dropbox, Google Drive, OneDrive, S3). */
 export function saveDesignToBackend(
   locator: ProjectLocator,
@@ -393,11 +488,14 @@ export function saveDesignToBackend(
     const origProject = useStore.getState().doc.project;
     const prev = useStorageUI.getState().currentSaved;
     const sameTarget = prev && sameLocator(prev.locator, locator);
+    const previous = options?.previous ?? (sameTarget ? { revisionToken: prev.revisionToken, entryDigests: prev.entryDigests } : undefined);
+    const taken = `There is already a design at ${locator.displayPath}`;
     try {
+      if (!previous && !options?.force && (await isTaken(locator))) throw new StorageError("Conflict", taken);
       const saved = await getStorageRegistry().save(locator, built.project, {
         ...options,
         includeSessions,
-        previous: options?.previous ?? (sameTarget ? { revisionToken: prev.revisionToken, entryDigests: prev.entryDigests } : undefined),
+        previous,
       });
       if (openNow() !== design) {
         s.say(`Saved ${saved.locator.displayPath}; another design was opened meanwhile and keeps its own file`);
@@ -416,7 +514,8 @@ export function saveDesignToBackend(
       s.say(`Saved ${saved.locator.displayPath}${warn}`);
       return { ok: true, saved };
     } catch (e) {
-      const msg = errorText(e);
+      const cloud = locator.backend === DROPBOX_BACKEND_ID || locator.backend === ONEDRIVE_BACKEND_ID;
+      const msg = cloud && !previous && e instanceof StorageError && e.code === "Conflict" ? taken : errorText(e);
       s.say(`Save: ${msg}`, true);
       return { ok: false, error: msg, ...(e instanceof StorageError ? { code: e.code } : {}) };
     }

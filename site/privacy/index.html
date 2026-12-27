@@ -53,9 +53,12 @@ while you record one, with your browser's permission for the microphone, and are
 <p><strong>Cloud and GitHub storage.</strong> If you choose to load or save a design with GitHub, Dropbox, Google
 Drive, OneDrive, or an S3-compatible service (none is used unless you choose it in Load or Save), your design files,
 preview image, IP address, and the token or access keys you enter are sent directly from your browser to that service.
+If you sign in to Dropbox or OneDrive, you do so on that service's own page: NuoCAD never sees your password. The
+service gives NuoCAD a token that opens NuoCAD's own folder there and none of your other files, until you choose
+Disconnect or end the access in your account at the service.
 GitHub (GitHub, Inc.), Dropbox (Dropbox, Inc.), Google Drive (Google LLC), and OneDrive (Microsoft Corporation) are
 operated in the USA and their own privacy policies apply; an S3-compatible endpoint is run by whoever operates that
-server. We do not see your designs or credentials. The legal basis is your consent by choosing the service
+server. We do not see your designs, sign-ins or credentials. The legal basis is your consent by choosing the service
 (Art. 6(1)(a) GDPR). Tokens and S3 secret keys stay in memory for the current page session only unless you tick
 "Remember tokens in browser storage", in which case they are stored in your browser's local storage only.</p>
 <p><strong>Your own computer.</strong> If you turn on agent access or local compute, NuoCAD connects to nuocad-bridge, a
@@ -90,8 +93,10 @@ you chose, with your IP address and token as above. Your token is kept by the ap
 system's keychain where it has one or otherwise in a file only your account can read, instead of your browser's local
 storage.</p>
 <p><strong>Storage services.</strong> If you save to or open from GitHub, Dropbox, Google Drive, OneDrive or an
-S3-compatible service, the app reaches the service you chose as the browser app does. The tokens and access keys you
-enter stay in the app's memory until it closes, unless you tick "Remember tokens in this computer's keychain": then the
+S3-compatible service, the app reaches the service you chose as the browser app does. You sign in to a service in your
+own browser, which hands the result to the app on your own computer; a sign-in to GitHub, with a code the app shows,
+opens only the files of the repositories you choose for NuoCAD there. The tokens and access keys, those of a sign-in or
+those you enter, stay in the app's memory until it closes, unless you tick "Remember tokens in this computer's keychain": then the
 app keeps them on your computer, encrypted by your system's keychain where it has one or otherwise in a file only your
 account can read, never in its local storage.</p>
 <p><strong>Updates.</strong> The desktop app looks for a newer version by itself: a short while after it starts and
