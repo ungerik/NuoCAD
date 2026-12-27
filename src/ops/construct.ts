@@ -799,6 +799,8 @@ const MEASURED: Readonly<Record<string, { label: string; slots: readonly (Slot &
 
 /** The commands of a family, in the order they are tried. */
 export const methodsOf = (tool: AutoCommand): string[] => [...(tool === "construct.plane" ? Object.keys(MEASURED) : []), ...DATUM_COMMANDS.filter((id) => id.startsWith(`${tool}.`))];
+/** The params of a construction command that hold its references. */
+export const constructRefKeys = (id: string): readonly string[] => (MEASURED[id]?.slots ?? slotsOf(id as DatumCommand)).map((s) => s.key);
 export const methodLabel = (id: string): string => MEASURED[id]?.label ?? DATUMS[id as DatumCommand].label;
 export const methodLabels = (tool: AutoCommand): string => methodsOf(tool).map(methodLabel).join(", ");
 

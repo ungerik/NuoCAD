@@ -469,8 +469,8 @@ describe("construct.plane, construct.axis and construct.point choose their comma
     const p = part();
     expect(refusal(p.ops, "construct.plane", { refs: [{ point: [0, 0, 0] }, { point: [1, 0, 0] }] })).toContain("pick a plane or planar face");
     expect(refusal(p.ops, "construct.axis", { refs: [corner(p, 0, 0, 0)] })).toContain("pick an edge, line or axis");
-    // A plane alone is nothing yet: an offset plane needs its distance, a tangent plane a place to touch.
-    expect(refusal(p.ops, "construct.plane", { refs: [{ plane: "XY" }] })).toContain("`at` is required: where the plane touches the face");
+    // A plane alone is nothing yet: upstream says so in Offset Plane's words, the first command that takes it.
+    expect(refusal(p.ops, "construct.plane", { refs: [{ plane: "XY" }] })).toContain("construct.plane.offset: /offset must be");
     expect(refusal(p.ops, "construct.point", { refs: [{ plane: "XY" }] })).toContain("pick a point, vertex or sketch point");
     expect(refusal(p.ops, "construct.plane", { refs: [top(p)], with: { offset: 5, sideways: 1 } })).toContain("Midplane");
     expect(refusal(p.ops, "construct.plane", { refs: [] })).toContain("one to three references");

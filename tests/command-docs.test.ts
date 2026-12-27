@@ -265,6 +265,33 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    id: "construct.plane",
+    design: () => ({
+      ops: boxed().ops,
+      takes: [{ refs: [{ plane: "XY" }], with: { offset: 5 } }, { refs: [{ plane: "XY" }, { plane: "XZ" }] }, { refs: [{ point: [0, 0, 0] }, { point: [10, 0, 0] }, { point: [0, 10, 0] }], with: { name: "Tilted" } }],
+      refuses: [{}, { refs: [] }, { refs: [{ plane: "XY" }, { plane: "XY" }, { plane: "XY" }, { plane: "XY" }] }, { refs: ["XY"] }, { refs: [{ corner: 1 }] }, { refs: [{ point: [0, 0] }] }, { refs: [{ plane: "XY" }], with: [] }, { refs: [{ plane: "XY" }], name: "Beside" }],
+    }),
+  },
+  {
+    id: "construct.axis",
+    design: () => {
+      const { ops, edge } = boxed();
+      return {
+        ops,
+        takes: [{ refs: [{ edge: edge("side:l1") }] }, { refs: [{ plane: "XY" }, { plane: "XZ" }] }, { refs: [{ point: [0, 0, 0] }, { point: [10, 0, 5] }], with: { name: "Slant", reverse: true } }],
+        refuses: [{}, { refs: [] }, { refs: ["Z"] }, { refs: [{ edge: { step: "Box" } }] }, { refs: [{ point: ["a", 0, 0] }] }, { refs: [{ axis: "Z" }], with: "Name" }, { refs: [{ axis: "Z" }], reverse: true }],
+      };
+    },
+  },
+  {
+    id: "construct.point",
+    design: () => ({
+      ops: boxed().ops,
+      takes: [{ refs: [{ point: [1, 2, 3] }] }, { refs: [{ axis: "Z" }, { plane: "XY" }] }, { refs: [{ plane: "XY" }, { plane: "XZ" }, { plane: "YZ" }], with: { name: "Zero" } }],
+      refuses: [{}, { refs: [] }, { refs: [[1, 2, 3]] }, { refs: [{ point: [1, 2, 3], plane: "XY" }] }, { refs: [{ point: [1, 2, 3] }], with: 1 }, { refs: [{ point: [1, 2, 3] }], name: "Beside" }],
+    }),
+  },
+  {
     id: "solid.split_body",
     design: () => {
       const { ops } = boxed();

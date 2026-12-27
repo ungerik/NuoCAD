@@ -72,7 +72,7 @@ import { bodyDatum, changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT
 import { featureRefusal, isSolidPattern, namesByPlace, patternFaces, patternFeatures, patternGrid, renamesCopies, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand, withNamedAxis } from "./bodyPattern.js";
 import { makerStep, PLACE_MARK, POSITIONAL_ROLE, roleParts } from "./roles.js";
 import { extentOf, isPlaneCommand, parsePlaneAxis, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefOf, sketchAxis, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
-import { autoParamsError, constructMethods, constructRefList, constructSketchList, DATUM_KEYS, DATUM_LABEL, DATUM_ROLE, datumKind, datumOfRole, datumParamsError, isAutoCommand, isConstructCommand, isDatumCommand, methodCalls, methodLabels, refValue, withRefAt, type AutoCommand, type AxisState, type ConstructMethods, type DatumCommand, type DatumKind, type PointState } from "./construct.js";
+import { autoParamsError, constructMethods, constructRefKeys, constructRefList, constructSketchList, DATUM_KEYS, DATUM_LABEL, DATUM_ROLE, datumKind, datumOfRole, datumParamsError, isAutoCommand, isConstructCommand, isDatumCommand, methodCalls, methodLabels, refValue, withRefAt, type AutoCommand, type AxisState, type ConstructMethods, type DatumCommand, type DatumKind, type PointState } from "./construct.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
 import { MATCH_KEEPS_CUTS, namesFaces, patchDecision, recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimDecision, trimTool } from "./surfacetools.js";
@@ -9430,7 +9430,7 @@ export class PilotCadOps implements CadOps {
   }
 
   /** construct.plane, .axis and .point (construct.ts methodCalls): the first call that builds. The refusal, when none does,
-   *  is the first a command gave whose params fitted, else a list of the commands. */
+   *  is the first a command gave that takes the references, else a list of the commands. */
   private constructAuto(id: AutoCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
     const bad = paramsError(id, params);
     if (bad) return fail(bad);
@@ -9445,7 +9445,8 @@ export class PilotCadOps implements CadOps {
       const command = call.id as PlaneCommand | DatumCommand;
       const r = this.expressed(command, call.params, meta, (p, m) => {
         const unfit = paramsError(command, p);
-        fits = unfit === null;
+        // A param beside the references that is missing or wrong is what to say: the command does take these references.
+        fits = unfit === null || !constructRefKeys(command).includes(String(unfit.context?.["pointer"]).split("/")[1] ?? "");
         return unfit ? fail(unfit) : this.constructOp(command, p, m);
       });
       if (r.ok) return ok({ ...r.value, method: command });
