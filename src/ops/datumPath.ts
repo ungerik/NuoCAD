@@ -2,9 +2,9 @@
 // crosses a plane (construct.point.edge_plane): an edge's or a sketch curve's exact pieces, read by arc length, and the
 // chain of curves that runs on smoothly from the picked one. Plain arithmetic on SpacePiece, no kernel.
 //
-// Ported from solidcraft at 0b976da3 (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md):
-// crates/doc/src/construct.rs (chain_order, path_at, piece_at, curve_plane), solidcore's datum/curve.rs
-// (point_along_curves) and cad-geom's chain.rs (tangent_chain_order_with).
+// Ported from solidcraft at 0b976da3: crates/doc/src/construct.rs (chain_order, path_at, piece_at, curve_plane; MIT OR
+// Apache-2.0, taken under MIT), and from its solidcore/ (Apache-2.0 only, rewritten here in TypeScript) solidcore-kernel's
+// datum/curve.rs (point_along_curves) and cad-geom's chain.rs (tangent_chain_order_with). See NOTICE and ATTRIBUTION.md.
 
 import { bezierPoint, bezierVelocity } from "../geom/bezier.js";
 import { DATUM_LINEAR, planeFromNormal, planesMeet, planesParallel, type Line3 } from "../geom/datum.js";

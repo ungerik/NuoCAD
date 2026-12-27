@@ -9,7 +9,8 @@
 // construct.plane.* commands, which build the same PlaneState, and the axes and points (construct.axis.*,
 // construct.point.*), steps of their own that a `through` or an `axis` names by step id in the same way, are construct.ts.
 //
-// Ported from solidcraft at b01cd951 (MIT): crates/engine/src/cmd/features.rs (plane_offset, plane_angle,
+// Ported from solidcraft at b01cd951 (crates/: MIT OR Apache-2.0, taken under MIT; solidcore/: Apache-2.0 only, rewritten
+// here in TypeScript; see NOTICE and ATTRIBUTION.md): crates/engine/src/cmd/features.rs (plane_offset, plane_angle,
 // plane_angle_from_line), crates/doc/src/document.rs (resolve_plane_in, angle_axis_plane), solidcore/crates/cad-geom/src/affine.rs (plane_onto_line),
 // crates/doc/src/construct.rs (sketch_centre_plane, flat_face_at_edge).
 

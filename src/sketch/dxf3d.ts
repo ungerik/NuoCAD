@@ -1,6 +1,7 @@
 // Adapted from solidcraft crates/io/src/dxf3d.rs (read_dxf_3d, spans_z) and solidcore/crates/cad-geom/src/placement3.rs
 // (ocs_to_world, dxf_arc_pieces, bulge_midpoint, arc_extremes) at b01cd9515700fedc2f2bc2051b472dc93859d65e
-// (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
+// (crates/: MIT OR Apache-2.0, taken under MIT; solidcore/: Apache-2.0 only, rewritten here in TypeScript; see NOTICE and
+// ATTRIBUTION.md).
 //
 // Whether a DXF drawing leaves one plane (upstream 4bcd94bf28 and its follow-ups). Upstream reads such a drawing into a 3D sketch with `three_d: true`; NuoCAD refuses
 // that key, so only the question is ported: a flat insert of a drawing whose Z spreads says it was flattened.

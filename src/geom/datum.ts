@@ -5,8 +5,8 @@
 // Two directions count as parallel by how far they part over the reach of what was picked, not by an angle alone
 // (`tiltWithin`), with the tolerances upstream's kernel gives a model: 1e-5 mm, over at least 50 mm.
 //
-// Ported from solidcraft at 0b976da3 (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md):
-// solidcore/crates/solidcore-kernel/src/geom/datum.rs, datum/curve.rs and datum/surface.rs.
+// Ported from solidcraft's solidcore at 0b976da3 (Apache-2.0, rewritten here in TypeScript; see NOTICE and
+// ATTRIBUTION.md): solidcore/crates/solidcore-kernel/src/geom/datum.rs, datum/curve.rs and datum/surface.rs.
 
 import type { Frame, Vec3 } from "./types.js";
 import { add, cross, dist3, dot, len3, scale, sub } from "./vec3.js";

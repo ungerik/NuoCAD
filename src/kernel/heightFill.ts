@@ -1,5 +1,6 @@
 // A closed loop filled with one surface that is a height field over the loop's plane, and its crown: one smooth rise of
-// the loop's own shape. Ported in method from solidcraft at 0b976da3 (solidcore-nurbs `fill.rs`, `loop_dome.rs`).
+// the loop's own shape. Ported in method from solidcraft at 0b976da3 (solidcore-nurbs `fill.rs`, `loop_dome.rs`;
+// Apache-2.0, see NOTICE and ATTRIBUTION.md).
 //
 // OCCT's filling builds its first surface from the loop's sides and needs three or four of them: on a rim of one edge (a
 // round hole in a curved wall) it leaves the loop by millimetres. A height field `S(u, v) = o + u·a + v·b + h(u, v)·n`

@@ -113,16 +113,23 @@ solidcraft is dual-licensed "MIT OR Apache-2.0" (`Cargo.toml:10` at the pin; `LI
 `LICENSE-APACHE`). NuoCAD takes it under the **MIT option**, because the MIT notice is all it asks
 for, and MIT lets NuoCAD carry the code under its own licence (the Business Source License 1.1,
 `LICENSE`) and under the commercial licences it sells; the design doc forbids strong-copyleft (AGPL) dependencies
-but not permissive ones. The Apache option is never invoked, so
-its patent-grant and NOTICE-propagation clauses do not apply; the MIT notice is what travels.
+but not permissive ones.
+
+**`solidcore/` is not dual-licensed.** That directory, upstream's geometry kernel (the crates `cad-geom` and
+`solidcore-*`), has its own `LICENSE`: Apache-2.0 alone, as a port of NVIDIA's SMLib and SM_API. There is no MIT option for
+it. `crates/kernel-solidcore`, which calls it, is dual-licensed like the rest. What NuoCAD takes from `solidcore/` it takes
+under Apache-2.0, which its section 4 allows in a work under other terms when the licence text travels along
+(`licenses/Apache-2.0.txt`), changed files say that they were changed (the file header), and solidcore's `NOTICE` is
+reproduced (`NOTICE`). *(Corrected 2026-12-27: this section said that the Apache option was never invoked, and several
+headers named the MIT option for solidcore's code.)*
 
 What that costs: keep solidcraft's copyright and permission notice with any substantial copy of
 its code, and say where code was adapted. NuoCAD does both in two files that already exist:
 
 - `NOTICE` reproduces the solidcraft MIT notice ("Copyright (c) 2026 SolidCraft contributors")
-  verbatim and names what is not taken.
+  verbatim, then solidcore's notice, and names what is not taken.
 - `ATTRIBUTION.md` lists every adapted file with its upstream path and the upstream commit it was
-  taken from.
+  taken from; its table "Material from solidcore" lists what is under Apache-2.0.
 
 ### 2.2 What counts as "taken", and what does not
 
@@ -139,6 +146,13 @@ A file header for adapted code reads:
 ```ts
 // Adapted from solidcraft crates/sketch/src/redundancy.rs at f9342aa8b6346716f67b43a993e9026d3084142e
 // (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
+```
+
+and one for code from upstream's `solidcore/` directory (§2.1), which also gets a row in "Material from solidcore":
+
+```ts
+// Ported from solidcraft's solidcore at 0b976da3 (Apache-2.0, rewritten here in TypeScript; see NOTICE and
+// ATTRIBUTION.md): solidcore/crates/solidcore-kernel/src/geom/datum.rs.
 ```
 
 The marker string `Adapted from solidcraft` is what the attribution checker (a `TODOS.md` item,

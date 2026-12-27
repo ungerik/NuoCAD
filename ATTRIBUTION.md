@@ -13,7 +13,8 @@ commercial CAD software are never committed.
 
 ## Code and data adapted from SolidCraft
 
-SolidCraft: https://github.com/tangency-labs/solidcraft, MIT OR Apache-2.0, taken under MIT.
+SolidCraft: https://github.com/tangency-labs/solidcraft, MIT OR Apache-2.0, taken under MIT. Its directory `solidcore/`
+is licensed under Apache-2.0 alone: see "Material from solidcore" below.
 Pin and per-unit commits are in `docs/solidcraft-port-ledger.json`.
 
 | NuoCAD file | Upstream path | Upstream commit | What was taken | Notes |
@@ -163,6 +164,37 @@ Pin and per-unit commits are in `docs/solidcraft-port-ledger.json`.
 | `src/view/shown.ts`, `pictureShown` in `src/mcp/view.ts`, `tests/screenshot-shown.test.ts` | `crates/engine/src/view.rs` (picture_shown), `crates/engine/src/cmd/browser.rs` (isolate_bodies, visibility, opacity) | `0b976da3bc2406ccde5b057f049805e1a13a8ab6` | the parameters, limits, refusals, the order they apply in and how percentages multiply; the test's two boxes | re-implemented from reading; the software renderer's blending and the tab's temporary bodies are NuoCAD's |
 | `src/ops/compareDesigns.ts`, `src/mesh/changedSurface.ts`, `src/ops/commands/inspect.compare_designs.ts`, `tests/compare-designs.test.ts` | `crates/engine/src/version_compare.rs` (compare_versions, the pairing, Classifier), `crates/engine/src/version_compare_tests.rs`; the wording of the verdict from the open pull request #37339 | `5961549b18a79fff4998c2c76256fa1725186794` | how bodies are paired by name and then by similarity, the rows and their order, how a changed surface is split and measured, the time limit; the test cases and their values | `src/ops/compareDesigns.ts` and `src/mesh/changedSurface.ts` adapted; the rest re-implemented from reading. Pairing by the steps of the log, joined and copied bodies, the comparison of steps, earlier revisions and the dialog are NuoCAD's |
 _Thirty-seven source files are adapted from upstream's code and carry the guide §2.2 header: `src/sketch/curves.ts` (near-verbatim), `src/sketch/svg.ts`, `src/sketch/dxfRead.ts`, `src/sketch/dxf3d.ts`, `src/sketch/drawing.ts`, `src/sketch/wire.ts`, `src/sketch/wireGeom.ts`, `src/sketch/spatialMove.ts`, `src/ops/emboss.ts`, `src/ops/extent.ts`, `src/ops/canvas.ts`, `src/ops/canvasops.ts`, `src/ops/selectionops.ts`, `src/ops/canvasTrace.ts`, `src/ops/metadata.ts`, `src/ops/partprops.ts`, `src/ops/bom.ts`, `src/ops/hole.ts`, `src/ops/coil.ts`, `src/ops/rib.ts`, `src/ops/ribOutline.ts`, `src/ops/ribWalls.ts`, `src/sketch/thinBand.ts`, `src/ops/threadcut.ts`, `src/ops/primitives.ts`, `src/ops/spacePath.ts`, `src/kernel/spacePath.ts`, `src/image/orientation.ts`, `src/ops/silhouette.ts`, `src/ops/comparePicture.ts`, `src/mesh/compare.ts`, `src/ops/compareDesigns.ts`, `src/mesh/changedSurface.ts`, `src/ops/expr.ts`, `src/ops/parameters.ts`, `src/ops/words.ts` and `src/ui/canvasSvg.ts`; the rest is a re-implementation from the investigation's findings (guide §2.2, "behaviour re-implemented from reading")._
+
+### Material from solidcore
+
+Upstream paths under `solidcore/` (the crates `cad-geom` and `solidcore-*`, also where a row above names them without the
+directory) belong to solidcore, SolidCraft's geometry kernel. It is licensed under **Apache-2.0** alone
+(`licenses/Apache-2.0.txt`), not MIT, and is itself a port of NVIDIA's SMLib and SM_API (USD BRep); `NOTICE` reproduces
+its notice. The crate `crates/kernel-solidcore` is SolidCraft's own (MIT OR Apache-2.0). What NuoCAD takes from solidcore was
+rewritten in TypeScript:
+
+| NuoCAD | solidcore |
+|---|---|
+| `src/geom/datum.ts` | `solidcore-kernel` `geom/datum.rs`, `datum/curve.rs`, `datum/surface.rs` |
+| `src/ops/datumPath.ts` | `solidcore-kernel` `datum/curve.rs` (point_along_curves), `cad-geom` `chain.rs` (tangent_chain_order_with) |
+| `src/ops/constructplane.ts` | `cad-geom` `affine.rs` (plane_onto_line) |
+| `src/ops/ribWalls.ts` | `cad-geom` `extrude.rs` (WallSection::draft_plane) |
+| `src/ops/ribOutline.ts` | `solidcore-ops` `measure.rs` (leaves_support_edge) |
+| `src/ops/emboss.ts` | `cad-geom` `cylinder.rs` (region_half_width, ring_pad) |
+| `src/ops/stepNotes.ts` | `solidcore-step` `units.rs` (length_unit_note, angle_unit_note) |
+| `src/ops/canvas.ts` (rectOfAspect) | `solidcore-kernel` `math.rs` (rect_of_aspect) |
+| `src/sketch/svg.ts` (cubicChordBound) | `solidcore-kernel` `curve/hermite_curve.rs` (cubic_chord_bound) |
+| `src/sketch/dxf3d.ts` | `cad-geom` `placement3.rs` (ocs_to_world, dxf_arc_pieces, bulge_midpoint, arc_extremes) |
+| `src/sketch/pastOutlines.ts` | `cad-geom` `profile.rs` (uncovered_by) |
+| `src/mesh/trimesh.ts` | `solidcore-faceted` `faceted_exchange/winding.rs` (orient_like_source) |
+| `src/mesh/read/polygon.ts` | `cad-geom` `ring.rs` (outline_a_fan_leaves) |
+| `src/kernel/spacePath.ts` | `cad-geom` `path.rs` (PathSpan) |
+| `src/kernel/twist.ts` (foldingBend) | `cad-geom` `path.rs` (folding_bend) |
+| `src/kernel/chamferSides.ts` | `solidcore-blend` `blend/chamfer_side.rs` (faces_along, sides_kept_along_chains_tied) |
+| `src/kernel/heightFill.ts` | `solidcore-nurbs` `fill.rs`, `loop_dome.rs` |
+| `src/kernel/matchSide.ts` | `solidcore-kernel` `eval/surface.rs` (SurfaceEval::match_side) |
+| `src/kernel/taperclose.ts` | `solidcore-kernel` `primitive_creation/p2/taper_walls.rs` |
+| `src/view/cover.ts` | `cad-geom` `cover.rs` |
 
 ## Other third-party material
 
