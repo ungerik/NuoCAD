@@ -1,0 +1,199 @@
+// One sketch, solved by both solvers, and what differs between their answers (step KS0 of
+// docs/plans/2026-12-27-occt-kernel-module.md). `Beside` is PlaneGCS with upstream's Rust solver beside it: PlaneGCS answers,
+// the Rust solver gets a copy of every input, and what differs is written down. Every run of the gate uses it: the tests, and
+// the recorded sessions.
+
+import { createHash } from "node:crypto";
+import { appendFileSync } from "node:fs";
+import type { SketchModel } from "../../../src/sketch/model.js";
+import type { Determination, Freedoms, SketchSolver, SolveOptions, SolveReport } from "../../../src/sketch/solver.js";
+import { SAME_PLACE_MM, toleranceOf } from "./bar.js";
+import { misses, type Miss } from "./constraint-error.js";
+
+/** What a solver made of a sketch. */
+export interface Outcome {
+  /** Absent when the solver threw. */
+  readonly report?: SolveReport;
+  readonly thrown?: string;
+  readonly ms: number;
+  /** The constraint missed most by a solved sketch, by constraint-error.ts. */
+  readonly worst?: Miss;
+}
+
+/** One solve by both, as a line of the record. */
+export interface Record_ {
+  readonly where: string;
+  /** The solve's number in its place, from 1. */
+  readonly n: number;
+  readonly call: "solve" | "determined" | "freedoms";
+  /** The input's content, so that equal solves count once. */
+  readonly input: string;
+  readonly points: number;
+  readonly constraints: number;
+  readonly kinds: readonly string[];
+  readonly options: string;
+  readonly planegcs?: Outcome;
+  readonly rust?: Outcome;
+  readonly tolerance: number;
+  /** What differs, by name. `place`: a fully constrained sketch comes out elsewhere, `mm` away. `moved`: one with freedoms does. */
+  readonly differs: readonly string[];
+  readonly mm?: number;
+  /** For what differs in ids: theirs only, ours only. */
+  readonly ids?: Readonly<Record<string, { planegcs: readonly string[]; rust: readonly string[] }>>;
+  /** The sketch solved, when something but `moved` differs. */
+  readonly model?: SketchModel;
+}
+
+/** The farthest any point or radius of `a` lies from its own in `b`, in mm; infinite when the two hold other geometry. */
+export function apart(a: SketchModel, b: SketchModel): number {
+  if (a.points.length !== b.points.length || a.curves.length !== b.curves.length) return Infinity;
+  let mm = 0;
+  a.points.forEach((p, i) => (mm = Math.max(mm, Math.hypot(p.pos[0] - b.points[i]!.pos[0], p.pos[1] - b.points[i]!.pos[1]))));
+  a.curves.forEach((c, i) => {
+    const d = b.curves[i]!;
+    if ("r" in c && "r" in d) mm = Math.max(mm, Math.abs(c.r - d.r));
+  });
+  return mm;
+}
+
+export function run(solver: SketchSolver, model: SketchModel, options?: SolveOptions): Outcome {
+  const t = performance.now();
+  try {
+    const report = solver.solve(model, options);
+    const ms = performance.now() - t;
+    const worst = report.status === "ok" ? misses(model)[0] : undefined;
+    return { report, ms, ...(worst ? { worst } : {}) };
+  } catch (e) {
+    return { thrown: String(e).slice(0, 300), ms: performance.now() - t };
+  }
+}
+
+const only = (a: Iterable<string>, b: ReadonlySet<string>) => [...a].filter((x) => !b.has(x)).sort();
+/** The ids in one list only, or undefined when both hold the same. */
+function sides(planegcs: Iterable<string>, rust: Iterable<string>): { planegcs: string[]; rust: string[] } | undefined {
+  const a = new Set(planegcs), b = new Set(rust);
+  const out = { planegcs: only(a, b), rust: only(b, a) };
+  return out.planegcs.length || out.rust.length ? out : undefined;
+}
+
+/** What differs between two solves of one input: `a` and `b` are the input after each. */
+export function solvesDiffer(pg: Outcome, rs: Outcome, a: SketchModel, b: SketchModel): Pick<Record_, "differs" | "mm" | "ids" | "tolerance"> {
+  const differs: string[] = [], ids: Record<string, { planegcs: string[]; rust: string[] }> = {};
+  const tolerance = toleranceOf(a);
+  const list = (what: string, p: readonly string[], r: readonly string[]) => {
+    const s = sides(p, r);
+    if (s) differs.push(what), (ids[what] = s);
+  };
+  if (pg.worst && !(pg.worst.error <= tolerance)) differs.push("planegcs misses");
+  if (rs.worst && !(rs.worst.error <= tolerance)) differs.push("rust misses");
+  if (!pg.report || !rs.report) {
+    if (!!pg.report !== !!rs.report) differs.push(pg.report ? "rust throws" : "planegcs throws");
+    return { differs, ids, tolerance };
+  }
+  if (pg.report.status !== rs.report.status) return { differs: [...differs, "status"], ids, tolerance };
+  if (pg.report.status !== "ok") {
+    list("conflicting", pg.report.conflicting, rs.report.conflicting);
+    return { differs, ids, tolerance };
+  }
+  if (pg.report.dof !== rs.report.dof) differs.push("dof");
+  list("redundant", pg.report.redundant, rs.report.redundant);
+  const mm = apart(a, b);
+  if (mm > tolerance) differs.push(pg.report.dof !== 0 ? "moved" : mm <= SAME_PLACE_MM ? "same place, less exactly" : "place");
+  return { differs, mm, ids, tolerance };
+}
+
+const coordinates = (f: Freedoms) => [...[...f.points].flatMap(([p, xy]) => xy.map((x) => `${p}.${x}`)), ...f.radii];
+
+/** PlaneGCS with the Rust solver beside it, writing a line to `file` for every call. */
+export class Beside implements SketchSolver {
+  private n = 0;
+  private place = "";
+  private readonly seen = new Set<string>();
+
+  /** `where` names the test or recording that is running; what the constraints determine is compared too for sketches of up to
+   *  `determine` points, after every solve. */
+  constructor(private readonly planegcs: Required<SketchSolver>, private readonly rust: Required<SketchSolver>, private readonly file: string, private readonly where: () => string, private readonly determine = 0) {}
+
+  private record(call: Record_["call"], input: SketchModel, options: SolveOptions | undefined, found: Partial<Record_> & Pick<Record_, "differs" | "tolerance">): void {
+    const where = this.where();
+    if (where !== this.place) (this.place = where), (this.n = 0);
+    if (call === "solve") this.n++;
+    const { counters: _, ...content } = input;
+    const keep = found.differs.some((d) => d !== "moved");
+    const line: Record_ = {
+      where, n: this.n, call,
+      input: createHash("sha256").update(JSON.stringify([call, content, options ?? {}])).digest("hex").slice(0, 16),
+      points: input.points.length, constraints: input.constraints.length,
+      kinds: [...new Set(input.constraints.map((c) => c.kind.kind))].sort(),
+      options: options && (options.hold?.length || options.holdRadii?.length || options.toward) ? JSON.stringify(options) : "",
+      ...found,
+      ...(keep ? { model: input } : {}),
+    };
+    appendFileSync(this.file, `${JSON.stringify(line)}\n`);
+  }
+
+  solve(model: SketchModel, options?: SolveOptions): SolveReport {
+    const input = structuredClone(model), beside = structuredClone(model);
+    const t = performance.now();
+    let pg: Outcome, thrown: unknown;
+    try {
+      const report = this.planegcs.solve(model, options);
+      const ms = performance.now() - t;
+      const worst = report.status === "ok" ? misses(model)[0] : undefined;
+      pg = { report, ms, ...(worst ? { worst } : {}) };
+    } catch (e) {
+      thrown = e;
+      pg = { thrown: String(e).slice(0, 300), ms: performance.now() - t };
+    }
+    const rs = run(this.rust, beside, options);
+    this.record("solve", input, options, { planegcs: pg, rust: rs, ...solvesDiffer(pg, rs, model, beside) });
+    if (!pg.report) throw thrown;
+    if (pg.report.status === "ok" && !options?.toward && !options?.hold?.length && !options?.holdRadii?.length && model.points.length <= this.determine) this.both(model);
+    return pg.report;
+  }
+
+  /** What the constraints of a solved sketch determine and leave free, by both. */
+  private both(model: SketchModel): void {
+    const key = JSON.stringify(model);
+    if (this.seen.has(key)) return;
+    this.seen.add(key);
+    const pg = this.planegcs.determined(structuredClone(model));
+    this.compareDetermined(model, pg);
+    this.compareFreedoms(model, pg, this.planegcs.freedoms(structuredClone(model), pg));
+  }
+
+  private compareDetermined(model: SketchModel, pg: Determination): void {
+    const tolerance = toleranceOf(model);
+    try {
+      const rs = this.rust.determined(structuredClone(model));
+      const points = sides(pg.points, rs.points), curves = sides(pg.curves, rs.curves);
+      this.record("determined", model, undefined, { tolerance, differs: [...(points ? ["determined points"] : []), ...(curves ? ["determined curves"] : [])], ids: { ...(points ? { points } : {}), ...(curves ? { curves } : {}) } });
+    } catch (e) {
+      this.record("determined", model, undefined, { tolerance, differs: ["rust throws"], rust: { thrown: String(e), ms: 0 } });
+    }
+  }
+
+  private compareFreedoms(model: SketchModel, determined: Determination | undefined, pg: Freedoms): void {
+    const tolerance = toleranceOf(model);
+    try {
+      // Each solver's own: what one leaves out because the other found it determined would not be a difference.
+      const rs = this.rust.freedoms(structuredClone(model), determined && this.rust.determined(structuredClone(model)));
+      const free = sides(coordinates(pg), coordinates(rs));
+      this.record("freedoms", model, undefined, { tolerance, differs: free ? ["free coordinates"] : [], ids: free ? { free } : {} });
+    } catch (e) {
+      this.record("freedoms", model, undefined, { tolerance, differs: ["rust throws"], rust: { thrown: String(e), ms: 0 } });
+    }
+  }
+
+  determined(model: SketchModel): Determination {
+    const pg = this.planegcs.determined(structuredClone(model));
+    this.compareDetermined(model, pg);
+    return pg;
+  }
+
+  freedoms(model: SketchModel, determined?: Determination): Freedoms {
+    const pg = this.planegcs.freedoms(structuredClone(model), determined);
+    this.compareFreedoms(model, determined, pg);
+    return pg;
+  }
+}

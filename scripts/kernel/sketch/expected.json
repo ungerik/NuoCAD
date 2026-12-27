@@ -1,0 +1,41 @@
+{
+  "inputs": {
+    "conflicting": 24,
+    "dof": 14,
+    "free coordinates": 23,
+    "moved": 138,
+    "planegcs misses": 17,
+    "redundant": 79,
+    "rust misses": 41,
+    "same place, less exactly": 8,
+    "status": 1
+  },
+  "positionsOther": [
+    "demos/constraints.nuocad",
+    "tests/sessions/constraints-wider.nuocad",
+    "tests/sessions/dimension-edits.nuocad",
+    "tests/sessions/dimension-side-kept.nuocad",
+    "tests/sessions/ellipses.nuocad",
+    "tests/sessions/preferences-sketch.nuocad",
+    "tests/sessions/sketch-axes-edges.nuocad",
+    "tests/sessions/sketch-constrain.nuocad",
+    "tests/sessions/sketch-dimension-far.nuocad",
+    "tests/sessions/sketch-dimension-orientation.nuocad",
+    "tests/sessions/sketch-distort.nuocad",
+    "tests/sessions/sketch-draw.nuocad",
+    "tests/sessions/sketch-faults.nuocad",
+    "tests/sessions/sketch-offset-dimension.nuocad",
+    "tests/sessions/sketch-offset-shared.nuocad",
+    "tests/sessions/sketch-pattern.nuocad",
+    "tests/sessions/sketch-ported-small.nuocad",
+    "tests/sessions/splines.nuocad",
+    "tests/sessions/sweep-loft.nuocad"
+  ],
+  "bodiesOther": [
+    "tests/sessions/ellipses.nuocad",
+    "tests/sessions/preferences-sketch.nuocad",
+    "tests/sessions/sketch-draw.nuocad",
+    "tests/sessions/sweep-loft.nuocad"
+  ],
+  "thrown": []
+}

@@ -1,0 +1,46 @@
+name: kernel-sketch
+
+# The sketch solver gate (docs/plans/2026-12-27-occt-kernel-module.md, step KS0): builds upstream's Rust sketch solver as
+# WebAssembly and runs it beside PlaneGCS. It needs cargo and the network, which checks.yml does without. Nothing it builds
+# leaves the run.
+on:
+  pull_request:
+    paths:
+      - "kernel/gate-sketch/**"
+      - "scripts/kernel/lane-sketch.sh"
+      - "scripts/kernel/sketch/**"
+      - "src/sketch/**"
+      - "docs/solidcraft-port-ledger.json"
+      - ".github/workflows/kernel-sketch.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kernel-sketch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sketch:
+    name: sketch solver beside PlaneGCS
+    runs-on: ubuntu-latest
+    # Upstream's kernel compiles in about 25 minutes on a runner without a cache.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - name: Install pinned dependencies
+        run: bun install --frozen-lockfile
+      - name: The Rust of kernel/gate-sketch/rust-toolchain.toml
+        working-directory: kernel/gate-sketch
+        run: rustup toolchain install
+      - name: Build the module both ways and run it beside PlaneGCS
+        run: scripts/kernel/lane-sketch.sh
