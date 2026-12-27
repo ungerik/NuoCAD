@@ -9,7 +9,9 @@ sketch-plane picture, `compare_picture`, the renderer parity test) too, and V7 (
 `running`, `Busy`), V8 (UI input: the `ui` tool, input steps in calls files), V9 (the port file and the port range) and V10 (headless to tab: the bridge's own headless runtime, `nuocad-mcp`'s
 auto mode) the same day, as the owner asked on 2026-12-20 (all planned steps not waiting for other work), and V6 (Electron) on the
 electron-edition plan's branch that evening, as its step EL6, once #69 was in `main`. V11 (the live 3D view in the chat, an
-MCP App, with the agent's highlights and the user's picks) added and built 2026-12-23 at the owner's request.
+MCP App, with the agent's highlights and the user's picks) added and built 2026-12-23 at the owner's request. V12 (asking
+the user to pick geometry or set a value in the app, and events for what the user does, by the MCP Events extension)
+added and built 2026-12-27 at the owner's request.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
 requests of 2026-12-18:
@@ -45,11 +47,12 @@ requests of 2026-12-18:
   (the one `src/runtime/thumbnail.ts` already has) answers the same view requests in vitest. An agent session
   captured in the debug window exports as a calls file (`tests/sessions/`), so a bug seen there becomes a regression
   test.
-- Twelve steps, V0 to V11. V0 (the relay) and V1 (the debug window) come first: with them the agent works in the
+- Thirteen steps, V0 to V12. V0 (the relay) and V1 (the debug window) come first: with them the agent works in the
   open tab and the owner can watch it. V7 to V10 (added 2026-12-20) take four things from upstream's control channel:
   cancel and pending for long calls, UI input for tests, a port discovery file, and the switch from a headless
   session to the live tab. V11 (added 2026-12-23) shows the design to the user as a live 3D view in the chat, through
-  MCP Apps.
+  MCP Apps. V12 (added 2026-12-27) lets an agent ask the user in the app for a pick or a value and go on with the
+  answer, and tells it what the user selects and changes, through MCP Events.
 
 ## What exists
 
@@ -445,6 +448,7 @@ type into whatever has focus, so it is opt-in. Not taken: any agent always, and 
 | V9 Port discovery | the port fallback, `bridge-current.port`, `--port` exact; `--mcp-setup` reading it; the tab's probe of the range | V0 | ~2 days / ~0.5 day |
 | V10 Headless to tab | `nuocad-mcp` auto mode: the stdio relay to the bridge, the headless fallback, the move while no design work happened, `--headless` | V9 | ~4 days / ~0.5 day |
 | V11 Live 3D view in the chat | MCP Apps: `_meta` through every MCP layer; `show_design` and the app-only `design_scene`; the viewer as one HTML file with three.js inside; `view.highlight` drawn there (headless too); the user's picks sent to the model | V4, V10 | ~1.5 weeks / ~1 day; **built 2026-12-23** |
+| V12 Asking the user, and events | the `user` tool (`user.ask`, `user.answer`, `user.withdraw`, `user.events`) and its card in the app; the feed of what the user did, as the resource `nuocad://user/events`; the MCP Events extension in `nuocad-mcp`, whose front moves to the MCP SDK v2 | V3, V10 | ~1.5 weeks / ~1 day; **built 2026-12-27** |
 
 **V6 and the control channel.** Electron's main process could listen on a plain socket as upstream's `--control`
 does, since it is native code. It still serves MCP (Streamable HTTP on loopback) and links to the renderer over IPC
@@ -712,9 +716,9 @@ two bridges apart); the tab looks only from the agent link, not from a compute j
   and a closed connection, a failed fetch, or an HTTP answer that means the session or the bridge is gone (404, 401,
   403, 405, no MCP answer) counts as lost; any other status, a 500 included, is passed on. A move waits for every request still
   running on the headless upstream. A bridge session let go is ended (DELETE), and a session told it stays on its own
-  design stops looking for the tab. The headless list in auto mode carries `ui`
-  (`Unavailable`), `pending`, `cancel`, `running` (answering that nothing is pending) and `nuocad://selection`
-  so the names match the tab's.
+  design stops looking for the tab. The headless list in auto mode carries `ui` and `user`
+  (`Unavailable`), `pending`, `cancel`, `running` (answering that nothing is pending), `nuocad://selection` and
+  `nuocad://user/events` so the names match the tab's.
 - Tested in `tests/bridge-headless.test.ts` (the bridge's sessions and `/mcp/status`) and `tests/mcp-auto.test.ts`
   (`bridgeAddress`, `tabLinked`, the front's start, move and stay, and the built-in `nuocad-mcp` over stdio with a
   state folder under a temporary `XDG_CONFIG_HOME`).
@@ -982,6 +986,84 @@ are the view's own state, as an agent's camera is its own.
 5. *One viewer for the chat and for embedding apps* (not built): give `DesignViewer` the picks and highlights of this view
    and a WebGL drawing path, or give this view its visual styles, compass and projection settings. Recommended: the
    second, after PR #89 lands, taking what draws nothing (`src/view/settings.ts`, the navigation defaults) as shared code.
+
+## V12: asking the user, and events for what they do (added 2026-12-27)
+
+Asked by the owner on 2026-12-27: MCP events for the user's selections, parameter changes and the like, so that an
+agent can ask the user to select the part or face to modify, or to drag or type a parameter to their liking, and go on
+from there; by the MCP Events extension (`https://modelcontextprotocol.io/extensions/events/overview`). Before V12 an
+agent could read the selection when it thought of it (`selection.get`, the note on replies), but could not ask for one,
+could not wait, and heard of a value the user changed only as a stale revision.
+
+**What a user sees.** The agent calls `user.ask`; a card opens over the model with the question. For a pick, the
+selection mode and filters are set to what is asked (`component` accepts a placed component, kind `occurrence`), what is
+selected shows on the card, and Done can be pressed once enough is picked (at most 64 picks). For a value there is a
+slider and a field; the design previews it as it is dragged. Done waits for edits under way, refuses a value that would
+break another step or push another asked value past its limit (saying why), lands the values as one undo step, and gives
+the agent what the design then holds; Decline tells it no; a note can go along. The app bar's chip says that the agent
+asks. The user can go on working beside the card.
+
+**How it is built.**
+- **The `user` tool** (`src/mcp/user.ts`, no SDK). `user.ask {prompt, pick?: {kinds?, min?, max?}, values?, wait_s?}`,
+  where a value is `{parameter}` or `{step, param}` with `label?`, `min?`, `max?` and `by?`; `user.answer` waits on,
+  `user.withdraw` takes a request back, `user.events` answers what the user did since the last read. Faces carry the ref
+  a command takes (`{step, role}`), or `ref: null` when no command can name the face (another body has a face of the
+  same name); the answer also carries the values with what they were, the note, and the revision. Without a tab it
+  answers `Unavailable`. The values of one request are all parameters or all of one step, so that they land as one
+  change.
+- **A wait ends within 50 s** (45 s unasked; `user.events` defaults to 0 s), below the relay's 60 s and what Codex gives
+  a call. The request stays open; until its answer is read, the replies of the agent's other calls say that it is there
+  (`withUserAnswer`).
+- **One request at a time** (`src/ui/agent/ask.ts`, the card `src/ui/viewport/AgentAsk.tsx`): a second session gets
+  `Busy` (and so do overlapping requests while preparing, a replay, a starting runtime, another design opening, or a
+  Done already landing). Another design, or a step that goes, closes a request with the reason. Withdrawing a request,
+  or replacing it with a newer one of the same session, emits no event. The mode and filters go back to what they were
+  unless the user changed them meanwhile.
+- **The feed** (`src/ui/agent/events.ts`): the latest 200 events, each `selection`, `change`, `design` or `answer`, with
+  a cursor (50 per page). Only what the user does is told: what runs for an agent is marked (`agentActs`), the `ui`
+  tool's input, `select.*`, and `doc.open_link` too. A selection is told once the user pauses for 250 ms (`count`,
+  `kinds` of everything selected, and the first 64 `items`). A change names the command, lists at most 32 values with
+  what they were (`values_left_out` names the rest), and cuts long texts at 200 characters.
+- **As a resource**, `nuocad://user/events` and `nuocad://user/events/{since}`: the tab tells the bridge (`changed:
+  "user"`), and a client that subscribes hears of it, over HTTP too.
+- **As MCP Events** (`src/mcp/events.ts`): `selection.changed` (narrowed by `kinds`), `parameter.changed` (`parameters`,
+  `steps`), `design.changed` (`commands`), `design.opened` and `request.answered` (`ask`; states `answered`, `declined`,
+  `closed`), over `events/list`, `events/poll` and `events/stream`. Each event type is registered with the SDK's
+  cursor-based `check`, with the app's feed (`nuocad://user/events`) as the single source — nothing of the feed is
+  buffered in `nuocad-mcp`. A subscription's cursor holds the feed's own cursor and time, so resuming from a cursor
+  misses nothing the feed still holds (200 events), a gap or reload is told as `truncated`, and a subscription opened
+  before a tab links hears from that time on once one links. `nuocad-mcp` follows resource update notices while any
+  subscription is open and re-reads on a notice or every 5 s. A session that changed a design of its own, or runs with a
+  design file or `--headless`, is refused a subscription with the reason.
+- **SDK v2 in one place.** The extension belongs to protocol revision 2026-07-28 and came with the MCP SDK's v2.
+  `nuocad-mcp`'s stdio front (`src/mcp/auto.ts`) uses it, answers clients of the older revisions as before, and has it
+  bundled (about 1.1 MB); the rest stays on v1, the optional peer a host installs (open decision 3 below).
+
+**Not over the bridge's HTTP address.** The new revision has no sessions, and the bridge keeps each agent's camera, its
+pending calls and its request to the user by session. So a client connected to `http://127.0.0.1:8765/mcp`, or to the
+desktop app's address, has the `user` tool and the resource but no `events/*` (`TODOS.md`).
+
+**Agent parity.** The card's buttons, slider and field are the user's side of the conversation, so no tool answers for
+the user; an agent does the same by `amend` or `select.set`. (The `ui` tool, where the user turned it on, can click there
+as anywhere.)
+
+**Tested** in `tests/agent-ask.test.ts` (the request, the feed, what is an agent's), `tests/mcp-events.test.ts` (the
+extension with a client of the new revision, and one of an older), `tests/library.test.ts` (the bundled SDK serves
+stdio) and a step of `scripts/package-check.sh` (`events/list` against the packed command). By hand on 2026-12-27: the
+card in a headless Chrome, and the built command connected to Claude Code 2.1.358 on the new revision with the
+extension seen. Not tried: a live subscription in Claude Code, which takes a signed-in interactive session.
+
+**Open decisions for the owner** (built as recommended):
+1. *Events over HTTP* (not built): give the bridge the new revision too, with something in place of the session to keep an
+   agent's camera and request by. Recommended: wait until clients over HTTP use events.
+2. *What is told*: selections, changes, another design, answers. Camera moves, hovering and what is typed in an open
+   dialog are not. Recommended: leave it so; they would wake an agent for nothing.
+3. *Bundling `@modelcontextprotocol/server` (SDK v2, 2.6.0) into `nuocad-mcp`* (built; departs from the decision of
+   2026-11-22 in `docs/plans/2026-11-22-mcp-library.md` that the MCP SDK stays an optional peer dependency): the MCP
+   Events extension exists only in SDK v2, while `nuocad/mcp/server`, the bridge and embedding hosts stay on the v1
+   optional peer `@modelcontextprotocol/sdk`. Bundling v2 (a devDependency, about 1.1 MB in `dist/lib/nuocad-mcp.js`,
+   with its third-party notices in `NOTICE`) lets `nuocad-mcp` offer MCP Events without adding a second peer dependency
+   for every host. Recommended: keep it bundled in `nuocad-mcp` alone until the rest of NuoCAD moves to SDK v2.
 
 Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
 the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and

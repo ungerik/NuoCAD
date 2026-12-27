@@ -40,7 +40,7 @@ NuoCAD is built around three pillars:
   schemas and reached by agents through a small set of generic MCP tools (`read`, `execute`,
   `batch`, `list_commands`, `describe_command`, `get_state`, `get_history`, `get_operation`,
   `amend`, `retract`, `resolve`, plus host-supplied `file` and `external` handlers, and `screenshot` and `view`
-  for pictures, cameras, picks and the user's selection, `show_design` for a live 3D view in the chat; through `nuocad-bridge` or the desktop app also `ui` for a
+  for pictures, cameras, picks and the user's selection, `show_design` for a live 3D view in the chat; through `nuocad-bridge` or the desktop app also `user` for asking the user in the app and hearing what they did, `ui` for a
   person's clicks and keys in the open tab or window, and `pending`, `cancel` and `running` for long calls). Mutations
   return structured measurements, before/after geometry diffs (`changed`), and diagnostic `notices`
   (open ends, under-constrained sketches, distorted profiles, broken downstream steps) rather than a
@@ -209,7 +209,10 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   fade bodies in one picture, pick and highlight geometry, and set the user's selection by item or rule (`select.*`).
   The `section` parameter of `screenshot` cuts just that picture or shows the model whole.
   `show_design` puts a live 3D view of the design in the chat of a client that shows MCP Apps, which
-  follows every change, shows the agent's highlights and tells the agent what the user clicks; `sketch.picture` draws one sketch plane at a known scale and `inspect.compare_picture` scores the
+  follows every change, shows the agent's highlights and tells the agent what the user clicks; `user` (`src/mcp/user.ts`)
+  opens a card in the app asking the user to pick geometry or adjust a value and reports what the user selected, changed
+  or opened, and `nuocad-mcp` in auto mode exposes the same feed through the MCP Events extension (`src/mcp/events.ts`);
+  `sketch.picture` draws one sketch plane at a known scale and `inspect.compare_picture` scores the
   model's outline against a reference picture; `nuocad-mcp` draws the same pictures in software without a browser, and started with no design
   file works in the tab linked to the bridge, or on a design of its own that moves into a tab linking later while it
   changed nothing; the bridge's MCP debug window

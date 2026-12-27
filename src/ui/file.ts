@@ -318,14 +318,14 @@ export async function openFile(file: PickedFile): Promise<boolean> {
 /** Opens a project read from a design link (src/ui/openLink.ts) as an unsaved copy `name` with no file to write back to,
  *  so Save asks where; it counts as saved as it opens, so leaving it untouched asks nothing. The caller asked about
  *  unsaved changes: `asked` is what it asked about, and an edit, a voice note or an export record since is asked about here. The answer:
- *  the warnings of opening it, null when the person kept their changes, or why it was refused. */
-export async function openLinked(project: Project, name: string, asked: { readonly design: number; readonly revision: number; readonly doc: DocFile }): Promise<{ readonly warnings: readonly string[] } | { readonly error: string } | null> {
+ *  the warnings of opening it, null when the person kept their changes, or why it was refused. `agent`: an agent opens it. */
+export async function openLinked(project: Project, name: string, asked: { readonly design: number; readonly revision: number; readonly doc: DocFile }, agent = false): Promise<{ readonly warnings: readonly string[] } | { readonly error: string } | null> {
   await useStore.getState().settled();
   const s = useStore.getState();
   if (s.replay) return { error: REPLAYING };
   if ((s.designs !== asked.design || openRevision(s) !== asked.revision || s.doc !== asked.doc || voiceBusy()) && !(await dropChanges("Open"))) return null;
   endTool();
-  const r = await s.replaceDocument({ kind: "open", log: project.log, assets: assetsOf(project) });
+  const r = await s.replaceDocument({ kind: "open", log: project.log, assets: assetsOf(project) }, agent);
   if (!r.ok) return { error: r.error.what };
   useStore.getState().setDoc({ name, savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project, handle: null });
   recorder.start();

@@ -17,6 +17,7 @@ import { wrapTools } from "../src/mcp/tool.js";
 import { nuocadTools } from "../src/mcp/tools.js";
 import { LONG_CALL_TOOLS } from "../src/mcp/longCalls.js";
 import { uiTools } from "../src/mcp/ui.js";
+import { userTools } from "../src/mcp/user.js";
 import { viewTools } from "../src/mcp/view.js";
 import { agent, bridge, cad, cleanUp, closers, CREDENTIAL, description, structured, tab, text } from "./bridge-support.js";
 
@@ -27,7 +28,7 @@ describe("the MCP relay", () => {
     const { url } = await bridge({ headlessRuntime: false });
     const c = await agent(url);
     const names = (await c.listTools()).tools.map((t) => t.name);
-    expect(names).toEqual([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...LONG_CALL_TOOLS].map((t) => t.name));
+    expect(names).toEqual([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...userTools(null), ...LONG_CALL_TOOLS].map((t) => t.name));
     const r = await c.callTool({ name: "get_state", arguments: {} });
     expect(r.isError).toBe(true);
     expect(structured(r)["error"]).toMatchObject({ code: "Unavailable", sideEffects: "none" });
@@ -72,7 +73,7 @@ describe("the MCP relay", () => {
     const { url, token } = await bridge({ stateFile: path.join(dir, "bridge-tokens.json") });
     const c = await agent(url);
     const names = async () => (await c.listTools()).tools.map((t) => t.name);
-    const all = [...nuocadTools(), ...viewTools(null), ...uiTools(null), ...LONG_CALL_TOOLS].map((t) => t.name);
+    const all = [...nuocadTools(), ...viewTools(null), ...uiTools(null), ...userTools(null), ...LONG_CALL_TOOLS].map((t) => t.name);
     expect((await names()).sort()).toEqual([...all].sort());
     expect(await description(c, "get_state")).toBe("the older tab's");
     // A tab that is linked says what it has itself.
@@ -86,7 +87,7 @@ describe("the MCP relay", () => {
     const failing: ToolContext = { ...ctx, commands: () => Promise.reject(new Error("the runtime is busy")), onPush: (l) => ctx.onPush(l) };
     await tab(url, token, failing).reach("linked");
     const names = (await (await agent(url)).listTools()).tools.map((t) => t.name);
-    expect(names).toEqual([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...LONG_CALL_TOOLS].map((t) => t.name));
+    expect(names).toEqual([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...userTools(null), ...LONG_CALL_TOOLS].map((t) => t.name));
   });
 
   it("tells a connected agent the tool list changed when a tab links", async () => {
@@ -210,7 +211,7 @@ describe("the MCP relay", () => {
     await tab(url, token, slow).reach("linked");
     const started = Date.now();
     const names = (await (await agent(url)).listTools()).tools.map((t) => t.name);
-    expect(names).toEqual([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...LONG_CALL_TOOLS].map((t) => t.name));
+    expect(names).toEqual([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...userTools(null), ...LONG_CALL_TOOLS].map((t) => t.name));
     expect(Date.now() - started).toBeLessThan(3000); // gstack-timing-ok: the bound under test is the list timeout
   });
 

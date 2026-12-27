@@ -6,36 +6,38 @@
 // moving would leave that work behind. After design work it stays headless, and its next reply after a tab appears
 // says so. In the tab it stays in the tab: a lost bridge session (a restart, an eviction) is opened again once the
 // bridge has a tab linked, never replaced by a design of its own, and its bridge sessions ask the bridge never to
-// answer them from the bridge's own headless design (X-NuoCAD-Headless: no). The move sends tools/list_changed; the tool names are the same either way (the headless list carries `ui`
-// and the long-call tools too), so a client that does not follow the notice (Codex) needs none.
+// answer them from the bridge's own headless design (X-NuoCAD-Headless: no). The move sends tools/list_changed; the tool names are the same either way (the headless list carries `ui`,
+// `user` and the long-call tools too), so a client that does not follow the notice (Codex) needs none.
 //
 // The front is an MCP server over stdio whose every request goes to the upstream of the moment, an MCP client: of the
 // headless server in memory, or of the bridge over Streamable HTTP. Notifications come back the same way.
+//
+// The front alone uses SDK v2, which answers both the `initialize` handshake of the protocol up to 2025-11-25 and the
+// revision 2026-07-28, whose clients may subscribe to what the user does (events.ts, step V12). One process serves one
+// client, so the state kept here is that client's in either. The upstreams stay on SDK v1: the bridge's /mcp keeps a
+// camera and running calls per session, and the new revision has no sessions.
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
-  CallToolRequestSchema,
   CallToolResultSchema,
   ErrorCode,
-  ListResourcesRequestSchema,
-  ListResourceTemplatesRequestSchema,
-  ListToolsRequestSchema,
   McpError,
-  ReadResourceRequestSchema,
   ResourceUpdatedNotificationSchema,
-  SubscribeRequestSchema,
   ToolListChangedNotificationSchema,
-  UnsubscribeRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import type { Transport as ClientTransport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { McpServer, type JSONRPCMessage, type Transport } from "@modelcontextprotocol/server";
+import { serveStdio, type StdioServerHandle } from "@modelcontextprotocol/server/stdio";
 import { mcpTokenFile, readMcpTokenFile } from "../bridge/mcpToken.js";
 import { portFile, portHolder, readPortFile } from "../bridge/portFile.js";
 import { BRIDGE_NAME, DESKTOP_NAME, HEADLESS_HEADER } from "../compute/bridgeProtocol.js";
 import { appendNote, BATCH_WAIT_MS, changesDesign, mayHaveLanded, relayRefusal } from "./longCalls.js";
+import { NoFeed, userEventFeed } from "./events.js";
 import { createServer, type ServerOptions } from "./server.js";
 import type { ToolAnnotations } from "./tool.js";
+import { USER_EVENTS_URI } from "./user.js";
 import { SCENE_TOOL } from "./view.js";
 import { errorText } from "../util/error.js";
 
@@ -122,6 +124,8 @@ export interface AutoOptions {
   readonly annotations: ReadonlyMap<string, ToolAnnotations>;
   /** How often a headless session looks for a tab, at most. Default 2 s. */
   readonly lookEveryMs?: number;
+  /** How often what the user did is read without a notice while an agent is subscribed to it. Default 5 s. */
+  readonly eventsEveryMs?: number;
   readonly log?: (line: string) => void;
 }
 
@@ -134,8 +138,37 @@ export const goneStatus = (code: number | undefined): boolean => code === undefi
 /** The longest a relayed call may take: the relay answers Running past its own wait (an hour for a batch) first. */
 const LONGEST_MS = BATCH_WAIT_MS + 60_000;
 
+/** The front, for one client on one transport. */
+export interface AutoServer {
+  /** Serves the client on `transport` (one of either SDK's), in the protocol revision it opens with. */
+  connect(transport: Transport | ClientTransport): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** `inner`, with each `subscriptions/listen` that comes in told to `onListen`: SDK v2 answers it itself, and the resources
+ *  it names must be subscribed upstream before anything of them can come. */
+function hearingListens(inner: Transport, onListen: (uris: readonly string[]) => void): Transport {
+  const outer: Transport = {
+    async start() {
+      inner.onmessage = (message: JSONRPCMessage, ...more: []) => {
+        if ("method" in message && message.method === "subscriptions/listen") {
+          const wanted = (message.params as { notifications?: { resourceSubscriptions?: unknown } } | undefined)?.notifications?.resourceSubscriptions;
+          if (Array.isArray(wanted)) onListen(wanted.filter((u): u is string => typeof u === "string"));
+        }
+        outer.onmessage?.(message, ...more);
+      };
+      inner.onclose = () => outer.onclose?.();
+      inner.onerror = (e) => outer.onerror?.(e);
+      await inner.start();
+    },
+    send: (message, options) => inner.send(message, options),
+    close: () => inner.close(),
+  };
+  return outer;
+}
+
 /** The front server: every request to the upstream of the moment. */
-export async function createAutoServer(o: AutoOptions): Promise<{ server: Server; upstream: () => Upstream }> {
+export async function createAutoServer(o: AutoOptions): Promise<{ server: AutoServer; upstream: () => Upstream }> {
   const log = o.log ?? (() => undefined);
   const lookEveryMs = o.lookEveryMs ?? 2000;
   let up: Upstream = (o.tab ? await o.tab().catch(() => null) : null) ?? (await o.headless());
@@ -151,15 +184,19 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
   const waitIdle = async () => {
     while (running > 0) await new Promise<void>((r) => drained.push(r));
   };
+  /** Resources subscribed upstream: the client's, and the user's events while an event type is subscribed. */
   const subscribed = new Set<string>();
+  let followed = false;
 
-  const server = new Server(
-    { name: o.name, version: o.version },
-    { capabilities: { tools: { listChanged: true }, resources: { subscribe: true, listChanged: false } }, ...(up.client.getInstructions() ? { instructions: up.client.getInstructions()! } : {}) },
-  );
+  // The SDK makes a server for the revision the client opens with, and one more for a probe it then drops.
+  const servers = new Set<McpServer>();
+  const listChanged = () => servers.forEach((s) => void s.server.sendToolListChanged().catch(() => undefined));
   const wire = (u: Upstream) => {
-    u.client.setNotificationHandler(ToolListChangedNotificationSchema, async () => void server.sendToolListChanged().catch(() => undefined));
-    u.client.setNotificationHandler(ResourceUpdatedNotificationSchema, async (n) => void server.sendResourceUpdated(n.params).catch(() => undefined));
+    u.client.setNotificationHandler(ToolListChangedNotificationSchema, async () => listChanged());
+    u.client.setNotificationHandler(ResourceUpdatedNotificationSchema, async (n) => {
+      if (n.params.uri === USER_EVENTS_URI) events.noticed();
+      if (subscribed.has(n.params.uri)) servers.forEach((s) => void s.server.sendResourceUpdated({ uri: n.params.uri }).catch(() => undefined));
+    });
   };
   wire(up);
 
@@ -168,9 +205,10 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
     const old = up;
     up = next;
     wire(next);
-    for (const uri of subscribed) await next.client.subscribeResource({ uri }).catch(() => undefined);
+    for (const uri of new Set([...subscribed, ...(followed ? [USER_EVENTS_URI] : [])])) await next.client.subscribeResource({ uri }).catch(() => undefined);
     await old.close().catch(() => undefined);
-    void server.sendToolListChanged().catch(() => undefined);
+    listChanged();
+    events.noticed();
   };
 
   /** Before a request: a headless session that did no design work moves to a tab that linked since. Concurrent callers
@@ -255,25 +293,55 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
     return appendNote(r, text);
   };
 
+  const events = userEventFeed({
+    read: async (uri) => {
+      // A design of its own has no user at it: the feed starts once the session moved to a tab.
+      if (up.kind === "headless") await maybeMove();
+      if (up.kind === "headless") {
+        if (!o.tab) throw new NoFeed("nuocad-mcp serves a design of its own here (a design file, or --headless), which no user has open");
+        if (designWork) throw new NoFeed("this session changed a design of its own, which the user does not see, and stays on it. Save it (file.save) or start a new session to work in the open NuoCAD");
+        return null;
+      }
+      const r = await read((u) => u.client.readResource({ uri })).catch((e: unknown) => {
+        if (e instanceof McpError && e.code === ErrorCode.InvalidParams) throw new NoFeed("the open NuoCAD is too old to tell what the user does. Update it, or ask the user in the chat");
+        throw e;
+      });
+      const text = r.contents[0] && "text" in r.contents[0] ? r.contents[0].text : null;
+      return typeof text === "string" ? JSON.parse(text) : null;
+    },
+    subscribe: async (uri, on) => {
+      followed = on;
+      // Without the notices the feed is still read every few seconds.
+      if (on) await read((u) => u.client.subscribeResource({ uri })).catch((e: unknown) => log(`nuocad-mcp: subscribe: ${errorText(e)}`));
+      else if (!subscribed.has(uri)) await up.client.unsubscribeResource({ uri }).catch(() => undefined);
+    },
+    ...(o.eventsEveryMs !== undefined ? { everyMs: o.eventsEveryMs } : {}),
+  });
+
+  const subscribe = async (uri: string) => {
+    await read((u) => u.client.subscribeResource({ uri }));
+    subscribed.add(uri);
+  };
+
   // The last tool list: a list never fails (an error loses the server for a client's session), so while the bridge is
   // gone it answers the list it had.
   let lastTools: Awaited<ReturnType<Client["listTools"]>> | null = null;
-  server.setRequestHandler(ListToolsRequestSchema, async (req) => {
+  const listTools = async (params: Params) => {
     await maybeMove();
     try {
-      return (lastTools = await read((u) => u.client.listTools(req.params)));
+      return (lastTools = await read((u) => u.client.listTools(params)));
     } catch (e) {
       if (lastTools) return lastTools;
       throw e;
     }
-  });
-  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
+  };
+  const callTool = async (params: Params & { name: string }, signal: AbortSignal) => {
     // The live 3D view's poll is not the agent's call: it neither moves the session nor takes the note that says it moved.
-    if (req.params.name === SCENE_TOOL) return read((u) => u.client.request({ method: "tools/call", params: req.params }, CallToolResultSchema, { signal: extra.signal }));
+    if (params.name === SCENE_TOOL) return read((u) => u.client.request({ method: "tools/call", params: params }, CallToolResultSchema, { signal: signal }));
     await maybeMove();
     const at = up;
-    const annotations = o.annotations.get(req.params.name);
-    const change = at.kind === "headless" && changesDesign({ name: req.params.name, ...(annotations ? { annotations } : {}) });
+    const annotations = o.annotations.get(params.name);
+    const change = at.kind === "headless" && changesDesign({ name: params.name, ...(annotations ? { annotations } : {}) });
     let r;
     try {
       // Design work is marked while the call still counts as running, so a move never sees it finished and not yet
@@ -281,7 +349,7 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
       // threw (cancelled, or the connection went), and the session keeps the design it may have changed.
       r = await on(at, async (u) => {
         try {
-          const answer = await u.client.request({ method: "tools/call", params: req.params }, CallToolResultSchema, { signal: extra.signal, timeout: LONGEST_MS });
+          const answer = await u.client.request({ method: "tools/call", params: params }, CallToolResultSchema, { signal: signal, timeout: LONGEST_MS });
           if (change && mayHaveLanded(answer)) designWork = true;
           return answer;
         } catch (e) {
@@ -299,31 +367,66 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
           ? `This session is connected to ${up.where} again: read the state, then call again.`
           : "Call again once nuocad-bridge runs with the NuoCAD tab linked.",
         sideEffects: "unknown",
-        context: { tool: req.params.name },
+        context: { tool: params.name },
       }) as Awaited<ReturnType<Client["callTool"]>>;
     }
     return withNote(r);
-  });
-  server.setRequestHandler(ListResourcesRequestSchema, async (req) => read((u) => u.client.listResources(req.params)));
-  server.setRequestHandler(ListResourceTemplatesRequestSchema, async (req) => read((u) => u.client.listResourceTemplates(req.params)));
-  server.setRequestHandler(ReadResourceRequestSchema, async (req) => {
-    await maybeMove();
-    return read((u) => u.client.readResource(req.params));
-  });
-  server.setRequestHandler(SubscribeRequestSchema, async (req) => {
-    await read((u) => u.client.subscribeResource(req.params));
-    subscribed.add(req.params.uri);
-    return {};
-  });
-  server.setRequestHandler(UnsubscribeRequestSchema, async (req) => {
-    subscribed.delete(req.params.uri);
-    await up.client.unsubscribeResource(req.params).catch((e: unknown) => log(`nuocad-mcp: unsubscribe: ${errorText(e)}`));
-    return {};
-  });
-  const onclose = server.onclose;
-  server.onclose = () => {
-    void up.close().catch(() => undefined);
-    onclose?.();
   };
-  return { server, upstream: () => up };
+
+  const serve = (): McpServer => {
+    const instructions = up.client.getInstructions();
+    const mcp = new McpServer({ name: o.name, version: o.version }, { capabilities: { tools: { listChanged: true }, resources: { subscribe: true } }, ...(instructions ? { instructions } : {}), extensions: [events.extension] });
+    // The upstream's answers go on as they are: its SDK checked them against the same protocol.
+    const on = mcp.server.setRequestHandler.bind(mcp.server) as unknown as (method: string, handler: (req: { params?: Params }, ctx: { mcpReq: { signal: AbortSignal } }) => Promise<unknown>) => void;
+    on("tools/list", (req) => listTools(req.params ?? {}));
+    on("tools/call", (req, ctx) => callTool(req.params as Params & { name: string }, ctx.mcpReq.signal));
+    on("resources/list", (req) => read((u) => u.client.listResources(req.params)));
+    on("resources/templates/list", (req) => read((u) => u.client.listResourceTemplates(req.params)));
+    on("resources/read", async (req) => {
+      await maybeMove();
+      return read((u) => u.client.readResource(req.params as { uri: string }));
+    });
+    on("resources/subscribe", async (req) => {
+      await subscribe((req.params as { uri: string }).uri);
+      return {};
+    });
+    on("resources/unsubscribe", async (req) => {
+      const uri = (req.params as { uri: string }).uri;
+      subscribed.delete(uri);
+      if (!(followed && uri === USER_EVENTS_URI)) await up.client.unsubscribeResource({ uri }).catch((e: unknown) => log(`nuocad-mcp: unsubscribe: ${errorText(e)}`));
+      return {};
+    });
+    servers.add(mcp);
+    mcp.server.onclose = () => void servers.delete(mcp);
+    return mcp;
+  };
+
+  let handle: StdioServerHandle | null = null;
+  let closed: Promise<void> | null = null;
+  const end = () =>
+    (closed ??= (async () => {
+      await up.close().catch(() => undefined);
+    })());
+  return {
+    server: {
+      async connect(transport) {
+        const heard = hearingListens(transport as Transport, (uris) => uris.forEach((uri) => {
+          // Kept even when it fails now: the client is not told, and the next upstream is subscribed to it.
+          subscribed.add(uri);
+          void subscribe(uri).catch((e: unknown) => log(`nuocad-mcp: subscribe ${uri}: ${errorText(e)}`));
+        }));
+        handle = serveStdio(serve, { transport: heard, onerror: (e) => log(`nuocad-mcp: ${errorText(e)}`) });
+        const left = heard.onclose;
+        heard.onclose = () => (left?.(), void end());
+      },
+      async close() {
+        await handle?.close();
+        await end();
+      },
+    },
+    upstream: () => up,
+  };
 }
+
+/** A request's params as they came: each goes on to the upstream, whose SDK checks them. */
+type Params = Record<string, unknown>;

@@ -126,12 +126,12 @@ export async function openLinkText(text: string): Promise<void> {
   if (typeof r === "object" && "error" in r) await tellLink(FAILED, ...r.error);
 }
 
-/** As openLinkText, for a caller that says itself what went wrong (an agent's doc.open_link). */
-export async function openTextLink(text: string): Promise<LinkOutcome> {
+/** As openLinkText, for a caller that says itself what went wrong (an agent's doc.open_link, `agent`). */
+export async function openTextLink(text: string, agent = false): Promise<LinkOutcome> {
   const r = readLinkText(text);
   if (!r.ok) return { error: [`${capital(r.what)}.`] };
   const replayed = useStore.getState().replay !== null;
-  const done = await openLink(r.link!);
+  const done = await openLink(r.link!, agent);
   // The address may hold an earlier link, whose design is not the one shown any more: another opened, or its playing
   // ended for one that then failed.
   const held = linkInAddress();
@@ -140,8 +140,8 @@ export async function openTextLink(text: string): Promise<LinkOutcome> {
   return done;
 }
 
-/** Opens a link's design. */
-export async function openLink(link: DesignLink): Promise<LinkOutcome> {
+/** Opens a link's design; `agent`: for an agent, not the person. */
+export async function openLink(link: DesignLink, agent = false): Promise<LinkOutcome> {
   const { source, options } = link;
   const demo = source.kind === "demo" ? useDemos.getState().list.find((d) => d.name === source.name) : undefined;
   if (source.kind === "demo" && !demo) return { error: [`This version of NuoCAD has no demo "${source.name}".`] };
@@ -212,7 +212,7 @@ export async function openLink(link: DesignLink): Promise<LinkOutcome> {
 
     if (mode === "edit") {
       const cut = options.at !== undefined ? projectUpTo(project, options.at) : project;
-      const opened = await openLinked(cut, name, asked);
+      const opened = await openLinked(cut, name, asked, agent);
       if (opened === null) return "kept";
       if ("error" in opened) return { error: [`${name}: ${opened.error}`] };
       useStore.getState().say(`Opened ${name} from a link, as your own copy: Save asks where to keep it${opened.warnings.length ? ` (${opened.warnings.join("; ")})` : ""}${said}`);

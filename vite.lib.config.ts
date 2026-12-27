@@ -2,6 +2,7 @@
 // that installs NuoCAD built and never compiles it (docs/plans/2026-11-18-extensions-mesh-assemblies.md decision 22).
 // Dependencies stay imports: the peers (OCCT, planegcs, React, three) are the host's single copy, so OCCT loads once,
 // and the .wasm files come from them, emitted by the host's bundler. Type declarations come from tsconfig.lib.json.
+import path from "node:path";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
@@ -34,6 +35,9 @@ export default defineConfig({
   // mcpAppViewer: the live 3D view's HTML (three.js inlined) for nuocad-mcp and nuocad-bridge, which serve it.
   plugins: [versionFile(), mcpAppViewer(), tailwindcss(), react(), scopeNuocadCss],
   worker: { format: "es" },
+  // nuocad-mcp bundles the MCP SDK's v2 (a devDependency, unlike v1), whose shims Vite would take for a browser's: that one
+  // refuses to serve stdio.
+  resolve: { alias: { "@modelcontextprotocol/server/_shims": path.resolve(import.meta.dirname, "node_modules/@modelcontextprotocol/server/dist/shimsNode.mjs") } },
   build: {
     outDir: "dist/lib",
     emptyOutDir: true,

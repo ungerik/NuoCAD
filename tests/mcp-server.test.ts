@@ -196,6 +196,21 @@ describe("streamableHttpHandler", () => {
     return { ctx: wrapped, live: () => live };
   }
 
+  it("tells a tool which client called, so what is kept per client is not shared", async () => {
+    const who = defineTool({ name: "who", title: "Who", description: "The session that called", inputSchema: { type: "object" }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, handler: async (_args, c) => answer({ session: c.session ?? null }) });
+    const handler = streamableHttpHandler({ name: "nuocad-http", version: "0", context: toolContext(await loadCadRuntime()), tools: [who] });
+    cleanups.push(() => handler.close());
+    const url = await listen(handler);
+    const sessions = await Promise.all(["a", "b"].map(async (name) => {
+      const client = new Client({ name, version: "0" });
+      await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+      cleanups.push(() => client.close());
+      return ((await client.callTool({ name: "who" })).structuredContent as { session: unknown }).session;
+    }));
+    expect(sessions).toEqual([expect.any(String), expect.any(String)]);
+    expect(sessions[0]).not.toBe(sessions[1]);
+  });
+
   // Value: protects=the transport a host mounts (Studio's Electron main process): two clients get a session each over
   // the one design, a session ends when its client closes, and a request naming another host or origin is refused
   // before any session starts (DNS rebinding: a web page cannot drive the user's CAD through their browser);

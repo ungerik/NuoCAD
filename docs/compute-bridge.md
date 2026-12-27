@@ -247,7 +247,7 @@ session of its own; the bridge only forwards while a tab is linked (without one 
   tab's lacks those that came since, or the package's own before any tab linked. Codex does not follow
   `tools/list_changed`, and an error from `tools/list` loses the server for a client's session, so the list
   never fails. A call (and a resource read) works on a headless runtime of the bridge's own, one design that
-  every session without a tab shares, loaded on the first such call: the view tools draw in software, `ui` and
+  every session without a tab shares, loaded on the first such call: the view tools draw in software, `ui`, `user` and
   `file` answer `Unavailable` (no window, no design folder), and the first reply says the session works on the
   bridge's own design (2026-12-20, V10 of the agent-views plan). When a tab links, a session that changed
   nothing there moves to it; one that did stays on the bridge's design for the rest of the session, and says so
@@ -285,7 +285,7 @@ session of its own; the bridge only forwards while a tab is linked (without one 
 |---|---|
 | `GET /v1/tab/requests[?takeover=1]` | server-sent events: `hello` `{tabId, pages}` (`pages`: the app pages the bridge serves), then `request` `{id, method, params, session?}` (`session`: the agent's MCP session, so each keeps a camera of its own) for each forwarded MCP request (`tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`); `refused` or `unlinked` `{reason}` when another tab holds or takes the link |
 | `POST /v1/tab/answers` `{tabId, id, result, revision?: {before, after}}` or `{tabId, id, error: {code?, message}}` | `{ok: true}`; 409 when no such request waits for this tab; 413 past `maxRequestBytes` |
-| `POST /v1/tab/events` `{tabId, changed: "revision" \| "commands" \| "selection"}` | `{ok: true}`; 409 when this tab does not hold the link: an agent that subscribed to a resource is told it changed (the user's selection: `nuocad://selection`); a new command list tells every agent the tools changed |
+| `POST /v1/tab/events` `{tabId, changed: "revision" \| "commands" \| "selection" \| "user"}` | `{ok: true}`; 409 when this tab does not hold the link: an agent that subscribed to a resource is told it changed (the user's selection: `nuocad://selection`; what the user did: `nuocad://user/events`); a new command list tells every agent the tools changed |
 
 `GET /v1/health` gains `mcp: {available, linked, sessions}` for a paired caller.
 

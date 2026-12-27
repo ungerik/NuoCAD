@@ -73,7 +73,9 @@ until it is. So the release is tagged and published from its pull request's bran
 
    When the MCP SDK, `replicad`, `replicad-opencascadejs` or `planegcs` changes between releases, rerun the script with
    the version in `plugins/nuocad/package.json` and Node 20 first on `PATH` (see `tests/agent-plugin.test.ts`), and
-   update the SDK version in `plugins/nuocad/README.md`.
+   update the SDK version in `plugins/nuocad/README.md`. `@modelcontextprotocol/server` is bundled into `nuocad-mcp`
+   inside the release tarball rather than listed in `plugins/nuocad/package.json`, so bumping it needs a `NOTICE` update
+   and a new release rather than a lockfile refresh.
 
 **When the workflow fails before it publishes,** `main` and nuocad.com are as they were. For a fault outside the commit,
 re-run the failed jobs. Otherwise delete the tag (`git push --delete origin v0.2.0 && git tag -d v0.2.0`) and the draft

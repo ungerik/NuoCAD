@@ -4,6 +4,26 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the agent asks you, and hears what you do (2026-12-27)
+
+NuoCAD's own, no port. **An agent can ask in the app** for what only you can point at or judge.
+
+- **Pick or set.** A card over the model shows the agent's question. Select the face, edge or body it asks for, or drag
+  a slider or type a value while the design follows. Done waits for edits under way, refuses values that break another
+  step or cross a limit, and lands the change as one step to undo. You can add a note, or decline.
+- **For agents.** The new `user` tool (`user.ask`, `user.answer`, `user.withdraw`, `user.events`) and the
+  `nuocad://user/events` resource report what you selected, changed or opened, with command-ready refs. What agents do
+  is left out. The agent plugin still installs `v0.12.0`, so it gets this in the next release.
+- **MCP Events.** `nuocad-mcp` in auto mode offers the same by the
+  [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview), so a client that supports it wakes
+  the agent when you select or change something. In Claude Code this is experimental; the
+  [tutorial](docs/mcp-tutorial.md#events-the-agent-reacts-to-what-you-do) says how to turn it on.
+- **For programs that host NuoCAD.** `nuocad/mcp` exports `userTools`, `userResources`, `withUserAnswer`,
+  `USER_INSTRUCTIONS`, `UserEndpoint` and `UserRefused`, and `createServer` / `streamableHttpHandler` pass each
+  client's session id on `ToolContext.session`.
+- **Still to come.** MCP Events for clients connected over the HTTP address of `nuocad-bridge` or the desktop app. They
+  have the `user` tool and the resource.
+
 ## Unreleased: design links (2026-12-27)
 
 NuoCAD's own, no port. **A link opens a design**, in the browser and in the desktop app. Everything stands after the `#`,

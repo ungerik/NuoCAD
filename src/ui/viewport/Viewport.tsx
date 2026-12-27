@@ -96,6 +96,7 @@ import { LinksNotice } from "./LinksNotice";
 import { setLineResolution } from "./lines";
 import { sketchOfSel } from "../picked";
 import { AgentViewHost } from "./agentCanvas";
+import { AgentAsk } from "./AgentAsk";
 import { AgentMarks3D, AgentNote } from "./AgentMarks";
 import { clearAgentMarks } from "../agent/marks";
 import { NavBar, useNavMode, type StickyMode } from "./NavBar";
@@ -1442,6 +1443,7 @@ export function Viewport() {
       <CanvasPointsOverlay />
       <TraceRegionOverlay />
       <AgentNote />
+      <AgentAsk />
       <ExtrudeArrow />
       <SectionHandles />
       <EmbossHandles />

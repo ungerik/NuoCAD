@@ -159,6 +159,23 @@ await client.close();
 EOF
 node mcp-client.mjs
 
+step "serve a client of protocol revision 2026-07-28 with the built nuocad-mcp, the MCP Events extension with it"
+cat >"$HOST/mcp-events.mjs" <<'EOF'
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+
+const child = spawn("node_modules/.bin/nuocad-mcp", [], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, XDG_CONFIG_HOME: process.cwd() } });
+const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+const _meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "package-check", version: "0" }, "io.modelcontextprotocol/clientCapabilities": {} };
+child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "events/list", params: { _meta } })}\n`);
+const { value } = await lines.next();
+const names = (JSON.parse(value ?? "{}").result?.events ?? []).map((e) => e.name);
+if (!names.includes("selection.changed")) throw new Error(`events/list: ${value}`);
+console.log(`nuocad-mcp: MCP events ${names.join(", ")}`);
+child.stdin.end();
+EOF
+node mcp-events.mjs
+
 step "run nuocad-mcp without its optional peer, the MCP SDK: it names the install instead of crashing"
 mv node_modules/@modelcontextprotocol "$WORK/mcp-sdk-aside"
 set +e

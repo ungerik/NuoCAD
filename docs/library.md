@@ -39,7 +39,7 @@ Only the full editor needs `@react-three/fiber` and three. For TypeScript instal
 | `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `PilotCadOps` (the operations, called directly), `RuntimeClient` and `Transport` (the UI's end), `registerExtension` (for a runtime in process: "Extensions"), the log file (`parseLog`, `serializeLog`; `loadableCommands()` is the command set a log may name, builder steps such as `file.insert_step` included) and the project zip (`readProject`, `writeProject`, `readDesignFile`) | no |
 | `nuocad/sdk` | Types: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors, and `Tessellation` (a body's triangles: `DisplayTessellation` or `PrintTessellation`; a snapshot's `meshes` carry the display kind); and how an extension defines its commands: `defineCommand` and the schema builder (`object`, `length`, `point2`, `optional`, …) ("Extensions") | no |
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
-| `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions`, `modelTools` ("Agent tools") | no |
+| `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `userTools`, `userResources`, `withUserAnswer`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions`, `modelTools` ("Agent tools") | no |
 | `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers`, `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeDesignReader`, `nodeLinkFiles`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
 | `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp design.nuocad`, or `npx nuocad-mcp` alone, which works in the NuoCAD tab linked to `nuocad-bridge` when there is one ("An MCP server of your own") | no |
 | `nuocad-bridge` (bin) | The local bridge on 127.0.0.1: `npx --no-install nuocad-bridge` where the tarball is installed (a bare `npx` would fetch a public package of that name), paired from Preferences › Compute & MCP; runs Unlimited-SVG on a local vLLM and configured programs, and relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access (needs the optional peer `@modelcontextprotocol/sdk`; `docs/compute-bridge.md`) | no |
@@ -304,6 +304,11 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   three.js inside, which needs no network. Any `ToolDef` or `ResourceDef` may carry `_meta`, listed as it is, the
   page's own tools too: a client keeps those from its model. If you hand a list to a model yourself, `modelTools(list)`
   leaves them out.
+- **Asking the user** (V12): `userTools(endpoint)` gives the `user` tool, for a host with a person at the design. Its
+  `UserEndpoint` shows a request (`ask`), answers how it stands (`answer`, `withdraw`), and holds the feed of what the user
+  did (`events`); it refuses with `UserRefused`. `userTools(null)` lists the tool and answers `Unavailable`.
+  `userResources(endpoint)` gives the feed as `nuocad://user/events`, `withUserAnswer(endpoint)` says on other replies
+  that an answer waits, and `USER_INSTRUCTIONS` tell an agent when to ask.
 - **Picking commands:** `commands` takes ids and prefixes ending in `*`. Outside them `read` and `execute` refuse an
   id as unknown, naming the nearest inside; `list_commands` and `describe_command` do not show it; `amend` and
   `retract` refuse a step of such a command, and `resolve` a conflict of one.
@@ -410,7 +415,9 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
 
 - `createServer(options)` answers an SDK `Server` for any transport (`server.connect(transport)`). It tells a client
   the tool list changed when the runtime registers a command, and a subscribed resource changed when another client
-  of the runtime changed the design.
+  of the runtime changed the design. Each tool call receives the calling client's session id on `ToolContext.session`
+  when the transport sets one (as `streamableHttpHandler` does per client), so tools that keep state per client
+  (cameras, `user` requests) do not share it across sessions.
 - `streamableHttpHandler(options)` refuses a request whose Host or Origin names anything but `localhost`, `127.0.0.1`
   or `[::1]` (DNS rebinding: a web page must not drive the user's CAD through their browser); `allowedHosts` changes
   the list, `false` turns the check off behind a proxy that checks. A session ends with the client's DELETE (the SDK
@@ -448,24 +455,31 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   its own and moves to a tab that links later, while it did no design work there (no change that may have landed, no
   `file` call; after that it stays and says so once). Before it sends the credential, it asks `/v1/health` who listens
   at that port, as a bridge that crashed leaves the file behind. The move sends `tools/list_changed`; the names stay the same (the
-  headless list carries `ui`, `pending`, `cancel` and `running` too). Once in the tab it stays there: when the bridge
+  headless list carries `ui`, `user`, `pending`, `cancel` and `running` too). Once in the tab it stays there: when the bridge
   restarts or drops its session, the call that found it gone answers `Unavailable` (side effects unknown) and a new
   bridge session opens once a tab is linked again, never a design of its own. It exits when the client closes its
   stdin or sends SIGTERM. `--headless` turns auto mode off: with no design file it serves an empty design of its own
   and never moves. For Claude Code: `claude mcp add nuocad -- npx nuocad-mcp`.
 
+  In auto mode it speaks MCP protocol revision 2026-07-28 beside the older ones, and offers the **MCP Events** extension:
+  a client subscribes to what the user does in the linked tab (`selection.changed`, `parameter.changed`,
+  `design.changed`, `design.opened`, `request.answered`). The part of the MCP SDK's v2 this takes is bundled in the
+  command. `nuocad-mcp design.nuocad` and `--headless` have no user to hear, and offer none.
+
 ## Building and checking the package
 
 - `bun run build:lib`: `vite.lib.config.ts` builds the entries and the `nuocad-mcp` and `nuocad-bridge` commands into
-  `dist/lib` with every dependency and peer left as an import, but for the live 3D view's page, which has three.js
-  inside; `tsconfig.lib.json` emits the declarations into `dist/types`. `npm pack` runs it (`prepack`).
+  `dist/lib` with every dependency and peer left as an import, except for the live 3D view's page (which has three.js
+  inside) and `nuocad-mcp` (which bundles `@modelcontextprotocol/server`, SDK v2, a devDependency aliased to its Node
+  shims, for MCP Events); `tsconfig.lib.json` emits the declarations into `dist/types`. `npm pack` runs it (`prepack`).
   The app builds into `dist/app`.
 - `scripts/package-check.sh` (network): packs the tarball and refuses one that carries sources, tests, `.wasm` files
   or a source map embedding its sources, installs it into a fresh npm project with only Node, builds the plate of
   `tests/sessions/plate.nuocad` there and checks its volume, builds a box through `nuocad/mcp`, checks that
   `nuocad-mcp --version` and `nuocad-bridge --version` say the `VERSION` file's version, measures the plate,
   takes a labelled screenshot of it (drawn in software) and reads the live 3D view's page through `nuocad-mcp` with an
-  MCP client, and type-checks the host and viewer examples under `moduleResolution` bundler and nodenext.
+  MCP client, checks that `nuocad-mcp` answers `events/list` over protocol revision 2026-07-28 (verifying the bundled
+  SDK v2), and type-checks the host and viewer examples under `moduleResolution` bundler and nodenext.
   It renders `DesignViewer` to static HTML without three, React Three Fiber, the CAD kernel or the sketch solver,
   then bundles a host page with the viewer and editor in Vite, checking both `.wasm` files are emitted.
   The release workflow runs it on every tag, and a manual run of that workflow (`workflow_dispatch`) checks the

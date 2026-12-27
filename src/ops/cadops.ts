@@ -114,7 +114,7 @@ import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand } from "./metadata.js";
 import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, givenParams, isParameterCommand, MAX_EXPRESSION_BYTES, PARAMETER_KEYS, recordedCall, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
 import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, HAND_FIELDS, mistyped, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, valueAt, type ExprField } from "./exprFields.js";
-import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type ParameterReply, type Rebuilt } from "./paramops.js";
+import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply, type Rebuilt } from "./paramops.js";
 import { definition, evaluate, kindOf, references, valueOfKind, withoutFormulaMarker, type Lookup, type Value } from "./expr.js";
 import { componentMetadataCall, isVirtual } from "./partprops.js";
 import type { ComponentMetadataResult } from "./commands/component.metadata.js";
@@ -702,6 +702,8 @@ export interface Preview {
   readonly points: readonly PointView[];
   /** Where each component shows as the preview leaves it (displayPlacements). */
   readonly placements: DisplayPlacements;
+  /** The other steps that build now and would fail, if any. */
+  readonly broken?: readonly FailedFeature[];
   /** Of a mirror that makes new bodies: whether an image touches or overlaps the body it was made from (upstream
    *  mirror_meets), which the Mirror dialog starts its Operation from. */
   readonly mirrorMeets?: boolean;
@@ -6888,7 +6890,9 @@ export class PilotCadOps implements CadOps {
         const m = body ? this.replayer.meetsMirrorSource(body) : null;
         return m === null ? [] : [m];
       });
-      return ok({ ...(meets.length ? { mirrorMeets: meets.includes(true) } : {}), result: r.value, bodies: displayBodiesOf(this.draft.state, this.replayer), sketches: sketchesOf(this.draft.state, this.replayer, false), planes: this.planesOf(this.draft.state), ...this.linesAndPointsOf(this.draft.state), placements: this.displayPlacements(this.draft.state) });
+      const built = new Set(this.state.steps.flatMap((s) => (s.status === "ok" ? [s.stepId] : [])));
+      const broken = state.steps.flatMap((s) => (s.status === "failed" && built.has(s.stepId) && s.stepId !== r.value.feature ? [{ feature: s.stepId, error: s.error ?? "failed" }] : []));
+      return ok({ ...(meets.length ? { mirrorMeets: meets.includes(true) } : {}), ...(broken.length ? { broken } : {}), result: r.value, bodies: displayBodiesOf(this.draft.state, this.replayer), sketches: sketchesOf(this.draft.state, this.replayer, false), planes: this.planesOf(this.draft.state), ...this.linesAndPointsOf(this.draft.state), placements: this.displayPlacements(this.draft.state) });
     } finally {
       this._activeComponent = active;
       this.draft = null;

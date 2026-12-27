@@ -10,6 +10,7 @@
 // same to a page (a fetch that fails without a status), so the state names both.
 
 import { bridgeRoot } from "../../compute/bridgeClient.js";
+import type { TabEvent } from "../../compute/bridgeProtocol.js";
 import { bearer, sseEvents } from "../../compute/net.js";
 import { pageOf } from "../../mcp/apps.js";
 import type { McpSurface } from "../../mcp/dispatch.js";
@@ -48,9 +49,9 @@ export interface AgentLinkOptions {
 
 export interface AgentLink {
   stop(): void;
-  /** Tells the bridge something the runtime does not push changed in the tab (the user's selection), so subscribed
+  /** Tells the bridge something the runtime does not push changed in the tab (the user's selection, what the user did), so subscribed
    *  agents are told. */
-  tell(changed: "selection"): void;
+  tell(changed: Extract<TabEvent, "selection" | "user">): void;
 }
 
 export function startAgentLink(o: AgentLinkOptions): AgentLink {

@@ -309,6 +309,51 @@ endorsed by or maintained by T3 Tools, Inc.
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 
+The nuocad-mcp command of the nuocad library package bundles version 2 of the
+MCP TypeScript SDK and what it builds on:
+
+- @modelcontextprotocol/server 2.6.0 and @modelcontextprotocol/core
+  (https://github.com/modelcontextprotocol/typescript-sdk), copyright
+  Anthropic, PBC and the MCP contributors, under the Apache License 2.0; parts
+  not yet relicensed stay under the MIT License.
+- @opentelemetry/api (https://github.com/open-telemetry/opentelemetry-js),
+  copyright the OpenTelemetry Authors, under the Apache License 2.0.
+- zod (https://github.com/colinhacks/zod), copyright (c) 2025 Colin McDonnell;
+  ajv, copyright (c) 2015-2021 Evgeny Poberezkin; ajv-formats, copyright (c)
+  2020 Evgeny Poberezkin; fast-deep-equal and json-schema-traverse, copyright
+  (c) 2017 Evgeny Poberezkin: all under the MIT License, whose text stands
+  above with T3 Code's copyright and applies to each with its own.
+- fast-uri (https://github.com/fastify/fast-uri), under the BSD 3-Clause
+  License:
+
+  Copyright (c) 2011-2021, Gary Court until
+  https://github.com/garycourt/uri-js/commit/a1acf730b4bba3f1097c9f52e7d9d3aba8cdcaae
+  Copyright (c) 2021-present The Fastify team
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+      * Redistributions of source code must retain the above copyright
+        notice, this list of conditions and the following disclaimer.
+      * Redistributions in binary form must reproduce the above copyright
+        notice, this list of conditions and the following disclaimer in the
+        documentation and/or other materials provided with the distribution.
+      * The names of any contributors may not be used to endorse or promote
+        products derived from this software without specific prior written
+        permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS AND CONTRIBUTORS BE
+  LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+  CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+  POSSIBILITY OF SUCH DAMAGE.
+
 The browser app uses Open CASCADE Technology and PlaneGCS. It bundles their
 JavaScript bindings in the worker and loads separate WebAssembly files.
 The nuocad library package leaves both packages as peer dependencies.

@@ -545,6 +545,37 @@ export function onDesignLeft(left: () => void): () => void {
   });
 }
 
+/** What was done to the design through this store: a change that landed, or another design opened. A person does it, or an
+ *  agent that uses this tab's own controls (`agent`: asAgent, or replaceDocument told so); what an agent does on its own
+ *  session comes as pushed revisions and is no act of the store's. */
+export type StoreAct = { readonly agent: boolean } & (
+  | { readonly kind: "changed"; readonly call: OpCall; readonly command: string; readonly intent: string; readonly before: Snapshot | null; readonly after: Snapshot; readonly result: OpResult }
+  | { readonly kind: "opened"; readonly after: Snapshot }
+);
+
+/** How many acts of an agent through this tab run now (agent/events.ts). */
+let agentActing = 0;
+export const agentIsActing = (): boolean => agentActing > 0;
+/** What is queued from now on is an agent's, until the function this answers is called. */
+export function asAgent(): () => void {
+  agentActing++;
+  let done = false;
+  return () => {
+    if (!done) agentActing--;
+    done = true;
+  };
+}
+
+const actListeners = new Set<(act: StoreAct) => void>();
+
+/** Hears each StoreAct once the store shows it (the feed an agent reads what the user did from: agent/events.ts). */
+export function onStoreAct(heard: (act: StoreAct) => void): () => void {
+  actListeners.add(heard);
+  return () => void actListeners.delete(heard);
+}
+
+const acted = (act: StoreAct) => actListeners.forEach((f) => f(act));
+
 export const UNTITLED: DocFile = { name: "Untitled", savedRevision: 0, project: null, handle: null };
 
 /** The open design's revision. During a replay the snapshot is the prefix shown, so it is the one the replay began on
@@ -712,8 +743,9 @@ export interface AppState {
   requestLookAtSketch(): void;
   requestFit(): void;
   /** Replaces the document with a log file's (Open) or an empty one (New Design), after the mutations queued so far; the
-   *  selection, dialog, preview and hidden bodies belonging to the old design go. A refused file leaves it as it was. */
-  replaceDocument(req: { kind: "open"; log: string; assets?: Readonly<Record<string, Uint8Array>> } | { kind: "new" }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
+   *  selection, dialog, preview and hidden bodies belonging to the old design go. A refused file leaves it as it was.
+   *  `agent`: an agent opens it, not the person (StoreAct). */
+  replaceDocument(req: { kind: "open"; log: string; assets?: Readonly<Record<string, Uint8Array>> } | { kind: "new" }, agent?: boolean): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
   /** An image's bytes into the open design's assets (PNG or JPEG; an SVG is drawn into a PNG first, canvasSvg.ts): the
    *  asset's name for canvas.insert's `path`, its format and size. Queued behind the mutations, as the insert after it;
    *  `design` as in mutate. */
@@ -1043,9 +1075,11 @@ export const useStore = create<AppState>()((set, get) => {
       }
       // The design the change is meant for is the one shown now: another may be open once the ones queued have answered.
       const document = get().snapshot?.document;
+      // Whose change it is shows as it is queued: another's act may run by the time it lands.
+      const agent = agentIsActing();
       const run = async (): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }> => {
         // The revision is read when the mutation is sent, after the ones queued before it have answered.
-        const expectedRevision = get().snapshot?.state.revision ?? 0;
+        const before = get().snapshot, expectedRevision = before?.state.revision ?? 0;
         const r = await c.request({ kind: "mutate", mutation: { call: asShown(call), intent, expectedRevision, ...(document !== undefined ? { document } : {}) } });
         if (r.kind !== "mutated") {
           const error: ErrorBase = r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`);
@@ -1063,6 +1097,7 @@ export const useStore = create<AppState>()((set, get) => {
         const ev = r.result.evaluation;
         if (ev.status === "failed" || ev.status === "conflict") get().say(`${name}: ${ev.error?.what ?? ev.conflict?.phrase ?? ev.status}`, true);
         else get().say(`${name} done`);
+        acted({ kind: "changed", agent, call, command: id, intent, before, after: r.snapshot, result: r.result });
         return { ok: true, result: r.result };
       };
       return enqueue(run);
@@ -1261,7 +1296,7 @@ export const useStore = create<AppState>()((set, get) => {
       set((s) => ({ fitRequest: s.fitRequest + 1 }));
     },
 
-    replaceDocument(req) {
+    replaceDocument(req, agent = agentIsActing()) {
       const c = client;
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
       const run = async (): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }> => {
@@ -1280,6 +1315,7 @@ export const useStore = create<AppState>()((set, get) => {
         if (!isAnother(snap.document)) leaveDocument();
         set({ meshes: new Map() });
         adopt(snap);
+        acted({ kind: "opened", agent, after: snap });
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
       };
       return enqueue(run);

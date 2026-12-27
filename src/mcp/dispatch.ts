@@ -93,7 +93,7 @@ export async function readResource(resources: readonly Resource[], uri: string, 
 }
 
 /** The context a call from `session` runs in: the surface's own, naming the session (its getters stay live). */
-function contextFor(ctx: ToolContext, session: string | undefined): ToolContext {
+export function contextFor(ctx: ToolContext, session: string | undefined): ToolContext {
   return session === undefined ? ctx : (Object.create(ctx, { session: { value: session, enumerable: true } }) as ToolContext);
 }
 

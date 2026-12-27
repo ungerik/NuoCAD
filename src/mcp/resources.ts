@@ -2,6 +2,7 @@
 // and catalogue resources, and a host's own resources and prompts beside them. Like the tools, they run in the context
 // they are called with and import nothing of the MCP SDK; nuocad/mcp/server binds them.
 
+import type { TabEvent } from "../compute/bridgeProtocol.js";
 import type { ToolContext } from "./context.js";
 import { commandServed, type NuocadToolsOptions } from "./tools.js";
 
@@ -23,8 +24,9 @@ export interface ResourceDef {
   /** Reads it: `vars` holds a template's segments by name (empty for a fixed URI). A throw is the client's error. */
   readonly read: (uri: string, vars: Readonly<Record<string, string>>, ctx: ToolContext) => Promise<ResourceContent>;
   /** Which pushes of the runtime change it, so a client that subscribed is told: `revision` (another client changed
-   *  the design), `commands` (a command was registered) and `selection` (the user's selection in the open tab). */
-  readonly changesWith?: readonly ("revision" | "commands" | "selection")[];
+   *  the design), `commands` (a command was registered), `selection` (the user's selection in the open tab) and `user`
+   *  (the user did something there: user.ts). */
+  readonly changesWith?: readonly TabEvent[];
 }
 
 export type Resource = ResourceDef & { readonly checked: true };

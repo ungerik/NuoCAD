@@ -100,7 +100,7 @@ function drawnBounds(s: ViewScene, sketches: readonly SceneSketch[]): ScenePaylo
 
 /** By a step and a kind, each role that the step gave to several, with the maker of the body a command takes it for: the
  *  first that has it (replay.ts partOf); null where that body has it twice, so nothing tells the two apart. */
-function rolesTaken(snap: Pick<Snapshot, "state">): (step: string, kind: "faces" | "edges" | "vertices") => ReadonlyMap<string, string | null> {
+export function rolesTaken(snap: Pick<Snapshot, "state">): (step: string, kind: "faces" | "edges" | "vertices") => ReadonlyMap<string, string | null> {
   const steps = new Map((snap.state.steps ?? []).map((x) => [x.stepId, x])), known = new Map<string, ReadonlyMap<string, string | null>>();
   return (step, kind) => {
     const key = `${kind} ${step}`, had = known.get(key);
