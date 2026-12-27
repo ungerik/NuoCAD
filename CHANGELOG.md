@@ -4,6 +4,24 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: a slice of NuoCAD's own kernel module, measured (2026-12-28)
+
+This is no port iteration, so it names no solidcraft commit. The app still runs on replicad, and nothing in it changes.
+
+The second piece of work on the gate of the kernel plan (`docs/plans/2026-12-27-occt-kernel-module.md`, step KM0: one slice
+of a kernel module of NuoCAD's own, measured against today's adapter). The report, with what the owner has to decide, is
+`docs/kernel-gate-km0.md`.
+
+- **A kernel module built in this repository** (`kernel/`): OpenCascade at the pinned commit, a thin C++ shim, thirteen
+  operations in Rust, and TypeScript types generated from the Rust API. `src/kernel/module.ts` serves them as today's
+  `GeometryKernel`, and refuses every other method by name.
+- **A lane of its own,** `scripts/test.sh --kernel`, which needs Docker. `scripts/test.sh --all` still needs no cargo and no
+  network. CI builds the module when `kernel/`, its scripts or OpenCascade's pin change, once as it would ship and three times
+  with checks on (assertions, and the sanitizers for addresses and for undefined behaviour). The module stays inside each job
+  and is not published.
+- **The code in `kernel/` is under "MIT OR Apache-2.0"**, and the notices of the code it was translated from are in
+  `kernel/NOTICE`. The licence of NuoCAD itself is unchanged.
+
 ## Unreleased: how the kernel gate is measured (2026-12-27)
 
 This is no port iteration, so it names no solidcraft commit. It adds tests, scripts and a report, and changes nothing in
