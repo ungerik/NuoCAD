@@ -6,6 +6,9 @@
 #
 # Run it after a release, in its own commit: the lockfile needs the release's tarball, which exists only once the
 # release workflow has published it, so the plugin pins a released version at or below the VERSION file's (docs/release.md).
+# When the MCP SDK, replicad, replicad-opencascadejs or planegcs changes between releases, rerun this script with
+# the version in plugins/nuocad/package.json and Node 20 first on PATH (see tests/agent-plugin.test.ts), and update
+# the SDK version in plugins/nuocad/README.md.
 #
 #   scripts/plugin-runtime-lock.sh [<version>]
 #

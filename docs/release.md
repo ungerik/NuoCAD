@@ -71,6 +71,10 @@ until it is. So the release is tagged and published from its pull request's bran
    `plugins/nuocad/PRIVACY.md`. Node 20 is the oldest the plugin supports: under a newer one npm may lock a package that
    no longer runs on it.
 
+   When the MCP SDK, `replicad`, `replicad-opencascadejs` or `planegcs` changes between releases, rerun the script with
+   the version in `plugins/nuocad/package.json` and Node 20 first on `PATH` (see `tests/agent-plugin.test.ts`), and
+   update the SDK version in `plugins/nuocad/README.md`.
+
 **When the workflow fails before it publishes,** `main` and nuocad.com are as they were. For a fault outside the commit,
 re-run the failed jobs. Otherwise delete the tag (`git push --delete origin v0.2.0 && git tag -d v0.2.0`) and the draft
 release if there is one (`gh release delete v0.2.0`), fix the branch and go on from step 5.

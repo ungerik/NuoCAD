@@ -50,12 +50,12 @@ NuoCAD is not affiliated with, endorsed by or sponsored by Autodesk, Inc.
 Fusion is a trademark of Autodesk, Inc. NuoCAD contains no Autodesk
 iconography, images, artwork, fonts, templates, materials or help text.
 
-The app bundles fflate (https://github.com/101arrowz/fflate, version 0.8.2) to
+The app bundles fflate (https://github.com/101arrowz/fflate, version 0.8.4) to
 read and write project files. It is licensed under the MIT License:
 
   MIT License
 
-  Copyright (c) 2023 Arjun Barrett
+  Copyright (c) 2026 Arjun Barrett
 
   Permission is hereby granted, free of charge, to any person obtaining a copy
   of this software and associated documentation files (the "Software"), to deal
@@ -76,14 +76,14 @@ read and write project files. It is licensed under the MIT License:
   SOFTWARE.
 
 The app bundles Inter Variable via @fontsource-variable/inter
-(https://github.com/rsms/inter), Copyright 2016 The Inter Project Authors.
+(https://github.com/rsms/inter), Copyright 2020 The Inter Project Authors.
 Licensed under the SIL Open Font License 1.1, reproduced here:
 
-  Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+  Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
 
   This Font Software is licensed under the SIL Open Font License, Version 1.1.
 
-  This license is copied below, and is also available with a FAQ at: http://scripts.sil.org/OFL
+  This license is copied below, and is also available with a FAQ at: https://scripts.sil.org/OFL
 
 
   -----------------------------------------------------------

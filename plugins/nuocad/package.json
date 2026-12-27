@@ -5,10 +5,10 @@
   "description": "What the NuoCAD plugin runs: the launcher in bin/ installs these packages from package-lock.json with npm ci, once, into a cache folder outside the plugin (README.md, What it runs and fetches).",
   "license": "BUSL-1.1",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@salusoft89/planegcs": "1.3.0",
     "nuocad": "https://github.com/ungerik/NuoCAD/releases/download/v0.12.0/nuocad-0.12.0.tgz",
-    "replicad": "1.2.1",
+    "replicad": "1.2.2",
     "replicad-opencascadejs": "1.2.1"
   }
 }
