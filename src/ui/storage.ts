@@ -58,7 +58,7 @@ import { designName, openNow, dropChanges, linksReplaced } from "./file";
 import { registerStorageHooks, useStorageDialog } from "./dialogs/storageState";
 import type { DesktopSecrets } from "../electron/api.js";
 import { desktop } from "./desktop";
-import { appStorage, onStorageChanged, watchStorage } from "./prefs";
+import { appStorage, onStorageChanged, watchAppStorage } from "./prefs";
 import { endTool } from "./sketch/tools";
 import { reloadOnHotUpdate } from "./hot";
 import { onDesignLeft, REPLAYING, useStore } from "./store";
@@ -384,18 +384,11 @@ export const useStorageUI = create<StorageUIState>()((set, get) => ({
 
 // Honor `configurePrefsStorage` (including `storage: null` for embedding hosts); the desktop edition's remembered
 // credentials come from its keychain.
-let unwatchStored: (() => void) | null = null;
-function watchStored(): void {
-  unwatchStored?.();
-  const storage = appStorage();
-  unwatchStored = storage && watchStorage(storage, STORAGE_SETTINGS_KEY, takeUpOtherTabs);
-}
 onStorageChanged(() => {
   useStorageUI.setState({ settings: readSettings() });
-  watchStored();
   void loadRememberedSecrets();
 });
-watchStored();
+watchAppStorage(STORAGE_SETTINGS_KEY, takeUpOtherTabs);
 void loadRememberedSecrets();
 
 /** An access token is renewed this long before it ends, so one handed out lasts through a slow upload. */

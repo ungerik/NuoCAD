@@ -300,6 +300,9 @@ let target: { storage: PrefsStorage | null; key: string; defaults: Prefs } = { s
  *  another tab wrote is not written back. */
 let written: string | null = null;
 let unwatch: (() => void) | null = null;
+/** The settings kept under keys of their own that are watched with the preferences, and what watches one more. */
+const alsoWatched = new Map<string, (value: string | null) => void>();
+let watchMore: ((key: string, heard: (value: string | null) => void) => void) | null = null;
 /** configurePrefsStorage has run (a later one with no storage keeps what this page holds). */
 let configured = false;
 const reloaders = new Set<() => void>();
@@ -323,7 +326,7 @@ export function onOtherTab(listener: (before: Stored, after: Stored) => void): (
 }
 
 /** Calls `heard` with the new text when another tab writes `key`; returns what stops it. */
-export function watchStorage(storage: PrefsStorage, key: string, heard: (value: string | null) => void): () => void {
+function watchStorage(storage: PrefsStorage, key: string, heard: (value: string | null) => void): () => void {
   if (storage.subscribe) {
     // A host's subscribe that throws leaves the storage unwatched, not the app unmounted; so does an unsubscribe that
     // throws, which would otherwise stop the rest of mountNuoCAD's unmount.
@@ -388,7 +391,9 @@ export function configurePrefsStorage(options: PrefsOptions = {}): () => void {
   }
   written = text;
   usePrefs.setState(parseStored(text, target.defaults));
-  const stop = storage ? watchStorage(storage, target.key, heard) : () => {};
+  const stops = storage ? [[target.key, heard] as const, ...alsoWatched].map(([key, l]) => watchStorage(storage, key, l)) : [];
+  const stop = () => stops.splice(0).forEach((off) => off());
+  watchMore = (key, l) => void (storage && stops.push(watchStorage(storage, key, l)));
   unwatch = stop;
   if (moved) for (const r of reloaders) r();
   return () => {
@@ -401,6 +406,13 @@ export function configurePrefsStorage(options: PrefsOptions = {}): () => void {
 /** The storage the app keeps its settings in (null: none), for settings kept under their own key (voice.ts). */
 export function appStorage(): PrefsStorage | null {
   return target.storage;
+}
+
+/** Calls `heard` with the new text when another tab writes `key` in the app's storage, as long as the preferences are
+ *  watched: from configurePrefsStorage until what it returned is called (the app unmounted). */
+export function watchAppStorage(key: string, heard: (value: string | null) => void): void {
+  alsoWatched.set(key, heard);
+  if (unwatch) watchMore?.(key, heard);
 }
 
 /** Runs `reload` whenever configurePrefsStorage points the app at another storage or key; returns the unsubscribe. */
