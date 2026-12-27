@@ -9457,8 +9457,10 @@ export class PilotCadOps implements CadOps {
       if (!fits) continue;
       // A reference that names nothing comes before a value that is missing: no command takes it.
       const at = String(r.error.context?.["pointer"]).split("/")[1] ?? "";
-      if (!first || (lacks && (r.error.code === "UnresolvedReference" || constructRefKeys(command).includes(at)))) first = r.error;
-      lacks = first === r.error && r.error.code === "BadParams" && !constructRefKeys(command).includes(at);
+      const named = r.error.code === "UnresolvedReference" || constructRefKeys(command).includes(at);
+      if (first && !(lacks && named)) continue;
+      first = r.error;
+      lacks = !named && r.error.code === "BadParams";
     }
     return fail(first ?? badParams(id, "/refs", `references one of its commands takes (${methodLabels(id)})`, params["refs"]));
   }

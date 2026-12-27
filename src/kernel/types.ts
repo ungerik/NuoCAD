@@ -301,6 +301,14 @@ export type SpacePiece =
   | { readonly kind: "arc"; readonly center: Vec3; readonly x: Vec3; readonly y: Vec3; readonly radius: number; readonly start: number; readonly end: number; readonly curveId: string }
   | { readonly kind: "bezier"; readonly points: readonly Vec3[]; readonly weights?: readonly number[]; readonly curveId: string };
 
+/** An edge through a point: its midpoint, its curve in both forms, and whether it ends at the point. */
+export interface EdgeAt {
+  readonly mid: Vec3;
+  readonly curve: EdgeCurve;
+  readonly pieces: readonly SpacePiece[];
+  readonly ends: boolean;
+}
+
 /** The two ends of an edge, and the unit direction its curve runs at each. */
 export interface EdgeEnds {
   readonly mid: Vec3;
@@ -844,6 +852,9 @@ export interface GeometryKernel {
   /** The exact curve of the edge of `body` through `at`, as pieces end to end the way the edge's own curve runs: a line, an
    *  arc or whole circle, or the Bézier pieces of anything else. Null when no edge passes there. */
   edgePieces(body: Body, at: Vec3): SpacePiece[] | null;
+  /** Every edge of `body` through `at`, each as edgeCurve and edgePieces give one, with its midpoint and whether it ends at
+   *  `at`. */
+  edgesAt(body: Body, at: Vec3): EdgeAt[];
   /** Both ends of every edge of `body` that has a curve, with the way it runs there (as edgePieces has it) and its
    *  midpoint, by which edgePieces finds it again. */
   edgeEnds(body: Body): EdgeEnds[];

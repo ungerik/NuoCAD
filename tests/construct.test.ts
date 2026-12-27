@@ -311,7 +311,6 @@ describe("construct.plane from picked geometry", () => {
     const held = plane(p.ops, "axis_point", { axis: { axis: "Z" }, point: { point: [10, 20, 30] } }).now();
     along(held.normal, [-20, 10, 0]);
     expect(refusal(p.ops, "construct.plane.axis_point", { axis: { axis: "Z" }, point: { point: [0, 0, 5] } })).toContain("use Plane Through Point, Square To Line");
-    // A round edge's centre on the axis: the plane goes through the edge.
     // A round edge stands for its centre; about the axis itself it says no one point.
     along(plane(p.ops, "axis_point", { axis: { axis: "Z" }, point: edge(p.ops, p.c, [55, 0, 10]) }).now().normal, [0, 1, 0]);
     expect(refusal(p.ops, "construct.plane.axis_point", { axis: p.side, point: edge(p.ops, p.c, [55, 0, 10]) })).toContain("the edge's centre is on the axis");
@@ -579,6 +578,47 @@ describe("a construction step in the design", () => {
     must(ops.amend(tool, { corner: [50, -5, -5], length: 1 }, meta(ops, "a slot")));
     along(line.now().dir, [1, 0, 0]);
     expectClose([...reopened(ops).getState().axes![0]!.dir], [...line.now().dir]);
+  });
+
+  it("keeps to an edge where a fillet or another wall of a sheet touches its middle", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const box = run(ops, "solid.box", { corner: [0, 0, 0], length: 20, width: 30, height: 10, name: "Box" }).feature;
+    const top = { edge: { step: box, role: "+z|-y" } };
+    const round = run(ops, "solid.fillet", { edges: [{ step: box, role: "-x|-y" }], radius: 8 }).feature;
+    const line = axis(ops, "edge", { edge: top }), mid = point(ops, "along_path", { path: top, t: 0.5 }), chained = point(ops, "along_path", { path: top, t: 1, chain: true });
+    expectClose([...mid.now()], [14, 0, 10]);
+    const end = chained.now();
+    must(ops.amend(round, { radius: 10 }, meta(ops, "to the middle")));
+    along(line.now().dir, [1, 0, 0]);
+    expectClose([...mid.now()], [15, 0, 10]);
+    expectClose([...chained.now()], [...end]);
+
+    // Walls that meet in a T share no edge: a corner of one is on the middle of the other's, whichever was drawn first.
+    for (const across of [true, false]) {
+      const sheet = new PilotCadOps(kernel, solver);
+      const sketch = run(sheet, "sketch.create", { plane: "XY" }).feature;
+      const lines = [[[0, 0], [20, 0]], [[10, 0], [10, 10]]];
+      const ids = (across ? lines : [...lines].reverse()).map((points) => run(sheet, "sketch.line", { points }).created!.curves[0]!);
+      run(sheet, "sketch.finish", {});
+      const wall = run(sheet, "surface.extrude", { sketch, curves: ids, distance: 10, name: "T" }).feature;
+      const ridge = topology(sheet, wall).edges.find((e) => Math.hypot(e.midpoint[0] - 10, e.midpoint[1], e.midpoint[2] - 10) < 1e-6)!;
+      const at = axis(sheet, "edge", { edge: { edge: { step: wall, role: ridge.role } } });
+      along(at.now().dir, [1, 0, 0]);
+    }
+  });
+
+  it("says when a cut leaves both halves of a path", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const bar = run(ops, "solid.box", { corner: [0, 0, 0], length: 100, width: 10, height: 10, name: "Bar" }).feature;
+    // A wedge on top whose tip touches the middle of the front edge.
+    const sketch = run(ops, "sketch.create", { plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }).feature;
+    run(ops, "sketch.line", { points: [[50, 0], [55, 5], [45, 5]], closed: true });
+    run(ops, "sketch.finish", {});
+    run(ops, "solid.extrude", { sketch, distance: 5, operation: "join", targets: ["Bar"] });
+    const top = { edge: { step: bar, role: "+z|-y" } };
+    along(axis(ops, "edge", { edge: top }).now().dir, [1, 0, 0]);
+    expect(refusal(ops, "construct.point.along_path", { path: top, t: 0.5 })).toContain("a later step cut it in two");
+    expectClose([...point(ops, "along_path", { path: top, t: 0.5, chain: true }).now()], [50, 0, 10]);
   });
 
   it("starts at the face's centre when a plane it was made from is answered by a face", () => {

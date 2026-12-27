@@ -124,6 +124,7 @@ import {
   type SegmentChain,
   type SpacePath,
   type SpacePiece,
+  type EdgeAt,
   type EdgeEnds,
   type SweepOrientation,
   type SweepSection,
@@ -137,7 +138,7 @@ import {
 } from "./types.js";
 import { hasRoom, measureTriangles, solidBehindWalls, type FaceTriangles } from "./shellSamples.js";
 import { errorText } from "../util/error.js";
-import { add, cross, dot, sub } from "../geom/vec3.js";
+import { add, cross, dist3, dot, sub } from "../geom/vec3.js";
 
 interface ReplicadBody extends Body {
   readonly shape: Shape3D;
@@ -2646,6 +2647,18 @@ export class ReplicadKernel implements GeometryKernel {
       return readAndFree(new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[], (found) => (found[0] ? piecesOf(found[0]) : null));
     } catch (e) {
       throw explain("edgePieces", e, `edge at ${JSON.stringify(at)}`);
+    }
+  }
+
+  edgesAt(body: Body, at: Vec3): EdgeAt[] {
+    refuseIfTrapped("edgesAt");
+    const shape = brep(body, "edgesAt");
+    try {
+      return readAndFree(new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[], (found) =>
+        found.map((e) => ({ mid: tuple(e.pointAt(0.5)), curve: curveOf(e), pieces: piecesOf(e), ends: [0, 1].some((t) => dist3(tuple(e.pointAt(t)), at) <= 1e-6) })),
+      );
+    } catch (e) {
+      throw explain("edgesAt", e, `edges at ${JSON.stringify(at)}`);
     }
   }
 

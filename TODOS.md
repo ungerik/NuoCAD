@@ -1399,9 +1399,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     shifted. Reproduce: a box at `[100, 0, 0]` in a component, an offset plane on another, the other deleted and the
     conflict answered with the box's top, a rectangle on the plane, then `component.paste_new`. The other construction
     planes start at the face's centre either way.
-  - `sketch.project` of an edge whose midpoint a later cut made a corner may take another edge of that corner
-    (`src/ops/links.ts`; the steps that take an edge as an axis or a path find the right one, `edgesAlong` in
-    `src/ops/replay.ts`).
+  - An edge is found on a changed body by its former midpoint. Where a later cut ends it there, or another wall of a sheet
+    touches it there, `solid.revolve`, `solid.move`, a pattern, Plane at Angle, the surface tools, a sweep's path and
+    `sketch.project` take the first edge through the point, which can be another one (`edgeCurve`). Reproduce: a bar
+    100 mm long cut to 60 mm by a block, a revolve about the cut edge of the bar, then the block moved to cut at 50 mm.
+    Axes, points and the planes of `src/ops/construct.ts` take the edge on the curve it had (`edgesAt`).
 - **As upstream, though it can surprise:** a plane made on a body stays when the body is moved afterwards (`solid.move`,
   whose `carry` is not ported); and for Offset Plane and Plane at Angle a model edge's or
   cylinder's line runs in the direction whose largest component is positive, read again on every rebuild, so an edit that
