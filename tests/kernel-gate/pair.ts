@@ -1,0 +1,153 @@
+// Two adapters of GeometryKernel as one, for tests: every call runs on today's adapter and on the second, and the two
+// results are compared (compare.ts). The caller gets today's result and today's bodies, so a test goes on as it does
+// without the harness, and what differs is kept until the test ends (tests/support.ts fails it then): a refusal thrown
+// here instead would be caught by the code under test, as a kernel's own refusal is.
+//
+// Bodies are kept in pairs: each body today's adapter returns is remembered with the second adapter's body from the same
+// place of the same result, and a later call hands each adapter its own.
+
+import { isMeshBody } from "../../src/kernel/meshbody.js";
+import type { Body, GeometryKernel } from "../../src/kernel/types.js";
+import type { SecondAdapter } from "./adapter.js";
+import { bodiesIn, exchangeBodies } from "./bodies.js";
+import { compareBodies, Comparison, newTally, outcomeOf, RULES, sameEnd, type Outcome, type Reader, type Tally } from "./compare.js";
+import { METHODS, type Method, type SliceMethod } from "./methods.js";
+
+export interface MethodTally extends Tally {
+  calls: number;
+  /** Calls both adapters refused with the same sentence. */
+  refused: number;
+  /** Bodies read and compared after the call that made them. */
+  bodies: number;
+  /** Calls whose results differ. */
+  different: number;
+}
+
+/** What a run compared, by method. */
+export type Tallies = Partial<Record<Method, MethodTally>>;
+
+export class OutsideSlice extends Error {
+  constructor(readonly method: Method, name: string) {
+    super(`${name} does not implement GeometryKernel.${method}, and no other adapter answers for it`);
+  }
+}
+
+export class Watch {
+  readonly tallies: Tallies = {};
+  private differences: string[] = [];
+
+  of(method: Method): MethodTally {
+    return (this.tallies[method] ??= { ...newTally(), calls: 0, refused: 0, bodies: 0, different: 0 });
+  }
+
+  report(line: string): void {
+    this.differences.push(line);
+  }
+
+  /** What differed since the last time it was asked, or null. */
+  take(): string | null {
+    const found = this.differences;
+    this.differences = [];
+    if (!found.length) return null;
+    return `the kernel's adapters differ in ${found.length} call(s):\n${found.slice(0, 5).join("\n")}${found.length > 5 ? `\n… and ${found.length - 5} more` : ""}`;
+  }
+}
+
+/** `base` with every method of GeometryKernel replaced by `method(name)`; what else a caller asks of it is still there. */
+function withMethods<K extends object>(base: K, method: (name: Method) => (...args: unknown[]) => unknown): K {
+  const out = Object.create(base) as Record<string, unknown>;
+  for (const m of METHODS) out[m] = method(m);
+  return out as K;
+}
+
+const outside = (watch: Watch, second: SecondAdapter, m: Method) => (): never => {
+  // Kept as well as thrown: some callers take any failure of a read for "cannot be read" and go on.
+  const e = new OutsideSlice(m, second.name);
+  watch.report(e.message);
+  throw e;
+};
+
+type Call = (...args: readonly unknown[]) => unknown;
+const calling = (k: object, m: Method) => (k as Record<Method, Call | undefined>)[m];
+
+/** The second adapter on its own, in today's place. */
+export function alone(second: SecondAdapter, watch: Watch, disturb = false): GeometryKernel {
+  return withMethods(second.kernel, (m) => {
+    const f = second.methods.includes(m) ? calling(second.kernel, m) : undefined;
+    if (!f) return outside(watch, second, m);
+    return (...args) => {
+      watch.of(m).calls++;
+      if (disturb) second.disturb?.();
+      return f.apply(second.kernel, args);
+    };
+  }) as GeometryKernel;
+}
+
+/** Today's adapter and the second side by side. `disturb` runs before every call of either: see SecondAdapter. */
+export function pair<K extends GeometryKernel>(today: K, second: SecondAdapter, watch: Watch, disturb?: () => void): K {
+  const theirs = new WeakMap<Body, Body>();
+  let call = 0;
+
+  /** The second adapter's own body for one of today's. A mesh body that a command read from a file is plain data of
+   *  src/kernel/meshbody.ts and no adapter's: both take it as it is. */
+  const other = (body: Body): Body => {
+    const b = theirs.get(body);
+    if (b) return b;
+    if (isMeshBody(body)) return body;
+    throw new Unpaired();
+  };
+
+  return withMethods(today, (m) => {
+    const ours = calling(today, m);
+    const their = second.methods.includes(m) ? calling(second.kernel, m) : undefined;
+    if (!ours || !their) return outside(watch, second, m);
+    const rule = RULES[m as SliceMethod] as ((c: Comparison, a: unknown, b: unknown, args: readonly unknown[]) => void) | undefined;
+    if (!rule) throw new Error(`the harness has no rule to compare GeometryKernel.${m} by (tests/kernel-gate/compare.ts RULES)`);
+    return (...args) => {
+      const n = ++call, tally = watch.of(m), c = new Comparison(tally);
+      tally.calls++;
+      const differs = () => {
+        tally.different++;
+        watch.report(`call ${n}, ${m}:\n${c.lines.map((l) => `  ${l}`).join("\n")}`);
+      };
+      // The second adapter's arguments first: today's adapter may not have made a body in them.
+      const handed = outcomeOf(() => exchangeBodies(args, other));
+      disturb?.();
+      const a = outcomeOf(() => ours.apply(today, args));
+      if ("thrown" in handed) {
+        if (!(handed.thrown instanceof Unpaired)) throw handed.thrown;
+        c.say("a body in its arguments was made by neither adapter, or by a call the second adapter refused: the call ran on today's adapter only");
+        differs();
+        return given(a);
+      }
+      disturb?.();
+      const b = outcomeOf(() => their.apply(second.kernel, handed.value as unknown[]));
+      if (sameEnd(c, a, b)) {
+        const x = (a as { value: unknown }).value;
+        rule(c, x, b.value, args);
+        const mine = bodiesIn(x), its = new Map(bodiesIn(b.value).map((y) => [y.path, y.body]));
+        for (const { path, body } of mine) {
+          const twin = its.get(path);
+          its.delete(path);
+          if (!twin) {
+            c.say(`a body at ${path || "the result"} that the second adapter's result has not`);
+            continue;
+          }
+          if (!theirs.has(body)) theirs.set(body, twin);
+          tally.bodies++;
+          compareBodies(c, today, body, second.kernel as Reader, twin);
+        }
+        for (const path of its.keys()) c.say(`no body at ${path || "the result"}, where the second adapter's result has one`);
+      } else if ("thrown" in a && !c.lines.length) tally.refused++;
+      if (c.lines.length) differs();
+      return given(a);
+    };
+  });
+}
+
+class Unpaired extends Error {}
+
+function given<T>(o: Outcome<T>): T {
+  if ("thrown" in o) throw o.thrown;
+  return o.value;
+}
