@@ -25,7 +25,7 @@ marked *published* was read from a published package or README on that day and n
 A review of this document on the same day found that it had missed upstream solidcraft's own Rust kernel, solidcore,
 and the earlier research on its origin (`design.md`, "usd-brep: researched, not used for now"). The section "A Rust
 port of an industrial kernel exists: solidcore" was added from upstream's checkout at the ledger pin `0b976da3bc24`.
-"Crashes and retries" answers a question the owner asked the same day.
+"Crashes and retries" and "What a failure tells today" answer what the owner asked the same day.
 
 ## Summary
 
@@ -222,6 +222,23 @@ before a change so that the change can be retried.
   change. It adds nothing that the fresh instance does not give, and the plan leaves it out.
 - **Not verified:** how long writing and reading a body takes, how large the bytes are, and whether a restored
   instance gives the same names. The plan's gate measures them.
+
+### What a failure tells today
+
+The owner asked on 2026-12-27 for good debug information in case something goes wrong.
+
+- **A failure is three strings:** the operation, a detail and a summary of the input (`KernelFailure`,
+  `src/kernel/types.ts`). The detail is OCCT's exception message where the bindings can read it
+  (`getExceptionMessage`), else the JavaScript error's text (`explain`, `src/kernel/replicad.ts`).
+- **A trap leaves its message only,** such as "unreachable". The adapter keeps that string and refuses later builds.
+- **A trap's stack names no function.** *Measured* in `node_modules`: `replicad_single.wasm` and
+  `replicad_multi.wasm` of `replicad-opencascadejs` 1.2.1 have no custom section, so no function names and no debug
+  information.
+- **Nothing records** which OCCT call failed, which attempts were made before it, or which build ran.
+- **Nothing is sent anywhere:** "no telemetry, no analytics, no crash reports" (`plugins/nuocad/PRIVACY.md`).
+- **What a wrapper can add** is in the plan, "Debug information": a debug record filled by every layer, a symbols
+  file for every module, a checked build with sanitizers, a reproduction file, and tracing on request. None of it
+  is verified by a build.
 
 ## Gaps in the kernel
 

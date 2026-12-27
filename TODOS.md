@@ -835,9 +835,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** the owner's request of 2026-12-27: the best possible Rust and TypeScript API over the original C++, so
   that upstream's bug fixes keep arriving, with the option to replace the C++ by a Rust kernel later. It makes any
   OCCT class reachable (today's build binds 302), gives failures as data and time limits where OCCT allows them,
-  removes the hand-written freeing of kernel objects, and ends the reload a kernel crash needs today.
+  removes the hand-written freeing of kernel objects, ends the reload a kernel crash needs today, and gives every
+  failure a debug record (which OCCT call failed, what was tried, which build ran).
 - **Decided 2026-12-27 (owner):** no third-party wrapper; the API is high level and NuoCAD's, not OCCT's; gaps of
-  the C++ are filled in Rust; today's `GeometryKernel` interface may change where both sides gain.
+  the C++ are filled in Rust; today's `GeometryKernel` interface may change where both sides gain; good debug
+  information when something goes wrong.
 - **Open (the plan's "Open decisions"):** 1 (the licence of NuoCAD's kernel code, which would sit in the same
   WebAssembly file as the LGPL library), 2 (where built modules are kept, so that the regular tests need no cargo),
   3 (how embedding apps change over from the replicad peer dependencies), 4 (what the gate must show for a go), 5

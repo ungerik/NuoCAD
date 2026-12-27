@@ -17,8 +17,10 @@ This is no port iteration, so it names no solidcraft commit. It changes document
 - **A plan** (`docs/plans/2026-12-27-occt-kernel-module.md`), proposed and not built: one WebAssembly module built in
   this repository from OCCT, a thin C++ shim and NuoCAD's kernel in Rust, with TypeScript types generated from the
   Rust API, in place of replicad. It lists what the Rust layer fills in that OCCT lacks, the changes to today's
-  `GeometryKernel` interface worth making, and how a fresh kernel takes over after a crash and retries the change.
-  Nine decisions are open for the owner; the first step is a gate that measures one slice against today's adapter.
+  `GeometryKernel` interface worth making, how a fresh kernel takes over after a crash and retries the change, and
+  the debug information a failure carries: which OCCT call failed, what was tried, readable stacks, and a file that
+  reproduces it. Nine decisions are open for the owner; the first step is a gate that measures one slice against
+  today's adapter.
 - `docs/plans/README.md`, `TODOS.md` and the README's document map list both. `docs/design.md`,
   `docs/cad-landscape.md` and the remote-runtime findings each got a dated note that points at them.
 

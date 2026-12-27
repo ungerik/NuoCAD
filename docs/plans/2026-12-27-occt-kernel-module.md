@@ -21,6 +21,8 @@ The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research
 5. **The C++ can be replaced later** by a Rust kernel, without changing the API.
 6. **Today's `GeometryKernel` interface may change** where that serves both sides: NuoCAD as the user, and the
    kernel with its API layers and the gaps it fills ("feel free to modify todays GeometryKernel interface").
+7. **Good debug information when something goes wrong** ("we also should aim for good debug information in case
+   something goes wrong"). The section "Debug information" says what that is.
 
 ## Summary
 
@@ -32,8 +34,9 @@ The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research
   to Rust: the adapter (`src/kernel/replicad.ts`, 14,171 lines) and the geometry NuoCAD wrote because OCCT has a gap
   (11 files in `src/kernel/`, 3,165 lines).
 - **What it fixes.** Three hand-written layers become one. TypeScript frees nothing by hand. Any OCCT class is
-  reachable, not only the 302 classes today's build binds. Failures carry data. Operations that OCCT lets a caller
-  stop can be given a time limit. A crash inside the C++ no longer needs a reload: a fresh instance takes over and
+  reachable, not only the 302 classes today's build binds. Failures carry data, with a debug record that says which
+  OCCT call failed, what was tried and which build ran. Operations that OCCT lets a caller stop can be given a time
+  limit. A crash inside the C++ no longer needs a reload: a fresh instance takes over and
   the change is retried (step KM6). The same crates also build natively.
 - **What it does not fix.** The download does not shrink much, a crash inside the C++ still ends the instance it
   happens in, and results are not guaranteed to be the same bits on every platform. Those need a Rust kernel.
@@ -139,7 +142,8 @@ each family. NuoCAD does most of them today, one operation at a time, inside the
 3. **Results that check themselves:** a closed and valid solid, a plausible volume, walls as thick as asked. Today
    `booleanCheck.ts` and `shellSamples.ts` do this from outside, for two operations.
 4. **Failures that say where.** A fillet that OCCT gives up on "names no edge" today. Checks before the call, or
-   the parts tried one by one after a failure, name the edge or face at fault.
+   the parts tried one by one after a failure, name the edge or face at fault. Every failure also carries a debug
+   record ("Debug information").
 5. **Guards for inputs that hang or crash OCCT:** a prism of 1e-162 mm, a zero direction, bodies twisted against
    each other. Each is a refusal by name before OCCT is called.
 6. **Time limits and crash recovery** for the operations OCCT cannot cancel (step KM6).
@@ -184,7 +188,7 @@ pub struct Done<T> {
     pub value: T,
     pub history: History,        // which input face or edge each output came from, and how much of that is known
     pub notices: Vec<Notice>,    // what was built with a reservation: "built after a kernel restart" among them
-    pub spent: Spent,            // time, and the accuracy reached
+    pub spent: Spent,            // time per stage, and the accuracy reached
 }
 
 pub struct Failure {
@@ -192,6 +196,7 @@ pub struct Failure {
     pub kind: FailureKind,
     pub detail: String,          // the sentence NuoCAD shows today
     pub input: String,           // the input summary, as today
+    pub debug: DebugRecord,      // for developers and agents: which call failed, what was tried, which build
 }
 
 pub enum FailureKind {
@@ -211,6 +216,7 @@ impl Session {
     pub fn release(&mut self, bodies: &[BodyId]);
     pub fn memory_bytes(&self) -> u64;       // today's optional `memoryBytes`
 }
+pub fn build_info() -> BuildInfo;            // the module's hash, OCCT's commit, the toolchain and the flags
 ```
 
 The rules behind it:
@@ -229,7 +235,8 @@ The rules behind it:
   upstream").
 - **Failures are data, and keep today's sentences.** `KernelFailure` has an operation, a detail and an input
   summary; tests assert its sentences. `Failure` keeps the three and adds the kind and, where OCCT reports them,
-  typed alerts with the faces and edges at fault.
+  typed alerts with the faces and edges at fault. The debug record is a part of its own, which no sentence depends
+  on ("Debug information").
 - **A budget, where OCCT listens.** A deadline is checked inside OCCT's progress callback, in the shim. OCCT honours
   it in booleans, meshing, offsets by the join algorithm and STEP transfer; fillets, chamfers, prisms, sweeps, lofts
   and revolves ignore it. The result says whether a deadline could be enforced. For the rest, the worker's own time
@@ -333,6 +340,70 @@ retried. Today a WebAssembly trap makes the adapter refuse every later build unt
 - **It answers two open items:** `design.md`, "Whether the kernel needs its own process at all", and `TODOS.md`,
   "One document's WebAssembly trap stops every document".
 
+## Debug information
+
+The owner asked on 2026-12-27 for good debug information in case something goes wrong.
+
+**Today** a failure carries three strings: the operation, OCCT's exception message and a summary of the input
+(`KernelFailure`). A WebAssembly trap carries only the runtime's message, such as "unreachable" or "memory access
+out of bounds". Its stack names no function: the two WebAssembly files of `replicad-opencascadejs` 1.2.1 hold no
+function names and no debug information (measured: they have no custom section at all). Nothing says which OCCT
+call failed, what was tried before it, or which build ran.
+
+Nothing below is verified by a build; KM0 measures the parts named there.
+
+**A failure has two parts: the sentence and the debug record.** `detail` stays the sentence a user reads and the
+tests assert. A new field, `debug`, carries the rest as data, for developers and agents. No sentence depends on it.
+Each layer adds what only it knows:
+
+| Layer | What it adds to the debug record |
+|---|---|
+| The C++ shim | The shim function, the step of its recipe that failed, the class and message of OCCT's exception, and the algorithm's own status where OCCT has one, beside the alerts the failure's kind already carries |
+| OCCT's messages | OCCT writes warnings to its messenger, which prints them to standard output by default. The shim collects them into the record of the operation that caused them |
+| The Rust kernel | The stage of the operation; every attempt made (which tolerance, which fuzzy value, which algorithm) with its outcome; every check with its result; the time per stage; how many faces and edges went in and came out |
+| A Rust panic | Its message and its place in the source, from the panic hook |
+| A trap | The runtime's message and the stack, with function names (below) |
+| The session | The size of the instance's memory and the number of live bodies at that moment |
+| The build | The module's content hash, OCCT's commit, the kernel's version, the Rust and Emscripten versions and the build flags. `build_info` answers the same without a failure |
+
+**Stacks with names.** A trap's stack names its functions only if the module carries their names, or if a symbols
+file exists for that exact module. The build writes a symbols file for every module: the function names and the
+lines of the C++ and Rust source. It is kept beside the module under the same content hash, so a stack from any
+module that ever shipped can be read back to source lines. KM0 measures what the function names alone add to the
+shipped module; if that is little they ship too, and a stack is readable without the extra file. Emscripten offers
+both (`--profiling-funcs` keeps the names, `-gseparate-dwarf` writes the debug information to a file of its own);
+KM0 confirms that they do what is needed here.
+
+**A checked build of the same sources.** Beside the module that ships, the kernel lane builds a second one with
+Emscripten's assertions, checked memory accesses, the stack overflow check, the sanitizers for addresses and for
+undefined behaviour, and full debug information. The kernel lane's tests run on it, and a reproduction runs on it
+first. A memory error that passes silently in the shipped module, or traps much later, stops there at the line that
+caused it. It is slower and larger and never ships. Whether OCCT builds and runs with the sanitizers on this target
+is not known; KM0 tries it on the slice.
+
+**A reproduction file.** A failure can be saved as one file: the request, the bodies it used as bytes, the debug
+record and the build's identity. Loaded into a fresh instance of the same module it fails the same way, because
+WebAssembly is deterministic. It runs as a test, on the checked build, or as the attachment of a report to OCCT.
+After a C++ exception the instance is still usable and writes the bodies at that moment. After a trap it is not:
+before KM6 the file then holds the design's log, which rebuilds the bodies, and from KM6 on the bytes already exist
+outside the instance.
+
+**Tracing on request.** A session option records every operation with its stages and times, every call into the
+shim, and every request in order (bulk data by its hash). It is off by default and costs nothing then. It answers
+"why did this take eight seconds" and "which attempt built it". Its list of requests also reproduces a failure that
+depends on what the session did before, which a reproduction file alone cannot, because that starts on a fresh
+instance.
+
+**Nothing leaves the computer by itself.** NuoCAD sends no crash reports today (`plugins/nuocad/PRIVACY.md`: "no
+telemetry, no analytics, no crash reports"), and this plan keeps that. A reproduction file contains the user's
+geometry. It is a file the user or an agent saves and chooses to pass on.
+
+**Who gets it, and when.** From KM2 on, the thin adapter puts the debug record on `KernelFailure`, so that tests,
+logs and the kernel lane have it. KM7 brings it to commands: the UI shows the sentence, keeps the record behind it
+and offers to save the reproduction file; an agent gets the record with the failed command's result and can save
+the file too (`AGENTS.md`, "Agent parity"). The MCP debug window (`src/bridge/debug.ts`), which shows every call
+agents made, is a candidate place to show a session's trace.
+
 ## Following OCCT
 
 - **One pin.** The `occt` line of `licenses/sources.txt` already names OCCT's archive by commit and SHA-256 for the
@@ -377,13 +448,13 @@ Sizes are relative agent effort, as in the remote-runtime findings.
 | Step | Builds | Needs | Size |
 |---|---|---|---|
 | **KM0 The gate** | The toolchain, proved in CI by the kernel lane's first job. One slice through every layer, with its names and refusals in Rust, its generated TypeScript types and the first form of the harness that runs both adapters. The measurements below. A report for the owner's go or no-go | decisions 4 and 7 | M |
-| **KM1 The API** | `kernel/api` complete, as types. The changes to today's interface, each decided, and those today's adapter can express landed on `main` over it. The generated TypeScript and schemas, and the type test against `src/kernel/types.ts`. `docs/kernel-api.md`. The harness for all methods. The build and fetch scripts. The second build at OCCT's newest release | KM0 go; decision 2 | L |
-| **KM2 The operations,** in six families | Per family: the shim's functions, the operations in Rust with names, refusals and checks, the geometry in `kernel/geom` they use, their tests. Done when both adapters agree on every test and recorded session that uses the family | KM1; decisions 5 and 9 before family c | XL |
+| **KM1 The API** | `kernel/api` complete, as types, the debug record among them. The changes to today's interface, each decided, and those today's adapter can express landed on `main` over it. The generated TypeScript and schemas, and the type test against `src/kernel/types.ts`. `docs/kernel-api.md`. The harness for all methods. The build and fetch scripts, which also write each module's symbols file and the checked build ("Debug information"). The second build at OCCT's newest release | KM0 go; decision 2 | L |
+| **KM2 The operations,** in six families | Per family: the shim's functions with their part of the debug record, the operations in Rust with names, refusals and checks, the geometry in `kernel/geom` they use, their tests. Done when both adapters agree on every test and recorded session that uses the family | KM1; decisions 5 and 9 before family c | XL |
 | **KM3 The switch** | The new adapter is the default. The old one stays selectable for one release. Golden files recorded again only where a difference is explained. Everything that names the packages: `src/runtime/worker.ts`, `vite.config.ts`, `scripts/package-check.sh`, the agent plugin's lock (`scripts/plugin-runtime-lock.sh`), `scripts/lgpl-sources.sh`, `NOTICE`, the licence files, `ATTRIBUTION.md`, the library's peer dependencies, `README.md`, `docs/library.md`, `docs/cad-api.md` §7, `docs/release.md`, `docs/desktop/explanation.md` | all of KM2; decisions 1 and 3 | M |
 | **KM4 Remove replicad** | The old adapter, `replicad` and `replicad-opencascadejs` go. `types.ts` holds no hand-written copy of a generated type. The nine test files that use replicad or OCCT directly as an oracle move onto a test-only entry of the module. The TypeScript copies of geometry that nothing outside the kernel uses go | one release after KM3 | S |
 | **KM5 Following OCCT** | `scripts/occt-bump.sh` and its report; the first bump, to the newest release | KM1 | S |
-| **KM6 Crash recovery** | Bodies as bytes outside the instance, a fresh instance after a trap, the staged retry, the time limit that ends a hanging worker ("Crashes and recovery") | KM3; decision 8 | M |
-| **KM7 The app on the new API** | `src/ops` and `src/runtime` call sessions and requests. Failures as data, time limits and crash notices reach commands and MCP tools. The package exports the API (`nuocad/kernel`). The geometry kept twice ends for callers that run beside the kernel | KM4 | L |
+| **KM6 Crash recovery** | Bodies as bytes outside the instance, a fresh instance after a trap, the staged retry, the time limit that ends a hanging worker ("Crashes and recovery"). A reproduction file after a trap holds the bodies' bytes | KM3; decision 8 | M |
+| **KM7 The app on the new API** | `src/ops` and `src/runtime` call sessions and requests. Failures as data, time limits, crash notices, debug records and reproduction files reach commands, the UI and MCP tools. The package exports the API (`nuocad/kernel`). The geometry kept twice ends for callers that run beside the kernel | KM4 | L |
 
 ### KM0 in more detail: what the gate measures
 
@@ -392,13 +463,15 @@ replay calls around them for the simplest recorded sessions to run (`lumps`, `me
 candidates): about ten methods.
 
 1. **It builds.** OCCT, the shim and the Rust crates link into one module with pinned stable toolchains, in CI, from
-   a clean checkout. The versions are written down.
+   a clean checkout. The versions are written down. The checked build of the slice ("Debug information") builds
+   and runs too, or what stops it is written down.
 2. **It runs** under Node, under Bun and in a browser worker, through the generated TypeScript types.
 3. **Failures.** A 50 mm fillet on a 10 mm box (the input `design.md` measured) returns a typed failure and the next
    call works. A deliberate panic in Rust returns `Internal` and the next call works. What a trap in the C++ does is
-   written down.
+   written down. For each of the three, the debug record is shown; for the trap, the stack as the shipped module
+   gives it and as the symbols file reads it back.
 4. **Size:** raw, gzip and brotli, of the slice and as a projection for all families, beside today's 22.9, 7.19 and
-   4.85 MB.
+   4.85 MB; and what function names add to each.
 5. **Time,** side by side with today's adapter on one machine: loading, the steps of the 2026-11-21 table (extrude,
    fillet every edge, tessellate at 0.01 mm, amend) and an empty call across the boundary.
 6. **The same answers.** The slice runs beside today's adapter on every existing test and recorded session that
@@ -574,6 +647,8 @@ Each is written to be read without the rest of this plan. The step that needs th
   reaching the open-source OCCT, the reason for keeping the C++ weakens and a Rust kernel's turn comes sooner.
 - **A crash still ends its instance.** KM6 makes the restart cheap; it does not prevent the crash, and none of it
   is verified before KM0's measurement. Reading a body back may change the order of its faces.
+- **Symbols must be kept** for as long as a module is in use, or its stacks cannot be read. They are stored beside
+  the module (decision 2).
 - **The download may grow.** Rust's standard library and NuoCAD's kernel are added to OCCT, and OCCT's STEP toolkit
   needs toolkits beyond the modelling core. KM0's projection is the check.
 
@@ -590,6 +665,9 @@ Each is written to be read without the rest of this plan. The step that needs th
   give the same names.
 - **Recovery** (KM6): a test-only operation traps on request; the session's bodies are read back in a fresh
   instance, and the recorded session it interrupted ends at the same golden file.
+- **Debug records:** a failed fillet's record names the shim function and OCCT's exception; the test-only trap
+  gives a stack that the symbols file reads back to source lines; a saved reproduction file fails the same way in a
+  fresh instance.
 - **Random inputs:** at most two such runs at a time, each with a time limit.
 - **Types:** the generated TypeScript types and the hand-written ones accept each other until KM4.
 
@@ -597,8 +675,9 @@ Each is written to be read without the rest of this plan. The step that needs th
 
 No step up to KM6 adds or changes a command or a view tool, so nothing there is missing for agents (`AGENTS.md`,
 "Agent parity"). A crash notice of KM6 is part of a command's result, which agents read as users do. KM7 changes
-what a failed command reports (the faces at fault, a time limit that ran out) for the UI and for the MCP tools in
-the same change, through the command registry.
+what a failed command reports (the faces at fault, a time limit that ran out, the debug record) for the UI and for
+the MCP tools in the same change, through the command registry. Saving a failure's reproduction file is offered to
+agents in that change too.
 
 ## Not in this plan
 
@@ -608,3 +687,4 @@ the same change, through the command registry.
 - A kernel for meshes.
 - A runtime on a server, or a move of the process boundary.
 - A third-party wrapper, and CascadeGeometryLight.
+- Sending failure reports to anyone automatically.
