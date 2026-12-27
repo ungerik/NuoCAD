@@ -1,12 +1,13 @@
 // The shared list menu (ui-egui context_menu.rs:1553,1772-1837): 24 px rows with an icon, a label and a right-aligned
 // shortcut, separators and headings; opens below-right of the anchor (or above it, `above`) and flips to stay in the
-// window; Up/Down and Enter, which nothing behind the menu sees; one row is lit at a time, by the pointer or the keys, and
-// Enter runs it only when the keys chose it (upstream #35471);
+// window; Up/Down, Enter and Space, which nothing behind the menu sees; one row is lit at a time, by the pointer or the
+// keys, and Enter or Space runs it only when the keys chose it (upstream #35471, which has Enter alone);
 // Esc or a press outside closes it (a press on a button that opens it is left to that button, which toggles it).
 // For assistive technology (upstream's AccessKit tree has the same roles): a `menu` of `menuitem` rows (a checked row
 // is a `menuitemcheckbox`), the lit row its active descendant. The menu takes the keyboard focus while open; Tab closes
-// it, as a menu does; closing gives the focus back to where it was. The buttons that open a menu say so themselves
-// (aria-haspopup, and aria-expanded while it is open), from their first render on.
+// it, as a menu does; closing gives the focus back to where it was. In a menu bar Left and Right go to the menu beside
+// it (`onSide`), and a press on the menu's title dragged to a row picks that row (`pickOnRelease`). The buttons that open
+// a menu say so themselves (aria-haspopup, and aria-expanded while it is open), from their first render on.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Kbd } from "../components/ui/display.js";
@@ -38,7 +39,7 @@ export type MenuItem =
     };
 
 /** The keys an open menu takes for itself: nothing behind it (a dialog, the viewport's arrow keys) sees them. */
-export const MENU_KEYS: ReadonlySet<string> = new Set(["Escape", "ArrowDown", "ArrowUp", "Enter"]);
+export const MENU_KEYS: ReadonlySet<string> = new Set(["Escape", "ArrowDown", "ArrowUp", "Enter", " "]);
 
 /** The row Up or Down lights next among the enabled rows: from none lit, Down takes the first and Up the last. */
 export function nextLit(enabled: readonly number[], lit: number, down: boolean): number | undefined {
@@ -61,14 +62,23 @@ export function menuPosition(x: number, y: number, w: number, h: number, vw: num
   return { x: left, y: y + h > vh - 4 ? Math.max(4, y - h) : y };
 }
 
+/** How far a press on a menu's button may slip off it, in pixels, and still be a click: short of its first row's middle. */
+const SLIP = 8;
+
 /** `anchors`: the buttons that open this menu (a collapsed panel has two); a press on one is left to it. `above`: the
- *  menu's bottom edge is at `y`, so it opens upward from there (menuPosition). */
-export function Menu({ x, y, items, onClose, anchors, above = false }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void; anchors?: readonly (Element | null | undefined)[]; above?: boolean }) {
+ *  menu's bottom edge is at `y`, so it opens upward from there (menuPosition). `onSide`: Left (-1) or Right (1) was
+ *  pressed, for a menu that stands beside others in a menu bar. `pickOnRelease`: a mouse button pressed before the menu
+ *  opened picks the row it is released over, and closes the menu when released outside it. Released where an anchor
+ *  stands, or up to SLIP beside it, it does neither: a plain click ends there, also where a short window has the menu
+ *  cover its button. */
+export function Menu({ x, y, items, onClose, anchors, above = false, onSide, pickOnRelease = false }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void; anchors?: readonly (Element | null | undefined)[]; above?: boolean; onSide?: ((step: -1 | 1) => void) | undefined; pickOnRelease?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   const [lit, setLit] = useState(-1);
   /** Whether the arrow keys lit the row, not the pointer resting on it. */
   const [chosen, setChosen] = useState(false);
+  /** Whether the last press was on the menu itself: its click picks the row, not its release. */
+  const pressedHere = useRef(false);
   const light = (row: number, byKeys: boolean) => {
     setLit(row);
     setChosen(byKeys);
@@ -104,22 +114,56 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
     setPos(menuPosition(x, y, r.width, r.height, innerWidth, innerHeight, above));
   }, [x, y, above]);
 
+  /** Whether a release ends a drag from the menu's button: the mouse button went down before the menu opened, and came up
+   *  away from where the button stands. */
+  const endsDrag = (e: Pick<PointerEvent, "pointerType" | "button" | "clientX" | "clientY">) =>
+    pickOnRelease &&
+    e.pointerType === "mouse" &&
+    e.button === 0 &&
+    !pressedHere.current &&
+    !(anchors ?? []).some((a) => {
+      const r = a?.getBoundingClientRect();
+      return r !== undefined && e.clientX >= r.left - SLIP && e.clientX < r.right + SLIP && e.clientY >= r.top - SLIP && e.clientY < r.bottom + SLIP;
+    });
+
+  useEffect(() => {
+    const up = (e: PointerEvent) => {
+      if (endsDrag(e) && pressClosesMenu(e.target as Node, ref.current, anchors)) onClose();
+    };
+    addEventListener("pointerup", up, true);
+    return () => removeEventListener("pointerup", up, true);
+  });
+
+  /** What a click on a row does, or a release over it. */
+  const pick = (it: Exclude<MenuItem, "sep" | { readonly heading: string }>) => {
+    if (it.unported) return useStore.getState().say(`${it.label}: ${it.unported}`);
+    if (it.disabled) return;
+    if (!it.stay) onClose();
+    it.run?.();
+  };
+
   useEffect(() => {
     const enabled = items.map((it, i) => (typeof it === "object" && "label" in it && !it.disabled && !it.unported ? i : -1)).filter((i) => i >= 0);
     const down = (e: PointerEvent) => {
+      pressedHere.current = Boolean(ref.current?.contains(e.target as Node));
       if (pressClosesMenu(e.target as Node, ref.current, anchors)) onClose();
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Tab") return e.preventDefault(), e.stopPropagation(), onClose();
+      if (onSide && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return e.preventDefault(), e.stopPropagation(), onSide(e.key === "ArrowLeft" ? -1 : 1);
       if (!MENU_KEYS.has(e.key)) return;
+      // A field that took the focus while the menu is open (the S box, a command key's dialog) gets its spaces.
+      if (e.key === " " && (e.target as Partial<Element>).matches?.("input, textarea, select, [contenteditable]")) return;
       e.stopPropagation();
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         const next = nextLit(enabled, lit, e.key === "ArrowDown");
         if (next !== undefined) light(next, true);
-      } else if (e.key === "Enter" && lit >= 0 && chosen) {
-        const it = items[lit];
+      } else {
+        // Enter or Space: it would go on to press the button that gets the focus back when the menu closes.
+        e.preventDefault();
+        const it = chosen && !e.repeat ? items[lit] : undefined;
         if (typeof it === "object" && "label" in it && !it.disabled && !it.unported) {
           if (!it.stay) onClose();
           it.run?.();
@@ -132,7 +176,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
       removeEventListener("pointerdown", down, true);
       removeEventListener("keydown", key, true);
     };
-  }, [items, lit, chosen, onClose, anchors]);
+  }, [items, lit, chosen, onClose, anchors, onSide]);
 
   return (
     // A press on the menu is the menu's: the viewport it opens in would take it as a click on the model (and close the
@@ -164,15 +208,10 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
             className={`row ${why ? "disabled" : ""} ${it.unported ? "unported" : ""} ${lit === i ? "lit" : ""}`}
             title={it.tip ?? why ?? undefined}
             onPointerEnter={() => light(why ? -1 : i, false)}
-            onClick={() => {
-              if (it.unported) {
-                useStore.getState().say(`${it.label}: ${it.unported}`);
-                return;
-              }
-              if (it.disabled) return;
-              if (!it.stay) onClose();
-              it.run?.();
-            }}
+            // After a press held for seconds the browser no longer lets the page open a file picker or a tab: the menu
+            // stays open then, and a click picks the row.
+            onPointerUp={(e) => void (endsDrag(e) && navigator.userActivation?.isActive !== false && pick(it))}
+            onClick={() => pick(it)}
           >
             <span className="flex w-4 shrink-0 items-center justify-center text-primary" aria-hidden="true">
               {it.icon ? <Icon id={it.icon} size={16} opacity={why ? 0.5 : 1} /> : it.checked ? "✓" : null}

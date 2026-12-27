@@ -47,7 +47,7 @@ export function checkAnswer(s: UpdateState): { text: string; error: boolean } {
   }
 }
 
-/** The Help menu's update items in the desktop app. */
+/** The Help and NuoCAD menus' update items in the desktop app. */
 export function updateMenuItems(d: DesktopApi | null, s: UpdateState | null): MenuItem[] {
   if (!d || !s || s.mode === "off") return [];
   const items: MenuItem[] = [

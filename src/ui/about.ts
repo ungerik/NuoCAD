@@ -60,7 +60,7 @@ export function licenceUrl(doc: Pick<Document, "querySelector"> = document): str
   return doc.querySelector('link[rel="license"][href="./licences.txt"]') ? "./licences.txt" : LICENCE_ONLINE;
 }
 
-/** The Help menu's items for the legal pages: none while no page set them. Each opens in a tab of its own, so the open
+/** The Help and NuoCAD menus' items for the legal pages: none while no page set them. Each opens in a tab of its own, so the open
  *  design stays as it is. */
 export function legalMenuItems(legal: LegalLinks | null, open: (url: string) => void = openTab): MenuItem[] {
   if (!legal) return [];

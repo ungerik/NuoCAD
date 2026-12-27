@@ -41,6 +41,9 @@ const api: DesktopApi = {
   document(name, edited) {
     ipcRenderer.send(CHANNELS.document, { name: String(name).slice(0, MAX_TITLE), edited: edited === true });
   },
+  quit() {
+    ipcRenderer.send(CHANNELS.quit);
+  },
   compute: {
     configure(config) {
       ipcRenderer.send(CHANNELS.computeConfig, config);

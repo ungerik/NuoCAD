@@ -99,7 +99,7 @@ export function installKeys(): () => void {
   const fileKey = (e: KeyboardEvent) => {
     if (inViewer(e) || !(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase();
-    // Ctrl+, opens Preferences (prefs.rs, the File menu's key), also from a field.
+    // Ctrl+, opens Preferences (prefs.rs; NuoCAD › Preferences… names the key), also from a field.
     const run = k === "s" ? () => saveDesign(e.shiftKey) : e.shiftKey ? null : k === "o" ? openDesign : k === "n" ? newDesign : k === "," ? () => openPreferences() : null;
     if (!run) return;
     e.preventDefault();
