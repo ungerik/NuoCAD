@@ -21,6 +21,7 @@ import { sceneBounds, type ViewScene } from "./scene.js";
 import { gridLayout, gridSegments } from "./grid.js";
 import { candidatesOf, silhouetteSegments } from "./silhouette.js";
 import { styleDraws, type VisualStyle } from "./settings.js";
+import { capColour, hatchAcross, HATCH_LINE, HATCH_SHADE, sectionedScene, type CutBody } from "./section.js";
 
 type RGB = readonly [number, number, number];
 const rgb = (hex: string): RGB => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
@@ -115,12 +116,12 @@ function inFront(screen: Screen, p: Vec3, q: Vec3, near: number): [Vec3, Vec3] |
   return dp > near ? [p, m] : [m, q];
 }
 
-const vertex = (m: DisplayTessellation, i: number): Vec3 => [m.positions[3 * i]!, m.positions[3 * i + 1]!, m.positions[3 * i + 2]!];
+const vertex = (m: Pick<DisplayTessellation, "positions">, i: number): Vec3 => [m.positions[3 * i]!, m.positions[3 * i + 1]!, m.positions[3 * i + 2]!];
 const lineEnd = (m: DisplayTessellation, i: number): Vec3 => [m.lines[3 * i]!, m.lines[3 * i + 1]!, m.lines[3 * i + 2]!];
 
 /** A triangle crossing the near plane leaves either a triangle or a quad. Cut in world space before
  *  projecting, interpolating the normals at each new corner. The colour and id passes use the same cut. */
-function meshTriangle(r: Raster, screen: Screen, near: number, m: DisplayTessellation, k: number,
+function meshTriangle(r: Raster, screen: Screen, near: number, m: Pick<DisplayTessellation, "positions" | "normals" | "indices">, k: number,
   draw: (a: P, b: P, c: P, na: Vec3, nb: Vec3, nc: Vec3) => void): void {
   const ia = m.indices[k]!, ib = m.indices[k + 1]!, ic = m.indices[k + 2]!;
   const normal = (i: number): Vec3 => [m.normals[3 * i]!, m.normals[3 * i + 1]!, m.normals[3 * i + 2]!];
@@ -159,12 +160,15 @@ interface Shown {
   readonly mesh: DisplayTessellation;
   readonly looks?: BodyLookView;
   readonly fade: number;
+  /** Where a section cuts it, with its hatch. */
+  readonly cut?: CutBody & { readonly hatch: number };
 }
 
 function shown(s: ViewScene): Shown[] {
   return (s.snapshot?.bodies ?? []).flatMap((b) => {
     const mesh = s.meshes.get(b.meshId);
-    return mesh && !s.hiddenBodies.has(b.name) ? [{ name: b.name, mesh, ...(b.looks ? { looks: b.looks } : {}), fade: s.picture?.faded.get(b) ?? 1 }] : [];
+    const cut = s.section?.bodies.get(b);
+    return mesh && !s.hiddenBodies.has(b.name) ? [{ name: b.name, mesh, ...(b.looks ? { looks: b.looks } : {}), fade: s.picture?.faded.get(b) ?? 1, ...(cut ? { cut: { ...cut, hatch: s.section!.hatches.get(b) ?? 0 } } : {}) }] : [];
   });
 }
 
@@ -217,8 +221,10 @@ export function renderTransparent(s: ViewScene, c: OrbitCamera, width: number, h
   return { data, width, height };
 }
 
-/** The scene drawn from `c` at `width` × `height`, and, when `ids` asks, each body's, face's or edge's visible pixels. */
-export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height: number, ids: IdKind | null = null, o: RenderOptions = {}): SoftwarePicture {
+/** The scene drawn from `c` at `width` × `height`, cut by the design's section on show, and, when `ids` asks, each body's,
+ *  face's or edge's visible pixels. */
+export function renderScene(whole: ViewScene, c: OrbitCamera, width: number, height: number, ids: IdKind | null = null, o: RenderOptions = {}): SoftwarePicture {
+  const s = sectionedScene(whole);
   const t = PALETTE;
   const SS = o.interactive ? 1 : 2;
   const draws = styleDraws(o.visualStyle ?? 0);
@@ -289,7 +295,24 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
       });
     }
   });
-  if (draws.faces) drawFaces(false);
+  if (draws.faces) {
+    drawFaces(false);
+    // The faces that close a section's cuts are material: solid, unshaded and hatched, on a see-through body too.
+    for (const { looks, cut } of bodies)
+      for (const cap of cut?.caps ?? []) {
+        const own: RGB = looks?.body ? rgb(looks.body.color) : body;
+        const plain = !s.section!.state.hatch, colour = plain ? own : capColour(own, cut!.hatch), line = mix([0, 0, 0], colour, HATCH_SHADE);
+        const [ax, ay] = hatchAcross(cap, cut!.hatch, right, up);
+        for (let k = 0; k + 2 < cap.indices.length; k += 3)
+          meshTriangle(r, screen, near, cap, k, (a, bb, cc) =>
+            triangle(r, a, bb, cc, (px, d) => {
+              if (d >= depth[px]!) return;
+              depth[px] = d;
+              const phase = (((px % r.W) + 0.5) * ax + (Math.floor(px / r.W) + 0.5) * ay) / SS;
+              color.set(!plain && phase - Math.floor(phase) < HATCH_LINE ? line : colour, 3 * px);
+            }));
+      }
+  }
   // A faded body's edges fade with it, each sample blended once however many of its segments cross there.
   const inked = bodies.some((b) => b.fade < 1) ? new Int32Array(r.W * r.H).fill(-1) : null;
   const ink = (p: Vec3, q: Vec3, colour: RGB, radius: number, k: number, fade: number) => {
@@ -306,6 +329,17 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
   };
   if (draws.edges) {
     const wire = rgb(t.text);
+    // Round each cut face, and where two of them meet.
+    for (const { cut } of bodies)
+      for (let i = 0; cut && i + 5 < cut.lines.length; i += 6) {
+        const at = (k: number): Vec3 => [cut.lines[k]!, cut.lines[k + 1]!, cut.lines[k + 2]!];
+        const pair = ends(at(i), at(i + 3));
+        if (pair) segment(r, pair[0], pair[1], 0.8 * SS, (px, d) => {
+          if (d > depth[px]! + bias) return;
+          if (edgeDepth && d < edgeDepth[px]!) edgeDepth[px] = d;
+          color.set(draws.faces ? edge : wire, 3 * px);
+        });
+      }
     const hidden = mix(body, wire, 0.35);
     // Faint occluded edges first so a crossing visible edge always wins.
     if (draws.hiddenEdges) for (const { mesh, fade } of bodies) {
@@ -370,7 +404,7 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
       img.data[offset + 2] = Math.round(cb / (SS * SS));
       img.data[offset + 3] = 255;
     }
-  return { img, pixels: ids ? layeredPixels(bodies, (b) => b.fade < 1, (counted, covering) => idPass(counted, covering, screen, perspective, ids, bias, near)) : null };
+  return { img, pixels: ids ? layeredPixels(bodies, (b) => b.fade < 1, (counted, covering, capped) => idPass(counted, covering, capped, screen, perspective, ids, bias, near)) : null };
 }
 
 /** Draws see-through lines and plane squares over the picture, behind the model where it is in front. */
@@ -426,12 +460,12 @@ function origin(r: Raster, c: OrbitCamera, color: Float32Array, depth: Float32Ar
 
 /** Each entity's visible pixels: entity k of the `bodies` drawn as id k at one sample a pixel. Faces of the edges' pass
  *  only hide: an edge in front shows, one behind a face does not. The `covering` bodies only hide too. */
-function idPass(bodies: readonly Shown[], covering: readonly Shown[], screen: Screen, perspective: boolean, kind: IdKind, bias: number, near: number): EntityPixels[] {
+function idPass(bodies: readonly Shown[], covering: readonly Shown[], capped: readonly Shown[], screen: Screen, perspective: boolean, kind: IdKind, bias: number, near: number): EntityPixels[] {
   const r = raster(screen, 1, perspective);
   const id = new Int32Array(r.W * r.H);
   const depth = new Float32Array(r.W * r.H).fill(Infinity);
   const keys: { body: string; index?: number }[] = [];
-  const faces = (m: DisplayTessellation, idOf: (tri: number) => number) => {
+  const faces = (m: Pick<DisplayTessellation, "positions" | "normals" | "indices">, idOf: (tri: number) => number) => {
     const I = m.indices;
     for (let k = 0; k + 2 < I.length; k += 3) {
       meshTriangle(r, screen, near, m, k, (a, b, c) => {
@@ -444,12 +478,17 @@ function idPass(bodies: readonly Shown[], covering: readonly Shown[], screen: Sc
       });
     }
   };
-  for (const { mesh } of covering) faces(mesh, () => 0);
-  for (const { name, mesh } of bodies) {
+  // A cut face is of its body, and no face of it.
+  const caps = ({ cut }: Shown, v: number) => cut?.caps.forEach((cap) => faces(cap, () => v));
+  for (const b of covering) faces(b.mesh, () => 0), caps(b, 0);
+  for (const b of capped) caps(b, 0);
+  for (const b of bodies) {
+    const { name, mesh } = b;
     if (kind === "bodies") {
       keys.push({ body: name });
       const v = keys.length;
       faces(mesh, () => v);
+      caps(b, v);
     } else if (kind === "faces") {
       const first = keys.length;
       mesh.faces.forEach((_, index) => keys.push({ body: name, index }));
@@ -459,6 +498,7 @@ function idPass(bodies: readonly Shown[], covering: readonly Shown[], screen: Sc
         return f < 0 ? 0 : first + f + 1;
       });
     } else faces(mesh, () => 0);
+    if (kind !== "bodies") caps(b, 0);
   }
   if (kind === "edges")
     for (const { name, mesh } of bodies)

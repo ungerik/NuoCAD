@@ -38,6 +38,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import { bodyIn, float32Of, pickBody, pickCurve, pickedKey, pickedOn, pickPart, uint32Of, type SceneBody, type SceneFound, type Picked, type SceneMarks, type ScenePayload, type SceneSketch } from "../scene.js";
 import { axisDashes, pointStar, type Segment } from "../../../view/datums.js";
 import { PALETTE, PALETTE_LIGHT } from "../../../view/palette.js";
+import { capMesh } from "../../../ui/viewport/sectionCap.js";
 
 type V3 = readonly [number, number, number];
 
@@ -63,6 +64,9 @@ interface DrawnBody {
   readonly body: SceneBody;
   readonly mesh: Mesh;
   readonly edges: LineSegments;
+  /** The faces that close a section's cuts, and with them their outlines (`cut`). */
+  readonly caps: readonly Mesh[];
+  readonly cut: Group;
   readonly positions: Float32Array;
   readonly normals: Float32Array;
   readonly indices: Uint32Array;
@@ -192,9 +196,15 @@ export class View3D {
       eg.setAttribute("position", new BufferAttribute(lines, 3));
       const edges = new LineSegments(eg, new LineBasicMaterial({ color: t.body_edge }));
       const visible = switched.get(placeKey(b)) ?? !b.hidden;
-      mesh.visible = edges.visible = visible;
-      this.model.add(mesh, edges);
-      this.bodies.push({ body: b, mesh, edges, positions, normals, indices, lines, faceRanges: m.faces, edgeRanges: m.edges });
+      const caps = capsOf(b, b.color, b.section?.hatch ?? null), cut = new Group();
+      if (b.section) {
+        const cg = new BufferGeometry();
+        cg.setAttribute("position", new BufferAttribute(float32Of(b.section.lines), 3));
+        cut.add(...caps, new LineSegments(cg, new LineBasicMaterial({ color: t.body_edge })));
+      }
+      mesh.visible = edges.visible = cut.visible = visible;
+      this.model.add(mesh, edges, cut);
+      this.bodies.push({ body: b, mesh, edges, caps, cut, positions, normals, indices, lines, faceRanges: m.faces, edgeRanges: m.edges });
     }
     for (const k of data.sketches) {
       for (const c of k.curves) {
@@ -258,7 +268,7 @@ export class View3D {
     const d = this.bodies[index];
     if (!d) return;
     this.shown().set(placeKey(d.body), shown);
-    d.mesh.visible = d.edges.visible = shown;
+    d.mesh.visible = d.edges.visible = d.cut.visible = shown;
     this.stale = true;
     // Neither a mark nor a pick on a hidden body is drawn: a click there meets what lies behind it.
     this.marksKey = this.selectionKey = "";
@@ -372,7 +382,7 @@ export class View3D {
     }
     if (f.kind === "vertex") {
       const v = d.body.vertices[f.index];
-      return v ? [v.point] : [];
+      return v && !v.cut ? [v.point] : [];
     }
     if (f.kind === "face") {
       const r = d.faceRanges[f.index];
@@ -428,7 +438,7 @@ export class View3D {
    *  the whole body, and a pick on a face that slots cut apart is some hundred pieces. */
   private drawLit(lit: readonly (SceneFound | Picked)[], mark: boolean): void {
     const into = mark ? this.marksGroup : this.selectionGroup, color = mark ? PALETTE.agent : SELECTED;
-    const faces = new Map<DrawnBody, Set<number>>();
+    const faces = new Map<DrawnBody, Set<number>>(), closed = new Set<DrawnBody>();
     for (const f of lit) {
       if (f.kind !== "face" && f.kind !== "body") {
         this.drawEntity(into, f, color, mark);
@@ -438,9 +448,12 @@ export class View3D {
         let of = faces.get(d);
         if (!of) faces.set(d, (of = new Set()));
         for (const k of f.kind === "face" ? [f.index] : d.faceRanges.keys()) of.add(k);
+        if (f.kind === "body") closed.add(d);
       }
     }
     for (const [d, of] of faces) into.add(this.tint(d, [...of], color));
+    // A body lit is lit where it is cut, too.
+    for (const d of closed) for (const cap of capsOf(d.body, color, null)) into.add(pulled(cap));
   }
 
   private drawEntity(into: Group, f: Exclude<SceneFound | Picked, { readonly kind: "face" | "body" }>, color: string, rim: boolean): void {
@@ -550,7 +563,8 @@ export class View3D {
     const ray = new Raycaster();
     ray.setFromCamera(ndc, this.camera);
     const visible = this.bodies.filter((d) => d.mesh.visible);
-    const meshes = visible.map((d) => d.mesh);
+    // A cut face hides what is behind it as any face does.
+    const meshes = visible.flatMap((d) => [d.mesh, ...d.caps]);
     const hit = ray.intersectObjects(meshes, false)[0];
     const screen = (p: V3): OnScreen => {
       return { ...this.toPixel(new Vector3(...p).project(this.camera)), depth: new Vector3(...p).sub(ray.ray.origin).dot(ray.ray.direction), at: p };
@@ -593,6 +607,7 @@ export class View3D {
       const corners: Near[] = [];
       for (const d of visible)
         for (const [index, v] of d.body.vertices.entries()) {
+          if (v.cut) continue;
           const s = screen(v.point);
           const dist = Math.hypot(s.x - x, s.y - y);
           if (dist < 7 && seen(s.depth)) corners.push({ d: dist, depth: s.depth, at: s.at, p: pickPart(d.body, "vertex", index) });
@@ -612,8 +627,10 @@ export class View3D {
       if (edge) return edge;
     }
     if (!hit) return null;
-    const d = visible.find((v) => v.mesh === hit.object);
+    const d = visible.find((v) => v.mesh === hit.object || v.caps.some((c) => c === hit.object));
     if (!d) return null;
+    // A cut face is the body's, and no face of it that a command could take.
+    if (hit.object !== d.mesh) return pickBody(d.body);
     if (wholeBody || d.body.mesh) return pickBody(d.body);
     const tri = (hit.faceIndex ?? 0) * 3;
     const index = d.faceRanges.findIndex(([start, count]) => tri >= start && tri < start + count);
@@ -654,6 +671,19 @@ const placeKey = (b: SceneBody): string => JSON.stringify([b.maker, b.path]);
 function bodyMaterial(color: string, opacity: number): MeshStandardMaterial {
   const see = opacity < 1;
   return new MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.06, transparent: see, opacity, depthWrite: !see, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+}
+
+/** The faces that close the cuts of `b`, in `color`, hatched as part `hatch` or plain (null). */
+function capsOf(b: SceneBody, color: string, hatch: number | null): Mesh[] {
+  const of = Number.parseInt(color.slice(1), 16), base = [(of >> 16) / 255, ((of >> 8) & 255) / 255, (of & 255) / 255] as const;
+  return (b.section?.caps ?? []).map((c) => capMesh({ plane: c.plane, normal: c.normal, positions: float32Of(c.positions), indices: uint32Of(c.indices) }, base, hatch).mesh);
+}
+
+/** `cap` drawn before the one it lights, as a tint is before its face. */
+function pulled(cap: Mesh): Mesh {
+  Object.assign(cap.material as Material, { polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  cap.renderOrder = 1;
+  return cap;
 }
 
 /** A point on the canvas (CSS pixels), its depth along the sight line, and where it is in the world. */

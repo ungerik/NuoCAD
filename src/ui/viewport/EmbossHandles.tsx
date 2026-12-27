@@ -22,6 +22,7 @@ import { camera, dot, halfHeight, type V3 } from "./camera";
 import { ArrowGrip, ownEvents, useCameraFrames, useCanvasValueBox } from "./ExtrudeArrow";
 import { Grab, type P } from "./Grab";
 import { pickAt } from "./pick";
+import { cutDesign } from "../section/shown";
 import { project, view } from "./view";
 import { useViewSettings } from "./viewSettings";
 
@@ -106,7 +107,8 @@ function HitSquare({ c }: { c: P }) {
 function faceUnder(p: P): { body: string; index: number; point: V3 } | null {
   const s = useStore.getState();
   if (!s.snapshot) return null;
-  const hit = pickAt(p.x, p.y, { bodies: s.snapshot.bodies, meshes: s.meshes, hidden: s.hiddenBodies, planeSize: 0, accept: new Set(["face"]), planesXray: false, wireframe: useViewSettings.getState().visualStyle === 2 });
+  const { meshes, section } = cutDesign(s);
+  const hit = pickAt(p.x, p.y, { bodies: s.snapshot.bodies, meshes, section, hidden: s.hiddenBodies, planeSize: 0, accept: new Set(["face"]), planesXray: false, wireframe: useViewSettings.getState().visualStyle === 2 });
   return hit?.sel.kind === "face" ? { body: hit.sel.body, index: hit.sel.index, point: [hit.point.x, hit.point.y, hit.point.z] } : null;
 }
 

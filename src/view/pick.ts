@@ -8,6 +8,7 @@ import type { PickHit } from "../mcp/view.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import { hiddenBehind } from "./cover.js";
 import type { Ray, Screen } from "./project.js";
+import { cutAway } from "./section.js";
 import { boundsRadius, type Bounds, type ViewScene } from "./scene.js";
 
 const EDGE_PX = 4;
@@ -31,7 +32,7 @@ export function faceOfTriangle(mesh: DisplayTessellation, tri: number): number {
 }
 
 /** Where `r` first meets the mesh, either side of a triangle: its distance along the ray, the triangle and its normal. */
-export function rayMesh(r: Ray, mesh: DisplayTessellation): { t: number; tri: number; normal: Vec3 } | null {
+export function rayMesh(r: Ray, mesh: Pick<DisplayTessellation, "positions" | "indices">): { t: number; tri: number; normal: Vec3 } | null {
   const P = mesh.positions, I = mesh.indices;
   const at = (i: number): Vec3 => [P[3 * i]!, P[3 * i + 1]!, P[3 * i + 2]!];
   let best: { t: number; tri: number; normal: Vec3 } | null = null;
@@ -80,7 +81,7 @@ const segDist2 = (p: { x: number; y: number }, a: { x: number; y: number }, b: {
   return Math.hypot(a.x + abx * t - p.x, a.y + aby * t - p.y);
 };
 
-/** What `ray` meets first among the shown bodies. `at` (a picture's screen and the pixel the ray came through) gives
+/** What `ray` meets first among the shown bodies, of a scene already cut by its section (section.ts sectionedScene). `at` (a picture's screen and the pixel the ray came through) gives
  *  the edge and corner tolerances in pixels; without it they are the pick slack in mm. `bounds`: what is drawn, for the
  *  slack. */
 export function pickRay(ray: Ray, s: ViewScene, bounds: Bounds | null, at: { screen: Screen; x: number; y: number } | null = null): PickHit | null {
@@ -90,9 +91,17 @@ export function pickRay(ray: Ray, s: ViewScene, bounds: Bounds | null, at: { scr
   const r: Ray = { origin: ray.origin, dir: [ray.dir[0] / n, ray.dir[1] / n, ray.dir[2] / n] };
   const slack = 0.02 * boundsRadius(bounds);
   const bodies = snap.bodies.filter((b) => !s.hiddenBodies.has(b.name));
-  let face: { body: string; index: number; point: Vec3; normal: Vec3; depth: number } | null = null;
+  let face: { body: string; index: number; point: Vec3; normal: Vec3; depth: number; cap?: number } | null = null;
   let hides: (p: Vec3) => boolean = () => false;
   for (const b of bodies) {
+    // Where a section closes the body, the cut face hides what is behind it as a face does.
+    for (const cap of s.section?.bodies.get(b)?.caps ?? []) {
+      const hit = rayMesh(r, cap);
+      if (!hit || (face && hit.t >= face.depth)) continue;
+      const normal = dot(cap.normal, r.dir) > 0 ? ([-cap.normal[0], -cap.normal[1], -cap.normal[2]] as Vec3) : cap.normal, point = along(r, hit.t);
+      face = { body: b.name, index: -1, point, normal, depth: hit.t, cap: cap.plane };
+      hides = hiddenBehind(r, hit.t, { origin: point, normal: cap.normal }, slack);
+    }
     const mesh = s.meshes.get(b.meshId);
     if (!mesh || mesh.indices.length === 0) continue;
     const hit = rayMesh(r, mesh);
@@ -109,6 +118,7 @@ export function pickRay(ray: Ray, s: ViewScene, bounds: Bounds | null, at: { scr
   let edge: { body: string; index: number; d: number; point: Vec3 } | null = null;
   for (const b of bodies) {
     (b.vertices ?? []).forEach((v, k) => {
+      if (cutAway(s, v.point)) return;
       let d: number;
       if (at) {
         const q = at.screen.toPixel(v.point);
@@ -143,8 +153,8 @@ export function pickRay(ray: Ray, s: ViewScene, bounds: Bounds | null, at: { scr
   const point = onBody(v) ? v!.point : onBody(e) ? e!.point : face!.point;
   return {
     body,
-    face: face?.body === body ? face.index : null,
-    ...(face?.body === body ? { face_ref: refOf(body, "faces", face.index) } : {}),
+    face: face?.body === body && face.cap === undefined ? face.index : null,
+    ...(face?.body !== body ? {} : face.cap === undefined ? { face_ref: refOf(body, "faces", face.index) } : { section_cap: true as const, section_plane: face.cap }),
     ...(onBody(e) ? { edge: e!.index, edge_ref: refOf(body, "edges", e!.index) } : {}),
     ...(onBody(v) ? { vertex: v!.index, vertex_ref: refOf(body, "vertices", v!.index) } : {}),
     point: clean(point),

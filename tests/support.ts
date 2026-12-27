@@ -95,7 +95,7 @@ export function kernelReads(k: typeof kernel): Pick<
   | "faceInside"
   | "facesAmong"
   | "faceGeometry"
-  | "section"
+  | "section" | "sectionRegions"
   | "silhouette"
   | "boolean"
   | "lumps"
@@ -165,6 +165,7 @@ export function kernelReads(k: typeof kernel): Pick<
     facesAmong: k.facesAmong.bind(k),
     faceGeometry: k.faceGeometry.bind(k),
     section: k.section.bind(k),
+    sectionRegions: k.sectionRegions.bind(k),
     silhouette: k.silhouette.bind(k),
     boolean: k.boolean.bind(k),
     lumps: k.lumps.bind(k),

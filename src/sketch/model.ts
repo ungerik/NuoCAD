@@ -276,10 +276,12 @@ export interface SketchModel {
 }
 
 /** A sketch's own options, under upstream's SketchView names: `three_d` lets drawing leave the sketch plane (3D Sketch),
- *  `hide_grid` hides its grid while it is open. Each is absent at its default (false). */
+ *  `hide_grid` hides its grid while it is open, `slice` cuts away the model in front of its plane while it is open. Each
+ *  is absent at its default (false). */
 export interface SketchOptions {
   readonly three_d?: true;
   readonly hide_grid?: true;
+  readonly slice?: true;
 }
 
 /** Whether the sketch has 3D on: its drawing may leave its plane (upstream view.three_d). */

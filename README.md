@@ -178,6 +178,10 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   upstream's intended contacts; requirements in the log (`requirement.clearance`, `requirement.no_overlap`,
   `requirement.rationale`) checked again on every replay, never loosened without a reason; and the Interference dialog
   (SOLID › INSPECT) with Make requirement, beside a Requirements folder in the browser.
+- **[Section Analysis](docs/plans/2026-12-27-section-view.md)** (INSPECT › Section Analysis) cuts the view open
+  with up to six planes or a slice. The bodies stay whole. Save sections by name and show them again from the
+  browser's Analysis folder. While editing a sketch, turn on Slice to see inside at its plane.
+  Agents can make the same cuts with `inspect.section` and measure them with `inspect.section.measure`.
 - **Canvases and plan scans** (`src/ops/canvas*.ts`, `src/image/`, `src/compute/`, `src/bridge/`,
   [docs/compute-bridge.md](docs/compute-bridge.md)): reference images on a plane or a body's face
   (decals), calibrated, straightened and framed by a sketch; tracing an image into a sketch
@@ -200,7 +204,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   with no bridge (its own listener, the same Agent access), and before a tab links on a
   design of the bridge's own; `screenshot` and `view` give
   it pictures from its own camera with labelled bodies, faces, edges and sketch entities and with bodies left out or faded in one picture, picks, highlights and the
-  user's selection; `show_design` puts a live 3D view of the design in the chat of a client that shows MCP Apps, which
+  user's selection. The `section` parameter of `screenshot` cuts just that picture or shows the model whole.
+  `show_design` puts a live 3D view of the design in the chat of a client that shows MCP Apps, which
   follows every change, shows the agent's highlights and tells the agent what the user clicks; `sketch.picture` draws one sketch plane at a known scale and `inspect.compare_picture` scores the
   model's outline against a reference picture; `nuocad-mcp` draws the same pictures in software without a browser, and started with no design
   file works in the tab linked to the bridge, or on a design of its own that moves into a tab linking later while it
@@ -239,9 +244,9 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: twenty-five scripted demos that together show most construction commands (still without a demo: the
+- **Feature demos**: twenty-seven scripted demos that together show most construction commands (still without a demo: the
   plan-scan ones — SVG and DXF import, canvases, emboss, engrave — parameters, requirements and intended contacts, STEP
-  and mesh imports, `solid.remove` and `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`),
+  and mesh imports, mesh conversion, `solid.remove` and `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`),
   watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in

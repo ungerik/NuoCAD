@@ -21,6 +21,7 @@ import { bodyMaterial, lifted, srgb } from "./materials";
 import { lookGroups, type LookGroup } from "./looks";
 import { curvePolyline } from "../../sketch/geom";
 import { gridLayout, gridSegments } from "../../view/grid";
+import type { ViewScene } from "../../view/scene";
 import { conflictHeld } from "../sketch/annotate";
 import { planeCorners } from "./pick";
 import { pixelSize, view } from "./view";
@@ -50,10 +51,18 @@ export const AGENT_VIEW_AXES = "axes";
 
 /** `userData` of what is drawn on bodies apart from their own objects (an agent's marks, a decal): the bodies it lies on,
  *  so a picture that leaves them all out leaves it out too. `tint`: it covers their faces, and goes with one that is
- *  faded as well, which it would show solid. */
+ *  faded as well, which it would show solid. `cut`: it is drawn as the view's section leaves the bodies, so a picture cut
+ *  otherwise shows what this makes of that picture's scene instead: nothing, where the picture leaves nothing of it. */
 export interface DrawnOn {
   readonly on: readonly { readonly body: string; readonly placement: number }[];
   readonly tint?: true;
+  readonly cut?: (s: ViewScene) => OwnObject | null;
+}
+
+/** An object one picture shows, made for it; `free` it when the picture is drawn. */
+export interface OwnObject {
+  readonly object: THREE.Object3D;
+  readonly free: () => void;
 }
 
 function untrack(m: THREE.Material): void {
@@ -492,22 +501,34 @@ export function bodyForPicture(view: BodyView, mesh: DisplayTessellation, opacit
 
 /** Faces of a body drawn over it in one colour, shaded (a preview's added material). */
 export function FacesTint({ mesh, faces, color }: { mesh: DisplayTessellation; faces: readonly number[]; color: string }) {
-  const geometry = useMemo(() => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
-    g.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
-    const parts = faces.flatMap((k) => (mesh.faces[k] ? [mesh.indices.subarray(mesh.faces[k]!.start, mesh.faces[k]!.start + mesh.faces[k]!.count)] : []));
-    const idx = new Uint32Array(parts.reduce((n, p) => n + p.length, 0));
-    let at = 0;
-    for (const p of parts) idx.set(p, at), (at += p.length);
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
-    return g;
-  }, [mesh, faces]);
-  // Pulled toward the eye as a face highlight is, so it wins over the body's own faces; under the highlights (order 0.5).
-  const material = useMemo(() => trackShaded(bodyMaterial({ base: srgb(color), lit: true, offset: -1 })), [color]);
+  const geometry = useMemo(() => tintGeometry(mesh, faces), [mesh, faces]);
+  const material = useMemo(() => tintMaterial(color), [color]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => untrack(material), [material]);
-  return <mesh geometry={geometry} material={material} renderOrder={0.5} />;
+  return <mesh geometry={geometry} material={material} renderOrder={TINT_ORDER} />;
+}
+/** Under the highlights. */
+const TINT_ORDER = 0.5;
+
+function tintGeometry(mesh: DisplayTessellation, faces: readonly number[]): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
+  const parts = faces.flatMap((k) => (mesh.faces[k] ? [mesh.indices.subarray(mesh.faces[k]!.start, mesh.faces[k]!.start + mesh.faces[k]!.count)] : []));
+  const idx = new Uint32Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) idx.set(p, at), (at += p.length);
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
+}
+/** Pulled toward the eye as a face highlight is, so it wins over the body's own faces. */
+const tintMaterial = (color: string) => trackShaded(bodyMaterial({ base: srgb(color), lit: true, offset: -1 }));
+
+/** FacesTint for one picture of the agent's (agentCanvas.ts), of the mesh that picture shows. */
+export function tintForPicture(mesh: DisplayTessellation, faces: readonly number[], color: string): OwnObject {
+  const geometry = tintGeometry(mesh, faces), material = tintMaterial(color), object = new THREE.Mesh(geometry, material);
+  object.renderOrder = TINT_ORDER;
+  return { object, free: () => (geometry.dispose(), untrack(material)) };
 }
 
 function FaceHighlight({ mesh, index, color, lit }: { mesh: DisplayTessellation; index: number; color: THREE.Vector3; lit: boolean }) {

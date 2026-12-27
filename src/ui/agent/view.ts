@@ -13,9 +13,13 @@ import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays } from "../../v
 import { marksIn, resolveRef } from "../../view/refs.js";
 import { screenFor } from "../../view/project.js";
 import { pictureScene } from "../../view/shown.js";
+import { sectionedScene } from "../../view/section.js";
+import type { PictureShown } from "../../mcp/view.js";
+import type { ViewScene } from "../../view/scene.js";
+import { shownSection } from "../section/shown.js";
 import { setAgentMarks, useAgentMarks } from "./marks.js";
 import { storeAt, WAIT_MS, watchChange } from "./userView.js";
-import { unsaved, useStore } from "../store.js";
+import { pushesShown, unsaved, useStore } from "../store.js";
 import { selectionNow } from "./selection.js";
 import { sceneAnswer } from "../../view/scenePayload.js";
 
@@ -28,9 +32,16 @@ export interface TabViewOptions {
 
 /** Whether the tab shows `revision` (the caller's last change) or later, waiting for it up to WAIT_MS: the tab's store
  *  catches up with an agent's session asynchronously, so a picture or a pick right after a change would otherwise see
- *  the design before it (V5). No revision: true at once. */
+ *  the design before it (V5). A change of the section on show moves no revision, so what the runtime pushed is waited
+ *  for as well. No revision: true at once. */
 async function caughtUp(revision: number | undefined): Promise<boolean> {
-  return revision === undefined || (await storeAt(revision, WAIT_MS)) !== null;
+  return revision === undefined || ((await storeAt(revision, WAIT_MS)) !== null && (await pushesShown(WAIT_MS)));
+}
+
+/** What a picture shows of the tab's design: cut by its own planes, else as the user's view is, an open dialog's too. */
+function shownScene(shown: PictureShown | undefined, lenient = false): ViewScene {
+  const s = useStore.getState();
+  return sectionedScene(pictureScene({ ...s, cut: shownSection(s) }, shown, lenient));
 }
 
 export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
@@ -61,7 +72,7 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
         const canvas = await drawViewport(Math.max(r.width, r.height));
         return { png: await pngOf(canvas), width: canvas.width, height: canvas.height, source: "viewport", camera: viewCamera(camera.get()), renderer: "webgl", labelled: [], unlabelled: [], hidden: [], ...(stale ? { warning: stale } : {}) };
       }
-      const s = pictureScene(useStore.getState(), r.shown);
+      const s = shownScene(r.shown);
       let c = cameras.get(r.session);
       if (r.camera) c = orbitCamera(r.camera);
       else if (r.view) c = turned(c, r.view, r.width / r.height, view.bounds);
@@ -73,7 +84,7 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
         return b ? s.meshes.get(b.meshId) : undefined;
       };
       const ids = r.labels === "none" || r.labels === "sketch" ? null : r.labels;
-      const { canvas, pixels } = drawModel(c, { width: r.width, height: r.height, grid: r.grid, axes: r.axes, ids, meshOf, transparent: r.transparent === true, shown: s });
+      const { canvas, pixels } = drawModel(c, { width: r.width, height: r.height, grid: r.grid, axes: r.axes, ids, meshOf, transparent: r.transparent === true, shown: s, recut: r.shown?.section !== undefined });
       const ctx = canvas.getContext("2d")!;
       const taken: { x: number; y: number; w: number; h: number }[] = [];
       const { labelled, unlabelled, more, hidden } = labelAnswer(r.labels, s, pixels, screenFor(c, r.width, r.height), (tag, at) => writeLabel(ctx, tag, at, taken));
@@ -89,12 +100,11 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
 
     async pick(r: PickRequest): Promise<PickAnswer> {
       await caughtUp(r.revision);
-      const s = useStore.getState();
-      if ("rays" in r) return { frame: "rays", hits: pickRays(r.rays, s, view.bounds) };
+      if ("rays" in r) return { frame: "rays", hits: pickRays(r.rays, shownScene(undefined), view.bounds) };
       // The user's view as it is drawn now, or the session's last picture.
       const shot: Shot | null = r.frame === "viewport" ? { camera: camera.get(), width: view.width, height: view.height } : cameras.shot(r.session);
       if (!shot) throw noPicture();
-      const hits = pickPixels(r.pixels, screenFor(shot.camera, shot.width, shot.height), pictureScene(s, shot.shown, true), view.bounds);
+      const hits = pickPixels(r.pixels, screenFor(shot.camera, shot.width, shot.height), shownScene(shot.shown, true), view.bounds);
       return { frame: r.frame, hits, width: shot.width, height: shot.height, camera: viewCamera(shot.camera) };
     },
 

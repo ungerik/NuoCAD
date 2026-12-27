@@ -250,6 +250,16 @@ export class DocumentLog {
     return this.undone.at(-1);
   }
 
+  /** How many undos a redo could still take back. */
+  get undoneCount(): number {
+    return this.undone.length;
+  }
+
+  /** The change of several entries that the entry at `index` is part of (EntryMeta.unit). */
+  unitAt(index: number): string | undefined {
+    return this.entries[index]?.entry.unit;
+  }
+
   /** Entries on the ancestor path root→head, in log order, `head` entries excluded (they are cursor moves). `head`: an
    *  earlier one, for the design as it stood there. */
   path(head = this._head): LogEntry[] {

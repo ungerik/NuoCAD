@@ -24375,12 +24375,321 @@
       "toolName": "inspect_section",
       "method": "ops.inspect.section",
       "namespace": "inspect",
-      "effects": "read-only",
-      "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "summary": "Cuts the view open with up to six planes, the cut faces closed and hatched: moves, adds, hides or removes a plane, or turns the section off. No geometry changes; each change is one undo step, and only `save` keeps it with the design.",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "plane (XY, XZ, YZ, a construction plane, or {origin, normal}) with offset or at, flip, slice (a slab)",
+        "add, replace, remove, hide, show (planes by id), folder, clear",
+        "hatch",
+        "save: a name"
+      ],
+      "rejectedModes": [
+        "null for a key left out"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "plane": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text",
+                "description": "XY, XZ or YZ, or a construction plane by its name or step id"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "a point on the plane, mm (default the world origin)"
+                  },
+                  "normal": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple",
+                    "description": "its direction, of any length but zero"
+                  }
+                },
+                "required": [
+                  "normal"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the plane: XY (its normal +Z), XZ (+Y), YZ (+X), a construction plane by its name or step id, or {origin, normal} in the world"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000,
+                "x-kind": "coordinate"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how far the cut moves against the plane's normal as given, before any flip: positive cuts more away, into the part from a face's outward plane (XY: -Z, XZ: -Y, YZ: -X)"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000,
+                "x-kind": "coordinate"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the cut's world coordinate on the named plane's axis (XY: Z, XZ: Y, YZ: X), instead of offset"
+          },
+          "flip": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "hide the other side; the plane stays where it is"
+          },
+          "slice": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000,
+                "x-kind": "coordinate"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "hide both sides, keeping only a slab this thick (mm) about the plane; 0: just the cut. It counts as two planes. Without it, a plane made or moved hides one side"
+          },
+          "hatch": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "hatch the cut faces, for the whole section (default true, or as it was with add or replace)"
+          },
+          "clear": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: turn the section off, all its planes"
+          },
+          "add": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "add the plane to the section, starting one if there is none, instead of replacing it: the section keeps only what every plane keeps (at most 6 planes, hidden ones included)"
+          },
+          "replace": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "a plane's id: move that plane to `plane`, keeping its id and the others; a hidden one is shown"
+          },
+          "remove": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "a plane's id: take it out (the last turns the section off)"
+          },
+          "hide": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "x-kind": "integer"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-kind": "expression",
+                      "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                    }
+                  ]
+                },
+                "maxItems": 24,
+                "x-kind": "array"
+              }
+            ],
+            "x-kind": "union",
+            "description": "a plane's id or a list of them: they stay in the section and cut nothing until shown"
+          },
+          "show": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "x-kind": "integer"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-kind": "expression",
+                      "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                    }
+                  ]
+                },
+                "maxItems": 24,
+                "x-kind": "array"
+              }
+            ],
+            "x-kind": "union",
+            "description": "a plane's id or a list of them: show hidden planes again"
+          },
+          "folder": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "the Analysis folder's eye: false hides the planes on show, true brings them back"
+          },
+          "save": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "a name (1 to 128 characters once the spaces around it are cut): keep the plane made or moved as a saved section too, replacing one of that name, in the same undo step; with replace, a saved section that has the plane moved keeps its other planes"
+          }
+        },
+        "x-kind": "object"
+      },
       "resultSchema": null,
       "authored": false
     },
@@ -24389,12 +24698,29 @@
       "toolName": "inspect_section_delete",
       "method": "ops.inspect.sectionDelete",
       "namespace": "inspect",
-      "effects": "read-only",
-      "batchable": false,
-      "supportedVariants": [],
+      "summary": "Deletes a saved section; its planes leave the section on show with it.",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "section (by name)"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "section": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the saved section, by name: its planes leave the section on show with it"
+          }
+        },
+        "required": [
+          "section"
+        ],
+        "x-kind": "object"
+      },
       "resultSchema": null,
       "authored": false
     },
@@ -24405,12 +24731,140 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "the saved sections in the order they were made",
+        "shown: the saved one on show exactly as saved"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "planes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "its number in the section, which `replace`, `remove`, `hide` and `show` take"
+                      },
+                      "origin": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "a point on it, mm"
+                      },
+                      "normal": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "a unit vector: what lies on this side is hidden"
+                      },
+                      "hidden": {
+                        "type": "boolean",
+                        "x-kind": "flag",
+                        "description": "it stays in the section and cuts nothing"
+                      },
+                      "slice": {
+                        "type": "number",
+                        "x-kind": "number",
+                        "description": "the slab's thickness, mm: both sides are hidden"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "origin",
+                      "normal",
+                      "hidden"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "maxItems": 6,
+                  "x-kind": "array"
+                },
+                "hatch": {
+                  "type": "boolean",
+                  "x-kind": "flag"
+                }
+              },
+              "required": [
+                "name",
+                "planes",
+                "hatch"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the saved sections in the order they were made"
+          },
+          "shown": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the saved section that is on show exactly as saved; null while the Analysis folder is hidden, too"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "sections",
+          "shown"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.section.measure": {
       "canonicalId": "inspect.section.measure",
@@ -24419,24 +24873,373 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "plane (XY, XZ, YZ, a construction plane, or {origin, normal})",
+        "offset or at, as inspect.section takes them",
+        "bodies (by name; a further place of a component's body by its world name)",
+        "a plane within 1e-6 mm of a flat face measures that face"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "plane": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text",
+                "description": "XY, XZ or YZ, or a construction plane by its name or step id"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "a point on the plane, mm (default the world origin)"
+                  },
+                  "normal": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple",
+                    "description": "its direction, of any length but zero"
+                  }
+                },
+                "required": [
+                  "normal"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the plane: XY (its normal +Z), XZ (+Y), YZ (+X), a construction plane by its name or step id, or {origin, normal} in the world"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000,
+                "x-kind": "coordinate"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how far the cut moves against the plane's normal as given, before any flip: positive cuts more away, into the part from a face's outward plane (XY: -Z, XZ: -Y, YZ: -X)"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000,
+                "x-kind": "coordinate"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the cut's world coordinate on the named plane's axis (XY: Z, XZ: Y, YZ: X), instead of offset"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "body-ref",
+              "description": "a body's name"
+            },
+            "maxItems": 10000,
+            "x-kind": "array",
+            "description": "the bodies to measure, by name; each is listed, with area 0 when the plane misses it (default: every body the plane cuts)"
+          }
+        },
+        "required": [
+          "plane"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "origin": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "a point on the plane measured, mm"
+          },
+          "normal": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "its unit normal"
+          },
+          "area_mm2": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "the area of the cut, every listed body's summed"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "a body by name (a further place of a component's body by its world name)"
+                },
+                "area_mm2": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "perimeter_mm": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "the outer loops and the holes"
+                },
+                "region_count": {
+                  "type": "integer",
+                  "x-kind": "integer"
+                },
+                "regions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "area_mm2": {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      "perimeter_mm": {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      "centroid": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "in the world, mm"
+                      },
+                      "holes": {
+                        "type": "integer",
+                        "x-kind": "integer"
+                      }
+                    },
+                    "required": [
+                      "area_mm2",
+                      "perimeter_mm",
+                      "centroid",
+                      "holes"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "the separate regions, largest first"
+                }
+              },
+              "required": [
+                "body",
+                "area_mm2",
+                "perimeter_mm",
+                "region_count",
+                "regions"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "unmeasured": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "reason": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "body",
+                "reason"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "bodies left out of area_mm2: mesh bodies, open bodies and sections that can't be read exactly"
+          }
+        },
+        "required": [
+          "origin",
+          "normal",
+          "area_mm2",
+          "bodies",
+          "unmeasured"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.section.rename": {
       "canonicalId": "inspect.section.rename",
       "toolName": "inspect_section_rename",
       "method": "ops.inspect.sectionRename",
       "namespace": "inspect",
-      "effects": "read-only",
-      "batchable": false,
-      "supportedVariants": [],
+      "summary": "Renames a saved section.",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "section, name"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "section": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the saved section, by name"
+          },
+          "name": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the new name, 1 to 128 characters once the spaces around it are cut; no other saved section may have it"
+          }
+        },
+        "required": [
+          "section",
+          "name"
+        ],
+        "x-kind": "object"
+      },
       "resultSchema": null,
       "authored": false
     },
@@ -24445,12 +25248,46 @@
       "toolName": "inspect_section_save",
       "method": "ops.inspect.sectionSave",
       "namespace": "inspect",
-      "effects": "read-only",
-      "batchable": false,
-      "supportedVariants": [],
+      "summary": "Saves the section on show, or one plane of it, with the design under a name; a saved section of that name is replaced.",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "the whole section, hidden planes too",
+        "plane: one plane alone"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "what to call it, 1 to 128 characters once the spaces around it are cut; a saved section of that name is replaced"
+          },
+          "plane": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "keep only this plane of the section (by id), as one on show, instead of the whole section"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "x-kind": "object"
+      },
       "resultSchema": null,
       "authored": false
     },
@@ -24459,12 +25296,35 @@
       "toolName": "inspect_section_show",
       "method": "ops.inspect.sectionShow",
       "namespace": "inspect",
-      "effects": "read-only",
-      "batchable": false,
-      "supportedVariants": [],
+      "summary": "Shows a saved section in place of the one on show, or with `add` beside it.",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "section (by name)",
+        "add"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "section": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the saved section, by name"
+          },
+          "add": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "add its planes to the section on show instead of replacing it (a plane already there is shown, not added twice)"
+          }
+        },
+        "required": [
+          "section"
+        ],
+        "x-kind": "object"
+      },
       "resultSchema": null,
       "authored": false
     },
@@ -38735,11 +39595,17 @@
                 "type": "boolean",
                 "x-kind": "flag",
                 "description": "the grid shows while the sketch is open"
+              },
+              "slice": {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "the model in front of the sketch plane is cut away while the sketch is open"
               }
             },
             "required": [
               "sketch_3d",
-              "grid"
+              "grid",
+              "slice"
             ],
             "x-kind": "object",
             "description": "the sketch's options (sketch.options)"
@@ -39920,15 +40786,16 @@
       "toolName": "sketch_options",
       "method": "ops.sketch.options",
       "namespace": "sketch",
-      "summary": "Switches a sketch's 3D Sketch and grid settings.",
+      "summary": "Switches a sketch's 3D Sketch, grid and Slice settings.",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
         "sketch_3d",
-        "grid"
+        "grid",
+        "slice"
       ],
       "rejectedModes": [
-        "show_profile, show_points, show_dimensions, show_constraints, show_projected, show_construction, show_control_polygons, snap and slice (the per-sketch display options are not ported)",
+        "show_profile, show_points, show_dimensions, show_constraints, show_projected, show_construction, show_control_polygons and snap (the per-sketch display options are not ported)",
         "a call that sets nothing, which upstream answers with the options as they are (sketch.inspect reads them)"
       ],
       "dependencies": [],
@@ -39945,6 +40812,11 @@
             "required": [
               "grid"
             ]
+          },
+          {
+            "required": [
+              "slice"
+            ]
           }
         ],
         "properties": {
@@ -39955,6 +40827,10 @@
           "grid": {
             "type": "boolean",
             "description": "the sketch's grid shown while it is open"
+          },
+          "slice": {
+            "type": "boolean",
+            "description": "Slice: the model in front of the sketch plane (the side its normal points to) cut away in the view while the sketch is open, in place of a Section Analysis on show"
           },
           "sketch": {
             "type": "string",

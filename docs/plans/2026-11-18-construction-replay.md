@@ -295,10 +295,11 @@ replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
   go when the person moves the view, and Follow recording takes it again. The recorder also keeps each click and
   drag in model coordinates (on the open sketch's plane, else on the plane through the camera's target), and the
   replay draws a pointer gliding to each pick and tracing each drag (`src/ui/viewport/ReplayOverlay.tsx`), with a card
-  naming the dialog a step was made with and its field values.
+  naming the dialog a step was made with and its field values. Since 2026-12-27 a track also holds the Section Analysis on
+  show, and the replay cuts the view with it (`2026-12-27-section-view.md`).
 - Step 4's follow-ups: an extrude or fillet grows to its size before it lands (the runtime's `replay.grow`, a preview
   at a fraction of its distance or radius over the design before it); with no camera recorded the view turns onto a
-  sketch that opens and onto the bodies a step makes or changes; Export Video plays the replay from the start and
+  sketch that opens, back when it ends (2026-12-27) and onto the bodies a step makes or changes; Export Video plays the replay from the start and
   records the viewport, the pointer and the captions as WebM, or MP4 where the browser records no WebM (`src/ui/video.ts`,
   MediaRecorder, at most 1920 px wide and 30 minutes long).
 - After review: Open and Watch Recording read the file in a worker (`src/project/worker.ts`), and on the page

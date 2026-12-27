@@ -64,7 +64,20 @@ export interface SceneBody extends ScenePlace {
   /** Per face, edge and corner of the display mesh. */
   readonly faces: readonly SceneName[];
   readonly edges: readonly SceneName[];
-  readonly vertices: readonly (SceneName & { readonly point: Vec3 })[];
+  /** `cut`: a Section Analysis cuts it away, so it is neither drawn nor picked. */
+  readonly vertices: readonly (SceneName & { readonly point: Vec3; readonly cut?: true })[];
+  /** The Section Analysis on show cuts it: its mesh is the part kept, with the faces and edges cut away empty. */
+  readonly section?: SceneCut;
+}
+
+/** What closes a body where a Section Analysis cuts it (src/view/section.ts CutBody), its arrays as base64. */
+export interface SceneCut {
+  /** `plane`: the section plane's id; Float32 xyz per vertex; Uint32, three per triangle. */
+  readonly caps: readonly { readonly plane: number; readonly normal: Vec3; readonly positions: string; readonly indices: string }[];
+  /** The outlines of the cut faces: Float32 segment pairs. */
+  readonly lines: string;
+  /** Which of the hatches the cut faces take (section.ts hatchParts), null: plain, in the body's own colour. */
+  readonly hatch: number | null;
 }
 
 /** A display mesh (kernel DisplayTessellation), its arrays as base64. */
@@ -288,8 +301,11 @@ export function repick(p: Picked, before: PickedIn, after: ScenePayload): Picked
     const from = sketch(before), to = sketch(after), was = curve(from), now = curve(to);
     return was && now && was.by === now.by && placeOf(from!, [to!], before, after) ? [pickCurve(to!, p.id)] : [];
   }
-  // The mesh's id and its points: each runtime counts its ids from 1, so the id alone may be another design's mesh.
-  const sameMesh = (a: SceneBody, b: SceneBody) => a.meshId === b.meshId && before.meshes[a.meshId]?.positions === after.meshes[b.meshId]?.positions;
+  // The mesh's id and its points: each runtime counts its ids from 1, so the id alone may be another design's mesh. A
+  // section leaves a body its faces, edges and corners by the same numbers, and those tell its mesh where the points don't.
+  const named = (b: SceneBody) => JSON.stringify([b.faces, b.edges, b.vertices.map((v) => v.point)]);
+  const sameMesh = (a: SceneBody, b: SceneBody) =>
+    a.meshId === b.meshId && (before.meshes[a.meshId]?.positions === after.meshes[b.meshId]?.positions || ((a.section !== undefined || b.section !== undefined) && named(a) === named(b)));
   const was = before.bodies.find((b) => pickedOn(p, b));
   if (!was) return [];
   const now = bodyIn(was, before, after);

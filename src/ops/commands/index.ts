@@ -31,6 +31,7 @@ import { inspectCompareDesigns } from "./inspect.compare_designs.js";
 import { inspectComparePicture } from "./inspect.compare_picture.js";
 import { inspectMeasure } from "./inspect.measure.js";
 import { inspectParameterSweep, inspectParameterVariants } from "./inspect.parameter_sweep.js";
+import { inspectSectionList, inspectSectionMeasure } from "./inspect.section.js";
 import { inspectSilhouette } from "./inspect.silhouette.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
@@ -89,6 +90,8 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   materialDirectional,
   inspectCenterOfMass,
   inspectSilhouette,
+  inspectSectionList,
+  inspectSectionMeasure,
   inspectComparePicture,
   inspectCompare,
   inspectCompareDesigns,

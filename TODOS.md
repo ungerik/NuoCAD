@@ -1277,7 +1277,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `0b976da3`, 2026-12-25) marks `not_started`, grouped by feature. The
-  table lists all 361 units once each: 332 commands and 29 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 354 units once each: 325 commands and 29 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1339,7 +1339,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Occurrence on/off and BOM type | `occurrence.enable`, `occurrence.bom_type` | 2 | — | — |
 | **Inspect** | | | | |
 | List the threads of a design | `model.threads` | 1 | — (`get_state`'s `threads` answers most of it: size, class, hand, starts, modelled or not) | P3 |
-| Section views | `inspect.section`, `inspect.section.save`, `inspect.section.show`, `inspect.section.list`, `inspect.section.rename`, `inspect.section.delete`, `inspect.section.measure` | 7 | — | — |
 | Surface quality | `inspect.continuity`, `inspect.control_net`, `inspect.control_net_check`, `inspect.curvature_comb`, `inspect.curvature_map`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map`, `inspect.surface_types`, `inspect.face_kernel_info`, `inspect.minimum_radius` | 11 | — | — |
 | Manufacturability | `inspect.accessibility`, `inspect.draft`, `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.thickness`, `inspect.holes`, `inspect.hole_stacks` | 8 | — | — |
 | Point queries and analysis | `inspect.classify_points`, `inspect.analysis`, `inspect.terminals` | 3 | — | — |
@@ -1712,7 +1711,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     ported 2026-11-18 (#28); what remains is in "Sketch-tool UI commits triaged at 578451de" above.
 - **Not ported, outside the sketch work:** type-level params changes on in-scope units nobody has ported yet, read
   when each is ported: `doc.open` (`reader?`), `file.insert_step` (`reader?`, `rigid_members?`; `flatten` landed 2026-12-20),
-  `inspect.section` (`add?`, `folder`, `planes`, `remove`, `replace?`), `view.save` (`up?`); reworded docs of
+  `inspect.section` (all of them landed with it 2026-12-27), `view.save` (`up?`); reworded docs of
   `model.faces`.
 - ~~**The UI triage for this pin is not done:**~~ Done later at `0d753a90` (`docs/plans/2026-12-13-ui-port-backlog.md`;
   `ui.baseline` is now `b01cd951`). The sketch-tool commits went to package 7.
@@ -1897,6 +1896,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     curves and the model) of `docs/plans/2026-12-18-3d-sketches.md`, and built with them.
 - **See them:** `scripts/solidcraft-capture.py` and the `solidcraft-capture` skill show each in upstream's app.
 - **Priority:** P3 for Helix and Solid Sweep; the constraints follow their plan. **Depends on:** nothing for the first two.
+
+## P3 — Section Analysis: what is left (2026-12-27)
+
+- **What:** the section view is built (`docs/plans/2026-12-27-section-view.md`), with all seven `inspect.section` commands.
+  Left:
+  - **Export Current View as DXF cut by the section** (upstream `801501a34a`) comes with `file.export_view_dxf`.
+  - **Inches in the dialog** come with the design's units (`document.units`).
+- **Why:** neither keeps anybody from cutting a model open.
+- **Effort:** S each. **Depends on:** the export on `file.export_view_dxf`, inches on `document.units`.
 
 ## P3 — Split Body: what the 2026-12-25 port left
 

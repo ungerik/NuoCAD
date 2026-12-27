@@ -2221,71 +2221,71 @@
       "id": "inspect.section",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:69",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sectionCalls.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Upstream's params, plane ids, six-plane limit, refusals, own undo step and values (its own tests). The section on show is view state, not saved. Differs: coordinates to 1e6 mm (upstream 1e9); null refused; a change inside Edit Sketch is its own undo step; the cut is made on the display meshes (upstream per pixel); the app offers it outside a sketch only."
     },
     {
       "id": "inspect.section.delete",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:39",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sectionCalls.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: As upstream: the planes on show from it leave with it, in one undo step."
     },
     {
       "id": "inspect.section.list",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:44",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.section.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: As upstream."
     },
     {
       "id": "inspect.section.measure",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:55",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.section.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Upstream's regions from the exact faces, with its test's values (#36406). Differs: without bodies, hidden ones count too (the runtime does not know which the tab hides)."
     },
     {
       "id": "inspect.section.rename",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:34",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sectionCalls.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: As upstream, a step of the log."
     },
     {
       "id": "inspect.section.save",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:24",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sectionCalls.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: Upstream's names, limits and replacing; lands as a step of the log, so it is saved and undone with the design."
     },
     {
       "id": "inspect.section.show",
       "kind": "command",
       "source": "crates/engine/src/cmd/section.rs:29",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sectionCalls.ts",
+      "status": "ported",
+      "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0b976da3bc24: As upstream; it changes the section on show only and lands no log entry."
     },
     {
       "id": "inspect.silhouette",
@@ -4065,7 +4065,7 @@
       "status": "reconciled",
       "lastReconciled": "0b976da3bc2406ccde5b057f049805e1a13a8ab6",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: sketch_3d and grid; the display options and the read form refused; 0b976da3bc24: no change: no behaviour moved"
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: sketch_3d and grid; the display options and the read form refused; 0b976da3bc24: no change: no behaviour moved; 0b976da3bc24: slice too: the view cut at the plane of the sketch being edited, in place of the section on show"
     },
     {
       "id": "sketch.paste",

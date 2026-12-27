@@ -171,6 +171,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "solid.hole",
   "inspect.measure",
   "inspect.interference",
+  "inspect.section",
   "inspect.compare",
   "inspect.compare_designs",
   "inspect.center_of_mass",

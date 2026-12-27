@@ -29,6 +29,7 @@ import { isMetadataCommand } from "./metadata.js";
 import { isParameterCommand } from "./parameters.js";
 import type { Replayer, ReplayState } from "./replay.js";
 import { sameCopy, worldBodies, worldState } from "./worldBodies.js";
+import { isSectionStep } from "./section.js";
 import { isContactCommand, type FaceRef, type RequirementCommand } from "./requirement-params.js";
 import { entityRefsIn, recordedPicked, recordedSources, refKey, sourceText, staleSource } from "./sources.js";
 
@@ -226,8 +227,8 @@ export function evaluateRequirements(state: Omit<ReplayState, "requirements">, f
   const out: RequirementVerdict[] = [];
   const status = new Map(state.steps.map((s) => [s.stepId, s]));
   // A step that did not build leaves the design other than the log says: nothing measured on it is evidence.
-  // Steps that build no geometry (intended contacts, design properties, looks, materials) leave the design as the log says when they fail.
-  const broken = state.steps.find((s) => s.status !== "ok" && s.status !== "retracted" && !isContactCommand(s.command) && !isMetadataCommand(s.command) && !isParameterCommand(s.command) && !isAppearanceStep(s.command) && !isMaterialStep(s.command));
+  // Steps that build no geometry (intended contacts, design properties, looks, materials, saved sections) leave the design as the log says when they fail.
+  const broken = state.steps.find((s) => s.status !== "ok" && s.status !== "retracted" && !isContactCommand(s.command) && !isMetadataCommand(s.command) && !isParameterCommand(s.command) && !isAppearanceStep(s.command) && !isMaterialStep(s.command) && !isSectionStep(s.command));
   const onPath = new Set(folded.steps.filter((s) => !folded.retracted.has(s.stepId)).map((s) => s.stepId));
   const steps = new Map(folded.steps.map((s) => [s.stepId, s]));
   // The bodies where the world shows them: a moved part is measured where it stands.

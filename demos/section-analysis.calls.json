@@ -1,0 +1,27 @@
+{
+  "title": "Section Analysis",
+  "group": "Inspect",
+  "order": 10,
+  "description": "A bearing housing with a bushing and a shaft, looked into: a cut across, a cut along the axis, a groove sketched and cut inside the part with the view sliced at its sketch, the bushing corrected in the cut, and a quarter view kept with the design.",
+  "calls": [
+    {"intent": "the housing", "say": "A bearing housing starts as a Cylinder.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"radius": 30, "height": 50, "name": "Housing"}}},
+    {"intent": "the bushing's seat", "say": "A second Cylinder cuts the seat for a bushing from the top.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"radius": 16, "height": 30, "base": [0, 0, 20], "operation": "cut", "targets": ["Housing"]}}},
+    {"intent": "the hole for the shaft", "say": "A third goes all the way through, a little wider than the shaft.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"radius": 10, "height": 50, "operation": "cut", "targets": ["Housing"]}}},
+    {"intent": "the bushing", "say": "The bushing sits in the seat, a body of its own.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"radius": 16, "height": 22, "base": [0, 0, 20], "name": "Bushing"}}},
+    {"intent": "the bushing's bore", "say": "Its bore takes the shaft.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"radius": 8, "height": 22, "base": [0, 0, 20], "operation": "cut", "targets": ["Bushing"]}}},
+    {"intent": "the shaft", "say": "The shaft fills the bore. From outside, nothing shows how the three fit.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"radius": 8, "height": 80, "base": [0, 0, -15], "name": "Shaft"}}},
+    {"intent": "cut across the bushing", "say": "Section Analysis cuts the view open at a plane. Here it is 30 mm above the XY plane: a negative distance goes the way the plane faces. The parts stay whole, and each has its own hatch.", "call": {"op": "execute", "id": "inspect.section", "params": {"plane": "XY", "offset": -30, "save": "Section 1"}}},
+    {"intent": "cut along the axis", "say": "The XZ plane cuts along the axis. Other side hides the half towards us. Now the fit shows: the bushing ends 8 mm below the housing's top.", "call": {"op": "execute", "id": "inspect.section", "params": {"plane": "XZ", "offset": 0, "flip": true, "save": "Section 2"}}},
+    {"intent": "the first section deleted", "say": "Save keeps a section with the design. The cut across is not needed any more, so it is deleted.", "call": {"op": "execute", "id": "inspect.section.delete", "params": {"section": "Section 1"}}},
+    {"intent": "a name for the other", "say": "The other one gets a name that says what it shows.", "call": {"op": "execute", "id": "inspect.section.rename", "params": {"section": "Section 2", "name": "Along the axis"}}},
+    {"intent": "the bushing flush with the top", "say": "Edit Feature makes the bushing 30 mm high, and the cut follows: it now ends flush with the housing.", "call": {"op": "amend", "stepId": "$3", "params": {"height": 30}}},
+    {"intent": "its bore as high", "say": "Its bore becomes as high.", "call": {"op": "amend", "stepId": "$4", "params": {"height": 30}}},
+    {"intent": "a sketch inside the housing", "say": "The hole below the bushing gets a groove for a seal. Its sketch lies in the middle of the part.", "call": {"op": "sketch.create", "params": {"plane": "XZ", "name": "Seal groove"}}},
+    {"intent": "slice the view at the sketch", "say": "Slice, in the sketch palette, cuts away the model in front of the sketch plane, so the sketch lies open while it is drawn.", "call": {"op": "sketch.edit", "command": "sketch.options", "params": {"slice": true}}},
+    {"intent": "the groove's section", "say": "A rectangle reaches from inside the hole 4 mm into the housing.", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [9, -13], "p1": [14, -7]}}},
+    {"intent": "the sketch finished", "say": "Finish Sketch ends the slice too, and the section along the axis is back.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the groove cut a full turn", "say": "Revolve with Cut turns the rectangle about the Z axis. The groove shows on both sides of the shaft.", "call": {"op": "execute", "id": "solid.revolve", "params": {"axis": "Z", "operation": "cut", "targets": ["Housing"]}}},
+    {"intent": "a second plane", "say": "A second plane, YZ, joins the first. Only what both keep is left: a quarter of the part, open on two sides.", "call": {"op": "execute", "id": "inspect.section", "params": {"plane": "YZ", "offset": 0, "add": true, "save": "From the side"}}},
+    {"intent": "both planes kept as one", "say": "Both planes together are saved as Quarter. The browser's Analysis folder lists every saved section, and its eye shows or hides one.", "call": {"op": "execute", "id": "inspect.section.save", "params": {"name": "Quarter"}}}
+  ]
+}

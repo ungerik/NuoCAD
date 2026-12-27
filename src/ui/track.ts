@@ -2,13 +2,14 @@
 // they built. One JSON line per event, keyed by the log revision it happened at: the camera at each commit and where a
 // move stopped, the viewport size, the selection, the active tool and tab, a dialog and its field values, display
 // settings (hidden bodies, the origin, theme and snap; the sketches whose projected geometry is hidden, the construction
-// drawing mode and the sketch the Sketch Report window shows), and attempts that never landed (a refusal the status line showed). It is a sidecar in the project file
+// drawing mode and the sketch the Sketch Report window shows), the Section Analysis on show, and attempts that never landed (a refusal the status line showed). It is a sidecar in the project file
 // (`sessions/<id>.jsonl`), never log entries: a camera move in the log would advance the revision other writers check
 // and make a regression replay depend on how someone orbited. Its header names the log (the operationId of its first
 // entry) and the revisions it spans, so it is refused against another log. Deleting it loses nothing of the design.
 
 import { MODEL_RANGE_MM } from "../sketch/model";
 import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
+import { isSectionState, NO_SECTION, sameSection, type SectionState } from "../ops/section";
 import { MAX_EXPRESSION_BYTES } from "../ops/parameters";
 import { readCard } from "../ops/materialCard";
 import { choiceLabel } from "./compareDesigns";
@@ -51,6 +52,9 @@ export type TrackEvent = { readonly rev: number; /** ms since the track started 
    *  the Sketch Report window shows) came with the sketch packages: a track recorded before has none of them. `grid`
    *  (sketches whose Sketch Grid is hidden) came with the b01cd951 port; a track recorded before has none. */
   | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean; readonly planes?: readonly string[]; readonly projected?: readonly string[]; readonly construction?: boolean; readonly report?: string | null; readonly grid?: readonly string[] }
+  /** The Section Analysis on show from here on (null: none), which no log entry holds; a track recorded before 2026-12-27
+   *  has none, and its replay shows the design whole (section/replayed.ts). */
+  | { readonly kind: "section"; readonly section: SectionState | null }
   | { readonly kind: "refused"; readonly text: string }
   /** What a demo says about the step it is about to make (its calls file's `say`): a replay shows it while that step
    *  plays. */
@@ -260,6 +264,8 @@ export function dialogFields(d: Dialog): [string, string][] {
         }),
         ...(d.reverse ? ([[d.command.startsWith("construct.axis") ? "Reverse direction" : "Reverse normal", "yes"]] as [string, string][]) : []),
       ];
+    case "section":
+      return [["Plane", d.base?.label ?? "none"], ["Distance", d.distance], ["X Angle", d.xAngle], ["Y Angle", d.yAngle], ["Keep", d.keep === "slice" ? `Slice ${d.thickness}` : d.keep === "other" ? "Other side" : "This side"], ...(d.hatch ? [] : ([["Hatch lines", "no"]] as [string, string][]))];
     case "interference":
       return [["Bodies", d.bodies.join(", ") || "All bodies"], ["Clearance", d.clearance]];
     case "centerOfMass":
@@ -354,6 +360,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   thread: "Thread",
   hole: "Hole",
   measure: "Measure",
+  section: "Section Analysis",
   sketchPattern: "Sketch Pattern",
   sketchMove: "Move/Copy",
   moveBodies: "Move/Copy",
@@ -481,6 +488,8 @@ export function eventShapeOk(e: TrackEvent): boolean {
         && (x["construction"] === undefined || typeof x["construction"] === "boolean")
         && (x["report"] === undefined || x["report"] === null || str(x["report"]))
         && (x["grid"] === undefined || (list(x["grid"]) && (x["grid"] as unknown[]).every(str)));
+    case "section":
+      return x["section"] === null || isSectionState(x["section"]);
     case "refused":
     case "caption":
       return str(x["text"]);
@@ -610,6 +619,14 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["editing"] === undefined || str(d["editing"]));
     case "measure":
       return list(d["items"]);
+    case "section": {
+      const b = d["base"], worked = d["worked"];
+      return (b === null || (obj(b) && v3(b["origin"]) && v3(b["x"]) && v3(b["y"]) && str(b["label"]) && (b["label"] as string).length <= 300 && (b["name"] === undefined || ["XY", "XZ", "YZ"].includes(b["name"] as string))))
+        && ["distance", "xAngle", "yAngle", "thickness"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
+        && ["this", "other", "slice"].includes(d["keep"] as string) && ["hatch", "showPlanes"].every((k) => typeof d[k] === "boolean")
+        && (d["editing"] === null || num(d["editing"])) && (d["saved"] === null || (str(d["saved"]) && (d["saved"] as string).length <= 200)) && (d["pivot"] === null || v3(d["pivot"]))
+        && obj(worked) && Object.keys(worked).length <= 8 && Object.values(worked).every((v) => v === null || num(v));
+    }
     case "insertSvg": {
       const f = d["filter"];
       const flags = (v: unknown) => obj(v) && Object.keys(v).length <= 10_000 && Object.values(v).every((x) => typeof x === "boolean");
@@ -787,12 +804,16 @@ export class TrackRecorder {
     this.push({ kind: "viewport", width: view.width, height: view.height });
     this.push({ kind: "camera", camera: camera.goal() });
     this.push(displayOf(useStore.getState()));
+    // The sitting before may have left a section on show; a design opens whole.
+    const on = sectionOf(useStore.getState());
+    if (on || this.header.from > 0) this.push({ kind: "section", section: on });
     const offStore = useStore.subscribe((n, p) => {
       // A replay's shown prefix is not this sitting's work: neither its changes nor the step back to the open design.
       if (n.replay || p.replay) return;
       // Another design is open: what was recorded is not its, and must not be saved into its file.
       if (n.snapshot?.document !== this.document) return this.start();
       if (n.snapshot?.state.revision !== p.snapshot?.state.revision) this.push({ kind: "camera", camera: camera.goal() });
+      if (n.snapshot !== p.snapshot && !sameSection(sectionOf(n) ?? NO_SECTION, sectionOf(p) ?? NO_SECTION)) this.push({ kind: "section", section: sectionOf(n) });
       if (n.selection !== p.selection) this.push({ kind: "selection", selection: n.selection });
       if (n.tool !== p.tool) this.push({ kind: "tool", tool: n.tool });
       if (n.tab !== p.tab) this.push({ kind: "tab", tab: n.tab });
@@ -893,6 +914,9 @@ export class TrackRecorder {
     this.events.push(event);
   }
 }
+
+/** The section on show in the open design; null when it has no plane. */
+const sectionOf = (s: ReturnType<typeof useStore.getState>): SectionState | null => (s.snapshot?.state.section?.planes.length ? s.snapshot.state.section : null);
 
 /** The display settings a track records, as the store and the drawing mode stand. */
 function displayOf(s: ReturnType<typeof useStore.getState>): EventBody {

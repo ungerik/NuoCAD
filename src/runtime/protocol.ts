@@ -88,6 +88,8 @@ export interface BodyView {
   readonly placement?: number;
   /** A mesh body (src/kernel/meshbody.ts): its faces select the body and name nothing a step can take. */
   readonly mesh?: true;
+  /** A surface body, or a mesh that does not close: a section's cut of it encloses nothing, so no face closes it. */
+  readonly open?: true;
 }
 
 /** A step on the path with its current params (amendments applied), for the timeline and edit dialogs. */
@@ -372,8 +374,9 @@ export interface KernelArrival {
 /** What the runtime tells a client unasked: an envelope without an id. */
 export type Pushed =
   /** Another client changed or replaced the document (a mutation, Open, New): `revision` is the log's revision now, and
-   *  `document` counts the documents opened, so a client also notices a replacement at the same revision. */
-  | { readonly kind: "revision"; readonly revision: number; readonly document: number }
+   *  `document` counts the documents opened, so a client also notices a replacement at the same revision. `section` counts
+   *  the changes of the Section Analysis on show, which are no revision of the design. */
+  | { readonly kind: "revision"; readonly revision: number; readonly document: number; readonly section?: number }
   /** A command was registered (extensions, step E2): `registry` is the new count. */
   | { readonly kind: "commands.changed"; readonly registry: number };
 

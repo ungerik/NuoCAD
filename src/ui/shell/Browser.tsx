@@ -50,6 +50,10 @@ import { isPrimitive } from "../../ops/primitives";
 import { faceOwner } from "../dialogs/facePicks";
 import { shellDialogFromParams } from "../dialogs/shellCalls";
 import { SHOW_UNPORTED, unported } from "../unported";
+import { analysisRows } from "../section/analysisRows";
+import { useSectionRename } from "../section/actions";
+import { pickSectionBase } from "../section/picks";
+import { isRow, pickSectionRow, usePickedSectionRow } from "../section/rowPick";
 import { BADGE_TEXT, BADGE_TIP, breakLink, openUpdateLinks, relinkLink, useLinks, watchLinks } from "../links";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
@@ -170,6 +174,8 @@ export function Browser() {
   const docName = useStore((s) => s.doc.name);
   const [open, setOpen] = useState<Record<string, boolean>>({ root: true, bodies: true, sketches: true, canvases: true, construction: true, requirements: true });
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const renamingSection = useSectionRename((x) => x.name);
+  const pickedSection = usePickedSectionRow();
   const [renamingComp, setRenamingComp] = useState<string | null>(null);
   const renaming = useCanvasRename((r) => r.id);
   const renamingDatum = useDatumRename((r) => r.id);
@@ -591,6 +597,28 @@ export function Browser() {
         }
       }
     }
+    if (isRoot)
+      for (const r of analysisRows(snap?.state, isOpen("analysis", true), renamingSection))
+        rows.push(
+          <Row key={r.key}
+            depth={depth + (r.deeper ? 2 : 1)}
+            icon={r.icon}
+            label={r.label}
+            dim={r.dim}
+            {...(r.title ? { title: r.title } : {})}
+            {...(r.eye ? { eye: r.eye } : {})}
+            {...(r.deeper ? {} : { open: isOpen("analysis", true), onFold: () => fold("analysis", true) })}
+            {...(r.edit ? { onDoubleClick: r.edit } : {})}
+            selected={isRow(pickedSection, r.row)}
+            onClick={() => pickSectionRow(r.row)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              pickSectionRow(r.row);
+              setMenu({ x: e.clientX, y: e.clientY, items: r.items() });
+            }}
+            {...(r.renamed ? { editor: <RenameField name={r.label} ariaLabel="Section name" done={r.renamed} /> } : {})}
+          />,
+        );
     // Requirements (docs/plans/2026-12-16-clearance-requirements.md): design-level, each with its status, checked on
     // every change; a click shows it in the view, the menu removes it (with why, when it is not met).
     if (isRoot) {
@@ -759,6 +787,7 @@ function planeRowPick(x: Sel): boolean {
     if (line) s.patchDialog(line as Partial<Dialog>);
     if (line || x.kind === "axis") return true;
   }
+  if (s.dialog?.kind === "section" && (x.kind === "plane" || x.kind === "cplane")) return pickSectionBase(x), true;
   if (!isPlaneDialog(s.dialog)) return false;
   // What is being edited is nothing to build it from.
   const patch = isStepSel(x) && x.step === s.dialog.editing ? null : planeDialogPatch(s.dialog, x);

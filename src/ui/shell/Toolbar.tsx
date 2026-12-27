@@ -47,6 +47,7 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   thread: "solid.thread",
   hole: "solid.hole",
   measure: "inspect.measure",
+  section: "inspect.section",
   sketchPattern: "sketch.pattern.rectangular",
   sketchMove: "sketch.move",
   offset: "sketch.offset",

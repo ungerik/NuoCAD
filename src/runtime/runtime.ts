@@ -128,9 +128,11 @@ export class CadRuntime {
     for (const a of session.adds.splice(0)) if (a.document === this.documents) this._ops.dropAsset(a.asset);
   }
 
-  /** The open document's revision and how many documents were opened: what a pushed revision carries. */
-  get changeKey(): { readonly revision: number; readonly document: number } {
-    return { revision: this._ops.revision, document: this.documents };
+  /** The open document's revision and how many documents were opened: what a pushed revision carries. `section`: how many
+   *  changes its Section Analysis has seen, which move no revision; absent before the first. */
+  get changeKey(): { readonly revision: number; readonly document: number; readonly section?: number } {
+    const section = this._ops.sectionOnShow.changes;
+    return { revision: this._ops.revision, document: this.documents, ...(section ? { section } : {}) };
   }
 
   /** Changes with what a snapshot draws, so that a view which asks every second need not have one built to learn that
@@ -159,7 +161,7 @@ export class CadRuntime {
     const copied = views.find((o) => o.lookClipboard !== given);
     if (copied) session.lookClipboard = copied.lookClipboard;
     const after = this.changeKey;
-    if (after.revision !== before.revision || after.document !== before.document) this.pushExcept(session, { kind: "revision", ...after });
+    if (after.revision !== before.revision || after.document !== before.document || after.section !== before.section) this.pushExcept(session, { kind: "revision", ...after });
     return res;
   }
 
@@ -474,7 +476,7 @@ export class CadRuntime {
         const placed = isIdentityMat(world)
           ? { faces, edges, vertices }
           : { faces: faces.map((f) => placedRef(f, world)), edges, vertices: vertices.map((v) => ({ ...v, point: applyPoint(world, v.point) })) };
-        return { name: b.name, step: b.step, maker: b.maker, meshId: id, ...placed, ...(isMeshBody(b.body) ? { mesh: true as const } : {}), ...(b.component !== undefined ? { component: b.component } : {}), ...(k > 0 ? { placement: k } : {}), ...(b.looks ? { looks: b.looks } : {}) };
+        return { name: b.name, step: b.step, maker: b.maker, meshId: id, ...placed, ...(isMeshBody(b.body) ? { mesh: true as const } : {}), ...(b.open ? { open: true as const } : {}), ...(b.component !== undefined ? { component: b.component } : {}), ...(k > 0 ? { placement: k } : {}), ...(b.looks ? { looks: b.looks } : {}) };
       });
     });
     if (commit) session.held = ids;

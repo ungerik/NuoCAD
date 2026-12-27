@@ -37,7 +37,7 @@ import { assetsOf, newProject, readDesignFile, sessionsOf, writeProject, type Pr
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { addAudio, AUDIO_INDEX, audioMimeOf, audioOf, wavDurationMs } from "../src/project/audio.js";
 import { evidenceOf, findEvidence } from "../src/project/evidence.js";
-import { DEMO_TRACK_ID } from "../src/runtime/demo-track.js";
+import { DEMO_TRACK_ID, lastSection } from "../src/runtime/demo-track.js";
 import { demoThumbnail } from "../src/runtime/thumbnail.js";
 import { errorText } from "../src/util/error.js";
 
@@ -95,7 +95,7 @@ if (cmd === "record") {
   const picture = r.track === undefined ? null : out.replace(/\.nuocad$/, ".png");
   let png: Uint8Array | null = null;
   try {
-    png = picture ? demoThumbnail(kernel, solver, r.log, r.assets) : null;
+    png = picture ? demoThumbnail(kernel, solver, r.log, r.assets, lastSection(r.track!)) : null;
   } catch (e) {
     refuse("E_RECORD_THUMBNAIL", `${file}: the gallery picture: ${errorText(e)}`);
   }

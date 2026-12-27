@@ -117,6 +117,11 @@ import { extensionSchema, parameterRefused, parameterReply, retractedSteps, step
 import { definition, evaluate, kindOf, references, valueOfKind, withoutFormulaMarker, type Lookup, type Value } from "./expr.js";
 import { componentMetadataCall, isVirtual } from "./partprops.js";
 import type { ComponentMetadataResult } from "./commands/component.metadata.js";
+import { isSectionStep, planeRows, type KeptSection, type SectionPlane, type SectionState } from "./section.js";
+import { planeNamed, sectionCall, type SectionPlanes, type SectionReply } from "./sectionCalls.js";
+import { SectionHistory, type SectionStepView } from "./sectionHistory.js";
+import type { SectionListResult, SectionMeasured } from "./commands/inspect.section.js";
+import { isSectionCommand, SECTION_KEYS, SECTION_PARAMS, type SectionCommand, type SectionMeasureParams } from "./section-params.js";
 import { CONTACT_PARAMS, isContactCommand, isRequirementCommand, MAX_CONTACTS, REQUIREMENT_KEYS, REQUIREMENT_PARAMS, weakenSchema, type ContactCommand, type RequirementCommand } from "./requirement-params.js";
 import { checkOf, commandOf, commandOf as requirementCommand, contactInfo, requirementCounts, requirementRow, requirementsGate, unmetRequirements, loosens, nameOfMaker, type ContactInfo, type RequirementRow, type RequirementVerdict, type UnmetRequirement } from "./requirements.js";
 import { CANVAS_KEYS, canvasParamsError, DECAL_KEYS, DECAL_NAME, decalPlane, DEFAULT_DECAL_OPACITY, facePoint, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
@@ -260,6 +265,9 @@ export interface OpResult extends ParameterReply {
    *  after the call, and what the call changed (`properties.<name>` for a free property); a call that changes nothing
    *  appends no entry. Nested, as `component` and `metadata` name other things in this result. */
   readonly part?: { readonly component: string; readonly metadata: Readonly<Record<string, unknown>>; readonly properties: Readonly<Record<string, string>>; readonly changed_properties: readonly string[] };
+  /** The Section Analysis commands' own reply (upstream SectionResult, SectionSaved, SectionShown, SectionDeleted). A call
+   *  that changes only the section on show appends no entry. */
+  readonly section_analysis?: SectionReply;
   /** solid.hole and solid.thread: the threads this step records, cosmetic or modelled, if any. */
   readonly threads?: readonly ThreadInfo[];
   /** solid.fillet's full round: the radius its two sides gave it. */
@@ -400,6 +408,11 @@ export interface State {
   /** Each requirement in brief (requirements.ts RequirementRow), in the order made; absent while the design has none.
    *  The app's Requirements panel and export warning read it. */
   readonly requirement_rows?: readonly RequirementRow[];
+  /** The Section Analysis of the view (session state, not saved with the design): each plane hides what lies on its normal
+   *  side. Absent when there is none. `folder`: while the Analysis folder is hidden, the ids that come back with it. */
+  readonly section?: SectionState;
+  /** The saved Section Analyses, in the order made. Absent while the design has none. */
+  readonly savedSections?: readonly KeptSection[];
   /** Threads recorded on live bodies (solid.hole, solid.thread). Absent while the design has none. */
   readonly threads?: readonly ThreadInfo[];
   /** Non-root components in creation order (C1). Absent when the design has only the root component. */
@@ -430,6 +443,8 @@ export interface DisplayBody {
   /** What the body shows of the design's looks (appearance.ts): its own, its component's or its material's look (null: the theme's
    *  colour), and each face with a look of its own as [face index, look]. Absent: none. */
   readonly looks?: BodyLookView;
+  /** A surface body, or a mesh that does not close: it has no inside, so a section's cut of it has no face. */
+  readonly open?: true;
 }
 
 /** A body's looks as the runtime sends them (DisplayBody.looks, BodyView.looks). */
@@ -493,7 +508,7 @@ export interface SketchView {
   readonly wires?: readonly WireView[];
   /** The 3D constraints on them (their joints); absent when there are none. */
   readonly wireConstraints?: readonly WireConstraint[];
-  /** The sketch's options (sketch.options): `three_d` while it has 3D on, `hide_grid`; absent at their defaults. */
+  /** The sketch's options (sketch.options): `three_d` while it has 3D on, `hide_grid`, `slice`; absent at their defaults. */
   readonly options?: SketchOptions;
 }
 
@@ -559,8 +574,9 @@ export interface SketchEditParams {
   "sketch.arc3d": { start: [number, number, number]; through: [number, number, number]; end: [number, number, number]; sketch?: string };
   "sketch.spline3d": { points: [number, number, number][]; sketch?: string };
   "sketch.spline3d.control_point": { points: [number, number, number][]; sketch?: string };
-  /** Upstream sketch.options: `sketch_3d` lets drawing leave the plane; `grid` shows the sketch's grid while it is open. */
-  "sketch.options": { sketch_3d?: boolean; grid?: boolean; sketch?: string };
+  /** Upstream sketch.options: `sketch_3d` lets drawing leave the plane; `grid` shows the sketch's grid and
+   *  `slice` cuts away the model in front of its plane, while it is open. */
+  "sketch.options": { sketch_3d?: boolean; grid?: boolean; slice?: boolean; sketch?: string };
   /** A line, or 2 to 200 points each lined up with the first. On every constraint with `if_redundant`: "refuse" turns away
    *  one the sketch already determines, which is otherwise kept and named redundant. */
   "sketch.constraint.horizontal_vertical": { line?: string; points?: AlignPoint[]; mode?: "horizontal" | "vertical"; if_redundant?: "refuse"; sketch?: string };
@@ -863,6 +879,16 @@ export interface CadOps {
     parameterSweep(params: ParameterSweepParams): Result<ParameterSweepResult>;
     /** inspect.parameter_variants, a read (the same file): named sets of parameter values side by side. */
     parameterVariants(params: ParameterVariantsParams): Result<ParameterVariantsResult>;
+    /** Section Analysis (section.ts): a cut through the view by up to six planes, undone but not saved with the design. */
+    section(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    /** The sections saved with the design: each call one step. `sectionShow` changes only the section on show. */
+    sectionSave(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    sectionShow(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    sectionRename(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    sectionDelete(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    /** inspect.section.list and .measure, reads (src/ops/commands/inspect.section.ts). */
+    sectionList(params?: Record<string, never>): Result<SectionListResult>;
+    sectionMeasure(params: SectionMeasureParams): Result<SectionMeasured>;
   };
   readonly file: {
     /** file.save_mesh, a read (src/ops/commands/file.save_mesh.ts): the bodies as an STL file, no log entry. */
@@ -1118,6 +1144,7 @@ const KEYS = {
   "canvas.decal": DECAL_KEYS,
   "selection.delete": SELECTION_DELETE_KEYS,
   ...METADATA_KEYS,
+  ...SECTION_KEYS,
   ...PARAMETER_KEYS,
   ...REQUIREMENT_KEYS,
   ...COMPONENT_KEYS,
@@ -1421,7 +1448,9 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), materials: emptyMaterials(), looks: new Map(), motions: new Map(), copied: new Map(), splitOf: new Map(), parameters: EMPTY_TABLE };
+  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), metadata: {}, contacts: [], savedSections: [], requirements: [], threads: [], appearances: emptyAppearances(), materials: emptyMaterials(), looks: new Map(), motions: new Map(), copied: new Map(), splitOf: new Map(), parameters: EMPTY_TABLE };
+  /** The Section Analysis on show and its undo: view state every client of the document shares, never logged. */
+  private readonly section = new SectionHistory();
   /** Active component (session state, not logged; `"root"` for the design itself). */
   private _activeComponent: string = ROOT_COMPONENT;
   /** The active component's placement chosen for authoring (component.activate `occurrence`/`path`; session state). It
@@ -2803,6 +2832,13 @@ export class PilotCadOps implements CadOps {
     compareDesigns: (params: CompareDesignsParams): Result<CompareDesignsResult> => this.read("inspect.compare_designs", params) as Result<CompareDesignsResult>,
     parameterSweep: (params: ParameterSweepParams): Result<ParameterSweepResult> => this.read("inspect.parameter_sweep", params) as Result<ParameterSweepResult>,
     parameterVariants: (params: ParameterVariantsParams): Result<ParameterVariantsResult> => this.read("inspect.parameter_variants", params) as Result<ParameterVariantsResult>,
+    section: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.sectionStep("inspect.section", params, meta),
+    sectionSave: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.sectionStep("inspect.section.save", params, meta),
+    sectionShow: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.sectionStep("inspect.section.show", params, meta),
+    sectionRename: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.sectionStep("inspect.section.rename", params, meta),
+    sectionDelete: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.sectionStep("inspect.section.delete", params, meta),
+    sectionList: (params: Record<string, never> = {}): Result<SectionListResult> => this.read("inspect.section.list", params) as Result<SectionListResult>,
+    sectionMeasure: (params: SectionMeasureParams): Result<SectionMeasured> => this.read("inspect.section.measure", params) as Result<SectionMeasured>,
   };
 
   readonly file = {
@@ -3303,6 +3339,49 @@ export class PilotCadOps implements CadOps {
     const r = this.appendOp(id, { a: params["a"], b: params["b"] }, meta, this.mintStep(), { a: at.a, b: at.b }, ROOT_COMPONENT);
     if (!r.ok) return r;
     return ok({ ...r.value, intended_contact: { removed, count: (this.draft?.state ?? this.state).contacts.length } });
+  }
+
+  /**
+   * Section Analysis (upstream crates/engine/src/cmd/section.rs at 0b976da3; section.ts, sectionCalls.ts). The section on
+   * show is view state, undone but not logged; a call that changes the saved sections is one step.
+   */
+  private sectionStep(id: SectionCommand, given: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    return this.mutate(id, given, meta, () => {
+      const shape = shapeError(id, given);
+      if (shape) return fail(shape);
+      const params = this.evaluatedParams(id, given, SECTION_PARAMS[id]);
+      if (!params.ok) return params;
+      const bad = validate(id, SECTION_PARAMS[id], params.value);
+      if (bad) return fail(bad);
+      const call = sectionCall(id, params.value, { section: this.section.state, saved: (this.draft?.state ?? this.state).savedSections, planes: this.sectionPlanes() });
+      if (!call.ok) return call;
+      const { after, step, reply } = call.value;
+      const r = step ? this.appendOp(id, step.params, meta, this.mintStep(), step.decided, ROOT_COMPONENT) : this.sectionResult(meta);
+      if (!r.ok) return r;
+      if (!this.draft) this.section.change(after, this.log, { command: id, intent: meta.intent, tied: step !== undefined, unit: this.unit });
+      return ok({ ...r.value, section_analysis: reply });
+    });
+  }
+
+  /** The result of a call that changes the section on show alone: the design and its revision stay. */
+  private sectionResult(meta: Meta): Result<OpResult> {
+    return ok({ revision: this.log.revision, head: this.log.head, feature: "", created_bodies: [], changed_bodies: [], removed_bodies: [], evaluation: { status: "ok" }, warnings: [], operationId: meta.operationId });
+  }
+
+  /** The construction planes a section can cut on (sectionCalls.ts planeNamed), where the view draws them. */
+  private sectionPlanes(): SectionPlanes {
+    return {
+      find: (key) => {
+        const found = planeNamed(key, this._activeComponent, [...this.state.planes], this.foldedSteps().filter((s) => !s.retracted));
+        if (found === null || found === "unbuilt" || !("plane" in found)) return found;
+        return { frame: found.plane.frame, world: this.displayPlacements().sketches.get(found.plane.component) ?? IDENTITY_MAT };
+      },
+    };
+  }
+
+  /** The section on show, and how many changes it has seen (the log's revision does not count them). */
+  get sectionOnShow(): { readonly state: SectionState; readonly changes: number } {
+    return { state: this.section.state, changes: this.section.changes };
   }
 
   private changeMetadata(id: MetadataCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
@@ -5716,11 +5795,9 @@ export class PilotCadOps implements CadOps {
     // A read's numbers take an expression over the design's parameters too (decision 49), read as the numbers they come
     // to now. The parameters' own reads and expr.evaluate take expressions as text, which this leaves alone.
     if (params !== null && typeof params === "object" && !Array.isArray(params) && registryTakesExpressions(def)) {
-      const misread = mistyped(exprFields(id, params as Record<string, unknown>, () => def.params as ObjectSchema<unknown>));
-      if (misread) return fail(badParams(id, misread.field.pointer, misreadWords(misread), misread.field.text));
-      const evaluated = evaluateStep(id, params as Record<string, unknown>, this.paramLookup(), () => def.params as ObjectSchema<unknown>);
-      if (!evaluated.ok) return fail(badParams(id, evaluated.pointer, `a number or an expression that evaluates (\`${evaluated.text}\`: ${evaluated.error})`, evaluated.text));
-      params = evaluated.params;
+      const evaluated = this.evaluatedParams(id, params as Record<string, unknown>, def.params as ObjectSchema<unknown>);
+      if (!evaluated.ok) return evaluated;
+      params = evaluated.value;
     }
     const bad = validate(id, def.params, params) ?? def.check?.(params);
     if (bad) return fail(bad);
@@ -5732,7 +5809,7 @@ export class PilotCadOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates(), designAt: this.designReader(id), shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
@@ -5745,6 +5822,14 @@ export class PilotCadOps implements CadOps {
     // appearance.copy keeps its look for appearance.paste (upstream's session clipboard).
     if (id === "appearance.copy") this.copiedLook = structuredClone((value as { look: Look }).look);
     return ok(value);
+  }
+
+  /** Params with each expression in a number's place read as the number it comes to now. */
+  private evaluatedParams(id: string, params: Record<string, unknown>, schema: ObjectSchema<unknown>): Result<Record<string, unknown>> {
+    const misread = mistyped(exprFields(id, params, () => schema));
+    if (misread) return fail(badParams(id, misread.field.pointer, misreadWords(misread), misread.field.text));
+    const evaluated = evaluateStep(id, params, this.paramLookup(), () => schema);
+    return evaluated.ok ? ok(evaluated.params) : fail(badParams(id, evaluated.pointer, `a number or an expression that evaluates (\`${evaluated.text}\`: ${evaluated.error})`, evaluated.text));
   }
 
   /** ReadContext.withParameters: a document of its own made from this one's log, sharing the replayer and the assets, with
@@ -5921,6 +6006,7 @@ export class PilotCadOps implements CadOps {
         if (id === "requirement.rationale") return this.requirement.rationale(params, meta);
         if (id === "assembly.intended_contact.add") return this.assembly.intendedContactAdd(params, meta);
         if (id === "assembly.intended_contact.remove") return this.assembly.intendedContactRemove(params, meta);
+        if (isSectionCommand(id)) return this.sectionStep(id, params, meta);
         if (id === "appearance.assign") return this.appearance.assign(params, meta);
         if (id === "appearance.paste") return this.appearance.paste(params, meta);
         if (id === "appearance.replace") return this.appearance.replace(params, meta);
@@ -6088,6 +6174,7 @@ export class PilotCadOps implements CadOps {
       if (isMetadataCommand(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) changed design properties, which an amend does not change`, "document.metadata.set or document.metadata.remove (or an undo of the step)"));
       // Upstream has no edit of a saved contact: saving the pair again replaces its reason.
       if (isContactCommand(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) saved or removed an intended contact, which an amend does not change`, "assembly.intended_contact.add again (a pair saved again takes the new reason), assembly.intended_contact.remove, or an undo of the step"));
+      if (isSectionStep(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) changed the saved Section Analyses, which an amend does not change`, "inspect.section.save under the same name (it replaces the saved one), inspect.section.rename, inspect.section.delete, or an undo of the step"));
       // A look is given again, not edited (upstream has no edit of an assignment).
       if (isAppearanceStep(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) gave or replaced looks, which an amend does not change`, "appearance.assign again (a later look wins), appearance.replace, or an undo of the step"));
       // So is a material, and what a body weighs with (materials.ts).
@@ -6494,18 +6581,32 @@ export class PilotCadOps implements CadOps {
 
   undo(meta: Meta): Result<OpResult> {
     return this.mutate("edit.undo", {}, meta, () => {
+      // The section on show has undo steps of its own, between the log's (sectionHistory.ts).
+      if (this.section.nextUndo(this.log)) {
+        if (!this.draft) this.section.undo(this.log);
+        return this.sectionResult(meta);
+      }
       const from = this.log.head;
       if (from < 0) return fail(disabled("edit.undo", "nothing to undo", "any mutation"));
-      return this.appendEntry({ kind: "head", to: this.log.previousOnPath(), intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
+      const unit = this.log.unitAt(from);
+      const r = this.appendEntry({ kind: "head", to: this.log.previousOnPath(), intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
+      if (r.ok && !this.draft) this.section.logUndone(from, this.log.head, unit);
+      return r;
     });
   }
 
   redo(meta: Meta): Result<OpResult> {
     return this.mutate("edit.redo", {}, meta, () => {
+      if (this.section.nextRedo(this.log)) {
+        if (!this.draft) this.section.redo(this.log);
+        return this.sectionResult(meta);
+      }
       // Read from the log's head entries, so a loaded document redoes what the saved one could.
-      const to = this.log.redoTarget();
+      const to = this.section.mayRedoLog(this.log) ? this.log.redoTarget() : undefined;
       if (to === undefined) return fail(disabled("edit.redo", "nothing to redo, or something was appended since", "edit.undo"));
-      return this.appendEntry({ kind: "head", to, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
+      const r = this.appendEntry({ kind: "head", to, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
+      if (r.ok && !this.draft) this.section.logRedone(to);
+      return r;
     });
   }
 
@@ -6578,6 +6679,8 @@ export class PilotCadOps implements CadOps {
       ...(this.state.points.size ? { points: this.points() } : {}),
       ...(Object.keys(this.state.metadata).length ? { metadata: structuredClone(this.state.metadata) } : {}),
       ...(this.state.requirements.length ? { requirements: requirementCounts(this.state.requirements), requirement_rows: this.state.requirements.map(requirementRow) } : {}),
+      ...(this.section.state.planes.length ? { section: { planes: planeRows(this.section.state.planes), hatch: this.section.state.hatch, folder: this.section.state.folder } } : {}),
+      ...(this.state.savedSections.length ? { savedSections: structuredClone([...this.state.savedSections]) } : {}),
       ...(this.state.threads.length ? { threads: structuredClone([...this.state.threads]) } : {}),
       ...(comps.length ? { components: comps } : {}),
       ...(this._activeComponent !== ROOT_COMPONENT ? { activeComponent: this._activeComponent } : {}),
@@ -6640,7 +6743,11 @@ export class PilotCadOps implements CadOps {
       if (x.kind === "resolution") return { kind: "resolution", command: null, intent: x.intent };
       return { kind: x.kind, command: commandOf(x.stepId), intent: x.intent };
     };
-    return { undo: view(this.log.head), redo: view(this.log.redoTarget()) };
+    const ofSection = (s: SectionStepView | null): HistoryStepView | null => s && { kind: "op", command: s.command, intent: s.intent };
+    return {
+      undo: ofSection(this.section.nextUndo(this.log)) ?? view(this.log.head),
+      redo: ofSection(this.section.nextRedo(this.log)) ?? (this.section.mayRedoLog(this.log) ? view(this.log.redoTarget()) : null),
+    };
   }
 
   /** The log itself, for tests. */
@@ -6731,7 +6838,7 @@ export class PilotCadOps implements CadOps {
 
   /** The bodies as built, for a UI runtime to tessellate (not an agent tool: a Body is opaque). */
   displayBodies(): readonly DisplayBody[] {
-    return displayBodiesOf(this.state);
+    return displayBodiesOf(this.state, this.replayer);
   }
 
   /** Where each component's bodies and sketches are drawn (step A1; DisplayPlacements). */
@@ -6775,7 +6882,7 @@ export class PilotCadOps implements CadOps {
         const m = body ? this.replayer.meetsMirrorSource(body) : null;
         return m === null ? [] : [m];
       });
-      return ok({ ...(meets.length ? { mirrorMeets: meets.includes(true) } : {}), result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state, this.replayer, false), planes: this.planesOf(this.draft.state), ...this.linesAndPointsOf(this.draft.state), placements: this.displayPlacements(this.draft.state) });
+      return ok({ ...(meets.length ? { mirrorMeets: meets.includes(true) } : {}), result: r.value, bodies: displayBodiesOf(this.draft.state, this.replayer), sketches: sketchesOf(this.draft.state, this.replayer, false), planes: this.planesOf(this.draft.state), ...this.linesAndPointsOf(this.draft.state), placements: this.displayPlacements(this.draft.state) });
     } finally {
       this._activeComponent = active;
       this.draft = null;
@@ -7012,10 +7119,12 @@ export class PilotCadOps implements CadOps {
   private inUnit(meta: Meta, run: (next: (intent?: string) => Meta) => Result<OpResult>): Result<OpResult> {
     const outer = this.unit;
     const mark = this.log.mark();
+    const sectionBack = this.section.mark();
     const folded = this.folded, raw = this.rawFolded, state = this.state, activeComp = this._activeComponent;
     const committed = new Map(this.committed);
     const rollback = (): void => {
       this.log.rollback(mark);
+      sectionBack();
       this.folded = folded;
       this.rawFolded = raw;
       this.state = state;
@@ -7151,7 +7260,7 @@ export class PilotCadOps implements CadOps {
       // NuoCAD's own builders place parts (an assembly's import): component.create and occurrence.copy, in components
       // they made themselves.
       const placing = !def.extension && (g.command === "component.create" || g.command === "occurrence.copy");
-      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || (isComponentCommand(g.command) && !placing) || isMetadataCommand(g.command) || isParameterCommand(g.command) || isRequirementCommand(g.command) || isContactCommand(g.command) || isAppearanceStep(g.command) || isMaterialStep(g.command) || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
+      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || (isComponentCommand(g.command) && !placing) || isMetadataCommand(g.command) || isParameterCommand(g.command) || isRequirementCommand(g.command) || isContactCommand(g.command) || isAppearanceStep(g.command) || isMaterialStep(g.command) || isSectionCommand(g.command) || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
       if (g.component !== undefined && (def.extension || !out.slice(0, i).some((x) => x.local === g.component && x.command === "component.create"))) return refused(`returned step ${g.local} in ${JSON.stringify(g.component)}, which is no component it made before`);
       if (g.params === null || typeof g.params !== "object" || Array.isArray(g.params)) return refused(`returned step ${g.local} without a params object`);
     }
@@ -8348,7 +8457,7 @@ export class PilotCadOps implements CadOps {
     // A design property step concerns no sketch (it builds nothing): one set while the sketch was open stays when the
     // cancel retracts the opener, as upstream keeps the properties outside the timeline. So do a requirement and an
     // intended contact, with their amends and retracts: they build nothing and have no timeline row.
-    const inert = new Set([...(this.folded.requirements ?? []).map((r) => r.stepId), ...this.folded.steps.filter((s) => isContactCommand(s.command) || isAppearanceStep(s.command) || isMaterialStep(s.command)).map((s) => s.stepId)]);
+    const inert = new Set([...(this.folded.requirements ?? []).map((r) => r.stepId), ...this.folded.steps.filter((s) => isContactCommand(s.command) || isAppearanceStep(s.command) || isMaterialStep(s.command) || isSectionStep(s.command)).map((s) => s.stepId)]);
     const outside = since.find((e) => !("stepId" in e.entry) || (!own.has(e.entry.stepId) && e.entry.kind !== "requirement" && !inert.has(e.entry.stepId) && !(e.entry.kind === "op" && (isMetadataCommand(e.entry.command) || isParameterCommand(e.entry.command)))));
     return outside ? `something outside the sketch changed since ${opener === sketch ? "it was created" : "Edit Sketch opened it"}` : null;
   }
@@ -11206,6 +11315,7 @@ export class PilotCadOps implements CadOps {
     if (this.draft) this.draft.state = state;
     else {
       this.state = state;
+      if (entry.kind !== "head") this.section.appended();
       if (this.rawFolded !== null) {
         this.rawFolded = folded;
         this.folded = this.evaluatedView(folded);
@@ -12349,6 +12459,12 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "requirement.no_overlap":
     case "requirement.rationale":
       return validate(id, REQUIREMENT_PARAMS[id], p);
+    case "inspect.section":
+    case "inspect.section.save":
+    case "inspect.section.show":
+    case "inspect.section.rename":
+    case "inspect.section.delete":
+      return validate(id, SECTION_PARAMS[id], p);
     case "assembly.intended_contact.add":
     case "assembly.intended_contact.remove":
       return validate(id, CONTACT_PARAMS[id], p);
@@ -12426,6 +12542,7 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   // A property step is never amended (amend refuses it: change the properties with another call), so no file holds one.
   if (sent && isMetadataCommand(id)) return `amend: ${id} changed design properties, which an amend does not change`;
   if (sent && isContactCommand(id)) return `amend: ${id} saved or removed an intended contact, which an amend does not change`;
+  if (sent && isSectionStep(id)) return `amend: ${id} changed the saved Section Analyses, which an amend does not change`;
   if (sent && isAppearanceStep(id)) return `amend: ${id} gave or replaced looks, which an amend does not change`;
   if (sent && isMaterialStep(id)) return `amend: ${id} changed the design's materials, which an amend does not change`;
   if (sent && NON_AMENDABLE_COMPONENT_COMMANDS.has(id)) {
@@ -12610,8 +12727,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     }
     case "sketch.options":
       // Upstream answers a call that sets nothing with the options as they are; NuoCAD's read is sketch.inspect's.
-      if (p["sketch_3d"] === undefined && p["grid"] === undefined) return badParams(id, "/sketch_3d", "an option to set, sketch_3d or grid (sketch.inspect reads them)", undefined);
-      return flags("sketch_3d", "grid");
+      if (p["sketch_3d"] === undefined && p["grid"] === undefined && p["slice"] === undefined) return badParams(id, "/sketch_3d", "an option to set, sketch_3d, grid or slice (sketch.inspect reads them)", undefined);
+      return flags("sketch_3d", "grid", "slice");
     case "sketch.point": {
       const v = p["point"];
       const snap = typeof v === "string" && (v.startsWith("mid:") || v.startsWith("on:") || v.startsWith("x:"));
@@ -12975,14 +13092,14 @@ export function nearestCommand(id: string, among: readonly string[] = COMMANDS.m
   return nearestId(id, among);
 }
 
-function displayBodiesOf(state: ReplayState): DisplayBody[] {
+function displayBodiesOf(state: ReplayState, replayer: Pick<Replayer, "measure">): DisplayBody[] {
   const steps = new Map(state.steps.map((s) => [s.stepId, s]));
   return [...state.bodies].map(([name, b]) => {
     // A step that changed several bodies: this body's part of its topology.
     const s = steps.get(b.step);
     const topology = s?.bodies?.find((x) => x.name === name)?.topology ?? s?.topology;
     const looks = state.looks.get(name);
-    return { name, step: b.step, maker: b.maker, body: b.body, ...(topology ? { topology: structuredClone(topology) } : {}), ...(b.component !== ROOT_COMPONENT ? { component: b.component } : {}), ...(looks ? { looks: { body: looks.body, faces: [...looks.faces].sort((x, y) => x[0] - y[0]) } } : {}) };
+    return { name, step: b.step, maker: b.maker, body: b.body, ...(replayer.measure(b.body).closed ? {} : { open: true as const }), ...(topology ? { topology: structuredClone(topology) } : {}), ...(b.component !== ROOT_COMPONENT ? { component: b.component } : {}), ...(looks ? { looks: { body: looks.body, faces: [...looks.faces].sort((x, y) => x[0] - y[0]) } } : {}) };
   });
 }
 

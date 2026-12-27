@@ -6,6 +6,7 @@ import { create } from "zustand";
 import type { DatumKind } from "../ops/construct";
 import type { Snapshot } from "../runtime/protocol";
 import { createSketchOn, start } from "./actions";
+import { sectionCutItems, sectionViewItem } from "./section/actions";
 import type { MenuItem } from "./shell/Menu";
 import { useStore, type Sel } from "./store";
 
@@ -58,6 +59,13 @@ export async function deleteDatum(step: string): Promise<void> {
   await s.mutate({ op: "retract", stepId: step }, `delete ${name}`);
 }
 
+/** What a right-click offers on a section's cut face: its plane's items, and below them those of the construction
+ *  geometry picked there: a plane in front of it, or an axis or a point, which show over it (context_menu.rs
+ *  viewport_items has the section's first). */
+export function cutFaceItems(plane: number, picked: Sel | null): MenuItem[] {
+  return [...sectionCutItems(plane), ...(picked?.kind === "cplane" || picked?.kind === "caxis" || picked?.kind === "cpoint" ? (["sep", ...datumMenuItems(picked.step)] as const) : [])];
+}
+
 export function datumMenuItems(step: string): MenuItem[] {
   const d = datumById(step);
   if (!d) return [];
@@ -69,6 +77,7 @@ export function datumMenuItems(step: string): MenuItem[] {
           { label: "Create Sketch", icon: "sketch", run: () => void createSketchOn(d.id, d.name) },
           { label: "Offset Plane", icon: "plane", run: from("construct.plane.offset") },
           { label: "Plane at Angle", icon: "plane_angle", run: from("construct.plane.at_angle") },
+          sectionViewItem({ kind: "cplane", step }),
           "sep",
         ] as MenuItem[])
       : []),

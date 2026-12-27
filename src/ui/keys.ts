@@ -24,6 +24,8 @@ import { dragCancel } from "./sketch/drag";
 import { canvasDragCancel } from "./viewport/canvasPick";
 import { deleteCanvases, selectedCanvases, setCanvasVisible, useCanvasRename } from "./canvasActions";
 import { datumById, deleteDatum, isStepSel, selectedDatums, useDatumRename } from "./planeActions";
+import { renameSectionRow, toggleSectionRow } from "./section/actions";
+import { closeSectionCard } from "./section/SectionStatus";
 import { newDesign, openDesign, saveDesign } from "./file";
 import { pause, play, stopReplay } from "./replay";
 import { unsaved, useStore } from "./store";
@@ -169,6 +171,7 @@ export function installKeys(): () => void {
         if (!e.repeat && escapeTwice(e.timeStamp ?? performance.now()) && prefs().escape_twice_finishes_sketch && !s.tool && !s.dialog && s.snapshot?.state.activeSketch != null) return otherKey(), void escapeSketch();
         if (s.tool) return toolEscape();
         if (s.dialog) return void (s.busy || s.cancelDialog()); // an applied edit in flight is not cancelled
+        if (closeSectionCard()) return;
         return s.select(null);
       case " ":
         // Space stops a replay (a demo) where it is, and plays it on; not on a focused button, which Space clicks, and not
@@ -209,7 +212,8 @@ export function installKeys(): () => void {
         return;
       }
       case "F2": {
-        // Rename the canvas or the construction geometry picked (upstream's F2), in its browser row.
+        // Rename the canvas, the construction geometry or the saved section picked (upstream's F2), in its browser row.
+        if (renameSectionRow(!e.repeat && !s.dialog)) return e.preventDefault();
         const c = selectedCanvases().at(-1);
         const datum = c ? undefined : selectedDatums().at(-1);
         if ((!c && !datum) || e.repeat || s.dialog) return;
@@ -220,7 +224,8 @@ export function installKeys(): () => void {
       case "v":
       case "V": {
         // Show/Hide the canvases picked (upstream's V), and the bodies the picked Features rows made (upstream dd4a40b25c,
-        // #31675): hidden all when any shows, else shown. With neither picked V is no key of NuoCAD's.
+        // #31675): hidden all when any shows, else shown; and the row picked in the Analysis folder. With none picked V is no key of NuoCAD's.
+        if (!e.shiftKey && toggleSectionRow(!e.repeat && !s.dialog)) return e.preventDefault();
         const picked = selectedCanvases();
         const made = s.snapshot ? bodiesMadeBy(s.snapshot, s.selection.flatMap((x) => (x.kind === "feature" ? [x.step] : []))) : [];
         const planes = selectedDatums().map((p) => p.id);

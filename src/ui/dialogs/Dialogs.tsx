@@ -17,6 +17,7 @@ import { grooveWidth, toolSection, type EngraveTool } from "../../ops/engrave";
 import { featureList } from "../shell/features";
 import { SHOW_UNPORTED, unported } from "../unported";
 import { AnglePlaneDialog, DatumDialog, OffsetPlaneDialog } from "./PlaneDialogs";
+import { SectionDialog } from "../section/SectionDialog";
 import { PatternDialog } from "./PatternDialog";
 import { SketchMoveDialog } from "./SketchMoveDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
@@ -991,7 +992,7 @@ function RedefineDialog({ d }: { d: Extract<Dialog, { kind: "redefine" }> }) {
 }
 
 // ---- sketch palette (sketch_palette.rs): options, status and Finish Sketch while a sketch is open ----------------------
-// Options: the Line Type row (sketch/lineType.ts), Snap, Sketch Grid and Look At.
+// Options: the Line Type row (sketch/lineType.ts), Snap, Sketch Grid, Look At and Slice.
 
 export function SketchPalette() {
   const snap = useStore((s) => s.snapshot);
@@ -1003,6 +1004,7 @@ export function SketchPalette() {
   if (!active) return null;
   const sk = snap.sketches.find((k) => k.stepId === active);
   const status = sketchStatus(sk ?? null);
+  const sliced = sk?.options?.slice === true;
   return (
     <div className="palette" role="region" aria-label="Sketch palette" onPointerDown={(e) => e.stopPropagation()}>
       <div className="section">Options</div>
@@ -1024,9 +1026,22 @@ export function SketchPalette() {
           3D Sketch
           <input type="checkbox" checked={sk?.options?.three_d === true} disabled={replaying || !sk} onChange={(e) => void setSketch3d(active, e.target.checked)} />
         </label>
-        <Button variant="unstyled" size="unstyled" className="btn" style={{ alignSelf: "flex-start" }} onClick={() => useStore.getState().requestLookAtSketch()}>
-          Look At
-        </Button>
+        <div style={{ display: "flex", gap: 6 }}>
+          <Button variant="unstyled" size="unstyled" className="btn" onClick={() => useStore.getState().requestLookAtSketch()}>
+            Look At
+          </Button>
+          <Button
+            variant="unstyled"
+            size="unstyled"
+            className={sliced ? "btn active" : "btn"}
+            title="Cut away the model in front of the sketch plane while editing (sketch.options slice)"
+            aria-pressed={sliced}
+            disabled={replaying || !sk}
+            onClick={() => void setSlice(active, !sliced)}
+          >
+            Slice
+          </Button>
+        </div>
       </div>
       <div className="section">Sketch Status</div>
       <div className="status" style={{ color: status.done ? "var(--sketch_accent)" : status.error ? "var(--error)" : "var(--text_dim)" }}>
@@ -1045,6 +1060,11 @@ export function SketchPalette() {
  *  is undone like any edit. */
 async function setSketch3d(sketch: string, on: boolean): Promise<void> {
   await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.options", params: { sketch_3d: on, sketch } }, on ? "turn on 3D Sketch" : "turn off 3D Sketch");
+}
+
+/** The palette's Slice (sketch_palette.rs `slice`): the view cut at the open sketch's plane, an option saved with it. */
+async function setSlice(sketch: string, on: boolean): Promise<void> {
+  await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.options", params: { slice: on, sketch } }, on ? "slice the view at the sketch plane" : "stop slicing the view");
 }
 
 /** The palette's Line Type row (sketch_palette.rs show): four 36 × 28 icon buttons, Normal, Construction, Centerline,
@@ -1123,6 +1143,7 @@ export function DialogDock() {
     case "anglePlane": return <AnglePlaneDialog key={gen} d={d} />;
     case "datum": return <DatumDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;
+    case "section": return <SectionDialog key={gen} d={d} />;
     case "redefine": return <RedefineDialog key={gen} d={d} />;
     case "intersect": return <IntersectDialog key={gen} d={d} />;
     case "sketchPattern": return <PatternDialog key={gen} d={d} />;

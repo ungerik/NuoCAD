@@ -46,6 +46,7 @@ import { datumPreselection, planePreselection } from "./dialogs/planePicks";
 import { AUTO_COMMANDS, DATUM_COMMANDS, isAutoCommand, isDatumCommand } from "../ops/construct";
 import { prefs } from "./prefs";
 import { toggleConstruction } from "./sketch/lineType";
+import { startSection } from "./section/actions";
 import { REPLAYING, useStore, type EdgePick, type Sel } from "./store";
 import { linkKey, openUpdateLinks } from "./links";
 import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
@@ -57,7 +58,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.rib", "solid.web", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", ...AUTO_COMMANDS, ...DATUM_COMMANDS, "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "inspect.center_of_mass", "material.assign", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.rib", "solid.web", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", ...AUTO_COMMANDS, ...DATUM_COMMANDS, "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "inspect.section", "inspect.center_of_mass", "material.assign", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -263,6 +264,8 @@ export function disabledReason(id: string): string | null {
       return state.bodies.length ? null : "no body to measure yet";
     case "inspect.interference":
       return state.bodies.length >= 2 ? null : "interference needs two bodies";
+    case "inspect.section":
+      return sketching ? "finish the open sketch first" : state.bodies.length ? null : "no body to section yet";
     case "inspect.compare":
       return state.bodies.length >= 2 ? null : "comparing needs two bodies";
     case "inspect.compare_designs":
@@ -288,7 +291,7 @@ export function disabledReason(id: string): string | null {
     case "sketch.auto_constrain":
       return sketching ? null : "no sketch is being edited";
     case "edit.undo":
-      return state.head >= 0 ? null : "nothing to undo";
+      return state.head >= 0 || s.snapshot?.undoRedo?.undo ? null : "nothing to undo";
     case "sketch.redefine":
       return s.snapshot?.sketches.length ? null : "there is no sketch to redefine";
     case "sketch.intersect":
@@ -682,6 +685,8 @@ export async function start(id: string): Promise<void> {
       s.openDialog({ kind: "measure", items }, true);
       return;
     }
+    case "inspect.section":
+      return startSection();
     case "appearance.assign": {
       // Appearance (dialogs_appearance.rs start): faces when only faces are selected, else the bodies selected; a click
       // in the view adds more. A look lands in no sketch: a sketch being edited is finished first, as Combine does.

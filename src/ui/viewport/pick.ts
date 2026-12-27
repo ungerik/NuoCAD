@@ -6,11 +6,13 @@
 // (viewport.rs at 0b976da3).
 
 import * as THREE from "three";
-import type { DisplayTessellation } from "../../kernel/types";
+import type { DisplayTessellation, Vec3 } from "../../kernel/types";
 import type { BodyView, PickRef } from "../../runtime/protocol";
 import { hiddenBehind } from "../../view/cover";
 import type { Segment } from "../../view/datums";
+import { rayMesh } from "../../view/pick";
 import { rayPlane, type DrawnPlane } from "../../view/planes";
+import { cutAway, type DrawnSection } from "../../view/section";
 import type { PlaneName, Sel } from "../store";
 import type { V3 } from "./camera";
 import { edgesNear, rayFace } from "./pickMesh";
@@ -53,6 +55,8 @@ export interface PickInput {
   readonly bodies: readonly BodyView[];
   readonly meshes: ReadonlyMap<string, DisplayTessellation>;
   readonly hidden: ReadonlySet<string>;
+  /** The Section Analysis the bodies are cut by: `meshes` then holds them cut (section/shown.ts). */
+  readonly section?: DrawnSection | undefined;
   /** The construction planes shown, sized for the camera. */
   readonly planes?: readonly DrawnPlane[];
   /** The construction axes shown, from end to end as drawn, and the points. */
@@ -72,12 +76,43 @@ export interface PickInput {
   readonly wireframe?: boolean;
 }
 
+/** What a click with no dialog open selects. A body is what a section's cut face picks: anywhere else its face or edge
+ *  comes first. In an open sketch a cut face is not picked, as it lies under the whole sketch where its Slice cuts. */
+export const selects = (sketching: boolean): readonly Sel["kind"][] => ["edge", "face", ...(sketching ? [] : (["body"] as const)), "plane", "cplane", "caxis", "cpoint"];
+
 export interface Pick {
   readonly sel: Sel;
   readonly point: THREE.Vector3;
   /** The further place of its component the body, face, edge or corner was picked in (BodyView.placement), which `sel` does not say;
    *  absent in the first. */
   readonly placement?: number;
+}
+
+/** The face that closes a section's cut, nearest along a ray. */
+interface CapHit {
+  readonly body: BodyView;
+  readonly plane: number;
+  readonly normal: Vec3;
+  readonly distance: number;
+}
+
+function nearestCap(origin: Vec3, dir: Vec3, input: PickInput): CapHit | null {
+  let best: CapHit | null = null;
+  if (input.section)
+    for (const b of input.bodies)
+      for (const cap of input.hidden.has(b.name) ? [] : (input.section.bodies.get(b)?.caps ?? [])) {
+        const hit = rayMesh({ origin, dir }, cap);
+        if (hit && (!best || hit.t < best.distance)) best = { body: b, plane: cap.plane, normal: cap.normal, distance: hit.t };
+      }
+  return best;
+}
+
+/** The section plane whose cut face is under the pointer with nothing before it, by its id, or null. */
+export function sectionPlaneAt(x: number, y: number, input: PickInput): number | null {
+  const ray = rayAt(x, y), cap = nearestCap(ray.origin.toArray() as Vec3, ray.direction.toArray() as Vec3, input);
+  if (!cap) return null;
+  const face = pickAt(x, y, { ...input, section: undefined, planeSize: 0, accept: new Set(["face"]) });
+  return face && face.point.distanceTo(ray.origin) < cap.distance ? null : cap.plane;
 }
 
 /** A corner or an edge in reach of the pointer: `px` from it, `point` where it is under it. */
@@ -96,13 +131,19 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
   const ray = rayAt(x, y);
   const from = ray.origin.toArray() as V3, along = ray.direction.toArray() as V3;
   // Nearest face.
-  let face: { view: BodyView; body: string; index: number; distance: number; point: THREE.Vector3; placement: number | undefined; flat: PickRef["flat"] } | null = null;
+  let face: { view: BodyView; body: string; index: number | null; distance: number; point: THREE.Vector3; placement: number | undefined; flat: PickRef["flat"] } | null = null;
   for (const b of input.bodies) {
     if (input.hidden.has(b.name)) continue;
     const mesh = input.meshes.get(b.meshId);
     if (!mesh || mesh.indices.length === 0) continue;
     const hit = rayFace(mesh, from, along, face?.distance);
     if (hit) face = { view: b, body: b.name, index: hit.face, distance: hit.distance, point: ray.at(hit.distance, new THREE.Vector3()), placement: b.placement, flat: b.faces[hit.face]?.flat };
+  }
+  // Where a section closes a body, the cut face hides what is behind it as a face does, and is no face of the body.
+  const cap = nearestCap(from as Vec3, along as Vec3, input);
+  if (cap && !(face && face.distance <= cap.distance)) {
+    const point = ray.at(cap.distance, new THREE.Vector3());
+    face = { view: cap.body, body: cap.body.name, index: null, distance: cap.distance, point, placement: cap.body.placement, flat: { origin: point.toArray() as Vec3, normal: cap.normal } };
   }
   const slack = 0.02 * view.pickRadius;
   const hides = face && !input.wireframe ? hiddenBehind({ origin: from, dir: along }, face.distance, face.flat, slack) : () => false;
@@ -113,7 +154,7 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
       if (input.hidden.has(b.name)) continue;
       (b.vertices ?? []).forEach((v, k) => {
         const s = toScreen(v.point);
-        if (!s) return;
+        if (!s || cutAway(input, v.point)) return;
         const px = Math.hypot(s.x - x, s.y - y);
         if (px > VERTEX_PX || (best && px >= best.px)) return;
         const world = new THREE.Vector3(...v.point);
@@ -180,7 +221,9 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
   const depth = plane ? ray.origin.distanceTo(plane.point) : Infinity;
   const through = plane !== null && input.planesXray && face !== null && depth > face.distance + slack;
   if (face && !through && face.distance <= depth + slack) {
-    if (input.accept.has("face") && (!input.takes || input.takes(face.view, "face", face.index))) return { sel: { kind: "face", body: face.body, index: face.index }, point: face.point, ...(face.placement !== undefined ? { placement: face.placement } : {}) };
+    // A cut face is picked as its body, never as a face; like a face the dialog does not take, it is then passed over.
+    if (face.index === null && !input.accept.has("body") && !input.takes) return null;
+    if (face.index !== null && input.accept.has("face") && (!input.takes || input.takes(face.view, "face", face.index))) return { sel: { kind: "face", body: face.body, index: face.index }, point: face.point, ...(face.placement !== undefined ? { placement: face.placement } : {}) };
     if (input.accept.has("body")) return { sel: { kind: "body", body: face.body }, point: face.point, ...(face.placement !== undefined ? { placement: face.placement } : {}) };
   }
   return plane;

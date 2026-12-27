@@ -10,6 +10,7 @@
 // the reply); at most 2048 pixels on the long side.
 
 import type { ErrorBase, ErrorCode } from "../ops/errors.js";
+import type { PictureSection } from "../ops/section-params.js";
 import type { ToolContext } from "./context.js";
 import { appOnly, uiMeta } from "./apps.js";
 import { refText, resolveInScene, SCENE_TOOL, type SceneAnswer } from "./app/scene.js";
@@ -49,6 +50,8 @@ export interface PictureShown {
   readonly hide?: BodyTargets;
   /** How opaque these are drawn, 0 (left out) to 100 (as their appearance says). */
   readonly opacity?: readonly { readonly percent: number; readonly bodies: readonly string[]; readonly paths: readonly (readonly string[])[] }[];
+  /** The planes that cut this picture alone, in place of the section on show (src/view/pictureSection.ts). */
+  readonly section?: PictureSection;
 }
 
 export interface RenderRequest {
@@ -114,9 +117,9 @@ export interface RenderAnswer {
   readonly unlabelled: readonly PictureEntity[];
   /** Seen, but past the cap of labels (MAX_LABELS). */
   readonly more?: number;
-  /** Not seen in this picture: behind other bodies or under 12 visible pixels ("covered"), or hidden by the user. What
-   *  the request itself left out is not listed. */
-  readonly hidden: readonly { readonly body: string; readonly why: "covered" | "hidden by the user" }[];
+  /** Not seen in this picture: behind other bodies or under 12 visible pixels ("covered"), hidden by the user, or wholly on
+   *  the side a Section Analysis cuts away. What the request itself left out is not listed. */
+  readonly hidden: readonly { readonly body: string; readonly why: "covered" | "hidden by the user" | "cut away by the section" }[];
   readonly warning?: string;
 }
 
@@ -199,6 +202,9 @@ export interface PickHit {
   /** The face's index in the body, null where the ray only grazes an edge or corner. */
   readonly face: number | null;
   readonly face_ref?: Ref;
+  /** The cut face of a Section Analysis, which is no face of the body: the id of the plane that cut it. */
+  readonly section_cap?: true;
+  readonly section_plane?: number;
   readonly edge?: number;
   readonly edge_ref?: Ref;
   readonly vertex?: number;
@@ -330,7 +336,10 @@ const isPath = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 &
 /** A list of 1 to `most` of what `is` takes, or null. */
 const listOf = <T>(v: unknown, is: (x: unknown) => x is T, most: number): T[] | null => (Array.isArray(v) && v.length > 0 && v.length <= most && v.every(is) ? v : null);
 
-/** `isolate`, `hide` and `opacity` of a render (upstream crates/engine/src/view.rs picture_shown), undefined when none is
+/** What `section` of a picture takes, in a refusal's words. */
+export const PICTURE_SECTION_WORDS = "false, a saved section's name, {plane, offset?, at?, flip?, slice?, hatch?} with inspect.section's meanings, or a list of these";
+
+/** `isolate`, `hide`, `opacity` and `section` of a render (upstream crates/engine/src/view.rs picture_shown), undefined when none is
  *  given, or the refusal that says what is wrong. Whether the names name anything is found where the design is. */
 function pictureShown(args: Record<string, unknown>): PictureShown | undefined | ToolResult {
   const targets = (k: "isolate" | "hide"): BodyTargets | undefined | ToolResult => {
@@ -365,7 +374,10 @@ function pictureShown(args: Record<string, unknown>): PictureShown | undefined |
     }
     opacity = entries;
   }
-  return isolate || hide || opacity ? { ...(isolate ? { isolate } : {}), ...(hide ? { hide } : {}), ...(opacity ? { opacity } : {}) } : undefined;
+  const section = args["section"] ?? undefined;
+  // Its planes are checked where the picture is made (src/view/pictureSection.ts): this layer loads no op.
+  if (section !== undefined && section !== false && typeof section !== "string" && !isRecord(section) && !Array.isArray(section)) return bad(`section must be ${PICTURE_SECTION_WORDS}`, "/section", section);
+  return isolate || hide || opacity || section !== undefined ? { ...(isolate ? { isolate } : {}), ...(hide ? { hide } : {}), ...(opacity ? { opacity } : {}), ...(section !== undefined ? { section: section as PictureSection } : {}) } : undefined;
 }
 
 /** The render request the arguments ask for, or the refusal that says what is wrong. */
@@ -395,7 +407,7 @@ export function renderRequest(args: Record<string, unknown>, session: string | n
   if (shown && "structured" in shown) return shown;
   const transparent = args["transparent"] === true;
   if (transparent && labels !== "none") return bad("transparent and labels cannot be used together", "/transparent", true);
-  if (source === "viewport" && (shown || transparent)) return bad("isolate, hide, opacity and transparent are for the agent's own canvas (source \"model\")", "/source", source);
+  if (source === "viewport" && (shown || transparent)) return bad("isolate, hide, opacity, section and transparent are for the agent's own canvas (source \"model\")", "/source", source);
   if (source === "viewport" && (view !== undefined || camera !== undefined || labels !== "none" || args["grid"] !== undefined || args["axes"] !== undefined)) {
     return bad("a viewport picture is what the user sees: view, camera, labels, grid and axes are for the agent's own canvas (source \"model\")", "/source", source);
   }
@@ -452,13 +464,17 @@ const SCREENSHOT_PROPERTIES = {
     description: "This picture only: draw these see-through, e.g. [{percent: 25, bodies: [\"Shell\"]}] (paths: [[ids]] for placements; 0 leaves them out). Applied last; what shows through is labelled too",
     items: { type: "object", properties: { percent: { type: "integer", minimum: 0, maximum: 100 }, bodies: { type: "array", items: { type: "string" } }, paths: { type: "array", items: { type: "array", items: { type: "string" } } } }, required: ["percent"], additionalProperties: false },
   },
+  section: {
+    description: "This picture only: cut the model open to see inside, without changing the section the user sees: {plane: \"XZ\", offset?, at?, flip?, slice?, hatch?} with inspect.section's meanings, a list of up to 6 of these, or a saved section's name. false: whole, without the section on show",
+    anyOf: [{ type: "boolean", const: false }, { type: "string" }, { type: "object", properties: { plane: {}, offset: { type: "number" }, at: { type: "number" }, flip: { type: "boolean" }, slice: { type: "number", minimum: 0 }, hatch: { type: "boolean" } }, required: ["plane"], additionalProperties: false }, { type: "array", minItems: 1, maxItems: 6, items: { type: "object" } }],
+  },
   transparent: { type: "boolean", description: "true: no background, clear pixels around what is drawn (grid: false and axes: false leave those out too). Not with labels" },
 } as const;
 
 /** Instructions that come with the view tools (the relay adds them to the server instructions). */
 export const VIEW_INSTRUCTIONS = [
   "Look before you claim: after a change you describe to the user, take a screenshot and check it shows what you say. screenshot draws your own canvas, from your own camera (view or camera turn it; it keeps where you left it), and never moves the user's view; source \"viewport\" shows exactly what the user sees.",
-  "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit, view.highlight and the commands take. view.pick says what a pixel of your last picture shows. To see inside or behind a part, hide or fade bodies in the picture (hide, opacity, isolate), never in the design.",
+  "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit, view.highlight and the commands take. view.pick says what a pixel of your last picture shows. To see inside or behind a part, cut the picture open (section: {plane: \"XZ\", offset}) or hide or fade bodies in it (hide, opacity, isolate), never in the design; inspect.section cuts the view the user sees too.",
   "Move the user's view only to show the user your work (a body you built beside the old one, a feature on the back): view.fit with target \"user\", the refs you made and a short why. A reply says what the user has selected while something is: \"this edge\" is the one listed there.",
   `${SHOW_TOOL} shows the design as a live 3D view in the chat too, where the client shows MCP Apps: it follows every change and shows what view.highlight lights.`,
 ].join("\n");
@@ -466,7 +482,7 @@ export const VIEW_INSTRUCTIONS = [
 /** The headless view instructions of the agent's own canvas, for a server without show_design (nuocad-mcp --tools). */
 export const HEADLESS_CANVAS_INSTRUCTIONS = [
   "Look before you claim: after a change, take a screenshot and check it shows what you meant. screenshot draws your own canvas from your own camera (view or camera turn it; it keeps where you left it). No NuoCAD app is open on this server's design: there is no user's view or selection to read.",
-  "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit and the commands take. view.pick says what a pixel of your last picture shows. To see inside or behind a part, hide or fade bodies in the picture (hide, opacity, isolate), never in the design.",
+  "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit and the commands take. view.pick says what a pixel of your last picture shows. To see inside or behind a part, cut the picture open (section: {plane: \"XZ\", offset}) or hide or fade bodies in it (hide, opacity, isolate), never in the design; inspect.section cuts every picture from then on.",
 ].join("\n");
 
 /** The view instructions where no one is looking (src/view/headless.ts): the agent's own canvas only, and the live 3D

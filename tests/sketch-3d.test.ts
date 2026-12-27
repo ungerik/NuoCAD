@@ -187,7 +187,7 @@ describe("sketch.inspect", () => {
     must(ops.sketch.spline3dControlPoint({ points: ctrl }, meta(ops, "a control spline")));
     const r = must(ops.read("sketch.inspect", {})) as { wires: { id: string; points: number; arc: { radius: number; sweep_deg: number } | null; control?: { degree: number; points: number[][] } }[]; wire_constraints: unknown[]; world_plane: unknown; options: unknown };
     expect(r.world_plane).toEqual({ origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
-    expect(r.options).toEqual({ sketch_3d: true, grid: true });
+    expect(r.options).toEqual({ sketch_3d: true, grid: true, slice: false });
     expect(r.wires[0]!.arc!.radius).toBeCloseTo(10, 9);
     expect(r.wires[0]!.arc!.sweep_deg).toBeCloseTo(90, 6);
     expect(r.wires[1]).toMatchObject({ id: "w2", points: 49, arc: null, control: { degree: 3, points: ctrl } });

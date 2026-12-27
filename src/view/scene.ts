@@ -7,6 +7,8 @@ import { toWorld } from "../geom/frame.js";
 import type { SketchView } from "../ops/cadops.js";
 import { curvePolyline } from "../sketch/geom.js";
 import type { BodyView, Snapshot } from "../runtime/protocol.js";
+import type { SectionState } from "../ops/section.js";
+import type { DrawnSection } from "./section.js";
 
 export interface ViewScene {
   readonly snapshot: Pick<Snapshot, "state" | "steps" | "sketches" | "bodies" | "planes" | "axes" | "points" | "built" | "design" | "placements"> | null;
@@ -19,6 +21,11 @@ export interface ViewScene {
   /** One picture's own `isolate`, `hide` and `opacity` (shown.ts pictureScene): `snapshot.bodies` then holds what it
    *  draws alone. */
   readonly picture?: PictureLooks;
+  /** What it is cut by in place of the design's own section (section.ts sceneSection): a picture's `section`, or an open
+   *  dialog's preview. Null: by nothing. */
+  readonly cut?: SectionState | null;
+  /** The Section Analysis its bodies are cut by (section.ts sectionedScene): `meshes` then holds them cut. */
+  readonly section?: DrawnSection;
 }
 
 /** What one picture shows differently from the design. */

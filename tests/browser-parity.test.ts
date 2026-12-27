@@ -8,7 +8,8 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { recordCalls } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import type { LabelKind, PictureShown, RenderAnswer, RenderRequest } from "../src/mcp/view.js";
+import type { LabelKind, PictureShown, RenderAnswer, RenderRequest, ViewCamera } from "../src/mcp/view.js";
+import type { PictureSection } from "../src/ops/section-params.js";
 import { headlessViewEndpoint } from "../src/view/headless.js";
 import { findChrome, launchAppInChrome, type Page } from "./browser/chrome.js";
 import { kernel, solver } from "./support.js";
@@ -187,6 +188,60 @@ describe.skipIf(!CHROME)("the tab's picture and the software renderer's", () => 
     expect(r.marked.whole, "the highlight shows where the pin does").not.toBe(r.plain.whole);
     expect({ ...r.marked, whole: 0 }).toEqual({ ...r.plain, whole: 0 });
     expect(r.after).toEqual(r.plain);
+  });
+
+  it("shows a highlight and a decal on what a picture's own section leaves of the faces", async () => {
+    // The user's view is cut below the plate's top, which carries both: nothing of either shows there.
+    const above: ViewCamera = { target: [20, 15, 12], yaw: 0, pitch: 90, distance: 60 };
+    const shot = (section?: PictureSection): RenderRequest => ({ session: null, source: "model", camera: above, width: W, height: H, labels: "none", grid: false, axes: false, transparent: true, ...(section !== undefined ? { shown: { section } } : {}) });
+    const asked = { user: shot(), whole: shot(false), half: shot({ plane: "YZ", at: 20 }) };
+    const r = await page.evaluate<Record<"plain" | "marked" | "decal" | "after", Record<keyof typeof asked, [left: string, right: string]>>>(`(async () => {
+      const { useStore } = await import("/store.ts");
+      const { tabViewEndpoint } = await import("/agent/view.ts");
+      const view = tabViewEndpoint(), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const run = async (call) => { const r = await useStore.getState().mutate(call, "x"); if (!r.ok) throw new Error(r.error.what); };
+      const look = async () => {
+        const out = {};
+        for (const [k, r] of Object.entries(${JSON.stringify(asked)})) {
+          const image = await createImageBitmap(new Blob([(await view.render(r)).png], { type: "image/png" }));
+          const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d");
+          ctx.drawImage(image, 0, 0);
+          // Beside the middle, 20 mm of the plate either way.
+          out[k] = [-30, 30].map((dx) => [...ctx.getImageData((image.width >> 1) + dx, image.height >> 1, 1, 1).data].join());
+        }
+        return out;
+      };
+      await run({ op: "execute", id: "inspect.section", params: { plane: "XY", at: 6 } });
+      await wait(200);
+      const plain = await look();
+      await view.highlight(["Plate"], null);
+      await wait(200);
+      const marked = await look();
+      await view.highlight(null, null);
+      const cv = new OffscreenCanvas(8, 8), g = cv.getContext("2d");
+      g.fillStyle = "#00c000";
+      g.fillRect(0, 0, 8, 8);
+      const bytes = new Uint8Array(await (await cv.convertToBlob({ type: "image/png" })).arrayBuffer());
+      const added = await useStore.getState().addAsset(bytes);
+      if (!added.ok) throw new Error(added.error.what);
+      const { asset } = added.value;
+      await run({ op: "execute", id: "canvas.decal", params: { path: asset, face: [20, 15, 12], width: 30 } });
+      await wait(500);
+      const decal = await look();
+      await run({ op: "undo" });
+      await run({ op: "undo" });
+      await wait(200);
+      return { plain, marked, decal, after: await look() };
+    })()`, 60_000);
+    const clear = "0,0,0,0";
+    for (const [name, what] of [["the highlight", r.marked], ["the decal", r.decal]] as const) {
+      expect(what.whole[0], `${name}, uncut, left`).not.toBe(r.plain.whole[0]);
+      expect(what.whole[1], `${name}, uncut, right`).not.toBe(r.plain.whole[1]);
+      expect(what.half[0], `${name} on the half kept`).toBe(what.whole[0]);
+      expect(what.half[1], `${name}, cut away with the other half`).toBe(clear);
+      expect(what.user, `${name}, in a picture cut as the view is`).toEqual(r.plain.user);
+    }
+    expect(r.after.whole).toEqual(r.plain.whole);
   });
 
   it("does not cut an isolated body off at the planes that hold what the user sees", async () => {

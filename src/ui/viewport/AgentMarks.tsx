@@ -5,17 +5,21 @@
 
 import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
-import type { DisplayTessellation } from "../../kernel/types";
+import type { DisplayTessellation, Vec3 } from "../../kernel/types";
+import type { BodyView } from "../../runtime/protocol";
 import { useStore } from "../store";
 import { FIXED } from "../theme";
 import { clearAgentMarks, useAgentMarks } from "../agent/marks";
 import { litNow, pointsOf, type Found } from "../../view/refs";
+import type { ViewScene } from "../../view/scene";
+import { cutAway } from "../../view/section";
 import { curvePolyline } from "../../sketch/geom";
 import { camera } from "./camera";
 import { useOriginSize } from "./ConstructionPlanes";
 import { disposeLine, lineSegments } from "./lines";
-import { edgePositions, FacesTint, toWorld, type DrawnOn } from "./scene";
+import { edgePositions, FacesTint, tintForPicture, toWorld, type DrawnOn, type OwnObject } from "./scene";
 import { toScreen } from "./view";
+import { cutDesign } from "../section/shown";
 
 /** Everything the marks name now (a ref that names nothing now draws nothing). */
 function useMarked(): { found: Found[]; note: string | null } {
@@ -28,8 +32,10 @@ function useMarked(): { found: Found[]; note: string | null } {
   }, [marks, snapshot, meshes]);
 }
 
+const markLines = (positions: ArrayLike<number>) => [lineSegments(positions, { color: FIXED.agent_rim, width: 6, depthTest: false }), lineSegments(positions, { color: FIXED.agent, width: 3, depthTest: false })];
+
 function Lines({ positions }: { positions: Float32Array | number[] }) {
-  const lines = useMemo(() => [lineSegments(positions, { color: FIXED.agent_rim, width: 6, depthTest: false }), lineSegments(positions, { color: FIXED.agent, width: 3, depthTest: false })], [positions]);
+  const lines = useMemo(() => markLines(positions), [positions]);
   useEffect(() => () => lines.forEach(disposeLine), [lines]);
   return (
     <>
@@ -40,13 +46,16 @@ function Lines({ positions }: { positions: Float32Array | number[] }) {
   );
 }
 
-function Dots({ points }: { points: readonly (readonly [number, number, number])[] }) {
-  const obj = useMemo(() => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(points.flat()), 3));
-    return new THREE.Points(g, new THREE.PointsMaterial({ color: FIXED.agent, size: 11, sizeAttenuation: false, depthTest: false }));
-  }, [points]);
-  useEffect(() => () => (obj.geometry.dispose(), (obj.material as THREE.Material).dispose()), [obj]);
+function dot(at: Vec3): THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(at), 3));
+  return new THREE.Points(g, new THREE.PointsMaterial({ color: FIXED.agent, size: 11, sizeAttenuation: false, depthTest: false }));
+}
+const freeDot = (d: ReturnType<typeof dot>) => (d.geometry.dispose(), d.material.dispose());
+
+function Dot({ at }: { at: Vec3 }) {
+  const obj = useMemo(() => dot(at), [at]);
+  useEffect(() => () => freeDot(obj), [obj]);
   return <primitive object={obj} renderOrder={10} />;
 }
 
@@ -63,11 +72,37 @@ function DatumOutline({ of }: { of: Found }) {
   return positions && <Lines positions={positions} />;
 }
 
+const bodyIn = (s: ViewScene, body: { readonly name: string; readonly placement?: number }): BodyView | undefined =>
+  s.snapshot?.bodies.find((x) => x.name === body.name && (x.placement ?? 0) === (body.placement ?? 0) && !s.hiddenBodies.has(x.name));
+
+/** A marked edge as such a picture shows it: what the cut leaves of it. */
+export function edgeMarkForPicture(s: ViewScene, body: { readonly name: string; readonly placement?: number }, edge: number): OwnObject | null {
+  const b = bodyIn(s, body), mesh = b && s.meshes.get(b.meshId), positions = mesh ? edgePositions(mesh, edge) : [];
+  if (!positions.length) return null;
+  const object = new THREE.Group(), lines = markLines(positions);
+  lines.forEach((l, i) => object.add(Object.assign(l, { renderOrder: 8 + i })));
+  return { object, free: () => lines.forEach(disposeLine) };
+}
+
+/** A marked corner as such a picture shows it: nothing where the cut takes it away. */
+export function cornerMarkForPicture(s: ViewScene, body: { readonly name: string; readonly placement?: number }, at: Vec3): OwnObject | null {
+  if (!bodyIn(s, body) || cutAway(s, at)) return null;
+  const object = Object.assign(dot(at), { renderOrder: 10 });
+  return { object, free: () => void freeDot(object) };
+}
+
+/** A marked face, or a whole body (`face` null), as a picture of the agent's shows it that cuts the bodies its own way:
+ *  tinted on what the picture leaves of it; null where it leaves the body out or fades it. */
+export function markForPicture(s: ViewScene, body: { readonly name: string; readonly placement?: number }, face: number | null): OwnObject | null {
+  const b = bodyIn(s, body), mesh = b && !s.picture?.faded.has(b) ? s.meshes.get(b.meshId) : undefined;
+  return mesh ? tintForPicture(mesh, face === null ? mesh.faces.map((_, k) => k) : [face], FIXED.agent) : null;
+}
+
 /** The marks in the scene: inside the viewport's <Canvas>. */
 export function AgentMarks3D() {
   const { found } = useMarked();
   const snapshot = useStore((s) => s.snapshot);
-  const meshes = useStore((s) => s.meshes);
+  const shown = useStore(cutDesign), meshes = shown.meshes;
   if (!found.length || !snapshot) return null;
   return (
     <>
@@ -86,20 +121,20 @@ export function AgentMarks3D() {
         if (f.kind === "cplane" || f.kind === "caxis") return <DatumOutline key={key} of={f} />;
         if (f.kind === "cpoint") {
           const p = snapshot.points?.find((x) => x.id === f.step);
-          return p ? <Dots key={key} points={[p.at]} /> : null;
+          return p ? <Dot key={key} at={p.at} /> : null;
         }
         const b = snapshot.bodies.find((x) => x.name === f.body);
         if (!b) return null;
         const on: DrawnOn = { on: [{ body: b.name, placement: b.placement ?? 0 }] };
         if (f.kind === "vertex") {
           const v = b.vertices?.[f.index];
-          return v ? <group key={key} userData={on}><Dots points={[v.point]} /></group> : null;
+          return v ? <group key={key} userData={{ ...on, cut: (s) => cornerMarkForPicture(s, b, v.point) } satisfies DrawnOn}>{!cutAway(shown, v.point) && <Dot at={v.point} />}</group> : null;
         }
         const mesh: DisplayTessellation | undefined = meshes.get(b.meshId);
         if (!mesh) return null;
-        if (f.kind === "edge") return <group key={key} userData={on}><Lines positions={edgePositions(mesh, f.index)} /></group>;
+        if (f.kind === "edge") return <group key={key} userData={{ ...on, cut: (s) => edgeMarkForPicture(s, b, f.index) } satisfies DrawnOn}><Lines positions={edgePositions(mesh, f.index)} /></group>;
         const faces = f.kind === "face" ? [f.index] : mesh.faces.map((_, k) => k);
-        return <group key={key} userData={{ ...on, tint: true }}><FacesTint mesh={mesh} faces={faces} color={FIXED.agent} /></group>;
+        return <group key={key} userData={{ ...on, tint: true, cut: (s) => markForPicture(s, b, f.kind === "face" ? f.index : null) } satisfies DrawnOn}><FacesTint mesh={mesh} faces={faces} color={FIXED.agent} /></group>;
       })}
     </>
   );

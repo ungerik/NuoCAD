@@ -1,0 +1,543 @@
+{
+ "description": "Section Analysis (upstream at 0b976da3): a housing with a bore and a shaft cut along the axis, measured there and across at a construction plane, and seen from the front; a second plane kept as a saved section, then both as another; the second made a plain slice; planes and the folder hidden and shown, one taken out; a plane that is not there, offset with at, and a name taken refused; the saved section shown, undone and redone, renamed, another deleted with its plane; a sketch on the construction plane whose Slice cuts the view there while it is open.",
+ "calls": [
+  {
+   "intent": "a housing",
+   "call": {
+    "op": "execute",
+    "id": "solid.cylinder",
+    "params": {
+     "radius": 10,
+     "height": 20,
+     "name": "Housing"
+    }
+   }
+  },
+  {
+   "intent": "its bore",
+   "call": {
+    "op": "execute",
+    "id": "solid.cylinder",
+    "params": {
+     "radius": 4,
+     "height": 20,
+     "operation": "cut",
+     "targets": [
+      "Housing"
+     ]
+    }
+   }
+  },
+  {
+   "intent": "the shaft in it",
+   "call": {
+    "op": "execute",
+    "id": "solid.cylinder",
+    "params": {
+     "radius": 4,
+     "height": 30,
+     "name": "Shaft"
+    }
+   }
+  },
+  {
+   "intent": "a plane across them",
+   "call": {
+    "op": "execute",
+    "id": "construct.plane.offset",
+    "params": {
+     "base": "XY",
+     "offset": 5,
+     "name": "Shelf"
+    }
+   }
+  },
+  {
+   "intent": "cut open along the axis",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section",
+    "params": {
+     "plane": "XZ",
+     "flip": true
+    }
+   }
+  },
+  {
+   "intent": "two walls of 6 x 20 and the shaft's 8 x 30",
+   "read": "inspect.section.measure",
+   "params": {
+    "plane": "XZ"
+   },
+   "expect": {
+    "area_mm2": 480,
+    "bodies": [
+     {
+      "body": "Housing",
+      "area_mm2": 240,
+      "region_count": 2,
+      "perimeter_mm": 104
+     },
+     {
+      "body": "Shaft",
+      "area_mm2": 240,
+      "region_count": 1,
+      "perimeter_mm": 76
+     }
+    ],
+    "unmeasured": []
+   },
+   "tolerance": 1e-06
+  },
+  {
+   "intent": "a ring about the bore",
+   "read": "inspect.section.measure",
+   "params": {
+    "plane": "Shelf",
+    "bodies": [
+     "Housing"
+    ]
+   },
+   "expect": {
+    "bodies": [
+     {
+      "body": "Housing",
+      "area_mm2": 263.89378290154264,
+      "regions": [
+       {
+        "centroid": [
+         0,
+         0,
+         5
+        ],
+        "holes": 1,
+        "perimeter_mm": 87.96459430051421
+       }
+      ]
+     }
+    ]
+   },
+   "tolerance": 1e-06
+  },
+  {
+   "intent": "both parts show in the cut",
+   "read": "view.render",
+   "params": {
+    "view": "front",
+    "labels": "bodies",
+    "width": 400,
+    "height": 300
+   },
+   "expect": {
+    "labelled": [
+     {
+      "label": "Housing"
+     },
+     {
+      "label": "Shaft"
+     }
+    ]
+   }
+  },
+  {
+   "intent": "the shaft, by its cut face",
+   "read": "view.pick",
+   "params": {
+    "pixels": [
+     [
+      200,
+      150
+     ]
+    ]
+   },
+   "expect": {
+    "hits": [
+     {
+      "body": "Shaft",
+      "face": null,
+      "section_cap": true,
+      "section_plane": 1
+     }
+    ]
+   }
+  },
+  {
+   "intent": "a quarter, its second plane kept",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section",
+    "params": {
+     "plane": "YZ",
+     "add": true,
+     "save": "Side"
+    }
+   }
+  },
+  {
+   "intent": "both planes kept as one",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section.save",
+    "params": {
+     "name": "Quarter"
+    }
+   }
+  },
+  {
+   "intent": "two saved, the last on show",
+   "read": "inspect.section.list",
+   "params": {},
+   "expect": {
+    "sections": [
+     {
+      "name": "Side",
+      "planes": [
+       {
+        "id": 2,
+        "normal": [
+         1,
+         0,
+         0
+        ]
+       }
+      ]
+     },
+     {
+      "name": "Quarter",
+      "planes": [
+       {
+        "id": 1,
+        "normal": [
+         0,
+         -1,
+         0
+        ]
+       },
+       {
+        "id": 2,
+        "normal": [
+         1,
+         0,
+         0
+        ]
+       }
+      ]
+     }
+    ],
+    "shown": "Quarter"
+   }
+  },
+  {
+   "intent": "the second a plain slice about the shelf",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section",
+    "params": {
+     "plane": "Shelf",
+     "replace": 2,
+     "slice": 4,
+     "hatch": false
+    }
+   }
+  },
+  {
+   "intent": "no saved section any more",
+   "read": "inspect.section.list",
+   "params": {},
+   "expect": {
+    "shown": null
+   }
+  },
+  {
+   "intent": "the first plane hidden",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section",
+    "params": {
+     "hide": 1
+    }
+   }
+  },
+  {
+   "intent": "and shown",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section",
+    "params": {
+     "show": 1
+    }
+   }
+  },
+  {
+   "intent": "the whole folder hidden",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section",
+    "params": {
+     "folder": false
+    }
+   }
+  },
+  {
+   "intent": "and shown",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section",
+    "params": {
+     "folder": true
+    }
+   }
+  },
+  {
+   "intent": "the first taken out",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section",
+    "params": {
+     "remove": 1
+    }
+   }
+  },
+  {
+   "intent": "no such plane",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section",
+    "params": {
+     "plane": "Nowhere"
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "two places at once",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section",
+    "params": {
+     "plane": "XY",
+     "offset": 2,
+     "at": 3
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "the quarter again",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section.show",
+    "params": {
+     "section": "Quarter"
+    }
+   }
+  },
+  {
+   "intent": "undo",
+   "call": {
+    "op": "undo"
+   }
+  },
+  {
+   "intent": "redo",
+   "call": {
+    "op": "redo"
+   }
+  },
+  {
+   "intent": "a name taken",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section.rename",
+    "params": {
+     "section": "Quarter",
+     "name": "Side"
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "a better name",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section.rename",
+    "params": {
+     "section": "Quarter",
+     "name": "Along the axis"
+    }
+   }
+  },
+  {
+   "intent": "a screw hole, with the section on show",
+   "call": {
+    "op": "execute",
+    "id": "solid.cylinder",
+    "params": {
+     "radius": 2,
+     "height": 20,
+     "base": [
+      7,
+      0,
+      0
+     ],
+     "operation": "cut",
+     "targets": [
+      "Housing"
+     ]
+    }
+   }
+  },
+  {
+   "intent": "the first saved goes, and its plane",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section.delete",
+    "params": {
+     "section": "Side"
+    }
+   }
+  },
+  {
+   "intent": "one left",
+   "read": "inspect.section.list",
+   "params": {},
+   "expect": {
+    "sections": [
+     {
+      "name": "Along the axis"
+     }
+    ],
+    "shown": null
+   }
+  },
+  {
+   "intent": "the section off",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section",
+    "params": {
+     "clear": true
+    }
+   }
+  },
+  {
+   "intent": "on again as it was saved",
+   "call": {
+    "op": "execute",
+    "id": "inspect.section.show",
+    "params": {
+     "section": "Along the axis"
+    }
+   }
+  },
+  {
+   "intent": "a sketch across the parts, with that section on show",
+   "call": {
+    "op": "sketch.create",
+    "params": {
+     "plane": "Shelf",
+     "name": "Across"
+    }
+   }
+  },
+  {
+   "intent": "see it cut at the sketch",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.options",
+    "params": {
+     "slice": true
+    }
+   }
+  },
+  {
+   "intent": "the option is the sketch's",
+   "read": "sketch.inspect",
+   "params": {},
+   "expect": {
+    "options": {
+     "slice": true,
+     "grid": true,
+     "sketch_3d": false
+    }
+   }
+  },
+  {
+   "intent": "the housing is met where the sketch cuts it",
+   "read": "view.pick",
+   "params": {
+    "rays": [
+     {
+      "origin": [
+       0,
+       7,
+       100
+      ],
+      "dir": [
+       0,
+       0,
+       -1
+      ]
+     }
+    ]
+   },
+   "expect": {
+    "hits": [
+     {
+      "body": "Housing",
+      "face": null,
+      "section_cap": true,
+      "point": [
+       0,
+       7,
+       5
+      ],
+      "normal": [
+       0,
+       0,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "intent": "neither option nor sketch",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.options",
+    "params": {}
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "a ring in the housing",
+   "call": {
+    "op": "sketch.edit",
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      0,
+      0
+     ],
+     "radius": 7
+    }
+   }
+  },
+  {
+   "intent": "done with it",
+   "call": {
+    "op": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "the section on show cuts again",
+   "read": "inspect.section.list",
+   "params": {},
+   "expect": {
+    "shown": "Along the axis"
+   }
+  }
+ ]
+}

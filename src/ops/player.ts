@@ -10,6 +10,7 @@ import type { SketchSolver } from "../sketch/solver.js";
 import type { AssetStore } from "./assets.js";
 import { PilotCadOps } from "./cadops.js";
 import { Replayer } from "./replay.js";
+import type { SavedSection } from "./section.js";
 
 /** Which entries a replay walks: every entry in the order it was appended (an undo is seen as an undo), or only the
  *  entries the final design is built from, in order. */
@@ -98,6 +99,9 @@ export interface Fingerprint {
   readonly threads?: readonly { readonly step: string; readonly body: string; readonly designation: string; readonly drill_diameter: number; readonly start: number; readonly end: number; readonly hand: string; readonly class?: string; readonly starts?: number; readonly modeled?: true }[];
   /** Non-root components (C1), when the design has any. Absent when all-root so pre-C1 golden files read as before. */
   readonly components?: readonly { readonly id: string; readonly name: string; readonly parent: string; readonly metadata?: Readonly<Record<string, unknown>>; readonly properties?: Readonly<Record<string, string>> }[];
+  /** The saved Section Analyses (section.ts) in their order, when the design has any: each one's planes as they cut. Absent
+   *  without them. They build no geometry, so nothing else in the fingerprint follows from them. */
+  readonly sections?: readonly SavedSection[];
   /** Root component name when renamed from "Untitled" (C1). Absent otherwise. */
   readonly rootName?: string;
 }
@@ -141,6 +145,7 @@ export function fingerprint(ops: PilotCadOps): Fingerprint {
     ...(s.threads?.length ? { threads: s.threads.map((t) => ({ step: t.step, body: t.body, designation: t.designation, drill_diameter: t.drill_diameter, start: t.start, end: t.end, hand: t.hand, ...(t.class ? { class: t.class } : {}), ...(t.starts ? { starts: t.starts } : {}), ...(t.modeled ? { modeled: true as const } : {}) })) } : {}),
     ...(s.components?.length ? { components: s.components.map((c) => ({ id: c.id, name: c.name, parent: c.parent, ...(c.metadata ? { metadata: c.metadata } : {}), ...(c.properties ? { properties: c.properties } : {}) })) } : {}),
     ...(s.occurrences?.length ? { occurrences: s.occurrences.map((o) => ({ id: o.id, component: o.component, parent: o.parent, name: o.name, grounded: o.grounded, transform: [...o.transform] })) } : {}),
+    ...(s.savedSections?.length ? { sections: s.savedSections.map((x) => ({ name: x.name, planes: x.planes, hatch: x.hatch })) } : {}),
     ...(s.rootName ? { rootName: s.rootName } : {}),
   };
 }
@@ -193,6 +198,7 @@ export function compareFingerprints(want: Fingerprint, got: Fingerprint, tol: To
   exact("sketches", want.sketches, got.sketches);
   exact("design properties", want.metadata ?? {}, got.metadata ?? {});
   exact("requirements", want.requirements ?? {}, got.requirements ?? {});
+  exact("saved sections", want.sections ?? [], got.sections ?? []);
   exact("threads", want.threads ?? [], got.threads ?? []);
   const built = (f: Fingerprint) => (f.construction ?? []).map(({ at: _a, dir: _d, ...rest }) => (void _a, void _d, rest));
   exact("construction", built(want), built(got));

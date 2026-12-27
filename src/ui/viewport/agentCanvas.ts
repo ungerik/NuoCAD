@@ -14,7 +14,8 @@ import { useEffect } from "react";
 import * as THREE from "three";
 import { back, type OrbitCamera } from "./camera";
 import { lineResolution, setLineResolution } from "./lines";
-import { AGENT_VIEW_AXES, AGENT_VIEW_GRID, bodyForPicture, withViewDir, type DrawnOn } from "./scene";
+import { AGENT_VIEW_AXES, AGENT_VIEW_GRID, bodyForPicture, withViewDir, type DrawnOn, type OwnObject } from "./scene";
+import { capKey, capsForPicture } from "./SectionCaps";
 import { cameraFor, holding, view } from "./view";
 import { useViewSettings } from "./viewSettings";
 import { useStore } from "../store";
@@ -89,8 +90,10 @@ export interface ModelOptions {
   readonly ids: IdKind | null;
   /** No background: clear pixels around the scene. */
   readonly transparent?: boolean;
-  /** The bodies the picture shows, when it shows others than the viewport or fades some (view/shown.ts). */
+  /** The bodies the picture shows, when it shows others than the viewport or fades some (view/shown.ts), or cuts them. */
   readonly shown?: ViewScene;
+  /** The picture's section is not the one the viewport shows: every body is drawn for it. */
+  readonly recut?: boolean;
   /** A body's display mesh where it stands (BodyView.placement): the faces' and edges' passes draw from it. */
   readonly meshOf?: MeshOf;
 }
@@ -100,33 +103,36 @@ const placeKey = (body: string, placement: number) => `${placement} ${body}`;
 const placementOf = (x: THREE.Object3D) => (x.userData["placement"] as number | undefined) ?? 0;
 
 /** Makes the viewport's scene show the bodies `s` does, as it does, until `restore` puts it back: the bodies it leaves out
- *  or fades are switched off, and those it fades or the user hid drawn for it. A body only an open dialog's preview has
+ *  or fades are switched off, and those it fades or the user hid drawn for it; with `recut`, every body is, and what lies
+ *  on the faces the view's section leaves gives way to what lies on those the picture's does (DrawnOn.cut). A body only an open dialog's preview has
  *  stays, unless others are isolated, and one the preview takes away stays away. What lies on bodies left out (DrawnOn)
  *  goes with them. `faded`: the objects of the faded ones. */
-function showAs(scene: THREE.Scene, s: ViewScene, picture: PictureLooks): { readonly faded: ReadonlySet<THREE.Object3D>; readonly restore: () => void } {
-  const asked = new Map((s.snapshot?.bodies ?? []).map((b) => [placeKey(b.name, b.placement ?? 0), b]));
+function showAs(scene: THREE.Scene, s: ViewScene, picture: PictureLooks, recut: boolean): { readonly faded: ReadonlySet<THREE.Object3D>; readonly restore: () => void } {
+  const asked = new Map((s.snapshot?.bodies ?? []).filter((b) => !s.hiddenBodies.has(b.name)).map((b) => [placeKey(b.name, b.placement ?? 0), b]));
   const without = new Set([...picture.without].map((b) => placeKey(b.name, b.placement ?? 0)));
+  const recuts: ((s: ViewScene) => OwnObject | null)[] = [];
   const off: THREE.Object3D[] = [], there = new Set<string>(), fading = new Set<string>();
   const hidden = useStore.getState().hiddenBodies;
   const isLeftOut = (key: string) => !asked.has(key) && (picture.isolated || without.has(key));
   scene.traverse((x) => {
     if (!x.visible) return;
-    const { on, tint } = x.userData as Partial<DrawnOn>;
+    const { on, tint, cut } = x.userData as Partial<DrawnOn>;
     if (on) {
       const keys = on.map((b) => placeKey(b.body, b.placement));
       const isFaded = (key: string) => picture.faded.has(asked.get(key)!);
-      if (keys.every((key) => isLeftOut(key) || (tint && isFaded(key)))) off.push(x);
+      if (recut && cut) recuts.push(cut);
+      if ((recut && cut) || keys.every((key) => isLeftOut(key) || (tint && isFaded(key)))) off.push(x);
       return;
     }
     const name = x.userData["body"];
     if (typeof name !== "string") return;
     const key = placeKey(name, placementOf(x)), b = asked.get(key);
-    if (b ? picture.faded.has(b) : isLeftOut(key)) {
+    if (b ? recut || picture.faded.has(b) : isLeftOut(key)) {
       off.push(x);
       if (b) fading.add(key);
     } else if (b) there.add(key);
   });
-  const own: { readonly object: THREE.Object3D; readonly free: () => void }[] = [];
+  const own: OwnObject[] = [];
   const faded = new Set<THREE.Object3D>();
   const restore = () => {
     for (const x of off) x.visible = true;
@@ -145,6 +151,17 @@ function showAs(scene: THREE.Scene, s: ViewScene, picture: PictureLooks): { read
       own.push(o);
       if (opacity < 1) faded.add(o.object);
       scene.add(o.object);
+      const cut = recut || hidden.has(b.name) ? s.section?.bodies.get(b) : undefined;
+      if (!cut || !s.section) continue;
+      const caps = capsForPicture(b, cut, s.section.state.hatch ? (s.section.hatches.get(b) ?? 0) : null, style);
+      own.push(caps);
+      scene.add(caps.object);
+    }
+    for (const make of recuts) {
+      const o = make(s);
+      if (!o) continue;
+      own.push(o);
+      scene.add(o.object);
     }
   } catch (e) {
     restore();
@@ -154,11 +171,15 @@ function showAs(scene: THREE.Scene, s: ViewScene, picture: PictureLooks): { read
   return { faded, restore };
 }
 
+/** A picture that shows the bodies the viewport does. */
+const AS_THE_VIEW: PictureLooks = { isolated: false, without: new Set(), leftOut: new Set(), faded: new Map() };
+
 /** The scene drawn from `c` at width × height, and, when asked, each entity's visible pixels. */
 export function drawModel(c: OrbitCamera, o: ModelOptions): { canvas: HTMLCanvasElement; pixels: EntityPixels[] | null } {
   const { gl, scene } = need();
   // The view's near and far planes leave out the bodies the user hid, which a picture that isolates them shows.
-  const box = o.shown?.picture ? sceneBounds(o.shown) : null;
+  const own = o.shown?.picture || o.recut ? o.shown : undefined;
+  const box = own ? sceneBounds(own) : null;
   const cam = cameraFor(c, o.width, o.height, box ? holding(view.bounds, [box.min, box.max]) : view.bounds);
   const size = gl.getSize(new THREE.Vector2());
   const dpr = gl.getPixelRatio();
@@ -168,7 +189,7 @@ export function drawModel(c: OrbitCamera, o: ModelOptions): { canvas: HTMLCanvas
     const k = x.userData["agentView"];
     if (x.visible && ((k === AGENT_VIEW_GRID && !o.grid) || (k === AGENT_VIEW_AXES && !o.axes))) off.push(x);
   });
-  const shown = o.shown?.picture ? showAs(scene, o.shown, o.shown.picture) : null;
+  const shown = own ? showAs(scene, own, own.picture ?? AS_THE_VIEW, o.recut ?? false) : null;
   for (const x of off) x.visible = false;
   try {
     gl.setSize(o.width, o.height, false);
@@ -209,22 +230,28 @@ interface Drawn {
   readonly name: string;
   readonly geometry: THREE.BufferGeometry;
   readonly object: THREE.Object3D;
+  /** The faces that close a section's cuts of it (sectionCap.ts). */
+  readonly caps: readonly THREE.Mesh[];
 }
 
 /** The visible pixels of each body, face or edge the scene shows from `cam`, a `faded` one covering nothing. */
 function visiblePixels(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, w: number, h: number, kind: IdKind, meshOf: MeshOf, faded: ReadonlySet<THREE.Object3D>): EntityPixels[] {
-  const bodies: Drawn[] = [];
+  const bodies: Drawn[] = [], caps = new Map<string, THREE.Mesh[]>();
+  scene.traverseVisible((x) => {
+    const of = x.userData["capOf"];
+    if (typeof of === "string") caps.set(of, [...(caps.get(of) ?? []), x as THREE.Mesh]);
+  });
   scene.traverseVisible((object) => {
     const name = object.userData["body"], geometry = object.userData["geometry"];
-    if (typeof name === "string" && geometry instanceof THREE.BufferGeometry) bodies.push({ name, geometry, object });
+    if (typeof name === "string" && geometry instanceof THREE.BufferGeometry) bodies.push({ name, geometry, object, caps: caps.get(capKey(name, placementOf(object))) ?? [] });
   });
-  return layeredPixels(bodies, (b) => faded.has(b.object), (counted, covering) => idPass(gl, counted, covering, cam, w, h, kind, meshOf));
+  return layeredPixels(bodies, (b) => faded.has(b.object), (counted, covering, capped) => idPass(gl, counted, covering, capped, cam, w, h, kind, meshOf));
 }
 
 /** The visible pixels of each body, face or edge of `bodies` from `cam`: the entities drawn flat, entity k in id colour k, into a
  *  render target read back. Faces of the edges' pass are drawn into depth only, pushed back, so an edge in front shows
  *  and one behind a face does not; the `covering` bodies are drawn so in every pass. A label goes on the entity's pixel nearest the middle of its pixels. */
-function idPass(gl: THREE.WebGLRenderer, bodies: readonly Drawn[], covering: readonly Drawn[], cam: THREE.Camera, w: number, h: number, kind: IdKind, meshOf: MeshOf): EntityPixels[] {
+function idPass(gl: THREE.WebGLRenderer, bodies: readonly Drawn[], covering: readonly Drawn[], capped: readonly Drawn[], cam: THREE.Camera, w: number, h: number, kind: IdKind, meshOf: MeshOf): EntityPixels[] {
   const keys: { body: string; index?: number }[] = [];
   const ids = new THREE.Scene();
   const geometries: THREE.BufferGeometry[] = [];
@@ -238,23 +265,29 @@ function idPass(gl: THREE.WebGLRenderer, bodies: readonly Drawn[], covering: rea
   };
   // Before the counted ones, so the depth they leave is there; not pushed back, as those are drawn at their own depth.
   const covers = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
-  for (const b of covering) {
-    const m = new THREE.Mesh(b.geometry, kind === "edges" ? depthOnly : covers);
+  const cover = (g: THREE.BufferGeometry, x: THREE.Object3D) => {
+    const m = new THREE.Mesh(g, kind === "edges" ? depthOnly : covers);
     m.renderOrder = -1;
-    place(m, b.object);
-  }
-  bodies.forEach(({ name, geometry, object: x }) => {
+    place(m, x);
+  };
+  for (const b of covering) for (const m of [b, ...b.caps.map((c) => ({ geometry: c.geometry, object: c }))]) cover(m.geometry, m.object);
+  for (const b of capped) for (const c of b.caps) cover(c.geometry, c);
+  bodies.forEach(({ name, geometry, object: x, caps }) => {
     if (kind === "bodies") {
       keys.push({ body: name });
       // A copy: disposing a geometry that shared the body's buffers would take them from the user's frame.
-      const g = geometry.clone();
-      const c = idColour(keys.length), cs = new Float32Array(g.attributes["position"]!.count * 3);
-      for (let i = 0; i < cs.length; i += 3) cs.set(c, i);
-      g.setAttribute("idc", new THREE.BufferAttribute(cs, 3));
-      geometries.push(g);
-      place(new THREE.Mesh(g, material), x);
+      for (const own of [geometry, ...caps.map((c) => c.geometry)]) {
+        const g = own.clone();
+        const c = idColour(keys.length), cs = new Float32Array(g.attributes["position"]!.count * 3);
+        for (let i = 0; i < cs.length; i += 3) cs.set(c, i);
+        g.setAttribute("idc", new THREE.BufferAttribute(cs, 3));
+        geometries.push(g);
+        place(new THREE.Mesh(g, material), x);
+      }
       return;
     }
+    // A cut face is no face of its body and hides what is behind it.
+    for (const c of caps) cover(c.geometry, c);
     const mesh = meshOf(name, placementOf(x));
     if (!mesh) return;
     const P = mesh.positions;
@@ -345,7 +378,7 @@ export function writeLabel(ctx: CanvasRenderingContext2D, text: string, at: read
 
 /** The SVG overlays drawn over the viewport (sketch geometry and glyphs, handles, the compass): HTML overlays (value
  *  boxes, dialogs, chips) are not drawn. */
-const OVERLAY_SVGS = "svg.sketch-overlay, svg.canvas-points, svg.dragsnap, svg.emboss-handles, svg.extrude-arrow, svg.replay-pointer, svg.sketch-move-handles, svg.trace-region, .compass svg";
+const OVERLAY_SVGS = "svg.sketch-overlay, svg.canvas-points, svg.dragsnap, svg.emboss-handles, svg.extrude-arrow, svg.replay-pointer, svg.section-handles, svg.sketch-move-handles, svg.trace-region, .compass svg";
 const SVG_STYLE = ["fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "opacity", "visibility", "display", "font-family", "font-size", "font-weight", "font-style", "text-anchor", "dominant-baseline", "paint-order", "transform", "transform-origin"];
 
 /** `svg` as a standalone image, its computed styles written onto each element (CSS variables and classes resolve). */

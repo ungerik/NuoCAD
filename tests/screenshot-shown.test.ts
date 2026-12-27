@@ -159,13 +159,19 @@ describe("a screenshot's own isolate, hide and opacity", () => {
       [{ transparent: true, source: "viewport" }, "the agent's own canvas"],
       [{ transparent: true, labels: "bodies" }, "cannot be used together"],
       [{ transparent: "yes" }, "true or false"],
+      [{ section: true }, "section must be false, a saved section's name"],
+      [{ section: { plane: "XZ" }, source: "viewport" }, "the agent's own canvas"],
     ] as const) {
       const r = renderRequest(args, null);
       expect("structured" in r && refused(r), JSON.stringify(args)).toMatchObject({ code: "BadParams" });
       expect("structured" in r && refused(r).what, JSON.stringify(args)).toContain(says);
     }
+    // A section's planes are checked where the picture is made.
+    for (const section of [{ offset: 2 }, { plane: "XZ", at: "low" }, { plane: "XZ", slice: -1 }, { plane: "XZ", clear: true }, [], Array(7).fill({ plane: "XZ" })]) {
+      expect(refused(await d.call("screenshot", { section })), JSON.stringify(section)).toMatchObject({ code: "BadParams", what: expect.stringContaining("it must be false, a saved section's name") });
+    }
     // null is not given, as upstream reads it.
-    expect(renderRequest({ hide: null, isolate: null, opacity: null }, null)).not.toHaveProperty("shown");
+    expect(renderRequest({ hide: null, isolate: null, opacity: null, section: null }, null)).not.toHaveProperty("shown");
   });
 
   it("shows a body the user hid when it is isolated, and says the user hid it when the picture does not name it", () => {

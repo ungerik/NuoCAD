@@ -229,8 +229,9 @@ means an asset.
    `docs/generated/cad-tools.md` and `src/runtime/generated/command-docs.json`, and its `--check` fails while either is missing.
    A command defined in the registry (§4 rule 4) gets no authored schema: `gen-catalogue.ts` writes its entry from the
    definition (`"registry": true`, `"authored": false`). One implemented by hand whose params `src/ops` checks with the
-   schema builder (`CODE_SCHEMAS` in `gen-catalogue.ts`: three `appearance.*` commands, the six that change materials and masses, and
-   the two that change intended contacts) gets its `paramsSchema` from there and needs only the `summary`.
+   schema builder (`CODE_SCHEMAS` in `gen-catalogue.ts`: three `appearance.*` commands, the six that change materials and masses,
+   the two that change intended contacts and the five that change the section view or saved sections) gets its
+   `paramsSchema` from there and needs only the `summary`.
    `tests/params-schema.test.ts` fails a sketch command the ledger shows `ported` or `reconciled` without one,
    checks the schema's keys against the command's, and validates every call the recorded sessions and oracle
    cases make; `tests/hostile-params.test.ts` sends upstream's hostile values to every command with a schema. A
@@ -560,8 +561,9 @@ Also measured in the pilot, worth stating as rules:
   refused with `Conflict { currentRevision, changelog }` where the changelog lists the entries since
   the stale revision with their intents: the latest 20, with `omitted` counting the rest.
 - **Reads are not entries.** `inspect.measure` and `get_state` take no `meta` and append nothing.
-- **Undo and redo are `head` entries**: `revision` advances, `head` moves, the log never loses an
-  entry. A redo after a new append is refused (`Disabled`).
+- **Undo and redo of design changes are `head` entries**: `revision` advances, `head` moves, the log never loses an
+  entry. This includes changes to saved sections. Undo and redo of the section on show alone append no `head`
+  entry and leave `revision` unchanged (`src/ops/sectionHistory.ts`). A redo after a new change is refused (`Disabled`).
 - **Memo keys must include the producer's content hash.** The first pilot run missed it (the sketch's
   hash was recorded under the finish step's id, so an amended rectangle hit the extrude's memo);
   the test for "a parameter edit that replays" caught it. The rule: a consumer's key hashes the
