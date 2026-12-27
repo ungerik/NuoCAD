@@ -1,7 +1,8 @@
 // Shared test helpers for the pilot slice: the kernel and solver (loaded once per test file), the Meta triad,
 // Result unwrapping, refusals, tolerant comparison, and the sketch → rectangle → finish → extrude box.
 
-import { beforeAll, expect } from "vitest";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, expect } from "vitest";
 import { initReplicadKernel } from "../src/kernel/replicad.js";
 import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
 import { getOC } from "replicad";
@@ -11,14 +12,24 @@ import type { ErrorBase, ErrorCode, Result } from "../src/ops/errors.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import type { ToolContext } from "../src/mcp/context.js";
 import type { OpCall } from "../src/runtime/protocol.js";
+import { CallRecorder } from "./kernel-gate/recorder.js";
 
 export let kernel: Awaited<ReturnType<typeof initReplicadKernel>>;
 export let solver: Awaited<ReturnType<typeof initPlanegcsSolver>>;
 
 beforeAll(async () => {
   kernel = await initReplicadKernel();
+  if (recorder) kernel = recorder.watch(kernel);
   solver = await initPlanegcsSolver();
 });
+
+/** KERNEL_RECORD=<directory>: which kernel methods each test calls is written there (tests/kernel-gate/recorder.ts). */
+const recorder = process.env.KERNEL_RECORD ? new CallRecorder() : null;
+if (recorder) {
+  beforeEach(({ task }) => recorder.start(task.fullTestName));
+  afterEach(({ task }) => recorder.end(task.result?.state ?? "run"));
+  afterAll(() => recorder.write(process.env.KERNEL_RECORD!, path.relative(path.resolve(import.meta.dirname, ".."), expect.getState().testPath!)));
+}
 
 /** Changes to the design of `ctx`, each on the revision it has then: the feature the change made, or an error with what
  *  refused it. */

@@ -1,0 +1,17 @@
+{
+  "description": "Faces that a later step took away, asked for by name (inspect.gap answers `lost`): the top of a cube a taller block swallowed, whose own top lies elsewhere; the top of a plate cut off in halves with a boss as high put back in between, so that a face there now lies where the old one was and is not it; the ball a block swallowed, whose wall a hollow has again from inside. Then two blocks and a moved copy compared without their volumes. It calls only the methods of the kernel gate's slice (docs/kernel-gate-km0-measuring.md), among them facesShare, faceStays and topology.",
+  "calls": [
+    { "intent": "a block to measure to", "call": { "op": "execute", "id": "solid.box", "params": { "length": 1, "width": 1, "height": 1, "corner": [100, 0, 30], "name": "Probe" } } },
+    { "intent": "a plate", "call": { "op": "execute", "id": "solid.box", "params": { "length": 40, "width": 20, "height": 10, "corner": [0, 0, 0], "name": "Plate" } } },
+    { "intent": "the left half of its top off", "call": { "op": "execute", "id": "solid.box", "params": { "length": 20, "width": 20, "height": 1, "corner": [0, 0, 9], "operation": "cut", "targets": ["Plate"] } } },
+    { "intent": "a boss there, as high as the top was", "call": { "op": "execute", "id": "solid.box", "params": { "length": 3, "width": 3, "height": 1, "corner": [5, 8, 9], "operation": "join", "targets": ["Plate"] } } },
+    { "intent": "the right half off as well", "call": { "op": "execute", "id": "solid.box", "params": { "length": 20, "width": 20, "height": 1, "corner": [20, 0, 9], "operation": "cut", "targets": ["Plate"] } } },
+    { "intent": "the boss is not the plate's top", "read": "inspect.gap", "params": { "a": "Plate", "b": "Probe", "a_faces": [{ "step": "$1", "role": "+z" }] }, "expect": { "gap_mm": null, "lost": { "side": "a" } } },
+    { "intent": "a ball", "call": { "op": "execute", "id": "solid.sphere", "params": { "radius": 10, "center": [0, 60, 0], "name": "Ball" } } },
+    { "intent": "a block round it", "call": { "op": "execute", "id": "solid.box", "params": { "length": 40, "width": 40, "height": 40, "center": [0, 60, 0], "operation": "join", "targets": ["Ball"] } } },
+    { "intent": "a hollow as large as the ball", "call": { "op": "execute", "id": "solid.sphere", "params": { "radius": 10, "center": [0, 60, 0], "operation": "cut", "targets": ["Ball"] } } },
+    { "intent": "the hollow's wall is not the ball's", "read": "inspect.gap", "params": { "a": "Ball", "b": "Probe", "a_faces": [{ "step": "$6", "role": "side" }] }, "expect": { "gap_mm": null, "lost": { "side": "a" } } },
+    { "intent": "a copy of the plate, 2 mm higher", "call": { "op": "execute", "id": "solid.move", "params": { "bodies": ["Plate"], "translate": [0, 0, 2], "copy": true, "name": "Higher" } } },
+    { "intent": "compared without volumes", "read": "inspect.compare", "params": { "a": "Plate", "b": "Higher", "measure_regions": false }, "expect": { "identical": false, "only_in_a": { "volume_mm3": null } } }
+  ]
+}
