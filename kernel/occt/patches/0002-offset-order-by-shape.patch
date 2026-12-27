@@ -1,0 +1,176 @@
+diff --git a/src/ModelingAlgorithms/TKOffset/BRepOffset/BRepOffset_MakeOffset.cxx b/src/ModelingAlgorithms/TKOffset/BRepOffset/BRepOffset_MakeOffset.cxx
+index 7513284..4c2182a 100644
+--- a/src/ModelingAlgorithms/TKOffset/BRepOffset/BRepOffset_MakeOffset.cxx
++++ b/src/ModelingAlgorithms/TKOffset/BRepOffset/BRepOffset_MakeOffset.cxx
+@@ -2089,17 +2089,52 @@ void BRepOffset_MakeOffset::BuildOffsetByArc(const Message_ProgressRange& theRan
+   {
+     RT = ChFiDS_Convex;
+   }
+-  NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>::Iterator It(MapSF);
+-  Message_ProgressScope aPS3(aPSOuter.Next(), nullptr, MapSF.Length());
+-  for (; It.More(); It.Next(), aPS3.Next())
++  // libcascade #35 (tau#243): visit MapSF in a structural (heap-address-independent) order.
++  // NCollection_DataMap iterates by bucket = std::hash<TopoDS_Shape> = TShape
++  // address, which made the roots of myImageOffset -- and so the face order of
++  // the result -- depend on allocation history.
++  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> anOrderedKeys;
++  {
++    for (Exp.Init(myFaceComp, TopAbs_FACE); Exp.More(); Exp.Next())
++    {
++      if (MapSF.IsBound(Exp.Current()))
++        anOrderedKeys.Add(Exp.Current());
++    }
++    for (NCollection_List<TopoDS_Shape>::Iterator aItNF(myAnalyse.NewFaces()); aItNF.More();
++         aItNF.Next())
++    {
++      if (MapSF.IsBound(aItNF.Value()))
++        anOrderedKeys.Add(aItNF.Value());
++    }
++    for (Exp.Init(myFaceComp, TopAbs_EDGE); Exp.More(); Exp.Next())
++    {
++      if (MapSF.IsBound(Exp.Current()))
++        anOrderedKeys.Add(Exp.Current());
++    }
++    for (Exp.Init(myFaceComp, TopAbs_VERTEX); Exp.More(); Exp.Next())
++    {
++      if (MapSF.IsBound(Exp.Current()))
++        anOrderedKeys.Add(Exp.Current());
++    }
++    // Safety net: keep every key even if a future change binds something else.
++    for (NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>::Iterator
++           aItM(MapSF);
++         aItM.More();
++         aItM.Next())
++    {
++      anOrderedKeys.Add(aItM.Key());
++    }
++  }
++  Message_ProgressScope aPS3(aPSOuter.Next(), nullptr, anOrderedKeys.Extent());
++  for (int anOrdIdx = 1; anOrdIdx <= anOrderedKeys.Extent(); ++anOrdIdx, aPS3.Next())
+   {
+     if (!aPS3.More())
+     {
+       myError = BRepOffset_UserBreak;
+       return;
+     }
+-    const TopoDS_Shape&      SI = It.Key();
+-    const BRepOffset_Offset& SF = It.Value();
++    const TopoDS_Shape&      SI = anOrderedKeys(anOrdIdx);
++    const BRepOffset_Offset& SF = MapSF(SI);
+     if (SF.Status() == BRepOffset_Reversed || SF.Status() == BRepOffset_Degenerated)
+     {
+       //------------------------------------------------
+@@ -2108,7 +2143,7 @@ void BRepOffset_MakeOffset::BuildOffsetByArc(const Message_ProgressRange& theRan
+       continue;
+     }
+ 
+-    const TopoDS_Face& OF = It.Value().Face();
++    const TopoDS_Face& OF = SF.Face();
+     myInitOffsetFace.Bind(SI, OF);
+     myInitOffsetFace.SetRoot(SI); // Initial<-> Offset
+     myImageOffset.SetRoot(OF);    // FaceOffset root of images
+@@ -2127,9 +2162,8 @@ void BRepOffset_MakeOffset::BuildOffsetByArc(const Message_ProgressRange& theRan
+         if (!L.IsEmpty() && L.First().Type() != RT)
+         {
+           TopAbs_Orientation OO          = E.Orientation();
+-          TopoDS_Shape       aLocalShape = It.Value().Generated(E);
++          TopoDS_Shape       aLocalShape = SF.Generated(E);
+           TopoDS_Edge        OE          = TopoDS::Edge(aLocalShape);
+-          //          TopoDS_Edge        OE  = TopoDS::Edge(It.Value().Generated(E));
+           myAsDes->Add(OF, OE.Oriented(OO));
+         }
+       }
+@@ -2344,7 +2378,25 @@ void BRepOffset_MakeOffset::UpdateFaceOffset()
+   NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>             M;
+   NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher> CopiedMap;
+   CopiedMap.Assign(myFaceOffset);
+-  NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher>::Iterator it(CopiedMap);
++  // libcascade #35: visit the per-face offsets in shape order, not in
++  // address-hashed bucket order -- the first face of a tangent chain wins.
++  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> anOrderedFaces;
++  for (TopExp_Explorer anExpF(myFaceComp, TopAbs_FACE); anExpF.More(); anExpF.Next())
++  {
++    if (CopiedMap.IsBound(anExpF.Current()))
++      anOrderedFaces.Add(anExpF.Current());
++  }
++  for (int iF = 1; iF <= myFaces.Extent(); ++iF)
++  {
++    if (CopiedMap.IsBound(myFaces(iF)))
++      anOrderedFaces.Add(myFaces(iF));
++  }
++  for (NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher>::Iterator it(CopiedMap);
++       it.More();
++       it.Next())
++  {
++    anOrderedFaces.Add(it.Key()); // safety net
++  }
+ 
+   ChFiDS_TypeOfConcavity RT = ChFiDS_Convex;
+   if (myOffset < 0.)
+@@ -2352,9 +2404,9 @@ void BRepOffset_MakeOffset::UpdateFaceOffset()
+     RT = ChFiDS_Concave;
+   }
+ 
+-  for (; it.More(); it.Next())
++  for (int anOrdIdx = 1; anOrdIdx <= anOrderedFaces.Extent(); ++anOrdIdx)
+   {
+-    const TopoDS_Face& F         = TopoDS::Face(it.Key());
++    const TopoDS_Face& F         = TopoDS::Face(anOrderedFaces(anOrdIdx));
+     double             CurOffset = CopiedMap(F);
+     if (!M.Add(F))
+     {
+@@ -2407,7 +2459,8 @@ void BRepOffset_MakeOffset::CorrectConicalFaces()
+ 
+   int i;
+ 
+-  NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
++  // libcascade #35: insertion-ordered so apex spheres are added in shape order.
++  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
+     FacesOfCone;
+   // NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> DegEdges;
+   TopExp_Explorer Explo(myOffsetShape, TopAbs_FACE);
+@@ -2445,10 +2498,10 @@ void BRepOffset_MakeOffset::CorrectConicalFaces()
+           // TopoDS_Vertex Vdeg = TopExp::FirstVertex( anEdge );
+           TopoDS_Edge   OrEdge = TopoDS::Edge(myInitOffsetEdge.Root(anEdge));
+           TopoDS_Vertex VF     = TopExp::FirstVertex(OrEdge);
+-          if (FacesOfCone.IsBound(VF))
++          if (FacesOfCone.Contains(VF))
+           {
+             // add a face to the existing list
+-            NCollection_List<TopoDS_Shape>& aFaces = FacesOfCone.ChangeFind(VF);
++            NCollection_List<TopoDS_Shape>& aFaces = FacesOfCone.ChangeFromKey(VF);
+             aFaces.Append(aFace);
+             // DegEdges.Bind(aFace, anEdge);
+           }
+@@ -2457,7 +2510,7 @@ void BRepOffset_MakeOffset::CorrectConicalFaces()
+             // the vertex is not in the map => create a new key and items
+             NCollection_List<TopoDS_Shape> aFaces;
+             aFaces.Append(aFace);
+-            FacesOfCone.Bind(VF, aFaces);
++            FacesOfCone.Add(VF, aFaces);
+             // DegEdges.Bind(aFace, anEdge);
+           }
+         }
+@@ -2465,19 +2518,17 @@ void BRepOffset_MakeOffset::CorrectConicalFaces()
+     } // for (; fexp.More(); fexp.Next())
+   } // if (myJoin == GeomAbs_Arc)
+ 
+-  NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>::
+-    Iterator      Cone(FacesOfCone);
+   BRep_Builder    BB;
+   TopLoc_Location L;
+   bool            IsModified = false;
+-  for (; Cone.More(); Cone.Next())
++  for (int aConeIdx = 1; aConeIdx <= FacesOfCone.Extent(); ++aConeIdx)
+   {
+     gp_Sphere                          theSphere;
+     occ::handle<Geom_SphericalSurface> aSphSurf;
+     TopoDS_Wire                        SphereWire;
+     BB.MakeWire(SphereWire);
+-    TopoDS_Vertex                            anApex = TopoDS::Vertex(Cone.Key());
+-    const NCollection_List<TopoDS_Shape>&    Faces  = Cone.Value(); // FacesOfCone(anApex);
++    TopoDS_Vertex                            anApex = TopoDS::Vertex(FacesOfCone.FindKey(aConeIdx));
++    const NCollection_List<TopoDS_Shape>&    Faces  = FacesOfCone(aConeIdx);
+     NCollection_List<TopoDS_Shape>::Iterator itFaces(Faces);
+     bool                                     isFirstFace = true;
+     gp_Pnt                                   FirstPoint;

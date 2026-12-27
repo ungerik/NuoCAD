@@ -1,0 +1,283 @@
+/* NuoCAD's C interface to OpenCascade (OCCT). SPDX-License-Identifier: MIT OR Apache-2.0
+ *
+ * The only header Rust sees: plain C types, no C++ type, no OCCT name a caller has to know. Each function is a short
+ * recipe on OCCT objects. Names, refusals and checks are Rust's (kernel/ops).
+ *
+ * The rules, for every function that returns `int`:
+ *  - It returns NK_OK or why not. It never lets a C++ exception out: `nk_error` tells what it caught.
+ *  - An output is written only on NK_OK. A shape, list, mesh or byte string it hands out belongs to the caller, who
+ *    frees it with the matching `nk_*_free`.
+ *  - It changes no shape it is given.
+ *
+ * `cargo run -p xtask -- ffi` writes the Rust declarations (kernel/occt/src/ffi.rs) from this file. It reads one
+ * declaration per `;` and knows the types used here and no others.
+ */
+#ifndef NK_H
+#define NK_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- Results ---- */
+
+#define NK_OK 0
+/* An OCCT exception (Standard_Failure). */
+#define NK_FAILED 1
+/* Any other C++ exception. */
+#define NK_FOREIGN 2
+/* The C++ side could not allocate. The instance is still usable. */
+#define NK_NO_MEMORY 3
+/* The deadline passed and OCCT stopped. */
+#define NK_STOPPED 4
+/* The recipe itself found that OCCT built nothing: `nk_error` holds the shim's own sentence and no class. */
+#define NK_NOT_BUILT 5
+
+/* What the last call that did not return NK_OK met: the exception's class, its message, the shim's function and the step
+ * of its recipe. Valid until the next call. */
+const char* nk_error_class(void);
+const char* nk_error_message(void);
+const char* nk_error_function(void);
+const char* nk_error_step(void);
+
+/* ---- The debug area: a fixed place in memory that JavaScript reads, also after the instance trapped ---- */
+
+/* Sets OCCT up for this instance: its messages go to the debug area, not to standard output. */
+int nk_start(void);
+/* Writes one line about the operation (a stage, an attempt, a check) into the debug area. */
+void nk_note(const char* text, uint32_t length);
+/* Forgets the lines of the operation before. */
+void nk_debug_clear(void);
+const uint8_t* nk_debug_area(void);
+uint32_t nk_debug_length(void);
+
+/* The moment the running operation should stop at, in milliseconds of `nk_now`; 0 for none. */
+void nk_deadline(double at);
+double nk_now(void);
+/* How often OCCT asked whether to stop since `nk_deadline`. */
+uint32_t nk_stop_questions(void);
+
+/* Bytes the instance's memory has, and bytes of it handed out and not freed. */
+double nk_memory_size(void);
+double nk_memory_used(void);
+
+/* ---- Shapes ---- */
+
+typedef struct nk_shape nk_shape;
+typedef struct nk_shapes nk_shapes;
+
+/* The kinds, as TopAbs_ShapeEnum numbers them. */
+#define NK_COMPOUND 0
+#define NK_SOLID 2
+#define NK_SHELL 3
+#define NK_FACE 4
+#define NK_WIRE 5
+#define NK_EDGE 6
+#define NK_VERTEX 7
+
+void nk_shape_free(nk_shape* shape);
+nk_shape* nk_shape_clone(const nk_shape* shape);
+int nk_shape_kind(const nk_shape* shape);
+/* Whether two are the same part of a body, whichever way each runs. */
+int nk_shape_same(const nk_shape* a, const nk_shape* b);
+/* Equal for the same part; for finding parts again within one call. Never an order: it comes from an address. */
+uint32_t nk_shape_hash(const nk_shape* shape);
+
+uint32_t nk_shapes_count(const nk_shapes* list);
+/* Takes shape `at` out of the list: it is the caller's. */
+nk_shape* nk_shapes_take(nk_shapes* list, uint32_t at);
+void nk_shapes_free(nk_shapes* list);
+
+/* The parts of one kind in the order OCCT explores them; `distinct` keeps the first of each. */
+int nk_explore(const nk_shape* shape, int kind, int distinct, nk_shapes** out);
+/* A copy that shares nothing with it, parts in the same order, moved by a matrix of three rows of four. */
+int nk_transform(const nk_shape* shape, const double* matrix, nk_shape** out);
+int nk_compound(const nk_shape* const* shapes, uint32_t count, nk_shape** out);
+int nk_shell(const nk_shape* const* faces, uint32_t count, nk_shape** out);
+/* A solid of a closed shell, turned outward. */
+int nk_solid_of_shell(const nk_shape* shell, nk_shape** out);
+/* Whether OCCT's checker finds nothing wrong, geometry included. */
+int nk_valid(const nk_shape* shape, int* out);
+/* Per part, whether the checker of `shape` finds nothing wrong with it. */
+int nk_valid_parts(const nk_shape* shape, const nk_shape* const* parts, uint32_t count, int* out);
+
+/* ---- Reading vertices, edges and faces ---- */
+
+int nk_vertex_point(const nk_shape* vertex, double* out3);
+
+/* The kinds, as GeomAbs_CurveType numbers them. */
+#define NK_LINE 0
+#define NK_CIRCLE 1
+#define NK_BSPLINE_CURVE 6
+
+/* An edge's curve kind, whether it closes, and the knots of a spline (0 for others). */
+int nk_edge_curve(const nk_shape* edge, int* kind, int* closed, uint32_t* knots);
+/* The points at `count` places from 0 to 1 of its parameter's range, and its two ends. */
+int nk_edge_points(const nk_shape* edge, const double* at, uint32_t count, double* out);
+int nk_edge_ends(const nk_shape* edge, double* start3, double* end3);
+/* The curve's derivative at a place from 0 to 1. */
+int nk_edge_tangent(const nk_shape* edge, double at, double* out3);
+int nk_edge_length(const nk_shape* edge, double* out);
+int nk_edge_tolerance(const nk_shape* edge, double* out);
+int nk_edge_degenerated(const nk_shape* edge, int* out);
+/* Points of the edge in the parameters of a face, at `count` places from 0 to 1. */
+int nk_edge_on_face(const nk_shape* edge, const nk_shape* face, const double* at, uint32_t count, double* out);
+
+/* The kinds, as GeomAbs_SurfaceType numbers them. */
+#define NK_PLANE 0
+#define NK_CYLINDER 1
+#define NK_CONE 2
+#define NK_SPHERE 3
+#define NK_TORUS 4
+#define NK_BEZIER_SURFACE 5
+#define NK_BSPLINE_SURFACE 6
+#define NK_EXTRUSION_SURFACE 8
+
+int nk_face_kind(const nk_shape* face, int* out);
+/* The range of the parameters the face takes up: u from, u to, v from, v to. */
+int nk_face_range(const nk_shape* face, double* out4);
+int nk_face_center(const nk_shape* face, double* out3);
+/* The surface's point at parameters. */
+int nk_face_point(const nk_shape* face, double u, double v, double* out3);
+/* The surface's point at parameters and the normal there, turned as the face is; its length is OCCT's. */
+int nk_face_normal(const nk_shape* face, double u, double v, double* point3, double* normal3);
+/* The parameters of the point of the whole surface nearest `point3`. */
+int nk_face_parameters(const nk_shape* face, const double* point3, double* out2);
+
+/* A face's B-spline surface: the numbers that tell how to integrate it. `trimmed`: the face lies on a cut surface that
+ * wraps the spline. */
+typedef struct nk_spline {
+  int trimmed;
+  int rational;
+  int periodic;
+  uint32_t u_degree;
+  uint32_t v_degree;
+  uint32_t u_knots;
+  uint32_t v_knots;
+  double range[4];
+} nk_spline;
+int nk_face_spline(const nk_shape* face, nk_spline* out);
+/* The knots each way and how often each counts, `u_knots` and then `v_knots` of them. */
+int nk_face_knots(const nk_shape* face, double* values, int* repeats);
+int nk_outer_wire(const nk_shape* face, nk_shape** out);
+
+/* ---- Measuring ---- */
+
+#define NK_BY_FIXED_ORDER 0
+#define NK_BY_GAUSS_KRONROD 1
+/* As above without the centre, which can take seconds. */
+#define NK_BY_GAUSS_KRONROD_VOLUME 2
+/* A volume and its centre, integrated one of three ways; `accuracy` is relative and unused at fixed order. */
+int nk_volume(const nk_shape* shape, int method, double accuracy, double* volume, double* center3);
+int nk_area(const nk_shape* shape, double* out);
+/* The tight box round a shape. */
+int nk_bounds(const nk_shape* shape, double* min3, double* max3);
+
+typedef struct nk_box nk_box;
+/* A quick box with room to spare, and whether two are apart. */
+int nk_box_of(const nk_shape* shape, double gap, nk_box** out);
+int nk_box_apart(const nk_box* a, const nk_box* b);
+void nk_box_free(nk_box* box);
+
+/* How two shapes lie to each other. `done`: whether OCCT found an answer; `solutions`: at how many places they are
+ * nearest; `inner`: whether one lies inside the other. `distance` is written only where there is one. */
+int nk_distance(const nk_shape* a, const nk_shape* b, int* done, uint32_t* solutions, double* distance, int* inner);
+/* How far a point is from a shape; `done` as above. */
+int nk_point_distance(const nk_shape* shape, const double* point3, int* done, double* distance);
+int nk_point_inside(const nk_shape* solid, const double* point3, int* out);
+/* The point of a shape nearest a point. */
+int nk_nearest(const nk_shape* shape, const double* point3, int* done, double* out3);
+/* Where on an edge a point lies, from 0 to 1; `on` is 0 when it is `within` or more off the edge. */
+int nk_edge_place(const nk_shape* edge, const double* point3, double within, int* on, double* out);
+/* The places of `a` nearest to `b`: up to `most` points, `count` of them in all. */
+int nk_nearest_places(const nk_shape* a, const nk_shape* b, uint32_t most, int* done, uint32_t* count, double* out);
+
+/* ---- Building ---- */
+
+int nk_line(const double* a3, const double* b3, nk_shape** out);
+int nk_arc(const double* a3, const double* mid3, const double* b3, nk_shape** out);
+int nk_circle(const double* center3, const double* normal3, double radius, nk_shape** out);
+/* `weights` null for a polynomial curve. */
+int nk_spline_edge(const double* poles, const double* weights, uint32_t count, const double* knots, const int* repeats, uint32_t knot_count, int degree, nk_shape** out);
+int nk_wire(const nk_shape* const* edges, uint32_t count, nk_shape** out);
+/* A flat face inside a wire, less the holes. */
+int nk_flat_face(const nk_shape* outer, const nk_shape* const* holes, uint32_t count, nk_shape** out);
+/* A face on another's surface: inside `wire`, or all of the surface where `wire` is null. */
+int nk_face_on(const nk_shape* face, const nk_shape* wire, nk_shape** out);
+int nk_prism(const nk_shape* face, const double* along3, nk_shape** out);
+/* A prism's walls leaned by `angle` radians about the plane through `origin3` square to `normal3`. */
+int nk_draft(const nk_shape* prism, const nk_shape* const* walls, uint32_t count, const double* origin3, const double* normal3, double angle, nk_shape** out);
+
+#define NK_MAKE_BOX 0
+#define NK_MAKE_CYLINDER 1
+#define NK_MAKE_SPHERE 2
+#define NK_MAKE_TORUS 3
+/* A basic solid at `origin3`, by its one to three sizes. */
+int nk_primitive(int what, const double* origin3, const double* normal3, const double* x3, const double* sizes3, nk_shape** out);
+/* Faces sewn into one closed solid turned outward; per face what became of it. `closed` is 0 when they do not close, and
+ * then nothing else is written. */
+int nk_closed_solid(const nk_shape* const* faces, uint32_t count, double tolerance, int* closed, nk_shape** solid, nk_shapes** now);
+
+#define NK_FUSE 0
+#define NK_CUT 1
+#define NK_COMMON 2
+typedef struct nk_boolean nk_boolean;
+/* A boolean, built and not yet simplified. OCCT is told to change none of its inputs. */
+int nk_boolean_new(int kind, const nk_shape* const* args, uint32_t arg_count, const nk_shape* const* tools, uint32_t tool_count, double fuzzy, int history, nk_boolean** out);
+/* Joins the edges, and with `faces` the faces, that lie side by side on one curve or surface. */
+int nk_boolean_simplify(nk_boolean* made, int faces, double angle);
+int nk_boolean_shape(const nk_boolean* made, nk_shape** out);
+/* What became of an input's part: `gone`, else the parts it was changed into, none where it is as it was. */
+int nk_boolean_image(nk_boolean* made, const nk_shape* part, int* gone, nk_shapes** out);
+void nk_boolean_free(nk_boolean* made);
+
+typedef struct nk_fillet nk_fillet;
+int nk_fillet_new(const nk_shape* shape, const nk_shape* const* edges, uint32_t count, double radius, nk_fillet** out);
+/* Whether OCCT takes the edge; it leaves out one it cannot round without a word. */
+int nk_fillet_takes(const nk_fillet* made, const nk_shape* edge, int* out);
+/* Every edge that is rounded: the given ones and those that run smoothly on from them. */
+int nk_fillet_edges(const nk_fillet* made, nk_shapes** out);
+int nk_fillet_shape(nk_fillet* made, nk_shape** out);
+int nk_fillet_image(nk_fillet* made, const nk_shape* face, int* gone, nk_shapes** out);
+/* The faces the round of an edge or a corner made. */
+int nk_fillet_made(nk_fillet* made, const nk_shape* part, nk_shapes** out);
+void nk_fillet_free(nk_fillet* made);
+
+/* ---- Triangles ---- */
+
+typedef struct nk_mesh nk_mesh;
+/* The triangles of a shape's faces and, with `lines`, its edges as pairs of points: in the order of its distinct faces
+ * and edges. Made on a copy. */
+int nk_mesh_new(const nk_shape* shape, double tolerance, double angle, int lines, nk_mesh** out);
+const float* nk_mesh_points(const nk_mesh* mesh, uint32_t* count);
+const float* nk_mesh_normals(const nk_mesh* mesh, uint32_t* count);
+const uint32_t* nk_mesh_triangles(const nk_mesh* mesh, uint32_t* count);
+/* Per face the start and the count in `triangles`; per edge in the points of `lines`. */
+const uint32_t* nk_mesh_faces(const nk_mesh* mesh, uint32_t* count);
+const float* nk_mesh_lines(const nk_mesh* mesh, uint32_t* count);
+const uint32_t* nk_mesh_edges(const nk_mesh* mesh, uint32_t* count);
+void nk_mesh_free(nk_mesh* mesh);
+
+/* ---- Bytes and files ---- */
+
+typedef struct nk_bytes nk_bytes;
+const uint8_t* nk_bytes_data(const nk_bytes* bytes, uint32_t* length);
+void nk_bytes_free(nk_bytes* bytes);
+/* A shape in OCCT's binary format at version 4, without triangles, and back. */
+int nk_write(const nk_shape* shape, nk_bytes** out);
+int nk_read(const uint8_t* data, uint32_t length, nk_shape** out);
+/* The shapes of a STEP file's roots, in millimetres. */
+int nk_step_read(const uint8_t* data, uint32_t length, nk_shapes** out);
+
+/* ---- For the tests of what a failure does ---- */
+
+/* Runs the instance into a trap. */
+int nk_trap(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

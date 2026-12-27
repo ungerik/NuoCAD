@@ -1,0 +1,38 @@
+diff --git a/src/ModelingData/TKBRep/BRepTools/BRepTools_NurbsConvertModification.cxx b/src/ModelingData/TKBRep/BRepTools/BRepTools_NurbsConvertModification.cxx
+index 812b35a..ef71b88 100644
+--- a/src/ModelingData/TKBRep/BRepTools/BRepTools_NurbsConvertModification.cxx
++++ b/src/ModelingData/TKBRep/BRepTools/BRepTools_NurbsConvertModification.cxx
+@@ -374,6 +374,16 @@ bool BRepTools_NurbsConvertModification::NewTriangulation(const TopoDS_Face&
+     return false;
+   }
+ 
++  // libcascade #39: a face whose surface this modification did not convert
++  // (already B-spline/Bezier) must keep its surface. Handing its mesh to
++  // BRepTools_Modifier makes it rebuild the face as a bare triangulation with
++  // no surface, which mutates the input edges and later dereferences the
++  // null surface in IsConvert().
++  if (BRep_Tool::IsGeometric(theFace) && newSurface(myMap, theFace).IsNull())
++  {
++    return false;
++  }
++
+   // convert UV nodes of the mesh
+   if (theTri->HasUVNodes())
+   {
+@@ -939,6 +949,16 @@ bool BRepTools_NurbsConvertModification::NewPolygonOnTriangulation(
+     return false;
+   }
+ 
++  // libcascade #39: a face whose surface this modification did not convert
++  // (already B-spline/Bezier) must keep its surface. Handing its mesh to
++  // BRepTools_Modifier makes it rebuild the face as a bare triangulation with
++  // no surface, which mutates the input edges and later dereferences the
++  // null surface in IsConvert().
++  if (BRep_Tool::IsGeometric(theFace) && newSurface(myMap, theFace).IsNull())
++  {
++    return false;
++  }
++
+   // update parameters of 2D polygon
+   if (thePoly->HasParameters())
+   {

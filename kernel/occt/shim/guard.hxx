@@ -1,0 +1,60 @@
+// What every shim function shares. SPDX-License-Identifier: MIT OR Apache-2.0
+#pragma once
+
+#include "nk.h"
+
+#include <Message_ProgressIndicator.hxx>
+#include <Standard_Handle.hxx>
+#include <TopoDS_Shape.hxx>
+#include <vector>
+
+struct nk_shape {
+  TopoDS_Shape shape;
+};
+
+struct nk_shapes {
+  std::vector<nk_shape*> items;
+  ~nk_shapes() {
+    for (nk_shape* s : items) delete s;
+  }
+  void add(const TopoDS_Shape& s) { items.push_back(new nk_shape{s}); }
+};
+
+namespace nk {
+
+/// Names the step of the recipe that runs now, for the debug record.
+void step(const char* name);
+
+/// Writes the name of the function that starts into the debug area.
+void enter(const char* function);
+
+/// Records the exception being handled and answers its result code. Call it in a `catch (...)`.
+int caught(const char* function) noexcept;
+
+/// OCCT built nothing, and said so without an exception: the shim's own sentence.
+struct NotBuilt {
+  const char* sentence;
+};
+
+/// The indicator that ends a running algorithm at the deadline. OCCT asks it at points of its own choosing.
+Handle(Message_ProgressIndicator) indicator();
+
+/// Whether the deadline ended the algorithm that ran last. Throws `Stopped` then.
+struct Stopped {};
+void check_stopped();
+
+/// Runs one recipe. Nothing it throws gets past here.
+template <class Recipe>
+int guarded(const char* function, Recipe&& recipe) noexcept {
+  try {
+    enter(function);
+    recipe();
+    return NK_OK;
+  } catch (...) {
+    return caught(function);
+  }
+}
+
+} // namespace nk
+
+#define NK_RECIPE(...) return nk::guarded(__func__, [&]() __VA_ARGS__)

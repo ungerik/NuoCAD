@@ -1,0 +1,25 @@
+Two files lock a std::shared_mutex with std::lock_guard and include only <shared_mutex>. The C++ library of Emscripten
+7.0.0 (LLVM 23) no longer includes <mutex> from there, so they do not compile. Not one of opencascade.js's patches: its
+Emscripten 6.0.5 still did. No result changes. Not reported upstream yet.
+
+--- a/src/FoundationClasses/TKernel/NCollection/NCollection_IncAllocator.cxx
++++ b/src/FoundationClasses/TKernel/NCollection/NCollection_IncAllocator.cxx
+@@ -16,6 +16,7 @@
+ #include <Standard_OutOfMemory.hxx>
+ 
+ #include <cmath>
++#include <mutex>
+ 
+ IMPLEMENT_STANDARD_RTTIEXT(NCollection_IncAllocator, NCollection_BaseAllocator)
+ 
+--- a/src/Visualization/TKService/Aspect/Aspect_VKeySet.cxx
++++ b/src/Visualization/TKService/Aspect/Aspect_VKeySet.cxx
+@@ -13,6 +13,8 @@
+ 
+ #include "Aspect_VKeySet.hxx"
+ 
++#include <mutex>
++
+ IMPLEMENT_STANDARD_RTTIEXT(Aspect_VKeySet, Standard_Transient)
+ 
+ //=================================================================================================
