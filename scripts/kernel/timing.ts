@@ -50,10 +50,11 @@ else await main();
 
 async function child(file: string): Promise<void> {
   const reply = (m: Loaded | Ran | { readonly error: string }) => process.send!(m);
+  // Whatever an adapter leaves running, such as a timer, must not keep the process from ending when it is told to, nor
+  // when the adapter failed to open.
+  process.on("disconnect", () => process.exit());
   try {
     const { loaded, run } = await open(file);
-    // Whatever an adapter leaves running, such as a timer, must not keep the process from ending when it is told to.
-    process.on("disconnect", () => process.exit());
     process.on("message", (first: boolean) => {
       try {
         reply(run(first));
