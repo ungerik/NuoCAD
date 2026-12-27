@@ -467,8 +467,13 @@ function mergeMeanwhileProject(origProject: Project | null, savedProject: Projec
  *  OneDrive refuse by themselves, Google Drive adds a second file, GitHub adds a commit). */
 async function isTaken(locator: ProjectLocator): Promise<boolean> {
   if (locator.backend !== OPFS_BACKEND_ID && locator.backend !== S3_BACKEND_ID) return false;
-  const there = await getStorageRegistry().get(locator.backend)?.list?.(locator.backend === S3_BACKEND_ID ? { prefix: locator.params["key"] } : undefined);
-  return there?.some((x) => sameLocator(x.locator, locator)) ?? false;
+  try {
+    const there = await getStorageRegistry().get(locator.backend)?.list?.(locator.backend === S3_BACKEND_ID ? { prefix: locator.params["key"] } : undefined);
+    return there?.some((x) => sameLocator(x.locator, locator)) ?? false;
+  } catch (e) {
+    if (e instanceof StorageError && e.code === "Forbidden") return false; // S3 keys that may write a bucket but not list it
+    throw e;
+  }
 }
 
 /** Saves the open design through a registered StorageBackend (OPFS, GitHub, Dropbox, Google Drive, OneDrive, S3). */

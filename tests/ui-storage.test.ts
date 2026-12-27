@@ -14,7 +14,7 @@ import { MAX_PART_BYTES } from "../src/project/tree.js";
 import type { Transport } from "../src/runtime/client.js";
 import type { Envelope, Request } from "../src/runtime/protocol.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import { OpfsBackend, StorageRegistry, opfsLocator, type OpfsDirHandle, type OpfsFileHandle, type StorageBackend } from "../src/storage/index.js";
+import { OpfsBackend, s3Locator, StorageError, StorageRegistry, opfsLocator, type OpfsDirHandle, type OpfsFileHandle, type StorageBackend } from "../src/storage/index.js";
 import { loadCommand, openHandedOver, saveAsCommand, saveCommand, saveDesign, setFileIO } from "../src/ui/file.js";
 import { configurePrefsStorage, type PrefsStorage } from "../src/ui/prefs.js";
 import {
@@ -387,6 +387,19 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     useStorageUI.getState().setCurrentSaved(null);
     expect(await saveDesignToBackend(loc)).toEqual({ ok: false, code: "Conflict", error: "There is already a design at Browser Workspace/Bracket" });
     expect((await saveDesignToBackend(loc, { force: true })).ok).toBe(true);
+
+    // S3 keys that may write a bucket but not list it still save.
+    const s3Saves: string[] = [];
+    reg.register({
+      id: "s3",
+      label: "S3",
+      capabilities: { encodings: ["zip"], defaultEncoding: "zip", canList: true, canFastPreview: false, canWriteSiblings: false, canReadSiblings: false, versioned: false },
+      list: async () => { throw new StorageError("Forbidden", "no ListBucket"); },
+      load: async () => { throw new StorageError("NotFound", "none"); },
+      save: async (l) => (s3Saves.push(l.displayPath), { locator: l }),
+    });
+    expect((await saveDesignToBackend(s3Locator("a", "parts"))).ok).toBe(true);
+    expect(s3Saves).toEqual(["s3://parts/a.nuocad"]);
 
     // 3. Remove screenshot and reload from OPFS into a fresh runtime.
     expect(removeOpenDesignScreenshot(added.id)).toBe(true);
