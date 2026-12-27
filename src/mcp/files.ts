@@ -24,6 +24,7 @@ import { turned } from "../view/cameras.js";
 import { DEFAULT_CAMERA } from "../view/orbit.js";
 import { renderScene } from "../view/render.js";
 import { sceneBounds, sceneOfSnapshot } from "../view/scene.js";
+import { LOG_FILE, MANIFEST_FILE } from "../project/tree.js";
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
@@ -202,12 +203,14 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     if (design !== opened) return { structured: null, error: { code: "Conflict", what: `${given}: another design was opened before this save ran; nothing was written`, recovery: "save again", sideEffects: "none", context: { pointer: "/path" } } };
     const r = await ctx.request({ kind: "log" });
     if (r.kind !== "log") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "none", context: {} } };
-    if (readOnlyOnDisk(target)) return refuseReadOnly(given);
+    // A project folder is locked by its log or its manifest, which every save of it replaces.
+    const locked = () => (isDirTarget ? [LOG_FILE, MANIFEST_FILE].map((f) => path.join(target, f)) : [target]).some(readOnlyOnDisk);
+    if (locked()) return refuseReadOnly(given);
     // The path looked at again after an await: a directory swapped meanwhile (for a link out of the root, say) is
     // refused, and so is a file made read-only meanwhile.
     const moved = () => {
       if (inside(given, "/path", false) !== target) return refuse(`${given}: its directory changed while the design was saved`, "/path", given);
-      return readOnlyOnDisk(target) ? refuseReadOnly(given) : null;
+      return locked() ? refuseReadOnly(given) : null;
     };
     // The images the canvases show and the STEP and mesh files the imports read go beside the log: a bare log cannot
     // carry them.

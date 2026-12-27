@@ -348,7 +348,6 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   endTool();
   const r = await s.replaceDocument({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
-  getStorageHooks()?.clearCurrent();
   // A bare log is saved as a project under a new name: its handle names a log file, not a project.
   const handle = read.zip ? (file.handle ?? null) : null;
   useStore.getState().setDoc({ name: designName(file.name), savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project: read.zip ? read.project : null, handle });
@@ -395,7 +394,6 @@ export async function openHandedOver(project: Project, name: string, action = "T
   const s = useStore.getState();
   const r = await s.replaceDocument({ kind: "open", log: project.log, assets: assetsOf(project) });
   if (!r.ok) return s.say(`${action}: ${r.error.what}`, true), null;
-  getStorageHooks()?.clearCurrent();
   useStore.getState().setDoc({ name, savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project, handle: null });
   recorder.start();
   linksReplaced(project.log);
@@ -410,7 +408,6 @@ export async function newDesign(): Promise<boolean> {
   const s = useStore.getState();
   const r = await s.replaceDocument({ kind: "new" });
   if (!r.ok) return s.say(`New Design: ${r.error.what}`, true), false;
-  getStorageHooks()?.clearCurrent();
   useStore.getState().setDoc(UNTITLED);
   recorder.start();
   linksReplaced("");

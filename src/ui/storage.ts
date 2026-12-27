@@ -58,7 +58,8 @@ import type { DesktopSecrets } from "../electron/api.js";
 import { desktop } from "./desktop";
 import { appStorage, onStorageChanged } from "./prefs";
 import { endTool } from "./sketch/tools";
-import { REPLAYING, useStore } from "./store";
+import { reloadOnHotUpdate } from "./hot";
+import { onDesignLeft, REPLAYING, useStore } from "./store";
 import { logIdOf, recorder } from "./track";
 import { voiceBusy } from "./voice";
 
@@ -786,7 +787,7 @@ export function resetOpenDesignAutoPreview(): void {
   s.setDoc({ ...doc, project: setAutoPreview(doc.project), changed: true });
 }
 
-// Wire Ctrl+S / File > Save back to the active StorageBackend (and clear on New Design or a local file loaded), and
+// Wire Ctrl+S / File > Save back to the active StorageBackend (and clear on Save As… to a local file), and
 // File > Open… / Save As… to the dialogs.
 registerStorageHooks({
   openDialog(kind) {
@@ -804,4 +805,11 @@ registerStorageHooks({
   },
 });
 
+// Where the open design is stored belongs to that design: when another takes its place, whoever opened it, Save must not
+// write the new one over the old one's file. A load sets its own place once the design is in.
+onDesignLeft(() => useStorageUI.getState().setCurrentSaved(null));
+
 export { DROPBOX_BACKEND_ID, GDRIVE_BACKEND_ID, GITHUB_BACKEND_ID, ONEDRIVE_BACKEND_ID, OPFS_BACKEND_ID, S3_BACKEND_ID, entryDigests };
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

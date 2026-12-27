@@ -487,6 +487,22 @@ describe("Also save as from the MCP server's file.save", () => {
     expect(fs.readdirSync(dir).sort()).toEqual(["part.nuocad", "part.stl", "plate.nuocad"]);
   });
 
+  // The same for a design saved as a folder: a rename would replace its locked log just as it would a locked .nuocad.
+  it("never replaces a project folder whose log is read-only on disk", async () => {
+    const { dir, tools, ctx } = await plate();
+    const save = () => callTool(tools, "file", { id: "file.save", params: { path: "plate", format: "directory" } }, ctx);
+    expect((await save()).isError).toBeFalsy();
+    const log = path.join(dir, "plate", "log.jsonl");
+    fs.writeFileSync(log, "kept");
+    fs.chmodSync(log, 0o444);
+    const r = await save();
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r.structured)).toContain("read-only on disk");
+    expect(fs.readFileSync(log, "utf8")).toBe("kept");
+    fs.chmodSync(log, 0o644);
+    expect((await save()).isError).toBeFalsy();
+  });
+
   // Two saves sent together run one after another: the first makes its Also save as files (held here once its export is
   // read) while the second waits, so the later save's newer design is the one left on disk, never the older one written
   // over it.

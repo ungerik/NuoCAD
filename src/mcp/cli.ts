@@ -3,7 +3,7 @@
 // `view` drawing the design in software (src/view/headless.ts, docs/plans/2026-12-18-agent-views.md V4). A client that
 // starts a command (Claude Code, Claude Desktop) runs it:
 //
-//   nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless] [--version]
+//   nuocad-mcp [design.nuocad | project-dir | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless] [--version]
 //
 //   --commands sketch.*,inspect.*   the commands the tools accept (ids, or prefixes ending in *); default all
 //   --tools read,execute,screenshot the tools served, by their default names; default all
@@ -45,7 +45,7 @@ import { version } from "../version.js";
 
 export { bridgeStateFile };
 
-export const USAGE = "usage: nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless] [--version]";
+export const USAGE = "usage: nuocad-mcp [design.nuocad | project-dir | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless] [--version]";
 
 /** The tools the command serves: the default tools, the view tools, and the live 3D view (its app-only scene tool goes
  *  with show_design). */

@@ -561,6 +561,18 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     expect(useStore.getState().doc.name).toBe("HandedOverDesign");
   });
 
+  // The store itself says which design is open: one put in place by any caller, not only the File menu's commands, must
+  // not be saved over the place the design before it came from.
+  it("forgets where the design was stored whenever another takes its place", async () => {
+    const rt = new CadRuntime(kernel, solver);
+    box(rt.ops);
+    useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null, replay: null, doc: UNTITLED });
+    await useStore.getState().connect(inProcessTransport(rt));
+    useStorageUI.getState().setCurrentSaved({ locator: opfsLocator("Before", "directory"), revisionToken: "rev0" });
+    expect((await useStore.getState().replaceDocument({ kind: "new" })).ok).toBe(true);
+    expect(useStorageUI.getState().currentSaved).toBeNull();
+  });
+
   // Value: protects=installKeys modal guard blocks global CAD shortcuts (S-box, Escape) while SaveDialog/LoadDialog is open;
   // fails_when=pressing S or Escape inside SaveDialog opens the S-box or cancels underlying CAD state;
   // why_new=Step 7 coverage audit flagged src/ui/keys.ts modal guard ([GAP]); seam=none; no_claim=browser focus routing across real DOM elements.

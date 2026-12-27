@@ -4,6 +4,29 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: designs saved as folders, to Git and GitHub, or to cloud storage (2026-12-27)
+
+This is no port iteration, so it names no solidcraft commit. Decisions D1 to D7 of
+`docs/plans/2026-12-21-file-storage.md`.
+
+- **Save As… and Open… ask where.** A design can be kept in the browser's own storage (the web app's default), a local
+  `.nuocad` file or project folder, a GitHub repository, Dropbox, Google Drive, OneDrive, or an S3-compatible bucket.
+  Save writes back to the place the design came from. Each service needs a token pasted in the dialog; signing in with
+  one click is still to come (`TODOS.md`).
+- **A design can be a folder** instead of one zip, so Git can compare its files; `.nuocad-ignore` names what the folder
+  keeps to itself. GitHub gets one commit per save, and can start a new repository with a README.
+- **Save As… shows a live 3D view** to frame the design's preview picture, and keeps screenshots with the design. PNGs
+  are compressed as far as they go.
+- **Tokens are forgotten when the page closes** unless you tick Remember: the web app then keeps them in the browser's
+  storage, the desktop app in the system's keychain.
+- **File › Open Demo Design…** opens a demo's finished design without playing its construction.
+- **"Also save as" is now called "Export on save".**
+- **For agents:** `file.save` takes `format: "directory"`, and `doc.open` and `nuocad-mcp` take a project folder. A
+  folder whose log or manifest is read-only is not saved over, as for a file. The cloud services, Git history and
+  screenshots are not offered to agents yet; `TODOS.md` says why.
+- **For embedding apps:** `nuocad` exports the storage backends and the folder format, `nuocad/mcp/server` the local
+  folder and Git ones (`docs/library.md`).
+
 ## Unreleased: the NuoCAD menu (2026-12-26)
 
 This is no port iteration, so it names no solidcraft commit.

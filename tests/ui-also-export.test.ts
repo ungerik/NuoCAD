@@ -376,6 +376,8 @@ describe("Also save as in the app", () => {
     expect(said()).toMatchObject({ text: expect.stringContaining("Export on save: STL not written, a replay is under way"), error: true });
     expect(FILE_MESSAGE.test(said()!.text)).toBe(true);
     expect(FILE_MESSAGE.test("Export on save: Downloads does not contain Bracket.nuocad; choose the folder it is saved in")).toBe(true);
+    // So do the storage dialogs' refusals, which name repositories, folders and designs.
+    for (const text of ["Load Bracket: not a log", "Load Folder Secret: E_FORMAT", "GitHub: acme/private was not found", "Save: acme/private changed"]) expect(FILE_MESSAGE.test(text)).toBe(true);
   });
 
   // The Design Properties checkboxes: ticking changes also_export through the same one step as the text fields; the
